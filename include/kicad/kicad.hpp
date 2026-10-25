@@ -14,3 +14,4 @@
 #include "kicad/sexpr.hpp"
 #include "kicad/symbol_library.hpp"
 #include "kicad/symbol_library_directory.hpp"
+#include "kicad/worksheet.hpp"

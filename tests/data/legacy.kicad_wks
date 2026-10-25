@@ -1,0 +1,10 @@
+(page_layout
+  (setup (textsize 1.5 1.5) (linewidth 0.15) (textlinewidth 0.15))
+  (rect (name "") (start 110 34) (end 2 2) (comment "Title block"))
+  (tbtext "Date: %D  Rev: %R  %%" (name "") (pos 87 6.9))
+  (tbtext "%Y %T %C0 %C8 %S/%N %F %L %P %K %Z %X %C9" (name "") (pos 109 4.1))
+  (bitmap (name "") (pos 40 40) (scale 1)
+    (pngdata
+      (data "89 50 4E 47 0D 0A 1A 0A 00 00 00 0D 49 48 44 52 00 00 00 02 00 00 00 02 08 02 00 00 00 FD D4 9A 73")
+      (data "00 00 00 0E 49 44 41 54 78 9C 63 F8 CF 00 04 70 02 00 1A F4 02 FE FD 01 57 CD 00 00 00 00 49 45 4E 44 AE 42 60 82")))
+)

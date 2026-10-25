@@ -54,7 +54,8 @@ add_library(kicad_rw
     src/schematic_reader.cpp
     src/schematic_writer.cpp
     src/sexpr.cpp
-    src/symbol_library_directory.cpp)
+    src/symbol_library_directory.cpp
+    src/worksheet.cpp)
 add_library(kicad_rw::kicad_rw ALIAS kicad_rw)
 
 target_compile_features(kicad_rw PUBLIC cxx_std_23)
@@ -191,6 +192,15 @@ if(KICAD_RW_BUILD_TESTS)
         add_test(NAME kicad_rw_tool_lib_tables COMMAND kicad_rw_tool validate ${fp_table_fixture} ${sym_table_fixture})
         add_test(NAME kicad_show_sym_lib_table COMMAND kicad_show ${sym_table_fixture})
         set_tests_properties(kicad_show_sym_lib_table PROPERTIES PASS_REGULAR_EXPRESSION "Library \"Unpacked\"")
+        set(worksheet_fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_wks)
+        add_test(NAME kicad_show_worksheet COMMAND kicad_show ${worksheet_fixture})
+        set_tests_properties(kicad_show_worksheet PROPERTIES PASS_REGULAR_EXPRESSION "Polygon with 2 contour\\(s\\)")
+        add_test(NAME kicad_show_worksheet_normalized COMMAND kicad_show --normalized
+                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/legacy.kicad_wks)
+        set_tests_properties(kicad_show_worksheet_normalized PROPERTIES PASS_REGULAR_EXPRESSION
+                             "\\(version 20231118\\)")
+        add_test(NAME kicad_rw_tool_worksheet COMMAND kicad_rw_tool validate ${worksheet_fixture}
+                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/legacy.kicad_wks)
         add_test(NAME kicad_show_wrong_type COMMAND kicad_show ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_prl)
         set_tests_properties(kicad_show_wrong_type PROPERTIES WILL_FAIL TRUE)
     endif()

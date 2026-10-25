@@ -12,11 +12,13 @@ add_executable(kicad_rw_tests
     test_schematic.cpp
     test_symbol_library.cpp
     test_symbol_library_directory.cpp
-    test_custom_rules.cpp)
+    test_custom_rules.cpp
+    test_worksheet.cpp)
 
 target_link_libraries(kicad_rw_tests PRIVATE kicad_rw::kicad_rw)
 target_compile_definitions(kicad_rw_tests PRIVATE
-    KICAD_RW_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+    KICAD_RW_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+    $<$<BOOL:${KICAD_RW_WITH_JPEG}>:KICAD_RW_TEST_JPEG=1>)
 kicad_rw_set_warnings(kicad_rw_tests)
 
 add_test(NAME kicad_rw_tests COMMAND kicad_rw_tests)

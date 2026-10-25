@@ -4,6 +4,7 @@
 
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -20,6 +21,15 @@ struct ImageResolution {
 
 /// Decode base64 text; std::nullopt if it is not valid base64.
 [[nodiscard]] std::optional<std::vector<unsigned char>> decode_base64(std::string_view text);
+
+/// Encode bytes as padded base64 text.
+[[nodiscard]] std::string encode_base64(std::span<const unsigned char> bytes);
+
+enum class ImageFormat { Png, Jpeg };
+
+/// The format of a PNG (libpng) or JPEG (libjpeg, when built with it) image
+/// whose every pixel decodes without error or warning, or std::nullopt.
+[[nodiscard]] std::optional<ImageFormat> decode_image(std::span<const unsigned char> bytes);
 
 /// The resolution of a PNG (libpng) or JPEG (libjpeg, when built with it)
 /// image, and with `bmp` of a BMP image (its header), or std::nullopt when no

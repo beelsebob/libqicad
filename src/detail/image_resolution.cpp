@@ -3,6 +3,7 @@
 // them hold only trivially destructible locals.
 #include "detail/image_resolution.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <csetjmp>
@@ -57,6 +58,27 @@ std::optional<std::vector<unsigned char>> decode_base64(std::string_view text) {
         if (padding < 1) {
             out.push_back(static_cast<unsigned char>(group));
         }
+    }
+    return out;
+}
+
+std::string encode_base64(std::span<const unsigned char> bytes) {
+    constexpr std::string_view alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    out.reserve((bytes.size() + 2) / 3 * 4);
+    for (std::size_t i = 0; i < bytes.size(); i += 3) {
+        const std::size_t count = std::min<std::size_t>(3, bytes.size() - i);
+        std::uint32_t group = static_cast<std::uint32_t>(bytes[i]) << 16;
+        if (count > 1) {
+            group |= static_cast<std::uint32_t>(bytes[i + 1]) << 8;
+        }
+        if (count > 2) {
+            group |= bytes[i + 2];
+        }
+        out.push_back(alphabet[(group >> 18) & 0x3F]);
+        out.push_back(alphabet[(group >> 12) & 0x3F]);
+        out.push_back(count > 1 ? alphabet[(group >> 6) & 0x3F] : '=');
+        out.push_back(count > 2 ? alphabet[group & 0x3F] : '=');
     }
     return out;
 }
@@ -117,12 +139,38 @@ bool png_resolution(const unsigned char* data, std::size_t size, ImageResolution
     return true;
 }
 
+bool png_decodes(const unsigned char* data, std::size_t size) {
+    if (size < 8 || png_sig_cmp(data, 0, 8) != 0) {
+        return false;
+    }
+    png_structp png = png_create_read_struct(PNG_LIBPNG_VER_STRING, nullptr, png_fail, png_ignore_warning);
+    if (png == nullptr) {
+        return false;
+    }
+    png_infop info = png_create_info_struct(png);
+    if (info == nullptr) {
+        png_destroy_read_struct(&png, nullptr, nullptr);
+        return false;
+    }
+    PngInput input{data, size, 0};
+    if (setjmp(png_jmpbuf(png)) != 0) {
+        png_destroy_read_struct(&png, &info, nullptr);
+        return false;
+    }
+    png_set_read_fn(png, &input, png_read_memory);
+    // Every row and the chunks after the image data; libpng owns the rows.
+    png_read_png(png, info, PNG_TRANSFORM_IDENTITY, nullptr);
+    png_destroy_read_struct(&png, &info, nullptr);
+    return true;
+}
+
 // --- JPEG ------------------------------------------------------------------------
 
 #ifdef KICAD_RW_WITH_JPEG
 struct JpegError {
     jpeg_error_mgr manager;
     std::jmp_buf jump;
+    bool warned;
 };
 
 [[noreturn]] void jpeg_fail(j_common_ptr info) {
@@ -155,6 +203,43 @@ bool jpeg_resolution(const unsigned char* data, std::size_t size, ImageResolutio
     }
     jpeg_destroy_decompress(&info);
     return true;
+}
+
+/// A warning (msg_level -1) means corrupt or truncated data that libjpeg
+/// would otherwise paper over.
+void jpeg_note_warning(j_common_ptr info, int level) {
+    if (level < 0) {
+        reinterpret_cast<JpegError*>(info->err)->warned = true;
+    }
+}
+
+bool jpeg_decodes(const unsigned char* data, std::size_t size) {
+    jpeg_decompress_struct info{};
+    JpegError error{};
+    info.err = jpeg_std_error(&error.manager);
+    error.manager.error_exit = jpeg_fail;
+    error.manager.emit_message = jpeg_note_warning;
+    error.manager.output_message = jpeg_ignore_output;
+    if (setjmp(error.jump) != 0) {
+        jpeg_destroy_decompress(&info);
+        return false;
+    }
+    jpeg_create_decompress(&info);
+    jpeg_mem_src(&info, const_cast<unsigned char*>(data), static_cast<unsigned long>(size));
+    if (jpeg_read_header(&info, TRUE) != JPEG_HEADER_OK) {
+        jpeg_destroy_decompress(&info);
+        return false;
+    }
+    jpeg_start_decompress(&info);
+    // One row at a time; libjpeg owns the buffer.
+    JSAMPARRAY row = (*info.mem->alloc_sarray)(reinterpret_cast<j_common_ptr>(&info), JPOOL_IMAGE,
+                                               info.output_width * static_cast<JDIMENSION>(info.output_components), 1);
+    while (info.output_scanline < info.output_height) {
+        jpeg_read_scanlines(&info, row, 1);
+    }
+    jpeg_finish_decompress(&info);
+    jpeg_destroy_decompress(&info);
+    return !error.warned;
 }
 #endif
 
@@ -210,6 +295,18 @@ std::optional<ImageResolution> image_resolution(std::span<const unsigned char> b
     out = ImageResolution{};
     if (jpeg_resolution(bytes.data(), bytes.size(), out)) {
         return out;
+    }
+#endif
+    return std::nullopt;
+}
+
+std::optional<ImageFormat> decode_image(std::span<const unsigned char> bytes) {
+    if (png_decodes(bytes.data(), bytes.size())) {
+        return ImageFormat::Png;
+    }
+#ifdef KICAD_RW_WITH_JPEG
+    if (jpeg_decodes(bytes.data(), bytes.size())) {
+        return ImageFormat::Jpeg;
     }
 #endif
     return std::nullopt;

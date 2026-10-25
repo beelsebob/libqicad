@@ -375,7 +375,7 @@ public:
             }
             ++it->count;
             seen_.insert(child.head);
-            if (!it->repeatable && it->count > 1) {
+            if (!it->repeatable && !repeat_all_ && it->count > 1) {
                 c_.pc.report(ErrorCode::DuplicateEntry, where(child_path, child.position),
                              "(" + child.head + " ...) may appear only once");
                 unclaimed(node);
@@ -394,6 +394,20 @@ public:
                          "(" + list_.head + " ...) requires a (" + std::string(head) + " ...) member");
             valid_ = false;
         }
+    }
+
+    /// Accept every member more than once: handlers run in source order, so
+    /// for a value the last one wins.
+    void allow_repeats() noexcept { repeat_all_ = true; }
+
+    /// Whether a child has a handler, so that any problem with it was
+    /// reported by that handler (rather than it being unknown).
+    [[nodiscard]] bool handles(const Node& node) const {
+        if (node.is_list()) {
+            return std::ranges::any_of(lists_, [&](const ListEntry& e) { return e.head == node.list().head; });
+        }
+        return node.is_atom() && !node.atom().quoted &&
+               std::ranges::any_of(atoms_, [&](const AtomEntry& e) { return e.text == node.atom().value; });
     }
 
     [[nodiscard]] bool valid() const noexcept { return valid_ && !c_.pc.failed(); }
@@ -418,6 +432,7 @@ private:
     std::vector<ListEntry> lists_;
     std::vector<AtomEntry> atoms_;
     std::set<std::string> seen_;
+    bool repeat_all_ = false;
     bool valid_ = true;
 };
 

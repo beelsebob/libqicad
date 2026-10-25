@@ -18,9 +18,10 @@ Supported formats (the only ones currently specified):
 | `*.kicad_symdir` (symbol library directory of `.kicad_sym` members) | `kicad::SymbolLibraryDirectory` | none (each member has its own) |
 | `*.kicad_dru` (custom design rules) | `kicad::CustomRules` | version 2 |
 | `fp-lib-table`, `sym-lib-table` (library tables) | `kicad::LibraryTable` | writes 7, reads any |
+| `*.kicad_wks` (worksheet / drawing sheet, S-expression) | `kicad::Worksheet` | writes 20231118, reads ≤ 20231118 and legacy `page_layout` |
 
 A generic, lossless S-expression layer (`kicad/sexpr.hpp`) underlies the board,
-footprint, schematic, symbol-library and design-rules codecs and can be used on its own. Value types shared by both
+footprint, schematic, symbol-library, design-rules and worksheet codecs and can be used on its own. Value types shared by both
 (points, strokes, text effects, paper, title blocks, groups) are in
 `kicad/drawing.hpp`.
 
@@ -76,7 +77,7 @@ for (const auto& item : board->items)
 
 ### Command-line tools
 
-`kicad_show` reads a project, board, footprint, schematic, symbol-library or design-rules file, a library table (`fp-lib-table`, `sym-lib-table`), or a footprint (`.pretty`) or symbol (`.kicad_symdir`) library directory, and displays its contents. Every value present is
+`kicad_show` reads a project, board, footprint, schematic, symbol-library, design-rules or worksheet file, a library table (`fp-lib-table`, `sym-lib-table`), or a footprint (`.pretty`) or symbol (`.kicad_symdir`) library directory, and displays its contents. Every value present is
 shown, with units (mm, mils, ps, Hz, internal units), enumeration names and the ERC
 pin map as a grid. Members the library preserves but does not interpret are listed
 as `[unknown]` (projects) or as compact S-expressions marked `[kept verbatim]`
@@ -88,7 +89,7 @@ values (they are reported as warnings on stderr).
 ./build/kicad_show path/to/project.kicad_pro
 ```
 
-`kicad_rw_tool` validates or round-trips any of the seven file types (footprints
+`kicad_rw_tool` validates or round-trips any of the eight file types (footprints
 keep their board-instance members), library tables, footprint library directories (whose items
 are written in library context into the output directory) and symbol library
 directories (any directory named `*.kicad_symdir`; written member by member
@@ -804,3 +805,68 @@ for (const kicad::DrcRule* rule : rules->rules())
   negative spoke count, a return path without a layer or with undocumented
   options, a general-evaluator value with a number lacking a unit and members a
   constraint type does not use are refused by strict writing.
+
+## Worksheet format (`.kicad_wks`) notes
+
+Implemented from `Worksheet File Format.md`, including the answers to the
+questions in [docs/worksheet-spec-feedback.md](docs/worksheet-spec-feedback.md).
+
+```cpp
+auto sheet = kicad::read_worksheet("custom.kicad_wks");   // Result<Worksheet>
+for (const auto& item : sheet->items)
+    if (const auto* text = std::get_if<kicad::WorksheetText>(&item); text && text->pos) {
+        const auto at = kicad::resolve_worksheet_coordinate(*text->pos, sheet->setup, {297, 210});
+        std::println("{} at ({}, {}) mm on A4", text->text, at.x, at.y);
+    }
+```
+
+* **Lexical layer.** The ordinary S-expression reader: the KiCad escapes, no raw
+  line breaks in quoted strings, whole-line `#` comments, which are not
+  worksheet data and are dropped (and never written). A leading byte-order mark
+  is ignored. Grammar keywords (anchors, page options, justification words,
+  `bold`, `italic`) must be unquoted.
+* **Roots and versions.** `kicad_wks` and the legacy `drawing_sheet` need a
+  `(version N)` as their first child; `page_layout` is read as version 0. A
+  version newer than 20231118 fails strictly and is a diagnostic leniently.
+  Features are accepted before their introduction date. Text older than
+  20210606 has its paired-tilde overbars converted to `~{...}` and then its
+  percent substitutions (`%T`, `%C0`..`%C8`, `%%`, ...) to `${VARIABLE}`
+  references; other percent sequences are consumed, `%C` always with the
+  character after it (`convert_legacy_worksheet_text()`). Hexadecimal `pngdata` bitmaps are
+  decoded at any version.
+* **Typed:** the header, the setup (missing members take the documented
+  defaults: text size 1.5 × 1.5, margins 10, widths 0), and every item kind:
+  `line`, `rect`, `polygon` (one contour per `pts`), `bitmap` (the decoded
+  image bytes) and `tbtext` (font, resolved justification, rotation, limits,
+  label increment), with the shared `name`, `comment`, `option`, `repeat`,
+  `incrx` and `incry`. Coordinates keep their anchor corner; an omitted one is
+  `0 0 rbcorner`, and an omitted bitmap scale is 1.
+  `resolve_worksheet_coordinate()` places a coordinate (and its repeated
+  copies) on a page of a given size.
+* **Repeated members** are compatibility input accepted in both modes: the last
+  value wins. Setup records may appear anywhere and repeat; they, font records
+  and justification records apply in order on top of each other. Repeated
+  `bold` or `italic` flags stay set; `pts` records are separate contours.
+* **Validation:** strict by default. Rejected: a missing or misplaced version,
+  an unknown root record or item member (including `linewidth` directly in
+  `tbtext` and `(bold yes)` for the bare flag), malformed numbers, anchors,
+  page options and justifications, a repeat count outside 1..100, colour
+  components outside 0..255 or opacity outside 0..1, a polygon contour with
+  fewer than three points, and a bitmap without image data or whose data is
+  not base64 (or hex) for a PNG or JPEG image that decodes completely
+  (libpng, and libjpeg when built with it; truncated or corrupt data fails). A
+  bitmap `linewidth` is historical input: accepted and dropped.
+* **Lenient reading** keeps unknown root records verbatim among the items and
+  unknown or invalid members in the item's `extra`, clamps the repeat count, and
+  keeps undecodable image bytes; each is a diagnostic.
+* **Writer policy:** always `kicad_wks` with `(version 20231118)`, generator
+  `kicad_rw` with this library's version (a writer identifies itself, so the
+  file's own producer is not repeated), one setup with all seven members, then
+  the items in order. Every text value is quoted, the default `rbcorner` anchor
+  and default justification are omitted, and image bytes (PNG or JPEG) are
+  written unchanged as quoted base64 `(data ...)` chunks of 76 characters.
+  Strict writing refuses kept material, out-of-range values, and a missing
+  start or end (lines, rectangles), pos
+  (text, polygons, bitmaps), scale (bitmaps) or contour (polygons); both modes
+  refuse a bitmap without image data that decodes completely, and a newer
+  version unless `allow_version_downgrade`.

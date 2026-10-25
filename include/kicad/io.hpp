@@ -1,9 +1,9 @@
 // Reading, writing and validating KiCad project (`.kicad_pro`), local state
 // (`.kicad_prl`), board (`.kicad_pcb`), footprint (`.kicad_mod`), schematic
-// (`.kicad_sch`), symbol library (`.kicad_sym`) and custom design-rules
-// (`.kicad_dru`) documents, footprint (`.pretty`) and symbol
-// (`.kicad_symdir`) library directories, and library tables (`fp-lib-table`,
-// `sym-lib-table`).
+// (`.kicad_sch`), symbol library (`.kicad_sym`), custom design-rules
+// (`.kicad_dru`) and worksheet (`.kicad_wks`) documents, footprint (`.pretty`)
+// and symbol (`.kicad_symdir`) library directories, and library tables
+// (`fp-lib-table`, `sym-lib-table`).
 //
 // Every fallible function returns std::expected<T, kicad::Error>.  The
 // single-argument parse/read overloads are strict; the overloads taking
@@ -27,6 +27,7 @@
 #include "kicad/sexpr.hpp"
 #include "kicad/symbol_library.hpp"
 #include "kicad/symbol_library_directory.hpp"
+#include "kicad/worksheet.hpp"
 
 namespace kicad {
 
@@ -476,5 +477,55 @@ namespace kicad {
 
 /// Every problem strict writing would report for these rules.
 [[nodiscard]] std::vector<Error> validate_custom_rules(const CustomRules& rules);
+
+// --- .kicad_wks -------------------------------------------------------------
+//
+// See worksheet.hpp.  The roots `kicad_wks`, `drawing_sheet` and (as version
+// 0) `page_layout` are read; versions up to wks_versions::current are read and
+// older ones converted.  A newer version, a missing or misplaced version (in
+// the versioned roots), an unknown root child or item member, a malformed
+// number, a quoted or unknown keyword (anchor, page option, justification,
+// font flag), a repeat count outside 1..100, a colour component out of range,
+// a polygon contour of fewer than three points, and missing image data or
+// image data that does not decode completely fail strictly and are reported
+// as diagnostics in lenient mode, which keeps unknown material, clamps the
+// repeat count and keeps undecodable image bytes.  A repeated member is
+// accepted in both modes and the last value wins.
+//
+// Writing produces the canonical form: `kicad_wks` with version
+// wks_versions::current, generator "kicad_rw" with this library's version,
+// one setup with all seven members, then the items in order, every text value
+// quoted and bitmaps' image bytes, unchanged, as quoted base64 `(data ...)`
+// chunks.  Strict writing
+// refuses what strict reading refuses, kept material, and an item missing a member the current writer always emits (a line's or
+// rectangle's start or end; a text's, polygon's or bitmap's pos; a bitmap's
+// scale; a polygon's contours).  A worksheet read from (or a file declaring)
+// a newer version is refused unless options allow the downgrade.
+
+[[nodiscard]] Result<Worksheet> parse_worksheet(std::string_view text);
+[[nodiscard]] Result<ReadResult<Worksheet>> parse_worksheet(std::string_view text, const ReadOptions& options);
+
+/// Interpret already-parsed top-level nodes (one root list, plus optional
+/// comments, which are ignored) as a worksheet.
+[[nodiscard]] Result<ReadResult<Worksheet>> worksheet_from_sexpr(const std::vector<sexpr::Node>& document,
+                                                                 const ReadOptions& options = {});
+
+/// Read a file whose name ends in ".kicad_wks".
+[[nodiscard]] Result<Worksheet> read_worksheet(const std::filesystem::path& path);
+[[nodiscard]] Result<ReadResult<Worksheet>> read_worksheet(const std::filesystem::path& path,
+                                                           const ReadOptions& options);
+
+[[nodiscard]] Result<std::vector<sexpr::Node>> worksheet_to_sexpr(const Worksheet& worksheet,
+                                                                  const WriteOptions& options = {});
+[[nodiscard]] Result<std::string> serialize_worksheet(const Worksheet& worksheet, const WriteOptions& options = {});
+
+/// Write atomically to a file whose name ends in ".kicad_wks".  An existing
+/// file declaring a newer format version is not overwritten unless options
+/// allow the downgrade.
+[[nodiscard]] Result<void> write_worksheet(const std::filesystem::path& path, const Worksheet& worksheet,
+                                           const WriteOptions& options = {});
+
+/// Every problem strict writing would report for this worksheet.
+[[nodiscard]] std::vector<Error> validate_worksheet(const Worksheet& worksheet);
 
 } // namespace kicad

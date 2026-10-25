@@ -1,8 +1,9 @@
 // kicad_show: read a KiCad project (.kicad_pro), board (.kicad_pcb),
 // footprint (.kicad_mod), schematic (.kicad_sch), symbol library
-// (.kicad_sym) or custom design-rules (.kicad_dru) file, a library table
-// (fp-lib-table, sym-lib-table), or a footprint (.pretty) or symbol
-// (.kicad_symdir) library directory, and display its contents.
+// (.kicad_sym), custom design-rules (.kicad_dru) or worksheet (.kicad_wks)
+// file, a library table (fp-lib-table, sym-lib-table), or a footprint
+// (.pretty) or symbol (.kicad_symdir) library directory, and display its
+// contents.
 //
 //   kicad_show [--lenient] [--normalized] FILE|DIRECTORY
 //
@@ -24,6 +25,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -67,6 +69,9 @@ std::string fmt(const kicad::sexpr::Node& n) {
         out.pop_back();
     }
     return out.size() > 110 ? out.substr(0, 107) + "..." : out;
+}
+std::string fmt(const kicad::WorksheetCoordinate& c) {
+    return std::format("({}, {}) from {}", fmt(c.x), fmt(c.y), kicad::to_string(c.anchor));
 }
 std::string fmt(const kicad::PathElement& e) {
     return std::holds_alternative<kicad::Point>(e) ? fmt(std::get<kicad::Point>(e))
@@ -1920,9 +1925,112 @@ void show_library_table(Printer& p, const std::filesystem::path& file, const kic
     });
 }
 
+std::string_view worksheet_root_name(kicad::WorksheetRoot root) {
+    switch (root) {
+    case kicad::WorksheetRoot::KicadWks: return "kicad_wks";
+    case kicad::WorksheetRoot::DrawingSheet: return "drawing_sheet (legacy)";
+    case kicad::WorksheetRoot::PageLayout: return "page_layout (legacy, unversioned)";
+    }
+    return "";
+}
+
+void show_worksheet_common(Printer& p, const kicad::WorksheetItemBase& item) {
+    if (!item.name.empty()) {
+        p.line("name: " + fmt(item.name));
+    }
+    p.field("comment", item.comment);
+    if (item.pages) {
+        p.line(item.pages == kicad::WorksheetPages::FirstOnly ? "pages: first only" : "pages: all but the first");
+    }
+    if (item.repeat || item.increment_x || item.increment_y) {
+        p.line(std::format("repeat: {} time(s), step ({}, {}) mm", item.repeat.value_or(1),
+                           fmt(item.increment_x.value_or(0.0)), fmt(item.increment_y.value_or(0.0))));
+    }
+}
+
+void show_worksheet(Printer& p, const std::filesystem::path& file, const kicad::Worksheet& w) {
+    p.section(std::format("Worksheet {}", file.filename().string()), [&] {
+        p.line(std::format("root: {}", worksheet_root_name(w.root)));
+        p.line(std::format("format version: {}", w.version));
+        p.field("generator", w.generator);
+        p.field("generator version", w.generator_version);
+        p.section("Setup", [&] {
+            const auto& s = w.setup;
+            p.line(std::format("text size: {} x {} mm", fmt(s.text_size.width), fmt(s.text_size.height)));
+            p.line(std::format("line width: {} mm, text line width: {} mm", fmt(s.line_width), fmt(s.text_line_width)));
+            p.line(std::format("margins: left {}, right {}, top {}, bottom {} mm", fmt(s.left_margin),
+                               fmt(s.right_margin), fmt(s.top_margin), fmt(s.bottom_margin)));
+            show_verbatim(p, s.extra);
+        });
+        for (const auto& item : w.items) {
+            std::visit(
+                [&](const auto& v) {
+                    using T = std::decay_t<decltype(v)>;
+                    if constexpr (std::is_same_v<T, kicad::sexpr::Node>) {
+                        p.line("[kept verbatim] " + fmt(v));
+                    } else if constexpr (std::is_same_v<T, kicad::WorksheetLine> ||
+                                         std::is_same_v<T, kicad::WorksheetRect>) {
+                        constexpr bool line = std::is_same_v<T, kicad::WorksheetLine>;
+                        p.section(line ? "Line" : "Rectangle", [&] {
+                            show_worksheet_common(p, v);
+                            p.field("start", v.start);
+                            p.field("end", v.end);
+                            p.field("line width", v.line_width, "mm");
+                            show_verbatim(p, v.extra);
+                        });
+                    } else if constexpr (std::is_same_v<T, kicad::WorksheetText>) {
+                        p.section("Text " + fmt(v.text), [&] {
+                            show_worksheet_common(p, v);
+                            p.field("position", v.pos);
+                            p.field("font face", v.font.face);
+                            if (v.font.size) {
+                                p.line(std::format("font size: {} x {} mm", fmt(v.font.size->width),
+                                                   fmt(v.font.size->height)));
+                            }
+                            p.field("font line width", v.font.line_width, "mm");
+                            if (v.font.bold || v.font.italic) {
+                                p.line(v.font.bold && v.font.italic ? "bold italic" : v.font.bold ? "bold" : "italic");
+                            }
+                            p.field("colour", v.font.color);
+                            show_verbatim(p, v.font.extra);
+                            static constexpr std::array<std::string_view, 3> horizontal = {"center", "left", "right"};
+                            static constexpr std::array<std::string_view, 3> vertical = {"center", "top", "bottom"};
+                            p.line(std::format("justify: {} {}", horizontal.at(static_cast<std::size_t>(v.horizontal)),
+                                               vertical.at(static_cast<std::size_t>(v.vertical))));
+                            p.field("rotation", v.rotation, "°");
+                            p.field("max length", v.max_length, "mm");
+                            p.field("max height", v.max_height, "mm");
+                            p.field("label increment", v.increment_label);
+                            show_verbatim(p, v.extra);
+                        });
+                    } else if constexpr (std::is_same_v<T, kicad::WorksheetPolygon>) {
+                        p.section(std::format("Polygon with {} contour(s)", v.contours.size()), [&] {
+                            show_worksheet_common(p, v);
+                            p.field("position", v.pos);
+                            p.field("rotation", v.rotation, "°");
+                            p.field("outline width", v.line_width, "mm");
+                            for (const auto& contour : v.contours) {
+                                p.line("contour: " + fmt(contour));
+                            }
+                            show_verbatim(p, v.extra);
+                        });
+                    } else {
+                        p.section(std::format("Bitmap ({} bytes)", v.data.size()), [&] {
+                            show_worksheet_common(p, v);
+                            p.field("position", v.pos);
+                            p.field("scale", v.scale);
+                            show_verbatim(p, v.extra);
+                        });
+                    }
+                },
+                item);
+        }
+    });
+}
+
 int usage() {
     std::cerr << "usage: kicad_show [--lenient] [--normalized] "
-                 "FILE.kicad_pro|FILE.kicad_pcb|FILE.kicad_mod|FILE.kicad_sch|FILE.kicad_sym|FILE.kicad_dru|"
+                 "FILE.kicad_pro|FILE.kicad_pcb|FILE.kicad_mod|FILE.kicad_sch|FILE.kicad_sym|FILE.kicad_dru|FILE.kicad_wks|"
                  "fp-lib-table|sym-lib-table|DIRECTORY.pretty|DIRECTORY.kicad_symdir\n";
     return 2;
 }
@@ -2126,6 +2234,24 @@ int main(int argc, char* argv[]) {
             return EXIT_SUCCESS;
         }
         show_custom_rules(printer, *file, result->value);
+        return EXIT_SUCCESS;
+    }
+
+    if (file->extension() == ".kicad_wks") {
+        const auto result = kicad::read_worksheet(*file, options);
+        if (!result) {
+            return fail(result.error());
+        }
+        print_diagnostics(result->diagnostics);
+        if (normalized) {
+            const auto text = kicad::serialize_worksheet(result->value, write_options);
+            if (!text) {
+                return fail(text.error());
+            }
+            std::cout << *text;
+            return EXIT_SUCCESS;
+        }
+        show_worksheet(printer, *file, result->value);
         return EXIT_SUCCESS;
     }
 
