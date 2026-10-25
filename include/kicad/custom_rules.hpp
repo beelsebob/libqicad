@@ -257,8 +257,7 @@ struct DrcExpressionInfo {
     /// Findings KiCad accepts but a strict semantic validator may report,
     /// each starting "column N: ": function calls whose arguments do not
     /// match the documented signature, deprecated function spellings,
-    /// comparisons or arithmetic with unlike units, and a `${Class:name}`
-    /// selector outside a footprint-selector argument.
+    /// comparisons or arithmetic with unlike units.
     std::vector<std::string> warnings;
 
     friend bool operator==(const DrcExpressionInfo&, const DrcExpressionInfo&) = default;
@@ -268,7 +267,9 @@ struct DrcExpressionInfo {
 /// quoted string, after the file's escapes are decoded) and its names (`A`,
 /// `B`, `AB`, `L`, `L.Layer`, `A.Parent`, `B.Parent`, registered functions,
 /// units).  Text variables must already be expanded: `$` is only valid
-/// inside a single-quoted string (where `${Class:name}` selectors belong).  Function arguments are not checked, as KiCad does not check
+/// inside a single-quoted string.  A `${Class:name}` selector selects
+/// footprints in an argument of memberOfFootprint or a courtyard function;
+/// in any other string it is literal text.  Function arguments are not checked, as KiCad does not check
 /// them statically; mismatches are listed in `warnings`.  An empty or blank
 /// expression is valid (unconditional).
 [[nodiscard]] Result<DrcExpressionInfo> check_drc_expression(std::string_view expression);

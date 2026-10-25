@@ -58,9 +58,8 @@ std::string describe(const Token& t) {
     }
 }
 
-/// Whether string text holds a `${Class:name}` component-class selector, and
-/// whether it holds any other (unexpanded) `${...}` text variable.
-bool has_class_selector(std::string_view text) { return text.find("${Class:") != std::string_view::npos; }
+/// Whether string text holds an (unexpanded) `${...}` text variable other
+/// than a `${Class:name}` component-class selector.
 bool has_text_variable(std::string_view text) {
     for (auto open = text.find("${"); open != std::string_view::npos; open = text.find("${", open + 2)) {
         if (text.find('}', open + 2) != std::string_view::npos && !text.substr(open).starts_with("${Class:")) {
@@ -237,7 +236,6 @@ struct Term {
     bool dims_known = true;      ///< False after unlike dimensions were combined.
     std::optional<double> value; ///< Numbers whose value is known.
     bool lone_number = false;    ///< One unscaled literal (parentheses and unary plus aside).
-    std::size_t column = 0;      ///< Strings: where the literal starts.
 };
 
 // --- the parser ----------------------------------------------------------------
@@ -303,11 +301,6 @@ public:
             fail(peek(), "unexpected " + describe(peek()));
             return std::nullopt;
         }
-        for (const auto column : class_selectors_) {
-            info_.warnings.push_back("column " + std::to_string(column) +
-                                     ": a ${Class:name} selector only selects footprints inside a quoted argument "
-                                     "of memberOfFootprint or a courtyard function");
-        }
         return term;
     }
 
@@ -356,7 +349,7 @@ private:
         return false;
     }
 
-    static Term of(Kind kind) { return Term{kind, {}, true, std::nullopt, false, 0}; }
+    static Term of(Kind kind) { return Term{kind, {}, true, std::nullopt, false}; }
 
     std::optional<Term> or_expr() {
         auto left = and_expr();
@@ -536,12 +529,9 @@ private:
         case Tok::String: {
             next();
             info_.has_text_variables = info_.has_text_variables || has_text_variable(t.text);
-            if (has_class_selector(t.text)) {
-                class_selectors_.push_back(t.column);
-            }
-            Term out = of(Kind::String);
-            out.column = t.column;
-            return out;
+            // A ${Class:name} selector has its meaning only in a
+            // footprint-selector argument; elsewhere it is literal text.
+            return of(Kind::String);
         }
         case Tok::Ident: {
             const bool is_null = lower(t.text) == "null";
@@ -658,9 +648,6 @@ private:
         }
         for (std::size_t i = 0; i < args.size() && i < it->arguments.size(); ++i) {
             const auto& [at, arg] = args[i];
-            if (arg.kind == Kind::String && it->arguments[i] == Argument::Footprint) {
-                std::erase(class_selectors_, arg.column); // where a selector belongs
-            }
             if (arg.kind == Kind::Number || arg.kind == Kind::Boolean || arg.kind == Kind::Null) {
                 warn(at, member.text + "() expects a name, found " +
                              (arg.kind == Kind::Number    ? std::string("a number")
@@ -675,7 +662,6 @@ private:
     std::size_t pos_ = 0;
     std::optional<Error> error_;
     DrcExpressionInfo info_;
-    std::vector<std::size_t> class_selectors_; ///< Strings holding one, not yet placed.
     bool uses_units_ = false;
     bool uses_time_units_ = false;
     bool infers_units_ = false;

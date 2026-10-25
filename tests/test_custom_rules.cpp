@@ -429,8 +429,9 @@ TEST_CASE("dru: conditions are validated") {
     CHECK(!ok("A.memberOfFootprint('${Class:Power}')").has_text_variables);
     CHECK(ok("A.memberOfFootprint('${Class:Power}') || A.intersectsCourtyard('${Class:IO}')").warnings.empty());
     CHECK_EQ(ok("A.insideFrontCourtyard('${Class:IO}')").warnings.size(), std::size_t{1}); // deprecated only
-    CHECK_EQ(ok("A.Reference == '${Class:Power}' || A.getField('${Class:X}') == 'y'").warnings.size(),
-             std::size_t{2});
+    // Elsewhere it is ordinary literal text, and valid.
+    CHECK(ok("A.Reference == '${Class:Power}' || A.getField('${Class:X}') == 'y'").warnings.empty());
+    CHECK(!ok("A.Reference == '${Class:Power}'").has_text_variables);
     CHECK(ok("A.Net_Name == '${NET}'").has_text_variables);
 
     const auto bad = [](const std::string& condition, const std::string& fragment) {
@@ -750,7 +751,18 @@ TEST_CASE("dru: writer policy") {
                                    "(constraint solder_paste_rel_margin (opt \"2 * 0.05\"))"}) {
         const auto unscaled = kicad::parse_custom_rules(rule(body));
         REQUIRE_OK(unscaled);
-        CHECK(!kicad::serialize_custom_rules(*unscaled));
+        const auto strict = kicad::serialize_custom_rules(*unscaled);
+        REQUIRE(!strict);
+        CHECK(strict.error().message.find(body.find("rel_margin") != std::string::npos
+                                               ? "cannot be written portably"
+                                               : "explicit unit") != std::string::npos);
+        // Lenient writing keeps the constraint exactly as it was.
+        const auto kept = kicad::serialize_custom_rules(*unscaled,
+                                                        kicad::WriteOptions{.validation = kicad::Validation::Lenient});
+        REQUIRE_OK(kept);
+        const auto reread = kicad::parse_custom_rules(*kept);
+        REQUIRE_OK(reread);
+        CHECK(*reread == *unscaled);
         CHECK(kicad::serialize_custom_rules(*unscaled,
                                             kicad::WriteOptions{.validation = kicad::Validation::Lenient}));
         CHECK(!kicad::diagnose_custom_rules(*unscaled).empty());

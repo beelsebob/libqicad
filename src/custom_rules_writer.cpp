@@ -133,8 +133,12 @@ private:
                 if (info && kind != DrcQuantityKind::Unitless &&
                     (info->infers_units || (info->numeric && info->dimension == DrcDimension::None))) {
                     violation(tpath + "/" + name,
-                              "\"" + **value + "\" has a number without a unit; give every dimensional operand an "
-                                              "explicit unit");
+                              c.type == DrcConstraintType::SolderPasteRelMargin
+                                  ? "\"" + **value + "\": a relative paste margin cannot be written portably (no "
+                                                    "unit means a relative ratio); write leniently to keep it "
+                                                    "unchanged"
+                                  : "\"" + **value + "\" has a number without a unit; give every dimensional "
+                                                    "operand an explicit unit");
                 }
                 out.add(List(name).add(value_atom(**value)));
             }

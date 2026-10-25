@@ -298,8 +298,10 @@ for (const kicad::DrcRule* rule : rules->rules())
   else is accepted, including `-1`, `2 * 3`, `1mil + 1`, `45deg` in a length
   constraint, non-numeric results and unlike units in comparisons and
   arithmetic. Strict writing refuses a general-evaluator value with a number
-  lacking a unit, so neither a lone number nor the `-1` loophole is written (a
-  relative paste margin therefore has no strictly writable form). `analyze_drc_value()`
+  lacking a unit, so neither a lone number nor the `-1` loophole is written. A
+  relative paste margin therefore cannot be written portably: strict writing
+  refuses it, and lenient writing keeps it exactly as read (it is never dropped
+  or turned into `solder_paste_abs_margin`). `analyze_drc_value()`
   and `check_drc_value()` expose this; values are computed in mm, ps or degrees
   where they are determined.
 * **Conditions and assertions** are validated on read with
@@ -308,9 +310,9 @@ for (const kicad::DrcRule* rule : rules->rules())
   function names (case-insensitive, with the deprecated `memberOf` and `inside*`
   spellings), single-quoted strings without escapes, case-insensitive `null`,
   numbers with any of the six units, and non-associative comparisons. `$` is
-  only valid inside a string: a `${Class:name}` selector belongs in a quoted
-  argument of `memberOfFootprint` or a courtyard function, and is reported
-  (not rejected) inside any other string. Function arguments are not checked, as KiCad
+  only valid inside a string: a `${Class:name}` selector selects footprints in
+  a quoted argument of `memberOfFootprint` or a courtyard function, and is
+  ordinary literal text in any other string. Function arguments are not checked, as KiCad
   does not check them statically. `drc_arity()` gives each constraint type's
   arity: a condition naming `B` is refused with single-item types, and `AB` too
   except for `length`, `net_chain_length` and `skew`; assertions refuse both.
@@ -319,8 +321,8 @@ for (const kicad::DrcRule* rule : rules->rules())
   semantic validator may report about rules KiCad loads: ineffective value
   clauses, values without units or of the wrong dimension, inferred or mixed
   units, non-numeric values, function calls not matching the documented
-  signatures, deprecated function spellings, misplaced `${Class:name}`
-  selectors, empty assertions and unvalidated rules. `kicad_show` prints them as notes.
+  signatures, deprecated function spellings, empty assertions and unvalidated
+  rules. `kicad_show` prints them as notes.
 * **Text variables.** KiCad expands project text variables before parsing. With
   `ReadOptions::text_variables` (project-defined and any built-in names such as
   `PROJECTNAME`) the reader does the same: once, case-sensitively, on every line
