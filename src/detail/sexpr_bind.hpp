@@ -33,6 +33,8 @@ struct BindContext {
     ParseContext& pc;
     /// The declared format version of the document.
     std::int64_t version = 0;
+    /// Whether `tstamp` is accepted as a spelling of `uuid`.
+    bool tstamp_is_uuid = true;
 };
 
 // --- locations and descriptions ------------------------------------------------
@@ -319,7 +321,8 @@ public:
         });
     }
 
-    /// `uuid` and legacy `tstamp`: the last one encountered wins.
+    /// `uuid` and (where the format has it) legacy `tstamp`: the last one
+    /// encountered wins.
     void uuid(Opt<std::string>& out) {
         const auto handler = [this, &out](const List& l, const std::string& path) {
             auto v = single_string(c_, l, path);
@@ -329,7 +332,9 @@ public:
             return out.has_value();
         };
         on("uuid", handler, /*repeatable=*/true);
-        on("tstamp", handler, /*repeatable=*/true);
+        if (c_.tstamp_is_uuid) {
+            on("tstamp", handler, /*repeatable=*/true);
+        }
     }
 
     void run(std::size_t first, Extra& extra) {

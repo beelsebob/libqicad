@@ -9,6 +9,7 @@ option(KICAD_RW_BUILD_TESTS "Build the kicad_rw unit tests" ${PROJECT_IS_TOP_LEV
 option(KICAD_RW_BUILD_TOOLS "Build the kicad_rw command-line tool" ${PROJECT_IS_TOP_LEVEL})
 option(KICAD_RW_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(KICAD_RW_FETCH_JSON "Download nlohmann_json if it is not installed" ON)
+option(KICAD_RW_WITH_JPEG "Read JPEG image resolution with libjpeg (schematic image-scale upgrades)" ON)
 
 # --- dependencies -------------------------------------------------------------
 
@@ -25,11 +26,18 @@ if(NOT nlohmann_json_FOUND)
     FetchContent_MakeAvailable(nlohmann_json)
 endif()
 
+# Image resolution for upgrading old schematic image scales.
+find_package(PNG REQUIRED)
+if(KICAD_RW_WITH_JPEG)
+    find_package(JPEG REQUIRED)
+endif()
+
 # --- library ------------------------------------------------------------------
 
 add_library(kicad_rw
     src/board_reader.cpp
     src/board_writer.cpp
+    src/detail/image_resolution.cpp
     src/detail/reader.cpp
     src/detail/writer.cpp
     src/io.cpp
@@ -55,7 +63,11 @@ target_include_directories(kicad_rw
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
-target_link_libraries(kicad_rw PUBLIC nlohmann_json::nlohmann_json)
+target_link_libraries(kicad_rw PUBLIC nlohmann_json::nlohmann_json PRIVATE PNG::PNG)
+if(KICAD_RW_WITH_JPEG)
+    target_link_libraries(kicad_rw PRIVATE JPEG::JPEG)
+    target_compile_definitions(kicad_rw PRIVATE KICAD_RW_WITH_JPEG=1)
+endif()
 
 function(kicad_rw_set_warnings target)
     if(MSVC)

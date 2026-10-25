@@ -3,6 +3,8 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "detail/sexpr_bind.hpp"
@@ -13,12 +15,17 @@ namespace kicad::detail::sch {
 
 /// State shared while binding one schematic.
 struct Ctx : sx::BindContext {
-    explicit Ctx(ParseContext& context) : sx::BindContext(context) { version = sch_versions::current; }
+    explicit Ctx(ParseContext& context, std::string project = {})
+        : sx::BindContext(context), project_name(std::move(project)) {
+        version = sch_versions::current;
+        tstamp_is_uuid = false; // schematics have no `tstamp` spelling
+    }
 
-    /// Undefined conversions found while upgrading an older file.
+    /// The project that legacy root instance data is filed under.
+    std::string project_name;
+    /// Conversions found while upgrading an older file that cannot be done
+    /// (none of the specified conversions currently refuses).
     std::vector<Error> blockers;
-    bool saw_image = false;
-    bool saw_variant = false;
 };
 
 /// Bind a `(kicad_sch ...)` tree.  Returns std::nullopt only after reporting.

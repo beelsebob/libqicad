@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cmath>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <random>
@@ -11,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "detail/image_resolution.hpp"
 #include "detail/schematic.hpp"
 #include "detail/sexpr_bind.hpp"
 #include "kicad/schematic.hpp"
@@ -100,6 +103,68 @@ std::string untilde(const Ctx& c, std::string text) {
         return {};
     }
     return text;
+}
+
+/// The old overbar notation: `~TEXT~` becomes `~{TEXT}`.  An unclosed overbar
+/// is closed at a space, `}`, `)` or the end of the string, and `~~` is one
+/// literal tilde.  A string already beginning `~{` is in the new notation.
+std::string convert_overbar(std::string_view text) {
+    if (text.starts_with("~{")) {
+        return std::string(text);
+    }
+    std::string out;
+    out.reserve(text.size() + 4);
+    bool open = false;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const char ch = text[i];
+        if (ch == '~') {
+            if (i + 1 < text.size() && text[i + 1] == '~') {
+                out += '~';
+                ++i;
+            } else {
+                out += open ? "}" : "~{";
+                open = !open;
+            }
+            continue;
+        }
+        if (open && (ch == ' ' || ch == '}' || ch == ')')) {
+            out += '}';
+            open = false;
+        }
+        out += ch;
+    }
+    if (open) {
+        out += '}';
+    }
+    return out;
+}
+
+/// Text that used the old overbar notation before 20210606: drawing text,
+/// labels, sheet-pin text, pin names and numbers, and Value fields.
+std::string overbar_text(const Ctx& c, std::string text) {
+    return c.version < sch_versions::overbar_text ? convert_overbar(text) : text;
+}
+
+/// A Value field's text from an older file.
+std::string value_text(const Ctx& c, std::string text) {
+    return overbar_text(c, untilde(c, std::move(text)));
+}
+
+/// Set a placed symbol's field, adding a hidden one at the symbol's position
+/// when the symbol has no field of that name.
+void set_field(SchSymbol& s, std::string_view name, std::string value) {
+    for (auto& p : s.properties) {
+        if (p.name == name) {
+            p.value = std::move(value);
+            return;
+        }
+    }
+    SchProperty p;
+    p.name = std::string(name);
+    p.value = std::move(value);
+    p.at = Placement{s.at.x, s.at.y, 0.0};
+    p.hide = true;
+    s.properties.push_back(std::move(p));
 }
 
 /// After the members were read: allocate a UUID for an object that predates
@@ -260,6 +325,9 @@ std::optional<SchProperty> property(Ctx& c, const List& l, const std::string& pa
     }
     p.name = l.args[first].atom().value;
     p.value = untilde(c, l.args[first + 1].atom().value);
+    if (p.name == "Value") {
+        p.value = overbar_text(c, std::move(p.value));
+    }
     Members m(c, l, path);
     at_member(c, m, p.at, with_angle);
     m.boolean("hide", p.hide, /*legacy=*/false);
@@ -267,9 +335,7 @@ std::optional<SchProperty> property(Ctx& c, const List& l, const std::string& pa
     m.boolean("do_not_autoplace", p.do_not_autoplace, /*legacy=*/true);
     effects_member(c, m, p.effects);
     custom_properties(c, m, p.custom_properties);
-    if (c.version < sch_versions::field_id_legacy) {
-        m.on("id", [](const List&, const std::string&) { return true; }); // legacy field id: dropped
-    }
+    m.on("id", [](const List&, const std::string&) { return true; }); // inert historical field id: dropped
     m.run(first + 2, p.extra);
     m.require("at");
     if (!m.valid()) {
@@ -464,6 +530,8 @@ std::optional<SchJunction> junction(Ctx& c, const List& l, const std::string& pa
         return j.color.has_value();
     });
     m.uuid(j.uuid);
+    m.boolean("locked", j.locked, /*legacy=*/true);
+    custom_properties(c, m, j.custom_properties);
     m.run(0, j.extra);
     m.require("at");
     settle_uuid(c, m, j.uuid, sch_versions::junction_uuid, l, path);
@@ -478,6 +546,8 @@ std::optional<SchNoConnect> no_connect(Ctx& c, const List& l, const std::string&
     Members m(c, l, path);
     at_member(c, m, n.at, any_angle);
     m.uuid(n.uuid);
+    m.boolean("locked", n.locked, /*legacy=*/true);
+    custom_properties(c, m, n.custom_properties);
     m.run(0, n.extra);
     m.require("at");
     settle_uuid(c, m, n.uuid, sch_versions::item_uuids, l, path);
@@ -497,6 +567,8 @@ std::optional<SchBusEntry> bus_entry(Ctx& c, const List& l, const std::string& p
     });
     stroke_member(c, m, b.stroke);
     m.uuid(b.uuid);
+    m.boolean("locked", b.locked, /*legacy=*/true);
+    custom_properties(c, m, b.custom_properties);
     m.run(0, b.extra);
     m.require("at");
     settle_uuid(c, m, b.uuid, sch_versions::item_uuids, l, path);
@@ -542,7 +614,7 @@ std::optional<SchText> text(Ctx& c, const List& l, const std::string& path, SchT
     }
     SchText t;
     t.kind = kind;
-    t.text = l.args[0].atom().value;
+    t.text = overbar_text(c, l.args[0].atom().value);
     const bool shaped = kind == SchTextKind::GlobalLabel || kind == SchTextKind::HierarchicalLabel ||
                         kind == SchTextKind::DirectiveLabel;
     Members m(c, l, path);
@@ -560,10 +632,12 @@ std::optional<SchText> text(Ctx& c, const List& l, const std::string& path, SchT
     if (kind == SchTextKind::DirectiveLabel) {
         m.number("length", t.length);
     }
-    m.boolean("fields_autoplaced", t.fields_autoplaced, /*legacy=*/false);
+    m.boolean("fields_autoplaced", t.fields_autoplaced, /*legacy=*/true);
     effects_member(c, m, t.effects);
     m.uuid(t.uuid);
     property_members(c, m, t.properties);
+    m.boolean("locked", t.locked, /*legacy=*/true);
+    custom_properties(c, m, t.custom_properties);
     m.run(1, t.extra);
     m.require("at");
     if (shaped) {
@@ -579,7 +653,8 @@ std::optional<SchText> text(Ctx& c, const List& l, const std::string& path, SchT
 }
 
 /// Text boxes and table cells share most members.  Before 20220328 a text
-/// box used (start X Y) (end X Y); it becomes at = start, size = end - start.
+/// box used (start X Y) (end X Y); it becomes at = start with angle 0 (the
+/// legacy form has no rotation), size = end - start.
 template <class T>
 void box_members(Ctx& c, Members& m, T& b, std::optional<Point>& legacy_start, std::optional<Point>& legacy_end) {
     m.boolean("exclude_from_sim", b.exclude_from_sim, /*legacy=*/false);
@@ -604,7 +679,7 @@ void box_members(Ctx& c, Members& m, T& b, std::optional<Point>& legacy_start, s
 template <class T>
 bool settle_box_geometry(Ctx& c, Members& m, T& b, const std::optional<Point>& start, const std::optional<Point>& end) {
     if (start && end) {
-        b.at = Placement{start->x, start->y, b.at.angle.value_or(0.0)};
+        b.at = Placement{start->x, start->y, 0.0};
         b.size = Size{end->x - start->x, end->y - start->y};
         return true;
     }
@@ -750,6 +825,44 @@ bool is_base64(std::string_view text) {
     });
 }
 
+/// The factor that preserves the displayed size of an image read from a file
+/// before 20260623, from the horizontal resolution its decoder reports:
+/// P / 300 through 20230121, P / Pold after.  std::nullopt when no decoder
+/// can read the image, whose stored scale is then kept.  A PNG `pHYs` with
+/// unit 0 (aspect ratio only) has no resolution, so P = Pold = 300.
+std::optional<double> image_scale_factor(std::int64_t version, const StringList& data) {
+    std::string base64;
+    for (const auto& chunk : data) {
+        base64 += chunk;
+    }
+    const auto bytes = detail::decode_base64(base64);
+    if (!bytes) {
+        return std::nullopt;
+    }
+    const auto resolution = detail::image_resolution(*bytes);
+    if (!resolution) {
+        return std::nullopt;
+    }
+    // P is the corrected PPI; Pold the historical one, which truncated the
+    // decoder's value to an integer before converting and rounding.
+    long ppi = 300;
+    long old_ppi = 300;
+    if (resolution->horizontal && *resolution->horizontal > 1.0) {
+        const double r = *resolution->horizontal;
+        if (resolution->unit == detail::ResolutionUnit::PixelsPerCentimetre) {
+            ppi = std::lround(r * 2.54);
+            old_ppi = std::lround(std::trunc(r) * 2.54);
+        } else {
+            ppi = std::lround(r);
+            old_ppi = static_cast<long>(std::trunc(r));
+        }
+    }
+    if (version <= sch_versions::image_fixed_ppi) {
+        return static_cast<double>(ppi) / 300.0;
+    }
+    return static_cast<double>(ppi) / static_cast<double>(old_ppi);
+}
+
 std::optional<SchImage> image(Ctx& c, const List& l, const std::string& path) {
     SchImage img;
     Members m(c, l, path);
@@ -778,7 +891,13 @@ std::optional<SchImage> image(Ctx& c, const List& l, const std::string& path) {
     if (!m.valid()) {
         return std::nullopt;
     }
-    c.saw_image = true;
+    if (c.version < sch_versions::image_scale) {
+        // A missing scale is 1, and a converted scale of exactly 1 is omitted.
+        if (const auto factor = image_scale_factor(c.version, img.data)) {
+            const double converted = img.scale.value_or(1.0) * *factor;
+            img.scale = converted == 1.0 ? std::nullopt : std::optional(converted);
+        }
+    }
     return img;
 }
 
@@ -807,13 +926,23 @@ std::optional<BusAlias> bus_alias(Ctx& c, const List& l, const std::string& path
     if (!positional(c, l, path, 0, "an alias name")) {
         return std::nullopt;
     }
+    // Bus aliases kept the old overbar notation until 20210621.
+    const bool old_overbar = c.version < sch_versions::overbar_bus_alias;
     BusAlias b;
     b.name = l.args[0].atom().value;
+    if (old_overbar) {
+        b.name = convert_overbar(b.name);
+    }
     Members m(c, l, path);
     m.on("members", [&](const List& v, const std::string& at) {
         auto list = string_list(c, v, at);
         if (list) {
             b.members = std::move(*list);
+            if (old_overbar) {
+                for (auto& member : b.members) {
+                    member = convert_overbar(member);
+                }
+            }
         }
         return list.has_value();
     });
@@ -870,14 +999,28 @@ bool valid_instance_path(Ctx& c, const List& l, const std::string& path) {
     return true;
 }
 
-/// A variant list under an instance path is kept verbatim; note that one
-/// was seen for the upgrade policy.
+/// A variant list under an instance path is kept verbatim, except that
+/// before 20260306 its `in_bom` bit had the inverse meaning: it is inverted.
 void variant_members(Ctx& c, Members& m, Extra& extra) {
     m.on(
         "variant",
-        [&c, &extra](const List& v, const std::string&) {
-            c.saw_variant = true;
-            extra.push_back(Node(v));
+        [&c, &extra](const List& v, const std::string& at) {
+            if (c.version >= sch_versions::variant_bom_semantics) {
+                extra.push_back(Node(v));
+                return true;
+            }
+            List converted = v;
+            for (auto& member : converted.args) {
+                if (member.is_list() && member.list().head == "in_bom") {
+                    auto& flag = std::get<List>(member.value);
+                    const auto old = boolean(c, flag, at + "/in_bom", /*legacy=*/false);
+                    if (!old) {
+                        return false;
+                    }
+                    flag.args[0] = Node(sexpr::Atom::symbol(*old ? "no" : "yes"));
+                }
+            }
+            extra.push_back(Node(std::move(converted)));
             return true;
         },
         /*repeatable=*/true);
@@ -956,6 +1099,55 @@ std::optional<std::vector<InstanceProject<Path>>> instances(Ctx& c, const List& 
 
 // --- symbols and sheets --------------------------------------------------------
 
+/// `(default_instance (reference R) (unit N) (value V) (footprint F))` on a
+/// placed symbol from 20220404.
+struct DefaultInstance {
+    Opt<std::string> reference;
+    Opt<std::int64_t> unit;
+    Opt<std::string> value;
+    Opt<std::string> footprint;
+};
+
+std::optional<DefaultInstance> default_instance(Ctx& c, const List& l, const std::string& path) {
+    DefaultInstance d;
+    Members m(c, l, path);
+    m.string("reference", d.reference);
+    m.integer("unit", d.unit);
+    m.string("value", d.value);
+    m.string("footprint", d.footprint);
+    Extra unexpected;
+    m.run(0, unexpected);
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return d;
+}
+
+/// Before 20221126 a symbol's instance entries also carried `value` and
+/// `footprint`: they move to the symbol's Value and Footprint fields.
+void move_instance_fields(Ctx& c, SchSymbol& s, const std::string& path) {
+    for (auto& project : *s.instances) {
+        for (auto& entry : project.paths) {
+            Extra kept;
+            for (auto& node : entry.extra) {
+                if (node.is_list() && (node.list().head == "value" || node.list().head == "footprint")) {
+                    const List& field = node.list();
+                    if (auto text = single_string(c, field, path + "/instances/" + field.head)) {
+                        if (field.head == "value") {
+                            set_field(s, "Value", value_text(c, std::move(*text)));
+                        } else {
+                            set_field(s, "Footprint", untilde(c, std::move(*text)));
+                        }
+                        continue;
+                    }
+                }
+                kept.push_back(std::move(node));
+            }
+            entry.extra = std::move(kept);
+        }
+    }
+}
+
 std::optional<SchSymbolPin> symbol_pin(Ctx& c, const List& l, const std::string& path) {
     if (!positional(c, l, path, 0, "a pin number")) {
         return std::nullopt;
@@ -974,7 +1166,9 @@ std::optional<SchSymbolPin> symbol_pin(Ctx& c, const List& l, const std::string&
         m.invalidate();
     }
     if (c.version == sch_versions::untrusted_pin_uuids) {
-        pin.uuid = new_uuid(); // this version duplicated the parent symbol's UUID
+        // This version duplicated the parent symbol's UUID into its pins: the
+        // placed pin gets a fresh identity of its own (not a library-pin UUID).
+        pin.uuid = new_uuid();
     }
     settle_uuid(c, m, pin.uuid, sch_versions::item_uuids, l, path);
     if (!m.valid()) {
@@ -1019,7 +1213,7 @@ std::optional<SchSymbol> symbol(Ctx& c, const List& l, const std::string& path) 
     });
     assembly_flags(m, s);
     m.boolean("in_pos_files", s.in_pos_files, /*legacy=*/false);
-    m.boolean("fields_autoplaced", s.fields_autoplaced, /*legacy=*/false);
+    m.boolean("fields_autoplaced", s.fields_autoplaced, /*legacy=*/true);
     m.uuid(s.uuid);
     property_members(c, m, s.properties);
     m.on(
@@ -1036,10 +1230,35 @@ std::optional<SchSymbol> symbol(Ctx& c, const List& l, const std::string& path) 
         s.instances = instances<SymbolInstance>(c, v, at, symbol_instance);
         return s.instances.has_value();
     });
+    std::optional<DefaultInstance> default_inst;
+    if (c.version < sch_versions::current) {
+        m.on("default_instance", [&](const List& v, const std::string& at) {
+            default_inst = default_instance(c, v, at);
+            return default_inst.has_value();
+        });
+    }
     custom_properties(c, m, s.custom_properties);
     m.run(0, s.extra);
     m.require("lib_id");
     m.require("at");
+    if (default_inst) {
+        // Copied to the symbol's own fields; not written in the current format.
+        if (default_inst->reference) {
+            set_field(s, "Reference", untilde(c, *default_inst->reference));
+        }
+        if (default_inst->unit) {
+            s.unit = default_inst->unit;
+        }
+        if (default_inst->value) {
+            set_field(s, "Value", value_text(c, *default_inst->value));
+        }
+        if (default_inst->footprint) {
+            set_field(s, "Footprint", untilde(c, *default_inst->footprint));
+        }
+    }
+    if (c.version < sch_versions::instance_value_footprint && s.instances) {
+        move_instance_fields(c, s, path);
+    }
     if (c.version >= sch_versions::current) {
         // Required in current writer output.
         static constexpr std::array<std::string_view, 7> required = {
@@ -1060,7 +1279,7 @@ std::optional<SchSheetPin> sheet_pin(Ctx& c, const List& l, const std::string& p
         return std::nullopt;
     }
     SchSheetPin pin;
-    pin.text = l.args[0].atom().value;
+    pin.text = overbar_text(c, l.args[0].atom().value);
     const auto shape = label_shape(c, l.args[1], path, /*extended=*/false);
     if (!shape) {
         return std::nullopt;
@@ -1085,7 +1304,7 @@ std::optional<SchSheet> sheet(Ctx& c, const List& l, const std::string& path) {
     at_member(c, m, s.at, without_angle);
     size_member(c, m, s.size);
     assembly_flags(m, s);
-    m.boolean("fields_autoplaced", s.fields_autoplaced, /*legacy=*/false);
+    m.boolean("fields_autoplaced", s.fields_autoplaced, /*legacy=*/true);
     stroke_member(c, m, s.stroke);
     fill_member(c, m, s.fill);
     m.uuid(s.uuid);
@@ -1162,7 +1381,7 @@ std::optional<PinText> pin_text(Ctx& c, const List& l, const std::string& path) 
         return std::nullopt;
     }
     PinText t;
-    t.text = untilde(c, l.args[0].atom().value);
+    t.text = overbar_text(c, untilde(c, l.args[0].atom().value));
     Members m(c, l, path);
     effects_member(c, m, t.effects);
     m.run(1, t.extra);
@@ -1220,8 +1439,7 @@ std::optional<LibPin> lib_pin(Ctx& c, const List& l, const std::string& path) {
             return true;
         },
         /*repeatable=*/true);
-    m.uuid(pin.uuid);
-    custom_properties(c, m, pin.custom_properties);
+    custom_properties(c, m, pin.custom_properties); // library pins have no UUID: one is kept as unknown
     m.run(2, pin.extra);
     if (!m.valid()) {
         return std::nullopt;
@@ -1440,7 +1658,241 @@ std::optional<std::vector<T>> path_list(Ctx& c, const List& l, const std::string
     return out;
 }
 
+// --- embedded files ------------------------------------------------------------
+
+std::optional<EmbeddedFileType> embedded_file_type(std::string_view text) {
+    if (text == "datasheet") return EmbeddedFileType::Datasheet;
+    if (text == "font") return EmbeddedFileType::Font;
+    if (text == "model") return EmbeddedFileType::Model;
+    if (text == "worksheet") return EmbeddedFileType::Worksheet;
+    if (text == "other") return EmbeddedFileType::Other;
+    return std::nullopt;
+}
+
+/// A file record this library types: one with a name and a known type.
+/// Anything else is preserved byte-for-byte.
+bool supported_file(const List& l) {
+    if (l.head != "file") {
+        return false;
+    }
+    const auto name = child_index(l, "name");
+    const auto type = child_index(l, "type");
+    if (!name || !type) {
+        return false;
+    }
+    const List& t = l.args[*type].list();
+    return t.args.size() == 1 && t.args[0].is_atom() && embedded_file_type(t.args[0].atom().value);
+}
+
+/// `(data | CHUNK... |)`: the chunks between the literal vertical bars.  A
+/// bar is its own atom from 20240620; earlier text may join it to a chunk.
+std::optional<StringList> embedded_data(Ctx& c, const List& l, const std::string& path) {
+    std::vector<std::string> tokens;
+    for (const auto& a : l.args) {
+        if (!a.is_atom() || a.atom().quoted) {
+            c.pc.report(ErrorCode::InvalidValue, where(path, a.position()),
+                        "embedded file data is unquoted base64 between | atoms, found " + describe(a));
+            return std::nullopt;
+        }
+        std::string_view text = a.atom().value;
+        while (!text.empty()) {
+            const auto bar = text.find('|');
+            if (bar != 0) {
+                tokens.emplace_back(text.substr(0, bar));
+            }
+            if (bar == std::string_view::npos) {
+                break;
+            }
+            tokens.emplace_back("|");
+            text.remove_prefix(bar + 1);
+        }
+    }
+    if (tokens.size() < 2 || tokens.front() != "|" || tokens.back() != "|") {
+        c.pc.report(ErrorCode::InvalidValue, where(path, l.position),
+                    "embedded file data must be delimited by | atoms: (data | CHUNK... |)");
+        return std::nullopt;
+    }
+    StringList chunks;
+    for (std::size_t i = 1; i + 1 < tokens.size(); ++i) {
+        if (!is_base64(tokens[i])) {
+            c.pc.report(ErrorCode::InvalidValue, where(path, l.position),
+                        "embedded file data chunk \"" + tokens[i] + "\" is not base64");
+            return std::nullopt;
+        }
+        chunks.push_back(std::move(tokens[i]));
+    }
+    return chunks;
+}
+
+std::optional<EmbeddedFile> embedded_file(Ctx& c, const List& l, const std::string& path) {
+    EmbeddedFile f;
+    Members m(c, l, path);
+    m.on("name", [&](const List& v, const std::string& at) {
+        auto name = single_string(c, v, at);
+        if (name) {
+            f.name = std::move(*name);
+        }
+        return name.has_value();
+    });
+    m.on("type", [&](const List& v, const std::string&) {
+        f.type = *embedded_file_type(v.args[0].atom().value); // checked by supported_file()
+        return true;
+    });
+    m.on("data", [&](const List& v, const std::string& at) {
+        f.data = embedded_data(c, v, at);
+        return f.data.has_value();
+    });
+    m.string("checksum", f.checksum);
+    m.run(0, f.extra);
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return f;
+}
+
+std::optional<std::vector<EmbeddedFileEntry>> embedded_files(Ctx& c, const List& l, const std::string& path) {
+    std::vector<EmbeddedFileEntry> out;
+    std::size_t index = 0;
+    for (const auto& n : l.args) {
+        if (c.pc.failed()) {
+            return std::nullopt;
+        }
+        if (!n.is_list() || !supported_file(n.list())) {
+            out.emplace_back(n); // unsupported records and comments, verbatim
+            continue;
+        }
+        bind_item<EmbeddedFileEntry, EmbeddedFile>(c, out, n, [&] {
+            return embedded_file(c, n.list(), path + "/file[" + std::to_string(index++) + "]");
+        });
+    }
+    return out;
+}
+
+/// From 20240620 `|` may not appear in an unquoted atom, except as the
+/// literal delimiter atoms of embedded-file data (checked when it is bound).
+void check_schematic_bars(Ctx& c, const List& root, const std::string& path) {
+    List outside(root.head);
+    outside.position = root.position;
+    for (const auto& n : root.args) {
+        if (!n.is_list()) {
+            outside.args.push_back(n);
+        } else if (n.list().head != "embedded_files") {
+            check_bars(c, n.list(), path, sch_versions::bar_delimits_atoms);
+        } else {
+            List files(n.list().head);
+            for (const auto& f : n.list().args) {
+                if (!f.is_list() || f.list().head != "file") {
+                    files.args.push_back(f);
+                    continue;
+                }
+                List file(f.list().head);
+                file.position = f.list().position;
+                for (const auto& member : f.list().args) {
+                    if (!member.is_list() || member.list().head != "data") {
+                        file.args.push_back(member);
+                    }
+                }
+                files.args.emplace_back(std::move(file));
+            }
+            outside.args.emplace_back(std::move(files));
+        }
+        if (c.pc.failed()) {
+            return;
+        }
+    }
+    check_bars(c, outside, path, sch_versions::bar_delimits_atoms);
+}
+
 // --- upgrading older schematics ------------------------------------------------
+
+/// The last UUID of an instance path.
+std::string_view final_uuid(std::string_view path) {
+    const auto slash = path.rfind('/');
+    return slash == std::string_view::npos ? path : path.substr(slash + 1);
+}
+
+template <class T>
+T* item_with_uuid(Schematic& s, std::string_view uuid) {
+    if (uuid.empty()) {
+        return nullptr;
+    }
+    for (auto& item : s.items) {
+        if (auto* v = std::get_if<T>(&item); v && v->uuid && *v->uuid == uuid) {
+            return v;
+        }
+    }
+    return nullptr;
+}
+
+/// The entry for `path` in project `name` of an `instances` list, created
+/// (with project and list) when missing.
+template <class Path>
+Path& instance_entry(Opt<std::vector<InstanceProject<Path>>>& instances, const std::string& name,
+                     const std::string& path) {
+    auto& projects = instances ? *instances : instances.emplace();
+    auto project = std::ranges::find_if(projects, [&](const auto& p) { return p.name == name; });
+    if (project == projects.end()) {
+        projects.push_back(InstanceProject<Path>{name, {}, {}});
+        project = std::prev(projects.end());
+    }
+    auto entry = std::ranges::find_if(project->paths, [&](const Path& e) { return e.path == path; });
+    if (entry == project->paths.end()) {
+        Path fresh;
+        fresh.path = path;
+        project->paths.push_back(std::move(fresh));
+        entry = std::prev(project->paths.end());
+    }
+    return *entry;
+}
+
+/// Move historical root instance stores to the sheets and symbols they name.
+/// Entries for objects in other files of the hierarchy stay at the root.
+void upgrade_instances(Ctx& c, Schematic& s) {
+    if (s.sheet_instances && c.version < sch_versions::per_sheet_instances) {
+        std::vector<SheetInstance> kept;
+        for (auto& entry : *s.sheet_instances) {
+            if (c.version < sch_versions::per_symbol_instances && s.uuid) {
+                entry.path = "/" + *s.uuid + (entry.path == "/" ? "" : entry.path);
+            }
+            auto* sheet = item_with_uuid<SchSheet>(s, final_uuid(entry.path));
+            if (!sheet) {
+                kept.push_back(std::move(entry));
+                continue;
+            }
+            auto& target = instance_entry(sheet->instances, c.project_name, entry.path);
+            if (entry.page) {
+                target.page = std::move(entry.page);
+            }
+            target.extra.insert(target.extra.end(), entry.extra.begin(), entry.extra.end());
+        }
+        s.sheet_instances = kept.empty() ? std::nullopt : std::optional(std::move(kept));
+    }
+    if (s.symbol_instances && c.version < sch_versions::current) {
+        std::vector<LegacySymbolInstance> kept;
+        for (auto& entry : *s.symbol_instances) {
+            auto* symbol = item_with_uuid<SchSymbol>(s, final_uuid(entry.path));
+            if (!symbol) {
+                kept.push_back(std::move(entry));
+                continue;
+            }
+            auto& target = instance_entry(symbol->instances, c.project_name, entry.path);
+            if (entry.reference) {
+                target.reference = std::move(entry.reference);
+            }
+            if (entry.unit) {
+                target.unit = entry.unit;
+            }
+            target.extra.insert(target.extra.end(), entry.extra.begin(), entry.extra.end());
+            if (entry.value) {
+                set_field(*symbol, "Value", value_text(c, std::move(*entry.value)));
+            }
+            if (entry.footprint) {
+                set_field(*symbol, "Footprint", untilde(c, std::move(*entry.footprint)));
+            }
+        }
+        s.symbol_instances = kept.empty() ? std::nullopt : std::optional(std::move(kept));
+    }
+}
 
 void upgrade_spellings(Ctx& c, List& root, const std::string& path) {
     for (auto& child : root.args) {
@@ -1461,35 +1913,6 @@ void upgrade_spellings(Ctx& c, List& root, const std::string& path) {
                         "(paper ...) begins at format " + std::to_string(sch_versions::paper_spelling) +
                             "; a schematic of format " + std::to_string(c.version) + " uses (page ...)");
         }
-    }
-}
-
-/// Conversions the specification requires but does not define.
-void record_blockers(Ctx& c, const Schematic& s) {
-    if (c.version >= sch_versions::current) {
-        return;
-    }
-    const auto block = [&](const std::string& why) {
-        c.blockers.push_back(Error{ErrorCode::ConversionRefused,
-                                   "kicad_sch: a schematic of format " + std::to_string(c.version) +
-                                       " cannot be written in the current format: " + why});
-    };
-    if (c.version < sch_versions::modern_overbar) {
-        block("its overbar notation must be converted, and the old notation is not specified");
-    }
-    if (c.version < sch_versions::instance_locations) {
-        block("its instance data must be moved from historical locations, which are not specified");
-    }
-    if (s.symbol_instances) {
-        block("its legacy symbol_instances must be moved into each symbol's instances; the mapping is not "
-              "specified");
-    }
-    if (c.saw_image && c.version < sch_versions::image_scale) {
-        block("its image scales must be converted to preserve displayed size, and the conversion is not "
-              "specified");
-    }
-    if (c.saw_variant && c.version < sch_versions::current_variants) {
-        block("its variant lists must be rewritten in the current form, which is not specified");
     }
 }
 
@@ -1531,7 +1954,7 @@ std::optional<Schematic> bind_schematic(Ctx& c, const List& root) {
     }
     c.version = *version;
     if (c.version >= sch_versions::bar_delimits_atoms) {
-        check_bars(c, root, path, sch_versions::bar_delimits_atoms);
+        check_schematic_bars(c, root, path);
         if (c.pc.failed()) {
             return std::nullopt;
         }
@@ -1625,6 +2048,13 @@ std::optional<Schematic> bind_schematic(Ctx& c, const List& root) {
             }
             continue;
         }
+        if (l.head == "embedded_files") {
+            if (once("embedded_files")) {
+                s.embedded_files = embedded_files(c, l, at);
+                keep_if_failed(s.embedded_files.has_value());
+            }
+            continue;
+        }
         if (l.head == "symbol") {
             bind_item<SchItem, SchSymbol>(c, s.items, n, [&] { return symbol(c, l, at); });
         } else if (l.head == "wire" || l.head == "bus") {
@@ -1684,7 +2114,8 @@ std::optional<Schematic> bind_schematic(Ctx& c, const List& root) {
             }
         }
     }
-    record_blockers(c, s);
+    // Instance stores are moved once the root UUID is known.
+    upgrade_instances(c, s);
     s.upgrade_blockers = std::move(c.blockers);
     return s;
 }

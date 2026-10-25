@@ -67,6 +67,10 @@ enum class Validation {
 
 struct ReadOptions {
     Validation validation = Validation::Strict;
+    /// Schematics only: the name of the project that contains the schematic.
+    /// Instance data converted from legacy root stores is filed under this
+    /// project name (empty when there is no project context).
+    std::string project_name{};
 };
 
 struct WriteOptions {

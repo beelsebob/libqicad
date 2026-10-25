@@ -1162,6 +1162,8 @@ void show_sch_text(Printer& p, const kicad::SchText& t) {
         for (const auto& prop : t.properties) {
             show_sch_property(p, prop);
         }
+        p.field("locked", t.locked);
+        show_custom(p, t.custom_properties);
         show_verbatim(p, t.extra);
     });
 }
@@ -1219,7 +1221,6 @@ void show_lib_pin(Printer& p, const kicad::LibPin& pin) {
                       p.line(std::format("alternate {}: {} {}", fmt(alt.name), name_of(types, alt.type),
                                          name_of(styles, alt.style)));
                   }
-                  p.field("uuid", pin.uuid);
                   show_custom(p, pin.custom_properties);
                   show_verbatim(p, pin.extra);
               });
@@ -1387,11 +1388,15 @@ void show_schematic(Printer& p, const std::filesystem::path& file, const kicad::
                             p.field("diameter", v.diameter, "mm");
                             p.field("color", v.color);
                             p.field("uuid", v.uuid);
+                            p.field("locked", v.locked);
+                            show_custom(p, v.custom_properties);
                             show_verbatim(p, v.extra);
                         });
                     } else if constexpr (std::is_same_v<T, kicad::SchNoConnect>) {
                         p.section("No-connect at " + fmt(v.at), [&] {
                             p.field("uuid", v.uuid);
+                            p.field("locked", v.locked);
+                            show_custom(p, v.custom_properties);
                             show_verbatim(p, v.extra);
                         });
                     } else if constexpr (std::is_same_v<T, kicad::SchBusEntry>) {
@@ -1399,6 +1404,8 @@ void show_schematic(Printer& p, const std::filesystem::path& file, const kicad::
                             p.field("displacement", v.size);
                             show_stroke(p, v.stroke);
                             p.field("uuid", v.uuid);
+                            p.field("locked", v.locked);
+                            show_custom(p, v.custom_properties);
                             show_verbatim(p, v.extra);
                         });
                     } else if constexpr (std::is_same_v<T, kicad::SchText>) {
@@ -1500,6 +1507,29 @@ void show_schematic(Printer& p, const std::filesystem::path& file, const kicad::
             p.section("Legacy symbol instances", [&] {
                 for (const auto& e : *s.symbol_instances) {
                     p.line(fmt(e.path) + (e.reference ? " " + fmt(*e.reference) : std::string()));
+                }
+            });
+        }
+        if (s.embedded_files) {
+            static constexpr std::array<std::string_view, 5> types = {"datasheet", "font", "model", "worksheet",
+                                                                      "other"};
+            p.section(std::format("Embedded files ({})", s.embedded_files->size()), [&] {
+                for (const auto& entry : *s.embedded_files) {
+                    if (std::holds_alternative<kicad::sexpr::Node>(entry)) {
+                        p.line("[kept verbatim] " + fmt(std::get<kicad::sexpr::Node>(entry)));
+                        continue;
+                    }
+                    const auto& f = std::get<kicad::EmbeddedFile>(entry);
+                    std::size_t chars = 0;
+                    for (const auto& chunk : f.data.value_or(kicad::StringList{})) {
+                        chars += chunk.size();
+                    }
+                    p.section(std::format("File {} ({}{})", fmt(f.name), name_of(types, f.type),
+                                          f.data ? std::format(", {} base64 characters", chars) : ", no data"),
+                              [&] {
+                                  p.field("checksum", f.checksum);
+                                  show_verbatim(p, f.extra);
+                              });
                 }
             });
         }

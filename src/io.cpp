@@ -620,7 +620,7 @@ Result<ReadResult<Schematic>> schematic_from_sexpr(const std::vector<sexpr::Node
         return std::unexpected(root.error());
     }
     detail::ParseContext pc(options.validation);
-    detail::sch::Ctx ctx(pc);
+    detail::sch::Ctx ctx(pc, options.project_name);
     auto bound = detail::sch::bind_schematic(ctx, document[*root].list());
     if (pc.failed()) {
         return std::unexpected(*pc.fatal());

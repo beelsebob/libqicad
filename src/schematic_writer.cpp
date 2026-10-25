@@ -185,6 +185,8 @@ public:
             l.add(color(*j.color));
         }
         uuid(l, j.uuid);
+        opt_bool(l, "locked", j.locked);
+        custom(l, j.custom_properties);
         extra(l, j.extra);
         return l;
     }
@@ -193,6 +195,8 @@ public:
         List l("no_connect");
         l.add(placement(n.at));
         uuid(l, n.uuid);
+        opt_bool(l, "locked", n.locked);
+        custom(l, n.custom_properties);
         extra(l, n.extra);
         return l;
     }
@@ -203,6 +207,8 @@ public:
         opt_point(l, "size", b.size);
         opt_stroke(l, b.stroke);
         uuid(l, b.uuid);
+        opt_bool(l, "locked", b.locked);
+        custom(l, b.custom_properties);
         extra(l, b.extra);
         return l;
     }
@@ -227,6 +233,8 @@ public:
         opt_effects(l, t.effects);
         uuid(l, t.uuid);
         properties(l, t.properties);
+        opt_bool(l, "locked", t.locked);
+        custom(l, t.custom_properties);
         extra(l, t.extra);
         return l;
     }
@@ -509,9 +517,39 @@ public:
             a.symbol(pick(pin_styles, alt.style));
             l.add(std::move(a));
         }
-        uuid(l, pin.uuid);
         custom(l, pin.custom_properties);
         extra(l, pin.extra);
+        return l;
+    }
+
+    List embedded_files(const std::vector<EmbeddedFileEntry>& files) {
+        static constexpr std::array<std::string_view, 5> types = {"datasheet", "font", "model", "worksheet",
+                                                                  "other"};
+        List l("embedded_files");
+        for (const auto& entry : files) {
+            if (std::holds_alternative<Node>(entry)) {
+                l.add(std::get<Node>(entry));
+                continue;
+            }
+            const auto& f = std::get<EmbeddedFile>(entry);
+            List file("file");
+            file.add(string_form("name", f.name));
+            List type("type");
+            type.symbol(pick(types, f.type));
+            file.add(std::move(type));
+            if (f.data) {
+                List data("data");
+                data.symbol("|");
+                for (const auto& chunk : *f.data) {
+                    data.symbol(chunk);
+                }
+                data.symbol("|");
+                file.add(std::move(data));
+            }
+            opt_string(file, "checksum", f.checksum);
+            extra(file, f.extra);
+            l.add(std::move(file));
+        }
         return l;
     }
 
@@ -688,6 +726,9 @@ Result<sexpr::List> encode_schematic(const Schematic& schematic, std::int64_t ve
             si.add(std::move(path));
         }
         root.add(std::move(si));
+    }
+    if (schematic.embedded_files) {
+        root.add(e.embedded_files(*schematic.embedded_files));
     }
     if (e.error()) {
         return std::unexpected(*e.error());

@@ -11,7 +11,7 @@ Supported formats (the only ones currently specified):
 | `*.kicad_pro` (portable project settings, JSON) | `kicad::Project` | schema 4 |
 | `*.kicad_prl` (per-user local state, JSON) | `kicad::LocalState` | schema 7 |
 | `*.kicad_pcb` (board, S-expression) | `kicad::Board` | reads ≤ 20261018 |
-| `*.kicad_sch` (schematic, S-expression) | `kicad::Schematic` | reads ≤ 20261015 (initial spec) |
+| `*.kicad_sch` (schematic, S-expression) | `kicad::Schematic` | reads ≤ 20261015 |
 
 A generic, lossless S-expression layer (`kicad/sexpr.hpp`) underlies the board
 and schematic codecs and can be used on its own. Value types shared by both
@@ -20,8 +20,10 @@ and schematic codecs and can be used on its own. Value types shared by both
 
 ## Building
 
-Requires CMake ≥ 3.25, a C++23 compiler with `<expected>` and nlohmann_json ≥ 3.11
-(found with `find_package`, or downloaded when `KICAD_RW_FETCH_JSON=ON`).
+Requires CMake ≥ 3.25, a C++23 compiler with `<expected>`, nlohmann_json ≥ 3.11
+(found with `find_package`, or downloaded when `KICAD_RW_FETCH_JSON=ON`), libpng
+and libjpeg (used only to read image resolution when old schematics are
+upgraded).
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -32,7 +34,8 @@ cmake --build build && ctest --test-dir build
 ```
 
 Options: `KICAD_RW_BUILD_TESTS`, `KICAD_RW_BUILD_TOOLS`, `KICAD_RW_WARNINGS_AS_ERRORS`,
-`KICAD_RW_FETCH_JSON`. The library installs a CMake package:
+`KICAD_RW_FETCH_JSON`, `KICAD_RW_WITH_JPEG` (default on; when off, JPEG images in
+old schematics keep their stored scale). The library installs a CMake package:
 `find_package(kicad_rw)` → `kicad_rw::kicad_rw`.
 
 ## Usage
@@ -197,11 +200,13 @@ Implemented from `Schematic File Format.md`; see
 specification still needs.
 
 * **Typed:** everything with a layout in the specification:
-  - header and metadata, plus `sheet_instances`, `symbol_instances` and
-    `embedded_fonts`;
+  - header and metadata, plus `sheet_instances`, `symbol_instances`,
+    `embedded_fonts` and `embedded_files` (the base64 chunks between the `|`
+    atoms are kept as they are; the payload is not decompressed);
   - library symbols: `extends`, `power`, `pin_names`, `pin_numbers`,
     `body_styles`, flags, properties, and bodies with graphics, text, text boxes
-    and pins with alternates; `body_unit_and_style()` decodes body names;
+    and pins with alternates; `body_unit_and_style()` decodes body names
+    (`LIBRARY-ID_UNIT_STYLE`, with the full `lib:item` ID);
   - placed symbols with their pins and `instances`, and sheets with their pins
     and `instances`;
   - wires and buses, all seven shapes including line endings, junctions,
@@ -209,9 +214,11 @@ specification still needs.
   - text boxes, tables and cells, images, rule areas, groups, bus aliases and
     net chains.
 
-  `custom_property`, `fields_autoplaced` and effects `hyperlink` are typed where
-  the layouts allow them.
-* **Kept verbatim:** variant lists, `embedded_files`, and every unknown member.
+  `custom_property`, `locked`, `fields_autoplaced` and effects `hyperlink` are
+  typed where the layouts allow them.
+* **Kept verbatim:** variant lists, embedded-file records without a name or with
+  an unknown type, and every unknown member (including a `uuid` on a library
+  pin, which has none, and `tstamp`, which is not a schematic spelling).
 * **Validation:** strict by default. UUIDs are required in current files.
   Placed-symbol `unit`, `body_style` and the five assembly flags are required at
   version 20261015. Values are not range-checked.
@@ -219,20 +226,34 @@ specification still needs.
   - `page` → `paper`;
   - `unconnected` → `no_connect`;
   - a literal `~` becomes an empty property or pin string (before 20250318);
-  - bare `hide` is accepted where the specification allows it;
-  - field `id` is dropped (before 20220929);
-  - text box `start`/`end` → `at`/`size`;
+  - bare `hide` is accepted where the specification allows it, and absent-value
+    `show_name`, `do_not_autoplace`, `locked` and `fields_autoplaced` mean yes;
+  - field `id` is inert and dropped (any version);
+  - old `~TEXT~` overbars become `~{TEXT}` in text, labels, sheet pins, pin
+    names and numbers and Value fields (before 20210606), and in bus aliases
+    (before 20210621);
+  - text box `start`/`end` → `at` (angle 0)/`size`;
   - the first format's sheet fields are renamed to `Sheetname`/`Sheetfile`;
   - new UUIDs are allocated for files that predate them, including the root, and
-    the untrusted 20210126 pin UUIDs are regenerated.
-* **Conversions that block writing.** The specification requires these but does
-  not say how to do them. Each is recorded in `Schematic::upgrade_blockers`, and
-  writing fails with `ConversionRefused`:
-  - overbar notation (before 20210621);
-  - historical instance-data locations (before 20221126);
-  - legacy `symbol_instances` migration;
-  - image scale (images before 20260623);
-  - variant-list rewriting (variants before 20260326).
+    the untrusted 20210126 placed-pin UUIDs are reallocated;
+  - `default_instance` (from 20220404) is copied to the symbol's Reference,
+    Value and Footprint fields and unit, and not written;
+  - instance `value`/`footprint` (before 20221126) move to the symbol's fields;
+  - root `symbol_instances` (older files) and root `sheet_instances` (before
+    20221110; paths before 20221002 prefixed with the root UUID) move to the
+    symbols and sheets they name, under `ReadOptions::project_name`. A field the
+    symbol lacks is added hidden at the symbol's position. Entries naming
+    objects in other files stay at the root;
+  - variant `in_bom` is inverted (before 20260306).
+  - image scales (before 20260623) are converted to keep the displayed size,
+    using the horizontal resolution libpng (PNG `pHYs`) or libjpeg (JFIF
+    density) reports; a PNG `pHYs` with unit 0 (aspect ratio only) counts as no
+    resolution. A missing scale counts as 1, and a converted scale of exactly 1
+    is omitted. An image neither library can read keeps its stored scale.
+
+  Every conversion the specification requires is implemented, so
+  `Schematic::upgrade_blockers` stays empty and old files write in the
+  current format.
 * **Writer policy:** the version is always 20261015. Labels, placed symbols and
   library pins must have cardinal angles; non-cardinal angles are kept on read
   but rejected by strict writing.

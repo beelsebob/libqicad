@@ -7,10 +7,10 @@
 // objects keep unrecognised members in `extra`.
 //
 // Schematics are always written in the current format (sch_versions::current)
-// and older files are converted while they are read.  Where the specification
-// requires a conversion without defining it, the reason is recorded in
-// `Schematic::upgrade_blockers` and writing fails with
-// ErrorCode::ConversionRefused.
+// and older files are converted while they are read.  A conversion that cannot
+// be carried out would be recorded in `Schematic::upgrade_blockers`, making
+// writing fail with ErrorCode::ConversionRefused; every conversion the
+// specification currently requires is implemented, so the list stays empty.
 #pragma once
 
 #include <cstdint>
@@ -36,18 +36,23 @@ inline constexpr std::int64_t oldest = 20200310;
 inline constexpr std::int64_t paper_spelling = 20200506;      ///< `page` -> `paper`
 inline constexpr std::int64_t pin_no_connect = 20210123;      ///< `unconnected` -> `no_connect`
 inline constexpr std::int64_t item_uuids = 20210125;          ///< Item and pin UUIDs introduced
-inline constexpr std::int64_t untrusted_pin_uuids = 20210126; ///< Placed-pin UUIDs regenerated
+inline constexpr std::int64_t untrusted_pin_uuids = 20210126; ///< Placed-pin UUIDs reallocated
 inline constexpr std::int64_t root_uuid = 20210406;           ///< Root UUID introduced
-inline constexpr std::int64_t modern_overbar = 20210621;      ///< Old overbar notation before this
+inline constexpr std::int64_t overbar_text = 20210606;        ///< `~TEXT~` overbars in text before this
+inline constexpr std::int64_t overbar_bus_alias = 20210621;   ///< ...and in bus aliases before this
 inline constexpr std::int64_t junction_uuid = 20211123;       ///< Junction UUIDs introduced
 inline constexpr std::int64_t text_box_at_size = 20220328;    ///< Text box start/end -> at/size
-inline constexpr std::int64_t field_id_legacy = 20220929;     ///< Property `id` dropped
-inline constexpr std::int64_t instance_locations = 20221126;  ///< Instance data in current places
+inline constexpr std::int64_t default_instance = 20220404;    ///< Placed-symbol `default_instance`
+inline constexpr std::int64_t field_id_legacy = 20220929;     ///< Property `id` became inert
+inline constexpr std::int64_t image_fixed_ppi = 20230121;     ///< Image scale assumed 300 PPI up to this
+inline constexpr std::int64_t per_symbol_instances = 20221002; ///< Symbol instances under each symbol
+inline constexpr std::int64_t per_sheet_instances = 20221110; ///< Sheet instances under each sheet
+inline constexpr std::int64_t instance_value_footprint = 20221126; ///< Instance value/footprint removed
 inline constexpr std::int64_t bar_delimits_atoms = 20240620;  ///< `|` delimits atoms
 inline constexpr std::int64_t normalized_hide = 20241004;     ///< Bare `hide` before this
 inline constexpr std::int64_t literal_tilde = 20250318;       ///< `~` meant "empty" before this
 inline constexpr std::int64_t table_cell_uuids = 20250425;    ///< Table-cell UUIDs introduced
-inline constexpr std::int64_t current_variants = 20260326;    ///< Current variant lists
+inline constexpr std::int64_t variant_bom_semantics = 20260306; ///< Variant `in_bom` inverted before this
 inline constexpr std::int64_t image_scale = 20260623;         ///< Image-scale correction
 } // namespace sch_versions
 
@@ -161,6 +166,8 @@ struct SchJunction {
     Opt<double> diameter;
     Opt<Color> color;
     Opt<std::string> uuid;
+    Opt<bool> locked;
+    CustomProperties custom_properties;
     Extra extra;
 
     friend bool operator==(const SchJunction&, const SchJunction&) = default;
@@ -169,6 +176,8 @@ struct SchJunction {
 struct SchNoConnect {
     Placement at;
     Opt<std::string> uuid;
+    Opt<bool> locked;
+    CustomProperties custom_properties;
     Extra extra;
 
     friend bool operator==(const SchNoConnect&, const SchNoConnect&) = default;
@@ -180,6 +189,8 @@ struct SchBusEntry {
     Opt<Point> size;
     Opt<Stroke> stroke;
     Opt<std::string> uuid;
+    Opt<bool> locked;
+    CustomProperties custom_properties;
     Extra extra;
 
     friend bool operator==(const SchBusEntry&, const SchBusEntry&) = default;
@@ -192,7 +203,8 @@ enum class SchTextKind { Text, Label, GlobalLabel, HierarchicalLabel, DirectiveL
 enum class LabelShape { Input, Output, Bidirectional, TriState, Passive, Dot, Round, Diamond, Rectangle };
 
 /// `text` and the labels: `(KIND "TEXT" ...)`.  Label angles must be
-/// cardinal when written.
+/// cardinal when written.  Text from files before 20210606 has its `~TEXT~`
+/// overbars converted to `~{TEXT}`.
 struct SchText {
     SchTextKind kind = SchTextKind::Text;
     std::string text;
@@ -204,6 +216,8 @@ struct SchText {
     Opt<Effects> effects;
     Opt<std::string> uuid;
     std::vector<SchProperty> properties; ///< Label fields.
+    Opt<bool> locked;
+    CustomProperties custom_properties;
     Extra extra;
 
     friend bool operator==(const SchText&, const SchText&) = default;
@@ -220,7 +234,8 @@ struct Margins {
 };
 
 /// `(text_box "TEXT" (exclude_from_sim ..) (at X Y A) (size W H) ...)`.
-/// Older `(start)`/`(end)` boxes are converted to `at`/`size` on read.
+/// Older `(start)`/`(end)` boxes are converted to `at` (angle 0) and `size`
+/// on read.
 struct SchTextBox {
     std::string text;
     Opt<bool> exclude_from_sim;
@@ -296,7 +311,10 @@ struct SchTable {
     friend bool operator==(const SchTable&, const SchTable&) = default;
 };
 
-/// `(image (at X Y) [(scale S)] (uuid U) (data BASE64-CHUNK ...) ...)`
+/// `(image (at X Y) [(scale S)] (uuid U) (data BASE64-CHUNK ...) ...)`.
+/// For files before 20260623 the scale is converted on read to keep the
+/// displayed size, from the horizontal resolution libpng or libjpeg reports;
+/// an image neither can read keeps its stored scale.
 struct SchImage {
     Placement at;
     Opt<double> scale;
@@ -359,7 +377,9 @@ struct NetChain {
 // ---------------------------------------------------------------------------
 
 /// `(path UUID-PATH (reference R) (unit N) [(variant ...)]...)` under a
-/// symbol's `instances`.  Variant lists are kept verbatim in `extra`.
+/// symbol's `instances`.  Variant lists are kept verbatim in `extra` (with
+/// `in_bom` inverted for files before 20260306, whose bit had the opposite
+/// meaning).
 struct SymbolInstance {
     std::string path;
     Opt<std::string> reference;
@@ -389,7 +409,8 @@ struct InstanceProject {
     friend bool operator==(const InstanceProject&, const InstanceProject&) = default;
 };
 
-/// Legacy root-level `(symbol_instances (path ...) ...)` entry.
+/// Legacy root-level `(symbol_instances (path ...) ...)` entry.  The path is
+/// the full instance path, ending in the placed symbol's UUID.
 struct LegacySymbolInstance {
     std::string path;
     Opt<std::string> reference;
@@ -413,7 +434,8 @@ struct Mirror {
     friend bool operator==(const Mirror&, const Mirror&) = default;
 };
 
-/// A placed pin: exactly `(pin NUMBER (uuid U) [(alternate NAME)])`.
+/// A placed pin: exactly `(pin NUMBER (uuid U) [(alternate NAME)])`.  The
+/// UUID is the placed pin's own identity (library pins have none).
 struct SchSymbolPin {
     std::string number;
     Opt<std::string> uuid;
@@ -516,7 +538,7 @@ struct PinText {
 };
 
 /// `(pin ELECTRICAL-TYPE GRAPHICAL-STYLE ...)` in a library body.  The
-/// angle must be cardinal when written.
+/// angle must be cardinal when written.  Library pins have no UUID.
 struct LibPin {
     PinElectricalType type = PinElectricalType::Passive;
     PinGraphicStyle style = PinGraphicStyle::Line;
@@ -526,7 +548,6 @@ struct LibPin {
     Opt<PinText> number;
     Opt<bool> hide;
     std::vector<PinAlternate> alternates;
-    Opt<std::string> uuid;
     CustomProperties custom_properties;
     Extra extra;
 
@@ -537,7 +558,8 @@ struct LibPin {
 using LibBodyItem = std::variant<SchGraphic, SchText, SchTextBox, LibPin, sexpr::Node>;
 
 /// A nested `(symbol BODY-NAME ...)` body.  The name encodes the unit and
-/// body style; see body_unit_and_style().
+/// body style as `LIBRARY-ID_UNIT_STYLE`, where LIBRARY-ID is the complete
+/// cached ID (library prefix included); see body_unit_and_style().
 struct LibSymbolBody {
     std::string name;
     std::vector<LibBodyItem> items;
@@ -604,6 +626,30 @@ struct LibSymbol {
 using LibraryEntry = std::variant<LibSymbol, sexpr::Node>;
 
 // ---------------------------------------------------------------------------
+// Embedded files
+// ---------------------------------------------------------------------------
+
+enum class EmbeddedFileType { Datasheet, Font, Model, Worksheet, Other };
+
+/// `(file (name N) (type TYPE) [(data | CHUNK... |)] (checksum C))` in
+/// `embedded_files`.  `data` holds the base64 chunks between the literal `|`
+/// atoms; concatenated and decoded they are the compressed payload.  The
+/// checksum applies to the decoded file and is never recomputed.
+struct EmbeddedFile {
+    std::string name;
+    EmbeddedFileType type = EmbeddedFileType::Other;
+    Opt<StringList> data;
+    Opt<std::string> checksum;
+    Extra extra;
+
+    friend bool operator==(const EmbeddedFile&, const EmbeddedFile&) = default;
+};
+
+/// A child of `embedded_files`: a typed file, or a record kept verbatim
+/// (one without a name or of an unknown type, and comments).
+using EmbeddedFileEntry = std::variant<EmbeddedFile, sexpr::Node>;
+
+// ---------------------------------------------------------------------------
 // Document
 // ---------------------------------------------------------------------------
 
@@ -625,13 +671,22 @@ struct Schematic {
     Opt<TitleBlock> title_block;
     Opt<std::vector<LibraryEntry>> lib_symbols; ///< Ids must be unique.
     std::vector<SchItem> items;
+    /// Root sheet instances.  In files before 20221110 these held the whole
+    /// hierarchy: entries naming a sheet in this file are moved to that
+    /// sheet's `instances` on read (paths before 20221002 are first prefixed
+    /// with the root UUID).
     Opt<std::vector<SheetInstance>> sheet_instances;
-    /// Legacy root annotation store (older files).
+    /// Legacy root annotation store.  In files older than the current format
+    /// each entry naming a placed symbol in this file is moved to that
+    /// symbol's `instances` on read (under ReadOptions::project_name), with
+    /// its value and footprint moved to the symbol's fields; entries naming
+    /// symbols in other files remain here.
     Opt<std::vector<LegacySymbolInstance>> symbol_instances;
     Opt<bool> embedded_fonts;
-    /// Conversions an older file needs that the specification does not
-    /// define.  While non-empty the schematic cannot be written; an
-    /// application that has resolved them itself may clear the list.
+    Opt<std::vector<EmbeddedFileEntry>> embedded_files;
+    /// Conversions an older file needs that cannot be carried out.  While
+    /// non-empty the schematic cannot be written; an application that has
+    /// resolved them itself may clear the list.
     std::vector<Error> upgrade_blockers;
     std::vector<sexpr::Comment> leading_comments;
     std::vector<sexpr::Comment> trailing_comments;

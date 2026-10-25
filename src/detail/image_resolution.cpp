@@ -1,0 +1,176 @@
+// Image resolution through libpng and libjpeg.  Only the image header is
+// read; the libraries report errors by longjmp, so the functions that call
+// them hold only trivially destructible locals.
+#include "detail/image_resolution.hpp"
+
+#include <array>
+#include <csetjmp>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio> // jpeglib.h needs FILE
+#include <cstring>
+
+#include <png.h>
+#ifdef KICAD_RW_WITH_JPEG
+#include <jpeglib.h>
+#endif
+
+namespace kicad::detail {
+
+std::optional<std::vector<unsigned char>> decode_base64(std::string_view text) {
+    static constexpr std::array<std::int8_t, 256> values = [] {
+        std::array<std::int8_t, 256> v{};
+        v.fill(-1);
+        constexpr std::string_view alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        for (std::size_t i = 0; i < alphabet.size(); ++i) {
+            v[static_cast<unsigned char>(alphabet[i])] = static_cast<std::int8_t>(i);
+        }
+        return v;
+    }();
+    if (text.size() % 4 != 0) {
+        return std::nullopt;
+    }
+    std::vector<unsigned char> out;
+    out.reserve(text.size() / 4 * 3);
+    for (std::size_t i = 0; i < text.size(); i += 4) {
+        const bool last = i + 4 == text.size();
+        std::uint32_t group = 0;
+        int padding = 0;
+        for (std::size_t j = 0; j < 4; ++j) {
+            const char ch = text[i + j];
+            if (ch == '=' && last && j >= 2 && (j == 3 || text[i + 3] == '=')) {
+                ++padding;
+                group <<= 6;
+                continue;
+            }
+            const std::int8_t v = values[static_cast<unsigned char>(ch)];
+            if (v < 0 || padding > 0) {
+                return std::nullopt;
+            }
+            group = (group << 6) | static_cast<std::uint32_t>(v);
+        }
+        out.push_back(static_cast<unsigned char>(group >> 16));
+        if (padding < 2) {
+            out.push_back(static_cast<unsigned char>(group >> 8));
+        }
+        if (padding < 1) {
+            out.push_back(static_cast<unsigned char>(group));
+        }
+    }
+    return out;
+}
+
+namespace {
+
+// --- PNG -------------------------------------------------------------------------
+
+struct PngInput {
+    const unsigned char* data;
+    std::size_t size;
+    std::size_t offset;
+};
+
+void png_read_memory(png_structp png, png_bytep out, png_size_t length) {
+    auto* input = static_cast<PngInput*>(png_get_io_ptr(png));
+    if (length > input->size - input->offset) {
+        png_error(png, "truncated image");
+    }
+    std::memcpy(out, input->data + input->offset, length);
+    input->offset += length;
+}
+
+[[noreturn]] void png_fail(png_structp png, png_const_charp) {
+    png_longjmp(png, 1);
+}
+
+void png_ignore_warning(png_structp, png_const_charp) {}
+
+bool png_resolution(const unsigned char* data, std::size_t size, ImageResolution& out) {
+    if (size < 8 || png_sig_cmp(data, 0, 8) != 0) {
+        return false;
+    }
+    png_structp png = png_create_read_struct(PNG_LIBPNG_VER_STRING, nullptr, png_fail, png_ignore_warning);
+    if (png == nullptr) {
+        return false;
+    }
+    png_infop info = png_create_info_struct(png);
+    if (info == nullptr) {
+        png_destroy_read_struct(&png, nullptr, nullptr);
+        return false;
+    }
+    PngInput input{data, size, 0};
+    if (setjmp(png_jmpbuf(png)) != 0) {
+        png_destroy_read_struct(&png, &info, nullptr);
+        return false;
+    }
+    png_set_read_fn(png, &input, png_read_memory);
+    png_read_info(png, info);
+    png_uint_32 x = 0;
+    png_uint_32 y = 0;
+    int unit = PNG_RESOLUTION_UNKNOWN;
+    if (png_get_pHYs(png, info, &x, &y, &unit) != 0 && unit == PNG_RESOLUTION_METER) {
+        out.horizontal = static_cast<double>(x) / 100.0; // pixels per centimetre
+        out.unit = ResolutionUnit::PixelsPerCentimetre;
+    }
+    png_destroy_read_struct(&png, &info, nullptr);
+    return true;
+}
+
+// --- JPEG ------------------------------------------------------------------------
+
+#ifdef KICAD_RW_WITH_JPEG
+struct JpegError {
+    jpeg_error_mgr manager;
+    std::jmp_buf jump;
+};
+
+[[noreturn]] void jpeg_fail(j_common_ptr info) {
+    std::longjmp(reinterpret_cast<JpegError*>(info->err)->jump, 1);
+}
+
+void jpeg_ignore_message(j_common_ptr, int) {}
+void jpeg_ignore_output(j_common_ptr) {}
+
+bool jpeg_resolution(const unsigned char* data, std::size_t size, ImageResolution& out) {
+    jpeg_decompress_struct info{};
+    JpegError error{};
+    info.err = jpeg_std_error(&error.manager);
+    error.manager.error_exit = jpeg_fail;
+    error.manager.emit_message = jpeg_ignore_message;
+    error.manager.output_message = jpeg_ignore_output;
+    if (setjmp(error.jump) != 0) {
+        jpeg_destroy_decompress(&info);
+        return false;
+    }
+    jpeg_create_decompress(&info);
+    jpeg_mem_src(&info, const_cast<unsigned char*>(data), static_cast<unsigned long>(size));
+    if (jpeg_read_header(&info, TRUE) != JPEG_HEADER_OK) {
+        jpeg_destroy_decompress(&info);
+        return false;
+    }
+    if (info.density_unit == 1 || info.density_unit == 2) { // dots per inch / per centimetre
+        out.horizontal = static_cast<double>(info.X_density);
+        out.unit = info.density_unit == 2 ? ResolutionUnit::PixelsPerCentimetre : ResolutionUnit::PixelsPerInch;
+    }
+    jpeg_destroy_decompress(&info);
+    return true;
+}
+#endif
+
+} // namespace
+
+std::optional<ImageResolution> image_resolution(std::span<const unsigned char> bytes) {
+    ImageResolution out;
+    if (png_resolution(bytes.data(), bytes.size(), out)) {
+        return out;
+    }
+#ifdef KICAD_RW_WITH_JPEG
+    out = ImageResolution{};
+    if (jpeg_resolution(bytes.data(), bytes.size(), out)) {
+        return out;
+    }
+#endif
+    return std::nullopt;
+}
+
+} // namespace kicad::detail
