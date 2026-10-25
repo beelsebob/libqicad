@@ -598,7 +598,13 @@ auto unpacked = kicad::unpack_symbol_library(*packed);      // Result<SymbolLibr
   diagnostic says which is used.
 * **Writing** (`write_symbol_library_directory`) stores each member under its
   file name, atomically, as a complete document, so editing a symbol rewrites
-  the member it came from with the symbols it shares that file with.
+  the member it came from with the symbols it shares that file with. A member
+  unchanged since it was read is not rewritten: reading keeps a copy of each
+  member's document (`SymbolLibraryMember::source`), and a member still equal
+  to it, saved back to the file it came from, is left as it is (not
+  serialized or version-checked either). Saving into another directory writes
+  every member. The model is not updated by a save, so a member written once
+  is written again by the next save unless the directory is read again.
   Failing is preferred to losing data. Removing a member's last symbol
   (`remove_symbol`) removes the member and records its file in
   `removed_members`, and saving deletes that file; comments do not keep it.

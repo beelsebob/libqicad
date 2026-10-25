@@ -267,6 +267,12 @@ SymbolLibraryMember* SymbolLibraryDirectory::member_of(std::string_view name) {
     return const_cast<SymbolLibraryMember*>(std::as_const(*this).member_of(name));
 }
 
+bool SymbolLibraryMember::unchanged_in(const fs::path& directory) const {
+    std::error_code ec;
+    return source && source->library == library &&
+           fs::equivalent(source->path, member_path(directory, file_name), ec) && !ec;
+}
+
 std::vector<std::string> SymbolLibraryDirectory::symbol_names() const {
     std::set<std::string> names;
     for (const auto& member : members) {
@@ -294,7 +300,7 @@ Result<void> SymbolLibraryDirectory::add_symbol(LibSymbol symbol) {
                                                                     " would be stored as " + quoted_name(file_name) +
                                                                     ", which is another member's file"});
     }
-    SymbolLibraryMember member{std::move(file_name), SymbolLibrary::make_new()};
+    SymbolLibraryMember member{std::move(file_name), SymbolLibrary::make_new(), std::nullopt};
     member.library.symbols.emplace_back(std::move(symbol));
     const auto at = std::ranges::upper_bound(members, member.file_name, {}, &SymbolLibraryMember::file_name);
     members.insert(at, std::move(member));
@@ -384,7 +390,9 @@ Result<ReadResult<SymbolLibraryDirectory>> read_symbol_library_directory(const f
             diagnostic.message = quoted(file.path) + ": " + diagnostic.message;
             result.diagnostics.push_back(std::move(diagnostic));
         }
-        result.value.members.push_back(SymbolLibraryMember{std::move(file.file_name), std::move(read->value)});
+        SymbolLibraryMember member{std::move(file.file_name), std::move(read->value), std::nullopt};
+        member.source = SymbolLibraryMemberSource{std::move(file.path), member.library};
+        result.value.members.push_back(std::move(member));
     }
     for (auto& problem : library_problems(result.value, /*reading=*/true)) {
         if (options.validation == Validation::Strict) {
@@ -417,13 +425,21 @@ Result<void> write_symbol_library_directory(const fs::path& directory, const Sym
         }
     }
 
-    // Everything that can fail without touching a file is checked first.
-    std::vector<std::string> texts;
+    // Members unchanged since they were read from these very files are not
+    // rewritten.  Everything that can fail without touching a file is
+    // checked first.
+    std::vector<const SymbolLibraryMember*> to_write;
     for (const auto& member : library.members) {
-        auto text = serialize_symbol_library_member(member.library, options);
+        if (!member.unchanged_in(directory)) {
+            to_write.push_back(&member);
+        }
+    }
+    std::vector<std::string> texts;
+    for (const auto* member : to_write) {
+        auto text = serialize_symbol_library_member(member->library, options);
         if (!text) {
-            return std::unexpected(Error{text.error().code, quoted(member_path(directory, member.file_name)) + ": " +
-                                                                text.error().message});
+            return std::unexpected(Error{text.error().code, quoted(member_path(directory, member->file_name)) +
+                                                                ": " + text.error().message});
         }
         texts.push_back(std::move(*text));
     }
@@ -431,13 +447,13 @@ Result<void> write_symbol_library_directory(const fs::path& directory, const Sym
     if (!existing) {
         return std::unexpected(existing.error());
     }
-    for (const auto& member : library.members) {
-        const fs::path path = member_path(directory, member.file_name);
+    for (const auto* member : to_write) {
+        const fs::path path = member_path(directory, member->file_name);
         for (const auto& file : *existing) {
             std::error_code ec;
-            if (file.file_name != member.file_name && fs::equivalent(path, file.path, ec) && !ec) {
+            if (file.file_name != member->file_name && fs::equivalent(path, file.path, ec) && !ec) {
                 return std::unexpected(Error{ErrorCode::DuplicateEntry,
-                                             quoted(directory) + ": member " + quoted_name(member.file_name) +
+                                             quoted(directory) + ": member " + quoted_name(member->file_name) +
                                                  " would replace the existing member file " +
                                                  quoted_name(file.file_name) + " on this filesystem"});
             }
@@ -471,14 +487,14 @@ Result<void> write_symbol_library_directory(const fs::path& directory, const Sym
     }
 
     std::vector<fs::path> written;
-    for (std::size_t i = 0; i < library.members.size(); ++i) {
-        const fs::path path = member_path(directory, library.members[i].file_name);
+    for (std::size_t i = 0; i < to_write.size(); ++i) {
+        const fs::path path = member_path(directory, to_write[i]->file_name);
         for (const auto& earlier : written) {
             std::error_code ec;
             if (fs::equivalent(path, earlier, ec) && !ec) {
                 return std::unexpected(Error{ErrorCode::DuplicateEntry,
                                              quoted(directory) + ": member " +
-                                                 quoted_name(library.members[i].file_name) +
+                                                 quoted_name(to_write[i]->file_name) +
                                                  " would replace the member just written as " +
                                                  quoted_name(to_utf8(earlier.filename())) + " on this filesystem"});
             }
@@ -587,7 +603,7 @@ Result<SymbolLibraryDirectory> unpack_symbol_library(const SymbolLibrary& librar
                                                                         " would both be stored as " +
                                                                         quoted_name(file_name)});
         }
-        SymbolLibraryMember member{std::move(file_name), SymbolLibrary{}};
+        SymbolLibraryMember member{std::move(file_name), SymbolLibrary{}, std::nullopt};
         member.library.version = library.version;
         member.library.upgrade_blockers = library.upgrade_blockers;
         member.library.symbols = std::move(pending);

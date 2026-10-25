@@ -66,6 +66,15 @@ std::string derived(const std::string& name, const std::string& parent) {
     return sym(name, " (extends \"" + parent + "\")");
 }
 
+/// The documents of a library's members, in order.
+std::vector<kicad::SymbolLibrary> documents(const kicad::SymbolLibraryDirectory& library) {
+    std::vector<kicad::SymbolLibrary> out;
+    for (const auto& member : library.members) {
+        out.push_back(member.library);
+    }
+    return out;
+}
+
 /// Whether remove_symbol succeeded and found the symbol.
 bool removed(kicad::SymbolLibraryDirectory& library, const std::string& name) {
     const auto result = library.remove_symbol(name);
@@ -330,7 +339,7 @@ TEST_CASE("symbol library directory: a bad member fails strictly and is kept in 
 
     // No member may be stored over an unread one.
     auto clobber = edited;
-    clobber.members.push_back(kicad::SymbolLibraryMember{"bad.kicad_sym", kicad::SymbolLibrary::make_new()});
+    clobber.members.push_back(kicad::SymbolLibraryMember{"bad.kicad_sym", kicad::SymbolLibrary::make_new(), std::nullopt});
     CHECK(kicad::write_symbol_library_directory(dir.path(), clobber).error().code == ErrorCode::DuplicateEntry);
     CHECK_EQ(read_file(dir.path() / "bad.kicad_sym"), bad_before);
     CHECK(kicad::pack_symbol_library_directory(edited).error().code == ErrorCode::ConversionRefused);
@@ -496,6 +505,7 @@ TEST_CASE("symbol library directory: writing a library") {
     write_file(dir.path() / ".git" / "HEAD", "ref");
 
     const std::string c_before = read_file(dir.path() / "C.kicad_sym");
+    const std::string derived_before = read_file(dir.path() / "derived.kicad_sym");
 
     auto library = kicad::read_symbol_library_directory(dir.path());
     REQUIRE_OK(library);
@@ -510,12 +520,16 @@ TEST_CASE("symbol library directory: writing a library") {
                                                           "derived.kicad_sym", "passives.kicad_sym"}));
     CHECK_EQ(read_file(dir.path() / "LICENSE"), std::string("licence"));
     CHECK(fs::exists(dir.path() / ".git" / "HEAD"));
-    // Every member is a complete document with its own header.
-    const std::string text = read_file(dir.path() / "C.kicad_sym");
+    // Unchanged members are not rewritten.
+    CHECK_EQ(read_file(dir.path() / "C.kicad_sym"), c_before);
+    CHECK_EQ(read_file(dir.path() / "derived.kicad_sym"), derived_before);
+    // An edited one is rewritten as a complete document with its own header,
+    // in the current format, keeping its generator.
+    const std::string text = read_file(dir.path() / "passives.kicad_sym");
     CHECK(text.starts_with("(kicad_symbol_lib"));
     CHECK(text.find("(version 20261015)") != std::string::npos);
-    CHECK(c_before != text); // rewritten in the current format, generator "test" kept
     CHECK(text.find("(generator \"test\")") != std::string::npos);
+    CHECK(text.find("(in_bom no)") != std::string::npos);
 
     const auto reread = kicad::read_symbol_library_directory(dir.path());
     REQUIRE_OK(reread);
@@ -524,7 +538,63 @@ TEST_CASE("symbol library directory: writing a library") {
     // Member grouping is preserved.
     CHECK_EQ(reread->member_of("R_Small")->file_name, std::string("passives.kicad_sym"));
     CHECK((symbol_order(reread->member_of("R")->library) == std::vector<std::string>{"R", "R_Small"}));
-    CHECK(reread->members == library->members);
+    CHECK(documents(*reread) == documents(*library));
+}
+
+TEST_CASE("symbol library directory: unchanged members are left as they are") {
+    TempLibrary dir;
+    // Neither canonical nor current: rewriting would change every byte.
+    const std::string odd = "# hand-written\n(kicad_symbol_lib (version 20211014) (host eeschema \"5.99\")\n"
+                            "  (symbol \"Odd\"   (in_bom yes) (on_board yes))\n)\n";
+    write_file(dir.path() / "odd.kicad_sym", odd);
+    write_file(dir.path() / "edit.kicad_sym", lib(sym("Edit")));
+    write_file(dir.path() / "future.kicad_sym", lib(sym("Future"), "99999999"));
+    write_file(dir.path() / "outside.kicad_sym", lib(sym("Outside")));
+    const std::string future_before = read_file(dir.path() / "future.kicad_sym");
+
+    auto read = kicad::read_symbol_library_directory(dir.path(), lenient);
+    REQUIRE_OK(read);
+    auto& library = read->value;
+    for (const auto& member : library.members) {
+        REQUIRE(member.source.has_value());
+        CHECK(member.source->path == dir.path() / member.file_name);
+        CHECK(member.unchanged_in(dir.path()));
+    }
+    library.find("Edit")->in_bom = false;
+    CHECK(!library.member_of("Edit")->unchanged_in(dir.path()));
+
+    // A change made on disk after reading survives: the model did not change.
+    const std::string outside = lib(sym("Outside") + sym("AddedElsewhere"));
+    write_file(dir.path() / "outside.kicad_sym", outside);
+
+    // Unchanged members are not serialized or version-checked either: the one
+    // from a newer format is not a downgrade, since it is not written.
+    REQUIRE_OK(kicad::write_symbol_library_directory(dir.path(), library));
+    CHECK_EQ(read_file(dir.path() / "odd.kicad_sym"), odd);
+    CHECK_EQ(read_file(dir.path() / "future.kicad_sym"), future_before);
+    CHECK_EQ(read_file(dir.path() / "outside.kicad_sym"), outside);
+    CHECK(read_file(dir.path() / "edit.kicad_sym").find("(in_bom no)") != std::string::npos);
+
+    // An edit undone before saving leaves the file alone too.
+    auto reverted = kicad::read_symbol_library_directory(dir.path(), lenient);
+    REQUIRE_OK(reverted);
+    const std::string edit_before = read_file(dir.path() / "edit.kicad_sym");
+    reverted->value.find("Edit")->in_bom = true;
+    reverted->value.find("Edit")->in_bom = false;
+    write_file(dir.path() / "edit.kicad_sym", edit_before + "\n# marker\n");
+    REQUIRE_OK(kicad::write_symbol_library_directory(dir.path(), reverted->value,
+                                                     kicad::WriteOptions{.validation = kicad::Validation::Lenient}));
+    CHECK_EQ(read_file(dir.path() / "edit.kicad_sym"), edit_before + "\n# marker\n");
+
+    // Saving into another directory writes every member, unchanged or not.
+    TempLibrary other;
+    CHECK(!library.members.front().unchanged_in(other.path()));
+    REQUIRE_OK(kicad::write_symbol_library_directory(
+        other.path(), library,
+        kicad::WriteOptions{.validation = kicad::Validation::Lenient, .allow_version_downgrade = true}));
+    CHECK((file_names(other.path()) ==
+           std::vector<std::string>{"edit.kicad_sym", "future.kicad_sym", "odd.kicad_sym", "outside.kicad_sym"}));
+    CHECK(read_file(other.path() / "odd.kicad_sym").find("(version 20261015)") != std::string::npos);
 }
 
 TEST_CASE("symbol library directory: write refusals") {
@@ -541,7 +611,7 @@ TEST_CASE("symbol library directory: write refusals") {
                                             std::string("n\0.kicad_sym", 12), "\xff.kicad_sym"};
     for (const auto& bad : unusable) {
         auto model = *library;
-        model.members.push_back(kicad::SymbolLibraryMember{bad, kicad::SymbolLibrary::make_new()});
+        model.members.push_back(kicad::SymbolLibraryMember{bad, kicad::SymbolLibrary::make_new(), std::nullopt});
         const auto written = kicad::write_symbol_library_directory(dir.path(), model);
         REQUIRE(!written);
         CHECK(written.error().code == ErrorCode::InvalidFileName);
@@ -559,7 +629,7 @@ TEST_CASE("symbol library directory: write refusals") {
         model.members.front().library.symbols.clear();
         kicad::LibSymbol invalid;
         invalid.lib_id = "bad:name";
-        model.members.push_back(kicad::SymbolLibraryMember{"z.kicad_sym", kicad::SymbolLibrary::make_new()});
+        model.members.push_back(kicad::SymbolLibraryMember{"z.kicad_sym", kicad::SymbolLibrary::make_new(), std::nullopt});
         model.members.back().library.symbols.emplace_back(invalid);
         REQUIRE(!kicad::write_symbol_library_directory(dir.path(), model).has_value());
         CHECK_EQ(read_file(dir.path() / "keep.kicad_sym"), keep_before);
@@ -571,7 +641,7 @@ TEST_CASE("symbol library directory: write refusals") {
         write_file(dir.path() / "future.kicad_sym", lib(sym("F"), "99999999"));
         auto model = *library;
         model.members.front().library.symbols.clear();
-        model.members.push_back(kicad::SymbolLibraryMember{"future.kicad_sym", kicad::SymbolLibrary::make_new()});
+        model.members.push_back(kicad::SymbolLibraryMember{"future.kicad_sym", kicad::SymbolLibrary::make_new(), std::nullopt});
         CHECK(kicad::write_symbol_library_directory(dir.path(), model).error().code == ErrorCode::UnsupportedVersion);
         CHECK_EQ(read_file(dir.path() / "keep.kicad_sym"), keep_before);
         REQUIRE_OK(kicad::write_symbol_library_directory(dir.path(), model,

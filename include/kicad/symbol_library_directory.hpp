@@ -59,12 +59,27 @@ struct SymbolLibraryMemberFile {
     friend bool operator==(const SymbolLibraryMemberFile&, const SymbolLibraryMemberFile&) = default;
 };
 
+/// The file a member was read from, and what was read from it.
+struct SymbolLibraryMemberSource {
+    std::filesystem::path path;
+    SymbolLibrary library;
+
+    friend bool operator==(const SymbolLibraryMemberSource&, const SymbolLibraryMemberSource&) = default;
+};
+
 /// A member: one complete symbol-library document and where it is stored.
 struct SymbolLibraryMember {
     /// The file name inside the directory, extension included.  Writing
     /// stores `library` under this name.
     std::string file_name;
     SymbolLibrary library;
+    /// Set when the member was read (a copy of the document as read), unset
+    /// for a new one.  Writing leaves a member's file alone while `library`
+    /// still equals the source's and the file to write is the source file.
+    Opt<SymbolLibraryMemberSource> source;
+
+    /// Whether writing into `directory` would leave this member's file alone.
+    [[nodiscard]] bool unchanged_in(const std::filesystem::path& directory) const;
 
     friend bool operator==(const SymbolLibraryMember&, const SymbolLibraryMember&) = default;
 };

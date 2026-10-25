@@ -318,8 +318,10 @@ namespace kicad {
     const std::filesystem::path& directory, const ReadOptions& options);
 
 /// Save a library into an existing directory.  Each member is written
-/// atomically as a complete document under its file name, and the files of
-/// `library.removed_members` are then deleted.  Nothing else is changed: the
+/// atomically as a complete document under its file name, except one that
+/// is unchanged since it was read from that very file
+/// (SymbolLibraryMember::unchanged_in), whose file is left as it is; the
+/// files of `library.removed_members` are then deleted.  Nothing else is changed: the
 /// files of `library.failures` are left as they are, and so are member files
 /// the model does not know about and non-member files.  Member file names
 /// (and removed ones) must end in ".kicad_sym" and name a file directly in
@@ -331,10 +333,12 @@ namespace kicad {
 /// ErrorCode::DuplicateEntry rather than replace it.  A removed member's
 /// file that cannot be read, or that holds anything but symbols and comments
 /// (unknown forms, symbols kept verbatim), is not deleted: the save fails
-/// with ErrorCode::InvalidArgument.  All of this is checked, every member is
-/// serialized, and every existing file a member would replace is checked for
-/// a newer format version (refused unless options allow the downgrade),
-/// before any file is changed.
+/// with ErrorCode::InvalidArgument.  All of this is checked, every member to
+/// write is serialized, and every existing file it would replace is checked
+/// for a newer format version (refused unless options allow the downgrade),
+/// before any file is changed.  The library-wide checks cover every member,
+/// written or not.  The model is not updated: a member written once is
+/// written again by the next save unless the directory is read afresh.
 [[nodiscard]] Result<void> write_symbol_library_directory(const std::filesystem::path& directory,
                                                           const SymbolLibraryDirectory& library,
                                                           const WriteOptions& options = {});
