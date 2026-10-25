@@ -4,25 +4,15 @@ kicad_rw implements the current symbol-library specification. It also
 implements the matching schematic rules:
 - `href` and `hide` in effects;
 - style 1 as the normal body style, for cached bodies and placed symbols;
-- hidden library text, legacy-form arcs and loose draw items in caches.
+- hidden library text, legacy-form arcs, loose draw items and missing
+  shape strokes in caches.
 
-The questions below remain open. Each says what kicad_rw does meanwhile.
-What earlier rounds settled is summarized at the end.
+No questions remain open. What the review rounds settled is summarized
+below.
 
 ## Open
 
-1. **Respelling a legacy `[...]` pin number.** Before 20250901, `[1,2]` is
-   one literal number. The current escapes apply only inside a stacked list,
-   so the one spelling that keeps it seems to be a one-item stacked list:
-   `[\[1\,2\]]`. Is that the intended conversion, and does a one-item list
-   name the same pin as a plain number?
-   *Meanwhile:* it is respelled that way. In a 20250901–20260621 stacked
-   number, each backslash is doubled.
-2. **Default stroke in schematic caches.** Does the missing-stroke default
-   (0.1524 mm, `default`) also apply to shapes in a library symbol cached in
-   a schematic's `lib_symbols`?
-   *Meanwhile:* it is applied in symbol libraries only. A cached shape
-   without a stroke keeps none.
+None at present.
 
 ## Settled
 
@@ -40,8 +30,8 @@ What earlier rounds settled is summarized at the end.
 | Field `id` | Ignored at every version, never written. |
 | Pin maps | A later `pin_map` of the same name replaces the earlier one's contents, in the earlier one's place. An association whose `map` names no pin map is kept. |
 | Required pin members | Accepted as missing when read. Strict writing refuses a pin without `at`, `length`, `name` or `number`. |
-| Missing shape stroke | Read as `(stroke (width 0.1524) (type default))`. A writer emits that when a typed shape has none. |
-| Legacy stacked-pin numbers | Respelled with the current escapes instead of refusing the upgrade (see 1). |
+| Missing shape stroke | Read as `(stroke (width 0.1524) (type default))`, in libraries and schematic caches. A writer emits that when a typed shape has none. |
+| Legacy stacked-pin numbers | Respelled with the current escapes instead of refusing the upgrade. Before 20250901, `[1,2]` becomes the one-item list `[\[1\,2\]]`, which is still the single pin `[1,2]`. Between 20250901 and 20260621, a backslash in a stacked number is doubled. |
 | `private` | Accepted on shapes, text and text boxes at every version. It is invalid on pins. `private` fields are accepted at every read version; 20241209 only gates writer output. |
 | Presence booleans | `(show_name)`, `(do_not_autoplace)`, `(bold)` and `(italic)` mean yes. They are written as `yes`/`no`. |
 | Bold thickness | Before 20260826, the stored value is rounded to a whole internal unit, then divided by 1.6. The result is rounded to the nearest unit (an exact half away from zero), with a minimum of two units. |

@@ -994,12 +994,18 @@ TEST_CASE("symbol library: files") {
 TEST_CASE("symbol library: items outside a body in a schematic's cache move into unit 1, style 1") {
     const auto s = kicad::parse_schematic(
         "(kicad_sch (version 20261015) (uuid \"a0000000-0000-4000-8000-0000000000aa\")\n"
-        "(lib_symbols (symbol \"L:S\" (property \"Reference\" \"U\" (at 0 0 0)) (symbol \"L:S_0_1\") "
+        "(lib_symbols (symbol \"L:S\" (property \"Reference\" \"U\" (at 0 0 0)) (symbol \"L:S_0_1\" "
+        "(circle (center 0 0) (radius 1))) "
         "(rectangle (start 0 0) (end 1 1) (stroke (width 0) (type default))) " +
         pin("1") + ")))");
     REQUIRE_OK(s);
     const auto& cached = std::get<kicad::LibSymbol>(s->lib_symbols->at(0));
     REQUIRE(cached.items.size() == 3U);
+    // A cached shape without a stroke has the default one too.
+    const auto circle = all_of<kicad::SchGraphic>(body(cached, 0).items).at(0);
+    REQUIRE(circle.stroke);
+    CHECK_EQ(*circle.stroke->width, 0.1524);
+    CHECK(*circle.stroke->type == kicad::StrokeType::Default);
     const auto& unit = body(cached, 1);
     CHECK_EQ(unit.name, std::string("L:S_1_1"));
     REQUIRE(unit.items.size() == 2U);
@@ -1008,6 +1014,7 @@ TEST_CASE("symbol library: items outside a body in a schematic's cache move into
     const auto text = kicad::serialize_schematic(*s);
     REQUIRE_OK(text);
     CHECK(text->find("(rectangle") > position_of(*text, "(symbol \"L:S_1_1\""));
+    CHECK(text->find("(stroke (width 0.1524) (type default))") != std::string::npos);
     const auto again = kicad::parse_schematic(*text);
     REQUIRE_OK(again);
     CHECK((std::get<kicad::LibSymbol>(again->lib_symbols->at(0)).items == cached.items));

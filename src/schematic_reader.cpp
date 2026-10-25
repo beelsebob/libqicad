@@ -463,9 +463,6 @@ std::optional<SchGraphic> graphic(Ctx& c, const List& l, const std::string& path
     m.boolean("locked", g.locked, /*legacy=*/true);
     custom_properties(c, m, g.custom_properties);
     m.run(g.is_private ? 1 : 0, g.extra);
-    if (c.library && !g.stroke) {
-        g.stroke = Stroke{.width = default_shape_stroke_width, .type = StrokeType::Default, .color = {}, .extra = {}};
-    }
     switch (shape) {
     case SchShape::Polyline:
         m.require("pts");
@@ -1624,6 +1621,16 @@ std::optional<List> upgrade_legacy_arc(const List& arc) {
     return out;
 }
 
+/// A library-symbol shape, in a library or a schematic's cache: one without
+/// a stroke has the default stroke (0.1524 mm, type default).
+std::optional<SchGraphic> library_shape(Ctx& c, const List& l, const std::string& path, SchShape shape) {
+    auto g = graphic(c, l, path, shape, Context::Library);
+    if (g && !g->stroke) {
+        g->stroke = Stroke{.width = default_shape_stroke_width, .type = StrokeType::Default, .color = {}, .extra = {}};
+    }
+    return g;
+}
+
 /// Graphics, text, text boxes and pins, appended to `items` in order.  A
 /// legacy library arc is converted to the current representation; one that
 /// cannot be is kept verbatim and blocks writing.
@@ -1645,11 +1652,11 @@ void draw_item_members(Ctx& c, Members& m, std::vector<Item>& items) {
                         return true;
                     }
                     bind_item<Item, SchGraphic>(
-                        c, items, Node(v), [&] { return graphic(c, *upgraded, at, SchShape::Arc, Context::Library); });
+                        c, items, Node(v), [&] { return library_shape(c, *upgraded, at, SchShape::Arc); });
                     return true;
                 }
                 bind_item<Item, SchGraphic>(
-                    c, items, Node(v), [&] { return graphic(c, v, at, *shape_of(v.head), Context::Library); });
+                    c, items, Node(v), [&] { return library_shape(c, v, at, *shape_of(v.head)); });
                 return true;
             },
             true);

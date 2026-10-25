@@ -52,9 +52,9 @@ inline constexpr std::int64_t stacked_pin_escapes = 20260622; ///< Escapes in st
 inline constexpr std::int64_t font_base_thickness = 20260826; ///< Bold stroke-font thickness is the base width
 } // namespace sym_versions
 
-/// The stroke width of a library shape that has no `stroke` (6 mil, with
-/// type `default`): supplied when such a shape is read, and written when a
-/// typed shape has none.
+/// The stroke width of a library-symbol shape that has no `stroke` (6 mil,
+/// with type `default`), in a library or a schematic's cache: supplied when
+/// such a shape is read, and written when a typed shape has none.
 inline constexpr double default_shape_stroke_width = 0.1524;
 
 /// `(host eeschema [HOST-VERSION])`: the producer record of files before

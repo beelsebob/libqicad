@@ -134,7 +134,9 @@ public:
         return l;
     }
 
-    List graphic(const SchGraphic& g) {
+    /// `library_shape`: a shape in a library symbol, written with the default
+    /// stroke when it has none.
+    List graphic(const SchGraphic& g, bool library_shape = false) {
         static constexpr std::array<std::string_view, 7> heads = {"polyline", "arc",     "circle",     "rectangle",
                                                                   "bezier",   "ellipse", "ellipse_arc"};
         List l(pick(heads, g.shape));
@@ -154,8 +156,7 @@ public:
         opt_number(l, "rotation_angle", g.rotation_angle);
         opt_number(l, "start_angle", g.start_angle);
         opt_number(l, "end_angle", g.end_angle);
-        if (library_ && !g.stroke) {
-            // A current library writer always emits a stroke.
+        if (library_shape && !g.stroke) {
             l.add(stroke(Stroke{.width = default_shape_stroke_width, .type = StrokeType::Default, .color = {},
                                 .extra = {}}));
         }
@@ -578,7 +579,7 @@ public:
             [&](const auto& v) {
                 using T = std::decay_t<decltype(v)>;
                 if constexpr (std::is_same_v<T, SchGraphic>) {
-                    l.add(graphic(v));
+                    l.add(graphic(v, /*library_shape=*/true));
                 } else if constexpr (std::is_same_v<T, SchText>) {
                     l.add(text(v));
                 } else if constexpr (std::is_same_v<T, SchTextBox>) {
