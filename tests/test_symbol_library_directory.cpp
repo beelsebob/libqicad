@@ -268,6 +268,13 @@ TEST_CASE("symbol library directory: duplicate definitions") {
     CHECK_EQ(read->value.member_of("R")->file_name, std::string("b.kicad_sym"));
     CHECK(read->value.members[0].library.find("R") != nullptr);
     CHECK(read->value.members[1].library.find("R") != nullptr);
+    // The file names decide, not the order of `members`.
+    auto reversed = read->value;
+    std::ranges::reverse(reversed.members);
+    CHECK_EQ(reversed.member_of("R")->file_name, std::string("b.kicad_sym"));
+    CHECK(reversed.find("R") == reversed.members[1].library.find("R")); // [c, b, a]
+    REQUIRE(reversed.remove_symbol("R"));
+    CHECK_EQ(reversed.member_of("R")->file_name, std::string("a.kicad_sym"));
 
     CHECK(kicad::write_symbol_library_directory(dir.path(), read->value).error().code == ErrorCode::DuplicateEntry);
     CHECK(kicad::pack_symbol_library_directory(read->value).error().code == ErrorCode::DuplicateEntry);

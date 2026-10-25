@@ -593,8 +593,9 @@ auto unpacked = kicad::unpack_symbol_library(*packed);      // Result<SymbolLibr
   listed in `SymbolLibraryDirectory::failures`, member diagnostics name their
   file, and library-wide violations are diagnostics. Duplicate definitions
   are then all kept in their members, and a name resolves to the definition
-  in the member latest in file-name byte order (later loads replaced earlier
-  ones historically); the diagnostic says which is used.
+  in the member whose file name sorts last by Unicode scalar values, without
+  case folding (later loads replaced earlier ones historically); the
+  diagnostic says which is used.
 * **Writing** (`write_symbol_library_directory`) stores each member under its
   file name, atomically, as a complete document, so editing a symbol rewrites
   the member it came from with the symbols it shares that file with. Member

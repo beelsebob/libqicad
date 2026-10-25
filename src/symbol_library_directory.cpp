@@ -139,17 +139,18 @@ std::vector<Error> library_problems(const SymbolLibraryDirectory& library, bool 
             }
         }
     }
-    for (const auto& [name, files] : defined_in) {
+    for (auto& [name, files] : defined_in) {
         if (files.size() < 2) {
             continue;
         }
+        std::ranges::sort(files);
         std::string list;
         for (const auto file : files) {
             list += (list.empty() ? "" : ", ") + quoted_name(file);
         }
         problems.push_back(Error{ErrorCode::DuplicateEntry,
                                  "symbol " + quoted_name(name) + " is defined in more than one member (" + list + ")" +
-                                     (reading ? "; the definition in " + quoted_name(files.back()) + " is used"
+                                     (reading ? "; the definition in " + quoted_name(library.member_of(name)->file_name) + " is used"
                                               : std::string())});
     }
 
@@ -236,12 +237,15 @@ LibSymbol* SymbolLibraryDirectory::find(std::string_view name) {
 }
 
 const SymbolLibraryMember* SymbolLibraryDirectory::member_of(std::string_view name) const {
-    for (auto it = members.rbegin(); it != members.rend(); ++it) {
-        if (it->library.find(name)) {
-            return &*it;
+    // The greatest file name wins.  Byte order of UTF-8 is the order of the
+    // Unicode scalar values, and `members` order plays no part.
+    const SymbolLibraryMember* found = nullptr;
+    for (const auto& member : members) {
+        if ((!found || member.file_name > found->file_name) && member.library.find(name)) {
+            found = &member;
         }
     }
-    return nullptr;
+    return found;
 }
 
 SymbolLibraryMember* SymbolLibraryDirectory::member_of(std::string_view name) {
@@ -283,23 +287,20 @@ Result<void> SymbolLibraryDirectory::add_symbol(LibSymbol symbol) {
 }
 
 bool SymbolLibraryDirectory::remove_symbol(std::string_view name) {
-    for (auto it = members.rbegin(); it != members.rend(); ++it) {
-        auto& entries = it->library.symbols;
-        const auto index = entry_index(it->library, name);
-        if (!index) {
-            continue;
-        }
-        entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(*index));
-        const bool only_comments = std::ranges::all_of(entries, [](const SymbolLibraryEntry& entry) {
-            const auto* node = std::get_if<sexpr::Node>(&entry);
-            return node && node->is_comment();
-        });
-        if (only_comments) {
-            members.erase(std::next(it).base());
-        }
-        return true;
+    auto* member = member_of(name);
+    if (!member) {
+        return false;
     }
-    return false;
+    auto& entries = member->library.symbols;
+    entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(*entry_index(member->library, name)));
+    const bool only_comments = std::ranges::all_of(entries, [](const SymbolLibraryEntry& entry) {
+        const auto* node = std::get_if<sexpr::Node>(&entry);
+        return node && node->is_comment();
+    });
+    if (only_comments) {
+        members.erase(members.begin() + (member - members.data()));
+    }
+    return true;
 }
 
 Result<void> create_symbol_library_directory(const fs::path& directory) {

@@ -20,8 +20,9 @@
 // Duplicate definitions across members are ambiguous.  Strict reading fails
 // on them; lenient reading keeps every definition in its member (so writing
 // back loses none) and resolves the name to the definition in the member
-// latest in `members` order (file-name byte order after a read), as the
-// historical load order replaced earlier definitions with later ones.
+// whose file name sorts last by Unicode scalar values (UTF-8 byte order),
+// without case folding or normalization, as the historical load order
+// replaced earlier definitions with later ones.
 #pragma once
 
 #include <filesystem>
@@ -81,15 +82,14 @@ struct SymbolLibraryMemberFailure {
 /// The contents of a symbol-library directory.
 struct SymbolLibraryDirectory {
     /// Members sorted by file name (byte order) after a read.  The directory
-    /// has no member order of its own; this order only decides which of
-    /// several duplicate definitions a name resolves to.
+    /// has no member order of its own, and this order has no meaning.
     std::vector<SymbolLibraryMember> members;
     /// Members that could not be read, sorted by file name.  Always empty
     /// after a strict read, which fails instead.
     std::vector<SymbolLibraryMemberFailure> failures;
 
     /// The typed symbol with exactly this name, or nullptr.  With duplicate
-    /// definitions, the one in the member latest in `members`.
+    /// definitions, the one in the member with the greatest file name.
     [[nodiscard]] const LibSymbol* find(std::string_view name) const;
     [[nodiscard]] LibSymbol* find(std::string_view name);
     /// The member holding find(name), or nullptr.
