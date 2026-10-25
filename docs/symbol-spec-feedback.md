@@ -4,95 +4,58 @@ kicad_rw implements the current symbol-library specification. It also
 implements the matching schematic rules:
 - `href` and `hide` in effects;
 - style 1 as the normal body style, for cached bodies and placed symbols;
-- hidden library text in caches.
+- hidden library text and legacy-form arcs in caches.
 
 The questions below remain open. Each says what kicad_rw does meanwhile.
 What earlier rounds settled is summarized at the end.
 
-## Raised by the latest revision
+## Open
 
-1. **Where a converted hidden-text field lives.** The field must keep the
-   text's unit/body-style membership. A field has no unit member, so it can
-   only keep that membership by staying in the text's body. Is a `property`
-   inside a nested body therefore valid? If so, the body layout
-   (`(symbol BODY-NAME [(unit_name ...)] DRAWING-OR-PIN...)`) should list it.
-   *Meanwhile:* the field replaces the text in place, and bodies accept
-   `property` children in libraries and schematic caches.
-2. **Hidden text outside any body.** Such text applies to unit 1, style 1.
-   The field that replaces it in place is a symbol-level field, which
-   applies to every unit. Should it go into a body named `NAME_1_1` instead?
-   *Meanwhile:* it is converted in place at the symbol level.
-3. **Degenerate legacy arcs.** The spec refuses conversion "when the
-   selected radius is zero or the circular construction is otherwise
-   degenerate". Is "otherwise degenerate" meant to cover:
-   - S at the centre (no direction);
-   - S in the same direction as E (a zero sweep)?
-
-   *Meanwhile:* both refuse conversion, as do a zero |CE| and a missing
-   endpoint or centre.
-4. **Legacy arcs in schematic caches.** The arc rule is "confined to legacy
-   library arcs", with a symbol-library milestone. Does it also apply to a
-   cached library arc in a schematic? If so, before which schematic version?
-   *Meanwhile:* it is not applied in schematics.
-5. **Stored `start` and `end` of a converted arc.** The coordinates are
-   "first rounded". Should the written `start` and `end` also be the rounded
-   values?
-   *Meanwhile:* they are.
-
-## Still open from earlier rounds
-
-6. **Bare `hide` in old text effects.** Could libraries before 20241004 hide
-   text with a bare `hide` in its effects?
-   *Meanwhile:* a bare `hide` there is kept as unknown data and does not
-   hide the text.
-7. **Hidden text with other members.** Text may carry `uuid`, `locked`,
-   `exclude_from_sim`, `fields_autoplaced` or label fields. How should these
-   carry over to the field?
-   *Meanwhile:* such text is left as it is, and writing is refused.
-8. **Stacked-pin syntax.** Should a reader validate the notation (matching
-   range prefixes, nonempty items)?
-   *Meanwhile:* pin numbers are opaque. Writing is refused only when the
-   current format would read a number differently:
-   - a number in the `[...]` form before 20250901;
-   - a stacked number containing a backslash before 20260622.
-9. **Overbar conversion (before 20210619).** The algorithm is not given:
-   unclosed overbars, `~~`, and terminators. Should it apply to text boxes,
-   alternate names or the Value field?
-   *Meanwhile:* the schematic spec's algorithm is applied to pin names, pin
-   numbers and library text.
-10. **Literal `~` (before 20250318).** Should field values be converted, or
-    only pin names and numbers?
-    *Meanwhile:* only pin names and numbers are converted.
-11. **Field `id` (before 20220914).** Is it safe to drop?
-    *Meanwhile:* ids are dropped before 20220914. Later, they are kept as
-    unknown data.
-12. **Pin maps.** Must pin-map names be unique? Must an associated
-    footprint's `map` name an existing `pin_map`?
-    *Meanwhile:* neither is checked.
-13. **Required members.** Should a reader reject a current pin without
-    `at`, `length`, `name` or `number`? Is a shape's `stroke` required?
-    *Meanwhile:* both are accepted on read. Strict writing refuses a pin
-    missing any of the four.
-14. **`private` on primitives.** From which version is it allowed? Is it
-    allowed on pins?
-    *Meanwhile:* it is accepted on shapes, text and text boxes at every
-    version, and not on pins.
-15. **Historical presence booleans.** Are `(show_name)`,
-    `(do_not_autoplace)`, `(bold)` and `(italic)` with no value allowed?
-    *Meanwhile:* they are accepted as yes, as in schematics.
-16. **Bold-thickness rounding.** How are ties broken? *Meanwhile:* half away
-    from zero.
-17. **Root-level draw items.** Must a writer move them into body `NAME_1_1`
-    on upgrade?
-    *Meanwhile:* they are typed and written back in place.
+1. **The historical default stroke.** A tolerant reader accepts a shape
+   without `stroke` "using the historical default stroke", and a strict
+   writer must emit an explicit one. What is that default (width, and
+   `type`)?
+   *Meanwhile:* the stroke is left absent on read. Strict writing refuses the
+   shape, as for a pin missing a required member. Lenient writing omits it.
+2. **Upgrading a literal `[...]` pin number.** Before 20250901 a number such
+   as `[1,2]` is a literal string. Does the current format have an exact
+   spelling for it? Likewise for a 20250901–20260621 stacked number
+   containing a backslash. If neither has one, is refusing the upgrade right?
+   *Meanwhile:* both are recorded as upgrade blockers, so writing fails with
+   `ConversionRefused`.
+3. **Root-level draw items in schematic caches.** In a library they move into
+   `NAME_1_1`. Does the same rule apply to a symbol cached in a schematic's
+   `lib_symbols`?
+   *Meanwhile:* in a cache they are kept verbatim, in place.
+4. **Position of a replaced `pin_map`.** When a later list replaces an
+   earlier one of the same name, where does the survivor stand among the
+   other maps?
+   *Meanwhile:* at the later list's position. The earlier list is removed.
+5. **`private` fields before 20241209.** Must a reader reject `private` on a
+   field in an older file?
+   *Meanwhile:* it is accepted at every version.
 
 ## Settled
 
 | Question | Implementation |
 | --- | --- |
-| Legacy arcs | Coordinates are rounded to 1e-6 mm, and the radius is \|CE\|. The sweep is counter-clockwise from E to S, or from S to E when that exceeds 180°; at exactly 180° it stays E to S. The midpoint is rounded to 1e-6 mm. Radii are not compared. |
-| Hidden library text | At every version, in libraries and schematic caches, it becomes a hidden field named `""`, keeping its unit and body style (see 1 and 2). |
-| Body styles | Style 1 is normal and 2 is De Morgan, for cached bodies and placed symbols. Before 20250827, `(body_styles demorgan)` is added when a style-2 body exists. |
+| Hidden library text | At every version, in libraries and caches, it stays a hidden `text` primitive in place. No field is made, and a `property` inside a body is invalid. |
+| Text with `uuid`, `locked`, `exclude_from_sim`, `fields_autoplaced` or fields | The whole `text` list is kept verbatim. |
+| Bare `hide` in text effects | Means hidden, at every version. |
+| Legacy arcs | Coordinates are rounded to 1e-6 mm, and the radius is \|CE\|. The sweep is counter-clockwise from E to S, or from S to E when that exceeds 180°; at exactly 180° it stays E to S. The midpoint is rounded to 1e-6 mm. `start` and `end` are written rounded. Radii are not compared. |
+| Degenerate legacy arcs | Conversion is refused, with the arc kept verbatim and writing blocked, when C, S or E is missing, C equals S or E, or S and E share a radial direction. |
+| Legacy arcs in caches | Selected by the legacy radius form, whatever the schematic version. |
+| Stacked pin numbers | Opaque when read: malformed notation is kept, not rejected. |
+| Overbars | Before 20210606, the state machine is applied to library text, pin names, pin numbers and the Value field only. Text boxes, alternate names and other fields are left alone. |
+| Literal `~` | Before 20250318, a field value, pin name or pin number of `~` becomes empty. |
+| Field `id` | Ignored at every version, never written. |
+| Pin maps | A later `pin_map` of the same name replaces the earlier one. An association whose `map` names no pin map is kept. |
+| Required pin members and strokes | Accepted as missing when read. Strict writing refuses them (see 1). |
+| `private` | Accepted on shapes, text and text boxes at every version. It is invalid on pins. |
+| Presence booleans | `(show_name)`, `(do_not_autoplace)`, `(bold)` and `(italic)` mean yes. They are written as `yes`/`no`. |
+| Bold thickness | Before 20260826, the stored value is rounded to a whole internal unit, then divided by 1.6. The result is rounded to the nearest unit (an exact half away from zero), with a minimum of two units. |
+| Root-level draw items | Moved into `NAME_1_1` on read, which is created when missing. |
+| Body styles | Style 1 is normal and 2 is De Morgan, for cached bodies and placed symbols. Before 20250827, `(body_styles demorgan)` is added only when a style-2 body exists. |
 | Derived symbols | The fields, the four assembly flags, associations, pin maps and embedded resources are typed and written back. Other members are kept verbatim. |
 | Line endings, `href`, text angles, checksums, `host`, `{slash}`, names | As specified: see the README's symbol-library notes. |
 

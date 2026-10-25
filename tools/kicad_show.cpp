@@ -1368,8 +1368,6 @@ void show_lib_item(Printer& p, const Item& item) {
                 show_text_box(p, v);
             } else if constexpr (std::is_same_v<T, kicad::LibPin>) {
                 show_lib_pin(p, v);
-            } else if constexpr (std::is_same_v<T, kicad::SchProperty>) {
-                show_sch_property(p, v);
             } else if constexpr (std::is_same_v<T, kicad::sexpr::Node>) {
                 p.line("[kept verbatim] " + fmt(v));
             }

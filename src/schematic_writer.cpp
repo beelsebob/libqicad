@@ -154,6 +154,11 @@ public:
         opt_number(l, "rotation_angle", g.rotation_angle);
         opt_number(l, "start_angle", g.start_angle);
         opt_number(l, "end_angle", g.end_angle);
+        if (library_ && !g.stroke) {
+            violations_.push_back(Error{ErrorCode::MissingRequiredField,
+                                        "symbol \"" + symbol_ + "\": a " + std::string(pick(heads, g.shape)) +
+                                            " is written with (stroke ...)"});
+        }
         opt_stroke(l, g.stroke);
         opt_fill(l, g.fill);
         if (g.start_shape) {
@@ -580,8 +585,6 @@ public:
                     l.add(text_box(v));
                 } else if constexpr (std::is_same_v<T, LibPin>) {
                     l.add(lib_pin(v));
-                } else if constexpr (std::is_same_v<T, SchProperty>) {
-                    l.add(property(v));
                 } else {
                     l.add(v);
                 }
@@ -733,11 +736,8 @@ public:
                             body_item(body, child);
                         }
                         l.add(std::move(body));
-                    } else if constexpr (std::is_same_v<T, sexpr::Node>) {
-                        l.add(v);
                     } else {
-                        write_associations();
-                        body_item(l, v); // a drawing item or pin outside any body
+                        l.add(v);
                     }
                 },
                 item);

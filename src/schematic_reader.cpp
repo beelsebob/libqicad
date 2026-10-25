@@ -1418,6 +1418,26 @@ bool legacy_hide(const Ctx& c) {
     return c.version < (c.library ? sym_versions::normalized_hide : sch_versions::normalized_hide);
 }
 
+/// Pin numbers are opaque when read; an older one is only checked for a
+/// form the current format would read differently: a `[...]` number before
+/// stacked-pin notation (20250901), or a stacked number containing a
+/// backslash before the escapes (20260622).
+void check_stacked_number(Ctx& c, const std::string& number, const std::string& path, sexpr::Position position) {
+    if (c.version >= sym_versions::stacked_pin_escapes || number.size() < 2 || !number.starts_with('[') ||
+        !number.ends_with(']')) {
+        return;
+    }
+    if (c.version < sym_versions::stacked_pins) {
+        block_upgrade(c, path, position,
+                      "pin number \"" + number + "\" would be read as stacked-pin notation (from format " +
+                          std::to_string(sym_versions::stacked_pins) + ")");
+    } else if (number.find('\\') != std::string::npos) {
+        block_upgrade(c, path, position,
+                      "stacked pin number \"" + number + "\" contains a backslash, an escape from format " +
+                          std::to_string(sym_versions::stacked_pin_escapes));
+    }
+}
+
 std::optional<LibPin> lib_pin(Ctx& c, const List& l, const std::string& path) {
     if (!positional(c, l, path, 0, "an electrical type") || !positional(c, l, path, 1, "a graphical style")) {
         return std::nullopt;
@@ -1464,6 +1484,9 @@ std::optional<LibPin> lib_pin(Ctx& c, const List& l, const std::string& path) {
     m.run(2, pin.extra);
     if (!m.valid()) {
         return std::nullopt;
+    }
+    if (c.library && pin.number) {
+        check_stacked_number(c, pin.number->text, path, l.position);
     }
     return pin;
 }
@@ -1769,6 +1792,9 @@ std::optional<SymbolPinMaps> pin_maps(Ctx& c, const List& l, const std::string& 
             if (!mm.valid()) {
                 return false;
             }
+            // Map names are unique: a later list of the same name replaces
+            // the earlier one.
+            std::erase_if(out.maps, [&map](const SymbolPinMap& earlier) { return earlier.name == map.name; });
             out.maps.push_back(std::move(map));
             return true;
         },
@@ -2330,8 +2356,8 @@ void check_library_bars(Ctx& c, const List& l, const std::string& path, bool emb
 
 /// Before 20260826 a bold stroke font's `thickness` was its rendered width;
 /// the current format stores the base width, which bold text renders at 1.6
-/// times.  The base width is the stored width divided by 1.6, rounded to the
-/// nearest internal unit (1e-6 mm).  A font without a `face`, or with `KiCad
+/// times.  The stored width is rounded to a whole internal unit (1e-6 mm),
+/// then divided by 1.6 and rounded to the nearest unit again.  A font without a `face`, or with `KiCad
 /// Font` or `Default Font`, is a stroke font; other faces are outline fonts.
 void base_bold_thickness(Ctx& c, List& font, const std::string& path) {
     bool bold = false;
@@ -2363,8 +2389,11 @@ void base_bold_thickness(Ctx& c, List& font, const std::string& path) {
     const auto pos = thickness.position;
     thickness = List("thickness");
     thickness.position = pos;
-    // Nearest internal unit (half away from zero), at least two units.
-    thickness.number(std::max(std::round(*rendered * 1e6 / 1.6), 2.0) / 1e6);
+    // In internal units the base is exactly rendered * 5 / 8: rounded to the
+    // nearest unit (an exact half away from zero), then at least two units.
+    const auto units = static_cast<std::int64_t>(std::llround(*rendered * 1e6));
+    const std::int64_t base = units > 0 ? (units * 5 + 4) / 8 : 0;
+    thickness.number(static_cast<double>(std::max<std::int64_t>(base, 2)) / 1e6);
 }
 
 /// Apply base_bold_thickness() to every font in the tree.

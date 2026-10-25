@@ -39,7 +39,7 @@ inline constexpr std::int64_t current = 20261015;
 /// The initial modern (S-expression) symbol-library format.
 inline constexpr std::int64_t oldest = 20200126;
 inline constexpr std::int64_t generator = 20200827;         ///< `generator` replaced `host`
-inline constexpr std::int64_t overbar_text = 20210619;      ///< `~TEXT~` overbars before this
+inline constexpr std::int64_t overbar_text = 20210606;      ///< `~TEXT~` overbars converted before this
 inline constexpr std::int64_t modern_arcs = 20211014;       ///< start/mid/end arcs
 inline constexpr std::int64_t text_box_at_size = 20220328;  ///< Text box start/end -> at/size
 inline constexpr std::int64_t field_ids_dropped = 20220914; ///< Fields stopped writing numeric ids

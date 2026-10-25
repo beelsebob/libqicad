@@ -354,8 +354,9 @@ specification still needs.
   `href` (`Effects::hyperlink`) are typed where the layouts allow them; an
   effects `hyperlink` is not a schematic spelling and is kept as unknown data.
   Library text angles in the cache are tenths of a degree, as stored, and
-  library text hidden by its effects is read as a hidden field in its body,
-  as in symbol libraries.
+  library text hidden by its effects (including a bare `hide` there) stays a
+  hidden `text`, as in symbol libraries. A cached arc in the legacy radius
+  form is converted as in symbol libraries, whatever the schematic version.
 * **Kept verbatim:** variant lists, embedded-file records without a name or with
   an unknown type, and every unknown member (including a `uuid` on a library
   pin, which has none, and `tstamp`, which is not a schematic spelling).
@@ -420,9 +421,8 @@ if (const kicad::LibSymbol* r = lib->find("R"))
   `jumper_pin_groups` (headless groups of pin numbers, quoted or not),
   `associated_footprints`, `pin_maps`, `embedded_fonts`, `embedded_files`
   (base64 chunks and checksum kept as they are, also across upgrades), body
-  `unit_name`, the positional `private` flag on shapes, text and text boxes,
-  and drawing items and pins outside any body (compatible input: typed and
-  written back in place).
+  `unit_name`, and the positional `private` flag on shapes, text and text
+  boxes (at every version; never on pins).
 * **Names** are local: a qualified `Lib:Part` is read as `Part` (and bodies
   named `Lib:Part_U_S` as `Part_U_S`). A name must be canonical (nonempty,
   without `< > " \ :`, tab, CR or LF; `is_canonical_symbol_name()`), when
@@ -436,39 +436,51 @@ if (const kicad::LibSymbol* r = lib->find("R"))
   typed fields.
 * **Kept as written:** body names (`body_unit_and_style()` decodes
   `NAME_UNIT_STYLE`, style 1 being normal; an unfamiliar body name is not
-  split), text angles (tenths of a degree), and every unknown member.
+  split), text angles (tenths of a degree), pin numbers (stacked-pin notation
+  is opaque: malformed items are not rejected), associations whose `map`
+  names no pin map, and every unknown member. Hidden library text stays a
+  `text` primitive in its body; text carrying `uuid`, `locked`,
+  `exclude_from_sim`, `fields_autoplaced` or fields is kept whole, verbatim.
+  A field (`property`) inside a body is invalid.
 * **Validation:** strict by default. The version is required; a newer one
   fails strictly and reads with a diagnostic leniently. Lists without a head
   are accepted only inside `jumper_pin_groups`; from 20240529 `|` may not
   appear in an unquoted atom except as the embedded-data delimiters.
 * **Upgrades on read:**
-  - bare `hide` in `pin_names`, `pin_numbers` and pins (before 20241004);
-  - a pin name or number of `~` becomes empty (before 20250318);
-  - `~TEXT~` overbars become `~{TEXT}` in pin names and numbers and library
-    text (before 20210619, with the schematic specification's rules);
+  - bare `hide` in `pin_names`, `pin_numbers` and pins (before 20241004),
+    and in library text effects (any version, meaning hidden); absent-value
+    `show_name`, `do_not_autoplace`, `bold` and `italic` mean yes;
+  - a field value, pin name or pin number of `~` becomes empty (before
+    20250318);
+  - `~TEXT~` overbars become `~{TEXT}` in library text, pin names and
+    numbers and the Value field (before 20210606; not text boxes, alternate
+    names or other fields). `~~` is a literal `~`; a space, `}` or `)` closes
+    an open overbar, as does the end of the string; a string that is exactly
+    `~` or contains `~{` is left alone;
   - `unconnected` becomes `no_connect`; text box `start`/`end` become
-    `at`/`size` (before 20220328); field `id`s are dropped (before 20220914;
-    later they are unknown data);
+    `at`/`size` (before 20220328); field `id`s are dropped (any version);
+  - drawing items and pins outside any body move into the `NAME_1_1` body
+    (created when missing);
+  - a later `pin_map` with the name of an earlier one replaces it;
   - `{slash}` becomes `/` in symbol names, body names and `extends`;
   - legacy arcs `(radius (at C) (length R) (angles A B))` (before 20211014)
     become start/mid/end: with the coordinates rounded to 1e-6 mm, the
     midpoint lies halfway along the counter-clockwise sweep from E to S (or
     from S to E when that one exceeds 180 degrees; E to S at exactly 180) on
     the circle about C of radius |CE|, rounded to 1e-6 mm; the radii are not
-    compared and `length`/`angles` play no part;
-  - library text hidden by `(effects ... (hide yes))`, at every version,
-    becomes a hidden field named `""` in its place (in its body, keeping its
-    unit and body style), its angle converted from tenths to degrees;
+    compared and `length`/`angles` play no part; `start`/`end` are written
+    rounded;
   - before 20250827, a symbol without `body_styles` but with a style-2 body
     gains `(body_styles demorgan)`;
-  - a bold stroke font's `thickness` is divided by 1.6 to the nearest
-    1e-6 mm (before 20260826);
+  - a bold stroke font's `thickness` (before 20260826) is rounded to a whole
+    internal unit (1e-6 mm), divided by 1.6 and rounded to the nearest unit
+    again (an exact half away from zero), and is at least two units;
   - a historical `(host eeschema [VERSION])` is kept in
     `SymbolLibrary::host` but not written.
 * **Refused conversions** (`SymbolLibrary::upgrade_blockers`, so writing
   fails with `ConversionRefused` until the application clears them): a
-  degenerate legacy arc (zero radius, start at the centre, or zero sweep;
-  kept verbatim); hidden text with members a field cannot hold; a pin number in
+  degenerate legacy arc (a missing centre or endpoint, an endpoint at the
+  centre, or both endpoints in the same direction; kept verbatim); a pin number in
   the stacked form `[...]` before 20250901, or a stacked one containing a
   backslash before 20260622 (the current format would read either
   differently).
@@ -477,7 +489,8 @@ if (const kicad::LibSymbol* r = lib->find("R"))
   names and strings quoted, keywords bare, `yes`/`no` booleans; footprint
   associations and pin maps follow the fields and precede the bodies, and
   embedded resources come last. Strict writing also refuses a library pin
-  without `at`, `length`, `name` and `number`, or with a non-cardinal angle.
+  without `at`, `length`, `name` and `number`, or with a non-cardinal angle,
+  and a shape without `stroke` (both are accepted when read).
 
 ## Custom design-rules format (`.kicad_dru`) notes
 
