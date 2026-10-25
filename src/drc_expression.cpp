@@ -225,40 +225,64 @@ std::string describe(const Dims& d) {
 
 /// The static type of a subexpression.
 struct Term {
-    enum class Kind { Number, String, Boolean, Unknown } kind = Kind::Unknown;
+    enum class Kind { Number, String, Boolean, Null, Unknown } kind = Kind::Unknown;
     Dims dims;
+    bool dims_known = true;      ///< False after unlike dimensions were combined.
     std::optional<double> value; ///< Numbers whose value is known.
-    bool single_number = false;  ///< A literal, optionally signed.
+    bool lone_number = false;    ///< One unscaled literal (parentheses aside).
 };
 
 // --- the parser ----------------------------------------------------------------
 
+enum class Argument { Name, Footprint, Path, Pad };
+
 struct Function {
-    std::string_view name; ///< Lower case.
-    std::size_t arguments;
+    std::string_view name;    ///< Lower case.
+    std::string_view current; ///< Current spelling of a deprecated alias.
+    std::vector<Argument> arguments;
 };
 
-/// The function registry, with the older `memberOf` spelling, and the
-/// `inside*` names the specification lists as built-in functions.
-constexpr std::array<Function, 34> functions = {{
-    {"existsonlayer", 1},       {"isplated", 0},
-    {"enclosedbyarea", 1},      {"intersectsarea", 1},
-    {"intersectskeepout", 1},   {"intersectscourtyard", 1},
-    {"intersectsfrontcourtyard", 1}, {"intersectsbackcourtyard", 1},
-    {"ismicrovia", 0},          {"isblindvia", 0},
-    {"isburiedvia", 0},         {"isblindburiedvia", 0},
-    {"isstackedvia", 0},        {"memberofgroup", 1},
-    {"memberoffootprint", 1},   {"memberofsheet", 1},
-    {"memberofsheetorchildren", 1}, {"fromto", 2},
-    {"iscoupleddiffpair", 0},   {"indiffpair", 1},
-    {"innetchain", 1},          {"hasnetchain", 0},
-    {"innetchainclass", 1},     {"getfield", 1},
-    {"hasnetclass", 1},         {"hasexactnetclass", 1},
-    {"hascomponentclass", 1},   {"customproperty", 1},
-    {"hascustomproperty", 1},   {"memberof", 1},
-    {"insidearea", 1},          {"insidecourtyard", 1},
-    {"insidefrontcourtyard", 1}, {"insidebackcourtyard", 1},
-}};
+/// The documented signatures, and the deprecated spellings.
+const std::vector<Function>& functions() {
+    using A = Argument;
+    static const std::vector<Function> table = {
+        {"existsonlayer", {}, {A::Name}},
+        {"isplated", {}, {}},
+        {"enclosedbyarea", {}, {A::Name}},
+        {"intersectsarea", {}, {A::Name}},
+        {"intersectskeepout", {}, {A::Name}},
+        {"intersectscourtyard", {}, {A::Footprint}},
+        {"intersectsfrontcourtyard", {}, {A::Footprint}},
+        {"intersectsbackcourtyard", {}, {A::Footprint}},
+        {"ismicrovia", {}, {}},
+        {"isblindvia", {}, {}},
+        {"isburiedvia", {}, {}},
+        {"isblindburiedvia", {}, {}},
+        {"isstackedvia", {}, {}},
+        {"memberofgroup", {}, {A::Name}},
+        {"memberoffootprint", {}, {A::Footprint}},
+        {"memberofsheet", {}, {A::Path}},
+        {"memberofsheetorchildren", {}, {A::Path}},
+        {"fromto", {}, {A::Pad, A::Pad}},
+        {"iscoupleddiffpair", {}, {}},
+        {"indiffpair", {}, {A::Name}},
+        {"innetchain", {}, {A::Name}},
+        {"hasnetchain", {}, {}},
+        {"innetchainclass", {}, {A::Name}},
+        {"getfield", {}, {A::Name}},
+        {"hasnetclass", {}, {A::Name}},
+        {"hasexactnetclass", {}, {A::Name}},
+        {"hascomponentclass", {}, {A::Name}},
+        {"customproperty", {}, {A::Name}},
+        {"hascustomproperty", {}, {A::Name}},
+        {"memberof", "memberOfGroup", {A::Name}},
+        {"insidearea", "intersectsKeepout", {A::Name}},
+        {"insidecourtyard", "intersectsCourtyard", {A::Footprint}},
+        {"insidefrontcourtyard", "intersectsFrontCourtyard", {A::Footprint}},
+        {"insidebackcourtyard", "intersectsBackCourtyard", {A::Footprint}},
+    };
+    return table;
+}
 
 class Parser {
 public:
@@ -276,9 +300,11 @@ public:
 
     [[nodiscard]] bool empty() const { return tokens_.front().kind == Tok::End; }
     [[nodiscard]] const std::optional<Error>& error() const { return error_; }
-    [[nodiscard]] const DrcExpressionInfo& info() const { return info_; }
+    [[nodiscard]] DrcExpressionInfo& info() { return info_; }
     [[nodiscard]] bool uses_units() const { return uses_units_; }
+    [[nodiscard]] bool uses_time_units() const { return uses_time_units_; }
     [[nodiscard]] bool infers_units() const { return infers_units_; }
+    [[nodiscard]] bool mixes_dimensions() const { return mixes_dimensions_; }
 
 private:
     using Kind = Term::Kind;
@@ -306,6 +332,9 @@ private:
             error_ = expression_error(at.column, std::move(detail));
         }
     }
+    void warn(const Token& at, const std::string& detail) {
+        info_.warnings.push_back("column " + std::to_string(at.column) + ": " + detail);
+    }
     bool expect(std::string_view op) {
         if (accept(op)) {
             return true;
@@ -314,8 +343,7 @@ private:
         return false;
     }
 
-    static Term boolean() { return Term{Kind::Boolean, {}, std::nullopt, false}; }
-    static Term unknown() { return Term{}; }
+    static Term of(Kind kind) { return Term{kind, {}, true, std::nullopt, false}; }
 
     std::optional<Term> or_expr() {
         auto left = and_expr();
@@ -323,7 +351,7 @@ private:
             if (!and_expr()) {
                 return std::nullopt;
             }
-            left = boolean();
+            left = of(Kind::Boolean);
         }
         return left;
     }
@@ -334,7 +362,7 @@ private:
             if (!comparison()) {
                 return std::nullopt;
             }
-            left = boolean();
+            left = of(Kind::Boolean);
         }
         return left;
     }
@@ -358,12 +386,16 @@ private:
             fail(peek(), "comparisons cannot be chained; use && or parentheses");
             return std::nullopt;
         }
-        if (left->kind == Kind::Number && right->kind == Kind::Number && !(left->dims == right->dims) &&
-            !left->dims.none() && !right->dims.none()) {
-            fail(op, "\"" + op.text + "\" compares " + describe(left->dims) + " with " + describe(right->dims));
-            return std::nullopt;
+        if (unlike(*left, *right)) {
+            warn(op, "\"" + op.text + "\" compares " + describe(left->dims) + " with " + describe(right->dims));
         }
-        return boolean();
+        return of(Kind::Boolean);
+    }
+
+    /// Two numbers whose units are of different dimensions.
+    static bool unlike(const Term& a, const Term& b) {
+        return a.kind == Kind::Number && b.kind == Kind::Number && a.dims_known && b.dims_known &&
+               !(a.dims == b.dims) && !a.dims.none() && !b.dims.none();
     }
 
     std::optional<Term> additive() {
@@ -379,17 +411,21 @@ private:
         return left;
     }
 
-    std::optional<Term> add(const Token& op, const Term& a, const Term& b) {
+    Term add(const Token& op, const Term& a, const Term& b) {
         if (a.kind != Kind::Number || b.kind != Kind::Number) {
-            return unknown();
+            return of(Kind::Unknown);
         }
-        Term out{Kind::Number, a.dims, std::nullopt, false};
-        if (!(a.dims == b.dims)) {
-            if (!a.dims.none() && !b.dims.none()) {
-                fail(op, "\"" + op.text + "\" combines " + describe(a.dims) + " with " + describe(b.dims));
-                return std::nullopt;
-            }
-            // A bare number takes the unit the evaluator infers.
+        Term out = of(Kind::Number);
+        out.dims = a.dims;
+        out.dims_known = a.dims_known && b.dims_known;
+        if (unlike(a, b)) {
+            mixes_dimensions_ = true;
+            warn(op, "\"" + op.text + "\" combines " + describe(a.dims) + " with " + describe(b.dims));
+            out.dims_known = false;
+            return out;
+        }
+        if (out.dims_known && !(a.dims == b.dims)) {
+            // A bare number next to a quantity: the evaluator infers a unit.
             infers_units_ = true;
             out.dims = a.dims.none() ? b.dims : a.dims;
             return out;
@@ -409,16 +445,18 @@ private:
                 return std::nullopt;
             }
             if (left->kind != Kind::Number || right->kind != Kind::Number) {
-                left = unknown();
+                left = of(Kind::Unknown);
                 continue;
             }
             const bool times = op.text == "*";
-            Term out{Kind::Number, left->dims.plus(right->dims, times ? 1 : -1), std::nullopt, false};
+            Term out = of(Kind::Number);
+            out.dims = left->dims.plus(right->dims, times ? 1 : -1);
+            out.dims_known = left->dims_known && right->dims_known;
             if (left->value && right->value) {
                 out.value = times ? *left->value * *right->value : *left->value / *right->value;
                 if (!std::isfinite(*out.value)) {
-                    fail(op, "the value is not finite (division by zero?)");
-                    return std::nullopt;
+                    warn(op, "the value is not finite (division by zero?)");
+                    out.value.reset();
                 }
             }
             left = out;
@@ -431,17 +469,21 @@ private:
             if (!unary()) {
                 return std::nullopt;
             }
-            return boolean();
+            return of(Kind::Boolean);
         }
         if (is_op("+") || is_op("-")) {
             const bool negate = next().text == "-";
             auto term = unary();
-            if (term && term->kind == Kind::Number && negate && term->value) {
+            if (!term) {
+                return std::nullopt;
+            }
+            if (term->kind != Kind::Number) {
+                return of(Kind::Unknown);
+            }
+            if (negate && term->value) {
                 term->value = -*term->value;
             }
-            if (term && term->kind != Kind::Number) {
-                term = unknown();
-            }
+            term->lone_number = false; // a signed literal is more than a lone number
             return term;
         }
         return primary();
@@ -458,13 +500,17 @@ private:
                 fail(t, "number " + t.text + " is not representable");
                 return std::nullopt;
             }
-            Term out{Kind::Number, {}, number, true};
+            Term out = of(Kind::Number);
+            out.value = number;
+            out.lone_number = true;
             if (peek().kind == Tok::Ident) {
                 if (const Unit* unit = find_unit(peek().text)) {
                     next();
                     uses_units_ = true;
+                    uses_time_units_ = uses_time_units_ || unit->dimension == DrcDimension::Time;
                     out.dims = dims_of(unit->dimension);
                     out.value = number * unit->scale;
+                    out.lone_number = false;
                 } else if (!peek().spaced) {
                     fail(peek(), "unknown unit \"" + peek().text + "\" (expected mm, mil, in, deg, fs or ps)");
                     return std::nullopt;
@@ -474,25 +520,26 @@ private:
         }
         case Tok::String:
             next();
-            return Term{Kind::String, {}, std::nullopt, false};
+            return of(Kind::String);
         case Tok::Variable:
             next();
             if (!is_class_selector(t.text)) {
                 info_.has_text_variables = true;
             }
-            return unknown();
-        case Tok::Ident:
+            return of(Kind::Unknown);
+        case Tok::Ident: {
+            const bool is_null = lower(t.text) == "null";
             if (!reference()) {
                 return std::nullopt;
             }
-            return unknown();
+            return of(is_null ? Kind::Null : Kind::Unknown);
+        }
         case Tok::Op:
             if (accept("(")) {
                 auto inner = or_expr();
                 if (!inner || !expect(")")) {
                     return std::nullopt;
                 }
-                inner->single_number = false;
                 return inner;
             }
             fail(t, "expected a value, found " + describe(t));
@@ -562,29 +609,45 @@ private:
         return true;
     }
 
+    /// The function name must be registered.  Its arguments are not checked
+    /// statically by KiCad, so mismatches are only warnings.
     bool call(const Token& member) {
         const std::string name = lower(member.text);
-        const auto it = std::ranges::find(functions, std::string_view(name), &Function::name);
-        if (it == functions.end()) {
+        const auto& table = functions();
+        const auto it = std::ranges::find(table, std::string_view(name), &Function::name);
+        if (it == table.end()) {
             fail(member, "unknown function \"" + member.text + "\"");
             return false;
         }
-        std::size_t count = 0;
+        if (!it->current.empty()) {
+            warn(member, member.text + "() is a deprecated spelling of " + std::string(it->current) + "()");
+        }
+        std::vector<std::pair<Token, Term>> args;
         if (!accept(")")) {
             do {
-                if (!or_expr()) {
+                const Token at = peek();
+                auto arg = or_expr();
+                if (!arg) {
                     return false;
                 }
-                ++count;
+                args.emplace_back(at, *arg);
             } while (accept(","));
             if (!expect(")")) {
                 return false;
             }
         }
-        if (count != it->arguments) {
-            fail(member, member.text + "() takes " + std::to_string(it->arguments) + " argument(s), found " +
-                             std::to_string(count));
-            return false;
+        if (args.size() != it->arguments.size()) {
+            warn(member, member.text + "() takes " + std::to_string(it->arguments.size()) + " argument(s), found " +
+                             std::to_string(args.size()));
+        }
+        for (std::size_t i = 0; i < args.size() && i < it->arguments.size(); ++i) {
+            const auto& [at, arg] = args[i];
+            if (arg.kind == Kind::Number || arg.kind == Kind::Boolean || arg.kind == Kind::Null) {
+                warn(at, member.text + "() expects a name, found " +
+                             (arg.kind == Kind::Number    ? std::string("a number")
+                              : arg.kind == Kind::Boolean ? std::string("a Boolean")
+                                                          : std::string("null")));
+            }
         }
         return true;
     }
@@ -594,7 +657,9 @@ private:
     std::optional<Error> error_;
     DrcExpressionInfo info_;
     bool uses_units_ = false;
+    bool uses_time_units_ = false;
     bool infers_units_ = false;
+    bool mixes_dimensions_ = false;
 };
 
 } // namespace
@@ -611,7 +676,7 @@ Result<DrcExpressionInfo> check_drc_expression(std::string_view expression) {
     if (!parser.run()) {
         return std::unexpected(*parser.error());
     }
-    return parser.info();
+    return std::move(parser.info());
 }
 
 Result<DrcValueInfo> analyze_drc_value(std::string_view expression) {
@@ -628,16 +693,24 @@ Result<DrcValueInfo> analyze_drc_value(std::string_view expression) {
         return std::unexpected(*parser.error());
     }
     DrcValueInfo out;
+    out.numeric = term->kind == Term::Kind::Number;
     out.uses_units = parser.uses_units();
+    out.uses_time_units = parser.uses_time_units();
     out.infers_units = parser.infers_units();
+    out.mixes_dimensions = parser.mixes_dimensions();
     out.has_text_variables = parser.info().has_text_variables;
-    if (term->kind == Term::Kind::Number) {
-        out.dimension = dimension_of(term->dims);
-        if (!out.dimension) {
-            return std::unexpected(expression_error(1, "the value is " + describe(term->dims)));
+    out.warnings = std::move(parser.info().warnings);
+    if (out.numeric) {
+        out.lone_number = term->lone_number;
+        if (term->dims_known) {
+            out.dimension = dimension_of(term->dims);
+            if (!out.dimension) {
+                out.warnings.push_back("the value is " + describe(term->dims));
+            }
         }
-        out.value = term->value;
-        out.single_number = term->single_number;
+        if (out.dimension) {
+            out.value = term->value;
+        }
     }
     return out;
 }
@@ -648,42 +721,51 @@ Result<DrcValueInfo> check_drc_value(DrcConstraintType type, std::string_view ex
         return info;
     }
     const auto kind = quantity_kind(type);
-    const auto reject = [&](const std::string& detail) -> Result<DrcValueInfo> {
+    const auto reject = [](const std::string& detail) -> Result<DrcValueInfo> {
         return std::unexpected(Error{ErrorCode::InvalidValue, detail});
     };
-    if (kind == DrcQuantityKind::Unitless && info->uses_units) {
-        return reject(std::string(to_string(type)) + " is unitless; its values cannot use units");
-    }
-    if (!info->dimension) {
-        return reject("the value is not a number of known dimension (a string, comparison, property, function, "
-                      "null or text variable)");
-    }
-    const DrcDimension d = *info->dimension;
-    switch (kind) {
-    case DrcQuantityKind::Unitless:
-        break;
-    case DrcQuantityKind::General:
-        if (d != DrcDimension::None && d != DrcDimension::Length) {
-            return reject("the value is " + std::string(dimension_name(d)) + "; expected a length or a plain number");
+    if (kind == DrcQuantityKind::Unitless) {
+        if (info->uses_units) {
+            return reject(std::string(to_string(type)) + " is unitless; its values cannot use units");
         }
-        break;
-    case DrcQuantityKind::Length:
-    case DrcQuantityKind::LengthOrTime: {
-        const bool time = kind == DrcQuantityKind::LengthOrTime;
-        if (d == DrcDimension::None) {
-            return reject(info->single_number ? "missing units (expected mm, mil or in" +
-                                                    std::string(time ? ", or fs or ps for a time)" : ")")
-                                              : "the value is a plain number; expected " +
-                                                    std::string(time ? "a length or a time" : "a length"));
-        }
-        if (d != DrcDimension::Length && !(time && d == DrcDimension::Time)) {
-            return reject("the value is " + std::string(dimension_name(d)) + "; " + std::string(to_string(type)) +
-                          " needs " + std::string(time ? "a length or a time" : "a length"));
-        }
-        break;
+        return info;
     }
+    if (info->uses_time_units && kind != DrcQuantityKind::LengthOrTime) {
+        return reject("time units (fs, ps) are accepted only by length, net_chain_length, stub_length and skew");
+    }
+    if (info->lone_number) {
+        return reject("missing units (a lone number needs a unit such as mm" +
+                      std::string(kind == DrcQuantityKind::LengthOrTime ? " or ps)" : ")"));
     }
     return info;
+}
+
+std::vector<std::string> drc_value_diagnostics(DrcConstraintType type, const DrcValueInfo& info) {
+    std::vector<std::string> out = info.warnings;
+    const auto kind = quantity_kind(type);
+    if (!info.numeric) {
+        out.emplace_back("the value is not a number (a string, comparison, Boolean, property, function, null or "
+                         "text variable)");
+        return out;
+    }
+    if (info.mixes_dimensions) {
+        return out; // already explained
+    }
+    if (info.infers_units) {
+        out.emplace_back("a bare number is combined with a quantity that has units; its unit is inferred");
+    }
+    if (!info.dimension) {
+        return out;
+    }
+    const DrcDimension d = *info.dimension;
+    const bool length = kind == DrcQuantityKind::Length || kind == DrcQuantityKind::LengthOrTime;
+    if (length && d == DrcDimension::None) {
+        out.emplace_back("the value has no unit; give every dimensional operand an explicit unit");
+    } else if (length && d != DrcDimension::Length && !(kind == DrcQuantityKind::LengthOrTime && d == DrcDimension::Time)) {
+        out.push_back("the value is " + std::string(dimension_name(d)) + ", but " + std::string(to_string(type)) +
+                      " is " + (kind == DrcQuantityKind::LengthOrTime ? "a length or a time" : "a length"));
+    }
+    return out;
 }
 
 } // namespace kicad

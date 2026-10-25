@@ -254,12 +254,21 @@ struct DrcExpressionInfo {
     /// The expression contains an unexpanded `${...}` text variable (other
     /// than a `${Class:name}` selector), so its meaning is not yet known.
     bool has_text_variables = false;
+    /// Findings KiCad accepts but a strict semantic validator may report,
+    /// each starting "column N: ": function calls whose arguments do not
+    /// match the documented signature, deprecated function spellings,
+    /// comparisons or sums of quantities with unlike units.
+    std::vector<std::string> warnings;
+
+    friend bool operator==(const DrcExpressionInfo&, const DrcExpressionInfo&) = default;
 };
 
-/// Check a condition or assertion expression (the text of the quoted
-/// string, after the file's escapes are decoded): its syntax, its names (`A`,
-/// `B`, `AB`, `L`, `A.Parent`, `B.Parent`, units) and the arity of its member
-/// function calls.  An empty or blank expression is valid (unconditional).
+/// Check the syntax of a condition or assertion expression (the text of the
+/// quoted string, after the file's escapes are decoded) and its names (`A`,
+/// `B`, `AB`, `L`, `L.Layer`, `A.Parent`, `B.Parent`, registered functions,
+/// units).  Function arguments are not checked, as KiCad does not check
+/// them statically; mismatches are listed in `warnings`.  An empty or blank
+/// expression is valid (unconditional).
 [[nodiscard]] Result<DrcExpressionInfo> check_drc_expression(std::string_view expression);
 
 enum class DrcDimension {
@@ -271,36 +280,57 @@ enum class DrcDimension {
 
 /// What a constraint value expression computes.
 struct DrcValueInfo {
-    /// The dimension of a numeric result; std::nullopt when the result is
-    /// not a number of known dimension (a string, a comparison or Boolean, a
-    /// property, function or `null`, or a text variable).
+    /// The result is numeric.  Strings, comparisons, Booleans, properties,
+    /// functions, `null` and text variables are accepted but not numeric.
+    bool numeric = false;
+    /// The dimension of a numeric result; std::nullopt when it is not one of
+    /// the four (e.g. a length squared) or cannot be told (unlike units were
+    /// combined).
     std::optional<DrcDimension> dimension;
     /// The value in the dimension's unit; std::nullopt when it cannot be
-    /// determined (no numeric result, or units inferred for a bare number).
+    /// determined (not numeric, units inferred for a bare number, or the
+    /// dimension is unknown).
     std::optional<double> value;
-    /// Some number carries a unit.
+    /// Some number carries a unit; some carries a time unit (fs, ps).
     bool uses_units = false;
+    bool uses_time_units = false;
     /// A bare number is added to or subtracted from a quantity with units,
-    /// so the evaluator infers its unit.  Accepted on read, refused by strict
-    /// writing.
+    /// so the evaluator infers its unit (not reliably).
     bool infers_units = false;
-    /// The whole expression is one number, optionally signed.
-    bool single_number = false;
+    /// Quantities with unlike units are added, subtracted or compared.
+    bool mixes_dimensions = false;
+    /// The whole expression is one unscaled number such as `0` or `1.5`
+    /// (parentheses aside; `-1` is not a lone number).
+    bool lone_number = false;
     /// The expression contains an unexpanded `${...}` text variable.
     bool has_text_variables = false;
+    /// As DrcExpressionInfo::warnings.
+    std::vector<std::string> warnings;
 
     friend bool operator==(const DrcValueInfo&, const DrcValueInfo&) = default;
 };
 
 /// Analyse a value expression such as "0.2mm", "5mil", "1.5mm + 2mm" or
 /// "(1mm + 2mm) * 2": numbers start with a digit and have no exponent; units
-/// are mm, mil, in, deg, fs and ps (lower case).  Fails on syntax errors and
-/// on arithmetic combining different dimensions.
+/// are mm, mil, in, deg, fs and ps (lower case).  Fails only on syntax errors
+/// and unknown names.
 [[nodiscard]] Result<DrcValueInfo> analyze_drc_value(std::string_view expression);
 
-/// Check a value expression for use by a numeric constraint type, as the
-/// reader does: a dimensional type needs a numeric result of its dimension
-/// (a lone number is "missing units"), and a unitless type refuses any unit.
+/// Check a value expression for a numeric constraint type as KiCad's reader
+/// does: unitless types refuse every unit, only length, net_chain_length,
+/// stub_length and skew accept time units, and the other types refuse a lone
+/// unscaled number ("missing units").  No final dimension is enforced.
 [[nodiscard]] Result<DrcValueInfo> check_drc_value(DrcConstraintType type, std::string_view expression);
+
+/// Semantic findings for a value KiCad accepts: a non-numeric result, an
+/// inferred unit, a value without a unit or with the wrong dimension for a
+/// length or time constraint, and the expression's own warnings.
+[[nodiscard]] std::vector<std::string> drc_value_diagnostics(DrcConstraintType type, const DrcValueInfo& info);
+
+/// Everything a strict semantic validator may report about rules KiCad
+/// loads (an empty vector means none): ineffective value clauses, the
+/// findings of drc_value_diagnostics() and DrcExpressionInfo::warnings, empty
+/// assertions, and rules left unvalidated because they use text variables.
+[[nodiscard]] std::vector<Error> diagnose_custom_rules(const CustomRules& rules);
 
 } // namespace kicad

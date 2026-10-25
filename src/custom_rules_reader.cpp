@@ -763,10 +763,6 @@ private:
                    "invalid assertion \"" + text + "\": " + checked.error().message);
             return false;
         }
-        if (text.find_first_not_of(" \t\r\n\f\v") == std::string::npos) {
-            report(ErrorCode::InvalidValue, where(path, args[0]->position()), "the assertion is empty");
-            return false;
-        }
         if (checked->refers_to_b || checked->refers_to_ab) {
             report(ErrorCode::InvalidValue, where(path, args[0]->position()),
                    "an assertion tests a single item and cannot refer to B or AB");
@@ -858,36 +854,34 @@ std::string expand_text_variables(ParseContext& pc, std::string_view text,
     std::size_t line = 1;
     std::size_t i = 0;
     while (i < text.size()) {
-        // Comment lines are not rule text.
+        // Every physical line is expanded; an unresolved variable on a
+        // comment line is harmless, as the line is discarded.
         const std::size_t end = std::min(text.find('\n', i), text.size());
         const std::string_view current = text.substr(i, end - i);
         const auto first = current.find_first_not_of(" \t\r");
-        if (first != std::string_view::npos && current[first] == '#') {
-            out += current;
-        } else {
-            std::size_t k = 0;
-            while (k < current.size()) {
-                const auto open = current.find("${", k);
-                const auto close = open == std::string_view::npos ? open : current.find('}', open + 2);
-                if (close == std::string_view::npos) {
-                    out += current.substr(k);
-                    break;
-                }
-                out += current.substr(k, open - k);
-                const std::string name(current.substr(open + 2, close - open - 2));
-                const auto found = variables.find(name);
-                if (found != variables.end() && !name.starts_with("Class:")) {
-                    out += found->second;
-                } else {
-                    if (!name.starts_with("Class:")) {
-                        pc.report(ErrorCode::InvalidValue,
-                                  "line " + std::to_string(line) + ", column " + std::to_string(open + 1),
-                                  "unresolved text variable ${" + name + "}");
-                    }
-                    out += current.substr(open, close + 1 - open);
-                }
-                k = close + 1;
+        const bool comment = first != std::string_view::npos && current[first] == '#';
+        std::size_t k = 0;
+        while (k < current.size()) {
+            const auto open = current.find("${", k);
+            const auto close = open == std::string_view::npos ? open : current.find('}', open + 2);
+            if (close == std::string_view::npos) {
+                out += current.substr(k);
+                break;
             }
+            out += current.substr(k, open - k);
+            const std::string name(current.substr(open + 2, close - open - 2));
+            const auto found = variables.find(name);
+            if (found != variables.end() && !name.starts_with("Class:")) {
+                out += found->second; // not expanded again
+            } else {
+                if (!comment && !name.starts_with("Class:")) {
+                    pc.report(ErrorCode::InvalidValue,
+                              "line " + std::to_string(line) + ", column " + std::to_string(open + 1),
+                              "unresolved text variable ${" + name + "}");
+                }
+                out += current.substr(open, close + 1 - open);
+            }
+            k = close + 1;
         }
         if (end < text.size()) {
             out.push_back('\n');

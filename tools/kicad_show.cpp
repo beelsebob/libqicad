@@ -1556,9 +1556,6 @@ std::string fmt_drc_value(const std::string& text, bool intended) {
             out += " (= " + shown + ")";
         }
     }
-    if (const auto info = kicad::analyze_drc_value(text); info && info->infers_units) {
-        out += " [unit of a bare number inferred]";
-    }
     return intended ? out : out + " [ineffective for this constraint]";
 }
 
@@ -1645,6 +1642,14 @@ void show_custom_rules(Printer& p, const std::filesystem::path& file, const kica
                     show_constraint(p, c);
                 }
                 show_verbatim(p, rule.extra);
+            });
+        }
+        // Findings KiCad accepts but a strict semantic validator may report.
+        if (const auto notes = kicad::diagnose_custom_rules(rules); !notes.empty()) {
+            p.section("Notes (accepted by KiCad)", [&] {
+                for (const auto& note : notes) {
+                    p.line(note.message);
+                }
             });
         }
     });

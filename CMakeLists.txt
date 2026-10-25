@@ -37,6 +37,7 @@ endif()
 add_library(kicad_rw
     src/board_reader.cpp
     src/board_writer.cpp
+    src/custom_rules_diagnostics.cpp
     src/custom_rules_reader.cpp
     src/custom_rules_writer.cpp
     src/drc_expression.cpp

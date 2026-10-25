@@ -288,26 +288,38 @@ for (const kicad::DrcRule* rule : rules->rules())
   A repeated `condition` is accepted (all are validated) and the last one is kept.
 * **Values** are kept as written: the tokens of `min`/`opt`/`max` with their
   original whitespace, nested lists becoming grouping parentheses, quoted tokens
-  decoded. They are checked as the numeric expression language (digit-leading
-  decimals, no exponent, no `%`; units `mm`, `mil`, `in`, `deg`, `fs`, `ps`):
-  a dimensional type needs a numeric result of its dimension (lengths; or times
-  for `length`, `net_chain_length`, `stub_length` and `skew`), a lone number is
-  "missing units", and the unitless types (`hole_aspect_ratio`,
-  `microvia_stack_depth`, `track_angle`, `via_count`) refuse any unit. A bare
-  number added to a quantity with units is accepted on read (its unit is inferred)
-  and refused by strict writing. `analyze_drc_value()` and `check_drc_value()`
-  expose this; values are computed in mm, ps or degrees where they are determined.
+  decoded. They are parsed as the numeric expression language (digit-leading
+  decimals, no exponent, no `%`; units `mm`, `mil`, `in`, `deg`, `fs`, `ps`) and
+  checked only as KiCad checks them: unitless types (`hole_aspect_ratio`,
+  `microvia_stack_depth`, `track_angle`, `via_count`) refuse every unit, only
+  `length`, `net_chain_length`, `stub_length` and `skew` accept time units, and
+  the other types refuse a lone unscaled number such as `0` ("missing units").
+  Everything else is accepted, including `-1`, `2 * 3`, `1mil + 1`, `45deg` in a
+  length constraint, non-numeric results and unlike units. Strict writing refuses
+  a length or time value with a number lacking a unit. `analyze_drc_value()`
+  and `check_drc_value()` expose this; values are computed in mm, ps or degrees
+  where they are determined.
 * **Conditions and assertions** are validated on read with
-  `check_drc_expression()`: `A`, `B`, `AB` (with or without a member), `L` and
-  `L.Layer`, `A.Parent`/`B.Parent`, properties, the function registry with exact
-  arities (case-insensitive, `memberOf` as an alias), single-quoted strings
-  without escapes, case-insensitive `null`, and non-associative comparisons.
-  `drc_arity()` gives each constraint type's arity: a condition naming `B` is
-  refused with single-item types, and `AB` too except for `length`,
-  `net_chain_length` and `skew`; assertions refuse both.
+  `check_drc_expression()`: their syntax, `A`, `B`, `AB` (with or without a
+  member), `L` and `L.Layer`, `A.Parent`/`B.Parent`, properties, registered
+  function names (case-insensitive, with the deprecated `memberOf` and `inside*`
+  spellings), single-quoted strings without escapes, case-insensitive `null`,
+  and non-associative comparisons. Function arguments are not checked, as KiCad
+  does not check them statically. `drc_arity()` gives each constraint type's
+  arity: a condition naming `B` is refused with single-item types, and `AB` too
+  except for `length`, `net_chain_length` and `skew`; assertions refuse both.
+  An empty assertion is accepted.
+* **Semantic diagnostics.** `diagnose_custom_rules()` lists what a strict
+  semantic validator may report about rules KiCad loads: ineffective value
+  clauses, values without units or of the wrong dimension, inferred or mixed
+  units, non-numeric values, function calls not matching the documented
+  signatures, deprecated function spellings, empty assertions and unvalidated
+  rules. `kicad_show` prints them as notes.
 * **Text variables.** KiCad expands project text variables before parsing. With
-  `ReadOptions::text_variables` the reader does the same (comment lines and the
-  `${Class:name}` selector excepted) and an unresolved variable is an error.
+  `ReadOptions::text_variables` (project-defined and any built-in names such as
+  `PROJECTNAME`) the reader does the same: once, case-sensitively, on every line
+  including comments, leaving the `${Class:name}` selector alone; an unresolved
+  variable is an error except on a comment line.
   Without them, a rule that uses a variable is kept exactly as written as a
   `DrcUnexpandedRule`, not validated, and written back unchanged.
 * **Validation:** strict by default. Rejected: a missing or misplaced version, an
@@ -328,5 +340,5 @@ for (const kicad::DrcRule* rule : rules->rules())
   value expressions unquoted when they are one atom and quoted otherwise, at most
   one condition and no empty one, no octal escapes, and a final newline. A
   negative spoke count, a return path without a layer or with undocumented
-  options, a value relying on an inferred unit and members a constraint type does
-  not use are refused by strict writing.
+  options, a length or time value with a number lacking a unit and members a
+  constraint type does not use are refused by strict writing.

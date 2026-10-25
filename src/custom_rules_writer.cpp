@@ -125,10 +125,14 @@ private:
                 if (!*value) {
                     continue;
                 }
-                if (const auto info = analyze_drc_value(**value); info && info->infers_units) {
-                    violation(tpath + "/" + name, "\"" + **value +
-                                                      "\" adds a bare number to a quantity with units; give "
-                                                      "every number its unit");
+                // Writers must give every dimensional operand an explicit unit.
+                const auto kind = quantity_kind(c.type);
+                const auto info = analyze_drc_value(**value);
+                if (info && (kind == DrcQuantityKind::Length || kind == DrcQuantityKind::LengthOrTime) &&
+                    (info->infers_units || (info->numeric && info->dimension == DrcDimension::None))) {
+                    violation(tpath + "/" + name,
+                              "\"" + **value + "\" has a number without a unit; give every dimensional operand an "
+                                              "explicit unit");
                 }
                 out.add(List(name).add(value_atom(**value)));
             }
