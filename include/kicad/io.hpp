@@ -176,18 +176,15 @@ namespace kicad {
 /// the whole read, with an error naming it.  In lenient mode reading is
 /// best-effort: such members are reported in FootprintLibrary::failures,
 /// and the diagnostics hold those of the members read (each naming its
-/// file) plus a DuplicateEntry diagnostic for every group of member names that
-/// differ only by case (which cannot coexist on a case-insensitive
-/// filesystem).
+/// file) plus a DuplicateEntry portability warning for every group of member
+/// names that differ only in the case of ASCII letters (valid, distinct
+/// items that cannot coexist on a case-insensitive filesystem).
 [[nodiscard]] Result<FootprintLibrary> read_footprint_library(const std::filesystem::path& directory);
 [[nodiscard]] Result<ReadResult<FootprintLibrary>> read_footprint_library(const std::filesystem::path& directory,
                                                                           const ReadOptions& options);
 
-/// Read one item.  A name matching a member exactly selects it; otherwise a
-/// single member whose name differs only by case is selected if the host
-/// filesystem resolves the name to it, and several such members are an
-/// ambiguous lookup (ErrorCode::DuplicateEntry).  A missing item is an
-/// ErrorCode::IoError.
+/// Read the item named exactly `name` (case-sensitively).  A missing item is
+/// an ErrorCode::IoError.
 [[nodiscard]] Result<FootprintFile> read_footprint_library_item(const std::filesystem::path& directory,
                                                                std::string_view name);
 [[nodiscard]] Result<ReadResult<FootprintFile>> read_footprint_library_item(const std::filesystem::path& directory,
@@ -200,9 +197,10 @@ namespace kicad {
 /// `file.footprint.lib_id` holds) and board-instance members are omitted,
 /// so WriteOptions::keep_board_instance_data must not be set.  `name` must be
 /// portable (is_portable_footprint_item_name; ErrorCode::InvalidFileName
-/// otherwise), and another member whose name differs from it only by case
-/// makes writing fail with ErrorCode::DuplicateEntry rather than risk
-/// replacing it.  As for write_footprint, an existing member declaring a
+/// otherwise).  When the host filesystem resolves `name.kicad_mod` to the file
+/// of a member with another name (as a case-insensitive one does for a name
+/// differing only by case), writing fails with ErrorCode::DuplicateEntry
+/// rather than replace that member.  As for write_footprint, an existing member declaring a
 /// newer format version is not overwritten unless options allow the
 /// downgrade.
 [[nodiscard]] Result<void> write_footprint_library_item(const std::filesystem::path& directory,

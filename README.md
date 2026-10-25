@@ -347,36 +347,39 @@ if (auto written = kicad::write_footprint_library_item("Package_SO.pretty", "SOI
 ```
 
 * **Members.** A library is a directory; its members are the regular files
-  (or links to them) directly in it named `ITEM.kicad_mod`, each read as a
+  (or links to them) directly in it named `ITEM.kicad_mod` (exactly that
+  lower-case extension; dot-prefixed names such as `._ITEM.kicad_mod`
+  included), each read as a
   standalone footprint file. Subdirectories are not searched, and other files
   are never parsed and are left alone by every operation except deleting the
   whole library. There is no index or library version.
 * **Item names** are file-name stems with the extension removed once
   (`A.B.kicad_mod` is `A.B`), never the record's own name, which is kept as
-  read in `file.footprint.lib_id`. Items are listed in byte order of name.
+  read in `file.footprint.lib_id`. Identity is exact and case-sensitive, with
+  no case folding: `R` and `r` are distinct items. Items are listed in byte
+  order of name.
 * **Reading** a whole library is strict by default: the first member that
   cannot be read fails it, naming the file. In lenient mode it is
   best-effort: such members are listed in `FootprintLibrary::failures` and
   provide no item, member diagnostics name their file, and names differing
-  only by case are reported (`DuplicateEntry`). `list_footprint_library` lists
-  members without reading them.
-* **Lookup** by name is exact; failing that, a single member differing only by
-  case is used when the host filesystem resolves the name to it, and several
-  such members are an ambiguous lookup (`DuplicateEntry`), never resolved
-  arbitrarily.
+  only in the case of ASCII letters get a portability warning
+  (`DuplicateEntry`). `list_footprint_library` lists members without reading
+  them.
+* **Lookup** by name is exact.
 * **Writing** an item replaces only `ITEM.kicad_mod`, atomically (temporary
   sibling, then rename), in library context: the record is named after the
   item and board-instance members are omitted
   (`keep_board_instance_data` is refused). The name must be portable
   (`is_portable_footprint_item_name`: no path separators, colon, control or
   Windows-forbidden characters, reserved device names, `.` or `..`; at most
-  241 bytes), and a write is refused when another member's name differs only
-  by case. `create_footprint_library` requires the `.pretty` suffix; reading
-  and writing accept any directory.
+  241 bytes); this is write policy only, and existing members are read
+  whatever their names. A write is refused when the host filesystem resolves
+  the new file name to another member's file (a case-insensitive filesystem
+  and a name differing only by case). `create_footprint_library` requires the
+  `.pretty` suffix; reading and writing accept any directory.
 * **Deleting** an item removes only its file. `delete_footprint_library`
   refuses a directory holding anything but members unless explicitly asked to
   remove it too.
-* Case is folded for ASCII letters only.
 
 ## Schematic format (`.kicad_sch`) notes
 

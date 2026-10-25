@@ -9,12 +9,14 @@
 // subdirectories are not members: they are never parsed, and are left in place
 // when items are written or deleted.
 //
-// Item names are compared exactly (byte for byte) except where the library
-// guards against the host filesystem folding case: a lookup that only matches
-// members differing by case is resolved by the filesystem when that is
-// unambiguous and fails otherwise, and an item is not written when another
-// member's name differs from it only by case.  Case is folded for ASCII
-// letters only.
+// Item identity is exact and case-sensitive: names are compared as text,
+// byte for byte, with no case folding, and the extension must be exactly
+// lower-case `.kicad_mod`.  Every such file is a candidate member, dot-prefixed
+// ones (`._NAME.kicad_mod`) included.  Names that differ only by case are
+// distinct items; lenient reading warns that such a library is not portable
+// to case-insensitive filesystems.  Portability rules on names
+// (is_portable_footprint_item_name) are a write policy: existing members are
+// read whatever their names.
 #pragma once
 
 #include <filesystem>

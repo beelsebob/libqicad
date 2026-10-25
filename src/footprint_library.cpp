@@ -39,18 +39,12 @@ fs::path from_utf8(std::string_view text) {
     return fs::path(std::u8string(text.begin(), text.end()));
 }
 
-char fold_ascii(char c) noexcept {
-    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-}
-
-std::string fold_case(std::string_view text) {
+/// Used only for portability checks, never for item identity.
+std::string fold_ascii_case(std::string_view text) {
     std::string out(text);
-    std::ranges::transform(out, out.begin(), fold_ascii);
+    std::ranges::transform(out, out.begin(),
+                           [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
     return out;
-}
-
-bool equal_ignoring_case(std::string_view a, std::string_view b) noexcept {
-    return std::ranges::equal(a, b, [](char x, char y) { return fold_ascii(x) == fold_ascii(y); });
 }
 
 /// The item name of a directory entry, or nothing if it is not a member: a
@@ -92,7 +86,7 @@ fs::path member_path(const fs::path& directory, std::string_view name) {
     return directory / from_utf8(std::string(name) + std::string(footprint_item_extension));
 }
 
-/// The member a lookup of `name` selects.
+/// The member named exactly `name`.
 Result<FootprintLibraryMember> resolve_member(const fs::path& directory, std::string_view name) {
     if (auto error = check_lookup_name(name)) {
         return std::unexpected(*error);
@@ -101,30 +95,8 @@ Result<FootprintLibraryMember> resolve_member(const fs::path& directory, std::st
     if (!members) {
         return std::unexpected(members.error());
     }
-    std::vector<const FootprintLibraryMember*> folded;
-    for (const auto& member : *members) {
-        if (member.name == name) {
-            return member;
-        }
-        if (equal_ignoring_case(member.name, name)) {
-            folded.push_back(&member);
-        }
-    }
-    if (folded.size() > 1) {
-        std::string names;
-        for (const auto* member : folded) {
-            names += (names.empty() ? "" : ", ") + quoted_name(member->name);
-        }
-        return std::unexpected(Error{ErrorCode::DuplicateEntry, quoted(directory) + ": item " + quoted_name(name) +
-                                                                    " is ambiguous: it matches " + names +
-                                                                    ", which differ only by case"});
-    }
-    if (folded.size() == 1) {
-        // Selected only if the host filesystem itself resolves the name to it.
-        std::error_code ec;
-        if (fs::equivalent(member_path(directory, name), folded.front()->path, ec) && !ec) {
-            return *folded.front();
-        }
+    if (const auto it = std::ranges::find(*members, name, &FootprintLibraryMember::name); it != members->end()) {
+        return std::move(*it);
     }
     return std::unexpected(
         Error{ErrorCode::IoError, quoted(directory) + ": the library has no item " + quoted_name(name)});
@@ -132,7 +104,7 @@ Result<FootprintLibraryMember> resolve_member(const fs::path& directory, std::st
 
 bool is_reserved_device_name(std::string_view name) {
     // Windows reserves these names, in any case, alone or before an extension.
-    const std::string base = fold_case(name.substr(0, name.find('.')));
+    const std::string base = fold_ascii_case(name.substr(0, name.find('.')));
     static constexpr std::array<std::string_view, 4> plain{"con", "prn", "aux", "nul"};
     if (std::ranges::find(plain, base) != plain.end()) {
         return true;
@@ -234,12 +206,13 @@ Result<ReadResult<FootprintLibrary>> read_footprint_library(const fs::path& dire
             FootprintLibraryItem{std::move(member.name), std::move(member.path), std::move(read->value)});
     }
     if (options.validation == Validation::Lenient) {
+        // A portability warning only: the names remain distinct items.
         std::map<std::string, std::vector<std::string>> by_folded_name;
         for (const auto& item : result.value.items) {
-            by_folded_name[fold_case(item.name)].push_back(item.name);
+            by_folded_name[fold_ascii_case(item.name)].push_back(item.name);
         }
         for (const auto& failure : result.value.failures) {
-            by_folded_name[fold_case(failure.name)].push_back(failure.name);
+            by_folded_name[fold_ascii_case(failure.name)].push_back(failure.name);
         }
         for (auto& [folded, names] : by_folded_name) {
             if (names.size() < 2) {
@@ -300,17 +273,22 @@ Result<void> write_footprint_library_item(const fs::path& directory, std::string
     if (!members) {
         return std::unexpected(members.error());
     }
+    // Where the host filesystem resolves the new file name to another
+    // member's file (as a case-insensitive one may), writing would replace
+    // that member.
+    const fs::path path = member_path(directory, name);
     for (const auto& member : *members) {
-        if (member.name != name && equal_ignoring_case(member.name, name)) {
+        std::error_code ec;
+        if (member.name != name && fs::equivalent(path, member.path, ec) && !ec) {
             return std::unexpected(Error{ErrorCode::DuplicateEntry,
                                          quoted(directory) + ": item " + quoted_name(name) +
-                                             " differs only by case from the existing item " +
-                                             quoted_name(member.name)});
+                                             " would replace the file of the existing item " +
+                                             quoted_name(member.name) + " on this filesystem"});
         }
     }
     FootprintFile item = file;
     item.footprint.lib_id = std::string(name);
-    return write_footprint(member_path(directory, name), item, options);
+    return write_footprint(path, item, options);
 }
 
 Result<void> delete_footprint_library_item(const fs::path& directory, std::string_view name) {

@@ -63,6 +63,16 @@ std::vector<std::string> member_names(const fs::path& directory) {
     return names;
 }
 
+/// Whether the directory's filesystem treats names differing only by case as
+/// the same file.
+bool case_insensitive(const fs::path& directory) {
+    const fs::path probe = directory / "CaseProbe";
+    write_file(probe, "");
+    const bool result = fs::exists(directory / "caseprobe");
+    fs::remove(probe);
+    return result;
+}
+
 /// Every entry name in a directory, sorted.
 std::vector<std::string> entries(const fs::path& directory) {
     std::vector<std::string> names;
@@ -167,16 +177,23 @@ TEST_CASE("footprint library: item lookup") {
     TempLibrary lib;
     write_file(lib.path() / "Item.kicad_mod", footprint("Item"));
     write_file(lib.path() / "Ab.kicad_mod", footprint("Ab"));
-    write_file(lib.path() / "aB.kicad_mod", footprint("aB"));
 
     CHECK(kicad::read_footprint_library_item(lib.path(), "Item").has_value());
     CHECK(kicad::read_footprint_library_item(lib.path(), "Ab")->footprint.lib_id == "Ab");
-    CHECK(kicad::read_footprint_library_item(lib.path(), "aB")->footprint.lib_id == "aB");
     CHECK(kicad::read_footprint_library_item(lib.path(), "Missing").error().code == ErrorCode::IoError);
     CHECK(kicad::read_footprint_library_item(lib.path(), "Item.kicad_mod").error().code == ErrorCode::IoError);
-    // Several members match only by case: never pick one arbitrarily.
-    CHECK(kicad::read_footprint_library_item(lib.path(), "ab").error().code == ErrorCode::DuplicateEntry);
-    CHECK(kicad::delete_footprint_library_item(lib.path(), "AB").error().code == ErrorCode::DuplicateEntry);
+    // Identity is exact and case-sensitive, whatever the filesystem.
+    CHECK(kicad::read_footprint_library_item(lib.path(), "ab").error().code == ErrorCode::IoError);
+    CHECK(kicad::read_footprint_library_item(lib.path(), "ITEM").error().code == ErrorCode::IoError);
+    CHECK(kicad::delete_footprint_library_item(lib.path(), "AB").error().code == ErrorCode::IoError);
+    CHECK(fs::exists(lib.path() / "Ab.kicad_mod"));
+    if (!case_insensitive(lib.path())) {
+        write_file(lib.path() / "aB.kicad_mod", footprint("aB"));
+        CHECK(kicad::read_footprint_library_item(lib.path(), "Ab")->footprint.lib_id == "Ab");
+        CHECK(kicad::read_footprint_library_item(lib.path(), "aB")->footprint.lib_id == "aB");
+        REQUIRE_OK(kicad::delete_footprint_library_item(lib.path(), "aB"));
+        CHECK((member_names(lib.path()) == std::vector<std::string>{"Ab", "Item"}));
+    }
 
     const std::vector<std::string> unusable{"", ".", "..", "../Test.pretty/Item", std::string("It\0em", 5)};
     for (const auto& bad : unusable) {
@@ -187,13 +204,15 @@ TEST_CASE("footprint library: item lookup") {
 
 TEST_CASE("footprint library: names differing only by case are diagnosed in lenient mode") {
     TempLibrary lib;
+    if (case_insensitive(lib.path())) {
+        return; // The two cannot coexist.
+    }
     write_file(lib.path() / "Ab.kicad_mod", footprint("Ab"));
     write_file(lib.path() / "aB.kicad_mod", footprint("aB"));
     write_file(lib.path() / "Other.kicad_mod", footprint("Other"));
-    if (kicad::list_footprint_library(lib.path())->size() != 3) {
-        return; // A case-insensitive filesystem: the two cannot coexist.
-    }
-    CHECK(kicad::read_footprint_library(lib.path()).has_value());
+    const auto strict = kicad::read_footprint_library(lib.path());
+    REQUIRE_OK(strict);
+    CHECK(strict->items.size() == 3);
     const auto lenient =
         kicad::read_footprint_library(lib.path(), kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(lenient);
@@ -252,9 +271,18 @@ TEST_CASE("footprint library: write refusals") {
     }
     CHECK(kicad::write_footprint_library_item(lib.path(), std::string(241, 'x'), file).has_value());
 
-    const auto collides = kicad::write_footprint_library_item(lib.path(), "PART", file);
-    REQUIRE(!collides);
-    CHECK(collides.error().code == ErrorCode::DuplicateEntry);
+    // A name differing only by case is a distinct item, unless the filesystem
+    // would make its file the existing member's.
+    const auto by_case = kicad::write_footprint_library_item(lib.path(), "PART", file);
+    if (case_insensitive(lib.path())) {
+        REQUIRE(!by_case);
+        CHECK(by_case.error().code == ErrorCode::DuplicateEntry);
+        CHECK(kicad::read_footprint_library_item(lib.path(), "Part")->footprint.lib_id == "Part");
+    } else {
+        REQUIRE_OK(by_case);
+        CHECK(kicad::read_footprint_library_item(lib.path(), "Part")->footprint.lib_id == "Part");
+        CHECK(kicad::read_footprint_library_item(lib.path(), "PART")->footprint.lib_id == "PART");
+    }
 
     const auto instance = kicad::write_footprint_library_item(lib.path(), "Y", file,
                                                               kicad::WriteOptions{.keep_board_instance_data = true});
@@ -271,6 +299,62 @@ TEST_CASE("footprint library: write refusals") {
     CHECK(kicad::write_footprint_library_item(lib.path(), "Future", file,
                                               kicad::WriteOptions{.allow_version_downgrade = true})
               .has_value());
+}
+
+TEST_CASE("footprint library: dot-prefixed files are candidate members") {
+    TempLibrary lib;
+    write_file(lib.path() / "Good.kicad_mod", footprint("Good"));
+    write_file(lib.path() / "._Good.kicad_mod", std::string("\0\5\26\7", 4)); // AppleDouble-style metadata
+    CHECK((member_names(lib.path()) == std::vector<std::string>{"._Good", "Good"}));
+
+    const auto strict = kicad::read_footprint_library(lib.path());
+    REQUIRE(!strict);
+    CHECK(strict.error().message.find("._Good.kicad_mod") != std::string::npos);
+
+    const auto lenient =
+        kicad::read_footprint_library(lib.path(), kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    REQUIRE_OK(lenient);
+    REQUIRE(lenient->value.items.size() == 1);
+    CHECK_EQ(lenient->value.items[0].name, std::string("Good"));
+    REQUIRE(lenient->value.failures.size() == 1);
+    CHECK_EQ(lenient->value.failures[0].name, std::string("._Good"));
+
+    write_file(lib.path() / ".Hidden.kicad_mod", footprint("Hidden"));
+    CHECK(kicad::read_footprint_library_item(lib.path(), ".Hidden").has_value());
+}
+
+TEST_CASE("footprint library: the extension is exactly lower-case .kicad_mod") {
+    TempLibrary lib;
+    write_file(lib.path() / "Lower.kicad_mod", footprint("Lower"));
+    if (case_insensitive(lib.path())) {
+        // Listing reports the name the file was created with.
+        CHECK((member_names(lib.path()) == std::vector<std::string>{"Lower"}));
+        return;
+    }
+    write_file(lib.path() / "Upper.KICAD_MOD", footprint("Upper"));
+    write_file(lib.path() / "Mixed.Kicad_Mod", footprint("Mixed"));
+    CHECK((member_names(lib.path()) == std::vector<std::string>{"Lower"}));
+    CHECK(kicad::read_footprint_library_item(lib.path(), "Upper").error().code == ErrorCode::IoError);
+}
+
+TEST_CASE("footprint library: existing members are read whatever their names") {
+    TempLibrary lib;
+    const std::string long_name(244, 'x'); // 254 bytes with the extension
+    write_file(lib.path() / "CON.kicad_mod", footprint("CON"));
+    write_file(lib.path() / (long_name + ".kicad_mod"), footprint("X"));
+    write_file(lib.path() / "a:b.kicad_mod", footprint("a"));
+    const auto library = kicad::read_footprint_library(lib.path());
+    REQUIRE_OK(library);
+    CHECK(library->items.size() == 3);
+    CHECK(library->find("CON") != nullptr);
+    CHECK(library->find(long_name) != nullptr);
+    CHECK(library->find("a:b") != nullptr);
+    CHECK(kicad::read_footprint_library_item(lib.path(), "CON").has_value());
+    CHECK(kicad::read_footprint_library_item(lib.path(), long_name).has_value());
+    // Writing them back under those names is refused by the write policy.
+    CHECK(kicad::write_footprint_library_item(lib.path(), "CON", library->find("CON")->file).error().code ==
+          ErrorCode::InvalidFileName);
+    REQUIRE_OK(kicad::delete_footprint_library_item(lib.path(), "CON"));
 }
 
 TEST_CASE("footprint library: portable item names") {
