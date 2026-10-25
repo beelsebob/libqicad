@@ -1,9 +1,9 @@
 // kicad_show: read a KiCad project (.kicad_pro), board (.kicad_pcb),
 // footprint (.kicad_mod), schematic (.kicad_sch), symbol library
-// (.kicad_sym) or custom design-rules (.kicad_dru) file and display its
-// contents.
+// (.kicad_sym) or custom design-rules (.kicad_dru) file, or a footprint
+// library directory (.pretty), and display its contents.
 //
-//   kicad_show [--lenient] [--normalized] FILE
+//   kicad_show [--lenient] [--normalized] FILE|DIRECTORY
 //
 // The default output is an indented, human-readable listing of every value
 // present in the file, with units and enumeration names.  Members the
@@ -1084,6 +1084,19 @@ void show_footprint_file(Printer& p, const std::filesystem::path& file, const ki
     }
 }
 
+void show_footprint_library(Printer& p, const std::filesystem::path& directory,
+                            const kicad::FootprintLibrary& lib) {
+    p.section(std::format("Footprint library {}: {} item(s)", directory.string(), lib.items.size()), [&] {
+        for (const auto& item : lib.items) {
+            p.section(std::format("Item {}", fmt(item.name)), [&] { show_footprint_file(p, item.path, item.file); });
+        }
+        for (const auto& failure : lib.failures) {
+            p.line(std::format("Item {} could not be read: {}: {}", fmt(failure.name),
+                               kicad::to_string(failure.error.code), failure.error.message));
+        }
+    });
+}
+
 void show_board(Printer& p, const std::filesystem::path& file, const kicad::Board& b) {
     for (const auto& c : b.leading_comments) {
         p.line("#" + c.text);
@@ -1855,7 +1868,8 @@ void show_custom_rules(Printer& p, const std::filesystem::path& file, const kica
 
 int usage() {
     std::cerr << "usage: kicad_show [--lenient] [--normalized] "
-                 "FILE.kicad_pro|FILE.kicad_pcb|FILE.kicad_mod|FILE.kicad_sch|FILE.kicad_sym|FILE.kicad_dru\n";
+                 "FILE.kicad_pro|FILE.kicad_pcb|FILE.kicad_mod|FILE.kicad_sch|FILE.kicad_sym|FILE.kicad_dru|"
+                 "DIRECTORY.pretty\n";
     return 2;
 }
 
@@ -1894,6 +1908,34 @@ int main(int argc, char* argv[]) {
     }
     const kicad::WriteOptions write_options{.validation = options.validation};
     Printer printer(std::cout);
+
+    if (std::filesystem::is_directory(*file)) {
+        const auto result = kicad::read_footprint_library(*file, options);
+        if (!result) {
+            return fail(result.error());
+        }
+        print_diagnostics(result->diagnostics);
+        if (normalized) {
+            // Each item as the library writes it: named after its file, in
+            // library context.
+            for (const auto& item : result->value.items) {
+                auto file_copy = item.file;
+                file_copy.footprint.lib_id = item.name;
+                const auto text = kicad::serialize_footprint(file_copy, write_options);
+                if (!text) {
+                    return fail(text.error());
+                }
+                std::cout << "==> " << item.path.filename().string() << " <==\n" << *text;
+            }
+            for (const auto& failure : result->value.failures) {
+                std::cerr << "warning: " << kicad::to_string(failure.error.code) << ": " << failure.error.message
+                          << '\n';
+            }
+            return EXIT_SUCCESS;
+        }
+        show_footprint_library(printer, *file, result->value);
+        return EXIT_SUCCESS;
+    }
 
     if (file->extension() == ".kicad_pcb") {
         const auto result = kicad::read_board(*file, options);

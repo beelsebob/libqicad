@@ -41,6 +41,7 @@ add_library(kicad_rw
     src/custom_rules_reader.cpp
     src/custom_rules_writer.cpp
     src/drc_expression.cpp
+    src/footprint_library.cpp
     src/detail/image_resolution.cpp
     src/detail/reader.cpp
     src/detail/writer.cpp

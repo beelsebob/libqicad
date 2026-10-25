@@ -5,6 +5,7 @@
 #include "kicad/common.hpp"
 #include "kicad/custom_rules.hpp"
 #include "kicad/drawing.hpp"
+#include "kicad/footprint_library.hpp"
 #include "kicad/io.hpp"
 #include "kicad/local_state.hpp"
 #include "kicad/project.hpp"

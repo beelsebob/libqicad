@@ -7,6 +7,7 @@ add_executable(kicad_rw_tests
     test_sexpr.cpp
     test_board.cpp
     test_footprint.cpp
+    test_footprint_library.cpp
     test_schematic.cpp
     test_symbol_library.cpp
     test_custom_rules.cpp)

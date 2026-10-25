@@ -1,7 +1,7 @@
 // Reading, writing and validating KiCad project (`.kicad_pro`), local state
 // (`.kicad_prl`), board (`.kicad_pcb`), footprint (`.kicad_mod`), schematic
 // (`.kicad_sch`), symbol library (`.kicad_sym`) and custom design-rules
-// (`.kicad_dru`) documents.
+// (`.kicad_dru`) documents, and footprint library directories (`.pretty`).
 //
 // Every fallible function returns std::expected<T, kicad::Error>.  The
 // single-argument parse/read overloads are strict; the overloads taking
@@ -16,6 +16,7 @@
 #include "kicad/board.hpp"
 #include "kicad/common.hpp"
 #include "kicad/custom_rules.hpp"
+#include "kicad/footprint_library.hpp"
 #include "kicad/local_state.hpp"
 #include "kicad/project.hpp"
 #include "kicad/schematic.hpp"
@@ -155,6 +156,67 @@ namespace kicad {
 /// Every problem strict writing (with these options' board-instance
 /// setting) would report for this footprint file.
 [[nodiscard]] std::vector<Error> validate_footprint(const FootprintFile& file, const WriteOptions& options = {});
+
+// --- footprint library directories (.pretty) ---------------------------------
+//
+// See footprint_library.hpp.  Every member is read and written as a
+// standalone .kicad_mod file, with the rules above.  `name` arguments are item
+// names (file-name stems), never paths: a name that is empty, `.`, `..`, or
+// contains a path separator or NUL fails with ErrorCode::InvalidArgument.
+
+/// Create an empty library directory (and any missing parents).  The name
+/// must end in ".pretty".  An existing directory is accepted as it is.
+[[nodiscard]] Result<void> create_footprint_library(const std::filesystem::path& directory);
+
+/// The members of a library directory, sorted by name, without reading them.
+[[nodiscard]] Result<std::vector<FootprintLibraryMember>> list_footprint_library(
+    const std::filesystem::path& directory);
+
+/// Read every member.  Strictly, the first member that cannot be read fails
+/// the whole read, with an error naming it.  In lenient mode reading is
+/// best-effort: such members are reported in FootprintLibrary::failures,
+/// and the diagnostics hold those of the members read (each naming its
+/// file) plus a DuplicateEntry portability warning for every group of member
+/// names that differ only in the case of ASCII letters (valid, distinct
+/// items that cannot coexist on a case-insensitive filesystem).
+[[nodiscard]] Result<FootprintLibrary> read_footprint_library(const std::filesystem::path& directory);
+[[nodiscard]] Result<ReadResult<FootprintLibrary>> read_footprint_library(const std::filesystem::path& directory,
+                                                                          const ReadOptions& options);
+
+/// Read the item named exactly `name` (case-sensitively).  A missing item is
+/// an ErrorCode::IoError.
+[[nodiscard]] Result<FootprintFile> read_footprint_library_item(const std::filesystem::path& directory,
+                                                               std::string_view name);
+[[nodiscard]] Result<ReadResult<FootprintFile>> read_footprint_library_item(const std::filesystem::path& directory,
+                                                                           std::string_view name,
+                                                                           const ReadOptions& options);
+
+/// Write one item atomically to `directory/name.kicad_mod`, leaving every
+/// other file in the directory alone.  The directory must exist.  The item
+/// is written in library context: its record is named `name` (whatever
+/// `file.footprint.lib_id` holds) and board-instance members are omitted,
+/// so WriteOptions::keep_board_instance_data must not be set.  `name` must be
+/// portable (is_portable_footprint_item_name; ErrorCode::InvalidFileName
+/// otherwise).  When the host filesystem resolves `name.kicad_mod` to the file
+/// of a member with another name (as a case-insensitive one does for a name
+/// differing only by case), writing fails with ErrorCode::DuplicateEntry
+/// rather than replace that member.  As for write_footprint, an existing member declaring a
+/// newer format version is not overwritten unless options allow the
+/// downgrade.
+[[nodiscard]] Result<void> write_footprint_library_item(const std::filesystem::path& directory,
+                                                        std::string_view name, const FootprintFile& file,
+                                                        const WriteOptions& options = {});
+
+/// Delete one item's member file, found as by read_footprint_library_item.
+[[nodiscard]] Result<void> delete_footprint_library_item(const std::filesystem::path& directory,
+                                                         std::string_view name);
+
+/// Delete a library directory with its members.  Unless
+/// `remove_non_members` is set, a directory that also holds anything other
+/// than member files (subdirectories, other files, links to either) is left
+/// untouched and the call fails with ErrorCode::InvalidArgument listing them.
+[[nodiscard]] Result<void> delete_footprint_library(const std::filesystem::path& directory,
+                                                    bool remove_non_members = false);
 
 // --- .kicad_sch -------------------------------------------------------------
 //

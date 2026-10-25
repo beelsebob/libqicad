@@ -813,7 +813,7 @@ TEST_CASE("dru: files") {
     REQUIRE_OK(source);
     const fs::path target = dir.path() / "board.kicad_dru";
     REQUIRE_OK(kicad::write_custom_rules(target, *source));
-    CHECK(!fs::exists(dir.path() / "board.kicad_dru.tmp"));
+    CHECK(std::distance(fs::directory_iterator(dir.path()), fs::directory_iterator()) == 1); // no temporary left
     const auto reread = kicad::read_custom_rules(target);
     REQUIRE_OK(reread);
     CHECK(*reread == *source);
