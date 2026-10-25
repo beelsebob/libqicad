@@ -60,12 +60,18 @@ parent in another member. Collect definitions first, then resolve inheritance
 against the aggregate namespace; member-directory order must not decide
 whether the parent is visible.
 
+The resulting inheritance graph must be acyclic. An inheritance loop,
+including one spanning member files, is an error: no ordering can make every
+parent precede its derived symbol.
+
 Canonical libraries contain each symbol name once. A strict reader must report
-duplicate symbol definitions as ambiguous. A compatibility reader which
-supports the historical replace-on-later-load behaviour must choose and
-document a deterministic member order, retain source-location information for
-the replacement, and emit a diagnostic. It must never make the surviving
-definition depend on arbitrary filesystem enumeration order.
+duplicate symbol definitions as ambiguous. A compatibility reader processes
+member filenames in ascending order of their exact Unicode scalar values,
+without case folding or normalization; the definition in the member whose
+name sorts last replaces earlier definitions of the same symbol. It retains
+source-location information for the replacement and emits a diagnostic naming
+both definitions and the survivor. It must never make the surviving definition
+depend on arbitrary filesystem enumeration order.
 
 After aggregation, apply the ordinary symbol-file requirement that every
 derived symbol's parent resolve in the same logical library. A parent need not
@@ -104,8 +110,16 @@ a manifest or a directory-level header.
 When editing an existing unpacked library, preserve the member grouping of
 symbols that were successfully read. Saving an unchanged or edited symbol
 writes it back to its tracked source member, along with any other symbols that
-shared that member. A removed symbol may cause its old member file to be
-removed only when no remaining symbol is assigned to that file.
+shared that member. When no remaining symbol is assigned to a tracked source
+member, delete that member file on save. Comments alone do not prevent this:
+they are non-semantic and do not make an otherwise empty member survive.
+
+Before deleting such a file, a lossless implementation must check whether it
+contains retained unrecognized or opaque material. If it does, preserve that
+file unchanged (or refuse the save if it cannot do so); do not delete data just
+because it has no currently typed symbol. A member with a parse error likewise
+blocks a whole-library save unless the original material can be retained
+losslessly.
 
 A new symbol has no source member. A current KiCad-style writer creates a
 separate member file whose stem is the symbol name after substituting these
