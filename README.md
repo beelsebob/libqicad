@@ -12,6 +12,7 @@ Supported formats (the only ones currently specified):
 | `*.kicad_prl` (per-user local state, JSON) | `kicad::LocalState` | schema 7 |
 | `*.kicad_pcb` (board, S-expression) | `kicad::Board` | writes 20260206, reads ≤ 20261018 |
 | `*.kicad_mod` (footprint library item, S-expression) | `kicad::FootprintFile` | writes 20260206, reads ≤ 20261018 |
+| `*.pretty` (footprint library directory of `.kicad_mod` items) | `kicad::FootprintLibrary` | none (each item has its own) |
 | `*.kicad_sch` (schematic, S-expression) | `kicad::Schematic` | reads ≤ 20261015 |
 | `*.kicad_sym` (symbol library, S-expression) | `kicad::SymbolLibrary` | writes 20261015, reads ≤ 20261015 |
 | `*.kicad_dru` (custom design rules) | `kicad::CustomRules` | version 2 |
@@ -73,7 +74,7 @@ for (const auto& item : board->items)
 
 ### Command-line tools
 
-`kicad_show` reads a project, board, footprint, schematic, symbol-library or design-rules file and displays its contents. Every value present is
+`kicad_show` reads a project, board, footprint, schematic, symbol-library or design-rules file, or a footprint library directory, and displays its contents. Every value present is
 shown, with units (mm, mils, ps, Hz, internal units), enumeration names and the ERC
 pin map as a grid. Members the library preserves but does not interpret are listed
 as `[unknown]` (projects) or as compact S-expressions marked `[kept verbatim]`
@@ -86,7 +87,8 @@ values (they are reported as warnings on stderr).
 ```
 
 `kicad_rw_tool` validates or round-trips any of the seven file types (footprints
-keep their board-instance members):
+keep their board-instance members) and footprint library directories (whose items
+are written in library context into the output directory):
 
 ```bash
 ./build/kicad_rw_tool validate path/to/project.kicad_pro path/to/project.kicad_prl
@@ -328,6 +330,53 @@ for (const auto& item : file->footprint.items)
   among them). A footprint
   read from a newer version is refused unless `allow_version_downgrade` is
   set.
+
+## Footprint library directory (`.pretty`) notes
+
+Implemented from `Footprint Library Directory Format.md`.
+
+```cpp
+auto lib = kicad::read_footprint_library("Package_SO.pretty"); // Result<FootprintLibrary>
+for (const auto& item : lib->items)
+    std::println("{} ({} pads)", item.name, item.file.footprint.items.size());
+
+auto part = kicad::read_footprint_library_item("Package_SO.pretty", "SOIC-8");
+part->footprint.descr = "updated";
+if (auto written = kicad::write_footprint_library_item("Package_SO.pretty", "SOIC-8", *part); !written)
+    /* written.error() */;
+```
+
+* **Members.** A library is a directory; its members are the regular files
+  (or links to them) directly in it named `ITEM.kicad_mod`, each read as a
+  standalone footprint file. Subdirectories are not searched, and other files
+  are never parsed and are left alone by every operation except deleting the
+  whole library. There is no index or library version.
+* **Item names** are file-name stems with the extension removed once
+  (`A.B.kicad_mod` is `A.B`), never the record's own name, which is kept as
+  read in `file.footprint.lib_id`. Items are listed in byte order of name.
+* **Reading** a whole library is strict by default: the first member that
+  cannot be read fails it, naming the file. In lenient mode it is
+  best-effort: such members are listed in `FootprintLibrary::failures` and
+  provide no item, member diagnostics name their file, and names differing
+  only by case are reported (`DuplicateEntry`). `list_footprint_library` lists
+  members without reading them.
+* **Lookup** by name is exact; failing that, a single member differing only by
+  case is used when the host filesystem resolves the name to it, and several
+  such members are an ambiguous lookup (`DuplicateEntry`), never resolved
+  arbitrarily.
+* **Writing** an item replaces only `ITEM.kicad_mod`, atomically (temporary
+  sibling, then rename), in library context: the record is named after the
+  item and board-instance members are omitted
+  (`keep_board_instance_data` is refused). The name must be portable
+  (`is_portable_footprint_item_name`: no path separators, colon, control or
+  Windows-forbidden characters, reserved device names, `.` or `..`; at most
+  241 bytes), and a write is refused when another member's name differs only
+  by case. `create_footprint_library` requires the `.pretty` suffix; reading
+  and writing accept any directory.
+* **Deleting** an item removes only its file. `delete_footprint_library`
+  refuses a directory holding anything but members unless explicitly asked to
+  remove it too.
+* Case is folded for ASCII letters only.
 
 ## Schematic format (`.kicad_sch`) notes
 
