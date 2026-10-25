@@ -1,6 +1,6 @@
-# Hand-written test board for kicad_rw (format 20261018).
+# Hand-written test board for kicad_rw (format 20260206).
 (kicad_pcb
-	(version 20261018)
+	(version 20260206)
 	(generator "pcbnew")
 	(generator_version "10.99")
 	(general
@@ -38,7 +38,7 @@
 	(footprint "Resistor_SMD:R_0603"
 		(layer "F.Cu")
 		(uuid "0b6b1f9a-1111-4c1e-8b7a-000000000001")
-		(transform (translate 100 50) (rotate 90) (scale 1 1))
+		(at 100 50 90)
 		(descr "Resistor")
 		(tags "resistor")
 		(path "/aaaa")
@@ -107,8 +107,6 @@
 		(uuid "0b6b1f9a-2222-4c1e-8b7a-000000000004"))
 	(gr_curve (pts (xy 0 0) (xy 1 1) (xy 2 1) (xy 3 0)) (stroke (width 0.1) (type dash_dot_dot)) (layer "F.SilkS")
 		(uuid "0b6b1f9a-2222-4c1e-8b7a-000000000005"))
-	(gr_ellipse_arc (center 0 0) (major_radius 5) (minor_radius 3) (rotation_angle 30) (start_angle 0) (end_angle 90)
-		(stroke (width 0.1) (type solid)) (layer "F.SilkS") (uuid "0b6b1f9a-2222-4c1e-8b7a-000000000006"))
 	(gr_text "Hello" (at 10 10) (layer "F.SilkS") (uuid "0b6b1f9a-2222-4c1e-8b7a-000000000007")
 		(effects (font (size 1 1))))
 	(segment (start 10 10) (end 20 10) (width 0.25) (layer "F.Cu") (net "GND")
@@ -144,7 +142,6 @@
 	(group "Grp" (uuid "0b6b1f9a-5555-4c1e-8b7a-000000000001") (locked yes)
 		(members "0b6b1f9a-3333-4c1e-8b7a-000000000001" "0b6b1f9a-3333-4c1e-8b7a-000000000002"))
 	(target plus (at 5 5) (size 5) (width 0.1) (layer "Edge.Cuts") (uuid "0b6b1f9a-6666-4c1e-8b7a-000000000001"))
-	(net_chains (net_chain (name "chain") (members "GND")))
 	(embedded_fonts no)
 )
 # Trailing comment.

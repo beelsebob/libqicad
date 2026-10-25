@@ -3,7 +3,8 @@
 //   kicad_rw_tool validate [--lenient] FILE...
 //   kicad_rw_tool roundtrip [--lenient] INPUT OUTPUT
 //
-// FILE / INPUT / OUTPUT must end in .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_sch or .kicad_dru.
+// FILE / INPUT / OUTPUT must end in .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_mod, .kicad_sch or
+// .kicad_dru.  A footprint is round-tripped with its board-instance members.
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -96,6 +97,15 @@ bool handle(const fs::path& input, const std::optional<fs::path>& output, const 
                 return kicad::write_board(p, v, o);
             });
     }
+    if (extension == ".kicad_mod") {
+        return process_file<kicad::FootprintFile>(
+            input, output, options,
+            [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::read_footprint(p, o); },
+            [](const fs::path& p, const kicad::FootprintFile& v, kicad::WriteOptions o) {
+                o.keep_board_instance_data = true;
+                return kicad::write_footprint(p, v, o);
+            });
+    }
     if (extension == ".kicad_sch") {
         return process_file<kicad::Schematic>(
             input, output, options,
@@ -112,7 +122,8 @@ bool handle(const fs::path& input, const std::optional<fs::path>& output, const 
                 return kicad::write_custom_rules(p, v, o);
             });
     }
-    std::cerr << input.string() << ": not a .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_sch or .kicad_dru file\n";
+    std::cerr << input.string()
+              << ": not a .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_mod, .kicad_sch or .kicad_dru file\n";
     return false;
 }
 

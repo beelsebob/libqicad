@@ -15,12 +15,16 @@
 //    are accepted on read where the specification allows them.
 //  * Boards are always written in the current format (pcb_versions::current).
 //    Older boards are converted while they are read, so the model holds
-//    current-format data: legacy arcs become start/mid/end arcs, legacy
-//    footprint `at` placement becomes a `transform`, legacy code-only net
-//    references are resolved to names, and legacy spellings (`page`,
-//    `module`, group `id`) are renamed.  A footprint that cannot be converted
-//    faithfully is kept verbatim and makes writing fail with
-//    ErrorCode::ConversionRefused.
+//    version-independent data: legacy arcs become start/mid/end arcs, legacy
+//    code-only net references are resolved to names, legacy spellings
+//    (`page`, `module`, group `id`) are renamed, and footprint children are
+//    held in the footprint's own frame, with `at` placement read as a
+//    `transform`.  The writer emits the current format's `at` placement and
+//    maps children back to its frame; a footprint that cannot be mapped (a
+//    non-unit scale, or contents whose legacy frame is unspecified) makes
+//    writing fail with ErrorCode::ConversionRefused.  Legacy children that
+//    cannot be read into the footprint's frame are kept as read, under the
+//    placement recorded in Footprint::unresolved_frame.
 #pragma once
 
 #include <cstdint>
@@ -39,8 +43,14 @@ namespace kicad {
 
 /// Format versions that change how a board is read.
 namespace pcb_versions {
-/// Newest format this library reads, and the format it writes.
-inline constexpr std::int64_t current = 20261018;
+/// The format this library writes.
+inline constexpr std::int64_t current = 20260206;
+/// Newest format this library reads.  Forms of the later milestones are
+/// typed or kept verbatim; those it can identify are refused when writing
+/// (see the milestones below).
+inline constexpr std::int64_t newest_readable = 20261018;
+/// The version of a board without a `version` member (a legacy fallback).
+inline constexpr std::int64_t unversioned_board = 20201115;
 /// `paper` replaces `page` from this version.
 inline constexpr std::int64_t paper_spelling = 20200512;
 /// `footprint` replaces `module` from this version.
@@ -51,7 +61,8 @@ inline constexpr std::int64_t last_legacy_arcs = 20210925;
 /// Before this version graphic shapes use a direct `(width W)` member,
 /// converted on read to `(stroke (width W) (type solid))`.
 inline constexpr std::int64_t graphic_stroke = 20211229;
-/// Group `id` is the former UUID member in [from, before).
+/// Groups begin at this version, with `id` as the former UUID member in
+/// [from, before).
 inline constexpr std::int64_t group_id_from = 20200811;
 inline constexpr std::int64_t group_id_before = 20231215;
 /// From this version `|` may not appear in an unquoted atom.
@@ -59,14 +70,45 @@ inline constexpr std::int64_t bar_delimits_atoms = 20240706;
 /// From this version object net references are name-only; before it,
 /// non-pad objects use `(net CODE)` and pads `(net CODE NAME)`.
 inline constexpr std::int64_t name_net_references = 20251028;
+/// From this version pad `die_delay` is in picoseconds; before it, a length
+/// in millimetres.
+inline constexpr std::int64_t die_delay_time = 20250927;
 /// From this version footprints use `transform` placement; before it, `at`.
 inline constexpr std::int64_t footprint_transform = 20260616;
+// Milestones after the written format.  Their forms cannot be written in it
+// and are refused, except bold stroke-font thickness, which is converted.
+inline constexpr std::int64_t extruded_bodies = 20260410;  ///< `(model (type extruded) ...)`
+inline constexpr std::int64_t ellipses = 20260508;         ///< `*_ellipse`, `*_ellipse_arc`
+inline constexpr std::int64_t dielectric_models = 20260511; ///< stackup `dielectric_model`, `spec_frequency`
+inline constexpr std::int64_t net_chains = 20260512;       ///< `net_chains`
+inline constexpr std::int64_t copper_thieving = 20260513;  ///< zone fill `(mode thieving)`; read only from here
+inline constexpr std::int64_t pad_simulation = 20260521;   ///< pad `sim_electrical_type`
+inline constexpr std::int64_t cell_knockout = 20260603;    ///< `table_cell` `knockout`
+inline constexpr std::int64_t image_scale = 20260623;      ///< image scale interpretation
+inline constexpr std::int64_t constraints = 20260624;      ///< `constraint`
+inline constexpr std::int64_t grid_items = 20260728;       ///< `grid_item`
+inline constexpr std::int64_t via_stitching = 20260816;    ///< `generated` of type `via_stitch`
+inline constexpr std::int64_t line_endings = 20260818;     ///< graphic `start_shape`, `end_shape`
+/// From this version a bold stroke font's `thickness` is its base width (the
+/// rendered width is 1.6 times it); before it, the rendered width.
+inline constexpr std::int64_t font_base_thickness = 20260826;
+inline constexpr std::int64_t exclude_from_sim = 20260828; ///< `attr exclude_from_sim`, variant override
+inline constexpr std::int64_t via_stacks = 20260830;       ///< `generated` of type `via_stack`
+inline constexpr std::int64_t custom_properties = 20260831; ///< `custom_property`
+inline constexpr std::int64_t drill_charts = 20260901;     ///< `drill_chart`, `drill_map`
+inline constexpr std::int64_t footprint_height = 20261017; ///< footprint `height`
+inline constexpr std::int64_t placement_links = 20261018;  ///< rule-area zone `link`
 } // namespace pcb_versions
 
 /// An object's net, `(net NAME)`.  Legacy code-based references are
 /// resolved to names through the board's net table on read.
 struct NetRef {
     std::string name;
+    /// A legacy code-only reference `(net CODE)` in a footprint file, which
+    /// has no net table to resolve it (`name` is then empty).  It has no
+    /// current representation: a library write omits it with the other net
+    /// assignments, and any other write refuses it.
+    Opt<std::int64_t> code = std::nullopt;
 
     friend bool operator==(const NetRef&, const NetRef&) = default;
 };
@@ -169,6 +211,9 @@ struct Graphic {
 enum class PadType { ThruHole, Smd, Connect, NpThruHole };
 enum class PadShape { Circle, Rect, Oval, Trapezoid, RoundRect, Custom };
 
+/// Generic pad property, `(property pad_prop_...)`.
+enum class PadProperty { Bga, FiducialGlobal, FiducialLocal, Testpoint, Heatsink, Castellated, Mechanical, Pressfit };
+
 /// `(drill DIAMETER [(offset X Y)])` or `(drill oval WIDTH HEIGHT [(offset X Y)])`
 struct Drill {
     bool oval = false;
@@ -179,6 +224,31 @@ struct Drill {
     Extra extra;
 
     friend bool operator==(const Drill&, const Drill&) = default;
+};
+
+/// `(backdrill (size DIAMETER) (layers START END))`, and the same layout for
+/// `tertiary_drill`.
+struct LayerSpanDrill {
+    Opt<double> size;
+    Opt<std::string> start_layer;
+    Opt<std::string> end_layer;
+    Extra extra;
+
+    friend bool operator==(const LayerSpanDrill&, const LayerSpanDrill&) = default;
+};
+
+enum class PostMachiningKind { Counterbore, Countersink };
+
+/// `(front_post_machining KIND [(size L)] [(depth L)] [(angle A)])`, and the
+/// same layout for `back_post_machining`.
+struct PostMachining {
+    PostMachiningKind kind = PostMachiningKind::Counterbore;
+    Opt<double> size;
+    Opt<double> depth;
+    Opt<double> angle;
+    Extra extra;
+
+    friend bool operator==(const PostMachining&, const PostMachining&) = default;
 };
 
 /// `(chamfer CORNER ...)`
@@ -206,20 +276,39 @@ struct Pad {
     Opt<double> roundrect_rratio;
     Opt<double> chamfer_ratio;
     Opt<ChamferCorners> chamfer;
+    Opt<Point> rect_delta; ///< `(rect_delta DX DY)`
     Opt<double> die_length;
+    Opt<double> die_delay; ///< Picoseconds.
+    /// A `die_delay` read from a file before pcb_versions::die_delay_time,
+    /// where it is a length in millimetres.  There is no lossless conversion
+    /// to picoseconds, so a pad holding one cannot be written.
+    Opt<double> legacy_die_delay_length;
     Opt<double> clearance;
     Opt<double> solder_mask_margin;
     Opt<double> solder_paste_margin;
     Opt<double> solder_paste_margin_ratio;
-    Opt<double> thermal_width;
+    /// -1 inherited, 0 none, 1 thermal, 2 solid, 3 through-hole-only thermal.
+    /// Other values are refused by strict reading and writing; -1 is not
+    /// written.
+    Opt<std::int64_t> zone_connect;
+    Opt<StringList> zone_layer_connections;
+    /// `thermal_bridge_width`; `thermal_width` is read as its legacy spelling.
+    Opt<double> thermal_bridge_width;
+    Opt<double> thermal_bridge_angle;
     Opt<double> thermal_gap;
     Opt<bool> remove_unused_layers;
     Opt<bool> keep_end_layers;
+    Opt<LayerSpanDrill> backdrill;
+    Opt<LayerSpanDrill> tertiary_drill;
+    Opt<PostMachining> front_post_machining;
+    Opt<PostMachining> back_post_machining;
     Opt<bool> locked;
     Opt<std::string> uuid;
+    Opt<PadProperty> property;
+    CustomProperties custom_properties;
     Opt<sexpr::List> primitives; ///< Custom-pad primitives, kept verbatim.
     Opt<sexpr::List> padstack;   ///< Padstack details, kept verbatim.
-    Extra extra;                 ///< e.g. `property`, `zone_connect`.
+    Extra extra;
 
     friend bool operator==(const Pad&, const Pad&) = default;
 };
@@ -393,9 +482,79 @@ struct FootprintTransform {
     friend bool operator==(const FootprintTransform&, const FootprintTransform&) = default;
 };
 
-/// A child of a footprint: typed, or kept verbatim (models, text boxes,
-/// images, dimensions, descriptive forms such as `height`, comments, ...).
-using FootprintItem = std::variant<FootprintProperty, FootprintText, Graphic, Pad, Zone, Group, sexpr::Node>;
+/// `(xyz X Y Z)`: a model-space vector.
+struct Vector3 {
+    double x = 0.0;
+    double y = 0.0;
+    double z = 0.0;
+
+    friend bool operator==(const Vector3&, const Vector3&) = default;
+};
+
+/// An external 3D model, `(model PATH [(hide BOOL)] [(opacity NUMBER)]
+/// [(offset (xyz X Y Z))] [(scale (xyz X Y Z))] [(rotate (xyz X Y Z))])`.
+/// A legacy `(at (xyz ...))` offset in inches is read into `offset` in mm.
+struct Model3D {
+    std::string path;
+    Opt<bool> hide;
+    Opt<double> opacity;
+    Opt<Vector3> offset;
+    Opt<Vector3> scale;
+    Opt<Vector3> rotate;
+    Extra extra;
+
+    friend bool operator==(const Model3D&, const Model3D&) = default;
+};
+
+/// `(field (name STRING) (value STRING))` inside a footprint variant.
+struct VariantField {
+    std::string name;
+    std::string value;
+    Extra extra;
+
+    friend bool operator==(const VariantField&, const VariantField&) = default;
+};
+
+/// `(variant (name STRING) [(dnp BOOL)] [(exclude_from_bom BOOL)]
+/// [(exclude_from_pos_files BOOL)] (field ...) ...)`
+struct FootprintVariant {
+    std::string name;
+    Opt<bool> dnp;
+    Opt<bool> exclude_from_bom;
+    Opt<bool> exclude_from_pos_files;
+    std::vector<VariantField> fields;
+    Extra extra;
+
+    friend bool operator==(const FootprintVariant&, const FootprintVariant&) = default;
+};
+
+/// `(unit (name STRING) (pins PAD-NUMBER ...))`: gate-swap metadata.
+struct FootprintUnit {
+    std::string name;
+    StringList pins;
+    Extra extra;
+
+    friend bool operator==(const FootprintUnit&, const FootprintUnit&) = default;
+};
+
+/// A reference point, `(point (at X Y) [(size L)] [(layer L)] [(uuid U)]
+/// [(custom_property ...)] ...)`, on a board or in a footprint.
+struct ReferencePoint {
+    Point at;
+    Opt<double> size;
+    Opt<std::string> layer;
+    Opt<std::string> uuid;
+    CustomProperties custom_properties;
+    Extra extra;
+
+    friend bool operator==(const ReferencePoint&, const ReferencePoint&) = default;
+};
+
+/// A child of a footprint: typed, or kept verbatim (text boxes, tables,
+/// images, barcodes, dimensions, typed 3D bodies, embedded files, comments,
+/// ...).
+using FootprintItem = std::variant<FootprintProperty, FootprintText, Graphic, Pad, Zone, Group, Model3D,
+                                   FootprintVariant, ReferencePoint, sexpr::Node>;
 
 /// `(footprint LIB-ID MEMBER ...)`; `module` is accepted as the legacy name.
 struct Footprint {
@@ -413,12 +572,73 @@ struct Footprint {
     Opt<std::string> path;
     Opt<std::string> sheetname;
     Opt<std::string> sheetfile;
-    /// `(attr ...)` atoms, unknown ones included.
+    /// `(attr ...)` atoms, unknown ones included.  The legacy `virtual` is
+    /// read as `exclude_from_pos_files` and `exclude_from_bom`.
     Opt<StringList> attributes;
     Opt<StringList> private_layers;
+    Opt<double> height;
+    Opt<StringList> net_tie_pad_groups;
+    Opt<bool> duplicate_pad_numbers_are_jumpers;
+    /// `(jumper_pad_groups (PAD-NUMBER ...) ...)`
+    Opt<std::vector<StringList>> jumper_pad_groups;
+    Opt<double> solder_mask_margin;
+    Opt<double> solder_paste_margin;
+    Opt<double> solder_paste_margin_ratio;
+    Opt<double> clearance;
+    Opt<std::int64_t> zone_connect; ///< As for Pad::zone_connect.
+    /// `(component_classes (class NAME) ...)`
+    Opt<StringList> component_classes;
+    Opt<bool> embedded_fonts;
+    /// `(stackup (layer NAME) ...)`: the inner-layer treatment.
+    Opt<StringList> stackup;
+    /// `(units (unit ...) ...)`
+    Opt<std::vector<FootprintUnit>> units;
+    CustomProperties custom_properties;
     std::vector<FootprintItem> items;
+    /// Set when the footprint was read in the legacy `at` frame with children
+    /// that cannot be mapped into its own frame (text boxes, whose legacy frame
+    /// is not specified, and zones with an outline record other than `xy` or
+    /// `arc`): those are kept as read, expressed under this placement.  The footprint can then only be
+    /// written with this same placement (as `at`), not moved, nor written
+    /// into a library without it unless it is the identity.
+    Opt<FootprintTransform> unresolved_frame;
 
     friend bool operator==(const Footprint&, const Footprint&) = default;
+};
+
+/// Format versions of footprint-library files (`*.kicad_mod`).  Footprints
+/// and boards share one version sequence and its version-gated rules.
+namespace fp_versions {
+/// The format this library writes.
+inline constexpr std::int64_t current = pcb_versions::current;
+/// Newest format this library reads.
+inline constexpr std::int64_t newest_readable = pcb_versions::newest_readable;
+/// The effective version of a footprint file without a `version` member:
+/// the unversioned legacy baseline, before every date gate.  (Footprint
+/// files carry their own version from 20201116.)
+inline constexpr std::int64_t unversioned = 0;
+} // namespace fp_versions
+
+/// A footprint-library item file (`*.kicad_mod`): one `footprint` record.
+///
+/// `footprint.version` holds the version the file declared, if any
+/// (informational: the content is held version-independently, and writing
+/// always declares fp_versions::current).  In a board, a footprint's own
+/// version is kept as read but not written: the board version governs it.  Members that belong to a placed
+/// footprint or a particular copy (`transform`, `placed`, `path`,
+/// `sheetname`, `sheetfile`, UUIDs, a `library:` prefix on the name, and
+/// `net`, `pinfunction` and `pintype` assignments) are read and kept, but
+/// are not written unless WriteOptions::keep_board_instance_data is set.
+struct FootprintFile {
+    Footprint footprint;
+    /// Comments outside the `footprint` list.
+    std::vector<sexpr::Comment> leading_comments;
+    std::vector<sexpr::Comment> trailing_comments;
+
+    /// A new, empty footprint named `name` at the current format version.
+    [[nodiscard]] static FootprintFile make_new(std::string name);
+
+    friend bool operator==(const FootprintFile&, const FootprintFile&) = default;
 };
 
 // ---------------------------------------------------------------------------
@@ -465,12 +685,12 @@ struct NetDefinition {
 /// A top-level object: typed, or kept verbatim (board text, dimensions,
 /// tables, images, targets, constraints, generated objects, variants, net
 /// chains, embedded resources, comments, ...).
-using BoardItem = std::variant<Footprint, Graphic, Segment, TrackArc, Via, Zone, Group, sexpr::Node>;
+using BoardItem = std::variant<Footprint, Graphic, Segment, TrackArc, Via, Zone, Group, ReferencePoint, sexpr::Node>;
 
 /// A `.kicad_pcb` document.
 struct Board {
     /// The format version the board was read from (informational: the
-    /// content is held in the current format, and writing always declares
+    /// content is held version-independently, and writing always declares
     /// pcb_versions::current).
     std::int64_t version = pcb_versions::current;
     Opt<std::string> generator;

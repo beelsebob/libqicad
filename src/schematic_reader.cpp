@@ -183,19 +183,6 @@ void settle_uuid(Ctx& c, Members& m, Opt<std::string>& uuid, std::int64_t introd
     m.invalidate();
 }
 
-void custom_properties(Ctx& c, Members& m, CustomProperties& out) {
-    m.on(
-        "custom_property",
-        [&c, &out](const List& l, const std::string& at) {
-            if (!arity(c, l, at, 2, 2)) {
-                return false;
-            }
-            out.push_back(CustomProperty{l.args[0].atom().value, l.args[1].atom().value});
-            return true;
-        },
-        /*repeatable=*/true);
-}
-
 std::optional<SchFill> sch_fill(Ctx& c, const List& l, const std::string& path) {
     SchFill f;
     Members m(c, l, path);
@@ -845,18 +832,7 @@ std::optional<double> image_scale_factor(std::int64_t version, const StringList&
     }
     // P is the corrected PPI; Pold the historical one, which truncated the
     // decoder's value to an integer before converting and rounding.
-    long ppi = 300;
-    long old_ppi = 300;
-    if (resolution->horizontal && *resolution->horizontal > 1.0) {
-        const double r = *resolution->horizontal;
-        if (resolution->unit == detail::ResolutionUnit::PixelsPerCentimetre) {
-            ppi = std::lround(r * 2.54);
-            old_ppi = std::lround(std::trunc(r) * 2.54);
-        } else {
-            ppi = std::lround(r);
-            old_ppi = static_cast<long>(std::trunc(r));
-        }
-    }
+    const auto [ppi, old_ppi] = detail::image_ppi(resolution);
     if (version <= sch_versions::image_fixed_ppi) {
         return static_cast<double>(ppi) / 300.0;
     }

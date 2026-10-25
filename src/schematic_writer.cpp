@@ -57,15 +57,6 @@ public:
         return l;
     }
 
-    static void custom(List& l, const CustomProperties& props) {
-        for (const auto& p : props) {
-            List c("custom_property");
-            c.string(p.name);
-            c.string(p.value);
-            l.add(std::move(c));
-        }
-    }
-
     List fill(const SchFill& f) {
         static constexpr std::array<std::string_view, 7> types = {
             "none", "outline", "background", "color", "hatch", "reverse_hatch", "cross_hatch"};

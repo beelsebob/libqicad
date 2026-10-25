@@ -1,6 +1,6 @@
 // kicad_show: read a KiCad project (.kicad_pro), board (.kicad_pcb),
-// schematic (.kicad_sch) or custom design-rules (.kicad_dru) file and display
-// its contents.
+// footprint (.kicad_mod), schematic (.kicad_sch) or custom design-rules
+// (.kicad_dru) file and display its contents.
 //
 //   kicad_show [--lenient] [--normalized] FILE
 //
@@ -53,8 +53,9 @@ std::string fmt(const kicad::Point& p) { return std::format("({}, {})", fmt(p.x)
 std::string fmt(const kicad::Placement& p) {
     return std::format("({}, {}){}", fmt(p.x), fmt(p.y), p.angle ? std::format(" rotated {}°", fmt(*p.angle)) : "");
 }
+std::string fmt(const kicad::Vector3& v) { return std::format("({}, {}, {})", v.x, v.y, v.z); }
 std::string fmt(const kicad::NetRef& n) {
-    return fmt(n.name);
+    return n.code ? std::format("code {} (unresolved legacy reference)", *n.code) : fmt(n.name);
 }
 std::string fmt(const kicad::Color& c) { return std::format("rgba({}, {}, {}, {})", c.r, c.g, c.b, fmt(c.a)); }
 std::string fmt(const kicad::sexpr::Node& n) {
@@ -677,6 +678,12 @@ std::string name_of(const std::array<std::string_view, N>& names, E value) {
     return i < N ? std::string(names[i]) : std::format("(undefined {})", i);
 }
 
+void show_custom(Printer& p, const kicad::CustomProperties& props) {
+    for (const auto& c : props) {
+        p.line(std::format("custom property {} = {}", fmt(c.name), fmt(c.value)));
+    }
+}
+
 void show_verbatim(Printer& p, const kicad::Extra& extra) {
     for (const auto& n : extra) {
         p.line("[kept verbatim] " + fmt(n));
@@ -815,17 +822,54 @@ void show_pad(Printer& p, const kicad::Pad& pad) {
                       add(pad.chamfer->bottom_right, "bottom_right");
                       p.line("chamfer: " + (corners.empty() ? std::string("(none)") : corners));
                   }
+                  p.field("rect_delta", pad.rect_delta);
                   p.field("die_length", pad.die_length, "mm");
+                  p.field("die_delay", pad.die_delay);
+                  p.field("die_delay (legacy length, not writable)", pad.legacy_die_delay_length, "mm");
                   p.field("clearance", pad.clearance, "mm");
                   p.field("solder_mask_margin", pad.solder_mask_margin, "mm");
                   p.field("solder_paste_margin", pad.solder_paste_margin, "mm");
                   p.field("solder_paste_margin_ratio", pad.solder_paste_margin_ratio);
-                  p.field("thermal_width", pad.thermal_width, "mm");
+                  p.field("zone_connect", pad.zone_connect);
+                  p.field("zone_layer_connections", pad.zone_layer_connections);
+                  p.field("thermal_bridge_width", pad.thermal_bridge_width, "mm");
+                  p.field("thermal_bridge_angle", pad.thermal_bridge_angle, "°");
                   p.field("thermal_gap", pad.thermal_gap, "mm");
                   p.field("remove_unused_layers", pad.remove_unused_layers);
                   p.field("keep_end_layers", pad.keep_end_layers);
+                  const auto span = [&](std::string_view name, const std::optional<kicad::LayerSpanDrill>& d) {
+                      if (d) {
+                          p.line(std::format("{}: {}{}", name, d->size ? fmt(*d->size) + " mm" : "-",
+                                             d->start_layer ? std::format(" {} -> {}", fmt(*d->start_layer),
+                                                                          fmt(d->end_layer.value_or("")))
+                                                            : ""));
+                          show_verbatim(p, d->extra);
+                      }
+                  };
+                  span("backdrill", pad.backdrill);
+                  span("tertiary_drill", pad.tertiary_drill);
+                  const auto machining = [&](std::string_view name, const std::optional<kicad::PostMachining>& m) {
+                      if (m) {
+                          static constexpr std::array<std::string_view, 2> kinds = {"counterbore", "countersink"};
+                          p.section(std::format("{}: {}", name, name_of(kinds, m->kind)), [&] {
+                              p.field("size", m->size, "mm");
+                              p.field("depth", m->depth, "mm");
+                              p.field("angle", m->angle, "°");
+                              show_verbatim(p, m->extra);
+                          });
+                      }
+                  };
+                  machining("front_post_machining", pad.front_post_machining);
+                  machining("back_post_machining", pad.back_post_machining);
                   p.field("locked", pad.locked);
                   p.field("uuid", pad.uuid);
+                  if (pad.property) {
+                      static constexpr std::array<std::string_view, 8> properties = {
+                          "BGA",      "global fiducial", "local fiducial", "test point",
+                          "heatsink", "castellated",     "mechanical",     "press-fit"};
+                      p.line("property: " + name_of(properties, *pad.property));
+                  }
+                  show_custom(p, pad.custom_properties);
                   if (pad.primitives) {
                       p.line("[kept verbatim] " + fmt(kicad::sexpr::Node(*pad.primitives)));
                   }
@@ -883,6 +927,16 @@ void show_zone(Printer& p, const kicad::Zone& z) {
     });
 }
 
+void show_point(Printer& p, const kicad::ReferencePoint& pt) {
+    p.section(std::format("Point at {}", fmt(pt.at)), [&] {
+        p.field("size", pt.size, "mm");
+        p.field("layer", pt.layer);
+        p.field("uuid", pt.uuid);
+        show_custom(p, pt.custom_properties);
+        show_verbatim(p, pt.extra);
+    });
+}
+
 void show_group(Printer& p, const kicad::Group& g) {
     p.section(std::format("Group {}", fmt(g.name)), [&] {
         p.field("uuid", g.uuid);
@@ -913,6 +967,10 @@ void show_footprint(Printer& p, const kicad::Footprint& f) {
             p.line(std::format("transform: translate {} rotate {}° scale {}", fmt(f.transform->translate),
                                fmt(f.transform->rotate), fmt(f.transform->scale)));
         }
+        if (f.unresolved_frame) {
+            p.line(std::format("text boxes kept in the legacy frame of: translate {} rotate {}°",
+                               fmt(f.unresolved_frame->translate), fmt(f.unresolved_frame->rotate)));
+        }
         p.field("locked", f.locked);
         p.field("placed", f.placed);
         p.field("descr", f.descr);
@@ -930,6 +988,31 @@ void show_footprint(Printer& p, const kicad::Footprint& f) {
             }()));
         }
         p.field("private_layers", f.private_layers);
+        p.field("height", f.height, "mm");
+        p.field("net_tie_pad_groups", f.net_tie_pad_groups);
+        p.field("duplicate_pad_numbers_are_jumpers", f.duplicate_pad_numbers_are_jumpers);
+        if (f.jumper_pad_groups) {
+            for (const auto& g : *f.jumper_pad_groups) {
+                p.line("jumper pad group: " + fmt(g));
+            }
+        }
+        p.field("solder_mask_margin", f.solder_mask_margin, "mm");
+        p.field("solder_paste_margin", f.solder_paste_margin, "mm");
+        p.field("solder_paste_margin_ratio", f.solder_paste_margin_ratio);
+        p.field("clearance", f.clearance, "mm");
+        p.field("zone_connect", f.zone_connect);
+        p.field("component_classes", f.component_classes);
+        p.field("embedded_fonts", f.embedded_fonts);
+        p.field("stackup layers", f.stackup);
+        if (f.units) {
+            for (const auto& u : *f.units) {
+                p.section(std::format("Unit {}", fmt(u.name)), [&] {
+                    p.line("pins: " + fmt(u.pins));
+                    show_verbatim(p, u.extra);
+                });
+            }
+        }
+        show_custom(p, f.custom_properties);
         for (const auto& item : f.items) {
             std::visit(
                 [&](const auto& v) {
@@ -953,6 +1036,28 @@ void show_footprint(Printer& p, const kicad::Footprint& f) {
                         show_zone(p, v);
                     } else if constexpr (std::is_same_v<T, kicad::Group>) {
                         show_group(p, v);
+                    } else if constexpr (std::is_same_v<T, kicad::Model3D>) {
+                        p.section(std::format("3D model {}", fmt(v.path)), [&] {
+                            p.field("hide", v.hide);
+                            p.field("opacity", v.opacity);
+                            p.field("offset", v.offset, "mm");
+                            p.field("scale", v.scale);
+                            p.field("rotate", v.rotate, "°");
+                            show_verbatim(p, v.extra);
+                        });
+                    } else if constexpr (std::is_same_v<T, kicad::ReferencePoint>) {
+                        show_point(p, v);
+                    } else if constexpr (std::is_same_v<T, kicad::FootprintVariant>) {
+                        p.section(std::format("Variant {}", fmt(v.name)), [&] {
+                            p.field("dnp", v.dnp);
+                            p.field("exclude_from_bom", v.exclude_from_bom);
+                            p.field("exclude_from_pos_files", v.exclude_from_pos_files);
+                            for (const auto& field : v.fields) {
+                                p.line(std::format("field {} = {}", fmt(field.name), fmt(field.value)));
+                                show_verbatim(p, field.extra);
+                            }
+                            show_verbatim(p, v.extra);
+                        });
                     } else {
                         p.line("[kept verbatim] " + fmt(v));
                     }
@@ -962,13 +1067,29 @@ void show_footprint(Printer& p, const kicad::Footprint& f) {
     });
 }
 
+void show_footprint_file(Printer& p, const std::filesystem::path& file, const kicad::FootprintFile& f) {
+    for (const auto& c : f.leading_comments) {
+        p.line("#" + c.text);
+    }
+    const std::int64_t version = f.footprint.version.value_or(kicad::fp_versions::unversioned);
+    p.line(std::format("Footprint file {}: format version {}{}", file.filename().string(),
+                       f.footprint.version ? std::to_string(version) : "none (unversioned legacy)",
+                       version != kicad::fp_versions::current
+                           ? std::format(" (converted; written as {})", kicad::fp_versions::current)
+                           : ""));
+    show_footprint(p, f.footprint);
+    for (const auto& c : f.trailing_comments) {
+        p.line("#" + c.text);
+    }
+}
+
 void show_board(Printer& p, const std::filesystem::path& file, const kicad::Board& b) {
     for (const auto& c : b.leading_comments) {
         p.line("#" + c.text);
     }
     p.section(std::format("Board {}", file.filename().string()), [&] {
         p.line(std::format("format version: {}{}", b.version,
-                           b.version < kicad::pcb_versions::current
+                           b.version != kicad::pcb_versions::current
                                ? std::format(" (converted; written as {})", kicad::pcb_versions::current)
                                : ""));
         p.field("generator", b.generator);
@@ -1058,6 +1179,8 @@ void show_board(Printer& p, const std::filesystem::path& file, const kicad::Boar
                         show_zone(p, v);
                     } else if constexpr (std::is_same_v<T, kicad::Group>) {
                         show_group(p, v);
+                    } else if constexpr (std::is_same_v<T, kicad::ReferencePoint>) {
+                        show_point(p, v);
                     } else {
                         p.line("[kept verbatim] " + fmt(v));
                     }
@@ -1071,12 +1194,6 @@ void show_board(Printer& p, const std::filesystem::path& file, const kicad::Boar
 }
 
 // --- schematics ----------------------------------------------------------------
-
-void show_custom(Printer& p, const kicad::CustomProperties& props) {
-    for (const auto& c : props) {
-        p.line(std::format("custom property {} = {}", fmt(c.name), fmt(c.value)));
-    }
-}
 
 void show_sch_fill(Printer& p, const std::optional<kicad::SchFill>& f) {
     if (!f) {
@@ -1657,7 +1774,7 @@ void show_custom_rules(Printer& p, const std::filesystem::path& file, const kica
 
 int usage() {
     std::cerr << "usage: kicad_show [--lenient] [--normalized] "
-                 "FILE.kicad_pro|FILE.kicad_pcb|FILE.kicad_sch|FILE.kicad_dru\n";
+                 "FILE.kicad_pro|FILE.kicad_pcb|FILE.kicad_mod|FILE.kicad_sch|FILE.kicad_dru\n";
     return 2;
 }
 
@@ -1712,6 +1829,27 @@ int main(int argc, char* argv[]) {
             return EXIT_SUCCESS;
         }
         show_board(printer, *file, result->value);
+        return EXIT_SUCCESS;
+    }
+
+    if (file->extension() == ".kicad_mod") {
+        const auto result = kicad::read_footprint(*file, options);
+        if (!result) {
+            return fail(result.error());
+        }
+        print_diagnostics(result->diagnostics);
+        if (normalized) {
+            // Shown as read: board-instance members are kept.
+            auto library_options = write_options;
+            library_options.keep_board_instance_data = true;
+            const auto text = kicad::serialize_footprint(result->value, library_options);
+            if (!text) {
+                return fail(text.error());
+            }
+            std::cout << *text;
+            return EXIT_SUCCESS;
+        }
+        show_footprint_file(printer, *file, result->value);
         return EXIT_SUCCESS;
     }
 

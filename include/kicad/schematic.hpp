@@ -56,15 +56,6 @@ inline constexpr std::int64_t variant_bom_semantics = 20260306; ///< Variant `in
 inline constexpr std::int64_t image_scale = 20260623;         ///< Image-scale correction
 } // namespace sch_versions
 
-/// `(custom_property NAME VALUE)`: a small metadata pair.
-struct CustomProperty {
-    std::string name;
-    std::string value;
-
-    friend bool operator==(const CustomProperty&, const CustomProperty&) = default;
-};
-using CustomProperties = std::vector<CustomProperty>;
-
 enum class SchFillType { None, Outline, Background, Color, Hatch, ReverseHatch, CrossHatch };
 
 /// `(fill [(type TYPE)] [(color R G B A)])`.  A missing type means none.

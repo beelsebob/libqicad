@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "detail/board.hpp"
+#include "detail/image_resolution.hpp"
 #include "detail/reader.hpp"
 #include "detail/sexpr_bind.hpp"
 #include "kicad/board.hpp"
@@ -30,6 +31,15 @@ namespace {
 // --- shared forms --------------------------------------------------------------
 
 std::optional<NetRef> net_ref(Ctx& c, const List& l, const std::string& path) {
+    if (c.version < pcb_versions::name_net_references && c.library && l.args.size() == 1 && l.args[0].is_atom() &&
+        !l.args[0].atom().quoted && sexpr::is_integer(l.args[0].atom().value)) {
+        // A code-only reference kept as such: a footprint file cannot resolve it.
+        const auto code = integer(c, l.args[0], path);
+        if (!code) {
+            return std::nullopt;
+        }
+        return NetRef{.name = {}, .code = code};
+    }
     if (c.version < pcb_versions::name_net_references) {
         // The upgrade pass has replaced every valid legacy reference with a
         // quoted name, and reported any it could not resolve.
@@ -79,8 +89,93 @@ void text_members(Ctx& c, Members& m, TextAttributes& t) {
     });
     m.uuid(t.uuid);
     m.boolean("hide", t.hide, /*legacy=*/true);
-    m.boolean("locked", t.locked, /*legacy=*/true);
-    m.boolean("unlocked", t.unlocked, /*legacy=*/true);
+    // Text `locked` and `unlocked` never had a presence-only form.
+    m.boolean("locked", t.locked, /*legacy=*/false);
+    m.boolean("unlocked", t.unlocked, /*legacy=*/false);
+}
+
+/// `(zone_connect N)`: -1 inherited, 0 none, 1 thermal, 2 solid, 3
+/// through-hole-only thermal.  Another integer is refused (and kept
+/// verbatim in lenient mode).
+void zone_connection(Ctx& c, Members& m, Opt<std::int64_t>& out) {
+    m.on("zone_connect", [&c, &out](const List& l, const std::string& path) {
+        const auto v = single_integer(c, l, path);
+        if (!v) {
+            return false;
+        }
+        if (*v < -1 || *v > 3) {
+            c.pc.report(ErrorCode::OutOfRange, where(path, l.position),
+                        "zone_connect " + std::to_string(*v) +
+                            " is not -1 (inherited), 0 (none), 1 (thermal), 2 (solid) or 3 (through-hole-only "
+                            "thermal)");
+            return false;
+        }
+        out = v;
+        return true;
+    });
+}
+
+/// A member given under its legacy and its current spelling: the later one
+/// in the file is used.  Values that decode differently are reported.
+template <class T>
+void settle_spellings(Ctx& c, const List& l, const std::string& path, std::string_view legacy,
+                      std::string_view current, const Opt<T>& legacy_value, const Opt<T>& current_value, Opt<T>& out,
+                      bool agree) {
+    if (!legacy_value || !current_value) {
+        out = legacy_value ? legacy_value : current_value;
+        return;
+    }
+    const bool legacy_later = *child_index(l, legacy) > *child_index(l, current);
+    out = legacy_later ? legacy_value : current_value;
+    if (!agree) {
+        c.pc.report(ErrorCode::DuplicateEntry, where(path, l.position),
+                    std::string(legacy) + " is the legacy spelling of " + std::string(current) +
+                        "; both are given with different values (the later one is used)");
+    }
+}
+
+/// Older text records carry `hide` inside `effects`; current ones as a
+/// sibling.  Move it to the sibling member.  When both are given the later
+/// one in the file wins, and contradictory values are reported.
+void settle_effects_hide(Ctx& c, TextAttributes& t, const List& l, const std::string& path) {
+    if (!t.effects) {
+        return;
+    }
+    std::optional<std::size_t> sibling;
+    for (std::size_t i = 0; i < l.args.size(); ++i) {
+        const Node& n = l.args[i];
+        if ((n.is_atom() && !n.atom().quoted && n.atom().value == "hide") ||
+            (n.is_list() && n.list().head == "hide")) {
+            sibling = i;
+        }
+    }
+    const auto effects_index = child_index(l, "effects");
+    Extra& extra = t.effects->extra;
+    for (std::size_t i = 0; i < extra.size(); ++i) {
+        const Node& n = extra[i];
+        std::optional<bool> hide;
+        if (n.is_atom() && !n.atom().quoted && n.atom().value == "hide") {
+            hide = true;
+        } else if (n.is_list() && n.list().head == "hide") {
+            hide = boolean(c, n.list(), path + "/effects/hide", /*legacy=*/true);
+            if (!hide) {
+                continue; // reported; kept verbatim
+            }
+        } else {
+            continue;
+        }
+        if (!t.hide || !sibling) {
+            t.hide = hide;
+        } else if (*t.hide != *hide) {
+            c.pc.report(ErrorCode::DuplicateEntry, where(path, l.position),
+                        "hide is given beside the text and inside effects with different values (the later one is "
+                        "used)");
+            if (effects_index && *effects_index > *sibling) {
+                t.hide = hide;
+            }
+        }
+        extra.erase(extra.begin() + static_cast<std::ptrdiff_t>(i--));
+    }
 }
 
 // --- graphics ------------------------------------------------------------------
@@ -248,6 +343,50 @@ std::optional<ChamferCorners> chamfer(Ctx& c, const List& l, const std::string& 
     return corners;
 }
 
+/// `(backdrill (size D) (layers START END))` / `(tertiary_drill ...)`.
+std::optional<LayerSpanDrill> layer_span_drill(Ctx& c, const List& l, const std::string& path) {
+    LayerSpanDrill d;
+    Members m(c, l, path);
+    m.number("size", d.size);
+    m.on("layers", [&](const List& v, const std::string& at) {
+        if (!arity(c, v, at, 2, 2)) {
+            return false;
+        }
+        d.start_layer = v.args[0].atom().value;
+        d.end_layer = v.args[1].atom().value;
+        return true;
+    });
+    m.run(0, d.extra);
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return d;
+}
+
+/// `(front_post_machining KIND [(size L)] [(depth L)] [(angle A)])`.
+std::optional<PostMachining> post_machining(Ctx& c, const List& l, const std::string& path) {
+    if (!positional(c, l, path, 0, "counterbore or countersink")) {
+        return std::nullopt;
+    }
+    PostMachining p;
+    const auto kind = keyword<PostMachiningKind>(
+        c, l.args[0], path,
+        {{"counterbore", PostMachiningKind::Counterbore}, {"countersink", PostMachiningKind::Countersink}});
+    if (!kind) {
+        return std::nullopt;
+    }
+    p.kind = *kind;
+    Members m(c, l, path);
+    m.number("size", p.size);
+    m.number("depth", p.depth);
+    m.number("angle", p.angle);
+    m.run(1, p.extra);
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return p;
+}
+
 std::optional<Pad> pad(Ctx& c, const List& l, const std::string& path) {
     if (!positional(c, l, path, 0, "a pad number") || !positional(c, l, path, 1, "a pad type") ||
         !positional(c, l, path, 2, "a pad shape")) {
@@ -302,17 +441,61 @@ std::optional<Pad> pad(Ctx& c, const List& l, const std::string& path) {
         p.chamfer = chamfer(c, ch, at);
         return p.chamfer.has_value();
     });
+    m.on("rect_delta", [&](const List& v, const std::string& at) {
+        p.rect_delta = point(c, v, at);
+        return p.rect_delta.has_value();
+    });
     m.number("die_length", p.die_length);
+    // A length before die_delay_time, a time from it.
+    m.number("die_delay", c.version < pcb_versions::die_delay_time ? p.legacy_die_delay_length : p.die_delay);
     m.number("clearance", p.clearance);
     m.number("solder_mask_margin", p.solder_mask_margin);
     m.number("solder_paste_margin", p.solder_paste_margin);
     m.number("solder_paste_margin_ratio", p.solder_paste_margin_ratio);
-    m.number("thermal_width", p.thermal_width);
+    zone_connection(c, m, p.zone_connect);
+    m.strings("zone_layer_connections", p.zone_layer_connections);
+    Opt<double> bridge_width;
+    Opt<double> legacy_width;
+    m.number("thermal_bridge_width", bridge_width);
+    m.number("thermal_width", legacy_width); // legacy spelling of the same setting
+    m.number("thermal_bridge_angle", p.thermal_bridge_angle);
     m.number("thermal_gap", p.thermal_gap);
     m.boolean("remove_unused_layers", p.remove_unused_layers, /*legacy=*/true);
     m.boolean("keep_end_layers", p.keep_end_layers, /*legacy=*/true);
+    const auto drill_span = [&](std::string name, Opt<LayerSpanDrill>& out) {
+        m.on(std::move(name), [&c, &out](const List& v, const std::string& at) {
+            out = layer_span_drill(c, v, at);
+            return out.has_value();
+        });
+    };
+    drill_span("backdrill", p.backdrill);
+    drill_span("tertiary_drill", p.tertiary_drill);
+    const auto machining = [&](std::string name, Opt<PostMachining>& out) {
+        m.on(std::move(name), [&c, &out](const List& v, const std::string& at) {
+            out = post_machining(c, v, at);
+            return out.has_value();
+        });
+    };
+    machining("front_post_machining", p.front_post_machining);
+    machining("back_post_machining", p.back_post_machining);
     m.boolean("locked", p.locked, /*legacy=*/true);
     m.uuid(p.uuid);
+    m.on("property", [&](const List& v, const std::string& at) {
+        if (!arity(c, v, at, 1, 1)) {
+            return false;
+        }
+        p.property = keyword<PadProperty>(c, v.args[0], at,
+                                          {{"pad_prop_bga", PadProperty::Bga},
+                                           {"pad_prop_fiducial_glob", PadProperty::FiducialGlobal},
+                                           {"pad_prop_fiducial_loc", PadProperty::FiducialLocal},
+                                           {"pad_prop_testpoint", PadProperty::Testpoint},
+                                           {"pad_prop_heatsink", PadProperty::Heatsink},
+                                           {"pad_prop_castellated", PadProperty::Castellated},
+                                           {"pad_prop_mechanical", PadProperty::Mechanical},
+                                           {"pad_prop_pressfit", PadProperty::Pressfit}});
+        return p.property.has_value();
+    });
+    custom_properties(c, m, p.custom_properties);
     m.on("primitives", [&](const List& v, const std::string&) {
         p.primitives = v;
         return true;
@@ -322,6 +505,10 @@ std::optional<Pad> pad(Ctx& c, const List& l, const std::string& path) {
         return true;
     });
     m.run(3, p.extra);
+    if (m.valid()) {
+        settle_spellings(c, l, path, "thermal_width", "thermal_bridge_width", legacy_width, bridge_width,
+                         p.thermal_bridge_width, legacy_width == bridge_width);
+    }
     if (!m.valid()) {
         return std::nullopt;
     }
@@ -358,6 +545,13 @@ std::optional<ZoneFill> zone_fill(Ctx& c, const List& l, const std::string& path
     m.on_atom("no", [&f] { f.filled = false; });
     m.on("mode", [&](const List& mode, const std::string& at) {
         if (!arity(c, mode, at, 1, 1)) {
+            return false;
+        }
+        if (!mode.args[0].atom().quoted && mode.args[0].atom().value == "thieving" &&
+            c.version < pcb_versions::copper_thieving) {
+            c.pc.report(ErrorCode::InvalidValue, where(at, mode.position),
+                        "thieving fill begins at format " + std::to_string(pcb_versions::copper_thieving) +
+                            "; this content is of format " + std::to_string(c.version));
             return false;
         }
         f.mode = keyword<ZoneFillMode>(c, mode.args[0], at,
@@ -481,7 +675,7 @@ std::optional<Zone> zone(Ctx& c, const List& l, const std::string& path) {
         z.keepout = keepout(c, v, at);
         return z.keepout.has_value();
     });
-    m.boolean("locked", z.locked, /*legacy=*/true);
+    m.boolean("locked", z.locked, /*legacy=*/false); // never presence-only
     m.on(
         "polygon",
         [&](const List& v, const std::string& at) {
@@ -678,6 +872,346 @@ std::optional<FootprintTransform> transform(Ctx& c, const List& l, const std::st
     return t;
 }
 
+/// `(HEAD (CHILD VALUE) ...)`: the values of single-string child lists,
+/// e.g. `(component_classes (class NAME) ...)` and `(stackup (layer NAME) ...)`.
+std::optional<StringList> named_values(Ctx& c, const List& l, const std::string& path, const std::string& child) {
+    StringList out;
+    for (std::size_t i = 0; i < l.args.size(); ++i) {
+        const Node& n = l.args[i];
+        const std::string at = path + "/" + child + "[" + std::to_string(i) + "]";
+        if (!n.is_list() || n.list().head != child) {
+            c.pc.report(ErrorCode::InvalidValue, where(path, n.position()),
+                        "(" + l.head + " ...) contains (" + child + " ...) entries, found " + describe(n));
+            return std::nullopt;
+        }
+        auto v = single_string(c, n.list(), at);
+        if (!v) {
+            return std::nullopt;
+        }
+        out.push_back(std::move(*v));
+    }
+    return out;
+}
+
+/// `(jumper_pad_groups (PAD-NUMBER ...) ...)`.  The groups are lists without
+/// a head keyword: a group beginning with a quoted pad number is read with an
+/// empty head, one beginning with an unquoted pad number has it as its head.
+/// Pad numbers are string tokens, so a numeric-looking one must be quoted.
+std::optional<std::vector<StringList>> jumper_pad_groups(Ctx& c, const List& l, const std::string& path) {
+    std::vector<StringList> out;
+    for (std::size_t i = 0; i < l.args.size(); ++i) {
+        const Node& n = l.args[i];
+        const std::string at = path + "/" + std::to_string(i);
+        if (!n.is_list()) {
+            c.pc.report(ErrorCode::InvalidValue, where(at, n.position()),
+                        "(jumper_pad_groups ...) contains lists of pad numbers, found " + describe(n));
+            return std::nullopt;
+        }
+        const List& g = n.list();
+        if (!arity(c, g, at, 0, g.args.size())) {
+            return std::nullopt;
+        }
+        StringList group;
+        const auto add = [&](const std::string& value, bool quoted, sexpr::Position p) {
+            if (!quoted && sexpr::is_number(value)) {
+                c.pc.report(ErrorCode::TypeMismatch, where(at, p),
+                            "pad number " + value + " in a jumper group must be quoted (\"" + value + "\")");
+                return false;
+            }
+            group.push_back(value);
+            return true;
+        };
+        if (!g.head.empty() && !add(g.head, false, g.position)) {
+            return std::nullopt;
+        }
+        for (const auto& a : g.args) {
+            if (!add(a.atom().value, a.atom().quoted, a.position())) {
+                return std::nullopt;
+            }
+        }
+        out.push_back(std::move(group));
+    }
+    return out;
+}
+
+std::optional<FootprintUnit> footprint_unit(Ctx& c, const List& l, const std::string& path) {
+    FootprintUnit u;
+    Opt<std::string> name;
+    Opt<StringList> pins;
+    Members m(c, l, path);
+    m.string("name", name);
+    m.strings("pins", pins);
+    m.run(0, u.extra);
+    m.require("name");
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    u.name = std::move(*name);
+    u.pins = pins.value_or(StringList{});
+    return u;
+}
+
+std::optional<std::vector<FootprintUnit>> footprint_units(Ctx& c, const List& l, const std::string& path) {
+    std::vector<FootprintUnit> out;
+    for (std::size_t i = 0; i < l.args.size(); ++i) {
+        const Node& n = l.args[i];
+        const std::string at = path + "/unit[" + std::to_string(i) + "]";
+        if (!n.is_list() || n.list().head != "unit") {
+            c.pc.report(ErrorCode::InvalidValue, where(path, n.position()),
+                        "(units ...) contains (unit ...) entries, found " + describe(n));
+            return std::nullopt;
+        }
+        auto u = footprint_unit(c, n.list(), at);
+        if (!u) {
+            return std::nullopt;
+        }
+        out.push_back(std::move(*u));
+    }
+    return out;
+}
+
+/// A decimal number held exactly: digits × 10^exponent.
+struct Decimal {
+    bool negative = false;
+    std::string digits; ///< No leading or trailing zeros; empty for zero.
+    std::int64_t exponent = 0;
+
+    friend bool operator==(const Decimal&, const Decimal&) = default;
+};
+
+Decimal normalized(bool negative, std::string digits, std::int64_t exponent) {
+    const auto first = digits.find_first_not_of('0');
+    if (first == std::string::npos) {
+        return Decimal{};
+    }
+    digits.erase(0, first);
+    while (digits.back() == '0') {
+        digits.pop_back();
+        ++exponent;
+    }
+    return Decimal{negative, std::move(digits), exponent};
+}
+
+/// The exact value of a number atom (which has already been validated).
+std::optional<Decimal> decimal(std::string_view text) {
+    if (!sexpr::is_number(text)) {
+        return std::nullopt;
+    }
+    bool negative = false;
+    if (text.front() == '+' || text.front() == '-') {
+        negative = text.front() == '-';
+        text.remove_prefix(1);
+    }
+    std::string digits;
+    std::int64_t exponent = 0;
+    bool fraction = false;
+    std::size_t i = 0;
+    for (; i < text.size() && text[i] != 'e' && text[i] != 'E'; ++i) {
+        if (text[i] == '.') {
+            fraction = true;
+            continue;
+        }
+        digits.push_back(text[i]);
+        exponent -= fraction ? 1 : 0;
+    }
+    if (i < text.size()) {
+        std::string_view e = text.substr(i + 1);
+        if (!e.empty() && e.front() == '+') {
+            e.remove_prefix(1);
+        }
+        std::int64_t power = 0;
+        if (std::from_chars(e.data(), e.data() + e.size(), power).ec != std::errc{}) {
+            return std::nullopt;
+        }
+        exponent += power;
+    }
+    return normalized(negative, std::move(digits), exponent);
+}
+
+/// Exactly `inches` × 25.4.
+Decimal inches_to_mm(const Decimal& inches) {
+    std::string product;
+    int carry = 0;
+    for (auto it = inches.digits.rbegin(); it != inches.digits.rend(); ++it) {
+        const int v = (*it - '0') * 254 + carry;
+        product.push_back(static_cast<char>('0' + v % 10));
+        carry = v / 10;
+    }
+    for (; carry > 0; carry /= 10) {
+        product.push_back(static_cast<char>('0' + carry % 10));
+    }
+    std::reverse(product.begin(), product.end());
+    return normalized(inches.negative, std::move(product), inches.exponent - 1);
+}
+
+/// The double nearest to a decimal.
+double to_double(const Decimal& d) {
+    if (d.digits.empty()) {
+        return 0.0;
+    }
+    const std::string text = d.digits + "e" + std::to_string(d.exponent);
+    double value = 0.0;
+    std::from_chars(text.data(), text.data() + text.size(), value);
+    return d.negative ? -value : value;
+}
+
+/// `(point (at X Y) [(size L)] [(layer L)] [(uuid U)] ...)`
+std::optional<ReferencePoint> reference_point(Ctx& c, const List& l, const std::string& path) {
+    ReferencePoint p;
+    Members m(c, l, path);
+    m.on("at", [&](const List& v, const std::string& at) {
+        const auto pt = point(c, v, at);
+        if (pt) {
+            p.at = *pt;
+        }
+        return pt.has_value();
+    });
+    m.number("size", p.size);
+    m.string("layer", p.layer);
+    m.uuid(p.uuid);
+    custom_properties(c, m, p.custom_properties);
+    m.run(0, p.extra);
+    m.require("at");
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return p;
+}
+
+/// `(NAME (xyz X Y Z))` inside a model.
+std::optional<Vector3> model_vector(Ctx& c, const List& l, const std::string& path) {
+    if (l.args.size() != 1 || !l.args[0].is_list() || l.args[0].list().head != "xyz") {
+        c.pc.report(ErrorCode::InvalidValue, where(path, l.position),
+                    "(" + l.head + " ...) contains exactly one (xyz X Y Z)");
+        return std::nullopt;
+    }
+    const List& xyz = l.args[0].list();
+    if (!arity(c, xyz, path + "/xyz", 3, 3)) {
+        return std::nullopt;
+    }
+    const auto x = number(c, xyz.args[0], path + "/xyz");
+    const auto y = number(c, xyz.args[1], path + "/xyz");
+    const auto z = number(c, xyz.args[2], path + "/xyz");
+    if (!x || !y || !z) {
+        return std::nullopt;
+    }
+    return Vector3{*x, *y, *z};
+}
+
+std::optional<Model3D> model(Ctx& c, const List& l, const std::string& path) {
+    if (!positional(c, l, path, 0, "a model path")) {
+        return std::nullopt;
+    }
+    Model3D model;
+    model.path = l.args[0].atom().value;
+    Members m(c, l, path);
+    m.boolean("hide", model.hide, /*legacy=*/true);
+    m.number("opacity", model.opacity);
+    const auto vector = [&](std::string name, Opt<Vector3>& out) {
+        m.on(std::move(name), [&c, &out](const List& v, const std::string& at) {
+            out = model_vector(c, v, at);
+            return out.has_value();
+        });
+    };
+    vector("offset", model.offset);
+    vector("scale", model.scale);
+    vector("rotate", model.rotate);
+    // Legacy offset, in inches.
+    Opt<Vector3> legacy_offset;
+    vector("at", legacy_offset);
+    m.run(1, model.extra);
+    if (m.valid() && legacy_offset) {
+        // Converted and compared as exact decimals: inches times 25.4.
+        const auto xyz = [&l](std::string_view head) {
+            return l.args[*child_index(l, head)].list().args[0].list().args;
+        };
+        std::array<Decimal, 3> mm;
+        for (std::size_t i = 0; i < 3; ++i) {
+            mm[i] = inches_to_mm(*decimal(xyz("at")[i].atom().value));
+        }
+        const Opt<Vector3> legacy_mm = Vector3{to_double(mm[0]), to_double(mm[1]), to_double(mm[2])};
+        bool agree = false;
+        if (model.offset) {
+            const auto offset = xyz("offset");
+            agree = *decimal(offset[0].atom().value) == mm[0] && *decimal(offset[1].atom().value) == mm[1] &&
+                    *decimal(offset[2].atom().value) == mm[2];
+        }
+        settle_spellings(c, l, path, "at", "offset", legacy_mm, model.offset, model.offset, agree);
+    }
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return model;
+}
+
+std::optional<VariantField> variant_field(Ctx& c, const List& l, const std::string& path) {
+    VariantField f;
+    Opt<std::string> name;
+    Opt<std::string> value;
+    Members m(c, l, path);
+    m.string("name", name);
+    m.string("value", value);
+    m.run(0, f.extra);
+    m.require("name");
+    m.require("value");
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    f.name = std::move(*name);
+    f.value = std::move(*value);
+    return f;
+}
+
+std::optional<FootprintVariant> footprint_variant(Ctx& c, const List& l, const std::string& path) {
+    FootprintVariant v;
+    Opt<std::string> name;
+    Members m(c, l, path);
+    m.string("name", name);
+    m.boolean("dnp", v.dnp, /*legacy=*/false);
+    m.boolean("exclude_from_bom", v.exclude_from_bom, /*legacy=*/false);
+    m.boolean("exclude_from_pos_files", v.exclude_from_pos_files, /*legacy=*/false);
+    m.on(
+        "field",
+        [&](const List& f, const std::string& at) {
+            auto field = variant_field(c, f, at);
+            if (field) {
+                v.fields.push_back(std::move(*field));
+            }
+            return field.has_value();
+        },
+        /*repeatable=*/true);
+    m.run(0, v.extra);
+    m.require("name");
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    v.name = std::move(*name);
+    return v;
+}
+
+/// `(attr ...)`, with the legacy `virtual` read as its two current atoms.
+std::optional<StringList> footprint_attributes(Ctx& c, const List& l, const std::string& path) {
+    auto atoms = string_list(c, l, path);
+    if (!atoms) {
+        return std::nullopt;
+    }
+    StringList out;
+    const auto add = [&out](const std::string& a) {
+        if (std::ranges::find(out, a) == out.end()) {
+            out.push_back(a);
+        }
+    };
+    for (const auto& a : *atoms) {
+        if (a == "virtual") {
+            add("exclude_from_pos_files");
+            add("exclude_from_bom");
+        } else {
+            add(a);
+        }
+    }
+    return out;
+}
+
 std::optional<FootprintText> footprint_text(Ctx& c, const List& l, const std::string& path) {
     if (!positional(c, l, path, 0, "a role") || !positional(c, l, path, 1, "the text")) {
         return std::nullopt;
@@ -693,6 +1227,7 @@ std::optional<FootprintText> footprint_text(Ctx& c, const List& l, const std::st
     Members m(c, l, path);
     text_members(c, m, t.attributes);
     m.run(2, t.extra);
+    settle_effects_hide(c, t.attributes, l, path);
     if (!m.valid()) {
         return std::nullopt;
     }
@@ -709,6 +1244,7 @@ std::optional<FootprintProperty> footprint_property(Ctx& c, const List& l, const
     Members m(c, l, path);
     text_members(c, m, p.attributes);
     m.run(2, p.extra);
+    settle_effects_hide(c, p.attributes, l, path);
     if (!m.valid()) {
         return std::nullopt;
     }
@@ -759,8 +1295,37 @@ std::optional<Footprint> footprint(Ctx& c, const List& l, const std::string& pat
     m.string("path", f.path);
     m.string("sheetname", f.sheetname);
     m.string("sheetfile", f.sheetfile);
-    m.strings("attr", f.attributes);
+    m.on("attr", [&](const List& v, const std::string& at) {
+        f.attributes = footprint_attributes(c, v, at);
+        return f.attributes.has_value();
+    });
     m.strings("private_layers", f.private_layers);
+    m.number("height", f.height);
+    m.strings("net_tie_pad_groups", f.net_tie_pad_groups);
+    m.boolean("duplicate_pad_numbers_are_jumpers", f.duplicate_pad_numbers_are_jumpers, /*legacy=*/false);
+    m.on("jumper_pad_groups", [&](const List& v, const std::string& at) {
+        f.jumper_pad_groups = jumper_pad_groups(c, v, at);
+        return f.jumper_pad_groups.has_value();
+    });
+    m.number("solder_mask_margin", f.solder_mask_margin);
+    m.number("solder_paste_margin", f.solder_paste_margin);
+    m.number("solder_paste_margin_ratio", f.solder_paste_margin_ratio);
+    m.number("clearance", f.clearance);
+    zone_connection(c, m, f.zone_connect);
+    m.on("component_classes", [&](const List& v, const std::string& at) {
+        f.component_classes = named_values(c, v, at, "class");
+        return f.component_classes.has_value();
+    });
+    m.boolean("embedded_fonts", f.embedded_fonts, /*legacy=*/false);
+    m.on("stackup", [&](const List& v, const std::string& at) {
+        f.stackup = named_values(c, v, at, "layer");
+        return f.stackup.has_value();
+    });
+    m.on("units", [&](const List& v, const std::string& at) {
+        f.units = footprint_units(c, v, at);
+        return f.units.has_value();
+    });
+    custom_properties(c, m, f.custom_properties);
 
     // Children: typed where possible, everything else kept in place.
     m.on(
@@ -794,7 +1359,34 @@ std::optional<Footprint> footprint(Ctx& c, const List& l, const std::string& pat
     m.on(
         "group",
         [&](const List& v, const std::string& at) {
-            bind_item<FootprintItem, Group>(c, f.items, Node(v), [&] { return group(c, v, at); });
+            bind_item<FootprintItem, Group>(c, f.items, Node(v), [&] { return group(c, v, at, /*presence_locked=*/false); });
+            return true;
+        },
+        true);
+    m.on(
+        "model",
+        [&](const List& v, const std::string& at) {
+            if (!v.args.empty() && v.args[0].is_list() && v.args[0].list().head == "type") {
+                // A typed 3D body (`extruded`, or a type not yet known): kept
+                // verbatim, not read as a path model.
+                f.items.emplace_back(Node(v));
+                return true;
+            }
+            bind_item<FootprintItem, Model3D>(c, f.items, Node(v), [&] { return model(c, v, at); });
+            return true;
+        },
+        true);
+    m.on(
+        "point",
+        [&](const List& v, const std::string& at) {
+            bind_item<FootprintItem, ReferencePoint>(c, f.items, Node(v), [&] { return reference_point(c, v, at); });
+            return true;
+        },
+        true);
+    m.on(
+        "variant",
+        [&](const List& v, const std::string& at) {
+            bind_item<FootprintItem, FootprintVariant>(c, f.items, Node(v), [&] { return footprint_variant(c, v, at); });
             return true;
         },
         true);
@@ -890,23 +1482,6 @@ std::optional<std::vector<LayerDefinition>> layer_definitions(Ctx& c, const List
 // is bound, so the model only ever holds current-format data.  Every rule
 // here is selected by the declared version.
 
-/// Rotate `p` about `centre` by `degrees` with the format's convention:
-/// x' = x cos a - y sin a, y' = x sin a + y cos a on the stored coordinates,
-/// so with Y growing downward a positive angle is clockwise on screen.
-/// Results are rounded to 1e-6 mm to drop floating-point noise.
-Point rotate(const Point& p, const Point& centre, double degrees) {
-    constexpr double pi = 3.14159265358979323846;
-    const double a = degrees * pi / 180.0;
-    const double dx = p.x - centre.x;
-    const double dy = p.y - centre.y;
-    const auto snap = [](double v) {
-        const double r = std::round(v * 1e6) / 1e6;
-        return r == 0.0 ? 0.0 : r;
-    };
-    return Point{snap(centre.x + dx * std::cos(a) - dy * std::sin(a)),
-                 snap(centre.y + dx * std::sin(a) + dy * std::cos(a))};
-}
-
 /// Legacy arc `(start CX CY) (end SX SY) (angle A)` -> start/mid/end.
 void upgrade_arc(Ctx& c, List& arc, const std::string& path) {
     if (child_index(arc, "mid")) {
@@ -966,20 +1541,113 @@ void upgrade_width(Ctx& c, List& shape, const std::string& path) {
     shape.args[*wi] = Node(std::move(stroke));
 }
 
-/// Legacy object net reference -> `(net "NAME")`.
+/// From font_base_thickness, a bold stroke font's `thickness` is its base
+/// width; the model (and the written format) hold the rendered width: base
+/// width times 1.6, to the nearest integer number of nanometres (internal
+/// board units).  A font without a `face`, or with `KiCad Font` or `Default
+/// Font`, is a stroke font; other faces are outline fonts.
+void rendered_bold_thickness(Ctx& c, List& font, const std::string& path) {
+    bool bold = false;
+    for (const auto& a : font.args) {
+        if (a.is_atom() && !a.atom().quoted && a.atom().value == "bold") {
+            bold = true;
+        } else if (a.is_list() && a.list().head == "bold") {
+            bold = a.list().args.empty() || (a.list().args[0].is_atom() && (a.list().args[0].atom().value == "yes" ||
+                                                                             a.list().args[0].atom().value == "true"));
+        }
+    }
+    const auto ti = child_index(font, "thickness");
+    if (const auto fi = child_index(font, "face")) {
+        const List& face = font.args[*fi].list();
+        const bool stroke = face.args.size() == 1 && face.args[0].is_atom() &&
+                            (face.args[0].atom().value == "KiCad Font" || face.args[0].atom().value == "Default Font");
+        if (!stroke) {
+            return; // an outline font
+        }
+    }
+    if (!bold || !ti) {
+        return;
+    }
+    List& thickness = std::get<List>(font.args[*ti].value);
+    const auto base = single_number(c, thickness, path + "/thickness");
+    if (!base) {
+        return;
+    }
+    const auto pos = thickness.position;
+    thickness = List("thickness");
+    thickness.position = pos;
+    thickness.number(std::round(*base * 1.6 * 1e6) / 1e6);
+}
+
+/// From image_scale an image's scale is relative to its corrected PPI; the
+/// model (and the written format) hold it relative to the legacy PPI: scale
+/// times legacy PPI over corrected PPI.  A missing scale is 1.
+void legacy_image_scale(Ctx& c, List& image, const std::string& path) {
+    const auto di = child_index(image, "data");
+    if (!di) {
+        return;
+    }
+    std::string base64;
+    for (const auto& a : image.args[*di].list().args) {
+        if (a.is_atom() && a.atom().value != "|") {
+            base64 += a.atom().value;
+        }
+    }
+    const auto bytes = detail::decode_base64(base64);
+    const auto ppi = detail::image_ppi(bytes ? detail::image_resolution(*bytes, /*bmp=*/true) : std::nullopt);
+    if (ppi.corrected == ppi.legacy) {
+        return;
+    }
+    double scale = 1.0;
+    const auto si = child_index(image, "scale");
+    if (si) {
+        const auto v = single_number(c, image.args[*si].list(), path + "/scale");
+        if (!v) {
+            return;
+        }
+        scale = *v;
+    }
+    List converted("scale");
+    converted.number(scale * static_cast<double>(ppi.legacy) / static_cast<double>(ppi.corrected));
+    if (si) {
+        converted.position = image.args[*si].position();
+        image.args[*si] = Node(std::move(converted));
+    } else {
+        image.add(std::move(converted));
+    }
+}
+
+/// Legacy object net reference -> `(net "NAME")`.  A code-only reference in
+/// a footprint-library file, which has no net table, is left as it is.
 void upgrade_net(Ctx& c, List& net, const std::string& path, bool in_pad) {
     const auto fail = [&](ErrorCode code, const std::string& detail) {
         c.pc.report(code, where(path, net.position), detail);
     };
+    const std::string document = c.library ? "footprint file" : "board";
     const std::size_t expected = in_pad ? 2 : 1;
     if (net.args.size() != expected) {
         fail(ErrorCode::InvalidDimensions,
-             std::string("a ") + (in_pad ? "pad" : "non-pad object") + " net reference in a board of format " +
-                 std::to_string(c.version) + " is " + (in_pad ? "(net CODE NAME)" : "(net CODE)"));
+             std::string("a ") + (in_pad ? "pad" : "non-pad object") + " net reference in a " + document +
+                 " of format " + std::to_string(c.version) + " is " + (in_pad ? "(net CODE NAME)" : "(net CODE)"));
         return;
     }
     const auto code = integer(c, net.args[0], path);
     if (!code) {
+        return;
+    }
+    if (c.library) {
+        // There is no net table: a pad keeps the name it gives, never the
+        // code; another object keeps its code, unresolved.
+        if (!in_pad) {
+            return;
+        }
+        if (!net.args[1].is_atom()) {
+            fail(ErrorCode::TypeMismatch, "expected a net name, found " + describe(net.args[1]));
+            return;
+        }
+        const std::string name = net.args[1].atom().value;
+        net.args.clear();
+        net.string(name);
         return;
     }
     const auto def = c.nets.find(*code);
@@ -1001,15 +1669,19 @@ void upgrade_net(Ctx& c, List& net, const std::string& path, bool in_pad) {
 /// Walk the tree applying the version-selected conversions of nested forms.
 void upgrade_nested(Ctx& c, List& l, const std::string& path, bool is_root) {
     std::map<std::string, std::size_t> counts;
-    for (auto& child : l.args) {
+    for (std::size_t i = 0; i < l.args.size(); ++i) {
         if (c.pc.failed()) {
             return;
         }
+        Node& child = l.args[i];
         if (!child.is_list()) {
             continue;
         }
         List& sub = std::get<List>(child.value);
         const std::string at = path + "/" + sub.head + "[" + std::to_string(counts[sub.head]++) + "]";
+        if (is_root && sub.head == "footprint") {
+            continue; // upgraded at its own effective version
+        }
         if (sub.head == "net" && !is_root && c.version < pcb_versions::name_net_references) {
             upgrade_net(c, sub, at, l.head == "pad");
             continue;
@@ -1021,8 +1693,15 @@ void upgrade_nested(Ctx& c, List& l, const std::string& path, bool is_root) {
             (graphic_shape(sub.head, "gr_") || graphic_shape(sub.head, "fp_"))) {
             upgrade_width(c, sub, at);
         }
-        if (sub.head == "group" && c.version >= pcb_versions::group_id_from &&
-            c.version < pcb_versions::group_id_before) {
+        if (sub.head == "font" && c.version >= pcb_versions::font_base_thickness) {
+            rendered_bold_thickness(c, sub, at);
+        }
+        if (sub.head == "image" && c.version >= pcb_versions::image_scale) {
+            legacy_image_scale(c, sub, at);
+        }
+        // Groups begin at group_id_from, but one in earlier content is still
+        // accepted, with `id` (or `uuid`) as its identity.
+        if (sub.head == "group" && c.version < pcb_versions::group_id_before) {
             for (auto& member : sub.args) {
                 if (member.is_list() && member.list().head == "id") {
                     std::get<List>(member.value).head = "uuid"; // the former UUID member
@@ -1033,63 +1712,115 @@ void upgrade_nested(Ctx& c, List& l, const std::string& path, bool is_root) {
     }
 }
 
-/// Why a legacy footprint cannot be converted faithfully, if it cannot.
-std::optional<std::string> conversion_blocker(const List& footprint) {
-    for (const auto& child : footprint.args) {
-        if (!child.is_list()) {
+/// The points of an outline record that a placement maps: an `xy` point,
+/// or the `start`, `mid` and `end` of an `arc`.  std::nullopt for any other
+/// record.
+std::optional<std::vector<List*>> outline_points(Node& record) {
+    if (!record.is_list()) {
+        return std::vector<List*>{}; // a comment
+    }
+    List& l = std::get<List>(record.value);
+    if (l.head == "xy") {
+        return std::vector<List*>{&l};
+    }
+    if (l.head != "arc") {
+        return std::nullopt;
+    }
+    std::vector<List*> points;
+    for (auto& a : l.args) {
+        if (a.is_list() && (a.list().head == "start" || a.list().head == "mid" || a.list().head == "end")) {
+            points.push_back(&std::get<List>(a.value));
+        }
+    }
+    return points;
+}
+
+/// The `pts` lists of a zone's outline and cached fill.
+std::vector<List*> zone_outlines(List& zone) {
+    std::vector<List*> out;
+    for (auto& z : zone.args) {
+        if (!z.is_list() || (z.list().head != "polygon" && z.list().head != "filled_polygon")) {
             continue;
         }
-        const List& l = child.list();
-        if (l.head == "fp_text_box" || l.head == "point") {
-            return "it contains (" + l.head + " ...), whose legacy coordinate frame is not specified";
+        List& poly = std::get<List>(z.value);
+        if (const auto pi = child_index(poly, "pts")) {
+            out.push_back(&std::get<List>(poly.args[*pi].value));
         }
-        if (l.head == "zone") {
-            for (const auto& z : l.args) {
-                if (!z.is_list() || (z.list().head != "polygon" && z.list().head != "filled_polygon")) {
-                    continue;
-                }
-                const auto pi = child_index(z.list(), "pts");
-                if (!pi) {
-                    continue;
-                }
-                for (const auto& e : z.list().args[*pi].list().args) {
-                    if (!e.is_list() || e.list().head != "xy") {
-                        return "a footprint zone outline holds a non-xy record that cannot be transformed";
-                    }
-                }
-            }
+    }
+    return out;
+}
+
+/// A footprint's own `version`, when it has a valid one.
+std::optional<std::int64_t> own_version(const List& f) {
+    for (const auto& n : f.args) {
+        if (!n.is_list() || n.list().head != "version" || n.list().args.size() != 1 || !n.list().args[0].is_atom()) {
+            continue;
+        }
+        const Atom& a = n.list().args[0].atom();
+        std::int64_t v = 0;
+        const auto r = std::from_chars(a.value.data(), a.value.data() + a.value.size(), v);
+        if (!a.quoted && r.ec == std::errc{} && r.ptr == a.value.data() + a.value.size()) {
+            return v;
         }
     }
     return std::nullopt;
 }
 
-/// Legacy `(at X Y [R])` footprint placement -> `(transform ...)`.
-void upgrade_footprint(Ctx& c, List& f, const std::string& path, bool& unconverted) {
-    if (const auto ti = child_index(f, "transform")) {
-        c.pc.report(ErrorCode::InvalidValue, where(path, f.args[*ti].position()),
-                    "(transform ...) placement requires format version " +
-                        std::to_string(pcb_versions::footprint_transform) + " or later");
-        return;
-    }
-    const auto ai = child_index(f, "at");
-    if (!ai) {
-        return;
-    }
-    const auto at = placement(c, f.args[*ai].list(), path + "/at");
-    if (!at) {
-        return;
-    }
-    if (const auto reason = conversion_blocker(f)) {
-        unconverted = true;
-        if (c.pc.lenient()) {
-            c.pc.report(ErrorCode::ConversionRefused, where(path, f.position),
-                        "this legacy footprint is kept verbatim and cannot be written in the current format: " +
-                            *reason);
-        }
-        return;
-    }
-    const Point translate{at->x, at->y};
-    const double r = at->angle.value_or(0.0);
+/// The version that governs a footprint inside a board: the greater of the
+/// board's and the footprint's own.
+std::int64_t effective_version(const Ctx& c, const List& f) {
+    return std::max(c.version, own_version(f).value_or(c.version));
+}
+
+/// Sets the context's version for the lifetime of the scope.
+class VersionScope {
+public:
+    VersionScope(Ctx& c, std::int64_t version) : c_(c), saved_(c.version) { c_.version = version; }
+    ~VersionScope() { c_.version = saved_; }
+    VersionScope(const VersionScope&) = delete;
+    VersionScope& operator=(const VersionScope&) = delete;
+
+private:
+    Ctx& c_;
+    std::int64_t saved_;
+};
+
+List transform_list(const Point& translate, double rotate, sexpr::Position position) {
+    List t("transform");
+    t.position = position;
+    t.add(point_list("translate", translate, {}));
+    List rotate_form("rotate");
+    rotate_form.number(rotate);
+    t.add(std::move(rotate_form));
+    t.add(point_list("scale", Point{1.0, 1.0}, {}));
+    return t;
+}
+
+/// How a footprint's placement was read.
+struct Placed {
+    /// Children that cannot be mapped (text boxes, whose legacy frame is
+    /// unspecified, and zones with an outline record other than `xy` or
+    /// `arc`) are kept as read, under this placement.
+    std::optional<FootprintTransform> unresolved_frame;
+};
+
+/// Board coordinates -> the footprint frame: the full inverse transform.
+Point to_footprint_frame(const Point& p, const FootprintTransform& t) {
+    const Point turned = rotate(Point{p.x - t.translate.x, p.y - t.translate.y}, Point{}, -t.rotate);
+    return Point{turned.x / t.scale.x, turned.y / t.scale.y};
+}
+
+/// Read a legacy footprint's children into its own frame.  `placement` is
+/// the index of its `at` (replaced by the equivalent `transform`) or its
+/// `transform` (kept exactly, scale included).  Children that cannot be
+/// mapped stay as they are, and the placement is recorded in `out`.
+void convert_legacy_children(Ctx& c, List& f, const std::string& path, std::size_t placement,
+                             const FootprintTransform& t, Placed& out) {
+    const Point translate = t.translate;
+    const double r = t.rotate;
+    // An identity placement leaves every coordinate frame unchanged, so the
+    // contents convert exactly whatever their legacy frame.
+    const bool identity = translate == Point{} && r == 0.0 && t.scale == Point{1.0, 1.0};
 
     // Text keeps its footprint-relative position, but its legacy angle is
     // absolute: express it relative to the footprint's rotation.
@@ -1101,7 +1832,7 @@ void upgrade_footprint(Ctx& c, List& f, const std::string& path, bool& unconvert
         if ((l.head == "fp_text" || l.head == "property") && r != 0.0) {
             if (const auto ti = child_index(l, "at")) {
                 List& text_at = std::get<List>(l.args[*ti].value);
-                const auto p = placement(c, text_at, path + "/" + l.head + "/at");
+                const auto p = sx::placement(c, text_at, path + "/" + l.head + "/at");
                 if (!p) {
                     return;
                 }
@@ -1111,42 +1842,125 @@ void upgrade_footprint(Ctx& c, List& f, const std::string& path, bool& unconvert
                 text_at.number(p->x).number(p->y).number(p->angle.value_or(0.0) - r);
             }
         }
-        // Footprint zone outlines are in board coordinates: map them into
-        // the footprint frame with the inverse placement.
-        if (l.head == "zone") {
-            for (auto& z : l.args) {
-                if (!z.is_list() || (z.list().head != "polygon" && z.list().head != "filled_polygon")) {
-                    continue;
-                }
-                List& poly = std::get<List>(z.value);
-                const auto pi = child_index(poly, "pts");
-                if (!pi) {
-                    continue;
-                }
-                for (auto& e : std::get<List>(poly.args[*pi].value).args) {
-                    List& xy = std::get<List>(e.value);
-                    const auto p = point(c, xy, path + "/zone/xy");
-                    if (!p) {
-                        return;
+        // Footprint zone outlines are in board coordinates: map every point
+        // into the footprint frame with the full inverse placement.  A zone
+        // with another outline record stays as read.
+        if (l.head == "zone" && !identity) {
+            std::vector<List*> points;
+            bool mappable = true;
+            for (List* pts : zone_outlines(l)) {
+                for (auto& e : pts->args) {
+                    const auto record = outline_points(e);
+                    if (!record) {
+                        mappable = false;
+                        break;
                     }
-                    const Point local = rotate(Point{p->x - translate.x, p->y - translate.y}, Point{}, -r);
-                    xy = point_list("xy", local, xy.position);
+                    points.insert(points.end(), record->begin(), record->end());
                 }
+            }
+            if (!mappable) {
+                out.unresolved_frame = t;
+                continue;
+            }
+            for (List* xy : points) {
+                const auto p = point(c, *xy, path + "/zone/" + xy->head);
+                if (!p) {
+                    return;
+                }
+                *xy = point_list(xy->head, to_footprint_frame(*p, t), xy->position);
+            }
+        }
+        // Reference points are in board coordinates too.
+        if (l.head == "point") {
+            if (const auto ai = child_index(l, "at")) {
+                List& at = std::get<List>(l.args[*ai].value);
+                const auto p = point(c, at, path + "/point/at");
+                if (!p) {
+                    return;
+                }
+                at = point_list("at", to_footprint_frame(*p, t), at.position);
+            }
+        }
+        if (l.head == "fp_text_box" && !identity) {
+            out.unresolved_frame = t;
+        }
+    }
+    if (f.args[placement].list().head == "at") {
+        f.args[placement] = Node(transform_list(translate, r, f.args[placement].position()));
+    }
+}
+
+/// Bring a footprint's placement to the `transform` form of the model.  The
+/// version (the footprint's effective one) selects the child-coordinate
+/// interpretation; either placement form is accepted for recovery.
+void place_footprint(Ctx& c, List& f, const std::string& path, Placed& out) {
+    const auto ai = child_index(f, "at");
+    const auto ti = child_index(f, "transform");
+    if (ai && ti) {
+        c.pc.report(ErrorCode::DuplicateEntry, where(path, f.args[*ti].position()),
+                    "a footprint may have (at ...) or (transform ...) placement, not both");
+        return;
+    }
+    std::optional<FootprintTransform> t;
+    if (ai) {
+        const auto at = sx::placement(c, f.args[*ai].list(), path + "/at");
+        if (!at) {
+            return;
+        }
+        t = FootprintTransform{Point{at->x, at->y}, at->angle.value_or(0.0), Point{1.0, 1.0}};
+    } else if (ti) {
+        t = transform(c, f.args[*ti].list(), path + "/transform");
+        if (!t) {
+            return;
+        }
+    } else {
+        return;
+    }
+    if (c.version >= pcb_versions::footprint_transform) {
+        // Children are already in the footprint frame: an `at` only spells
+        // the same placement.
+        if (ai) {
+            f.args[*ai] = Node(transform_list(t->translate, t->rotate, f.args[*ai].position()));
+        }
+        return;
+    }
+    convert_legacy_children(c, f, path, ai ? *ai : *ti, *t, out);
+}
+
+/// Convert one board footprint record, at the context's (effective) version.
+void upgrade_footprint(Ctx& c, List& f, const std::string& path, Placed& out) {
+    if (const auto own = own_version(f); own && *own > pcb_versions::newest_readable) {
+        c.pc.report(ErrorCode::UnsupportedVersion, where(path + "/version", f.position),
+                    "format version " + std::to_string(*own) + " is newer than the newest supported version " +
+                        std::to_string(pcb_versions::newest_readable));
+        if (c.pc.failed()) {
+            return;
+        }
+    }
+    upgrade_nested(c, f, path, false);
+    if (!c.pc.failed()) {
+        place_footprint(c, f, path, out);
+    }
+}
+
+/// Split atoms at `|` where the governing version makes it a token: the
+/// whole board, or the footprints whose own version does.
+void split_board_bars(Ctx& c, List& root, const std::string& path) {
+    if (c.version >= pcb_versions::bar_delimits_atoms) {
+        split_bars(c, root, path);
+        return;
+    }
+    for (auto& child : root.args) {
+        if (child.is_list() && (child.list().head == "footprint" || child.list().head == "module")) {
+            List& f = std::get<List>(child.value);
+            if (effective_version(c, f) >= pcb_versions::bar_delimits_atoms) {
+                split_bars(c, f, path + "/" + f.head);
             }
         }
     }
-
-    List t("transform");
-    t.position = f.args[*ai].position();
-    t.add(point_list("translate", translate, {}));
-    List rotate_form("rotate");
-    rotate_form.number(r);
-    t.add(std::move(rotate_form));
-    t.add(point_list("scale", Point{1.0, 1.0}, {}));
-    f.args[*ai] = Node(std::move(t));
 }
 
-void upgrade(Ctx& c, List& root, const std::string& path, std::set<std::size_t>& unconverted) {
+void upgrade(Ctx& c, List& root, const std::string& path, std::map<std::size_t, Placed>& placed) {
     const auto spelling = [&](List& l, std::string_view old_name, std::string_view new_name, std::int64_t from,
                               const std::string& at) {
         if (l.head == old_name) {
@@ -1169,14 +1983,16 @@ void upgrade(Ctx& c, List& root, const std::string& path, std::set<std::size_t>&
             List& l = std::get<List>(child.value);
             const std::string at = path + "/" + l.head;
             spelling(l, "page", "paper", pcb_versions::paper_spelling, at);
-            spelling(l, "module", "footprint", pcb_versions::footprint_spelling, at);
+            if (l.head == "module") {
+                l.head = "footprint"; // either root spelling is accepted at any version
+            }
         }
     }
     if (c.pc.failed()) {
         return;
     }
     upgrade_nested(c, root, path, true);
-    if (c.pc.failed() || c.version >= pcb_versions::footprint_transform) {
+    if (c.pc.failed()) {
         return;
     }
     std::size_t index = 0;
@@ -1188,11 +2004,10 @@ void upgrade(Ctx& c, List& root, const std::string& path, std::set<std::size_t>&
         if (!child.is_list() || child.list().head != "footprint") {
             continue;
         }
-        bool kept = false;
-        upgrade_footprint(c, std::get<List>(child.value), path + "/footprint[" + std::to_string(index++) + "]", kept);
-        if (kept) {
-            unconverted.insert(i);
-        }
+        List& f = std::get<List>(child.value);
+        const std::string at = path + "/footprint[" + std::to_string(index++) + "]";
+        const VersionScope scope(c, effective_version(c, f));
+        upgrade_footprint(c, f, at, placed[i]);
     }
 }
 
@@ -1222,32 +2037,30 @@ std::optional<Board> bind_board(Ctx& c, const List& root) {
         }
     }
     if (!version) {
-        c.pc.report(ErrorCode::MissingRequiredField, where(path, root.position),
-                    "(kicad_pcb ...) requires a (version ...) member");
-        return std::nullopt;
+        version = pcb_versions::unversioned_board; // the legacy fallback
     }
-    if (*version > pcb_versions::current) {
+    if (*version > pcb_versions::newest_readable) {
         c.pc.report(ErrorCode::UnsupportedVersion, where(path + "/version", root.position),
                     "format version " + std::to_string(*version) + " is newer than the newest supported version " +
-                        std::to_string(pcb_versions::current));
+                        std::to_string(pcb_versions::newest_readable));
         if (c.pc.failed()) {
             return std::nullopt;
         }
     }
     c.version = *version;
-    if (c.version >= pcb_versions::bar_delimits_atoms) {
-        check_bars(c, root, path, pcb_versions::bar_delimits_atoms);
-        if (c.pc.failed()) {
-            return std::nullopt;
-        }
+    List current = root;
+    split_board_bars(c, current, path);
+    check_headless(c, current, path);
+    if (c.pc.failed()) {
+        return std::nullopt;
     }
 
     Board board;
     board.version = *version;
-    std::set<std::size_t> accepted_nets; // indices into root.args
+    std::set<std::size_t> accepted_nets; // indices into current.args
     std::size_t net_index = 0;
-    for (std::size_t i = 0; i < root.args.size(); ++i) {
-        const Node& n = root.args[i];
+    for (std::size_t i = 0; i < current.args.size(); ++i) {
+        const Node& n = current.args[i];
         if (!n.is_list() || n.list().head != "net") {
             continue;
         }
@@ -1273,9 +2086,8 @@ std::optional<Board> bind_board(Ctx& c, const List& root) {
     }
 
     // Convert an older board's tree to the current format.
-    List current = root;
-    std::set<std::size_t> unconverted; // footprints kept verbatim
-    upgrade(c, current, path, unconverted);
+    std::map<std::size_t, Placed> placed; // by index into current.args
+    upgrade(c, current, path, placed);
     if (c.pc.failed()) {
         return std::nullopt;
     }
@@ -1373,11 +2185,15 @@ std::optional<Board> bind_board(Ctx& c, const List& root) {
             continue;
         }
         if (l.head == "footprint") {
-            if (unconverted.contains(index)) {
-                board.items.emplace_back(n); // could not be converted: kept verbatim
-                continue;
-            }
-            bind_item<BoardItem, Footprint>(c, board.items, n, [&] { return footprint(c, l, at); });
+            const Placed& how = placed[index];
+            const VersionScope scope(c, effective_version(c, l));
+            bind_item<BoardItem, Footprint>(c, board.items, n, [&] {
+                auto f = footprint(c, l, at);
+                if (f) {
+                    f->unresolved_frame = how.unresolved_frame;
+                }
+                return f;
+            });
             continue;
         }
         if (l.head == "segment") {
@@ -1396,8 +2212,12 @@ std::optional<Board> bind_board(Ctx& c, const List& root) {
             bind_item<BoardItem, Zone>(c, board.items, n, [&] { return zone(c, l, at); });
             continue;
         }
+        if (l.head == "point") {
+            bind_item<BoardItem, ReferencePoint>(c, board.items, n, [&] { return reference_point(c, l, at); });
+            continue;
+        }
         if (l.head == "group") {
-            bind_item<BoardItem, Group>(c, board.items, n, [&] { return group(c, l, at); });
+            bind_item<BoardItem, Group>(c, board.items, n, [&] { return group(c, l, at, /*presence_locked=*/false); });
             continue;
         }
         if (const auto shape = graphic_shape(l.head, "gr_")) {
@@ -1410,6 +2230,69 @@ std::optional<Board> bind_board(Ctx& c, const List& root) {
         return std::nullopt;
     }
     return board;
+}
+
+std::optional<Footprint> bind_footprint_file(Ctx& c, const List& root) {
+    c.library = true;
+    if (root.head != "footprint" && root.head != "module") {
+        c.pc.report(ErrorCode::InvalidValue, where(root.head, root.position),
+                    "the document must be a (footprint ...) list, found (" + root.head + " ...)");
+        return std::nullopt;
+    }
+    const std::string path = "footprint";
+
+    // The declared version selects how older content is read.  A footprint
+    // without one predates footprint-file versions.
+    std::optional<std::int64_t> version;
+    for (const auto& n : root.args) {
+        if (n.is_list() && n.list().head == "version") {
+            if (version) {
+                c.pc.report(ErrorCode::DuplicateEntry, where(path + "/version", n.position()),
+                            "(version ...) may appear only once");
+                return std::nullopt;
+            }
+            version = single_integer(c, n.list(), path + "/version");
+            if (!version) {
+                return std::nullopt;
+            }
+        }
+    }
+    if (version && *version > fp_versions::newest_readable) {
+        c.pc.report(ErrorCode::UnsupportedVersion, where(path + "/version", root.position),
+                    "format version " + std::to_string(*version) + " is newer than the newest supported version " +
+                        std::to_string(fp_versions::newest_readable));
+        if (c.pc.failed()) {
+            return std::nullopt;
+        }
+    }
+    c.version = version.value_or(fp_versions::unversioned);
+
+    // Convert older content to the current format, by the board format's
+    // version-gated rules.  The legacy `module` root is accepted at any
+    // version.
+    List current = root;
+    current.head = "footprint";
+    if (c.version >= pcb_versions::bar_delimits_atoms) {
+        split_bars(c, current, path);
+    }
+    check_headless(c, current, path);
+    if (c.pc.failed()) {
+        return std::nullopt;
+    }
+    upgrade_nested(c, current, path, false);
+    if (c.pc.failed()) {
+        return std::nullopt;
+    }
+    Placed how;
+    place_footprint(c, current, path, how);
+    if (c.pc.failed()) {
+        return std::nullopt;
+    }
+    auto f = footprint(c, current, path);
+    if (f) {
+        f->unresolved_frame = how.unresolved_frame;
+    }
+    return f;
 }
 
 } // namespace kicad::detail::pcb

@@ -113,6 +113,15 @@ struct Effects {
     friend bool operator==(const Effects&, const Effects&) = default;
 };
 
+/// `(custom_property NAME VALUE)`: a small metadata pair.
+struct CustomProperty {
+    std::string name;
+    std::string value;
+
+    friend bool operator==(const CustomProperty&, const CustomProperty&) = default;
+};
+using CustomProperties = std::vector<CustomProperty>;
+
 /// `(group NAME [locked] (uuid UUID) ... (members UUID ...))`
 struct Group {
     std::string name;

@@ -22,8 +22,20 @@ struct ImageResolution {
 [[nodiscard]] std::optional<std::vector<unsigned char>> decode_base64(std::string_view text);
 
 /// The resolution of a PNG (libpng) or JPEG (libjpeg, when built with it)
-/// image, or std::nullopt when no available decoder can read the image.  A
-/// PNG `pHYs` resolution is reported in pixels per centimetre.
-[[nodiscard]] std::optional<ImageResolution> image_resolution(std::span<const unsigned char> bytes);
+/// image, and with `bmp` of a BMP image (its header), or std::nullopt when no
+/// available decoder can read the image.  A PNG `pHYs` resolution is reported
+/// in pixels per centimetre, as is a BMP's (stored per metre).
+[[nodiscard]] std::optional<ImageResolution> image_resolution(std::span<const unsigned char> bytes,
+                                                              bool bmp = false);
+
+/// An image's resolution as KiCad computes it, in pixels per inch.
+struct ImagePpi {
+    long corrected = 300; ///< Rounded from the decoder's value.
+    long legacy = 300;    ///< Truncated to an integer before converting and rounding.
+};
+
+/// The PPI pair for a decoder's report; 300 for both without a usable
+/// horizontal resolution.
+[[nodiscard]] ImagePpi image_ppi(const std::optional<ImageResolution>& resolution);
 
 } // namespace kicad::detail

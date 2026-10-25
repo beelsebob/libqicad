@@ -4,6 +4,7 @@
 #include "detail/image_resolution.hpp"
 
 #include <array>
+#include <cmath>
 #include <csetjmp>
 #include <cstddef>
 #include <cstdint>
@@ -159,9 +160,50 @@ bool jpeg_resolution(const unsigned char* data, std::size_t size, ImageResolutio
 
 } // namespace
 
-std::optional<ImageResolution> image_resolution(std::span<const unsigned char> bytes) {
+/// A BMP's horizontal resolution: biXPelsPerMeter of a BITMAPINFOHEADER (or
+/// later) header, reported per centimetre.
+bool bmp_resolution(std::span<const unsigned char> bytes, ImageResolution& out) {
+    constexpr std::size_t file_header = 14;
+    constexpr std::size_t x_pels_offset = file_header + 24;
+    if (bytes.size() < x_pels_offset + 4 || bytes[0] != 'B' || bytes[1] != 'M') {
+        return false;
+    }
+    const auto u32 = [&bytes](std::size_t at) {
+        return static_cast<std::uint32_t>(bytes[at]) | static_cast<std::uint32_t>(bytes[at + 1]) << 8U |
+               static_cast<std::uint32_t>(bytes[at + 2]) << 16U | static_cast<std::uint32_t>(bytes[at + 3]) << 24U;
+    };
+    if (u32(file_header) < 40) {
+        return false; // an OS/2 core header records no resolution
+    }
+    const auto per_metre = static_cast<std::int32_t>(u32(x_pels_offset));
+    if (per_metre > 0) {
+        out.horizontal = static_cast<double>(per_metre) / 100.0;
+        out.unit = ResolutionUnit::PixelsPerCentimetre;
+    }
+    return true;
+}
+
+ImagePpi image_ppi(const std::optional<ImageResolution>& resolution) {
+    ImagePpi ppi;
+    if (resolution && resolution->horizontal && *resolution->horizontal > 1.0) {
+        const double r = *resolution->horizontal;
+        if (resolution->unit == ResolutionUnit::PixelsPerCentimetre) {
+            ppi.corrected = std::lround(r * 2.54);
+            ppi.legacy = std::lround(std::trunc(r) * 2.54);
+        } else {
+            ppi.corrected = std::lround(r);
+            ppi.legacy = static_cast<long>(std::trunc(r));
+        }
+    }
+    return ppi;
+}
+
+std::optional<ImageResolution> image_resolution(std::span<const unsigned char> bytes, bool bmp) {
     ImageResolution out;
     if (png_resolution(bytes.data(), bytes.size(), out)) {
+        return out;
+    }
+    if (bmp && bmp_resolution(bytes, out)) {
         return out;
     }
 #ifdef KICAD_RW_WITH_JPEG

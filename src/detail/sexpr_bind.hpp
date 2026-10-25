@@ -577,15 +577,36 @@ inline std::optional<Effects> effects(BindContext& c, const List& l, const std::
 }
 
 
-inline std::optional<Group> group(BindContext& c, const List& l, const std::string& path) {
+/// `presence_locked`: whether `(locked)` without a value means true.  If not,
+/// the legacy positional `locked` atom immediately after the name is still
+/// accepted.
+inline std::optional<Group> group(BindContext& c, const List& l, const std::string& path,
+                                  bool presence_locked = true) {
     if (!positional(c, l, path, 0, "a group name")) {
         return std::nullopt;
     }
     Group g;
     g.name = l.args[0].atom().value;
+    std::size_t first = 1;
+    if (!presence_locked && l.args.size() > 1 && l.args[1].is_atom() && !l.args[1].atom().quoted &&
+        l.args[1].atom().value == "locked") {
+        g.locked = true;
+        first = 2;
+    }
+    if (!presence_locked) {
+        // The bare flag is valid only right after the name.
+        for (std::size_t i = first; i < l.args.size(); ++i) {
+            const Node& a = l.args[i];
+            if (a.is_atom() && !a.atom().quoted && a.atom().value == "locked") {
+                c.pc.report(ErrorCode::InvalidValue, where(path, a.position()),
+                            "a bare locked is valid only immediately after the group name");
+                return std::nullopt;
+            }
+        }
+    }
     Members m(c, l, path);
     m.uuid(g.uuid);
-    m.boolean("locked", g.locked, /*legacy=*/true);
+    m.boolean("locked", g.locked, presence_locked);
     m.string("lib_id", g.lib_id);
     m.on("members", [&](const List& v, const std::string& at) {
         auto list = string_list(c, v, at);
@@ -594,13 +615,26 @@ inline std::optional<Group> group(BindContext& c, const List& l, const std::stri
         }
         return list.has_value();
     });
-    m.run(1, g.extra);
+    m.run(first, g.extra);
     if (!m.valid()) {
         return std::nullopt;
     }
     return g;
 }
 
+/// Repeatable `(custom_property NAME VALUE)` members.
+inline void custom_properties(BindContext& c, Members& m, CustomProperties& out) {
+    m.on(
+        "custom_property",
+        [&c, &out](const List& l, const std::string& at) {
+            if (!arity(c, l, at, 2, 2)) {
+                return false;
+            }
+            out.push_back(CustomProperty{l.args[0].atom().value, l.args[1].atom().value});
+            return true;
+        },
+        /*repeatable=*/true);
+}
 
 inline std::optional<Paper> paper(BindContext& c, const List& l, const std::string& path) {
     if (!arity(c, l, path, 1, 4)) {
@@ -671,13 +705,16 @@ inline std::optional<TitleBlock> title_block(BindContext& c, const List& l, cons
 }
 
 
-/// Reject `|` in unquoted atoms from the version where it delimits atoms.
+/// Reject `|` in unquoted atoms from the version where it delimits atoms
+/// (`from` 0: a format where it always does).  A lone `|` is the delimiter
+/// itself, as around embedded-file data, and is accepted.
 inline void check_bars(BindContext& c, const List& l, const std::string& path, std::int64_t from) {
     const auto check = [&](const std::string& text, sexpr::Position p) {
-        if (text.find('|') != std::string::npos) {
+        if (text != "|" && text.find('|') != std::string::npos) {
             c.pc.report(ErrorCode::InvalidSyntax, where(path, p),
-                        "\"" + text + "\": '|' is not allowed in an unquoted atom from format version " +
-                            std::to_string(from) + "; quote the string");
+                        "\"" + text + "\": '|' is not allowed in an unquoted atom" +
+                            (from == 0 ? std::string() : " from format version " + std::to_string(from)) +
+                            "; quote the string");
         }
     };
     check(l.head, l.position);
@@ -694,6 +731,61 @@ inline void check_bars(BindContext& c, const List& l, const std::string& path, s
 }
 
 
+
+/// Split unquoted atoms at `|`, which is a token of its own (even when it
+/// touches other text) in formats where it delimits atoms: `|abc|` becomes
+/// `|`, `abc`, `|`.  A list head containing `|` is reported.
+inline void split_bars(BindContext& c, List& l, const std::string& path) {
+    if (l.head != "|" && l.head.find('|') != std::string::npos) {
+        c.pc.report(ErrorCode::InvalidSyntax, where(path, l.position),
+                    "\"" + l.head + "\": '|' is a token of its own and cannot begin a list");
+        return;
+    }
+    std::vector<Node> out;
+    out.reserve(l.args.size());
+    for (auto& a : l.args) {
+        if (a.is_list()) {
+            List& child = std::get<List>(a.value);
+            split_bars(c, child, path + "/" + child.head);
+        }
+        if (!a.is_atom() || a.atom().quoted || a.atom().value == "|" ||
+            a.atom().value.find('|') == std::string::npos) {
+            out.push_back(std::move(a));
+            continue;
+        }
+        const Atom& atom = a.atom();
+        std::string_view text = atom.value;
+        while (!text.empty()) {
+            const auto bar = text.find('|');
+            if (bar != 0) {
+                out.emplace_back(Atom{std::string(text.substr(0, bar)), false, atom.position});
+            }
+            if (bar == std::string_view::npos) {
+                break;
+            }
+            out.emplace_back(Atom{"|", false, atom.position});
+            text.remove_prefix(bar + 1);
+        }
+    }
+    l.args = std::move(out);
+}
+
+/// Refuse lists without a head keyword, except the pad-number groups of
+/// `jumper_pad_groups` (documents parsed with allow_headless_lists).
+inline void check_headless(BindContext& c, const List& l, const std::string& path) {
+    for (const auto& a : l.args) {
+        if (c.pc.failed() || !a.is_list()) {
+            continue;
+        }
+        const List& child = a.list();
+        if (child.head.empty() && l.head != "jumper_pad_groups") {
+            c.pc.report(ErrorCode::InvalidSyntax, where(path, child.position),
+                        "a list must begin with a head atom");
+            continue;
+        }
+        check_headless(c, child, path + "/" + (child.head.empty() ? std::string("()") : child.head));
+    }
+}
 
 /// Index of the first direct child list with this head, if any.
 inline std::optional<std::size_t> child_index(const List& l, std::string_view head) {

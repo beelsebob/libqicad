@@ -204,6 +204,15 @@ public:
         return l;
     }
 
+    static void custom(List& l, const CustomProperties& props) {
+        for (const auto& p : props) {
+            List c("custom_property");
+            c.string(p.name);
+            c.string(p.value);
+            l.add(std::move(c));
+        }
+    }
+
     static List group(const Group& g) {
         List l("group");
         l.string(g.name);

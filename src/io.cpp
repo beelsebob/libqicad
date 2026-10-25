@@ -81,6 +81,15 @@ Project Project::make_new() {
     return project;
 }
 
+FootprintFile FootprintFile::make_new(std::string name) {
+    FootprintFile file;
+    file.footprint.lib_id = std::move(name);
+    file.footprint.version = fp_versions::current;
+    file.footprint.generator = "kicad_rw";
+    file.footprint.layer = "F.Cu";
+    return file;
+}
+
 Board Board::make_new() {
     Board board;
     board.version = pcb_versions::current;
@@ -355,7 +364,7 @@ std::optional<Error> check_existing_sexpr_version(const std::filesystem::path& p
     if (!text) {
         return std::nullopt;
     }
-    auto existing = sexpr::parse(*text);
+    auto existing = sexpr::parse(*text, sexpr::ParseOptions{.allow_headless_lists = true});
     if (!existing) {
         return std::nullopt;
     }
@@ -435,7 +444,7 @@ Result<ReadResult<Board>> board_from_sexpr(const std::vector<sexpr::Node>& docum
 }
 
 Result<ReadResult<Board>> parse_board(std::string_view text, const ReadOptions& options) {
-    auto document = sexpr::parse(text);
+    auto document = sexpr::parse(text, detail::pcb::parse_options);
     if (!document) {
         return std::unexpected(document.error());
     }
@@ -467,43 +476,31 @@ Result<Board> read_board(const std::filesystem::path& path) {
 
 namespace {
 
-/// Boards are always written in the current format.  A board read from a
-/// newer format is refused unless the downgrade is explicit.
+/// Boards are always written in the current format.  A board (or a
+/// footprint in it) read from a newer format is refused unless the downgrade
+/// is explicit.
 Result<std::int64_t> board_write_version(const Board& board, bool allow_downgrade) {
-    if (board.version > pcb_versions::current && !allow_downgrade) {
-        return std::unexpected(Error{ErrorCode::UnsupportedVersion,
-                                     "kicad_pcb/version: format version " + std::to_string(board.version) +
-                                         " is newer than the newest supported version " +
-                                         std::to_string(pcb_versions::current) +
-                                         "; writing would discard information"});
+    if (allow_downgrade) {
+        return pcb_versions::current;
     }
-    return pcb_versions::current;
-}
-
-/// A legacy footprint that could not be converted is kept verbatim; writing
-/// it into a current-format board would misplace its contents.
-std::optional<Error> unconverted_footprint(const Board& board) {
+    const auto newer = [](std::int64_t version, const std::string& what) {
+        return Error{ErrorCode::UnsupportedVersion,
+                     what + ": format version " + std::to_string(version) + " is newer than the written version " +
+                         std::to_string(pcb_versions::current) + "; writing would be a downgrade"};
+    };
+    if (board.version > pcb_versions::current) {
+        return std::unexpected(newer(board.version, "kicad_pcb/version"));
+    }
     std::size_t index = 0;
     for (const auto& item : board.items) {
-        if (!std::holds_alternative<sexpr::Node>(item)) {
-            index += std::holds_alternative<Footprint>(item) ? 1 : 0;
-            continue;
-        }
-        const auto& node = std::get<sexpr::Node>(item);
-        if (!node.is_list() || (node.list().head != "footprint" && node.list().head != "module")) {
-            continue;
-        }
-        for (const auto& child : node.list().args) {
-            if (child.is_list() && child.list().head == "at") {
-                return Error{ErrorCode::ConversionRefused,
-                             "kicad_pcb/footprint[" + std::to_string(index) +
-                                 "]: a legacy footprint with (at ...) placement could not be converted to the "
-                                 "current format; remove or replace it before writing"};
+        if (const auto* f = std::get_if<Footprint>(&item)) {
+            if (f->version && *f->version > pcb_versions::current) {
+                return std::unexpected(newer(*f->version, "kicad_pcb/footprint[" + std::to_string(index) + "]/version"));
             }
+            ++index;
         }
-        ++index;
     }
-    return std::nullopt;
+    return pcb_versions::current;
 }
 
 std::vector<sexpr::Node> board_document(const Board& board, sexpr::List root) {
@@ -527,9 +524,6 @@ Result<std::vector<sexpr::Node>> board_to_sexpr(const Board& board, const WriteO
     const auto version = board_write_version(board, options.allow_version_downgrade);
     if (!version) {
         return std::unexpected(version.error());
-    }
-    if (auto error = unconverted_footprint(board)) {
-        return std::unexpected(*error);
     }
     auto root = detail::pcb::encode_board(board, *version);
     if (!root) {
@@ -574,23 +568,10 @@ std::vector<Error> validate_board(const Board& board) {
     if (auto version = board_write_version(board, false); !version) {
         problems.push_back(version.error());
     }
-    const bool has_unconverted = unconverted_footprint(board).has_value();
-    if (has_unconverted) {
-        problems.push_back(*unconverted_footprint(board));
-    }
     auto root = detail::pcb::encode_board(board, pcb_versions::current);
     if (!root) {
         problems.push_back(root.error());
         return problems;
-    }
-    if (has_unconverted) {
-        // Already reported above; do not report their legacy placement again.
-        std::erase_if(root->args, [](const sexpr::Node& n) {
-            return n.is_list() && n.list().head == "footprint" &&
-                   std::ranges::any_of(n.list().args, [](const sexpr::Node& c) {
-                       return c.is_list() && c.list().head == "at";
-                   });
-        });
     }
     detail::ParseContext pc(Validation::Lenient);
     detail::pcb::Ctx ctx{pc};
@@ -599,6 +580,165 @@ std::vector<Error> validate_board(const Board& board) {
         problems.push_back(std::move(d));
     }
     if (auto text = sexpr::write(board_document(board, std::move(*root))); !text) {
+        problems.push_back(text.error());
+    }
+    return problems;
+}
+
+// --- .kicad_mod ------------------------------------------------------------------
+
+Result<ReadResult<FootprintFile>> footprint_from_sexpr(const std::vector<sexpr::Node>& document,
+                                                       const ReadOptions& options) {
+    const auto root = single_root(document, "footprint");
+    if (!root) {
+        return std::unexpected(root.error());
+    }
+    detail::ParseContext pc(options.validation);
+    detail::pcb::Ctx ctx{pc};
+    auto bound = detail::pcb::bind_footprint_file(ctx, document[*root].list());
+    if (pc.failed()) {
+        return std::unexpected(*pc.fatal());
+    }
+    if (!bound) {
+        auto diagnostics = pc.take_diagnostics();
+        return std::unexpected(diagnostics.empty() ? Error{ErrorCode::InvalidValue, "the document is not a footprint"}
+                                                   : diagnostics.front());
+    }
+    FootprintFile file;
+    file.footprint = std::move(*bound);
+    for (std::size_t i = 0; i < document.size(); ++i) {
+        if (document[i].is_comment()) {
+            (i < *root ? file.leading_comments : file.trailing_comments).push_back(document[i].comment());
+        }
+    }
+    return ReadResult<FootprintFile>{std::move(file), pc.take_diagnostics()};
+}
+
+Result<ReadResult<FootprintFile>> parse_footprint(std::string_view text, const ReadOptions& options) {
+    auto document = sexpr::parse(text, detail::pcb::parse_options);
+    if (!document) {
+        return std::unexpected(document.error());
+    }
+    return footprint_from_sexpr(*document, options);
+}
+
+Result<FootprintFile> parse_footprint(std::string_view text) {
+    return strip_diagnostics(parse_footprint(text, ReadOptions{}));
+}
+
+Result<ReadResult<FootprintFile>> read_footprint(const std::filesystem::path& path, const ReadOptions& options) {
+    if (auto error = check_extension(path, ".kicad_mod")) {
+        return std::unexpected(*error);
+    }
+    auto text = read_text_file(path);
+    if (!text) {
+        return std::unexpected(text.error());
+    }
+    auto result = parse_footprint(*text, options);
+    if (!result) {
+        return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
+    }
+    return result;
+}
+
+Result<FootprintFile> read_footprint(const std::filesystem::path& path) {
+    return strip_diagnostics(read_footprint(path, ReadOptions{}));
+}
+
+namespace {
+
+/// Footprint files are always written in the current format.  One read from
+/// a newer format is refused unless the downgrade is explicit.
+Result<std::int64_t> footprint_write_version(const FootprintFile& file, bool allow_downgrade) {
+    const std::int64_t declared = file.footprint.version.value_or(fp_versions::current);
+    if (declared > fp_versions::current && !allow_downgrade) {
+        return std::unexpected(Error{ErrorCode::UnsupportedVersion,
+                                     "footprint/version: format version " + std::to_string(declared) +
+                                         " is newer than the written version " +
+                                         std::to_string(fp_versions::current) + "; writing would be a downgrade"});
+    }
+    return fp_versions::current;
+}
+
+std::vector<sexpr::Node> footprint_document(const FootprintFile& file, sexpr::List root) {
+    std::vector<sexpr::Node> nodes;
+    for (const auto& c : file.leading_comments) {
+        nodes.emplace_back(c);
+    }
+    nodes.emplace_back(std::move(root));
+    for (const auto& c : file.trailing_comments) {
+        nodes.emplace_back(c);
+    }
+    return nodes;
+}
+
+} // namespace
+
+Result<std::vector<sexpr::Node>> footprint_to_sexpr(const FootprintFile& file, const WriteOptions& options) {
+    if (auto error = detail::check_write_options(options)) {
+        return std::unexpected(*error);
+    }
+    const auto version = footprint_write_version(file, options.allow_version_downgrade);
+    if (!version) {
+        return std::unexpected(version.error());
+    }
+    auto root = detail::pcb::encode_footprint_file(file.footprint, *version, options.keep_board_instance_data);
+    if (!root) {
+        return std::unexpected(root.error());
+    }
+    if (options.validation == Validation::Strict) {
+        detail::ParseContext pc(Validation::Strict);
+        detail::pcb::Ctx ctx{pc};
+        (void)detail::pcb::bind_footprint_file(ctx, *root);
+        if (pc.failed()) {
+            return std::unexpected(*pc.fatal());
+        }
+    }
+    return footprint_document(file, std::move(*root));
+}
+
+Result<std::string> serialize_footprint(const FootprintFile& file, const WriteOptions& options) {
+    auto nodes = footprint_to_sexpr(file, options);
+    if (!nodes) {
+        return std::unexpected(nodes.error());
+    }
+    return sexpr::write(*nodes, sexpr::WriteStyle{.indent = options.indent});
+}
+
+Result<void> write_footprint(const std::filesystem::path& path, const FootprintFile& file,
+                             const WriteOptions& options) {
+    if (auto error = check_extension(path, ".kicad_mod")) {
+        return std::unexpected(*error);
+    }
+    if (auto error = check_existing_sexpr_version(path, "footprint", fp_versions::current, "footprint",
+                                                  options.allow_version_downgrade)) {
+        return std::unexpected(*error);
+    }
+    auto text = serialize_footprint(file, options);
+    if (!text) {
+        return std::unexpected(text.error());
+    }
+    return write_text_file_atomically(path, *text);
+}
+
+std::vector<Error> validate_footprint(const FootprintFile& file, const WriteOptions& options) {
+    std::vector<Error> problems;
+    if (auto version = footprint_write_version(file, false); !version) {
+        problems.push_back(version.error());
+    }
+    auto root =
+        detail::pcb::encode_footprint_file(file.footprint, fp_versions::current, options.keep_board_instance_data);
+    if (!root) {
+        problems.push_back(root.error());
+        return problems;
+    }
+    detail::ParseContext pc(Validation::Lenient);
+    detail::pcb::Ctx ctx{pc};
+    (void)detail::pcb::bind_footprint_file(ctx, *root);
+    for (auto& d : pc.take_diagnostics()) {
+        problems.push_back(std::move(d));
+    }
+    if (auto text = sexpr::write(footprint_document(file, std::move(*root))); !text) {
         problems.push_back(text.error());
     }
     return problems;

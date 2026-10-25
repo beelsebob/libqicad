@@ -99,6 +99,13 @@ struct WriteOptions {
     /// Local-state (.kicad_prl) only: omit the `git` object, which may hold
     /// sensitive local configuration.
     bool omit_git_settings = false;
+    /// Footprint-library files (.kicad_mod) only: also write the members that
+    /// describe a footprint placed on a board or a particular copy of it
+    /// (placement transform, `placed`, schematic path and sheet data, net,
+    /// pin-function and pin-type assignments, UUIDs not referenced by a group,
+    /// and a `library:` prefix on its name).  By default they are omitted, as
+    /// in KiCad's standard library serialization.
+    bool keep_board_instance_data = false;
 };
 
 /// A successfully read document together with the diagnostics collected in

@@ -1,6 +1,6 @@
 // Reading, writing and validating KiCad project (`.kicad_pro`), local state
-// (`.kicad_prl`), board (`.kicad_pcb`), schematic (`.kicad_sch`) and custom
-// design-rules (`.kicad_dru`) documents.
+// (`.kicad_prl`), board (`.kicad_pcb`), footprint (`.kicad_mod`), schematic
+// (`.kicad_sch`) and custom design-rules (`.kicad_dru`) documents.
 //
 // Every fallible function returns std::expected<T, kicad::Error>.  The
 // single-argument parse/read overloads are strict; the overloads taking
@@ -79,13 +79,15 @@ namespace kicad {
 
 // --- .kicad_pcb -------------------------------------------------------------
 //
-// Reading accepts format versions up to pcb_versions::current and converts
-// older boards to the current format.  A newer version fails strictly and is
-// read with a diagnostic in lenient mode.  Writing always declares
-// pcb_versions::current; a board read from a newer version is refused unless
-// options allow the downgrade, and a legacy footprint that could not be
-// converted makes writing fail with ErrorCode::ConversionRefused.
-// WriteOptions::indent is the S-expression indentation (-1: compact).
+// Reading accepts format versions up to pcb_versions::newest_readable and
+// converts older boards.  A newer version fails strictly and is read with a
+// diagnostic in lenient mode.  Writing always declares pcb_versions::current,
+// with `at` footprint placement; a board (or footprint) read from a newer
+// version is refused unless options allow the downgrade, and a footprint
+// whose placement cannot be expressed that way (a non-unit scale, or content
+// whose frame is unspecified) makes writing fail with
+// ErrorCode::ConversionRefused.  WriteOptions::indent is the S-expression
+// indentation (-1: compact).
 
 /// Parse board text strictly.
 [[nodiscard]] Result<Board> parse_board(std::string_view text);
@@ -112,6 +114,45 @@ namespace kicad {
 
 /// Every problem strict writing would report for this Board.
 [[nodiscard]] std::vector<Error> validate_board(const Board& board);
+
+// --- .kicad_mod -------------------------------------------------------------
+//
+// One footprint-library item.  Reading accepts versions up to
+// fp_versions::newest_readable (a newer one fails strictly and is read with a
+// diagnostic in lenient mode); a missing version is the unversioned legacy
+// baseline.  Content is converted as in a board, selected by the declared
+// version; the legacy `module` root is accepted at any version.  Writing
+// always declares fp_versions::current and, unless
+// WriteOptions::keep_board_instance_data is set, omits the members that
+// belong to a placed footprint or a particular copy (see FootprintFile).
+
+/// Parse footprint text strictly.
+[[nodiscard]] Result<FootprintFile> parse_footprint(std::string_view text);
+[[nodiscard]] Result<ReadResult<FootprintFile>> parse_footprint(std::string_view text, const ReadOptions& options);
+
+/// Interpret already-parsed top-level nodes (one `footprint` list, plus
+/// optional comments) as a footprint file.
+[[nodiscard]] Result<ReadResult<FootprintFile>> footprint_from_sexpr(const std::vector<sexpr::Node>& document,
+                                                                   const ReadOptions& options = {});
+
+/// Read a file whose name ends in ".kicad_mod".
+[[nodiscard]] Result<FootprintFile> read_footprint(const std::filesystem::path& path);
+[[nodiscard]] Result<ReadResult<FootprintFile>> read_footprint(const std::filesystem::path& path,
+                                                               const ReadOptions& options);
+
+[[nodiscard]] Result<std::vector<sexpr::Node>> footprint_to_sexpr(const FootprintFile& file,
+                                                                  const WriteOptions& options = {});
+[[nodiscard]] Result<std::string> serialize_footprint(const FootprintFile& file, const WriteOptions& options = {});
+
+/// Write atomically to a file whose name ends in ".kicad_mod".  An existing
+/// file declaring a newer format version is not overwritten unless options
+/// allow the downgrade.
+[[nodiscard]] Result<void> write_footprint(const std::filesystem::path& path, const FootprintFile& file,
+                                           const WriteOptions& options = {});
+
+/// Every problem strict writing (with these options' board-instance
+/// setting) would report for this footprint file.
+[[nodiscard]] std::vector<Error> validate_footprint(const FootprintFile& file, const WriteOptions& options = {});
 
 // --- .kicad_sch -------------------------------------------------------------
 //

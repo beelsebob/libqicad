@@ -10,12 +10,13 @@ Supported formats (the only ones currently specified):
 | --- | --- | --- |
 | `*.kicad_pro` (portable project settings, JSON) | `kicad::Project` | schema 4 |
 | `*.kicad_prl` (per-user local state, JSON) | `kicad::LocalState` | schema 7 |
-| `*.kicad_pcb` (board, S-expression) | `kicad::Board` | reads ≤ 20261018 |
+| `*.kicad_pcb` (board, S-expression) | `kicad::Board` | writes 20260206, reads ≤ 20261018 |
+| `*.kicad_mod` (footprint library item, S-expression) | `kicad::FootprintFile` | writes 20260206, reads ≤ 20261018 |
 | `*.kicad_sch` (schematic, S-expression) | `kicad::Schematic` | reads ≤ 20261015 |
 | `*.kicad_dru` (custom design rules) | `kicad::CustomRules` | version 2 |
 
 A generic, lossless S-expression layer (`kicad/sexpr.hpp`) underlies the board,
-schematic and design-rules codecs and can be used on its own. Value types shared by both
+footprint, schematic and design-rules codecs and can be used on its own. Value types shared by both
 (points, strokes, text effects, paper, title blocks, groups) are in
 `kicad/drawing.hpp`.
 
@@ -71,7 +72,7 @@ for (const auto& item : board->items)
 
 ### Command-line tools
 
-`kicad_show` reads a project, board, schematic or design-rules file and displays its contents. Every value present is
+`kicad_show` reads a project, board, footprint, schematic or design-rules file and displays its contents. Every value present is
 shown, with units (mm, mils, ps, Hz, internal units), enumeration names and the ERC
 pin map as a grid. Members the library preserves but does not interpret are listed
 as `[unknown]` (projects) or as compact S-expressions marked `[kept verbatim]`
@@ -83,7 +84,8 @@ values (they are reported as warnings on stderr).
 ./build/kicad_show path/to/project.kicad_pro
 ```
 
-`kicad_rw_tool` validates or round-trips any of the five file types:
+`kicad_rw_tool` validates or round-trips any of the six file types (footprints
+keep their board-instance members):
 
 ```bash
 ./build/kicad_rw_tool validate path/to/project.kicad_pro path/to/project.kicad_prl
@@ -153,24 +155,32 @@ members of `defaults.zones` and `defaults.dimensions` are described only by kind
 
 * **Lexical layer.** Implements the specification's grammar: double-quoted strings
   with the listed escapes (no raw line breaks), atoms, the number grammar,
-  whole-line `#` comments (preserved), and the `|` atom rule from format 20240706.
+  whole-line `#` comments (preserved), and the `|` rule from format 20240706: `|`
+  is then a token of its own even when it touches other text, so `a|b` is three
+  tokens and `(data |abc|)` reads as `(data | abc |)`. Lists without a head
+  keyword are accepted only as the groups of `jumper_pad_groups`.
   Errors carry a `line L, column C` location; board errors also give a form path
   such as `kicad_pcb/footprint[0]/pad[1]/size`.
 * **Typed:** header (`version`, `generator`, `general`, `paper`/`page`, `title_block`),
   layer definitions, board properties, net definitions, footprints (`module`
   accepted) with their properties, `fp_text`, graphics, pads, zones and groups,
-  board graphics (`gr_line` … `gr_ellipse_arc`), `segment`, `arc`, `via`, zones
-  and groups. Text effects, strokes and fills are typed where they occur.
+  board graphics (`gr_line` … `gr_ellipse_arc`), `segment`, `arc`, `via`, zones,
+  groups and reference points (also in footprints). Text effects, strokes and
+  fills are typed where they occur.
 * **Kept verbatim** (as `sexpr::Node`, in place): `setup` and its stackup, board
-  text/text boxes, dimensions, tables, images, barcodes, targets/points/grid items,
-  constraints, generated objects, variants, net chains, embedded resources, 3D
-  models, pad `primitives`/`padstack`, and every unknown member of a typed form.
+  text/text boxes, dimensions, tables, images, barcodes, targets/grid items,
+  constraints, generated objects, board variants, net chains, embedded resources,
+  pad `primitives`/`padstack`, and every unknown member of a typed form.
+  Footprints also type the members the footprint specification gives layouts
+  for (see the footprint notes below), including 3D models and variants.
 * **Older boards are converted on read** (the specification's writer policy:
   saving upgrades to the current format). The model always holds current-format
-  data and `Board::version` records the source version. Conversions, each selected
-  by the declared version:
-  - `page` → `paper` (before 20200512) and `module` → `footprint` (before 20201115);
-    the other spelling is an error for that version;
+  data and `Board::version` records the source version (a board without one is
+  read as the legacy fallback 20201115). Conversions, each selected by the
+  declared version:
+  - `page` → `paper` (before 20200512), the other spelling being an error for
+    that version; `module` → `footprint` at any version, also in a board
+    without a version;
   - legacy arcs `(start C) (end S) (angle A)` (through 20210925) → start S, mid and
     end obtained by rotating S about C by A/2 and A, in `gr_arc`/`fp_arc` anywhere
     in the tree;
@@ -178,21 +188,145 @@ members of `defaults.zones` and `defaults.dimensions` are described only by kind
     → `(net "NAME")` via the board's net table;
   - graphic `(width W)` (before 20211229) → `(stroke (width W) (type solid))`, for
     `gr_*`/`fp_*` shapes only (tracks, pads and dimensions keep their `width`);
-  - group `id` → `uuid` (20200811–20231214); `tstamp` → `uuid` on typed objects;
-  - footprint `(at X Y R)` (before 20260616) → `(transform (translate X Y) (rotate R)
-    (scale 1 1))`; text angles become relative to R, and footprint-zone outlines are
-    mapped from board coordinates into the footprint frame. A footprint containing
-    `fp_text_box` or `point` (whose legacy frame is unspecified) is kept verbatim and
-    makes writing fail with `ConversionRefused`.
-  Presence-only booleans are accepted on typed fields and written as `yes`/`no`.
-* **Writing:** always declares format 20261018 and current spellings (`uuid`,
+  - group `id` → `uuid` (through 20231214); `tstamp` → `uuid` on typed objects.
+    A group in content older than 20200811, when groups began, is still
+    accepted, with `id` or `uuid` as its identity. Recognized forms are
+    generally accepted before their milestone (the date governs output); the
+    exception is thieving zone fill, refused before 20260513;
+  - footprint placement: the model holds every footprint's children in its own
+    frame, with its placement as a `transform`. Before 20260616, `(at X Y R)` →
+    `(transform (translate X Y) (rotate R) (scale 1 1))`; text angles become
+    relative to R, and every point of a footprint-zone outline (`xy`, and the
+    `start`, `mid` and `end` of an `arc` record) is mapped from board
+    coordinates into the footprint frame, as are reference-point positions (the
+    full inverse transform, scale included). Children that cannot be mapped —
+    text boxes, whose legacy frame is unspecified, and zones with an unknown
+    outline record — stay as read, and the placement is recorded in
+    `Footprint::unresolved_frame`: since the written format uses the same frame,
+    the footprint is written with them unchanged, but only under that same
+    placement. Either placement form is accepted for recovery: a legacy
+    footprint's `transform` is kept exactly (scale included) and its children
+    are mapped through it, and from 20260616 an `at` becomes a `transform`
+    without touching the children;
+  - pad `die_delay` before 20250927 is a length in mm, kept as
+    `Pad::legacy_die_delay_length`; there is no lossless conversion to the
+    current picoseconds, so writing refuses it;
+  - from 20260826 a bold stroke font's `thickness` is its base width: it is
+    read as the rendered width that the written format stores, the base width
+    times 1.6 rounded to internal units (1e-6 mm). A stroke font has no `face`,
+    or `KiCad Font` or `Default Font`;
+  - from 20260623 an image's scale is relative to its corrected PPI: it is read
+    as the written format's, scale × legacy PPI ÷ corrected PPI (a missing
+    scale is 1). The PPI come from the horizontal resolution of the embedded
+    PNG (libpng), JPEG (libjpeg) or BMP (its header, reported in pixels per
+    centimetre); without one both are 300. The legacy PPI truncates the
+    resolution to an integer first, in either unit. The same applies to images
+    in footprints, by their effective version.
+  A footprint is governed by its *effective* version: the greater of the
+  board's and its own `version`, which selects all of the rules above inside it.
+  Presence-only booleans are accepted where the specifications allow them
+  (footprint, pad and graphic `locked`, `placed`, `hide`, font `bold`/`italic`,
+  pad and via flags, the positional group `locked` atom right after its
+  name), but not for text `locked`/`unlocked` or zone and group `(locked)`;
+  all are written as `yes`/`no`. A member given under both its legacy and
+  current spelling (`thermal_width` and `thermal_bridge_width`, model `at` and
+  `offset`), or text `hide` beside and inside `effects`, is accepted when both
+  decode to the same value (model offsets compared as exact decimals, inches
+  times 25.4); conflicting values are refused strictly, and leniently the
+  later one in the file is used, with a diagnostic. `zone_connect` must be -1
+  to 3. A bare `locked` elsewhere than right after a group's name makes the
+  group malformed: refused strictly, kept whole leniently.
+* **Writing:** always declares format 20260206 and its spellings (`uuid`,
   `(net NAME)`, `yes`/`no`), strings quoted, keywords as atoms, shortest exact
-  decimal numbers. A board read from a newer version is refused unless
-  `allow_version_downgrade` is set.
+  decimal numbers. Footprints are placed with `(at X Y [R])`, their children
+  mapped back to that frame (text angles absolute, zone outlines in board
+  coordinates, reference points in board coordinates); a footprint with a
+  non-unit scale, an unknown zone outline record or a text box in its own
+  frame under a non-identity placement, or children kept in the frame of a
+  different placement, makes writing fail with `ConversionRefused`. A
+  footprint's own `version` is not written and an inherited `zone_connect`
+  (-1) is omitted. Known string fields are always quoted; an unquoted atom
+  containing `|` (from content before 20240706 kept as read) would be split by
+  the written format, and quoting it would change its kind, so it is refused.
+  Every form of the milestones
+  after 20260206, typed or kept verbatim, is refused (`ConversionRefused`):
+  typed 3D bodies, ellipses, stackup `dielectric_model`/`spec_frequency`,
+  `net_chains`, thieving fill, pad `sim_electrical_type`, table-cell
+  `knockout`, `constraint`, `grid_item`, `via_stitch` and `via_stack`
+  generators, graphic line endings, `exclude_from_sim` (attribute and variant
+  override), `custom_property`, `drill_chart`/`drill_map`, footprint `height`
+  and placement-area `link`s (in a rule area's `placement`). Writing a
+  board, or a footprint in it, read from a version newer than 20260206 is a
+  downgrade, refused unless `allow_version_downgrade` is set.
 * **Rotation convention:** x′ = x·cos a − y·sin a, y′ = x·sin a + y·cos a on the
   stored coordinates, so a positive angle is clockwise on screen (Y grows
   downward); this applies to arc sweeps, `at` angles and footprint transforms.
   Converted coordinates are rounded to 1e-6 mm.
+
+## Footprint format (`.kicad_mod`) notes
+
+Implemented from `Footprint File Format.md`; see
+[docs/footprint-spec-feedback.md](docs/footprint-spec-feedback.md) for the
+questions it still leaves open and the choices made meanwhile.
+
+```cpp
+auto file = kicad::read_footprint("SOIC-8.kicad_mod");      // Result<FootprintFile>
+for (const auto& item : file->footprint.items)
+    if (const auto* pad = std::get_if<kicad::Pad>(&item))
+        std::println("pad {} at {} {}", pad->number, pad->at->x, pad->at->y);
+```
+
+* **Shared record.** A library file holds one `footprint` record, the same
+  `kicad::Footprint` a board holds, plus the comments around it. Reading and
+  writing reuse the board's footprint binding, so the members below are typed
+  in board footprints too.
+* **Typed:** everything the board footprint types, plus `height`,
+  `net_tie_pad_groups`, `duplicate_pad_numbers_are_jumpers`,
+  `jumper_pad_groups` (pad numbers are strings: an unquoted numeric one is
+  refused), the local mask/paste/clearance settings, `zone_connect`,
+  `component_classes`, `embedded_fonts`, `stackup`, `units`, `custom_property`,
+  reference points, 3D `model`s (a legacy `(at (xyz ...))` offset in inches becomes `offset` in
+  mm) and `variant`s. On pads: `property` (`pad_prop_*`), `custom_property`,
+  `rect_delta`, `die_delay`, `zone_connect`, `zone_layer_connections`,
+  `thermal_bridge_width` (legacy `thermal_width` accepted),
+  `thermal_bridge_angle`, `backdrill`, `tertiary_drill` and
+  `front_`/`back_post_machining`. Text `hide` inside `effects` (older files)
+  is read as the sibling `hide`.
+* **Kept verbatim:** text boxes, tables, barcodes, images, dimensions,
+  constraints, typed 3D bodies (a `model` whose first child is `(type ...)`,
+  of any type, never read as a path model), `embedded_files`, and every
+  unknown member.
+* **Versions.** Footprints and boards share one version sequence: footprint
+  files are written at 20260206 and read up to 20261018. A missing `version`
+  is the unversioned legacy baseline, before every date gate (it stays absent
+  in the model). Older content is converted exactly as in a board footprint,
+  selected by the declared version, including the `|` rule and placement.
+  Additionally, at any version:
+  - the `module` root is accepted;
+  - `attr virtual` becomes `exclude_from_pos_files` and `exclude_from_bom`;
+  - children kept in their legacy frame (text boxes, zones with an unknown
+    outline record) keep the placement too, as in a board, so such a footprint
+    cannot be written into a library, which has no placement, but only with
+    `keep_board_instance_data`;
+  - a legacy pad `(net CODE NAME)` keeps the name; a code-only `(net CODE)`
+    (before 20251028) is valid but cannot be resolved without a board, so it
+    is kept as `NetRef::code`. A library write omits it with the other net
+    assignments; any other write refuses it, since `(net 3)` in the written
+    format names a net "3".
+* **Writer policy:** a single `footprint` root at the current version, a
+  quoted `generator` (`kicad_rw` when none is set), current spellings,
+  `yes`/`no` booleans, `hide` as a text sibling. Like KiCad's standard library
+  serialization, it omits UUIDs on typed objects (a group keeps its own and
+  its members'; UUIDs inside verbatim forms are untouched), placement, the
+  schematic `path`, and `net`, `pinfunction` and `pintype` assignments, and
+  writes the unqualified item name (`Lib:Part` → `Part`; an item name
+  containing a colon is refused); it also omits `placed`, `sheetname` and
+  `sheetfile`. Set `WriteOptions::keep_board_instance_data` to write all of
+  them, the placement as `at` as in a board. Forms of later milestones are
+  refused as in a board (`height`, `custom_property` and `exclude_from_sim`
+  among them). A footprint
+  read from a newer version is refused unless `allow_version_downgrade` is
+  set.
 
 ## Schematic format (`.kicad_sch`) notes
 

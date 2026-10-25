@@ -1,7 +1,10 @@
 // Board -> S-expression tree.
+#include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -21,7 +24,26 @@ namespace {
 /// Board forms on top of the shared list builders.
 class Encoder : public sx::Encoder {
 public:
-    static List net(const NetRef& n) { return string_form("net", n.name); }
+    List net(const NetRef& n) {
+        if (n.code) {
+            fail(ErrorCode::ConversionRefused,
+                 "net code " + std::to_string(*n.code) +
+                     " is an unresolved legacy reference with no current representation (written as (net " +
+                     std::to_string(*n.code) + ") it would name a net \"" + std::to_string(*n.code) + "\")");
+        }
+        return string_form("net", n.name);
+    }
+
+    List reference_point(const ReferencePoint& p) {
+        List l("point");
+        l.add(point_form("at", p.at));
+        opt_number(l, "size", p.size);
+        opt_string(l, "layer", p.layer);
+        uuid(l, p.uuid);
+        custom(l, p.custom_properties);
+        extra(l, p.extra);
+        return l;
+    }
 
     List fill(const Fill& f) {
         List l("fill");
@@ -131,14 +153,68 @@ public:
         }
         opt_string(l, "pinfunction", p.pinfunction);
         opt_string(l, "pintype", p.pintype);
+        opt_point(l, "rect_delta", p.rect_delta);
         opt_number(l, "die_length", p.die_length);
+        opt_number(l, "die_delay", p.die_delay);
+        if (p.legacy_die_delay_length) {
+            fail(ErrorCode::ConversionRefused,
+                 "pad \"" + p.number + "\" has a die_delay length from a file before format " +
+                     std::to_string(pcb_versions::die_delay_time) +
+                     ", which has no current representation (the current die_delay is a time)");
+        }
         opt_number(l, "solder_mask_margin", p.solder_mask_margin);
         opt_number(l, "solder_paste_margin", p.solder_paste_margin);
         opt_number(l, "solder_paste_margin_ratio", p.solder_paste_margin_ratio);
         opt_number(l, "clearance", p.clearance);
-        opt_number(l, "thermal_width", p.thermal_width);
+        zone_connect(l, p.zone_connect);
+        if (p.zone_layer_connections) {
+            l.add(strings_form("zone_layer_connections", *p.zone_layer_connections));
+        }
+        opt_number(l, "thermal_bridge_width", p.thermal_bridge_width);
+        opt_number(l, "thermal_bridge_angle", p.thermal_bridge_angle);
         opt_number(l, "thermal_gap", p.thermal_gap);
+        const auto span = [&](std::string head, const Opt<LayerSpanDrill>& d) {
+            if (!d) {
+                return;
+            }
+            List dl(std::move(head));
+            opt_number(dl, "size", d->size);
+            if (d->start_layer || d->end_layer) {
+                List layers("layers");
+                layers.string(d->start_layer.value_or(""));
+                layers.string(d->end_layer.value_or(""));
+                dl.add(std::move(layers));
+            }
+            extra(dl, d->extra);
+            l.add(std::move(dl));
+        };
+        span("backdrill", p.backdrill);
+        span("tertiary_drill", p.tertiary_drill);
+        const auto machining = [&](std::string head, const Opt<PostMachining>& m) {
+            if (!m) {
+                return;
+            }
+            static constexpr std::array<std::string_view, 2> kinds = {"counterbore", "countersink"};
+            List ml(std::move(head));
+            ml.symbol(pick(kinds, m->kind));
+            opt_number(ml, "size", m->size);
+            opt_number(ml, "depth", m->depth);
+            opt_number(ml, "angle", m->angle);
+            extra(ml, m->extra);
+            l.add(std::move(ml));
+        };
+        machining("front_post_machining", p.front_post_machining);
+        machining("back_post_machining", p.back_post_machining);
         opt_bool(l, "locked", p.locked);
+        if (p.property) {
+            static constexpr std::array<std::string_view, 8> properties = {
+                "pad_prop_bga",       "pad_prop_fiducial_glob", "pad_prop_fiducial_loc", "pad_prop_testpoint",
+                "pad_prop_heatsink",  "pad_prop_castellated",   "pad_prop_mechanical",   "pad_prop_pressfit"};
+            List prop("property");
+            prop.symbol(pick(properties, *p.property));
+            l.add(std::move(prop));
+        }
+        custom(l, p.custom_properties);
         if (p.primitives) {
             l.add(*p.primitives);
         }
@@ -290,20 +366,137 @@ public:
         return l;
     }
 
-    List footprint(const Footprint& f) {
+    /// A footprint's children mapped from its own frame to the frame of the
+    /// written format's `at` placement: text angles become absolute and zone
+    /// outlines board coordinates.  Records a failure when that is not
+    /// possible.
+    Footprint legacy_frame(Footprint f) {
+        const std::string what = "footprint \"" + f.lib_id + "\"";
+        // Text boxes kept in the legacy frame of the placement they were read
+        // with stay valid only under that same placement.
+        const bool kept_frame = f.unresolved_frame.has_value();
+        if (kept_frame && f.transform != f.unresolved_frame) {
+            fail(ErrorCode::ConversionRefused,
+                 what + " holds text boxes in the legacy frame of the placement it was read with, so it cannot be "
+                        "written with a different placement");
+            return f;
+        }
+        if (!f.transform) {
+            return f;
+        }
+        const FootprintTransform t = *f.transform;
+        if (t.scale != Point{1.0, 1.0}) {
+            fail(ErrorCode::ConversionRefused,
+                 what + " has a non-unit transform scale, which (at X Y [ANGLE]) placement cannot express");
+            return f;
+        }
+        if (t.translate == Point{} && t.rotate == 0.0) {
+            return f; // the frames coincide
+        }
+        const auto board_point = [&t](const Point& p) {
+            const Point turned = rotate(p, Point{}, t.rotate);
+            return Point{turned.x + t.translate.x, turned.y + t.translate.y};
+        };
+        // An outline record other than `xy` or `arc` cannot be mapped: such a
+        // zone is held in the legacy frame when the footprint was read so.
+        const auto mappable = [](const std::vector<PathElement>& pts) {
+            return std::ranges::all_of(pts, [](const PathElement& e) {
+                const auto* n = std::get_if<sexpr::Node>(&e);
+                return n == nullptr || !n->is_list() || n->list().head == "arc";
+            });
+        };
+        const auto to_board = [&](std::vector<PathElement>& pts) {
+            for (auto& e : pts) {
+                if (auto* p = std::get_if<Point>(&e)) {
+                    *p = board_point(*p);
+                } else if (auto& n = std::get<sexpr::Node>(e); n.is_list()) {
+                    List arc = n.list(); // start, mid and end points
+                    for (auto& a : arc.args) {
+                        if (a.is_list() && (a.list().head == "start" || a.list().head == "mid" ||
+                                            a.list().head == "end") &&
+                            a.list().args.size() == 2 && a.list().args[0].is_atom() && a.list().args[1].is_atom()) {
+                            const List& pl = a.list();
+                            const auto coordinate = [](const sexpr::Atom& atom, double& out) {
+                                std::string_view text = atom.value;
+                                if (!text.empty() && text.front() == '+') {
+                                    text.remove_prefix(1);
+                                }
+                                const auto r = std::from_chars(text.data(), text.data() + text.size(), out);
+                                return r.ec == std::errc{} && r.ptr == text.data() + text.size();
+                            };
+                            Point local;
+                            if (coordinate(pl.args[0].atom(), local.x) && coordinate(pl.args[1].atom(), local.y)) {
+                                a = Node(point_form(pl.head, board_point(local)));
+                            }
+                        }
+                    }
+                    n = Node(std::move(arc));
+                }
+            }
+        };
+        const auto absolute = [&](TextAttributes& a) {
+            if (a.at && t.rotate != 0.0) {
+                const double angle = a.at->angle.value_or(0.0) + t.rotate;
+                a.at->angle = angle == 0.0 ? Opt<double>{} : Opt<double>{angle};
+            }
+        };
+        for (auto& item : f.items) {
+            if (auto* text = std::get_if<FootprintText>(&item)) {
+                absolute(text->attributes);
+            } else if (auto* property = std::get_if<FootprintProperty>(&item)) {
+                absolute(property->attributes);
+            } else if (auto* zone = std::get_if<Zone>(&item)) {
+                const bool all_mappable =
+                    std::ranges::all_of(zone->polygons, [&](const ZonePolygon& p) { return mappable(p.pts); }) &&
+                    std::ranges::all_of(zone->filled_polygons, [&](const FilledPolygon& p) { return mappable(p.pts); });
+                if (!all_mappable) {
+                    if (!kept_frame) {
+                        fail(ErrorCode::ConversionRefused,
+                             what + " has a zone outline record other than xy or arc, which cannot be moved to "
+                                    "board coordinates");
+                    }
+                    continue; // held in the legacy frame
+                }
+                for (auto& poly : zone->polygons) {
+                    to_board(poly.pts);
+                }
+                for (auto& poly : zone->filled_polygons) {
+                    to_board(poly.pts);
+                }
+            } else if (auto* point = std::get_if<ReferencePoint>(&item)) {
+                const Point turned = rotate(point->at, Point{}, t.rotate);
+                point->at = Point{turned.x + t.translate.x, turned.y + t.translate.y};
+            } else if (const auto* node = std::get_if<sexpr::Node>(&item);
+                       node && node->is_list() && node->list().head == "fp_text_box" && !kept_frame) {
+                fail(ErrorCode::ConversionRefused,
+                     what + " contains (fp_text_box ...), whose frame under (at ...) placement is not specified");
+            }
+        }
+        return f;
+    }
+
+    /// `standalone`: a footprint file's root, which declares its own version
+    /// (in a board, the board version governs and none is written).
+    List footprint(const Footprint& source, bool standalone) {
+        const Footprint f = legacy_frame(source);
+        if (const auto colon = f.lib_id.find(':');
+            colon != std::string::npos && f.lib_id.find(':', colon + 1) != std::string::npos) {
+            fail(ErrorCode::InvalidValue, "footprint \"" + f.lib_id +
+                                              "\": the first colon separates the library from the item name, "
+                                              "which cannot contain one");
+        }
         List l("footprint");
         l.string(f.lib_id);
-        opt_integer(l, "version", f.version);
+        if (standalone) {
+            opt_integer(l, "version", f.version);
+        }
         opt_string(l, "generator", f.generator);
         opt_string(l, "generator_version", f.generator_version);
         opt_string(l, "layer", f.layer);
         uuid(l, f.uuid);
         if (f.transform) {
-            List tr("transform");
-            tr.add(point_form("translate", f.transform->translate));
-            tr.add(number_form("rotate", f.transform->rotate));
-            tr.add(point_form("scale", f.transform->scale));
-            l.add(std::move(tr));
+            l.add(placement(Placement{f.transform->translate.x, f.transform->translate.y,
+                                      f.transform->rotate == 0.0 ? Opt<double>{} : Opt<double>{f.transform->rotate}}));
         }
         opt_bool(l, "locked", f.locked);
         opt_bool(l, "placed", f.placed);
@@ -322,6 +515,50 @@ public:
         if (f.private_layers) {
             l.add(strings_form("private_layers", *f.private_layers));
         }
+        opt_number(l, "height", f.height);
+        if (f.net_tie_pad_groups) {
+            l.add(strings_form("net_tie_pad_groups", *f.net_tie_pad_groups));
+        }
+        opt_bool(l, "duplicate_pad_numbers_are_jumpers", f.duplicate_pad_numbers_are_jumpers);
+        if (f.jumper_pad_groups) {
+            List groups("jumper_pad_groups");
+            for (const auto& g : *f.jumper_pad_groups) {
+                groups.add(strings_form("", g)); // a group has no head keyword
+            }
+            l.add(std::move(groups));
+        }
+        opt_number(l, "solder_mask_margin", f.solder_mask_margin);
+        opt_number(l, "solder_paste_margin", f.solder_paste_margin);
+        opt_number(l, "solder_paste_margin_ratio", f.solder_paste_margin_ratio);
+        opt_number(l, "clearance", f.clearance);
+        zone_connect(l, f.zone_connect);
+        if (f.component_classes) {
+            List classes("component_classes");
+            for (const auto& c : *f.component_classes) {
+                classes.add(string_form("class", c));
+            }
+            l.add(std::move(classes));
+        }
+        opt_bool(l, "embedded_fonts", f.embedded_fonts);
+        if (f.stackup) {
+            List stackup("stackup");
+            for (const auto& layer : *f.stackup) {
+                stackup.add(string_form("layer", layer));
+            }
+            l.add(std::move(stackup));
+        }
+        if (f.units) {
+            List units("units");
+            for (const auto& u : *f.units) {
+                List unit("unit");
+                unit.add(string_form("name", u.name));
+                unit.add(strings_form("pins", u.pins));
+                extra(unit, u.extra);
+                units.add(std::move(unit));
+            }
+            l.add(std::move(units));
+        }
+        custom(l, f.custom_properties);
         for (const auto& item : f.items) {
             std::visit(
                 [&](const auto& v) {
@@ -349,6 +586,12 @@ public:
                         l.add(zone(v));
                     } else if constexpr (std::is_same_v<T, Group>) {
                         l.add(group(v));
+                    } else if constexpr (std::is_same_v<T, Model3D>) {
+                        l.add(model(v));
+                    } else if constexpr (std::is_same_v<T, FootprintVariant>) {
+                        l.add(variant(v));
+                    } else if constexpr (std::is_same_v<T, ReferencePoint>) {
+                        l.add(reference_point(v));
                     } else {
                         l.add(v);
                     }
@@ -358,9 +601,247 @@ public:
         return l;
     }
 
+    /// The inherited value (-1) is not written.
+    static void zone_connect(List& l, const Opt<std::int64_t>& v) {
+        if (v && *v != -1) {
+            opt_integer(l, "zone_connect", v);
+        }
+    }
+
+    List vector3(std::string head, const Vector3& v) {
+        List xyz("xyz");
+        num(xyz, v.x);
+        num(xyz, v.y);
+        num(xyz, v.z);
+        List l(std::move(head));
+        l.add(std::move(xyz));
+        return l;
+    }
+
+    List model(const Model3D& m) {
+        List l("model");
+        l.string(m.path);
+        opt_bool(l, "hide", m.hide);
+        opt_number(l, "opacity", m.opacity);
+        if (m.offset) {
+            l.add(vector3("offset", *m.offset));
+        }
+        if (m.scale) {
+            l.add(vector3("scale", *m.scale));
+        }
+        if (m.rotate) {
+            l.add(vector3("rotate", *m.rotate));
+        }
+        extra(l, m.extra);
+        return l;
+    }
+
+    static List variant(const FootprintVariant& v) {
+        List l("variant");
+        l.add(string_form("name", v.name));
+        opt_bool(l, "dnp", v.dnp);
+        opt_bool(l, "exclude_from_bom", v.exclude_from_bom);
+        opt_bool(l, "exclude_from_pos_files", v.exclude_from_pos_files);
+        for (const auto& f : v.fields) {
+            List field("field");
+            field.add(string_form("name", f.name));
+            field.add(string_form("value", f.value));
+            extra(field, f.extra);
+            l.add(std::move(field));
+        }
+        extra(l, v.extra);
+        return l;
+    }
+
 };
 
+/// A form of a milestone after the written format, anywhere in the written
+/// tree (typed or kept verbatim).  `parent` is the enclosing list's head.
+std::optional<Error> later_form(const List& l, const std::string& parent, bool in_setup) {
+    const auto refuse = [](const std::string& what, std::int64_t milestone) {
+        return Error{ErrorCode::ConversionRefused, what + " belongs to format " + std::to_string(milestone) +
+                                                       " and cannot be written in format " +
+                                                       std::to_string(pcb_versions::current)};
+    };
+    const auto child_with = [&l](std::string_view head, std::string_view value) {
+        return std::ranges::any_of(l.args, [&](const Node& n) {
+            return n.is_list() && n.list().head == head && !n.list().args.empty() && n.list().args[0].is_atom() &&
+                   n.list().args[0].atom().value == value;
+        });
+    };
+    const std::string& h = l.head;
+    const std::string form = "(" + h + " ...)";
+    if (h == "custom_property") {
+        return refuse(form, pcb_versions::custom_properties);
+    }
+    if ((h == "start_shape" || h == "end_shape") && (parent.starts_with("gr_") || parent.starts_with("fp_"))) {
+        return refuse("a graphic line ending " + form, pcb_versions::line_endings);
+    }
+    if (h == "sim_electrical_type" && parent == "pad") {
+        return refuse("pad " + form, pcb_versions::pad_simulation);
+    }
+    if (h == "knockout" && parent == "table_cell") {
+        return refuse("table-cell " + form, pcb_versions::cell_knockout);
+    }
+    if (in_setup && (h == "dielectric_model" || h == "spec_frequency")) {
+        return refuse("stackup " + form, pcb_versions::dielectric_models);
+    }
+    if (h == "generated" && child_with("type", "via_stitch")) {
+        return refuse("a via_stitch generator", pcb_versions::via_stitching);
+    }
+    if (h == "generated" && child_with("type", "via_stack")) {
+        return refuse("a via_stack generator", pcb_versions::via_stacks);
+    }
+    if (h == "link" && parent == "placement") {
+        return refuse("a placement-rule area " + form, pcb_versions::placement_links);
+    }
+    if (h == "model" && !l.args.empty() && l.args[0].is_list() && l.args[0].list().head == "type") {
+        return refuse("a typed 3D body", pcb_versions::extruded_bodies);
+    }
+    if (h.ends_with("_ellipse") || h.ends_with("_ellipse_arc")) {
+        return refuse("an ellipse " + form, pcb_versions::ellipses);
+    }
+    if (h == "fill" && parent == "zone" && child_with("mode", "thieving")) {
+        return refuse("copper thieving fill", pcb_versions::copper_thieving);
+    }
+    if (h == "net_chains") {
+        return refuse(form, pcb_versions::net_chains);
+    }
+    if (h == "constraint") {
+        return refuse(form, pcb_versions::constraints);
+    }
+    if (h == "grid_item") {
+        return refuse(form, pcb_versions::grid_items);
+    }
+    if (h == "drill_chart" || h == "drill_map") {
+        return refuse(form, pcb_versions::drill_charts);
+    }
+    if (h == "height" && parent == "footprint") {
+        return refuse("footprint " + form, pcb_versions::footprint_height);
+    }
+    if ((h == "attr" && parent == "footprint" &&
+         std::ranges::any_of(l.args, [](const Node& n) { return n.is_atom() && n.atom().value == "exclude_from_sim"; })) ||
+        (h == "exclude_from_sim" && parent == "variant")) {
+        return refuse("exclude_from_sim", pcb_versions::exclude_from_sim);
+    }
+    for (const auto& a : l.args) {
+        if (a.is_list()) {
+            if (auto error = later_form(a.list(), h, in_setup || h == "setup")) {
+                return error;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+/// The written format splits unquoted atoms at `|`.  Known string fields are
+/// always written quoted, so an unquoted atom containing one comes from older
+/// content kept as read; quoting it would change its kind, so it is refused.
+/// A lone `|` is the delimiter.
+std::optional<Error> unquoted_bar(const List& l) {
+    for (const auto& a : l.args) {
+        if (a.is_list()) {
+            if (auto error = unquoted_bar(a.list())) {
+                return error;
+            }
+        } else if (a.is_atom() && !a.atom().quoted && a.atom().value != "|" &&
+                   a.atom().value.find('|') != std::string::npos) {
+            return Error{ErrorCode::ConversionRefused,
+                         "(" + l.head + " ...): the unquoted atom " + a.atom().value +
+                             " (from content before format " + std::to_string(pcb_versions::bar_delimits_atoms) +
+                             ") would be split at '|' in format " + std::to_string(pcb_versions::current) +
+                             ", and quoting it would change its kind"};
+        }
+    }
+    return std::nullopt;
+}
+
+/// Final checks of a written tree.
+Result<sexpr::List> finish(List root) {
+    if (auto error = later_form(root, "", false)) {
+        return std::unexpected(*error);
+    }
+    if (auto error = unquoted_bar(root)) {
+        return std::unexpected(*error);
+    }
+    return root;
+}
+
+/// A library copy of `f`, as KiCad's standard library serialization writes
+/// it: without placement, schematic path and sheet data, net assignments,
+/// UUIDs, or a `library:` prefix on the name.  A group keeps its own UUID and
+/// those of its members, so that it stays meaningful.  UUIDs inside forms
+/// kept verbatim are not touched.
+Footprint without_board_instance_data(Footprint f) {
+    if (const auto colon = f.lib_id.find(':'); colon != std::string::npos) {
+        f.lib_id.erase(0, colon + 1);
+    }
+    f.uuid.reset();
+    f.transform.reset();
+    f.placed.reset();
+    f.path.reset();
+    f.sheetname.reset();
+    f.sheetfile.reset();
+    std::set<std::string> referenced;
+    for (const auto& item : f.items) {
+        if (const auto* group = std::get_if<Group>(&item)) {
+            referenced.insert(group->members.begin(), group->members.end());
+        }
+    }
+    const auto strip = [&referenced](Opt<std::string>& uuid) {
+        if (uuid && !referenced.contains(*uuid)) {
+            uuid.reset();
+        }
+    };
+    for (auto& item : f.items) {
+        if (auto* pad = std::get_if<Pad>(&item)) {
+            pad->net.reset();
+            pad->pinfunction.reset();
+            pad->pintype.reset();
+            strip(pad->uuid);
+        } else if (auto* graphic = std::get_if<Graphic>(&item)) {
+            graphic->net.reset();
+            strip(graphic->uuid);
+        } else if (auto* zone = std::get_if<Zone>(&item)) {
+            zone->net.reset();
+            strip(zone->uuid);
+        } else if (auto* property = std::get_if<FootprintProperty>(&item)) {
+            strip(property->attributes.uuid);
+        } else if (auto* text = std::get_if<FootprintText>(&item)) {
+            strip(text->attributes.uuid);
+        }
+    }
+    return f;
+}
+
 } // namespace
+
+Result<sexpr::List> encode_footprint_file(const Footprint& footprint, std::int64_t version, bool board_instance_data) {
+    if (const auto colon = footprint.lib_id.find(':');
+        colon != std::string::npos && footprint.lib_id.find(':', colon + 1) != std::string::npos) {
+        return std::unexpected(Error{ErrorCode::InvalidValue,
+                                     "footprint \"" + footprint.lib_id +
+                                         "\": the first colon separates the library from the item name, which "
+                                         "cannot contain one"});
+    }
+    if (!board_instance_data && footprint.unresolved_frame) {
+        return std::unexpected(Error{ErrorCode::ConversionRefused,
+                                     "footprint \"" + footprint.lib_id +
+                                         "\" holds text boxes in the legacy frame of its placement, so it cannot be "
+                                         "written into a library without that placement"});
+    }
+    Footprint f = board_instance_data ? footprint : without_board_instance_data(footprint);
+    f.version = version;
+    if (!f.generator) {
+        f.generator = "kicad_rw";
+    }
+    Encoder e;
+    List root = e.footprint(f, /*standalone=*/true);
+    if (e.error()) {
+        return std::unexpected(*e.error());
+    }
+    return finish(std::move(root));
+}
 
 Result<sexpr::List> encode_board(const Board& board, std::int64_t version) {
     Encoder e;
@@ -422,7 +903,7 @@ Result<sexpr::List> encode_board(const Board& board, std::int64_t version) {
             [&](const auto& v) {
                 using T = std::decay_t<decltype(v)>;
                 if constexpr (std::is_same_v<T, Footprint>) {
-                    root.add(e.footprint(v));
+                    root.add(e.footprint(v, /*standalone=*/false));
                 } else if constexpr (std::is_same_v<T, Graphic>) {
                     root.add(e.graphic(v, "gr_"));
                 } else if constexpr (std::is_same_v<T, Segment>) {
@@ -435,6 +916,8 @@ Result<sexpr::List> encode_board(const Board& board, std::int64_t version) {
                     root.add(e.zone(v));
                 } else if constexpr (std::is_same_v<T, Group>) {
                     root.add(Encoder::group(v));
+                } else if constexpr (std::is_same_v<T, ReferencePoint>) {
+                    root.add(e.reference_point(v));
                 } else {
                     root.add(v);
                 }
@@ -444,7 +927,7 @@ Result<sexpr::List> encode_board(const Board& board, std::int64_t version) {
     if (e.error()) {
         return std::unexpected(*e.error());
     }
-    return root;
+    return finish(std::move(root));
 }
 
 } // namespace kicad::detail::pcb
