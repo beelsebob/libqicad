@@ -48,7 +48,7 @@ TEST_CASE("files: project write then read") {
 
     const fs::path target = dir.path() / "copy.kicad_pro";
     REQUIRE_OK(kicad::write_project(target, *source));
-    CHECK(!fs::exists(dir.path() / "copy.kicad_pro.tmp"));
+    CHECK(std::distance(fs::directory_iterator(dir.path()), fs::directory_iterator()) == 1); // no temporary left
 
     const auto reread = kicad::read_project(target);
     REQUIRE_OK(reread);

@@ -263,13 +263,13 @@ TEST_CASE("footprint library: write refusals") {
     const std::vector<std::string> unportable{"",    ".",   "..",  "a/b", "a\\b",      "a:b",
                                               "a*b", "a?b", "a\"b", "a<b", "a>b",       "a|b",
                                               "tab\there", std::string("nul\0", 4), "CON", "con.x", "Lpt1", "\xff",
-                                              std::string(242, 'x')};
+                                              std::string(246, 'x')};
     for (const auto& bad : unportable) {
         const auto written = kicad::write_footprint_library_item(lib.path(), bad, file);
         REQUIRE(!written);
         CHECK(written.error().code == ErrorCode::InvalidFileName);
     }
-    CHECK(kicad::write_footprint_library_item(lib.path(), std::string(241, 'x'), file).has_value());
+    CHECK(kicad::write_footprint_library_item(lib.path(), std::string(245, 'x'), file).has_value());
 
     // A name differing only by case is a distinct item, unless the filesystem
     // would make its file the existing member's.

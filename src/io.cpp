@@ -139,10 +139,15 @@ Result<std::string> read_text_file(const fs::path& path) {
     return text;
 }
 
-/// Write `text` to a sibling temporary file and rename it over `path`.
+/// Write `text` to a temporary file in the same directory and rename it over
+/// `path`.  The temporary name has a fixed length, independent of `path`, so
+/// any name the filesystem accepts can be written.
 Result<void> write_text_file_atomically(const fs::path& path, const std::string& text) {
-    fs::path temporary = path;
-    temporary += ".tmp";
+    fs::path temporary;
+    std::error_code exists_ec;
+    do {
+        temporary = path.parent_path() / (".kicad_rw-" + new_uuid() + ".tmp");
+    } while (fs::exists(temporary, exists_ec));
     {
         std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
         if (!out) {

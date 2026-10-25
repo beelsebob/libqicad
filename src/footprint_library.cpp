@@ -116,12 +116,11 @@ bool is_reserved_device_name(std::string_view name) {
 } // namespace
 
 bool is_portable_footprint_item_name(std::string_view name) noexcept {
-    // The member file, and its temporary sibling while it is written, must
-    // fit a 255-byte file name.
+    // The common file-name limit of host filesystems: a write policy, not a
+    // format limit.  (The temporary file used while writing has a short name
+    // of its own.)
     constexpr std::size_t max_file_name = 255;
-    constexpr std::size_t temporary_suffix = std::string_view(".tmp").size();
-    if (name.empty() || name == "." || name == ".." ||
-        name.size() + footprint_item_extension.size() + temporary_suffix > max_file_name ||
+    if (name.empty() || name == "." || name == ".." || name.size() + footprint_item_extension.size() > max_file_name ||
         !detail::is_valid_utf8(name)) {
         return false;
     }

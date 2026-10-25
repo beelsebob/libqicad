@@ -366,13 +366,14 @@ if (auto written = kicad::write_footprint_library_item("Package_SO.pretty", "SOI
   (`DuplicateEntry`). `list_footprint_library` lists members without reading
   them.
 * **Lookup** by name is exact.
-* **Writing** an item replaces only `ITEM.kicad_mod`, atomically (temporary
-  sibling, then rename), in library context: the record is named after the
+* **Writing** an item replaces only `ITEM.kicad_mod`, atomically (a
+  temporary file in the same directory with a short name of its own, then a
+  rename), in library context: the record is named after the
   item and board-instance members are omitted
   (`keep_board_instance_data` is refused). The name must be portable
   (`is_portable_footprint_item_name`: no path separators, colon, control or
   Windows-forbidden characters, reserved device names, `.` or `..`; at most
-  241 bytes); this is write policy only, and existing members are read
+  245 bytes, for a 255-byte file name); this is write policy only, and existing members are read
   whatever their names. A write is refused when the host filesystem resolves
   the new file name to another member's file (a case-insensitive filesystem
   and a name differing only by case). `create_footprint_library` requires the

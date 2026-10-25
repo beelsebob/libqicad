@@ -41,9 +41,10 @@ inline constexpr std::string_view footprint_item_extension = ".kicad_mod";
 /// nonempty UTF-8 other than `.` and `..`, without control characters
 /// (NUL included) or any of `/ \ : * ? " < > |`, not a reserved device name
 /// (`CON`, `PRN`, `AUX`, `NUL`, `COM0`-`COM9`, `LPT0`-`LPT9`, in any case,
-/// alone or before a dot), and at most 241 bytes long, so that the member
-/// file name (and that of its temporary sibling while it is written) fits
-/// in 255 bytes.
+/// alone or before a dot), and at most 245 bytes long, so that the member's
+/// file name fits the common 255-byte limit.  This is this library's write
+/// policy for new output, not a format rule: members are read whatever their
+/// names.
 [[nodiscard]] bool is_portable_footprint_item_name(std::string_view name) noexcept;
 
 /// A member file of a footprint library, as listed (not yet read).
