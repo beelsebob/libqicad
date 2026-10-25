@@ -32,7 +32,13 @@ own version, if any, and is read according to the footprint-file rules.
 ## Members
 
 A member footprint is a regular file directly in the library directory whose
-file name has the extension .kicad_mod.
+file name ends in the exact, lower-case extension .kicad_mod. Extension
+recognition is an ASCII spelling rule, not a case-insensitive filesystem
+lookup: X.KICAD_MOD is not a native-library member. A name beginning with a
+dot has no special exemption. Consequently, a hidden file such as
+._X.kicad_mod is a candidate member named ._X and is parsed like every other
+candidate. A strict enumeration reports it if it is malformed; best-effort
+enumeration reports the per-file failure while retaining usable members.
 
 The library item name is the file-name stem, not the positional name in the
 file's outer footprint record. For example, the item selected by a reference
@@ -42,8 +48,11 @@ different local name.
 
 The extension is removed once only. Thus A.B.kicad_mod identifies the item
 A.B. A reader must not treat dots in the stem as additional extensions.
-Library lookup uses the host filesystem's filename rules; portable libraries
-should therefore avoid names that differ only by case.
+Library-item identity is the exact decoded filename stem. It is case-sensitive
+and uses no ASCII-only or Unicode case folding. On a case-sensitive filesystem,
+X.kicad_mod and x.kicad_mod are distinct valid members. A portable library
+should nevertheless avoid such names because they cannot coexist on common
+case-insensitive filesystems.
 
 A .kicad_mod file contributes one footprint record. A file that cannot be
 parsed does not contribute an item. An implementation may either fail a
@@ -60,11 +69,21 @@ updated.
 
 ## Name and file-system safety
 
-A canonical writer writes an item named ITEM to ITEM.kicad_mod. It should
-require ITEM to be a portable filename stem: nonempty and free of path
-separators, colon, NUL, and characters forbidden by common host filesystems.
-It should also reject . and .. as item names. Quoting in the file's
-S-expression does not make an unsafe item name safe as a filename.
+A canonical writer writes an item named ITEM to ITEM.kicad_mod. The on-disk
+format does not impose a universal filename-length limit or a cross-platform
+reserved-name table; a reader must not reject an otherwise usable member just
+because its stem is a Windows device name or exceeds an implementation's
+temporary-file naming budget. The target filesystem decides whether a write
+can succeed.
+
+For portable new output, writers should use a nonempty stem free of path
+separators, colon, NUL, and the characters forbidden by common host
+filesystems; they should also avoid . and .., Windows reserved device names,
+and names that differ only by case. A writer may impose a documented target
+filesystem length limit, but 241 bytes is an implementation policy, not a
+KiCad format limit. Its temporary-file strategy must accommodate every name it
+claims to write. Quoting in the file's S-expression does not make an unsafe
+item name safe as a filename.
 
 Do not derive the file stem by parsing the footprint record's local name. If
 an importer must repair an unsafe legacy item name, it must choose a
@@ -86,9 +105,10 @@ does not encode an item order.
 
 A library cannot contain two distinct files with the same exact filename. On
 a case-insensitive filesystem, names which differ only by case also collide.
-When a library is moved to a platform with different case rules, a
-clean-room reader must diagnose any ambiguous item lookup rather than choosing
-an arbitrary member.
+On a case-sensitive filesystem, they remain distinct and a strict reader must
+not reject the library for that reason. A portability diagnostic is
+appropriate, but it is not a format error. No case-insensitive or Unicode-folded
+lookup is defined.
 
 ## Write behaviour
 
