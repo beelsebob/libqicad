@@ -12,9 +12,10 @@ Supported formats (the only ones currently specified):
 | `*.kicad_prl` (per-user local state, JSON) | `kicad::LocalState` | schema 7 |
 | `*.kicad_pcb` (board, S-expression) | `kicad::Board` | reads ≤ 20261018 |
 | `*.kicad_sch` (schematic, S-expression) | `kicad::Schematic` | reads ≤ 20261015 |
+| `*.kicad_dru` (custom design rules) | `kicad::CustomRules` | version 2 |
 
-A generic, lossless S-expression layer (`kicad/sexpr.hpp`) underlies the board
-and schematic codecs and can be used on its own. Value types shared by both
+A generic, lossless S-expression layer (`kicad/sexpr.hpp`) underlies the board,
+schematic and design-rules codecs and can be used on its own. Value types shared by both
 (points, strokes, text effects, paper, title blocks, groups) are in
 `kicad/drawing.hpp`.
 
@@ -70,7 +71,7 @@ for (const auto& item : board->items)
 
 ### Command-line tools
 
-`kicad_show` reads a project, board or schematic file and displays its contents. Every value present is
+`kicad_show` reads a project, board, schematic or design-rules file and displays its contents. Every value present is
 shown, with units (mm, mils, ps, Hz, internal units), enumeration names and the ERC
 pin map as a grid. Members the library preserves but does not interpret are listed
 as `[unknown]` (projects) or as compact S-expressions marked `[kept verbatim]`
@@ -82,7 +83,7 @@ values (they are reported as warnings on stderr).
 ./build/kicad_show path/to/project.kicad_pro
 ```
 
-`kicad_rw_tool` validates or round-trips any of the three file types:
+`kicad_rw_tool` validates or round-trips any of the five file types:
 
 ```bash
 ./build/kicad_rw_tool validate path/to/project.kicad_pro path/to/project.kicad_prl
@@ -257,3 +258,95 @@ specification still needs.
 * **Writer policy:** the version is always 20261015. Labels, placed symbols and
   library pins must have cardinal angles; non-cardinal angles are kept on read
   but rejected by strict writing.
+
+## Custom design-rules format (`.kicad_dru`) notes
+
+Implemented from `Design Rules File Format.md`; see
+[docs/design-rules-spec-feedback.md](docs/design-rules-spec-feedback.md) for the
+questions the specification still leaves open and the choices made meanwhile.
+
+```cpp
+auto rules = kicad::read_custom_rules("board.kicad_dru");   // Result<CustomRules>
+for (const kicad::DrcRule* rule : rules->rules())
+    for (const auto& c : rule->constraints)
+        if (c.type == kicad::DrcConstraintType::Clearance && c.min)
+            std::println("{}: clearance {}", rule->name, *c.min); // "0.2mm", "1.5mm + 2mm"
+```
+
+* **Lexical layer.** The S-expression reader with every `sexpr::ParseOptions`
+  member set: an unrecognised backslash sequence (including `\x` without a
+  hexadecimal digit) keeps its backslash, an octal escape above `\377` keeps its
+  low eight bits, and a list may begin with `(` (grouping parentheses in values).
+  A raw line break ends a quoted atom as unterminated; `"a"b` is an error.
+  Whole-line `#` comments are preserved; an inline `#` is part of an atom.
+* **Typed:** the version, rules (name, condition, layer selector, severity),
+  and every constraint form: numeric constraints with `min`/`opt`/`max` and
+  skew's `within_diff_pairs`, `min_resolved_spokes`, `zone_connection`,
+  `disallow`, `via_dangling`, `bridged_mask`, `assertion` and `return_path`.
+  `CustomRules::items` keeps rules and comments between them in order; comments
+  before a constraint stay with it; other comments in a rule go to its `extra`.
+  A repeated `condition` is accepted (all are validated) and the last one is kept.
+* **Values** are kept as written: the tokens of `min`/`opt`/`max` with their
+  original whitespace, nested lists becoming grouping parentheses, quoted tokens
+  decoded. They are parsed as the numeric expression language (digit-leading
+  decimals, no exponent, no `%`; units `mm`, `mil`, `in`, `deg`, `fs`, `ps`) and
+  checked only as KiCad checks them: unitless types (`hole_aspect_ratio`,
+  `microvia_stack_depth`, `track_angle`, `via_count`) refuse every unit, only
+  `length`, `net_chain_length`, `stub_length` and `skew` accept time units, and
+  the other (general-evaluator) types, `solder_paste_rel_margin` included, refuse
+  a lone unscaled number such as `0`, `(1)` or `+1` ("missing units"). Everything
+  else is accepted, including `-1`, `2 * 3`, `1mil + 1`, `45deg` in a length
+  constraint, non-numeric results and unlike units in comparisons and
+  arithmetic. Strict writing refuses a general-evaluator value with a number
+  lacking a unit, so neither a lone number nor the `-1` loophole is written. A
+  relative paste margin therefore cannot be written portably: strict writing
+  refuses it, and lenient writing keeps it exactly as read (it is never dropped
+  or turned into `solder_paste_abs_margin`). `analyze_drc_value()`
+  and `check_drc_value()` expose this; values are computed in mm, ps or degrees
+  where they are determined.
+* **Conditions and assertions** are validated on read with
+  `check_drc_expression()`: their syntax, `A`, `B`, `AB` (with or without a
+  member), `L` and `L.Layer`, `A.Parent`/`B.Parent`, properties, registered
+  function names (case-insensitive, with the deprecated `memberOf` and `inside*`
+  spellings), single-quoted strings without escapes, case-insensitive `null`,
+  numbers with any of the six units, and non-associative comparisons. `$` is
+  only valid inside a string: a `${Class:name}` selector selects footprints in
+  a quoted argument of `memberOfFootprint` or a courtyard function, and is
+  ordinary literal text in any other string. Function arguments are not checked, as KiCad
+  does not check them statically. `drc_arity()` gives each constraint type's
+  arity: a condition naming `B` is refused with single-item types, and `AB` too
+  except for `length`, `net_chain_length` and `skew`; assertions refuse both.
+  An empty assertion is accepted.
+* **Semantic diagnostics.** `diagnose_custom_rules()` lists what a strict
+  semantic validator may report about rules KiCad loads: ineffective value
+  clauses, values without units or of the wrong dimension, inferred or mixed
+  units, non-numeric values, function calls not matching the documented
+  signatures, deprecated function spellings, empty assertions and unvalidated
+  rules. `kicad_show` prints them as notes.
+* **Text variables.** KiCad expands project text variables before parsing. With
+  `ReadOptions::text_variables` (project-defined and any built-in names such as
+  `PROJECTNAME`) the reader does the same: once, case-sensitively, on every line
+  including comments, leaving the `${Class:name}` selector alone; an unresolved
+  variable is an error except on a comment line.
+  Without them, a rule that uses a variable is kept exactly as written as a
+  `DrcUnexpandedRule`, not validated, and written back unchanged.
+* **Validation:** strict by default. Rejected: a missing or misplaced version, an
+  unknown top-level form or rule clause, a duplicate constraint type (deprecated
+  spellings count as their current type), layer or severity, quoted constraint or
+  severity keywords (item kinds and `zone_connection` values may be quoted; a
+  quoted layer is always a layer name), malformed constraint forms, invalid
+  expressions and values. Value clauses a type does not use are accepted;
+  `intended_value_clauses()` tells them apart.
+* **Lenient reading** keeps what it cannot interpret verbatim: an unknown
+  top-level form, and a rule whose name, condition, layer or severity is invalid
+  (so that it is never applied more broadly than written), stay as `sexpr::Node`
+  items; an invalid constraint or unknown clause goes to its rule's `extra`.
+  Strict writing refuses kept material.
+* **Writer policy:** always `(version 2)` first (a newer declared version is
+  refused unless `allow_version_downgrade`), current constraint spellings, rule
+  names, conditions, assertions, layer and net names quoted, keywords unquoted,
+  value expressions unquoted when they are one atom and quoted otherwise, at most
+  one condition and no empty one, no octal escapes, and a final newline. A
+  negative spoke count, a return path without a layer or with undocumented
+  options, a general-evaluator value with a number lacking a unit and members a
+  constraint type does not use are refused by strict writing.

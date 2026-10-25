@@ -1,5 +1,6 @@
-// kicad_show: read a KiCad project (.kicad_pro), board (.kicad_pcb) or
-// schematic (.kicad_sch) file and display its contents.
+// kicad_show: read a KiCad project (.kicad_pro), board (.kicad_pcb),
+// schematic (.kicad_sch) or custom design-rules (.kicad_dru) file and display
+// its contents.
 //
 //   kicad_show [--lenient] [--normalized] FILE
 //
@@ -20,6 +21,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <variant>
 #include <vector>
 
@@ -1539,8 +1541,123 @@ void show_schematic(Printer& p, const std::filesystem::path& file, const kicad::
     }
 }
 
+// --- custom design rules -------------------------------------------------------
+
+/// A value expression, its value when it differs from the text, and a note
+/// when the constraint type does not use the clause.
+std::string fmt_drc_value(const std::string& text, bool intended) {
+    std::string out = text;
+    if (const auto info = kicad::analyze_drc_value(text); info && info->value && info->dimension) {
+        static constexpr std::array<std::string_view, 4> units = {"", " mm", " ps", "°"};
+        const std::string shown = fmt(*info->value) + std::string(units.at(static_cast<std::size_t>(*info->dimension)));
+        std::string compact = shown;
+        std::erase(compact, ' ');
+        if (shown != text && compact != text) {
+            out += " (= " + shown + ")";
+        }
+    }
+    return intended ? out : out + " [ineffective for this constraint]";
+}
+
+void show_constraint(Printer& p, const kicad::DrcConstraint& c) {
+    for (const auto& comment : c.leading_comments) {
+        p.line("#" + comment.text);
+    }
+    using T = kicad::DrcConstraintType;
+    const std::string type(kicad::to_string(c.type));
+    std::string text;
+    if (kicad::is_numeric(c.type)) {
+        const auto intended = kicad::intended_value_clauses(c.type);
+        const std::array<std::tuple<const char*, const std::optional<std::string>*, bool>, 3> values = {{
+            {"min", &c.min, intended.min}, {"opt", &c.opt, intended.opt}, {"max", &c.max, intended.max}}};
+        for (const auto& [name, value, used] : values) {
+            if (*value) {
+                text += std::string(text.empty() ? "" : ", ") + name + " " + fmt_drc_value(**value, used);
+            }
+        }
+        if (c.within_diff_pairs) {
+            text += std::string(text.empty() ? "" : ", ") + "within each differential pair";
+        }
+    } else if (c.type == T::MinResolvedSpokes && c.resolved_spokes) {
+        text = std::to_string(*c.resolved_spokes) + " spoke(s)";
+    } else if (c.type == T::ZoneConnection && c.zone_connection) {
+        text = std::string(kicad::to_string(*c.zone_connection));
+    } else if (c.type == T::Disallow) {
+        for (const auto kind : c.disallow) {
+            text += std::string(text.empty() ? "" : ", ") + std::string(kicad::to_string(kind));
+        }
+    } else if (c.type == T::Assertion && c.expression) {
+        text = *c.expression;
+    } else if (c.type == T::ReturnPath) {
+        text = c.layer ? "reference layer " + fmt(*c.layer) : "no reference layer";
+        if (c.net) {
+            text += ", nets " + fmt(*c.net);
+        }
+    } else {
+        text = "present";
+    }
+    p.line(std::format("{}: {}", type, text.empty() ? "(no values)" : text));
+    show_verbatim(p, c.extra);
+}
+
+void show_custom_rules(Printer& p, const std::filesystem::path& file, const kicad::CustomRules& rules) {
+    for (const auto& c : rules.leading_comments) {
+        p.line("#" + c.text);
+    }
+    p.section(std::format("Design rules {}", file.filename().string()), [&] {
+        p.line(std::format("format version: {}", rules.version));
+        for (const auto& item : rules.items) {
+            if (const auto* node = std::get_if<kicad::sexpr::Node>(&item)) {
+                p.line(node->is_comment() ? "#" + node->comment().text : "[kept verbatim] " + fmt(*node));
+                continue;
+            }
+            if (const auto* unexpanded = std::get_if<kicad::DrcUnexpandedRule>(&item)) {
+                std::string names;
+                for (const auto& v : unexpanded->variables) {
+                    names += (names.empty() ? "${" : ", ${") + v + "}";
+                }
+                p.section("Rule using text variables " + names + " (not validated)",
+                          [&] { p.line("[kept verbatim] " + fmt(kicad::sexpr::Node(unexpanded->rule))); });
+                continue;
+            }
+            const auto& rule = std::get<kicad::DrcRule>(item);
+            p.section("Rule " + fmt(rule.name), [&] {
+                if (rule.condition) {
+                    const auto info = kicad::check_drc_expression(*rule.condition);
+                    p.line("condition: " + *rule.condition +
+                           (info && (info->refers_to_b || info->refers_to_ab) ? " (tests pairs of items)" : ""));
+                } else {
+                    p.line("condition: (unconditional)");
+                }
+                if (rule.layer) {
+                    switch (rule.layer->kind) {
+                    case kicad::DrcLayerKind::Outer: p.line("layer: outer copper layers"); break;
+                    case kicad::DrcLayerKind::Inner: p.line("layer: inner copper layers"); break;
+                    case kicad::DrcLayerKind::Named: p.line("layer: " + fmt(rule.layer->name)); break;
+                    }
+                }
+                p.line(std::format("severity: {}{}", kicad::to_string(rule.severity.value_or(kicad::DrcSeverity::Error)),
+                                   rule.severity ? "" : " (default)"));
+                for (const auto& c : rule.constraints) {
+                    show_constraint(p, c);
+                }
+                show_verbatim(p, rule.extra);
+            });
+        }
+        // Findings KiCad accepts but a strict semantic validator may report.
+        if (const auto notes = kicad::diagnose_custom_rules(rules); !notes.empty()) {
+            p.section("Notes (accepted by KiCad)", [&] {
+                for (const auto& note : notes) {
+                    p.line(note.message);
+                }
+            });
+        }
+    });
+}
+
 int usage() {
-    std::cerr << "usage: kicad_show [--lenient] [--normalized] FILE.kicad_pro|FILE.kicad_pcb|FILE.kicad_sch\n";
+    std::cerr << "usage: kicad_show [--lenient] [--normalized] "
+                 "FILE.kicad_pro|FILE.kicad_pcb|FILE.kicad_sch|FILE.kicad_dru\n";
     return 2;
 }
 
@@ -1613,6 +1730,24 @@ int main(int argc, char* argv[]) {
             return EXIT_SUCCESS;
         }
         show_schematic(printer, *file, result->value);
+        return EXIT_SUCCESS;
+    }
+
+    if (file->extension() == ".kicad_dru") {
+        const auto result = kicad::read_custom_rules(*file, options);
+        if (!result) {
+            return fail(result.error());
+        }
+        print_diagnostics(result->diagnostics);
+        if (normalized) {
+            const auto text = kicad::serialize_custom_rules(result->value, write_options);
+            if (!text) {
+                return fail(text.error());
+            }
+            std::cout << *text;
+            return EXIT_SUCCESS;
+        }
+        show_custom_rules(printer, *file, result->value);
         return EXIT_SUCCESS;
     }
 

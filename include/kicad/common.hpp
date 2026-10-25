@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -71,6 +72,15 @@ struct ReadOptions {
     /// Instance data converted from legacy root stores is filed under this
     /// project name (empty when there is no project context).
     std::string project_name{};
+    /// Custom design rules only: the text variables of the board and project,
+    /// including the resolver's built-in names (PROJECTNAME, CURRENT_DATE,
+    /// VCSHASH, VARIANTNAME, ...) the caller wants available.  When given,
+    /// every `${NAME}` on every line (except the `${Class:name}` selector) is
+    /// replaced once, case-sensitively, before the file is parsed, as KiCad
+    /// does; an unresolved one is an error unless it is on a comment line.
+    /// When absent, a rule that uses a text variable is kept as written and
+    /// not validated.
+    std::optional<std::map<std::string, std::string>> text_variables{};
 };
 
 struct WriteOptions {

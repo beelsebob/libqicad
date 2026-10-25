@@ -126,7 +126,7 @@ int hex_value(char ch) noexcept {
 
 class Parser {
 public:
-    explicit Parser(std::string_view text) : text_(text) {}
+    Parser(std::string_view text, const ParseOptions& options) : text_(text), options_(options) {}
 
     Result<std::vector<Node>> run() {
         std::vector<Node> top;
@@ -160,7 +160,16 @@ public:
                     return fail(here, "unterminated list");
                 }
                 if (text_[pos_] == '(' || text_[pos_] == ')' || text_[pos_] == '"') {
-                    return fail(position(), "a list must begin with a head atom");
+                    if (!options_.allow_headless_lists) {
+                        return fail(position(), "a list must begin with a head atom");
+                    }
+                    // A list with no head: its first element is an argument.
+                    List list;
+                    list.position = here;
+                    list.args = std::move(pending_comments_);
+                    pending_comments_.clear();
+                    stack.push_back(std::move(list));
+                    continue;
                 }
                 List list(read_atom_text());
                 list.position = here;
@@ -325,6 +334,9 @@ private:
                     ++column_;
                     ++count;
                 }
+                if (code > 0xFF && options_.wrap_octal_escapes) {
+                    code &= 0xFF;
+                }
                 if (code > 0xFF) {
                     return std::unexpected(Error{ErrorCode::InvalidSyntax,
                                                  location(escape_at.line, escape_at.column) +
@@ -344,12 +356,20 @@ private:
                     ++column_;
                     ++count;
                 }
+                if (count == 0 && options_.keep_unknown_escapes) {
+                    value += "\\x";
+                    continue;
+                }
                 if (count == 0) {
                     return std::unexpected(Error{ErrorCode::InvalidSyntax,
                                                  location(escape_at.line, escape_at.column) +
                                                      ": \\x must be followed by a hexadecimal digit"});
                 }
                 value.push_back(static_cast<char>(code));
+                continue;
+            }
+            if (options_.keep_unknown_escapes) {
+                value.push_back('\\'); // the next character is read normally
                 continue;
             }
             return std::unexpected(Error{ErrorCode::InvalidSyntax,
@@ -365,6 +385,7 @@ private:
     }
 
     std::string_view text_;
+    ParseOptions options_;
     std::size_t pos_ = 0;
     std::size_t line_ = 1;
     std::size_t column_ = 1;
@@ -415,7 +436,9 @@ std::optional<std::size_t> first_invalid_utf8(std::string_view text) {
 
 } // namespace
 
-Result<std::vector<Node>> parse(std::string_view text) {
+Result<std::vector<Node>> parse(std::string_view text) { return parse(text, ParseOptions{}); }
+
+Result<std::vector<Node>> parse(std::string_view text, const ParseOptions& options) {
     if (text.starts_with("\xEF\xBB\xBF")) {
         text.remove_prefix(3); // UTF-8 byte-order mark
     }
@@ -424,7 +447,7 @@ Result<std::vector<Node>> parse(std::string_view text) {
         return std::unexpected(
             Error{ErrorCode::InvalidEncoding, location(p.line, p.column) + ": text is not valid UTF-8"});
     }
-    return Parser(text).run();
+    return Parser(text, options).run();
 }
 
 // --- writer --------------------------------------------------------------------
@@ -560,7 +583,9 @@ private:
         out.push_back('(');
         out += l.head;
         for (const auto& a : l.args) {
-            out.push_back(' ');
+            if (out.back() != '(') {
+                out.push_back(' ');
+            }
             if (auto error = a.is_atom() ? atom(a.atom(), out) : flat(a.list(), out)) {
                 return error;
             }
@@ -570,7 +595,7 @@ private:
     }
 
     std::optional<Error> list(const List& l, std::size_t depth, std::string& out) {
-        if (!valid_atom(l.head)) {
+        if (!l.head.empty() && !valid_atom(l.head)) {
             return Error{ErrorCode::InvalidValue, "\"" + l.head + "\" is not a valid list head"};
         }
         const std::size_t line_start = out.rfind('\n') == std::string::npos ? 0 : out.rfind('\n') + 1;
@@ -590,7 +615,7 @@ private:
             if (a.is_atom()) {
                 // Atoms continue the current line, so one never starts a line
                 // (where a leading '#' would turn it into a comment).
-                if (!out.empty() && out.back() != '\n' && out.back() != ' ') {
+                if (!out.empty() && out.back() != '\n' && out.back() != ' ' && out.back() != '(') {
                     out.push_back(' ');
                 }
                 if (auto error = atom(a.atom(), out)) {
