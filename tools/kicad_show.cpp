@@ -1,7 +1,7 @@
 // kicad_show: read a KiCad project (.kicad_pro), board (.kicad_pcb),
 // footprint (.kicad_mod), schematic (.kicad_sch), symbol library
-// (.kicad_sym), custom design-rules (.kicad_dru), worksheet (.kicad_wks) or
-// jobset (.kicad_jobset) file, a library table (fp-lib-table, sym-lib-table), or a footprint
+// (.kicad_sym), custom design-rules (.kicad_dru), worksheet (.kicad_wks),
+// jobset (.kicad_jobset) or database library (.kicad_dbl) file, a library table (fp-lib-table, sym-lib-table), or a footprint
 // (.pretty) or symbol (.kicad_symdir) library directory, and display its
 // contents.
 //
@@ -2089,10 +2089,75 @@ void show_jobset(Printer& p, const std::filesystem::path& file, const kicad::Job
     });
 }
 
+void show_database_library(Printer& p, const std::filesystem::path& file, const kicad::DatabaseLibrary& d) {
+    p.section(std::format("Database library {}", file.filename().string()), [&] {
+        p.line(std::format("schema version: {}{}", d.version,
+                           d.is_newer_version() ? " (newer than this library understands)" : ""));
+        p.field("filename", d.filename);
+        p.unknown(d.meta_extra);
+        p.field("name", d.name);
+        p.field("description", d.description);
+        p.line("globally unique keys: " + fmt(d.globally_unique_keys.value_or(false)));
+        const auto& s = d.source;
+        p.section("Source " + fmt(s.type_or_default()), [&] {
+            p.field("dsn", s.dsn);
+            p.field("username", s.username);
+            if (s.password) {
+                // Never displayed.
+                p.line(s.password->empty() ? "password: (empty)" : "password: (stored in the file)");
+            }
+            p.field("connection string", s.connection_string);
+            p.line("connects with: " + std::string(s.uses_connection_string() ? "connection string" : "DSN"));
+            p.line(std::format("timeout: {} s", s.timeout_or_default()));
+            p.unknown(s.extra);
+        });
+        p.section("Cache", [&] {
+            p.line(std::format("max size: {} result set(s)", d.cache.max_size_or_default()));
+            p.line(std::format("max age: {} s", d.cache.max_age_or_default()));
+            p.unknown(d.cache.extra);
+        });
+        p.line(std::format("{} table mapping(s)", d.libraries.size()));
+        for (const auto& t : d.libraries) {
+            p.section(std::format("Table mapping {} (table {})", fmt(t.name), fmt(t.table)), [&] {
+                p.line("key column: " + fmt(t.key));
+                p.line("symbol names: " + fmt(kicad::database_symbol_name(d, t, "KEY")) + " (KEY sanitized)");
+                p.line("symbols column: " + fmt(t.symbols));
+                p.line("footprints column: " + fmt(t.footprints));
+                p.field("pins column", t.pins);
+                const auto& props = t.properties;
+                p.section("Property columns", [&] {
+                    p.field("description", props.description);
+                    p.field("footprint filters", props.footprint_filters);
+                    p.field("keywords", props.keywords);
+                    p.field("exclude from sim", props.exclude_from_sim);
+                    p.field("exclude from BOM", props.exclude_from_bom);
+                    p.field("exclude from board", props.exclude_from_board);
+                    p.unknown(props.extra);
+                });
+                for (const auto& f : t.fields) {
+                    const std::string note = t.applies(f) ? "" : " (ignored: the footprints column)";
+                    p.section(std::format("Field {} from column {}{}", fmt(f.name), fmt(f.column), note), [&] {
+                        p.field("visible on add", f.visible_on_add);
+                        p.field("visible in chooser", f.visible_in_chooser);
+                        p.field("show name", f.show_name);
+                        p.field("inherit properties", f.inherit_properties);
+                        p.unknown(f.extra);
+                    });
+                }
+                p.unknown(t.extra);
+            });
+        }
+        for (const auto& problem : kicad::database_mapping_problems(d)) {
+            p.line("[mapping problem] " + problem.message);
+        }
+        p.unknown(d.extra);
+    });
+}
+
 int usage() {
     std::cerr << "usage: kicad_show [--lenient] [--normalized] "
                  "FILE.kicad_pro|FILE.kicad_pcb|FILE.kicad_mod|FILE.kicad_sch|FILE.kicad_sym|FILE.kicad_dru|FILE.kicad_wks|"
-                 "FILE.kicad_jobset|"
+                 "FILE.kicad_jobset|FILE.kicad_dbl|"
                  "fp-lib-table|sym-lib-table|DIRECTORY.pretty|DIRECTORY.kicad_symdir\n";
     return 2;
 }
@@ -2332,6 +2397,24 @@ int main(int argc, char* argv[]) {
             return EXIT_SUCCESS;
         }
         show_jobset(printer, *file, result->value);
+        return EXIT_SUCCESS;
+    }
+
+    if (file->extension() == ".kicad_dbl") {
+        const auto result = kicad::read_database_library(*file, options);
+        if (!result) {
+            return fail(result.error());
+        }
+        print_diagnostics(result->diagnostics);
+        if (normalized) {
+            const auto text = kicad::serialize_database_library(result->value, write_options);
+            if (!text) {
+                return fail(text.error());
+            }
+            std::cout << *text;
+            return EXIT_SUCCESS;
+        }
+        show_database_library(printer, *file, result->value);
         return EXIT_SUCCESS;
     }
 

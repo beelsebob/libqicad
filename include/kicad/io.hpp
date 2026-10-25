@@ -1,9 +1,10 @@
 // Reading, writing and validating KiCad project (`.kicad_pro`), local state
 // (`.kicad_prl`), board (`.kicad_pcb`), footprint (`.kicad_mod`), schematic
 // (`.kicad_sch`), symbol library (`.kicad_sym`), custom design-rules
-// (`.kicad_dru`), worksheet (`.kicad_wks`) and jobset (`.kicad_jobset`)
-// documents, footprint (`.pretty`) and symbol (`.kicad_symdir`) library
-// directories, and library tables (`fp-lib-table`, `sym-lib-table`).
+// (`.kicad_dru`), worksheet (`.kicad_wks`), jobset (`.kicad_jobset`) and
+// database library (`.kicad_dbl`) documents, footprint (`.pretty`) and symbol
+// (`.kicad_symdir`) library directories, and library tables (`fp-lib-table`,
+// `sym-lib-table`).
 //
 // Every fallible function returns std::expected<T, kicad::Error>.  The
 // single-argument parse/read overloads are strict; the overloads taking
@@ -19,6 +20,7 @@
 #include "kicad/board.hpp"
 #include "kicad/common.hpp"
 #include "kicad/custom_rules.hpp"
+#include "kicad/database_library.hpp"
 #include "kicad/footprint_library.hpp"
 #include "kicad/jobset.hpp"
 #include "kicad/library_table.hpp"
@@ -574,5 +576,56 @@ namespace kicad {
 
 /// Every problem strict writing would report for this jobset.
 [[nodiscard]] std::vector<Error> validate_jobset(const Jobset& jobset);
+
+// --- .kicad_dbl -------------------------------------------------------------
+//
+// See database_library.hpp.  `//` and `/* */` comments are accepted.  Strict
+// reading refuses a root that is not an object, a missing `meta` or
+// `meta.version` (or one that is not a non-negative integer), a `libraries`
+// that is not an array, a table or field entry that is not an object, a known
+// member of the wrong JSON type, and two tables sharing a nonempty name
+// (DuplicateEntry).  Other missing members take their defaults (empty for the
+// members canonical output requires); database_mapping_problems() reports
+// what must still be filled in before a database is used.  Lenient reading
+// keeps a wrongly typed member in its object's `extra`, keeps duplicate
+// names, and drops a non-object table or field entry, with diagnostics.  A
+// version-0 descriptor is upgraded: its `ki_description` and `ki_fp_filters`
+// field records supply the table properties (the last one wins) and remain
+// ordinary fields.  A newer version is read and marked (is_newer_version(),
+// and a diagnostic in lenient mode).
+//
+// Writing produces meta.version database_library_versions::current, every
+// table's required members and its properties and fields, and only the
+// defaulted scalars that are present; tables and fields keep their order, and
+// no comments are written.  Strict writing refuses what strict reading
+// refuses, a `/` in a sub-library name and a negative cache value.  A
+// descriptor read from (or a file declaring) a newer version is refused
+// unless options allow the downgrade, and even then (ConversionRefused) when
+// it holds members this library does not interpret.  The stored password is
+// written unless options omit it.
+
+[[nodiscard]] Result<DatabaseLibrary> parse_database_library(std::string_view text);
+[[nodiscard]] Result<ReadResult<DatabaseLibrary>> parse_database_library(std::string_view text,
+                                                                         const ReadOptions& options);
+[[nodiscard]] Result<ReadResult<DatabaseLibrary>> database_library_from_json(const Json& document,
+                                                                             const ReadOptions& options = {});
+
+/// Read a file whose name ends in ".kicad_dbl".
+[[nodiscard]] Result<DatabaseLibrary> read_database_library(const std::filesystem::path& path);
+[[nodiscard]] Result<ReadResult<DatabaseLibrary>> read_database_library(const std::filesystem::path& path,
+                                                                        const ReadOptions& options);
+
+[[nodiscard]] Result<Json> database_library_to_json(const DatabaseLibrary& library, const WriteOptions& options = {});
+[[nodiscard]] Result<std::string> serialize_database_library(const DatabaseLibrary& library,
+                                                             const WriteOptions& options = {});
+
+/// Write atomically to a file whose name ends in ".kicad_dbl".  An existing
+/// file declaring a newer schema version is not overwritten unless options
+/// allow the downgrade.
+[[nodiscard]] Result<void> write_database_library(const std::filesystem::path& path, const DatabaseLibrary& library,
+                                                  const WriteOptions& options = {});
+
+/// Every problem strict writing would report for this descriptor.
+[[nodiscard]] std::vector<Error> validate_database_library(const DatabaseLibrary& library);
 
 } // namespace kicad

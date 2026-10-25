@@ -20,6 +20,7 @@ Supported formats (the only ones currently specified):
 | `fp-lib-table`, `sym-lib-table` (library tables) | `kicad::LibraryTable` | writes 7, reads any |
 | `*.kicad_wks` (worksheet / drawing sheet, S-expression) | `kicad::Worksheet` | writes 20231118, reads ≤ 20231118 and legacy `page_layout` |
 | `*.kicad_jobset` (jobset, JSON) | `kicad::Jobset` | schema 1 |
+| `*.kicad_dbl` (database library descriptor, JSON) | `kicad::DatabaseLibrary` | writes 1, reads 0 and 1 (newer read as 1) |
 
 A generic, lossless S-expression layer (`kicad/sexpr.hpp`) underlies the board,
 footprint, schematic, symbol-library, design-rules and worksheet codecs and can be used on its own. Value types shared by both
@@ -78,7 +79,7 @@ for (const auto& item : board->items)
 
 ### Command-line tools
 
-`kicad_show` reads a project, board, footprint, schematic, symbol-library, design-rules, worksheet or jobset file, a library table (`fp-lib-table`, `sym-lib-table`), or a footprint (`.pretty`) or symbol (`.kicad_symdir`) library directory, and displays its contents. Every value present is
+`kicad_show` reads a project, board, footprint, schematic, symbol-library, design-rules, worksheet, jobset or database-library file, a library table (`fp-lib-table`, `sym-lib-table`), or a footprint (`.pretty`) or symbol (`.kicad_symdir`) library directory, and displays its contents. Every value present is
 shown, with units (mm, mils, ps, Hz, internal units), enumeration names and the ERC
 pin map as a grid. Members the library preserves but does not interpret are listed
 as `[unknown]` (projects) or as compact S-expressions marked `[kept verbatim]`
@@ -90,7 +91,7 @@ values (they are reported as warnings on stderr).
 ./build/kicad_show path/to/project.kicad_pro
 ```
 
-`kicad_rw_tool` validates or round-trips any of the nine file types (footprints
+`kicad_rw_tool` validates or round-trips any of the ten file types (footprints
 keep their board-instance members), library tables, footprint library directories (whose items
 are written in library context into the output directory) and symbol library
 directories (any directory named `*.kicad_symdir`; written member by member
@@ -931,3 +932,76 @@ for (const auto& entry : jobset->outputs)
   jobset read from (or a file declaring) a newer version is refused unless
   `allow_version_downgrade`. `make_job()` and `make_jobset_output()` create
   records with fresh canonical ids (an archive with format `zip`).
+
+## Database library format (`.kicad_dbl`) notes
+
+Implemented from `Database Library File Format.md`, including its answers to
+the questions in
+[docs/database-library-spec-feedback.md](docs/database-library-spec-feedback.md).
+
+```cpp
+auto dbl = kicad::read_database_library("parts.kicad_dbl");   // Result<DatabaseLibrary>
+for (const auto& table : dbl->libraries)
+    for (const auto& field : table.fields)
+        if (table.applies(field))
+            std::println("{}: column {} -> field {}", table.name, field.column, field.name);
+for (const auto& problem : kicad::database_mapping_problems(*dbl))
+    std::println("{}", problem.message);
+```
+
+* **Scope.** The descriptor only: nothing connects to a database. The helpers
+  cover what the descriptor itself defines:
+  * `split_database_list()` splits a column value on `;`, tab, CR or LF. Empty
+    items are dropped, and nothing is trimmed.
+  * `DatabaseSource::resolved_connection_string()` replaces each exact
+    `${CWD}` with the descriptor's lexically normalized directory, with no
+    trailing separator. The path passed in must be absolute.
+  * `database_symbol_name()` gives a row's symbol name: the sub-library name,
+    `/` and the key with `<>":\`, tab, LF and CR replaced by `_`
+    (`sanitize_database_key()`). With `globally_unique_keys`, it is the
+    sanitized key alone.
+  * `DatabaseTableMapping::applies()` reports whether a field mapping is
+    applied. A `Footprint` mapping of the `footprints` column is not.
+* **Lexical layer.** JSON, with `//` and `/* */` comments accepted on reading.
+  The writer never emits comments. Duplicate member names fail.
+* **Typed:** `meta` (version, advisory `filename`), root name, description,
+  `source`, `libraries`, `cache` and `globally_unique_keys`, and in each table
+  the five required columns, `pins`, `properties` and `fields`. Scalars with a
+  documented default are optional: absent means the default
+  (`*_or_default()`), and is not written. Zero is an ordinary value. Unknown
+  members at every level are kept in `extra`.
+* **Validation:** strict by default. Rejected:
+  * a root that is not an object;
+  * a missing `meta` or `meta.version`, or a version that is not a
+    non-negative integer;
+  * a `libraries` that is not an array;
+  * a table or field entry that is not an object;
+  * any known member of the wrong JSON type;
+  * two tables sharing a nonempty name (DuplicateEntry).
+
+  Other missing members take their defaults. The required table and field
+  members are then empty, and `database_mapping_problems()` reports them,
+  along with duplicate names. Those are mapping problems, and they do not stop
+  reading or writing. Lenient reading keeps a wrongly typed member in its
+  object's `extra` (and writes it back), keeps duplicate names, and drops a
+  non-object table or field entry, each with a diagnostic.
+* **Versions.** Version 0 is upgraded. Each `ki_description` or
+  `ki_fp_filters` field record transfers its column into
+  `properties.description` or `properties.footprint_filters`. Records are
+  processed in order, so the last one wins, even over a property already
+  present. The records remain ordinary fields and are written. A newer version
+  is read and marked (`is_newer_version()`, plus a diagnostic in lenient
+  mode), with all unknown material kept. It is rewritten as version 1 only
+  with `allow_version_downgrade`, and only when no object holds members this
+  library does not interpret. A member counts as uninterpreted if version 1
+  doesn't define it, or if it has the wrong value type. Otherwise the write
+  fails with ConversionRefused. Overwriting a file
+  that declares a newer version also needs `allow_version_downgrade`.
+* **Writer policy:** `meta.version` 1; every table's name, table, key, symbols
+  and footprints, even when empty; its `properties` object and `fields` array;
+  and the optional scalars that are present. Table and field order is kept.
+  Strict writing also refuses a `/` in a sub-library name and a negative cache
+  value. `timeout_seconds` has no range.
+* **Password.** `source.password` is kept as read and written back, unless
+  `WriteOptions::omit_database_password` is set. The library never reads a
+  credential store, and `kicad_show` never displays the password.

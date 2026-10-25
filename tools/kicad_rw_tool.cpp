@@ -4,7 +4,7 @@
 //   kicad_rw_tool roundtrip [--lenient] INPUT OUTPUT
 //
 // FILE / INPUT / OUTPUT must end in .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_mod, .kicad_sch,
-// .kicad_sym, .kicad_dru, .kicad_wks or .kicad_jobset, be named fp-lib-table or sym-lib-table, or be a library directory: a symbol library if its name ends in
+// .kicad_sym, .kicad_dru, .kicad_wks, .kicad_jobset or .kicad_dbl, be named fp-lib-table or sym-lib-table, or be a library directory: a symbol library if its name ends in
 // .kicad_symdir, a footprint library otherwise.  A footprint file is round-tripped with its
 // board-instance members; a footprint library's items are written in library context into
 // OUTPUT (created if missing), leaving other files there alone.  A symbol library is written
@@ -255,9 +255,17 @@ bool handle(const fs::path& input, const std::optional<fs::path>& output, const 
                 return kicad::write_jobset(p, v, o);
             });
     }
+    if (extension == ".kicad_dbl") {
+        return process_file<kicad::DatabaseLibrary>(
+            input, output, options,
+            [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::read_database_library(p, o); },
+            [](const fs::path& p, const kicad::DatabaseLibrary& v, const kicad::WriteOptions& o) {
+                return kicad::write_database_library(p, v, o);
+            });
+    }
     std::cerr << input.string()
               << ": not a .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_mod, .kicad_sch, .kicad_sym, .kicad_dru, "
-                 ".kicad_wks or .kicad_jobset file, "
+                 ".kicad_wks, .kicad_jobset or .kicad_dbl file, "
                  "a library table (fp-lib-table, sym-lib-table) or a library directory\n";
     return false;
 }

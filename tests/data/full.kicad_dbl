@@ -1,0 +1,78 @@
+{
+  "meta": {
+    "version": 1,
+    "filename": "parts.kicad_dbl",
+    "generator_note": "kept"
+  },
+  "name": "Company parts",
+  "description": "Parts from the company database",
+  "source": {
+    "type": "odbc",
+    "dsn": "parts-dsn",
+    "username": "reader",
+    "connection_string": "Driver={SQLite3};Database=${CWD}/parts.sqlite",
+    "timeout_seconds": 5,
+    "driver_hint": "sqlite"
+  },
+  "libraries": [
+    {
+      "name": "Resistors",
+      "table": "resistors",
+      "key": "Part ID",
+      "symbols": "Symbols",
+      "footprints": "Footprints",
+      "pins": "Pin Map",
+      "properties": {
+        "description": "Description",
+        "footprint_filters": "Footprint Filters",
+        "keywords": "Keywords",
+        "exclude_from_sim": "No Sim",
+        "exclude_from_bom": "No BOM",
+        "exclude_from_board": "No Board"
+      },
+      "fields": [
+        {
+          "column": "MPN",
+          "name": "Manufacturer Part",
+          "visible_on_add": false,
+          "visible_in_chooser": true,
+          "show_name": false,
+          "inherit_properties": false
+        },
+        {
+          "column": "Value",
+          "name": "Value",
+          "visible_on_add": true,
+          "visible_in_chooser": true,
+          "show_name": false
+        },
+        {
+          "column": "Footprints",
+          "name": "Footprint"
+        },
+        {
+          "column": "Datasheet",
+          "name": "Datasheet",
+          "inherit_properties": true,
+          "display_hint": 3
+        }
+      ],
+      "colour": "red"
+    },
+    {
+      "name": "Capacitors",
+      "table": "capacitors",
+      "key": "Part ID",
+      "symbols": "Symbols",
+      "footprints": "Footprints"
+    }
+  ],
+  "cache": {
+    "max_size": 0,
+    "max_age": 120
+  },
+  "globally_unique_keys": false,
+  "vendor_extension": {
+    "anything": [1, 2, 3]
+  }
+}

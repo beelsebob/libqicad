@@ -40,6 +40,7 @@ add_library(kicad_rw
     src/custom_rules_diagnostics.cpp
     src/custom_rules_reader.cpp
     src/custom_rules_writer.cpp
+    src/database_library.cpp
     src/drc_expression.cpp
     src/footprint_library.cpp
     src/library_table.cpp
@@ -209,6 +210,14 @@ if(KICAD_RW_BUILD_TESTS)
         add_test(NAME kicad_show_jobset_normalized COMMAND kicad_show --normalized ${jobset_fixture})
         set_tests_properties(kicad_show_jobset_normalized PROPERTIES PASS_REGULAR_EXPRESSION "\"format\": \"zip\"")
         add_test(NAME kicad_rw_tool_jobset COMMAND kicad_rw_tool validate ${jobset_fixture})
+        set(dbl_fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_dbl)
+        add_test(NAME kicad_show_database_library COMMAND kicad_show ${dbl_fixture})
+        set_tests_properties(kicad_show_database_library PROPERTIES PASS_REGULAR_EXPRESSION
+                             "Field \"Footprint\" from column \"Footprints\" \\(ignored")
+        add_test(NAME kicad_show_database_library_normalized COMMAND kicad_show --normalized ${dbl_fixture})
+        set_tests_properties(kicad_show_database_library_normalized PROPERTIES PASS_REGULAR_EXPRESSION
+                             "\"timeout_seconds\": 5")
+        add_test(NAME kicad_rw_tool_database_library COMMAND kicad_rw_tool validate ${dbl_fixture})
         add_test(NAME kicad_show_wrong_type COMMAND kicad_show ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_prl)
         set_tests_properties(kicad_show_wrong_type PROPERTIES WILL_FAIL TRUE)
     endif()

@@ -4,6 +4,7 @@
 #include "kicad/board.hpp"
 #include "kicad/common.hpp"
 #include "kicad/custom_rules.hpp"
+#include "kicad/database_library.hpp"
 #include "kicad/drawing.hpp"
 #include "kicad/footprint_library.hpp"
 #include "kicad/io.hpp"

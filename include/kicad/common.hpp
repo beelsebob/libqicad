@@ -99,6 +99,9 @@ struct WriteOptions {
     /// Local-state (.kicad_prl) only: omit the `git` object, which may hold
     /// sensitive local configuration.
     bool omit_git_settings = false;
+    /// Database libraries (.kicad_dbl) only: omit `source.password`, which is
+    /// sensitive, even when the descriptor holds one.
+    bool omit_database_password = false;
     /// Footprint-library files (.kicad_mod) only: also write the members that
     /// describe a footprint placed on a board or a particular copy of it
     /// (placement transform, `placed`, schematic path and sheet data, net,
