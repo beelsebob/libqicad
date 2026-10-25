@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "detail/files.hpp"
 #include "kicad/common.hpp"
 #include "kicad/symbol_library.hpp"
 
@@ -23,9 +24,6 @@ Result<ReadResult<SymbolLibrary>> read_symbol_library_member(const std::filesyst
 /// existing library declaring a newer format version, unless downgrading is
 /// allowed.
 std::optional<Error> check_symbol_library_overwrite(const std::filesystem::path& path, bool allow_downgrade);
-
-/// Replace `path` with `text` atomically, as every writer does.
-Result<void> write_file_atomically(const std::filesystem::path& path, const std::string& text);
 
 /// As validate_symbol_library.
 std::vector<Error> validate_symbol_library_member(const SymbolLibrary& library);

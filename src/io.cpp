@@ -10,6 +10,7 @@
 
 #include "detail/board.hpp"
 #include "detail/custom_rules.hpp"
+#include "detail/files.hpp"
 #include "detail/schematic.hpp"
 #include "detail/symbol_library_member.hpp"
 #include "detail/reader.hpp"
@@ -1170,6 +1171,10 @@ Result<ReadResult<SymbolLibrary>> read_symbol_library_member(const std::filesyst
 std::optional<Error> check_symbol_library_overwrite(const std::filesystem::path& path, bool allow_downgrade) {
     return check_existing_sexpr_version(path, "kicad_symbol_lib", sym_versions::current, "symbol library",
                                         allow_downgrade);
+}
+
+Result<std::string> read_file(const std::filesystem::path& path) {
+    return read_text_file(path);
 }
 
 Result<void> write_file_atomically(const std::filesystem::path& path, const std::string& text) {

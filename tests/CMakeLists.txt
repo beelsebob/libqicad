@@ -8,6 +8,7 @@ add_executable(kicad_rw_tests
     test_board.cpp
     test_footprint.cpp
     test_footprint_library.cpp
+    test_library_table.cpp
     test_schematic.cpp
     test_symbol_library.cpp
     test_symbol_library_directory.cpp

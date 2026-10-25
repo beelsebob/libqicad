@@ -1,8 +1,8 @@
 // kicad_show: read a KiCad project (.kicad_pro), board (.kicad_pcb),
 // footprint (.kicad_mod), schematic (.kicad_sch), symbol library
-// (.kicad_sym) or custom design-rules (.kicad_dru) file, or a footprint
-// (.pretty) or symbol (.kicad_symdir) library directory, and display its
-// contents.
+// (.kicad_sym) or custom design-rules (.kicad_dru) file, a library table
+// (fp-lib-table, sym-lib-table), or a footprint (.pretty) or symbol
+// (.kicad_symdir) library directory, and display its contents.
 //
 //   kicad_show [--lenient] [--normalized] FILE|DIRECTORY
 //
@@ -1882,10 +1882,48 @@ void show_custom_rules(Printer& p, const std::filesystem::path& file, const kica
     });
 }
 
+void show_library_table(Printer& p, const std::filesystem::path& file, const kicad::LibraryTable& table) {
+    const bool footprints = table.kind == kicad::LibraryTableKind::Footprint;
+    p.section(std::format("{} library table {}", footprints ? "Footprint" : "Symbol", file.filename().string()), [&] {
+        p.line(table.version ? std::format("version: {}", *table.version) : "version: (none)");
+        p.line(std::format("{} row(s)", table.rows.size()));
+        for (const auto& row : table.rows) {
+            p.section(row.name ? "Library " + fmt(*row.name) : "Library (no name)", [&] {
+                if (row.type) {
+                    std::string note;
+                    switch (kicad::library_backend(table.kind, *row.type)) {
+                    case kicad::LibraryBackend::KiCad: note = " (native)"; break;
+                    case kicad::LibraryBackend::Table: note = " (nested table)"; break;
+                    case kicad::LibraryBackend::Other: note = " (not implemented here)"; break;
+                    }
+                    p.line("type: " + fmt(*row.type) + note);
+                }
+                p.field("uri", row.uri);
+                if (!row.options.empty()) {
+                    p.section("options " + fmt(row.options), [&] {
+                        for (const auto& [name, value] : kicad::parse_library_options(row.options)) {
+                            p.line(std::format("{} = {}", fmt(name), fmt(value)));
+                        }
+                    });
+                }
+                if (!row.description.empty()) {
+                    p.line("description: " + fmt(row.description));
+                }
+                if (row.disabled) {
+                    p.line("disabled");
+                }
+                if (row.hidden) {
+                    p.line("hidden");
+                }
+            });
+        }
+    });
+}
+
 int usage() {
     std::cerr << "usage: kicad_show [--lenient] [--normalized] "
                  "FILE.kicad_pro|FILE.kicad_pcb|FILE.kicad_mod|FILE.kicad_sch|FILE.kicad_sym|FILE.kicad_dru|"
-                 "DIRECTORY.pretty|DIRECTORY.kicad_symdir\n";
+                 "fp-lib-table|sym-lib-table|DIRECTORY.pretty|DIRECTORY.kicad_symdir\n";
     return 2;
 }
 
@@ -1977,6 +2015,24 @@ int main(int argc, char* argv[]) {
             return EXIT_SUCCESS;
         }
         show_footprint_library(printer, *file, result->value);
+        return EXIT_SUCCESS;
+    }
+
+    if (const auto kind = kicad::library_table_kind_of(*file)) {
+        const auto result = kicad::read_library_table(*file, *kind, options);
+        if (!result) {
+            return fail(result.error());
+        }
+        print_diagnostics(result->diagnostics);
+        if (normalized) {
+            const auto text = kicad::serialize_library_table(result->value, write_options);
+            if (!text) {
+                return fail(text.error());
+            }
+            std::cout << *text;
+            return EXIT_SUCCESS;
+        }
+        show_library_table(printer, *file, result->value);
         return EXIT_SUCCESS;
     }
 

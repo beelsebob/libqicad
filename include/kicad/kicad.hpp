@@ -7,6 +7,7 @@
 #include "kicad/drawing.hpp"
 #include "kicad/footprint_library.hpp"
 #include "kicad/io.hpp"
+#include "kicad/library_table.hpp"
 #include "kicad/local_state.hpp"
 #include "kicad/project.hpp"
 #include "kicad/schematic.hpp"

@@ -1,8 +1,9 @@
 // Reading, writing and validating KiCad project (`.kicad_pro`), local state
 // (`.kicad_prl`), board (`.kicad_pcb`), footprint (`.kicad_mod`), schematic
 // (`.kicad_sch`), symbol library (`.kicad_sym`) and custom design-rules
-// (`.kicad_dru`) documents, and footprint (`.pretty`) and symbol
-// (`.kicad_symdir`) library directories.
+// (`.kicad_dru`) documents, footprint (`.pretty`) and symbol
+// (`.kicad_symdir`) library directories, and library tables (`fp-lib-table`,
+// `sym-lib-table`).
 //
 // Every fallible function returns std::expected<T, kicad::Error>.  The
 // single-argument parse/read overloads are strict; the overloads taking
@@ -10,6 +11,7 @@
 #pragma once
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -18,6 +20,7 @@
 #include "kicad/common.hpp"
 #include "kicad/custom_rules.hpp"
 #include "kicad/footprint_library.hpp"
+#include "kicad/library_table.hpp"
 #include "kicad/local_state.hpp"
 #include "kicad/project.hpp"
 #include "kicad/schematic.hpp"
@@ -374,6 +377,64 @@ namespace kicad {
 /// and with ErrorCode::ConversionRefused when the library holds kept
 /// material but no symbol to store it with.
 [[nodiscard]] Result<SymbolLibraryDirectory> unpack_symbol_library(const SymbolLibrary& library);
+
+// --- library tables (fp-lib-table, sym-lib-table) ---------------------------------
+//
+// See library_table.hpp.  The kind is always given by the caller: a table
+// whose root record is that of the other kind is refused (InvalidValue).
+// Reading is lexically strict in both modes: malformed text, a misplaced or
+// repeated version, an unknown top-level list or row member, and a row with
+// no members fail (InvalidSyntax), since the format has no opaque extensions.
+// A repeated row property is accepted and the last one is used.  Strict
+// reading also refuses a row without name, type or uri
+// (MissingRequiredField) and a nickname defined twice (DuplicateEntry);
+// lenient reading keeps such rows and reports them as diagnostics.
+//
+// Writing produces the canonical form: the applicable root, `(version 7)`,
+// one row per line with name, type, uri, options and descr (all quoted) in
+// that order, then `(disabled)` and `(hidden)` when set; footprint types
+// `KiCad` and `Table` in their canonical spelling (other types as spelled);
+// backslashes in URIs written as forward slashes; rows in model order.
+// Strict writing refuses what strict reading refuses and a nickname that is
+// not canonical (is_canonical_library_nickname); lenient writing omits a
+// missing property.  A table read from (or a file declaring) a version newer
+// than lib_table_versions::current is refused unless options allow the
+// downgrade.  WriteOptions::indent does not apply.
+
+[[nodiscard]] Result<LibraryTable> parse_library_table(std::string_view text, LibraryTableKind kind);
+[[nodiscard]] Result<ReadResult<LibraryTable>> parse_library_table(std::string_view text, LibraryTableKind kind,
+                                                                   const ReadOptions& options);
+
+/// Read a library table file.  Any file name is accepted (a nested table
+/// may have any name); see library_table_kind_of for the conventional ones.
+[[nodiscard]] Result<LibraryTable> read_library_table(const std::filesystem::path& path, LibraryTableKind kind);
+[[nodiscard]] Result<ReadResult<LibraryTable>> read_library_table(const std::filesystem::path& path,
+                                                                  LibraryTableKind kind, const ReadOptions& options);
+
+[[nodiscard]] Result<std::string> serialize_library_table(const LibraryTable& table, const WriteOptions& options = {});
+
+/// Write atomically.  An existing file declaring a newer version is not
+/// overwritten unless options allow the downgrade.
+[[nodiscard]] Result<void> write_library_table(const std::filesystem::path& path, const LibraryTable& table,
+                                               const WriteOptions& options = {});
+
+/// Every problem strict writing would report for this table.
+[[nodiscard]] std::vector<Error> validate_library_table(const LibraryTable& table);
+
+/// Combine a global and a project table of one kind (either may be absent)
+/// into the libraries an application sees.  Global rows come first, then
+/// project rows; a project library replaces the global library with the
+/// same nickname, even when it is disabled or unavailable.  A row of type
+/// Table includes the table its URI names (variables expanded, relative to
+/// the including table's directory) in its place, which must be a table of
+/// the same kind: a disabled one contributes nothing, any other all its rows,
+/// disabled ones included (so they mask libraries of the same nickname), and
+/// a hidden one marks them hidden; its own nickname names no library.  Within one scope a nickname appearing again
+/// keeps its first position.  Diagnostics, and errors from a nested table,
+/// name the table file concerned.
+[[nodiscard]] Result<ReadResult<ResolvedLibraries>> resolve_library_tables(
+    LibraryTableKind kind, const std::optional<std::filesystem::path>& global_table,
+    const std::optional<std::filesystem::path>& project_table, const LibraryTableResolveOptions& options = {});
 
 // --- .kicad_dru -------------------------------------------------------------
 //

@@ -17,6 +17,7 @@ Supported formats (the only ones currently specified):
 | `*.kicad_sym` (symbol library, S-expression) | `kicad::SymbolLibrary` | writes 20261015, reads ≤ 20261015 |
 | `*.kicad_symdir` (symbol library directory of `.kicad_sym` members) | `kicad::SymbolLibraryDirectory` | none (each member has its own) |
 | `*.kicad_dru` (custom design rules) | `kicad::CustomRules` | version 2 |
+| `fp-lib-table`, `sym-lib-table` (library tables) | `kicad::LibraryTable` | writes 7, reads any |
 
 A generic, lossless S-expression layer (`kicad/sexpr.hpp`) underlies the board,
 footprint, schematic, symbol-library and design-rules codecs and can be used on its own. Value types shared by both
@@ -75,7 +76,7 @@ for (const auto& item : board->items)
 
 ### Command-line tools
 
-`kicad_show` reads a project, board, footprint, schematic, symbol-library or design-rules file, or a footprint (`.pretty`) or symbol (`.kicad_symdir`) library directory, and displays its contents. Every value present is
+`kicad_show` reads a project, board, footprint, schematic, symbol-library or design-rules file, a library table (`fp-lib-table`, `sym-lib-table`), or a footprint (`.pretty`) or symbol (`.kicad_symdir`) library directory, and displays its contents. Every value present is
 shown, with units (mm, mils, ps, Hz, internal units), enumeration names and the ERC
 pin map as a grid. Members the library preserves but does not interpret are listed
 as `[unknown]` (projects) or as compact S-expressions marked `[kept verbatim]`
@@ -88,7 +89,7 @@ values (they are reported as warnings on stderr).
 ```
 
 `kicad_rw_tool` validates or round-trips any of the seven file types (footprints
-keep their board-instance members), footprint library directories (whose items
+keep their board-instance members), library tables, footprint library directories (whose items
 are written in library context into the output directory) and symbol library
 directories (any directory named `*.kicad_symdir`; written member by member
 into the output directory, leaving its other files alone):
@@ -629,6 +630,88 @@ auto unpacked = kicad::unpack_symbol_library(*packed);      // Result<SymbolLibr
   unreadable or the library has a library-wide violation. **Unpacking**
   places each symbol in its own member; comments and kept forms go with the
   symbol that follows them.
+
+## Library tables (`fp-lib-table`, `sym-lib-table`) notes
+
+Implemented from `Library Table File Format.md` and its footprint and symbol
+companions. See
+[docs/library-table-spec-feedback.md](docs/library-table-spec-feedback.md)
+for the choices made where the documents are silent.
+
+```cpp
+auto table = kicad::read_library_table("fp-lib-table", kicad::LibraryTableKind::Footprint);
+for (const auto& row : table->rows)
+    std::println("{} -> {}", *row.name, *row.uri);
+
+auto libs = kicad::resolve_library_tables(kicad::LibraryTableKind::Symbol,
+                                          config_dir / "sym-lib-table", project_dir / "sym-lib-table");
+if (const kicad::ResolvedLibrary* lib = libs->value.find("Device"))
+    std::println("{} ({})", lib->uri.text, lib->availability == kicad::LibraryAvailability::Available);
+```
+
+* **Lexical layer.** The table has its own lexer:
+  - quoted strings may hold raw line breaks;
+  - only `\n`, `\r`, `\\` and `\"` are escapes, and any other backslash
+    stays literal along with the character after it;
+  - there are no comments;
+  - list names must be unquoted, while values may be quoted or not.
+
+  Anything outside the grammar is a syntax error in both modes, because the
+  format has no opaque extensions. That covers unknown top-level lists or
+  row members, an empty `(lib)`, a flag with a value, and a version after
+  the rows or given twice.
+* **Kinds.** The caller always gives the kind. A table with the other kind's
+  root is refused (`InvalidValue`). `library_table_kind_of()` recognizes the
+  conventional file names, but any file name can be read, as nested tables
+  may be named anything.
+* **Rows** keep the file's spelling: the type as written, the URI with its
+  variables unexpanded, and the options string as text.
+  - Properties may come in any order, and a repeated one replaces the
+    earlier one.
+  - Strict reading refuses a row without `name`, `type` or `uri`, and a
+    nickname defined twice (exact, case-sensitive comparison).
+  - Lenient reading keeps such rows and reports diagnostics; `find()` then
+    returns the last definition.
+  - A missing or non-integer version reads as no version.
+* **Backends.** `library_backend()` classifies a type as `KiCad`, `Table`
+  (a nested table) or `Other`. Footprint types match case-insensitively and
+  symbol types exactly. Rows of other backends are kept unchanged and
+  reported as unsupported, never reinterpreted.
+* **Options strings.** `parse_library_options()` and
+  `format_library_options()` implement the `|`-separated `name=value`
+  transport syntax. The writer itself never reinterprets a row's option
+  text.
+* **Writer policy.** The canonical form is:
+  - the root record, then `(version 7)`;
+  - one row per line, as `name`, `type`, `uri`, `options` and `descr`, all
+    quoted, with empty options and descriptions written explicitly;
+  - then `(disabled)` and `(hidden)` when set;
+  - rows in model order.
+
+  Footprint types `KiCad` and `Table` get their canonical spelling (other
+  types keep theirs), and backslashes in every URI become `/`. Strict
+  writing also refuses a non-canonical nickname: an empty one, or one
+  containing `:`. A table read from a newer version, or an existing file
+  declaring one, is refused unless `allow_version_downgrade` is set.
+* **Resolution.** `resolve_library_tables()` combines a global and a project
+  table the way an application sees them:
+  - **Variables.** `${NAME}` and `$(NAME)` are expanded once,
+    case-sensitively, from the given variables (the process environment only
+    if asked). `KIPRJMOD` defaults to the
+    project table's directory.
+  - **Nested tables.** `Table` rows are followed relative to the table that
+    includes them; the nested table must be of the same kind, and cycles
+    are detected. Disabled nested tables contribute nothing. Any other
+    contributes all its rows, disabled ones included, so a disabled row
+    masks a library with its nickname. Hidden ones mark their rows hidden.
+  - **Duplicates within a scope.** A nickname keeps its first position but
+    takes its later definition. Strict resolution refuses this; lenient
+    resolution reports a diagnostic.
+  - **Project over global.** A project row masks the global row with the
+    same nickname, even when the project row is disabled or unusable.
+
+  Each library carries its expanded URI and its availability: available,
+  disabled, unsupported type or unresolved variable.
 
 ## Custom design-rules format (`.kicad_dru`) notes
 

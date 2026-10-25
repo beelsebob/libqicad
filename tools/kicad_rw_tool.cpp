@@ -4,7 +4,7 @@
 //   kicad_rw_tool roundtrip [--lenient] INPUT OUTPUT
 //
 // FILE / INPUT / OUTPUT must end in .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_mod, .kicad_sch,
-// .kicad_sym or .kicad_dru, or be a library directory: a symbol library if its name ends in
+// .kicad_sym or .kicad_dru, be named fp-lib-table or sym-lib-table, or be a library directory: a symbol library if its name ends in
 // .kicad_symdir, a footprint library otherwise.  A footprint file is round-tripped with its
 // board-instance members; a footprint library's items are written in library context into
 // OUTPUT (created if missing), leaving other files there alone.  A symbol library is written
@@ -173,6 +173,14 @@ bool handle(const fs::path& input, const std::optional<fs::path>& output, const 
         }
         return process_library(input, output, options);
     }
+    if (const auto kind = kicad::library_table_kind_of(input)) {
+        return process_file<kicad::LibraryTable>(
+            input, output, options,
+            [kind](const fs::path& p, const kicad::ReadOptions& o) { return kicad::read_library_table(p, *kind, o); },
+            [](const fs::path& p, const kicad::LibraryTable& v, const kicad::WriteOptions& o) {
+                return kicad::write_library_table(p, v, o);
+            });
+    }
     const auto extension = input.extension();
     if (extension == ".kicad_pro") {
         return process_file<kicad::Project>(
@@ -233,7 +241,7 @@ bool handle(const fs::path& input, const std::optional<fs::path>& output, const 
     }
     std::cerr << input.string()
               << ": not a .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_mod, .kicad_sch, .kicad_sym or .kicad_dru file, "
-                 "nor a library directory\n";
+                 "a library table (fp-lib-table, sym-lib-table) or a library directory\n";
     return false;
 }
 
@@ -265,8 +273,9 @@ int main(int argc, char* argv[]) {
     if (command == "roundtrip" && args.size() == 2) {
         const fs::path input(args[0]);
         const fs::path output(args[1]);
-        if (input.extension() != output.extension()) {
-            std::cerr << "input and output must have the same extension\n";
+        if (input.extension() != output.extension() ||
+            kicad::library_table_kind_of(input) != kicad::library_table_kind_of(output)) {
+            std::cerr << "input and output must be files of the same type\n";
             return EXIT_FAILURE;
         }
         return handle(input, output, options) ? EXIT_SUCCESS : EXIT_FAILURE;

@@ -42,6 +42,7 @@ add_library(kicad_rw
     src/custom_rules_writer.cpp
     src/drc_expression.cpp
     src/footprint_library.cpp
+    src/library_table.cpp
     src/detail/image_resolution.cpp
     src/detail/reader.cpp
     src/detail/writer.cpp
@@ -179,6 +180,17 @@ if(KICAD_RW_BUILD_TESTS)
         add_test(NAME kicad_show_custom_rules_normalized COMMAND kicad_show --normalized ${rules_fixture})
         set_tests_properties(kicad_show_custom_rules_normalized PROPERTIES PASS_REGULAR_EXPRESSION "\\(version 2\\)")
         add_test(NAME kicad_rw_tool_custom_rules COMMAND kicad_rw_tool validate ${rules_fixture})
+        set(fp_table_fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/fp-lib-table)
+        add_test(NAME kicad_show_fp_lib_table COMMAND kicad_show ${fp_table_fixture})
+        set_tests_properties(kicad_show_fp_lib_table PROPERTIES PASS_REGULAR_EXPRESSION
+                             "type: \"Table\" \\(nested table\\)")
+        add_test(NAME kicad_show_fp_lib_table_normalized COMMAND kicad_show --normalized ${fp_table_fixture})
+        set_tests_properties(kicad_show_fp_lib_table_normalized PROPERTIES PASS_REGULAR_EXPRESSION
+                             "\\(name \"Connectors\"\\) \\(type \"KiCad\"\\)")
+        set(sym_table_fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/sym-lib-table)
+        add_test(NAME kicad_rw_tool_lib_tables COMMAND kicad_rw_tool validate ${fp_table_fixture} ${sym_table_fixture})
+        add_test(NAME kicad_show_sym_lib_table COMMAND kicad_show ${sym_table_fixture})
+        set_tests_properties(kicad_show_sym_lib_table PROPERTIES PASS_REGULAR_EXPRESSION "Library \"Unpacked\"")
         add_test(NAME kicad_show_wrong_type COMMAND kicad_show ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_prl)
         set_tests_properties(kicad_show_wrong_type PROPERTIES WILL_FAIL TRUE)
     endif()
