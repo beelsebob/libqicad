@@ -318,8 +318,9 @@ ObjectParser<T, F> object_of(F fill) {
 
 // --- whole documents ---------------------------------------------------------
 
-/// Parse JSON text (comments allowed).  Syntax errors are returned as an
-/// Error; duplicate member names are reported through `ctx`.
-Result<Json> parse_json_text(std::string_view text, ParseContext& ctx);
+/// Parse JSON text (comments allowed unless `allow_comments` is false).
+/// Syntax errors are returned as an Error; duplicate member names are
+/// reported through `ctx`.
+Result<Json> parse_json_text(std::string_view text, ParseContext& ctx, bool allow_comments = true);
 
 } // namespace kicad::detail

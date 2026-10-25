@@ -1,7 +1,7 @@
 // kicad_show: read a KiCad project (.kicad_pro), board (.kicad_pcb),
 // footprint (.kicad_mod), schematic (.kicad_sch), symbol library
-// (.kicad_sym), custom design-rules (.kicad_dru) or worksheet (.kicad_wks)
-// file, a library table (fp-lib-table, sym-lib-table), or a footprint
+// (.kicad_sym), custom design-rules (.kicad_dru), worksheet (.kicad_wks) or
+// jobset (.kicad_jobset) file, a library table (fp-lib-table, sym-lib-table), or a footprint
 // (.pretty) or symbol (.kicad_symdir) library directory, and display its
 // contents.
 //
@@ -2028,9 +2028,71 @@ void show_worksheet(Printer& p, const std::filesystem::path& file, const kicad::
     });
 }
 
+void show_jobset(Printer& p, const std::filesystem::path& file, const kicad::Jobset& j) {
+    p.section(std::format("Jobset {}", file.filename().string()), [&] {
+        p.line(std::format("schema version: {}", j.version));
+        p.unknown(j.meta_extra);
+        p.line(std::format("{} job(s), {} output(s)", j.jobs.size(), j.outputs.size()));
+        for (const auto& entry : j.jobs) {
+            if (const auto* kept = std::get_if<kicad::KeptJobsetRecord>(&entry)) {
+                p.line("[kept verbatim] job " + fmt(kept->record));
+                continue;
+            }
+            const auto& job = std::get<kicad::Job>(entry);
+            std::string note;
+            if (!job.is_registered()) {
+                note = " (unavailable: type not registered)";
+            } else if (kicad::is_deprecated_job_type(job.type)) {
+                note = " (deprecated)";
+            }
+            p.section("Job " + fmt(job.type) + note, [&] {
+                p.line("id: " + job.id);
+                if (!job.description.empty()) {
+                    p.line("description: " + fmt(job.description));
+                }
+                p.section("settings", [&] {
+                    for (const auto& [key, value] : job.settings.items()) {
+                        p.line(std::format("{}: {}", key, value.dump()));
+                    }
+                });
+                p.unknown(job.extra);
+            });
+        }
+        for (const auto& entry : j.outputs) {
+            if (const auto* kept = std::get_if<kicad::KeptJobsetRecord>(&entry)) {
+                p.line("[kept verbatim] output " + fmt(kept->record));
+                continue;
+            }
+            const auto& output = std::get<kicad::JobsetOutput>(entry);
+            const std::string path = output.output_path ? fmt(*output.output_path) : "(no output path)";
+            p.section(std::format("Output {} {}", kicad::to_string(output.type), path), [&] {
+                p.line("id: " + output.id + (output.id_allocated ? " (allocated: the record had none)" : ""));
+                if (!output.description.empty()) {
+                    p.line("description: " + fmt(output.description));
+                }
+                if (output.type == kicad::JobsetOutputType::Archive) {
+                    p.line("format: " + output.archive_format() + (output.format ? "" : " (default)"));
+                } else {
+                    p.field("format", output.format);
+                }
+                p.unknown(output.settings_extra);
+                p.line(output.only.empty() ? "selects: every job" : "selects: " + fmt(output.only));
+                std::string order;
+                for (const auto* job : kicad::selected_jobs(j, output)) {
+                    order += (order.empty() ? "" : ", ") + job->type;
+                }
+                p.line("runs: " + (order.empty() ? std::string("(nothing)") : order));
+                p.unknown(output.extra);
+            });
+        }
+        p.unknown(j.extra);
+    });
+}
+
 int usage() {
     std::cerr << "usage: kicad_show [--lenient] [--normalized] "
                  "FILE.kicad_pro|FILE.kicad_pcb|FILE.kicad_mod|FILE.kicad_sch|FILE.kicad_sym|FILE.kicad_dru|FILE.kicad_wks|"
+                 "FILE.kicad_jobset|"
                  "fp-lib-table|sym-lib-table|DIRECTORY.pretty|DIRECTORY.kicad_symdir\n";
     return 2;
 }
@@ -2252,6 +2314,24 @@ int main(int argc, char* argv[]) {
             return EXIT_SUCCESS;
         }
         show_worksheet(printer, *file, result->value);
+        return EXIT_SUCCESS;
+    }
+
+    if (file->extension() == ".kicad_jobset") {
+        const auto result = kicad::read_jobset(*file, options);
+        if (!result) {
+            return fail(result.error());
+        }
+        print_diagnostics(result->diagnostics);
+        if (normalized) {
+            const auto text = kicad::serialize_jobset(result->value, write_options);
+            if (!text) {
+                return fail(text.error());
+            }
+            std::cout << *text;
+            return EXIT_SUCCESS;
+        }
+        show_jobset(printer, *file, result->value);
         return EXIT_SUCCESS;
     }
 

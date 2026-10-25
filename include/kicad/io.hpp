@@ -1,9 +1,9 @@
 // Reading, writing and validating KiCad project (`.kicad_pro`), local state
 // (`.kicad_prl`), board (`.kicad_pcb`), footprint (`.kicad_mod`), schematic
 // (`.kicad_sch`), symbol library (`.kicad_sym`), custom design-rules
-// (`.kicad_dru`) and worksheet (`.kicad_wks`) documents, footprint (`.pretty`)
-// and symbol (`.kicad_symdir`) library directories, and library tables
-// (`fp-lib-table`, `sym-lib-table`).
+// (`.kicad_dru`), worksheet (`.kicad_wks`) and jobset (`.kicad_jobset`)
+// documents, footprint (`.pretty`) and symbol (`.kicad_symdir`) library
+// directories, and library tables (`fp-lib-table`, `sym-lib-table`).
 //
 // Every fallible function returns std::expected<T, kicad::Error>.  The
 // single-argument parse/read overloads are strict; the overloads taking
@@ -20,6 +20,7 @@
 #include "kicad/common.hpp"
 #include "kicad/custom_rules.hpp"
 #include "kicad/footprint_library.hpp"
+#include "kicad/jobset.hpp"
 #include "kicad/library_table.hpp"
 #include "kicad/local_state.hpp"
 #include "kicad/project.hpp"
@@ -527,5 +528,51 @@ namespace kicad {
 
 /// Every problem strict writing would report for this worksheet.
 [[nodiscard]] std::vector<Error> validate_worksheet(const Worksheet& worksheet);
+
+// --- .kicad_jobset ----------------------------------------------------------
+//
+// See jobset.hpp.  The text must be plain JSON (no comments).  `meta.version`
+// must be a positive integer; a version newer than jobset_versions::current
+// fails strictly and is read with a diagnostic in lenient mode.  Strict
+// reading also refuses a missing meta, jobs or outputs member, a job without
+// an id, type or object settings, an output without a type or object
+// settings, an output of a type other than "folder" or "archive", an `only`
+// that is not an array of strings, a settings output_path or archive format
+// that is present but not a string, and a job or output id used twice
+// (DuplicateEntry).  It accepts a missing `only` (empty), output path and
+// archive format ("zip"), non-canonical and empty ids and types, and `only`
+// entries naming no job.  Job settings are never inspected.  Lenient reading
+// keeps an uninterpretable job or output record verbatim (KeptJobsetRecord),
+// with a diagnostic.  An output without an id (older development files) is
+// given a fresh one in both modes.
+//
+// Writing produces meta.version jobset_versions::current, every job and
+// output in model order with id, type, description (empty when none) and
+// settings, and each output's `only`; job settings and kept records are
+// written verbatim.  Strict writing refuses what strict reading refuses, a job
+// or output id that is not canonical (is_canonical_uuid; never re-spelled), an
+// empty job type, a missing or empty output path, a format on a folder, and a
+// job id listed twice in one output's `only`.  A jobset read from (or a file
+// declaring) a newer version is refused unless options allow the downgrade.
+
+[[nodiscard]] Result<Jobset> parse_jobset(std::string_view text);
+[[nodiscard]] Result<ReadResult<Jobset>> parse_jobset(std::string_view text, const ReadOptions& options);
+[[nodiscard]] Result<ReadResult<Jobset>> jobset_from_json(const Json& document, const ReadOptions& options = {});
+
+/// Read a file whose name ends in ".kicad_jobset".
+[[nodiscard]] Result<Jobset> read_jobset(const std::filesystem::path& path);
+[[nodiscard]] Result<ReadResult<Jobset>> read_jobset(const std::filesystem::path& path, const ReadOptions& options);
+
+[[nodiscard]] Result<Json> jobset_to_json(const Jobset& jobset, const WriteOptions& options = {});
+[[nodiscard]] Result<std::string> serialize_jobset(const Jobset& jobset, const WriteOptions& options = {});
+
+/// Write atomically to a file whose name ends in ".kicad_jobset".  An existing
+/// file declaring a newer schema version is not overwritten unless options
+/// allow the downgrade.
+[[nodiscard]] Result<void> write_jobset(const std::filesystem::path& path, const Jobset& jobset,
+                                        const WriteOptions& options = {});
+
+/// Every problem strict writing would report for this jobset.
+[[nodiscard]] std::vector<Error> validate_jobset(const Jobset& jobset);
 
 } // namespace kicad

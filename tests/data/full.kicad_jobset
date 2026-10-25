@@ -1,0 +1,68 @@
+{
+  "meta": {
+    "version": 1
+  },
+  "jobs": [
+    {
+      "id": "3f0c2a1e-8b7d-4c55-9a21-0d6e4f9b1c01",
+      "type": "pcb_export_gerbers",
+      "description": "Fabrication Gerbers",
+      "settings": {
+        "description": "",
+        "output_dir": "gerbers/",
+        "precision": 6,
+        "use_x2_format": true
+      }
+    },
+    {
+      "id": "3f0c2a1e-8b7d-4c55-9a21-0d6e4f9b1c02",
+      "type": "pcb_export_drill",
+      "description": "",
+      "settings": {
+        "description": "",
+        "output_dir": "gerbers/"
+      }
+    },
+    {
+      "id": "3f0c2a1e-8b7d-4c55-9a21-0d6e4f9b1c03",
+      "type": "sch_export_plot_pdf",
+      "settings": {
+        "description": "",
+        "output_filename": "${PROJECTNAME}-schematic.pdf"
+      }
+    },
+    {
+      "id": "3f0c2a1e-8b7d-4c55-9a21-0d6e4f9b1c04",
+      "type": "future_export_widget",
+      "description": "From a newer build",
+      "settings": {
+        "description": "",
+        "widget_mode": [1, 2, 3]
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "id": "8a2d6c90-1f3e-4b7a-8c5d-2e9f0a1b3c01",
+      "type": "archive",
+      "only": [
+        "3f0c2a1e-8b7d-4c55-9a21-0d6e4f9b1c02",
+        "3f0c2a1e-8b7d-4c55-9a21-0d6e4f9b1c01"
+      ],
+      "description": "Fab package",
+      "settings": {
+        "output_path": "${PROJECTNAME}-fab.zip",
+        "format": "zip"
+      }
+    },
+    {
+      "id": "8a2d6c90-1f3e-4b7a-8c5d-2e9f0a1b3c02",
+      "type": "folder",
+      "only": [],
+      "description": "",
+      "settings": {
+        "output_path": "outputs/"
+      }
+    }
+  ]
+}

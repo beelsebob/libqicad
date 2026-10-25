@@ -19,6 +19,7 @@ Supported formats (the only ones currently specified):
 | `*.kicad_dru` (custom design rules) | `kicad::CustomRules` | version 2 |
 | `fp-lib-table`, `sym-lib-table` (library tables) | `kicad::LibraryTable` | writes 7, reads any |
 | `*.kicad_wks` (worksheet / drawing sheet, S-expression) | `kicad::Worksheet` | writes 20231118, reads ≤ 20231118 and legacy `page_layout` |
+| `*.kicad_jobset` (jobset, JSON) | `kicad::Jobset` | schema 1 |
 
 A generic, lossless S-expression layer (`kicad/sexpr.hpp`) underlies the board,
 footprint, schematic, symbol-library, design-rules and worksheet codecs and can be used on its own. Value types shared by both
@@ -77,7 +78,7 @@ for (const auto& item : board->items)
 
 ### Command-line tools
 
-`kicad_show` reads a project, board, footprint, schematic, symbol-library, design-rules or worksheet file, a library table (`fp-lib-table`, `sym-lib-table`), or a footprint (`.pretty`) or symbol (`.kicad_symdir`) library directory, and displays its contents. Every value present is
+`kicad_show` reads a project, board, footprint, schematic, symbol-library, design-rules, worksheet or jobset file, a library table (`fp-lib-table`, `sym-lib-table`), or a footprint (`.pretty`) or symbol (`.kicad_symdir`) library directory, and displays its contents. Every value present is
 shown, with units (mm, mils, ps, Hz, internal units), enumeration names and the ERC
 pin map as a grid. Members the library preserves but does not interpret are listed
 as `[unknown]` (projects) or as compact S-expressions marked `[kept verbatim]`
@@ -89,7 +90,7 @@ values (they are reported as warnings on stderr).
 ./build/kicad_show path/to/project.kicad_pro
 ```
 
-`kicad_rw_tool` validates or round-trips any of the eight file types (footprints
+`kicad_rw_tool` validates or round-trips any of the nine file types (footprints
 keep their board-instance members), library tables, footprint library directories (whose items
 are written in library context into the output directory) and symbol library
 directories (any directory named `*.kicad_symdir`; written member by member
@@ -870,3 +871,63 @@ for (const auto& item : sheet->items)
   (text, polygons, bitmaps), scale (bitmaps) or contour (polygons); both modes
   refuse a bitmap without image data that decodes completely, and a newer
   version unless `allow_version_downgrade`.
+
+## Jobset format (`.kicad_jobset`) notes
+
+Implemented from `Jobset File Format.md`, including its answers to the
+questions in [docs/jobset-spec-feedback.md](docs/jobset-spec-feedback.md).
+
+```cpp
+auto jobset = kicad::read_jobset("fab.kicad_jobset");   // Result<Jobset>
+for (const auto& entry : jobset->outputs)
+    if (const auto* output = std::get_if<kicad::JobsetOutput>(&entry))
+        for (const kicad::Job* job : kicad::selected_jobs(*jobset, *output))
+            std::println("{} -> {}", job->type, output->output_path.value_or("(none)"));
+```
+
+* **Lexical layer.** Plain JSON: comments are a syntax error (unlike project
+  files). Duplicate member names fail, as for every JSON format here. The writer
+  emits UTF-8 without a byte-order mark.
+* **Job settings are opaque** (`Job::settings`, always an object). Schema
+  version 1 defines no job type's settings, so every settings object is kept
+  verbatim: never decoded, defaulted or type-checked, and the conventional
+  `description`, `output_filename` and `output_dir` are neither required nor
+  added. This library executes nothing. `registered_job_types()`,
+  `Job::is_registered()` and `is_deprecated_job_type()` (the HPGL exports)
+  report the type registry; no meaning is inferred from a prefix.
+* **Typed:** `meta.version`, jobs (id, type, description, settings), and
+  outputs of type `folder` and `archive` (id, `only`, description,
+  `settings.output_path`, and an archive's `settings.format`). Unknown members
+  of the root, `meta`, jobs, outputs and output settings are kept in `extra`;
+  a folder's `format` is such a member. An absent description is the empty
+  string, an absent `only` the empty array. An absent archive format stays
+  absent and means `zip` (`archive_format()`); any other format string is kept.
+* **Selection:** `selected_jobs()` gives the jobs an output runs: every job in
+  jobs order for an empty `only`, otherwise each listed id that names a job, in
+  `only` order, repeated as often as listed. Ids compare byte for byte; one
+  naming no job is a dangling selection, kept and written but skipped.
+* **Validation:** strict by default. Rejected: a missing `meta`, `jobs` or
+  `outputs`; a `meta.version` that is missing, not an integer or below 1; a
+  version above 1 (UnsupportedVersion); a job without an id, type or object
+  settings; an output without a type or object settings, or whose type is not
+  `folder` or `archive`; an `only`, `output_path` or archive `format` of the
+  wrong JSON type; and a job or output id used twice. Accepted: non-canonical
+  and empty ids and types, a missing `only`, output path or archive format, a
+  repeated or dangling `only` entry, and `meta` extensions. An output without
+  an id (older development files) is given a fresh one
+  (`JobsetOutput::id_allocated`).
+* **Lenient reading** keeps a job or output record it cannot interpret,
+  including an output of an unknown type or with a member of the wrong JSON
+  type (even one bad `only` element), verbatim as a `KeptJobsetRecord` in its
+  place, and reads a newer version; each is a diagnostic.
+* **Writer policy:** `meta.version` 1, then every job and output in model order
+  with id, type, description (empty when none), settings and each output's
+  `only`. Job settings and kept records are written verbatim and never
+  rewritten canonically. Strict writing refuses kept records; a job or output
+  id that is not a canonical lower-case 8-4-4-4-12 UUID (`is_canonical_uuid()`),
+  which is never re-spelled or replaced since `only` entries refer to it; an
+  empty job type; a missing or empty output path; a format on a folder; a job
+  id listed twice in one `only`; and everything strict reading refuses. A
+  jobset read from (or a file declaring) a newer version is refused unless
+  `allow_version_downgrade`. `make_job()` and `make_jobset_output()` create
+  records with fresh canonical ids (an archive with format `zip`).

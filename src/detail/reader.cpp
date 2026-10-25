@@ -350,11 +350,11 @@ private:
 
 } // namespace
 
-Result<Json> parse_json_text(std::string_view text, ParseContext& ctx) {
+Result<Json> parse_json_text(std::string_view text, ParseContext& ctx, bool allow_comments) {
     DuplicateKeyTracker tracker(ctx);
     try {
         Json document = Json::parse(text, std::ref(tracker), /*allow_exceptions=*/true,
-                                    /*ignore_comments=*/true);
+                                    /*ignore_comments=*/allow_comments);
         return document;
     } catch (const Json::parse_error& e) {
         return std::unexpected(Error{ErrorCode::InvalidJson, e.what()});

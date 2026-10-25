@@ -47,6 +47,7 @@ add_library(kicad_rw
     src/detail/reader.cpp
     src/detail/writer.cpp
     src/io.cpp
+    src/jobset.cpp
     src/local_state_reader.cpp
     src/local_state_writer.cpp
     src/project_reader.cpp
@@ -201,6 +202,13 @@ if(KICAD_RW_BUILD_TESTS)
                              "\\(version 20231118\\)")
         add_test(NAME kicad_rw_tool_worksheet COMMAND kicad_rw_tool validate ${worksheet_fixture}
                  ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/legacy.kicad_wks)
+        set(jobset_fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_jobset)
+        add_test(NAME kicad_show_jobset COMMAND kicad_show ${jobset_fixture})
+        set_tests_properties(kicad_show_jobset PROPERTIES PASS_REGULAR_EXPRESSION
+                             "runs: pcb_export_drill, pcb_export_gerbers")
+        add_test(NAME kicad_show_jobset_normalized COMMAND kicad_show --normalized ${jobset_fixture})
+        set_tests_properties(kicad_show_jobset_normalized PROPERTIES PASS_REGULAR_EXPRESSION "\"format\": \"zip\"")
+        add_test(NAME kicad_rw_tool_jobset COMMAND kicad_rw_tool validate ${jobset_fixture})
         add_test(NAME kicad_show_wrong_type COMMAND kicad_show ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_prl)
         set_tests_properties(kicad_show_wrong_type PROPERTIES WILL_FAIL TRUE)
     endif()

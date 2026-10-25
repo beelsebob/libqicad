@@ -13,7 +13,8 @@ add_executable(kicad_rw_tests
     test_symbol_library.cpp
     test_symbol_library_directory.cpp
     test_custom_rules.cpp
-    test_worksheet.cpp)
+    test_worksheet.cpp
+    test_jobset.cpp)
 
 target_link_libraries(kicad_rw_tests PRIVATE kicad_rw::kicad_rw)
 target_compile_definitions(kicad_rw_tests PRIVATE
