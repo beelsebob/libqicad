@@ -1,6 +1,6 @@
 # KiCad Symbol Library File Format
 
-This document specifies KiCad’s standalone modern symbol-library format: a UTF-8 `.kicad_sym` file. It is intentionally source-free and is intended to permit an independent implementation. It does not describe legacy `.lib` files, schematic `.kicad_sch` files, symbol-library tables, or the packed/unpacked-library directory convention.
+This document specifies KiCad’s standalone modern symbol-library format: a UTF-8 `.kicad_sym` file. It is intentionally source-free and is intended to permit an independent implementation. It does not describe legacy `.lib` files, schematic `.kicad_sch` files, or symbol-library tables. The packed/unpacked directory convention is specified separately in [Symbol Library Directory Format](Symbol%20Library%20Directory%20Format.md).
 
 A reader that edits a library must preserve an unknown list at the parent where it occurred. Do not infer electrical information, inheritance, or drawing geometry from a rendered preview.
 
