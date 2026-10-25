@@ -293,10 +293,13 @@ for (const kicad::DrcRule* rule : rules->rules())
   checked only as KiCad checks them: unitless types (`hole_aspect_ratio`,
   `microvia_stack_depth`, `track_angle`, `via_count`) refuse every unit, only
   `length`, `net_chain_length`, `stub_length` and `skew` accept time units, and
-  the other types refuse a lone unscaled number such as `0` ("missing units").
-  Everything else is accepted, including `-1`, `2 * 3`, `1mil + 1`, `45deg` in a
-  length constraint, non-numeric results and unlike units. Strict writing refuses
-  a length or time value with a number lacking a unit. `analyze_drc_value()`
+  the other (general-evaluator) types, `solder_paste_rel_margin` included, refuse
+  a lone unscaled number such as `0`, `(1)` or `+1` ("missing units"). Everything
+  else is accepted, including `-1`, `2 * 3`, `1mil + 1`, `45deg` in a length
+  constraint, non-numeric results and unlike units in comparisons and
+  arithmetic. Strict writing refuses a general-evaluator value with a number
+  lacking a unit, so neither a lone number nor the `-1` loophole is written (a
+  relative paste margin therefore has no strictly writable form). `analyze_drc_value()`
   and `check_drc_value()` expose this; values are computed in mm, ps or degrees
   where they are determined.
 * **Conditions and assertions** are validated on read with
@@ -304,7 +307,10 @@ for (const kicad::DrcRule* rule : rules->rules())
   member), `L` and `L.Layer`, `A.Parent`/`B.Parent`, properties, registered
   function names (case-insensitive, with the deprecated `memberOf` and `inside*`
   spellings), single-quoted strings without escapes, case-insensitive `null`,
-  and non-associative comparisons. Function arguments are not checked, as KiCad
+  numbers with any of the six units, and non-associative comparisons. `$` is
+  only valid inside a string: a `${Class:name}` selector belongs in a quoted
+  argument of `memberOfFootprint` or a courtyard function, and is reported
+  (not rejected) inside any other string. Function arguments are not checked, as KiCad
   does not check them statically. `drc_arity()` gives each constraint type's
   arity: a condition naming `B` is refused with single-item types, and `AB` too
   except for `length`, `net_chain_length` and `skew`; assertions refuse both.
@@ -313,8 +319,8 @@ for (const kicad::DrcRule* rule : rules->rules())
   semantic validator may report about rules KiCad loads: ineffective value
   clauses, values without units or of the wrong dimension, inferred or mixed
   units, non-numeric values, function calls not matching the documented
-  signatures, deprecated function spellings, empty assertions and unvalidated
-  rules. `kicad_show` prints them as notes.
+  signatures, deprecated function spellings, misplaced `${Class:name}`
+  selectors, empty assertions and unvalidated rules. `kicad_show` prints them as notes.
 * **Text variables.** KiCad expands project text variables before parsing. With
   `ReadOptions::text_variables` (project-defined and any built-in names such as
   `PROJECTNAME`) the reader does the same: once, case-sensitively, on every line
@@ -340,5 +346,5 @@ for (const kicad::DrcRule* rule : rules->rules())
   value expressions unquoted when they are one atom and quoted otherwise, at most
   one condition and no empty one, no octal escapes, and a final newline. A
   negative spoke count, a return path without a layer or with undocumented
-  options, a length or time value with a number lacking a unit and members a
+  options, a general-evaluator value with a number lacking a unit and members a
   constraint type does not use are refused by strict writing.

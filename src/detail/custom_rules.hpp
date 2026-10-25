@@ -33,7 +33,7 @@ std::string expand_text_variables(ParseContext& pc, std::string_view text,
 /// Encode a document declaring dru_versions::current.  Values that cannot be
 /// written fail; `violations` receives writer-policy problems (a negative
 /// spoke count, a return path without a layer or with undocumented options,
-/// a length or time value with a number lacking a unit, members the
+/// a general-evaluator value with a number lacking a unit, members the
 /// constraint type does not use) that strict writing refuses.
 Result<std::vector<sexpr::Node>> encode_custom_rules(const CustomRules& rules, std::vector<Error>& violations);
 

@@ -251,13 +251,14 @@ struct DrcExpressionInfo {
     bool refers_to_b = false;
     /// The expression names the pair object `AB`.
     bool refers_to_ab = false;
-    /// The expression contains an unexpanded `${...}` text variable (other
+    /// A string literal contains an unexpanded `${...}` text variable (other
     /// than a `${Class:name}` selector), so its meaning is not yet known.
     bool has_text_variables = false;
     /// Findings KiCad accepts but a strict semantic validator may report,
     /// each starting "column N: ": function calls whose arguments do not
     /// match the documented signature, deprecated function spellings,
-    /// comparisons or sums of quantities with unlike units.
+    /// comparisons or arithmetic with unlike units, and a `${Class:name}`
+    /// selector outside a footprint-selector argument.
     std::vector<std::string> warnings;
 
     friend bool operator==(const DrcExpressionInfo&, const DrcExpressionInfo&) = default;
@@ -266,7 +267,8 @@ struct DrcExpressionInfo {
 /// Check the syntax of a condition or assertion expression (the text of the
 /// quoted string, after the file's escapes are decoded) and its names (`A`,
 /// `B`, `AB`, `L`, `L.Layer`, `A.Parent`, `B.Parent`, registered functions,
-/// units).  Function arguments are not checked, as KiCad does not check
+/// units).  Text variables must already be expanded: `$` is only valid
+/// inside a single-quoted string (where `${Class:name}` selectors belong).  Function arguments are not checked, as KiCad does not check
 /// them statically; mismatches are listed in `warnings`.  An empty or blank
 /// expression is valid (unconditional).
 [[nodiscard]] Result<DrcExpressionInfo> check_drc_expression(std::string_view expression);
@@ -299,10 +301,10 @@ struct DrcValueInfo {
     bool infers_units = false;
     /// Quantities with unlike units are added, subtracted or compared.
     bool mixes_dimensions = false;
-    /// The whole expression is one unscaled number such as `0` or `1.5`
-    /// (parentheses aside; `-1` is not a lone number).
+    /// The whole expression is one unscaled number such as `0`, `1.5`, `(1)`
+    /// or `+1`.  Unary minus adds an operand, so `-1` is not a lone number.
     bool lone_number = false;
-    /// The expression contains an unexpanded `${...}` text variable.
+    /// As DrcExpressionInfo::has_text_variables.
     bool has_text_variables = false;
     /// As DrcExpressionInfo::warnings.
     std::vector<std::string> warnings;
@@ -323,8 +325,9 @@ struct DrcValueInfo {
 [[nodiscard]] Result<DrcValueInfo> check_drc_value(DrcConstraintType type, std::string_view expression);
 
 /// Semantic findings for a value KiCad accepts: a non-numeric result, an
-/// inferred unit, a value without a unit or with the wrong dimension for a
-/// length or time constraint, and the expression's own warnings.
+/// inferred unit, a value without a unit (any general-evaluator type), a
+/// value with the wrong dimension for a length or time constraint, and the
+/// expression's own warnings.
 [[nodiscard]] std::vector<std::string> drc_value_diagnostics(DrcConstraintType type, const DrcValueInfo& info);
 
 /// Everything a strict semantic validator may report about rules KiCad

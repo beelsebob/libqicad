@@ -22,7 +22,7 @@ namespace {
 
 // --- tokens --------------------------------------------------------------------
 
-enum class Tok { End, Number, Ident, String, Variable, Op };
+enum class Tok { End, Number, Ident, String, Op };
 
 struct Token {
     Tok kind = Tok::End;
@@ -54,13 +54,21 @@ std::string describe(const Token& t) {
     switch (t.kind) {
     case Tok::End: return "the end of the expression";
     case Tok::String: return "the string '" + t.text + "'";
-    case Tok::Variable: return "the text variable " + t.text;
     default: return "\"" + t.text + "\"";
     }
 }
 
-/// `${Class:name}` is the component-class selector, not a text variable.
-bool is_class_selector(std::string_view variable) { return variable.starts_with("${Class:"); }
+/// Whether string text holds a `${Class:name}` component-class selector, and
+/// whether it holds any other (unexpanded) `${...}` text variable.
+bool has_class_selector(std::string_view text) { return text.find("${Class:") != std::string_view::npos; }
+bool has_text_variable(std::string_view text) {
+    for (auto open = text.find("${"); open != std::string_view::npos; open = text.find("${", open + 2)) {
+        if (text.find('}', open + 2) != std::string_view::npos && !text.substr(open).starts_with("${Class:")) {
+            return true;
+        }
+    }
+    return false;
+}
 
 Result<std::vector<Token>> tokenize(std::string_view text) {
     static constexpr std::array<std::string_view, 6> two_char = {"&&", "||", "==", "!=", "<=", ">="};
@@ -114,14 +122,13 @@ Result<std::vector<Token>> tokenize(std::string_view text) {
             t.kind = Tok::String;
             t.text = std::string(text.substr(i + 1, close - i - 1));
             i = close + 1;
-        } else if (ch == '$' && i + 1 < text.size() && text[i + 1] == '{') {
-            const std::size_t close = text.find('}', i + 2);
-            if (close == std::string_view::npos) {
-                return std::unexpected(expression_error(t.column, "unterminated text variable \"${\""));
-            }
-            t.kind = Tok::Variable;
-            t.text = std::string(text.substr(i, close - i + 1));
-            i = close + 1;
+        } else if (ch == '$') {
+            // Text variables are expanded before parsing; the lexer has no `$`.
+            return std::unexpected(expression_error(
+                t.column, text.substr(i).starts_with("${Class:")
+                              ? "unexpected \"$\": a ${Class:name} selector belongs inside a quoted argument of "
+                                "memberOfFootprint or a courtyard function"
+                              : "unexpected \"$\" (an unexpanded text variable?)"));
         } else {
             t.kind = Tok::Op;
             const std::string_view rest = text.substr(i);
@@ -229,7 +236,8 @@ struct Term {
     Dims dims;
     bool dims_known = true;      ///< False after unlike dimensions were combined.
     std::optional<double> value; ///< Numbers whose value is known.
-    bool lone_number = false;    ///< One unscaled literal (parentheses aside).
+    bool lone_number = false;    ///< One unscaled literal (parentheses and unary plus aside).
+    std::size_t column = 0;      ///< Strings: where the literal starts.
 };
 
 // --- the parser ----------------------------------------------------------------
@@ -295,6 +303,11 @@ public:
             fail(peek(), "unexpected " + describe(peek()));
             return std::nullopt;
         }
+        for (const auto column : class_selectors_) {
+            info_.warnings.push_back("column " + std::to_string(column) +
+                                     ": a ${Class:name} selector only selects footprints inside a quoted argument "
+                                     "of memberOfFootprint or a courtyard function");
+        }
         return term;
     }
 
@@ -343,7 +356,7 @@ private:
         return false;
     }
 
-    static Term of(Kind kind) { return Term{kind, {}, true, std::nullopt, false}; }
+    static Term of(Kind kind) { return Term{kind, {}, true, std::nullopt, false, 0}; }
 
     std::optional<Term> or_expr() {
         auto left = and_expr();
@@ -483,7 +496,9 @@ private:
             if (negate && term->value) {
                 term->value = -*term->value;
             }
-            term->lone_number = false; // a signed literal is more than a lone number
+            if (negate) {
+                term->lone_number = false; // unary minus adds a synthetic operand
+            }
             return term;
         }
         return primary();
@@ -518,15 +533,16 @@ private:
             }
             return out;
         }
-        case Tok::String:
+        case Tok::String: {
             next();
-            return of(Kind::String);
-        case Tok::Variable:
-            next();
-            if (!is_class_selector(t.text)) {
-                info_.has_text_variables = true;
+            info_.has_text_variables = info_.has_text_variables || has_text_variable(t.text);
+            if (has_class_selector(t.text)) {
+                class_selectors_.push_back(t.column);
             }
-            return of(Kind::Unknown);
+            Term out = of(Kind::String);
+            out.column = t.column;
+            return out;
+        }
         case Tok::Ident: {
             const bool is_null = lower(t.text) == "null";
             if (!reference()) {
@@ -642,6 +658,9 @@ private:
         }
         for (std::size_t i = 0; i < args.size() && i < it->arguments.size(); ++i) {
             const auto& [at, arg] = args[i];
+            if (arg.kind == Kind::String && it->arguments[i] == Argument::Footprint) {
+                std::erase(class_selectors_, arg.column); // where a selector belongs
+            }
             if (arg.kind == Kind::Number || arg.kind == Kind::Boolean || arg.kind == Kind::Null) {
                 warn(at, member.text + "() expects a name, found " +
                              (arg.kind == Kind::Number    ? std::string("a number")
@@ -656,6 +675,7 @@ private:
     std::size_t pos_ = 0;
     std::optional<Error> error_;
     DrcExpressionInfo info_;
+    std::vector<std::size_t> class_selectors_; ///< Strings holding one, not yet placed.
     bool uses_units_ = false;
     bool uses_time_units_ = false;
     bool infers_units_ = false;
@@ -744,8 +764,7 @@ std::vector<std::string> drc_value_diagnostics(DrcConstraintType type, const Drc
     std::vector<std::string> out = info.warnings;
     const auto kind = quantity_kind(type);
     if (!info.numeric) {
-        out.emplace_back("the value is not a number (a string, comparison, Boolean, property, function, null or "
-                         "text variable)");
+        out.emplace_back("the value is not a number (a string, comparison, Boolean, property, function or null)");
         return out;
     }
     if (info.mixes_dimensions) {
@@ -759,7 +778,7 @@ std::vector<std::string> drc_value_diagnostics(DrcConstraintType type, const Drc
     }
     const DrcDimension d = *info.dimension;
     const bool length = kind == DrcQuantityKind::Length || kind == DrcQuantityKind::LengthOrTime;
-    if (length && d == DrcDimension::None) {
+    if (kind != DrcQuantityKind::Unitless && d == DrcDimension::None) {
         out.emplace_back("the value has no unit; give every dimensional operand an explicit unit");
     } else if (length && d != DrcDimension::Length && !(kind == DrcQuantityKind::LengthOrTime && d == DrcDimension::Time)) {
         out.push_back("the value is " + std::string(dimension_name(d)) + ", but " + std::string(to_string(type)) +

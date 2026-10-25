@@ -59,6 +59,12 @@ const kicad::DrcConstraint* find(const kicad::DrcRule& r, DrcConstraintType type
     return nullptr;
 }
 
+kicad::CustomRules only_rules_document(const std::string& text) {
+    auto parsed = kicad::parse_custom_rules(text);
+    REQUIRE_OK(parsed);
+    return *parsed;
+}
+
 /// A fresh, empty directory removed when the test ends.
 class TempDir {
 public:
@@ -287,6 +293,7 @@ TEST_CASE("dru: constraint forms are validated") {
     EXPECT_ERROR(rule("(constraint clearance (min 1mm +))"), ErrorCode::InvalidValue, "expected a value");
     EXPECT_ERROR(rule("(constraint clearance (min 0.2))"), ErrorCode::InvalidValue, "missing units");
     EXPECT_ERROR(rule("(constraint clearance (min (0)))"), ErrorCode::InvalidValue, "missing units");
+    EXPECT_ERROR(rule("(constraint clearance (min +1))"), ErrorCode::InvalidValue, "missing units");
     EXPECT_ERROR(rule("(constraint solder_paste_rel_margin (opt 0.05))"), ErrorCode::InvalidValue, "missing units");
     EXPECT_ERROR(rule("(constraint clearance (min .5mm))"), ErrorCode::InvalidValue, "must begin with a digit");
     EXPECT_ERROR(rule("(constraint clearance (min 1e-3mm))"), ErrorCode::InvalidValue, "unknown unit \"e\"");
@@ -418,8 +425,13 @@ TEST_CASE("dru: conditions are validated") {
              std::size_t{4});
     CHECK_EQ(ok("A.Width > 1mm + 1ps || 1mm < 1deg").warnings.size(), std::size_t{2});
     CHECK(ok("A.existsOnLayer('F.Cu') && A.fromTo('U1-1', 'U2-1')").warnings.empty());
+    // ${Class:name} selectors belong in quoted footprint-selector arguments.
     CHECK(!ok("A.memberOfFootprint('${Class:Power}')").has_text_variables);
-    CHECK(ok("A.Width > ${MIN_WIDTH}").has_text_variables);
+    CHECK(ok("A.memberOfFootprint('${Class:Power}') || A.intersectsCourtyard('${Class:IO}')").warnings.empty());
+    CHECK_EQ(ok("A.insideFrontCourtyard('${Class:IO}')").warnings.size(), std::size_t{1}); // deprecated only
+    CHECK_EQ(ok("A.Reference == '${Class:Power}' || A.getField('${Class:X}') == 'y'").warnings.size(),
+             std::size_t{2});
+    CHECK(ok("A.Net_Name == '${NET}'").has_text_variables);
 
     const auto bad = [](const std::string& condition, const std::string& fragment) {
         const auto result = kicad::check_drc_expression(condition);
@@ -450,7 +462,9 @@ TEST_CASE("dru: conditions are validated") {
     bad("A.Net.Name == 'x'", "only navigation member");
     bad("L.Name == 'x'", "L or L.Layer");
     bad("A.Width > 1furlong", "unknown unit");
-    bad("A.Width > ${W", "unterminated text variable");
+    bad("A.Width > ${MIN_WIDTH}", "unexpected \"$\" (an unexpanded text variable?)");
+    bad("A.ComponentClass == ${Class:Power}", "belongs inside a quoted argument");
+    bad("A.Width > ${W", "unexpected \"$\"");
     bad("A.inDiffPair('x',)", "expected a value");
 
     // In a rule: B and AB are refused with single-item tests.
@@ -582,6 +596,9 @@ TEST_CASE("dru: value expressions are analysed with units") {
     CHECK(!value("-1").lone_number);
     CHECK(value("1.5").lone_number);
     CHECK(value("(1)").lone_number);
+    CHECK(value("+1").lone_number);
+    CHECK(value("(+(2.5))").lone_number);
+    CHECK(!value("-(1)").lone_number);
     CHECK(value("-1").dimension == D::None);
     CHECK(near(value("1.5mm + 2mm").value, 3.5));
     CHECK(!value("1.5mm + 2mm").lone_number);
@@ -602,8 +619,8 @@ TEST_CASE("dru: value expressions are analysed with units") {
     // Non-numeric results, compound and mixed dimensions are accepted.
     CHECK(!value("'text'").numeric);
     CHECK(!value("1mm < 2mm").numeric);
-    CHECK(!value("${CLEARANCE} + 1mm").numeric);
-    CHECK(value("${CLEARANCE}").has_text_variables);
+    CHECK(value("'${CLEARANCE}'").has_text_variables);
+    CHECK(!kicad::analyze_drc_value("${CLEARANCE} + 1mm"));
     const auto compound = value("1mm * 1ps");
     CHECK(compound.numeric);
     CHECK(!compound.dimension);
@@ -728,10 +745,18 @@ TEST_CASE("dru: writer policy") {
     const auto not_written = kicad::serialize_custom_rules(*inferred);
     REQUIRE(!not_written);
     CHECK(not_written.error().message.find("give every dimensional operand an explicit unit") != std::string::npos);
-    const auto unscaled = kicad::parse_custom_rules(rule("(constraint clearance (min -1))"));
-    REQUIRE_OK(unscaled);
-    CHECK(!kicad::serialize_custom_rules(*unscaled));
-    CHECK(kicad::serialize_custom_rules(*unscaled, kicad::WriteOptions{.validation = kicad::Validation::Lenient}));
+    // Nor the negative-literal loophole, for any general-evaluator type.
+    for (const std::string body : {"(constraint clearance (min -1))", "(constraint solder_paste_rel_margin (opt -0.05))",
+                                   "(constraint solder_paste_rel_margin (opt \"2 * 0.05\"))"}) {
+        const auto unscaled = kicad::parse_custom_rules(rule(body));
+        REQUIRE_OK(unscaled);
+        CHECK(!kicad::serialize_custom_rules(*unscaled));
+        CHECK(kicad::serialize_custom_rules(*unscaled,
+                                            kicad::WriteOptions{.validation = kicad::Validation::Lenient}));
+        CHECK(!kicad::diagnose_custom_rules(*unscaled).empty());
+    }
+    // Unitless types take plain numbers.
+    REQUIRE_OK(kicad::serialize_custom_rules(only_rules_document(rule("(constraint via_count (max 3))"))));
     CHECK(kicad::serialize_custom_rules(bad, kicad::WriteOptions{.validation = kicad::Validation::Lenient}));
 
     // Invalid expressions in the model are refused strictly.

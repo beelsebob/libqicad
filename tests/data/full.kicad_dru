@@ -67,7 +67,6 @@
 	(constraint solder_mask_expansion (opt 0.05mm))
 	(constraint solder_mask_sliver (min 0.1mm))
 	(constraint solder_paste_abs_margin (opt -0.02mm))
-	(constraint solder_paste_rel_margin (opt -0.05))
 	(constraint bridged_mask))
 
 (rule "Text"
