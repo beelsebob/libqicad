@@ -1,7 +1,8 @@
 // Reading, writing and validating KiCad project (`.kicad_pro`), local state
 // (`.kicad_prl`), board (`.kicad_pcb`), footprint (`.kicad_mod`), schematic
 // (`.kicad_sch`), symbol library (`.kicad_sym`) and custom design-rules
-// (`.kicad_dru`) documents, and footprint library directories (`.pretty`).
+// (`.kicad_dru`) documents, and footprint (`.pretty`) and symbol
+// (`.kicad_symdir`) library directories.
 //
 // Every fallible function returns std::expected<T, kicad::Error>.  The
 // single-argument parse/read overloads are strict; the overloads taking
@@ -22,6 +23,7 @@
 #include "kicad/schematic.hpp"
 #include "kicad/sexpr.hpp"
 #include "kicad/symbol_library.hpp"
+#include "kicad/symbol_library_directory.hpp"
 
 namespace kicad {
 
@@ -282,6 +284,96 @@ namespace kicad {
 
 /// Every problem strict writing would report for this SymbolLibrary.
 [[nodiscard]] std::vector<Error> validate_symbol_library(const SymbolLibrary& library);
+
+// --- symbol library directories (.kicad_symdir) -------------------------------
+//
+// See symbol_library_directory.hpp.  Every member is read and written as a
+// complete .kicad_sym file with the rules above, except that a derived
+// symbol's parent is looked up in the whole library rather than in its
+// member.  Across the library, every parent must be defined, a parent in
+// the same member must precede the symbols extending it, inheritance must
+// not form a cycle, and a symbol name must be defined in one member only:
+// strict reading and writing fail on the first violation (DuplicateEntry for
+// duplicates, InvalidValue otherwise), lenient reading reports each one as a
+// diagnostic, and lenient writing does not check them.
+
+/// Create an empty library directory (and any missing parents).  The name
+/// must end in ".kicad_symdir".  An existing directory is accepted as it is.
+[[nodiscard]] Result<void> create_symbol_library_directory(const std::filesystem::path& directory);
+
+/// The member files of a library directory, sorted by file name, without
+/// reading them.
+[[nodiscard]] Result<std::vector<SymbolLibraryMemberFile>> list_symbol_library_directory(
+    const std::filesystem::path& directory);
+
+/// Read every member and check the library as a whole.  Strictly, the first
+/// member that cannot be read fails the whole read, with an error naming it.
+/// In lenient mode reading is best-effort: such members are reported in
+/// SymbolLibraryDirectory::failures (and their symbols are missing, so
+/// symbols extending them are reported as unresolved), and the diagnostics
+/// hold those of the members read, each naming its file, followed by the
+/// library-wide ones.  An empty directory is an empty library.
+[[nodiscard]] Result<SymbolLibraryDirectory> read_symbol_library_directory(const std::filesystem::path& directory);
+[[nodiscard]] Result<ReadResult<SymbolLibraryDirectory>> read_symbol_library_directory(
+    const std::filesystem::path& directory, const ReadOptions& options);
+
+/// Save a library into an existing directory.  Each member is written
+/// atomically as a complete document under its file name, except one that
+/// is unchanged since it was read from that very file
+/// (SymbolLibraryMember::unchanged_in), whose file is left as it is; the
+/// files of `library.removed_members` are then deleted.  Nothing else is changed: the
+/// files of `library.failures` are left as they are, and so are member files
+/// the model does not know about and non-member files.  Member file names
+/// (and removed ones) must end in ".kicad_sym" and name a file directly in
+/// the directory (ErrorCode::InvalidFileName); member names must be unique
+/// among members and failures, and a failure's file must not be removed
+/// (ErrorCode::DuplicateEntry).  A member whose file the host filesystem
+/// resolves to that of another existing or written member (as a
+/// case-insensitive one does for names differing only by case) fails with
+/// ErrorCode::DuplicateEntry rather than replace it.  A removed member's
+/// file that cannot be read, or that holds anything but symbols and comments
+/// (unknown forms, symbols kept verbatim), is not deleted: the save fails
+/// with ErrorCode::InvalidArgument.  All of this is checked, every member to
+/// write is serialized, and every existing file it would replace is checked
+/// for a newer format version (refused unless options allow the downgrade),
+/// before any file is changed.  The library-wide checks cover every member,
+/// written or not.  The model is not updated: a member written once is
+/// written again by the next save unless the directory is read afresh.
+[[nodiscard]] Result<void> write_symbol_library_directory(const std::filesystem::path& directory,
+                                                          const SymbolLibraryDirectory& library,
+                                                          const WriteOptions& options = {});
+
+/// A member's document as write_symbol_library_directory writes it.  As
+/// serialize_symbol_library, except that a derived symbol's parent need not
+/// be in the member: check the whole library with
+/// validate_symbol_library_directory.
+[[nodiscard]] Result<std::string> serialize_symbol_library_member(const SymbolLibrary& member,
+                                                                  const WriteOptions& options = {});
+
+/// Every problem strict writing would report for this library: each
+/// member's, prefixed with its file name, then the library-wide ones.
+[[nodiscard]] std::vector<Error> validate_symbol_library_directory(const SymbolLibraryDirectory& library);
+
+/// The library as one packed document: every member's entries, in member
+/// order and within it in file order, except that a derived symbol is moved
+/// after its parent when that is in a later member.  Members' comments
+/// outside the root are kept outside it, and the version is the newest any
+/// member was read from (so writing a library read from a newer format still
+/// needs the downgrade allowed).  Refused, with ErrorCode::ConversionRefused,
+/// when a member could not be read; and with the error strict reading gives
+/// when the library has a library-wide violation, since a packed document
+/// cannot hold duplicate, unresolved or cyclic definitions faithfully.
+[[nodiscard]] Result<SymbolLibrary> pack_symbol_library_directory(const SymbolLibraryDirectory& library);
+
+/// A packed library split into members, one per symbol, named with
+/// symbol_library_member_file_name.  Comments and kept material between
+/// symbols go with the symbol that follows them (after the last symbol, with
+/// that one), comments outside the root with the first and last members, and
+/// the version and upgrade blockers with every member.  Refused, with
+/// ErrorCode::DuplicateEntry, when two symbols map to the same file name,
+/// and with ErrorCode::ConversionRefused when the library holds kept
+/// material but no symbol to store it with.
+[[nodiscard]] Result<SymbolLibraryDirectory> unpack_symbol_library(const SymbolLibrary& library);
 
 // --- .kicad_dru -------------------------------------------------------------
 //

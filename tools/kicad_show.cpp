@@ -1,7 +1,8 @@
 // kicad_show: read a KiCad project (.kicad_pro), board (.kicad_pcb),
 // footprint (.kicad_mod), schematic (.kicad_sch), symbol library
 // (.kicad_sym) or custom design-rules (.kicad_dru) file, or a footprint
-// library directory (.pretty), and display its contents.
+// (.pretty) or symbol (.kicad_symdir) library directory, and display its
+// contents.
 //
 //   kicad_show [--lenient] [--normalized] FILE|DIRECTORY
 //
@@ -1752,6 +1753,21 @@ void show_symbol_library(Printer& p, const std::filesystem::path& file, const ki
     }
 }
 
+void show_symbol_library_directory(Printer& p, const std::filesystem::path& directory,
+                                   const kicad::SymbolLibraryDirectory& lib) {
+    p.section(std::format("Symbol library directory {}: {} symbol(s) in {} member(s)", directory.string(),
+                          lib.symbol_names().size(), lib.members.size()),
+              [&] {
+                  for (const auto& member : lib.members) {
+                      show_symbol_library(p, directory / member.file_name, member.library);
+                  }
+                  for (const auto& failure : lib.failures) {
+                      p.line(std::format("Member {} could not be read: {}: {}", fmt(failure.file_name),
+                                         kicad::to_string(failure.error.code), failure.error.message));
+                  }
+              });
+}
+
 // --- custom design rules -------------------------------------------------------
 
 /// A value expression, its value when it differs from the text, and a note
@@ -1869,7 +1885,7 @@ void show_custom_rules(Printer& p, const std::filesystem::path& file, const kica
 int usage() {
     std::cerr << "usage: kicad_show [--lenient] [--normalized] "
                  "FILE.kicad_pro|FILE.kicad_pcb|FILE.kicad_mod|FILE.kicad_sch|FILE.kicad_sym|FILE.kicad_dru|"
-                 "DIRECTORY.pretty\n";
+                 "DIRECTORY.pretty|DIRECTORY.kicad_symdir\n";
     return 2;
 }
 
@@ -1908,6 +1924,33 @@ int main(int argc, char* argv[]) {
     }
     const kicad::WriteOptions write_options{.validation = options.validation};
     Printer printer(std::cout);
+
+    const auto directory_name = file->has_filename() ? *file : file->parent_path();
+    if (std::filesystem::is_directory(*file) &&
+        directory_name.extension() == kicad::symbol_library_directory_suffix) {
+        const auto result = kicad::read_symbol_library_directory(*file, options);
+        if (!result) {
+            return fail(result.error());
+        }
+        print_diagnostics(result->diagnostics);
+        if (normalized) {
+            // Each member as the library writes it.
+            for (const auto& member : result->value.members) {
+                const auto text = kicad::serialize_symbol_library_member(member.library, write_options);
+                if (!text) {
+                    return fail(text.error());
+                }
+                std::cout << "==> " << member.file_name << " <==\n" << *text;
+            }
+            for (const auto& failure : result->value.failures) {
+                std::cerr << "warning: " << kicad::to_string(failure.error.code) << ": " << failure.error.message
+                          << '\n';
+            }
+            return EXIT_SUCCESS;
+        }
+        show_symbol_library_directory(printer, *file, result->value);
+        return EXIT_SUCCESS;
+    }
 
     if (std::filesystem::is_directory(*file)) {
         const auto result = kicad::read_footprint_library(*file, options);

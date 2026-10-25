@@ -10,6 +10,7 @@ add_executable(kicad_rw_tests
     test_footprint_library.cpp
     test_schematic.cpp
     test_symbol_library.cpp
+    test_symbol_library_directory.cpp
     test_custom_rules.cpp)
 
 target_link_libraries(kicad_rw_tests PRIVATE kicad_rw::kicad_rw)
