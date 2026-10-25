@@ -2757,7 +2757,7 @@ std::optional<SymbolLibrary> bind_symbol_library(Ctx& c, const List& root) {
             lib.symbols.emplace_back(n);
             continue;
         }
-        if (s->extends && !names.contains(*s->extends)) {
+        if (s->extends && !names.contains(*s->extends) && !c.directory_member) {
             // Kept typed (leniently): the relationship is data, not something to repair.
             c.pc.report(ErrorCode::InvalidValue, where(at + "/extends", l.position),
                         "symbol \"" + s->lib_id + "\" extends \"" + *s->extends +

@@ -1,0 +1,570 @@
+// Symbol library directories (`.kicad_symdir`): listing, reading, checking,
+// writing, packing and unpacking.  Each member is handled as a complete
+// .kicad_sym file; inheritance is resolved across the whole library.
+#include <algorithm>
+#include <cstddef>
+#include <filesystem>
+#include <iterator>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "detail/reader.hpp"
+#include "detail/symbol_library_member.hpp"
+#include "kicad/io.hpp"
+
+namespace kicad {
+
+namespace {
+
+namespace fs = std::filesystem;
+
+std::string quoted(const fs::path& path) {
+    return "'" + path.string() + "'";
+}
+
+std::string quoted_name(std::string_view name) {
+    return "\"" + std::string(name) + "\"";
+}
+
+/// File names are UTF-8; on POSIX hosts these are the file-name bytes.
+std::string to_utf8(const fs::path& path) {
+    const auto text = path.u8string();
+    return {text.begin(), text.end()};
+}
+
+fs::path from_utf8(std::string_view text) {
+    return fs::path(std::u8string(text.begin(), text.end()));
+}
+
+fs::path member_path(const fs::path& directory, std::string_view file_name) {
+    return directory / from_utf8(file_name);
+}
+
+/// Whether a directory entry is a member: a regular file (or a link to one)
+/// whose name ends in exactly `.kicad_sym`.
+bool is_member(const fs::directory_entry& entry) {
+    if (!to_utf8(entry.path().filename()).ends_with(symbol_library_member_extension)) {
+        return false;
+    }
+    std::error_code ec;
+    return entry.is_regular_file(ec);
+}
+
+std::optional<Error> check_directory(const fs::path& directory) {
+    std::error_code ec;
+    if (!fs::is_directory(directory, ec)) {
+        return Error{ErrorCode::IoError, quoted(directory) + ": not a readable directory" +
+                                             (ec ? " (" + ec.message() + ")" : std::string())};
+    }
+    return std::nullopt;
+}
+
+/// A member file name must denote a member file directly in the directory.
+std::optional<Error> check_member_file_name(std::string_view file_name) {
+    const bool separator = file_name.find('/') != std::string_view::npos ||
+                           file_name.find(static_cast<char>(fs::path::preferred_separator)) != std::string_view::npos;
+    if (!file_name.ends_with(symbol_library_member_extension) || separator ||
+        file_name.find('\0') != std::string_view::npos || !detail::is_valid_utf8(file_name)) {
+        return Error{ErrorCode::InvalidFileName, "symbol library member file name " + quoted_name(file_name) +
+                                                     " is not a file name ending in \"" +
+                                                     std::string(symbol_library_member_extension) + "\""};
+    }
+    return std::nullopt;
+}
+
+/// Storage problems of the model itself: unusable or repeated member file
+/// names, and members that would replace an unread one.
+std::vector<Error> storage_problems(const SymbolLibraryDirectory& library) {
+    std::vector<Error> problems;
+    std::set<std::string_view> names;
+    for (const auto& member : library.members) {
+        if (auto error = check_member_file_name(member.file_name)) {
+            problems.push_back(std::move(*error));
+        }
+        if (!names.insert(member.file_name).second) {
+            problems.push_back(Error{ErrorCode::DuplicateEntry,
+                                     "more than one member is stored as " + quoted_name(member.file_name)});
+        }
+    }
+    for (const auto& failure : library.failures) {
+        if (names.contains(failure.file_name)) {
+            problems.push_back(Error{ErrorCode::DuplicateEntry,
+                                     "member " + quoted_name(failure.file_name) +
+                                         " could not be read; another member must not replace it"});
+        }
+    }
+    return problems;
+}
+
+/// Whether a member or failure is stored under `file_name`.
+template <class Range>
+bool has_file_name(const Range& range, std::string_view file_name) {
+    return std::ranges::find_if(range, [&](const auto& item) { return item.file_name == file_name; }) !=
+           std::ranges::end(range);
+}
+
+const LibSymbol* typed_symbol(const SymbolLibraryEntry& entry) {
+    return std::get_if<LibSymbol>(&entry);
+}
+
+/// The index in `library.symbols` of the typed symbol named `name`.
+std::optional<std::size_t> entry_index(const SymbolLibrary& library, std::string_view name) {
+    for (std::size_t i = 0; i < library.symbols.size(); ++i) {
+        if (const auto* s = typed_symbol(library.symbols[i]); s && s->lib_id == name) {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
+/// Library-wide problems, in a fixed order: duplicate definitions (by name),
+/// then inheritance problems in member and file order, then cycles (by
+/// name).  `reading` adds which duplicate definition is used.
+std::vector<Error> library_problems(const SymbolLibraryDirectory& library, bool reading) {
+    std::vector<Error> problems;
+
+    std::map<std::string, std::vector<std::string_view>> defined_in; // name -> member file names
+    for (const auto& member : library.members) {
+        std::set<std::string_view> in_member;
+        for (const auto& entry : member.library.symbols) {
+            if (const auto* s = typed_symbol(entry); s && in_member.insert(s->lib_id).second) {
+                defined_in[s->lib_id].push_back(member.file_name);
+            }
+        }
+    }
+    for (const auto& [name, files] : defined_in) {
+        if (files.size() < 2) {
+            continue;
+        }
+        std::string list;
+        for (const auto file : files) {
+            list += (list.empty() ? "" : ", ") + quoted_name(file);
+        }
+        problems.push_back(Error{ErrorCode::DuplicateEntry,
+                                 "symbol " + quoted_name(name) + " is defined in more than one member (" + list + ")" +
+                                     (reading ? "; the definition in " + quoted_name(files.back()) + " is used"
+                                              : std::string())});
+    }
+
+    for (const auto& member : library.members) {
+        const auto& entries = member.library.symbols;
+        for (std::size_t i = 0; i < entries.size(); ++i) {
+            const auto* s = typed_symbol(entries[i]);
+            if (!s || !s->extends) {
+                continue;
+            }
+            const std::string where = quoted_name(member.file_name) + ": symbol " + quoted_name(s->lib_id) +
+                                      " extends " + quoted_name(*s->extends);
+            if (const auto j = entry_index(member.library, *s->extends)) {
+                if (*j > i) {
+                    problems.push_back(Error{ErrorCode::InvalidValue, where + ", which this member defines after it"});
+                }
+            } else if (!library.find(*s->extends)) {
+                problems.push_back(Error{ErrorCode::InvalidValue, where + ", which is not defined in this library"});
+            }
+        }
+    }
+
+    // Each cycle is reported once, at its least name.
+    const auto names = library.symbol_names();
+    for (const auto& name : names) {
+        const LibSymbol* start = library.find(name);
+        std::string chain = quoted_name(name);
+        const LibSymbol* current = start;
+        bool least = true;
+        for (std::size_t steps = 0; steps < names.size() && current && current->extends; ++steps) {
+            current = library.find(*current->extends);
+            if (!current) {
+                break;
+            }
+            chain += " -> " + quoted_name(current->lib_id);
+            if (current == start) {
+                if (least) {
+                    problems.push_back(Error{ErrorCode::InvalidValue, quoted_name(library.member_of(name)->file_name) +
+                                                                          ": symbol " + quoted_name(name) +
+                                                                          " inherits from itself (" + chain + ")"});
+                }
+                break;
+            }
+            least = least && name < current->lib_id;
+        }
+    }
+    return problems;
+}
+
+Error in_directory(const fs::path& directory, Error error) {
+    error.message = quoted(directory) + ": " + error.message;
+    return error;
+}
+
+} // namespace
+
+std::string symbol_library_member_file_name(std::string_view symbol_name) {
+    std::string out;
+    for (const char c : symbol_name) {
+        switch (c) {
+        case '/': out += "{slash}"; break;
+        case '\\': out += "{backslash}"; break;
+        case '"': out += "{dblquote}"; break;
+        case '<': out += "{lt}"; break;
+        case '>': out += "{gt}"; break;
+        case '|': out += "{bar}"; break;
+        case ':': out += "{colon}"; break;
+        case '\t': out += "{tab}"; break;
+        case '\r':
+        case '\n': out += "{return}"; break;
+        default: out += c; break;
+        }
+    }
+    return out + std::string(symbol_library_member_extension);
+}
+
+const LibSymbol* SymbolLibraryDirectory::find(std::string_view name) const {
+    const auto* member = member_of(name);
+    return member ? member->library.find(name) : nullptr;
+}
+
+LibSymbol* SymbolLibraryDirectory::find(std::string_view name) {
+    return const_cast<LibSymbol*>(std::as_const(*this).find(name));
+}
+
+const SymbolLibraryMember* SymbolLibraryDirectory::member_of(std::string_view name) const {
+    for (auto it = members.rbegin(); it != members.rend(); ++it) {
+        if (it->library.find(name)) {
+            return &*it;
+        }
+    }
+    return nullptr;
+}
+
+SymbolLibraryMember* SymbolLibraryDirectory::member_of(std::string_view name) {
+    return const_cast<SymbolLibraryMember*>(std::as_const(*this).member_of(name));
+}
+
+std::vector<std::string> SymbolLibraryDirectory::symbol_names() const {
+    std::set<std::string> names;
+    for (const auto& member : members) {
+        for (const auto& entry : member.library.symbols) {
+            if (const auto* s = typed_symbol(entry)) {
+                names.insert(s->lib_id);
+            }
+        }
+    }
+    return {names.begin(), names.end()};
+}
+
+Result<void> SymbolLibraryDirectory::add_symbol(LibSymbol symbol) {
+    if (const auto* member = member_of(symbol.lib_id)) {
+        return std::unexpected(Error{ErrorCode::DuplicateEntry, "symbol " + quoted_name(symbol.lib_id) +
+                                                                    " is already defined in member " +
+                                                                    quoted_name(member->file_name)});
+    }
+    std::string file_name = symbol_library_member_file_name(symbol.lib_id);
+    if (auto error = check_member_file_name(file_name)) {
+        return std::unexpected(*error);
+    }
+    if (has_file_name(members, file_name) || has_file_name(failures, file_name)) {
+        return std::unexpected(Error{ErrorCode::DuplicateEntry, "symbol " + quoted_name(symbol.lib_id) +
+                                                                    " would be stored as " + quoted_name(file_name) +
+                                                                    ", which is another member's file"});
+    }
+    SymbolLibraryMember member{std::move(file_name), SymbolLibrary::make_new()};
+    member.library.symbols.emplace_back(std::move(symbol));
+    const auto at = std::ranges::upper_bound(members, member.file_name, {}, &SymbolLibraryMember::file_name);
+    members.insert(at, std::move(member));
+    return {};
+}
+
+bool SymbolLibraryDirectory::remove_symbol(std::string_view name) {
+    for (auto it = members.rbegin(); it != members.rend(); ++it) {
+        auto& entries = it->library.symbols;
+        const auto index = entry_index(it->library, name);
+        if (!index) {
+            continue;
+        }
+        entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(*index));
+        const bool only_comments = std::ranges::all_of(entries, [](const SymbolLibraryEntry& entry) {
+            const auto* node = std::get_if<sexpr::Node>(&entry);
+            return node && node->is_comment();
+        });
+        if (only_comments) {
+            members.erase(std::next(it).base());
+        }
+        return true;
+    }
+    return false;
+}
+
+Result<void> create_symbol_library_directory(const fs::path& directory) {
+    const fs::path named = directory.has_filename() ? directory : directory.parent_path();
+    if (named.extension() != symbol_library_directory_suffix) {
+        return std::unexpected(Error{ErrorCode::InvalidFileName, quoted(directory) + ": directory name must end in \"" +
+                                                                     std::string(symbol_library_directory_suffix) +
+                                                                     "\""});
+    }
+    std::error_code ec;
+    fs::create_directories(directory, ec);
+    if (ec || !fs::is_directory(directory, ec)) {
+        return std::unexpected(Error{ErrorCode::IoError, quoted(directory) + ": cannot create directory" +
+                                                             (ec ? " (" + ec.message() + ")" : std::string())});
+    }
+    return {};
+}
+
+Result<std::vector<SymbolLibraryMemberFile>> list_symbol_library_directory(const fs::path& directory) {
+    if (auto error = check_directory(directory)) {
+        return std::unexpected(*error);
+    }
+    std::vector<SymbolLibraryMemberFile> members;
+    std::error_code ec;
+    for (fs::directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec)) {
+        if (is_member(*it)) {
+            members.push_back(SymbolLibraryMemberFile{to_utf8(it->path().filename()), it->path()});
+        }
+    }
+    if (ec) {
+        return std::unexpected(
+            Error{ErrorCode::IoError, quoted(directory) + ": cannot list directory (" + ec.message() + ")"});
+    }
+    std::ranges::sort(members, {}, &SymbolLibraryMemberFile::file_name);
+    return members;
+}
+
+Result<ReadResult<SymbolLibraryDirectory>> read_symbol_library_directory(const fs::path& directory,
+                                                                        const ReadOptions& options) {
+    auto files = list_symbol_library_directory(directory);
+    if (!files) {
+        return std::unexpected(files.error());
+    }
+    ReadResult<SymbolLibraryDirectory> result;
+    for (auto& file : *files) {
+        auto read = detail::read_symbol_library_member(file.path, options);
+        if (!read) {
+            if (options.validation == Validation::Strict) {
+                return std::unexpected(read.error());
+            }
+            result.value.failures.push_back(SymbolLibraryMemberFailure{std::move(file.file_name), read.error()});
+            continue;
+        }
+        for (auto& diagnostic : read->diagnostics) {
+            diagnostic.message = quoted(file.path) + ": " + diagnostic.message;
+            result.diagnostics.push_back(std::move(diagnostic));
+        }
+        result.value.members.push_back(SymbolLibraryMember{std::move(file.file_name), std::move(read->value)});
+    }
+    for (auto& problem : library_problems(result.value, /*reading=*/true)) {
+        if (options.validation == Validation::Strict) {
+            return std::unexpected(in_directory(directory, std::move(problem)));
+        }
+        result.diagnostics.push_back(in_directory(directory, std::move(problem)));
+    }
+    return result;
+}
+
+Result<SymbolLibraryDirectory> read_symbol_library_directory(const fs::path& directory) {
+    auto result = read_symbol_library_directory(directory, ReadOptions{});
+    if (!result) {
+        return std::unexpected(result.error());
+    }
+    return std::move(result->value);
+}
+
+Result<void> write_symbol_library_directory(const fs::path& directory, const SymbolLibraryDirectory& library,
+                                            const WriteOptions& options) {
+    if (auto error = check_directory(directory)) {
+        return std::unexpected(*error);
+    }
+    if (auto problems = storage_problems(library); !problems.empty()) {
+        return std::unexpected(in_directory(directory, std::move(problems.front())));
+    }
+    if (options.validation == Validation::Strict) {
+        if (auto problems = library_problems(library, /*reading=*/false); !problems.empty()) {
+            return std::unexpected(in_directory(directory, std::move(problems.front())));
+        }
+    }
+
+    // Everything that can fail without touching a file is checked first.
+    std::vector<std::string> texts;
+    for (const auto& member : library.members) {
+        auto text = serialize_symbol_library_member(member.library, options);
+        if (!text) {
+            return std::unexpected(Error{text.error().code, quoted(member_path(directory, member.file_name)) + ": " +
+                                                                text.error().message});
+        }
+        texts.push_back(std::move(*text));
+    }
+    auto existing = list_symbol_library_directory(directory);
+    if (!existing) {
+        return std::unexpected(existing.error());
+    }
+    for (const auto& member : library.members) {
+        const fs::path path = member_path(directory, member.file_name);
+        for (const auto& file : *existing) {
+            std::error_code ec;
+            if (file.file_name != member.file_name && fs::equivalent(path, file.path, ec) && !ec) {
+                return std::unexpected(Error{ErrorCode::DuplicateEntry,
+                                             quoted(directory) + ": member " + quoted_name(member.file_name) +
+                                                 " would replace the existing member file " +
+                                                 quoted_name(file.file_name) + " on this filesystem"});
+            }
+        }
+        if (auto error = detail::check_symbol_library_overwrite(path, options.allow_version_downgrade)) {
+            return std::unexpected(*error);
+        }
+    }
+
+    std::vector<fs::path> written;
+    for (std::size_t i = 0; i < library.members.size(); ++i) {
+        const fs::path path = member_path(directory, library.members[i].file_name);
+        for (const auto& earlier : written) {
+            std::error_code ec;
+            if (fs::equivalent(path, earlier, ec) && !ec) {
+                return std::unexpected(Error{ErrorCode::DuplicateEntry,
+                                             quoted(directory) + ": member " +
+                                                 quoted_name(library.members[i].file_name) +
+                                                 " would replace the member just written as " +
+                                                 quoted_name(to_utf8(earlier.filename())) + " on this filesystem"});
+            }
+        }
+        if (auto done = detail::write_file_atomically(path, texts[i]); !done) {
+            return done;
+        }
+        written.push_back(path);
+    }
+
+    // Member files of removed members.  Failures' files are kept unread.
+    for (const auto& file : *existing) {
+        const bool kept = has_file_name(library.members, file.file_name) ||
+                          has_file_name(library.failures, file.file_name);
+        std::error_code ec;
+        if (!kept && (!fs::remove(file.path, ec) || ec)) {
+            return std::unexpected(Error{ErrorCode::IoError, quoted(file.path) + ": cannot delete file" +
+                                                                 (ec ? " (" + ec.message() + ")" : std::string())});
+        }
+    }
+    return {};
+}
+
+std::vector<Error> validate_symbol_library_directory(const SymbolLibraryDirectory& library) {
+    std::vector<Error> problems = storage_problems(library);
+    for (const auto& member : library.members) {
+        for (auto& problem : detail::validate_symbol_library_member(member.library)) {
+            problem.message = quoted_name(member.file_name) + ": " + problem.message;
+            problems.push_back(std::move(problem));
+        }
+    }
+    auto library_wide = library_problems(library, /*reading=*/false);
+    problems.insert(problems.end(), std::make_move_iterator(library_wide.begin()),
+                    std::make_move_iterator(library_wide.end()));
+    return problems;
+}
+
+Result<SymbolLibrary> pack_symbol_library_directory(const SymbolLibraryDirectory& library) {
+    if (!library.failures.empty()) {
+        return std::unexpected(Error{ErrorCode::ConversionRefused,
+                                     "member " + quoted_name(library.failures.front().file_name) +
+                                         " could not be read; packing would discard it"});
+    }
+    if (auto problems = library_problems(library, /*reading=*/false); !problems.empty()) {
+        return std::unexpected(std::move(problems.front()));
+    }
+    SymbolLibrary packed;
+    packed.version = sym_versions::oldest;
+    std::set<std::string> emitted;
+    std::map<std::string, std::vector<const SymbolLibraryEntry*>> waiting; // parent -> derived symbols
+    // Emits an entry, then whatever was waiting for it.
+    const auto emit = [&](const SymbolLibraryEntry& first) {
+        std::vector<const SymbolLibraryEntry*> pending{&first};
+        while (!pending.empty()) {
+            const SymbolLibraryEntry* entry = pending.back();
+            pending.pop_back();
+            packed.symbols.push_back(*entry);
+            const auto* s = typed_symbol(*entry);
+            if (!s) {
+                continue;
+            }
+            emitted.insert(s->lib_id);
+            if (const auto it = waiting.find(s->lib_id); it != waiting.end()) {
+                pending.insert(pending.end(), it->second.rbegin(), it->second.rend());
+                waiting.erase(it);
+            }
+        }
+    };
+    for (const auto& member : library.members) {
+        packed.version = std::max(packed.version, member.library.version);
+        packed.upgrade_blockers.insert(packed.upgrade_blockers.end(), member.library.upgrade_blockers.begin(),
+                                       member.library.upgrade_blockers.end());
+        packed.leading_comments.insert(packed.leading_comments.end(), member.library.leading_comments.begin(),
+                                       member.library.leading_comments.end());
+        packed.trailing_comments.insert(packed.trailing_comments.end(), member.library.trailing_comments.begin(),
+                                        member.library.trailing_comments.end());
+        for (const auto& entry : member.library.symbols) {
+            const auto* s = typed_symbol(entry);
+            if (s && s->extends && !emitted.contains(*s->extends)) {
+                waiting[*s->extends].push_back(&entry);
+            } else {
+                emit(entry);
+            }
+        }
+    }
+    if (library.members.empty()) {
+        packed.version = sym_versions::current;
+    }
+    return packed;
+}
+
+Result<SymbolLibraryDirectory> unpack_symbol_library(const SymbolLibrary& library) {
+    SymbolLibraryDirectory unpacked;
+    std::map<std::string, std::string> stored_as; // file name -> symbol name
+    std::vector<SymbolLibraryEntry> pending;      // entries before the next symbol
+    for (const auto& entry : library.symbols) {
+        const auto* s = typed_symbol(entry);
+        if (!s) {
+            pending.push_back(entry);
+            continue;
+        }
+        std::string file_name = symbol_library_member_file_name(s->lib_id);
+        if (auto error = check_member_file_name(file_name)) {
+            return std::unexpected(*error);
+        }
+        if (const auto [it, inserted] = stored_as.emplace(file_name, s->lib_id); !inserted) {
+            return std::unexpected(Error{ErrorCode::DuplicateEntry, "symbols " + quoted_name(it->second) + " and " +
+                                                                        quoted_name(s->lib_id) +
+                                                                        " would both be stored as " +
+                                                                        quoted_name(file_name)});
+        }
+        SymbolLibraryMember member{std::move(file_name), SymbolLibrary{}};
+        member.library.version = library.version;
+        member.library.upgrade_blockers = library.upgrade_blockers;
+        member.library.symbols = std::move(pending);
+        pending.clear();
+        member.library.symbols.push_back(entry);
+        unpacked.members.push_back(std::move(member));
+    }
+    if (unpacked.members.empty()) {
+        const bool kept_material = std::ranges::any_of(pending, [](const SymbolLibraryEntry& entry) {
+            return !std::get<sexpr::Node>(entry).is_comment();
+        });
+        if (kept_material) {
+            return std::unexpected(Error{ErrorCode::ConversionRefused,
+                                         "the library holds kept material but no symbol to store it with"});
+        }
+        return unpacked;
+    }
+    auto& last = unpacked.members.back().library;
+    last.symbols.insert(last.symbols.end(), std::make_move_iterator(pending.begin()),
+                        std::make_move_iterator(pending.end()));
+    unpacked.members.front().library.leading_comments = library.leading_comments;
+    last.trailing_comments = library.trailing_comments;
+    std::ranges::sort(unpacked.members, {}, &SymbolLibraryMember::file_name);
+    return unpacked;
+}
+
+} // namespace kicad

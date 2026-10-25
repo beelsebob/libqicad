@@ -11,6 +11,7 @@
 #include "detail/board.hpp"
 #include "detail/custom_rules.hpp"
 #include "detail/schematic.hpp"
+#include "detail/symbol_library_member.hpp"
 #include "detail/reader.hpp"
 #include "detail/writer.hpp"
 #include "kicad/io.hpp"
@@ -945,8 +946,12 @@ LibSymbol* SymbolLibrary::find(std::string_view name) {
     return const_cast<LibSymbol*>(std::as_const(*this).find(name));
 }
 
-Result<ReadResult<SymbolLibrary>> symbol_library_from_sexpr(const std::vector<sexpr::Node>& document,
-                                                            const ReadOptions& options) {
+namespace {
+
+/// The symbol-library entry points, for a standalone file or (`member`) a
+/// member of a symbol-library directory, whose parents may be in other members.
+Result<ReadResult<SymbolLibrary>> bind_library_document(const std::vector<sexpr::Node>& document,
+                                                        const ReadOptions& options, bool member) {
     const auto root = single_root(document, "kicad_symbol_lib");
     if (!root) {
         return std::unexpected(root.error());
@@ -954,6 +959,7 @@ Result<ReadResult<SymbolLibrary>> symbol_library_from_sexpr(const std::vector<se
     detail::ParseContext pc(options.validation);
     detail::sch::Ctx ctx(pc);
     ctx.library = true;
+    ctx.directory_member = member;
     auto bound = detail::sch::bind_symbol_library(ctx, document[*root].list());
     if (pc.failed()) {
         return std::unexpected(*pc.fatal());
@@ -972,12 +978,41 @@ Result<ReadResult<SymbolLibrary>> symbol_library_from_sexpr(const std::vector<se
     return ReadResult<SymbolLibrary>{std::move(*bound), pc.take_diagnostics()};
 }
 
-Result<ReadResult<SymbolLibrary>> parse_symbol_library(std::string_view text, const ReadOptions& options) {
+Result<ReadResult<SymbolLibrary>> parse_library_text(std::string_view text, const ReadOptions& options,
+                                                     bool member) {
     auto document = sexpr::parse(text, detail::sch::library_parse_options);
     if (!document) {
         return std::unexpected(document.error());
     }
-    return symbol_library_from_sexpr(*document, options);
+    return bind_library_document(*document, options, member);
+}
+
+Result<ReadResult<SymbolLibrary>> read_library_file(const std::filesystem::path& path, const ReadOptions& options,
+                                                    bool member) {
+    // A member is any file name ending in the extension, `.kicad_sym` itself included.
+    if (auto error = check_extension(path, ".kicad_sym"); error && !(member && path.filename() == ".kicad_sym")) {
+        return std::unexpected(*error);
+    }
+    auto text = read_text_file(path);
+    if (!text) {
+        return std::unexpected(text.error());
+    }
+    auto result = parse_library_text(*text, options, member);
+    if (!result) {
+        return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
+    }
+    return result;
+}
+
+} // namespace
+
+Result<ReadResult<SymbolLibrary>> symbol_library_from_sexpr(const std::vector<sexpr::Node>& document,
+                                                            const ReadOptions& options) {
+    return bind_library_document(document, options, false);
+}
+
+Result<ReadResult<SymbolLibrary>> parse_symbol_library(std::string_view text, const ReadOptions& options) {
+    return parse_library_text(text, options, false);
 }
 
 Result<SymbolLibrary> parse_symbol_library(std::string_view text) {
@@ -985,18 +1020,7 @@ Result<SymbolLibrary> parse_symbol_library(std::string_view text) {
 }
 
 Result<ReadResult<SymbolLibrary>> read_symbol_library(const std::filesystem::path& path, const ReadOptions& options) {
-    if (auto error = check_extension(path, ".kicad_sym")) {
-        return std::unexpected(*error);
-    }
-    auto text = read_text_file(path);
-    if (!text) {
-        return std::unexpected(text.error());
-    }
-    auto result = parse_symbol_library(*text, options);
-    if (!result) {
-        return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
-    }
-    return result;
+    return read_library_file(path, options, false);
 }
 
 Result<SymbolLibrary> read_symbol_library(const std::filesystem::path& path) {
@@ -1031,15 +1055,15 @@ std::vector<sexpr::Node> symbol_library_document(const SymbolLibrary& library, s
 }
 
 /// Re-bind an encoded library with the reader's rules.
-void bind_written_library(detail::ParseContext& pc, const sexpr::List& root) {
+void bind_written_library(detail::ParseContext& pc, const sexpr::List& root, bool member) {
     detail::sch::Ctx ctx(pc);
     ctx.library = true;
+    ctx.directory_member = member;
     (void)detail::sch::bind_symbol_library(ctx, root);
 }
 
-} // namespace
-
-Result<std::vector<sexpr::Node>> symbol_library_to_sexpr(const SymbolLibrary& library, const WriteOptions& options) {
+Result<std::vector<sexpr::Node>> library_to_sexpr(const SymbolLibrary& library, const WriteOptions& options,
+                                                  bool member) {
     if (auto error = detail::check_write_options(options)) {
         return std::unexpected(*error);
     }
@@ -1061,7 +1085,7 @@ Result<std::vector<sexpr::Node>> symbol_library_to_sexpr(const SymbolLibrary& li
             return std::unexpected(violations.front());
         }
         detail::ParseContext pc(Validation::Strict);
-        bind_written_library(pc, *root);
+        bind_written_library(pc, *root, member);
         if (pc.failed()) {
             return std::unexpected(*pc.fatal());
         }
@@ -1069,31 +1093,16 @@ Result<std::vector<sexpr::Node>> symbol_library_to_sexpr(const SymbolLibrary& li
     return symbol_library_document(library, std::move(*root));
 }
 
-Result<std::string> serialize_symbol_library(const SymbolLibrary& library, const WriteOptions& options) {
-    auto nodes = symbol_library_to_sexpr(library, options);
+Result<std::string> serialize_library(const SymbolLibrary& library, const WriteOptions& options, bool member) {
+    auto nodes = library_to_sexpr(library, options, member);
     if (!nodes) {
         return std::unexpected(nodes.error());
     }
     return sexpr::write(*nodes, sexpr::WriteStyle{.indent = options.indent});
 }
 
-Result<void> write_symbol_library(const std::filesystem::path& path, const SymbolLibrary& library,
-                                  const WriteOptions& options) {
-    if (auto error = check_extension(path, ".kicad_sym")) {
-        return std::unexpected(*error);
-    }
-    if (auto error = check_existing_sexpr_version(path, "kicad_symbol_lib", sym_versions::current, "symbol library",
-                                                  options.allow_version_downgrade)) {
-        return std::unexpected(*error);
-    }
-    auto text = serialize_symbol_library(library, options);
-    if (!text) {
-        return std::unexpected(text.error());
-    }
-    return write_text_file_atomically(path, *text);
-}
 
-std::vector<Error> validate_symbol_library(const SymbolLibrary& library) {
+std::vector<Error> validate_library(const SymbolLibrary& library, bool member) {
     std::vector<Error> problems;
     if (auto version = symbol_library_write_version(library, false); !version) {
         problems.push_back(version.error());
@@ -1107,7 +1116,7 @@ std::vector<Error> validate_symbol_library(const SymbolLibrary& library) {
     }
     problems.insert(problems.end(), violations.begin(), violations.end());
     detail::ParseContext pc(Validation::Lenient);
-    bind_written_library(pc, *root);
+    bind_written_library(pc, *root, member);
     for (auto& d : pc.take_diagnostics()) {
         problems.push_back(std::move(d));
     }
@@ -1116,6 +1125,62 @@ std::vector<Error> validate_symbol_library(const SymbolLibrary& library) {
     }
     return problems;
 }
+
+} // namespace
+
+Result<std::vector<sexpr::Node>> symbol_library_to_sexpr(const SymbolLibrary& library, const WriteOptions& options) {
+    return library_to_sexpr(library, options, false);
+}
+
+Result<std::string> serialize_symbol_library(const SymbolLibrary& library, const WriteOptions& options) {
+    return serialize_library(library, options, false);
+}
+
+Result<void> write_symbol_library(const std::filesystem::path& path, const SymbolLibrary& library,
+                                  const WriteOptions& options) {
+    if (auto error = check_extension(path, ".kicad_sym")) {
+        return std::unexpected(*error);
+    }
+    if (auto error = check_existing_sexpr_version(path, "kicad_symbol_lib", sym_versions::current, "symbol library",
+                                                  options.allow_version_downgrade)) {
+        return std::unexpected(*error);
+    }
+    auto text = serialize_library(library, options, false);
+    if (!text) {
+        return std::unexpected(text.error());
+    }
+    return write_text_file_atomically(path, *text);
+}
+
+std::vector<Error> validate_symbol_library(const SymbolLibrary& library) {
+    return validate_library(library, false);
+}
+
+Result<std::string> serialize_symbol_library_member(const SymbolLibrary& member, const WriteOptions& options) {
+    return serialize_library(member, options, true);
+}
+
+namespace detail {
+
+Result<ReadResult<SymbolLibrary>> read_symbol_library_member(const std::filesystem::path& path,
+                                                             const ReadOptions& options) {
+    return read_library_file(path, options, true);
+}
+
+std::optional<Error> check_symbol_library_overwrite(const std::filesystem::path& path, bool allow_downgrade) {
+    return check_existing_sexpr_version(path, "kicad_symbol_lib", sym_versions::current, "symbol library",
+                                        allow_downgrade);
+}
+
+Result<void> write_file_atomically(const std::filesystem::path& path, const std::string& text) {
+    return write_text_file_atomically(path, text);
+}
+
+std::vector<Error> validate_symbol_library_member(const SymbolLibrary& library) {
+    return validate_library(library, true);
+}
+
+} // namespace detail
 
 // --- .kicad_dru ------------------------------------------------------------------
 

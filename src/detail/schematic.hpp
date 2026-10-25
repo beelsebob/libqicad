@@ -27,6 +27,10 @@ struct Ctx : sx::BindContext {
     /// Binding a symbol library (`kicad_symbol_lib`) rather than a
     /// schematic: selects that format's version milestones and members.
     bool library = false;
+    /// Binding a member of a symbol-library directory (`.kicad_symdir`): an
+    /// `extends` parent the file does not define before the symbol may be in
+    /// another member, so it is resolved by the directory reader instead.
+    bool directory_member = false;
     /// Conversions found while upgrading an older file that cannot be done
     /// (none of the specified conversions currently refuses).
     std::vector<Error> blockers;

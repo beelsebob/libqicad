@@ -4,9 +4,12 @@
 //   kicad_rw_tool roundtrip [--lenient] INPUT OUTPUT
 //
 // FILE / INPUT / OUTPUT must end in .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_mod, .kicad_sch,
-// .kicad_sym or .kicad_dru, or be a footprint library directory.  A footprint file is
-// round-tripped with its board-instance members; a library's items are written in library
-// context into OUTPUT (created if missing), leaving other files there alone.
+// .kicad_sym or .kicad_dru, or be a library directory: a symbol library if its name ends in
+// .kicad_symdir, a footprint library otherwise.  A footprint file is round-tripped with its
+// board-instance members; a footprint library's items are written in library context into
+// OUTPUT (created if missing), leaving other files there alone.  A symbol library is written
+// into OUTPUT (created if missing) member by member, and OUTPUT's other member files are
+// removed; its non-member files are left alone.
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -118,8 +121,57 @@ bool process_library(const fs::path& input, const std::optional<fs::path>& outpu
     return ok;
 }
 
+/// Reads the symbol library directory at `input`; writes it to `output` when
+/// given.  Returns success: members that could not be read (lenient mode) are
+/// failures.
+bool process_symbol_directory(const fs::path& input, const std::optional<fs::path>& output,
+                              const kicad::ReadOptions& options) {
+    auto result = kicad::read_symbol_library_directory(input, options);
+    if (!result) {
+        print_error(input, result.error());
+        return false;
+    }
+    print_diagnostics(input, *result);
+    bool ok = true;
+    for (const auto& failure : result->value.failures) {
+        print_error(input / failure.file_name, failure.error);
+        ok = false;
+    }
+    if (!output) {
+        if (ok) {
+            std::cout << input.string() << ": OK (" << result->value.symbol_names().size() << " symbol(s) in "
+                      << result->value.members.size() << " member(s))";
+            if (!result->diagnostics.empty()) {
+                std::cout << " (" << result->diagnostics.size() << " problem(s) skipped)";
+            }
+            std::cout << '\n';
+        }
+        return ok;
+    }
+    std::error_code ec;
+    if (!fs::is_directory(*output, ec)) {
+        if (auto created = kicad::create_symbol_library_directory(*output); !created) {
+            print_error(*output, created.error());
+            return false;
+        }
+    }
+    const kicad::WriteOptions write_options{.validation = options.validation};
+    if (auto written = kicad::write_symbol_library_directory(*output, result->value, write_options); !written) {
+        print_error(*output, written.error());
+        return false;
+    }
+    if (ok) {
+        std::cout << input.string() << " -> " << output->string() << '\n';
+    }
+    return ok;
+}
+
 bool handle(const fs::path& input, const std::optional<fs::path>& output, const kicad::ReadOptions& options) {
     if (std::error_code ec; fs::is_directory(input, ec)) {
+        if (input.extension() == kicad::symbol_library_directory_suffix ||
+            (!input.has_filename() && input.parent_path().extension() == kicad::symbol_library_directory_suffix)) {
+            return process_symbol_directory(input, output, options);
+        }
         return process_library(input, output, options);
     }
     const auto extension = input.extension();
@@ -182,7 +234,7 @@ bool handle(const fs::path& input, const std::optional<fs::path>& output, const 
     }
     std::cerr << input.string()
               << ": not a .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_mod, .kicad_sch, .kicad_sym or .kicad_dru file, "
-                 "nor a footprint library directory\n";
+                 "nor a library directory\n";
     return false;
 }
 

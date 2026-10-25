@@ -15,6 +15,7 @@ Supported formats (the only ones currently specified):
 | `*.pretty` (footprint library directory of `.kicad_mod` items) | `kicad::FootprintLibrary` | none (each item has its own) |
 | `*.kicad_sch` (schematic, S-expression) | `kicad::Schematic` | reads ≤ 20261015 |
 | `*.kicad_sym` (symbol library, S-expression) | `kicad::SymbolLibrary` | writes 20261015, reads ≤ 20261015 |
+| `*.kicad_symdir` (symbol library directory of `.kicad_sym` members) | `kicad::SymbolLibraryDirectory` | none (each member has its own) |
 | `*.kicad_dru` (custom design rules) | `kicad::CustomRules` | version 2 |
 
 A generic, lossless S-expression layer (`kicad/sexpr.hpp`) underlies the board,
@@ -74,7 +75,7 @@ for (const auto& item : board->items)
 
 ### Command-line tools
 
-`kicad_show` reads a project, board, footprint, schematic, symbol-library or design-rules file, or a footprint library directory, and displays its contents. Every value present is
+`kicad_show` reads a project, board, footprint, schematic, symbol-library or design-rules file, or a footprint (`.pretty`) or symbol (`.kicad_symdir`) library directory, and displays its contents. Every value present is
 shown, with units (mm, mils, ps, Hz, internal units), enumeration names and the ERC
 pin map as a grid. Members the library preserves but does not interpret are listed
 as `[unknown]` (projects) or as compact S-expressions marked `[kept verbatim]`
@@ -87,8 +88,10 @@ values (they are reported as warnings on stderr).
 ```
 
 `kicad_rw_tool` validates or round-trips any of the seven file types (footprints
-keep their board-instance members) and footprint library directories (whose items
-are written in library context into the output directory):
+keep their board-instance members), footprint library directories (whose items
+are written in library context into the output directory) and symbol library
+directories (any directory named `*.kicad_symdir`; written member by member,
+replacing the output directory's member files):
 
 ```bash
 ./build/kicad_rw_tool validate path/to/project.kicad_pro path/to/project.kicad_prl
@@ -553,6 +556,65 @@ if (const kicad::LibSymbol* r = lib->find("R"))
   (accepted when read). A typed shape without a stroke is written with the
   default one. `private` fields are accepted at every version and written
   in the current format.
+
+## Symbol library directory (`.kicad_symdir`) notes
+
+Implemented from `Symbol Library Directory Format.md`.
+
+```cpp
+auto lib = kicad::read_symbol_library_directory("Device.kicad_symdir"); // Result<SymbolLibraryDirectory>
+for (const auto& name : lib->symbol_names())
+    std::println("{} (in {})", name, lib->member_of(name)->file_name);
+
+lib->find("R")->in_bom = false;          // edited where it is stored
+lib->remove_symbol("R_Old");             // a member left empty is removed
+(void)lib->add_symbol(new_symbol);        // a new member, e.g. "L{slash}Coil.kicad_sym"
+if (auto written = kicad::write_symbol_library_directory("Device.kicad_symdir", *lib); !written)
+    /* written.error() */;
+
+auto packed = kicad::pack_symbol_library_directory(*lib);   // Result<SymbolLibrary>
+auto unpacked = kicad::unpack_symbol_library(*packed);      // Result<SymbolLibraryDirectory>
+```
+
+* **Members.** A library is a directory with no header, manifest or version
+  of its own; its members are the regular files (or links to them) directly
+  in it whose names end in exactly lower-case `.kicad_sym`, dot-prefixed ones
+  included. Each is a complete `.kicad_sym` document, read with the symbol
+  library rules and holding any number of symbols. Subdirectories are not
+  searched, and other files are never parsed and are left alone.
+* **One namespace.** Symbols are identified by their names, exactly and
+  case-sensitively, never by member file names, which are only where they
+  are stored (`SymbolLibraryMember::file_name`). A derived symbol's parent
+  may be in another member; within one member it must come first.
+  Library-wide, every parent must resolve, inheritance must not form a cycle,
+  and a name must be defined in one member only.
+* **Reading** is strict by default: a member that cannot be read, or a
+  library-wide violation, fails it. In lenient mode unreadable members are
+  listed in `SymbolLibraryDirectory::failures`, member diagnostics name their
+  file, and library-wide violations are diagnostics. Duplicate definitions
+  are then all kept in their members, and a name resolves to the definition
+  in the member latest in file-name byte order (later loads replaced earlier
+  ones historically); the diagnostic says which is used.
+* **Writing** (`write_symbol_library_directory`) stores each member under its
+  file name, atomically, as a complete document, so editing a symbol rewrites
+  the member it came from with the symbols it shares that file with. Member
+  files on disk that are no longer in the model are deleted; the files of
+  `failures` are never rewritten or deleted, and no member may take their
+  names. Every member is serialized and every file it replaces is
+  version-checked before anything is changed. A member whose file the host
+  filesystem would merge with another (case-insensitive filesystems) is
+  refused. `create_symbol_library_directory` requires the `.kicad_symdir`
+  suffix; reading and writing accept any directory.
+* **New symbols** (`add_symbol`) get a member of their own named after the
+  symbol with `/ \ " < > | :`, tab, CR and LF replaced by `{slash}`,
+  `{backslash}`, `{dblquote}`, `{lt}`, `{gt}`, `{bar}`, `{colon}`, `{tab}` and
+  `{return}` (`symbol_library_member_file_name`). The mapping is not
+  reversible, so a name that maps onto an existing member's file is refused.
+* **Packing** produces one document with each derived symbol moved after its
+  parent when that is in a later member, and is refused while any member is
+  unreadable or the library has a library-wide violation. **Unpacking**
+  places each symbol in its own member; comments and kept forms go with the
+  symbol that follows them.
 
 ## Custom design-rules format (`.kicad_dru`) notes
 

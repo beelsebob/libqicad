@@ -52,7 +52,8 @@ add_library(kicad_rw
     src/project_writer.cpp
     src/schematic_reader.cpp
     src/schematic_writer.cpp
-    src/sexpr.cpp)
+    src/sexpr.cpp
+    src/symbol_library_directory.cpp)
 add_library(kicad_rw::kicad_rw ALIAS kicad_rw)
 
 target_compile_features(kicad_rw PUBLIC cxx_std_23)
@@ -161,6 +162,17 @@ if(KICAD_RW_BUILD_TESTS)
         add_test(NAME kicad_show_symbol_library_normalized COMMAND kicad_show --normalized ${symbol_fixture})
         set_tests_properties(kicad_show_symbol_library_normalized PROPERTIES PASS_REGULAR_EXPRESSION "\\(version 20261015\\)")
         add_test(NAME kicad_rw_tool_symbol_library COMMAND kicad_rw_tool validate ${symbol_fixture})
+        set(symbol_directory_fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_symdir)
+        add_test(NAME kicad_show_symbol_library_directory COMMAND kicad_show ${symbol_directory_fixture})
+        set_tests_properties(kicad_show_symbol_library_directory PROPERTIES PASS_REGULAR_EXPRESSION
+                             "4 symbol\\(s\\) in 3 member\\(s\\)")
+        add_test(NAME kicad_show_symbol_library_directory_normalized COMMAND kicad_show --normalized
+                 ${symbol_directory_fixture})
+        set_tests_properties(kicad_show_symbol_library_directory_normalized PROPERTIES PASS_REGULAR_EXPRESSION
+                             "==> R_Small.kicad_sym <==")
+        add_test(NAME kicad_rw_tool_symbol_library_directory COMMAND kicad_rw_tool validate ${symbol_directory_fixture})
+        set_tests_properties(kicad_rw_tool_symbol_library_directory PROPERTIES PASS_REGULAR_EXPRESSION
+                             "4 symbol\\(s\\) in 3 member\\(s\\)")
         set(rules_fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_dru)
         add_test(NAME kicad_show_custom_rules COMMAND kicad_show ${rules_fixture})
         set_tests_properties(kicad_show_custom_rules PROPERTIES PASS_REGULAR_EXPRESSION "Rule \"HV\"")
