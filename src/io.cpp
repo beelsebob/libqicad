@@ -6,6 +6,7 @@
 #include <iterator>
 #include <string>
 #include <system_error>
+#include <utility>
 
 #include "detail/board.hpp"
 #include "detail/custom_rules.hpp"
@@ -912,6 +913,200 @@ std::vector<Error> validate_schematic(const Schematic& schematic) {
         problems.push_back(std::move(d));
     }
     if (auto text = sexpr::write(schematic_document(schematic, std::move(*root))); !text) {
+        problems.push_back(text.error());
+    }
+    return problems;
+}
+
+// --- .kicad_sym ------------------------------------------------------------------
+
+SymbolLibrary SymbolLibrary::make_new() {
+    SymbolLibrary library;
+    library.version = sym_versions::current;
+    library.generator = "kicad_rw";
+    return library;
+}
+
+const LibSymbol* SymbolLibrary::find(std::string_view name) const {
+    for (const auto& entry : symbols) {
+        if (const auto* s = std::get_if<LibSymbol>(&entry); s && s->lib_id == name) {
+            return s;
+        }
+    }
+    return nullptr;
+}
+
+LibSymbol* SymbolLibrary::find(std::string_view name) {
+    return const_cast<LibSymbol*>(std::as_const(*this).find(name));
+}
+
+Result<ReadResult<SymbolLibrary>> symbol_library_from_sexpr(const std::vector<sexpr::Node>& document,
+                                                            const ReadOptions& options) {
+    const auto root = single_root(document, "kicad_symbol_lib");
+    if (!root) {
+        return std::unexpected(root.error());
+    }
+    detail::ParseContext pc(options.validation);
+    detail::sch::Ctx ctx(pc);
+    ctx.library = true;
+    auto bound = detail::sch::bind_symbol_library(ctx, document[*root].list());
+    if (pc.failed()) {
+        return std::unexpected(*pc.fatal());
+    }
+    if (!bound) {
+        auto diagnostics = pc.take_diagnostics();
+        return std::unexpected(diagnostics.empty()
+                                   ? Error{ErrorCode::InvalidValue, "the document is not a symbol library"}
+                                   : diagnostics.front());
+    }
+    for (std::size_t i = 0; i < document.size(); ++i) {
+        if (document[i].is_comment()) {
+            (i < *root ? bound->leading_comments : bound->trailing_comments).push_back(document[i].comment());
+        }
+    }
+    return ReadResult<SymbolLibrary>{std::move(*bound), pc.take_diagnostics()};
+}
+
+Result<ReadResult<SymbolLibrary>> parse_symbol_library(std::string_view text, const ReadOptions& options) {
+    auto document = sexpr::parse(text, detail::sch::library_parse_options);
+    if (!document) {
+        return std::unexpected(document.error());
+    }
+    return symbol_library_from_sexpr(*document, options);
+}
+
+Result<SymbolLibrary> parse_symbol_library(std::string_view text) {
+    return strip_diagnostics(parse_symbol_library(text, ReadOptions{}));
+}
+
+Result<ReadResult<SymbolLibrary>> read_symbol_library(const std::filesystem::path& path, const ReadOptions& options) {
+    if (auto error = check_extension(path, ".kicad_sym")) {
+        return std::unexpected(*error);
+    }
+    auto text = read_text_file(path);
+    if (!text) {
+        return std::unexpected(text.error());
+    }
+    auto result = parse_symbol_library(*text, options);
+    if (!result) {
+        return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
+    }
+    return result;
+}
+
+Result<SymbolLibrary> read_symbol_library(const std::filesystem::path& path) {
+    return strip_diagnostics(read_symbol_library(path, ReadOptions{}));
+}
+
+namespace {
+
+/// Libraries are always written in the current format.  One read from a
+/// newer format is refused unless the downgrade is explicit.
+Result<std::int64_t> symbol_library_write_version(const SymbolLibrary& library, bool allow_downgrade) {
+    if (library.version > sym_versions::current && !allow_downgrade) {
+        return std::unexpected(Error{ErrorCode::UnsupportedVersion,
+                                     "kicad_symbol_lib/version: format version " + std::to_string(library.version) +
+                                         " is newer than the newest supported version " +
+                                         std::to_string(sym_versions::current) +
+                                         "; writing would discard information"});
+    }
+    return sym_versions::current;
+}
+
+std::vector<sexpr::Node> symbol_library_document(const SymbolLibrary& library, sexpr::List root) {
+    std::vector<sexpr::Node> nodes;
+    for (const auto& c : library.leading_comments) {
+        nodes.emplace_back(c);
+    }
+    nodes.emplace_back(std::move(root));
+    for (const auto& c : library.trailing_comments) {
+        nodes.emplace_back(c);
+    }
+    return nodes;
+}
+
+/// Re-bind an encoded library with the reader's rules.
+void bind_written_library(detail::ParseContext& pc, const sexpr::List& root) {
+    detail::sch::Ctx ctx(pc);
+    ctx.library = true;
+    (void)detail::sch::bind_symbol_library(ctx, root);
+}
+
+} // namespace
+
+Result<std::vector<sexpr::Node>> symbol_library_to_sexpr(const SymbolLibrary& library, const WriteOptions& options) {
+    if (auto error = detail::check_write_options(options)) {
+        return std::unexpected(*error);
+    }
+    const auto version = symbol_library_write_version(library, options.allow_version_downgrade);
+    if (!version) {
+        return std::unexpected(version.error());
+    }
+    // Conversions the specification requires but does not define.
+    if (!library.upgrade_blockers.empty()) {
+        return std::unexpected(library.upgrade_blockers.front());
+    }
+    std::vector<Error> violations;
+    auto root = detail::sch::encode_symbol_library(library, *version, violations);
+    if (!root) {
+        return std::unexpected(root.error());
+    }
+    if (options.validation == Validation::Strict) {
+        if (!violations.empty()) {
+            return std::unexpected(violations.front());
+        }
+        detail::ParseContext pc(Validation::Strict);
+        bind_written_library(pc, *root);
+        if (pc.failed()) {
+            return std::unexpected(*pc.fatal());
+        }
+    }
+    return symbol_library_document(library, std::move(*root));
+}
+
+Result<std::string> serialize_symbol_library(const SymbolLibrary& library, const WriteOptions& options) {
+    auto nodes = symbol_library_to_sexpr(library, options);
+    if (!nodes) {
+        return std::unexpected(nodes.error());
+    }
+    return sexpr::write(*nodes, sexpr::WriteStyle{.indent = options.indent});
+}
+
+Result<void> write_symbol_library(const std::filesystem::path& path, const SymbolLibrary& library,
+                                  const WriteOptions& options) {
+    if (auto error = check_extension(path, ".kicad_sym")) {
+        return std::unexpected(*error);
+    }
+    if (auto error = check_existing_sexpr_version(path, "kicad_symbol_lib", sym_versions::current, "symbol library",
+                                                  options.allow_version_downgrade)) {
+        return std::unexpected(*error);
+    }
+    auto text = serialize_symbol_library(library, options);
+    if (!text) {
+        return std::unexpected(text.error());
+    }
+    return write_text_file_atomically(path, *text);
+}
+
+std::vector<Error> validate_symbol_library(const SymbolLibrary& library) {
+    std::vector<Error> problems;
+    if (auto version = symbol_library_write_version(library, false); !version) {
+        problems.push_back(version.error());
+    }
+    problems.insert(problems.end(), library.upgrade_blockers.begin(), library.upgrade_blockers.end());
+    std::vector<Error> violations;
+    auto root = detail::sch::encode_symbol_library(library, sym_versions::current, violations);
+    if (!root) {
+        problems.push_back(root.error());
+        return problems;
+    }
+    problems.insert(problems.end(), violations.begin(), violations.end());
+    detail::ParseContext pc(Validation::Lenient);
+    bind_written_library(pc, *root);
+    for (auto& d : pc.take_diagnostics()) {
+        problems.push_back(std::move(d));
+    }
+    if (auto text = sexpr::write(symbol_library_document(library, std::move(*root))); !text) {
         problems.push_back(text.error());
     }
     return problems;

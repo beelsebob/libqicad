@@ -68,7 +68,7 @@ Paper is `(paper STRING [WIDTH HEIGHT] [portrait])`; custom paper uses the name 
 
 ## Text, fields, labels, and effects
 
-An effects record is `(effects (font (size HEIGHT WIDTH) [(face STRING)] [(line_spacing NUMBER)] [(thickness WIDTH)] [(bold yes)] [(italic yes)] [(color R G B A)]) [(justify [left|right] [top|bottom] [mirror])] [(hyperlink STRING)])`. The `hyperlink` child is a URL string. `left`/`right` and `top`/`bottom` are independent alternatives; their absence means centred. `hide` is not an effects member.
+An effects record is `(effects (font (size HEIGHT WIDTH) [(face STRING)] [(line_spacing NUMBER)] [(thickness WIDTH)] [(bold yes)] [(italic yes)] [(color R G B A)]) [(justify [left|right] [top|bottom] [mirror])] [(hide yes|no)] [(href STRING)])`. The `href` child is a URL string. `left`/`right` and `top`/`bottom` are independent alternatives; their absence means centred. `hide` may occur in effects for graphic text; visible fields use their sibling `hide` member.
 
 A visible field is `(property [private] NAME VALUE (at X Y ANGLE) [(hide yes|no)] [(show_name yes|no)] [(do_not_autoplace yes|no)] [(effects ...)] [(custom_property NAME VALUE)]...)`. The `at` triple is required for a current field. `private` is a positional bare atom before the name. `hide yes` means invisible. Standard field names are opaque strings to an interchange implementation, except that sheets use the exact keys `Sheetname` and `Sheetfile` to identify their display name and child file respectively.
 
@@ -100,7 +100,7 @@ Sheet pins use `input`, `output`, `bidirectional`, `tri_state`, or `passive`. Gl
 
 `power` with no value means global; the bare values, when present, are `global` or `local`. The four assembly flags are explicit yes/no in a current file. `pin_names`’ `offset` is a length. `body_styles` contains the optional bare atom `demorgan` followed by zero or more style names.
 
-Each nested body is another `symbol`: `(symbol BODY-NAME GRAPHIC-OR-PIN...)`. Current writers use `LIBRARY-ID_UNIT_STYLE` for `BODY-NAME`, where `LIBRARY-ID` is the complete cached ID, including its library prefix when one is present, and `UNIT` and `STYLE` are decimal integers. Unit `0` is common artwork shared by all units; positive units are the numbered logical units. Style `0` is the normal body style, with other integers selecting the style indexed by `body_styles` or the De Morgan alternative. This naming convention is the storage of body unit and style: there are no separate child members. Preserve an unrecognised body name rather than guessing its decomposition.
+Each nested body is another `symbol`: `(symbol BODY-NAME GRAPHIC-OR-PIN...)`. Current writers use `LIBRARY-ID_UNIT_STYLE` for `BODY-NAME`, where `LIBRARY-ID` is the complete cached ID, including its library prefix when one is present, and `UNIT` and `STYLE` are decimal integers. Unit `0` is common artwork shared by all units; positive units are the numbered logical units. Style `1` is the normal body style, with other integers selecting the style indexed by `body_styles` or the De Morgan alternative. This naming convention is the storage of body unit and style: there are no separate child members. Preserve an unrecognised body name rather than guessing its decomposition.
 
 ### Library pins
 
@@ -118,7 +118,7 @@ Library graphics use the shape forms below. A placed symbol refers to the defini
 
 A placed symbol is `(symbol [(lib_name STRING)] (lib_id LIBRARY-ID) (at X Y ANGLE) (unit INTEGER) (body_style INTEGER) [(mirror x [y])] (exclude_from_sim yes|no) (in_bom yes|no) (on_board yes|no) (in_pos_files yes|no) (dnp yes|no) [(fields_autoplaced yes)] (uuid U) (property ...) (pin ...) [(instances ...)] [(custom_property NAME VALUE)]...)`.
 
-`at`, `unit`, `body_style`, and all five assembly/simulation flags are required in current writer output. Symbol angle is cardinal. `unit` is the logical unit selected for this instance; `0` selects common/no-unit artwork. The integer `body_style` selects the cached body style, with `0` normal. `mirror` contains one or both bare axes, so `(mirror x y)` is valid. A strict current writer must reject a non-cardinal placed-symbol or label angle; a lenient lossless writer may retain it unchanged, but must not round it.
+`at`, `unit`, `body_style`, and all five assembly/simulation flags are required in current writer output. Symbol angle is cardinal. `unit` is the logical unit selected for this instance; `0` selects common/no-unit artwork. The integer `body_style` selects the cached body style: `1` is normal, `2` is the De Morgan alternative when present, and higher values select named styles. `mirror` contains one or both bare axes, so `(mirror x y)` is valid. A strict current writer must reject a non-cardinal placed-symbol or label angle; a lenient lossless writer may retain it unchanged, but must not round it.
 
 A placed pin is exactly `(pin PIN-NUMBER (uuid U) [(alternate ALTERNATE-NAME)])`. Its UUID is the placed pin's own persistent identity; it is not, and does not bind to, a library-pin UUID. The pin number selects the corresponding pin in the referenced library symbol. It supplies neither geometry nor electrical type. A `uuid` unexpectedly present on a library pin is unknown data and must be preserved as such, not used for this association.
 
@@ -210,7 +210,7 @@ The oldest current S-expression schematic baseline is `20200310`. A reader shoul
 | `20221002` / `20221004` | Symbol instance data moved into each placed symbol: use its `(instances (project ... (path ...)))` form. |
 | `20221110` | Sheet instance data moved into each sheet: use its `(instances (project ... (path ...)))` form. |
 | `20221126` | `value` and `footprint` were removed from instance entries. Move them into the placed symbol's Value and Footprint properties on upgrade. |
-| `20220822` | `hyperlink` in effects introduced. |
+| `20220822` | `href` in effects introduced. |
 | `20220929` | Field `id` became legacy/ignorable. A current writer omits it; a reader accepts it only as inert historical metadata. |
 | `20230121` | Image scaling stopped assuming 300 PPI. Use the image-scale conversion stated below. |
 | `20230221` | `(power local)` introduced; empty `(power)` remains global. |

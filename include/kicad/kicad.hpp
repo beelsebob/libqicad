@@ -10,3 +10,4 @@
 #include "kicad/project.hpp"
 #include "kicad/schematic.hpp"
 #include "kicad/sexpr.hpp"
+#include "kicad/symbol_library.hpp"

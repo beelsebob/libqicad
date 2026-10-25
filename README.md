@@ -13,10 +13,11 @@ Supported formats (the only ones currently specified):
 | `*.kicad_pcb` (board, S-expression) | `kicad::Board` | writes 20260206, reads ≤ 20261018 |
 | `*.kicad_mod` (footprint library item, S-expression) | `kicad::FootprintFile` | writes 20260206, reads ≤ 20261018 |
 | `*.kicad_sch` (schematic, S-expression) | `kicad::Schematic` | reads ≤ 20261015 |
+| `*.kicad_sym` (symbol library, S-expression) | `kicad::SymbolLibrary` | writes 20261015, reads ≤ 20261015 |
 | `*.kicad_dru` (custom design rules) | `kicad::CustomRules` | version 2 |
 
 A generic, lossless S-expression layer (`kicad/sexpr.hpp`) underlies the board,
-footprint, schematic and design-rules codecs and can be used on its own. Value types shared by both
+footprint, schematic, symbol-library and design-rules codecs and can be used on its own. Value types shared by both
 (points, strokes, text effects, paper, title blocks, groups) are in
 `kicad/drawing.hpp`.
 
@@ -72,7 +73,7 @@ for (const auto& item : board->items)
 
 ### Command-line tools
 
-`kicad_show` reads a project, board, footprint, schematic or design-rules file and displays its contents. Every value present is
+`kicad_show` reads a project, board, footprint, schematic, symbol-library or design-rules file and displays its contents. Every value present is
 shown, with units (mm, mils, ps, Hz, internal units), enumeration names and the ERC
 pin map as a grid. Members the library preserves but does not interpret are listed
 as `[unknown]` (projects) or as compact S-expressions marked `[kept verbatim]`
@@ -84,7 +85,7 @@ values (they are reported as warnings on stderr).
 ./build/kicad_show path/to/project.kicad_pro
 ```
 
-`kicad_rw_tool` validates or round-trips any of the six file types (footprints
+`kicad_rw_tool` validates or round-trips any of the seven file types (footprints
 keep their board-instance members):
 
 ```bash
@@ -349,8 +350,12 @@ specification still needs.
   - text boxes, tables and cells, images, rule areas, groups, bus aliases and
     net chains.
 
-  `custom_property`, `locked`, `fields_autoplaced` and effects `hyperlink` are
-  typed where the layouts allow them.
+  `custom_property`, `locked`, `fields_autoplaced` and effects `hide` and
+  `href` (`Effects::hyperlink`) are typed where the layouts allow them; an
+  effects `hyperlink` is not a schematic spelling and is kept as unknown data.
+  Library text angles in the cache are tenths of a degree, as stored, and
+  library text hidden by its effects is read as a hidden field in its body,
+  as in symbol libraries.
 * **Kept verbatim:** variant lists, embedded-file records without a name or with
   an unknown type, and every unknown member (including a `uuid` on a library
   pin, which has none, and `tstamp`, which is not a schematic spelling).
@@ -392,6 +397,87 @@ specification still needs.
 * **Writer policy:** the version is always 20261015. Labels, placed symbols and
   library pins must have cardinal angles; non-cardinal angles are kept on read
   but rejected by strict writing.
+
+## Symbol library format (`.kicad_sym`) notes
+
+Implemented from `Symbol File Format.md`; see
+[docs/symbol-spec-feedback.md](docs/symbol-spec-feedback.md) for the
+questions it still leaves open and the choices made meanwhile.
+
+```cpp
+auto lib = kicad::read_symbol_library("Device.kicad_sym");  // Result<SymbolLibrary>
+if (const kicad::LibSymbol* r = lib->find("R"))
+    for (const auto& item : r->items)
+        if (const auto* body = std::get_if<kicad::LibSymbolBody>(&item))
+            if (auto unit_style = kicad::body_unit_and_style(*r, *body))
+                std::println("{}: unit {}, style {}", body->name, unit_style->first, unit_style->second);
+```
+
+* **Shared record.** A library symbol is the same `kicad::LibSymbol` a
+  schematic caches in `lib_symbols`, bound by the same code with the symbol
+  library's milestones. Members only the symbol specification gives layouts
+  for are typed in libraries and kept verbatim in schematic caches:
+  `jumper_pin_groups` (headless groups of pin numbers, quoted or not),
+  `associated_footprints`, `pin_maps`, `embedded_fonts`, `embedded_files`
+  (base64 chunks and checksum kept as they are, also across upgrades), body
+  `unit_name`, the positional `private` flag on shapes, text and text boxes,
+  and drawing items and pins outside any body (compatible input: typed and
+  written back in place).
+* **Names** are local: a qualified `Lib:Part` is read as `Part` (and bodies
+  named `Lib:Part_U_S` as `Part_U_S`). A name must be canonical (nonempty,
+  without `< > " \ :`, tab, CR or LF; `is_canonical_symbol_name()`), when
+  read and when written, and `extends` names a local symbol defined earlier
+  in the file. Names are unique.
+* **Derived symbols** keep `extends` and are never expanded. Only their
+  canonical members (fields, footprint associations, pin maps, embedded
+  resources) and the four assembly/simulation flags (recognized overrides)
+  are typed; anything else in them (bodies, `power`, `pin_names`, ...) is
+  kept verbatim in `items`, and strict writing refuses such members set as
+  typed fields.
+* **Kept as written:** body names (`body_unit_and_style()` decodes
+  `NAME_UNIT_STYLE`, style 1 being normal; an unfamiliar body name is not
+  split), text angles (tenths of a degree), and every unknown member.
+* **Validation:** strict by default. The version is required; a newer one
+  fails strictly and reads with a diagnostic leniently. Lists without a head
+  are accepted only inside `jumper_pin_groups`; from 20240529 `|` may not
+  appear in an unquoted atom except as the embedded-data delimiters.
+* **Upgrades on read:**
+  - bare `hide` in `pin_names`, `pin_numbers` and pins (before 20241004);
+  - a pin name or number of `~` becomes empty (before 20250318);
+  - `~TEXT~` overbars become `~{TEXT}` in pin names and numbers and library
+    text (before 20210619, with the schematic specification's rules);
+  - `unconnected` becomes `no_connect`; text box `start`/`end` become
+    `at`/`size` (before 20220328); field `id`s are dropped (before 20220914;
+    later they are unknown data);
+  - `{slash}` becomes `/` in symbol names, body names and `extends`;
+  - legacy arcs `(radius (at C) (length R) (angles A B))` (before 20211014)
+    become start/mid/end: with the coordinates rounded to 1e-6 mm, the
+    midpoint lies halfway along the counter-clockwise sweep from E to S (or
+    from S to E when that one exceeds 180 degrees; E to S at exactly 180) on
+    the circle about C of radius |CE|, rounded to 1e-6 mm; the radii are not
+    compared and `length`/`angles` play no part;
+  - library text hidden by `(effects ... (hide yes))`, at every version,
+    becomes a hidden field named `""` in its place (in its body, keeping its
+    unit and body style), its angle converted from tenths to degrees;
+  - before 20250827, a symbol without `body_styles` but with a style-2 body
+    gains `(body_styles demorgan)`;
+  - a bold stroke font's `thickness` is divided by 1.6 to the nearest
+    1e-6 mm (before 20260826);
+  - a historical `(host eeschema [VERSION])` is kept in
+    `SymbolLibrary::host` but not written.
+* **Refused conversions** (`SymbolLibrary::upgrade_blockers`, so writing
+  fails with `ConversionRefused` until the application clears them): a
+  degenerate legacy arc (zero radius, start at the centre, or zero sweep;
+  kept verbatim); hidden text with members a field cannot hold; a pin number in
+  the stacked form `[...]` before 20250901, or a stacked one containing a
+  backslash before 20260622 (the current format would read either
+  differently).
+* **Writer policy:** always version 20261015, `generator` (and, when this
+  library is the producer, `generator_version`), symbols in model order,
+  names and strings quoted, keywords bare, `yes`/`no` booleans; footprint
+  associations and pin maps follow the fields and precede the bodies, and
+  embedded resources come last. Strict writing also refuses a library pin
+  without `at`, `length`, `name` and `number`, or with a non-cardinal angle.
 
 ## Custom design-rules format (`.kicad_dru`) notes
 

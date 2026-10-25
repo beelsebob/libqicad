@@ -100,13 +100,17 @@ struct Justify {
     friend bool operator==(const Justify&, const Justify&) = default;
 };
 
-/// `(effects (font ...) [(justify ...)] ...)`.  Hyperlinks and other
-/// members are kept in `extra`.
+/// `(effects (font ...) [(justify ...)] [(hide yes|no)] [(href URL)] ...)`.
+/// Other members are kept in `extra`.
 struct Effects {
     Font font;
     Opt<Justify> justify;
-    /// `(hyperlink URL)`: typed for schematics, whose specification gives
-    /// the layout (kept in `extra` on boards).
+    /// `(hide yes|no)`: hides graphic text.  Typed for schematics and symbol
+    /// libraries (fields use their sibling `hide`); on boards `hide` is not
+    /// an effects member.
+    Opt<bool> hide;
+    /// `(href URL)`: typed for schematics and symbol libraries, whose
+    /// specifications give the layout (kept in `extra` on boards).
     Opt<std::string> hyperlink;
     Extra extra;
 

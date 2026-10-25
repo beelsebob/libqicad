@@ -229,7 +229,7 @@ TEST_CASE("schematic: round trip is lossless") {
     for (const std::string_view piece :
          {std::string_view("(pin passive line"), std::string_view("(alternate \"ALT\" input inverted)"),
           std::string_view("(power local)"), std::string_view("(body_styles demorgan \"Alt\")"),
-          std::string_view("(hyperlink \"https://example.com\")"),
+          std::string_view("(href \"https://example.com\")"),
           std::string_view("(data iVBORw0KGgo AAAANSUhEUg==)"), std::string_view("(variant (name \"Lite\") (dnp yes))"),
           std::string_view("(data | KLUv/QBYaQAA AAAA |)"), std::string_view("(type hologram)"),
           std::string_view("(custom_property \"bus\" \"I2C\")")}) {
@@ -826,4 +826,18 @@ TEST_CASE("schematic: files") {
     REQUIRE(!refused);
     CHECK(refused.error().code == kicad::ErrorCode::UnsupportedVersion);
     fs::remove_all(dir);
+}
+
+TEST_CASE("schematic: effects hide and href") {
+    const auto s = kicad::parse_schematic(
+        sch("(text \"t\" (exclude_from_sim no) (at 0 0 0) (effects (font (size 1 1)) (hide yes) "
+            "(href \"https://example.com\") (hyperlink \"old\")) " + U + ")"));
+    REQUIRE_OK(s);
+    const auto e = *all_of<kicad::SchText>(s->items).at(0).effects;
+    CHECK_EQ(*e.hide, true);
+    CHECK_EQ(*e.hyperlink, std::string("https://example.com"));
+    CHECK_EQ(e.extra.size(), 1U); // `hyperlink` is not a schematic spelling: kept as unknown
+    const auto text = kicad::serialize_schematic(*s);
+    REQUIRE_OK(text);
+    CHECK(text->find("(hide yes) (href \"https://example.com\")") != std::string::npos);
 }

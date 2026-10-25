@@ -1,6 +1,7 @@
 // kicad_show: read a KiCad project (.kicad_pro), board (.kicad_pcb),
-// footprint (.kicad_mod), schematic (.kicad_sch) or custom design-rules
-// (.kicad_dru) file and display its contents.
+// footprint (.kicad_mod), schematic (.kicad_sch), symbol library
+// (.kicad_sym) or custom design-rules (.kicad_dru) file and display its
+// contents.
 //
 //   kicad_show [--lenient] [--normalized] FILE
 //
@@ -1209,7 +1210,8 @@ void show_sch_fill(Printer& p, const std::optional<kicad::SchFill>& f) {
 void show_effects_line(Printer& p, const std::optional<kicad::Effects>& e) {
     if (e) {
         show_effects(p, *e);
-        p.field("hyperlink", e->hyperlink);
+        p.field("hide", e->hide);
+        p.field("href", e->hyperlink);
     }
 }
 
@@ -1230,7 +1232,7 @@ void show_sch_graphic(Printer& p, const kicad::SchGraphic& g) {
     static constexpr std::array<std::string_view, 7> kinds = {"polyline", "arc",     "circle",     "rectangle",
                                                               "bezier",   "ellipse", "ellipse_arc"};
     static constexpr std::array<std::string_view, 5> endings = {"arrow", "circle", "square", "arrow_open", "none"};
-    p.section(name_of(kinds, g.shape), [&] {
+    p.section(name_of(kinds, g.shape) + (g.is_private ? " (private)" : ""), [&] {
         if (g.pts) {
             p.line("pts: " + fmt(*g.pts));
         }
@@ -1265,11 +1267,17 @@ void show_sch_graphic(Printer& p, const kicad::SchGraphic& g) {
 constexpr std::array<std::string_view, 9> label_shapes = {"input",   "output", "bidirectional", "tri_state", "passive",
                                                           "dot",     "round",  "diamond",       "rectangle"};
 
-void show_sch_text(Printer& p, const kicad::SchText& t) {
+/// `tenths`: the angle is stored in tenths of a degree (symbol-library text).
+void show_sch_text(Printer& p, const kicad::SchText& t, bool tenths = false) {
     static constexpr std::array<std::string_view, 5> kinds = {"Text", "Label", "Global label", "Hierarchical label",
                                                               "Directive label"};
-    p.section(std::format("{} {}", name_of(kinds, t.kind), fmt(t.text)), [&] {
-        p.line("at: " + fmt(t.at));
+    p.section(std::format("{}{} {}", name_of(kinds, t.kind), t.is_private ? " (private)" : "", fmt(t.text)), [&] {
+        if (tenths && t.at.angle) {
+            p.line(std::format("at: ({}, {}) rotated {} tenths of a degree ({}°)", fmt(t.at.x), fmt(t.at.y),
+                               fmt(*t.at.angle), fmt(*t.at.angle / 10.0)));
+        } else {
+            p.line("at: " + fmt(t.at));
+        }
         p.field("exclude_from_sim", t.exclude_from_sim);
         if (t.shape) {
             p.line("shape: " + name_of(label_shapes, *t.shape));
@@ -1301,7 +1309,7 @@ void show_box(Printer& p, const Box& b) {
 }
 
 void show_text_box(Printer& p, const kicad::SchTextBox& b) {
-    p.section("Text box " + fmt(b.text), [&] {
+    p.section(std::string("Text box ") + (b.is_private ? "(private) " : "") + fmt(b.text), [&] {
         show_box(p, b);
         show_stroke(p, b.stroke);
         p.field("locked", b.locked);
@@ -1345,6 +1353,53 @@ void show_lib_pin(Printer& p, const kicad::LibPin& pin) {
               });
 }
 
+/// A library symbol's drawing item; its text angles are tenths of a degree
+/// (in symbol libraries and schematic caches alike).
+template <class Item>
+void show_lib_item(Printer& p, const Item& item) {
+    std::visit(
+        [&](const auto& v) {
+            using T = std::decay_t<decltype(v)>;
+            if constexpr (std::is_same_v<T, kicad::SchGraphic>) {
+                show_sch_graphic(p, v);
+            } else if constexpr (std::is_same_v<T, kicad::SchText>) {
+                show_sch_text(p, v, /*tenths=*/true);
+            } else if constexpr (std::is_same_v<T, kicad::SchTextBox>) {
+                show_text_box(p, v);
+            } else if constexpr (std::is_same_v<T, kicad::LibPin>) {
+                show_lib_pin(p, v);
+            } else if constexpr (std::is_same_v<T, kicad::SchProperty>) {
+                show_sch_property(p, v);
+            } else if constexpr (std::is_same_v<T, kicad::sexpr::Node>) {
+                p.line("[kept verbatim] " + fmt(v));
+            }
+        },
+        item);
+}
+
+void show_embedded_files(Printer& p, const std::vector<kicad::EmbeddedFileEntry>& files) {
+    static constexpr std::array<std::string_view, 5> types = {"datasheet", "font", "model", "worksheet", "other"};
+    p.section(std::format("Embedded files ({})", files.size()), [&] {
+        for (const auto& entry : files) {
+            if (std::holds_alternative<kicad::sexpr::Node>(entry)) {
+                p.line("[kept verbatim] " + fmt(std::get<kicad::sexpr::Node>(entry)));
+                continue;
+            }
+            const auto& f = std::get<kicad::EmbeddedFile>(entry);
+            std::size_t chars = 0;
+            for (const auto& chunk : f.data.value_or(kicad::StringList{})) {
+                chars += chunk.size();
+            }
+            p.section(std::format("File {} ({}{})", fmt(f.name), name_of(types, f.type),
+                                  f.data ? std::format(", {} base64 characters", chars) : ", no data"),
+                      [&] {
+                          p.field("checksum", f.checksum);
+                          show_verbatim(p, f.extra);
+                      });
+        }
+    });
+}
+
 void show_lib_symbol(Printer& p, const kicad::LibSymbol& lib) {
     p.section(std::format("Library symbol {}", fmt(lib.lib_id)), [&] {
         p.field("extends", lib.extends);
@@ -1365,6 +1420,11 @@ void show_lib_symbol(Printer& p, const kicad::LibSymbol& lib) {
         }
         show_assembly_flags(p, lib);
         p.field("duplicate_pin_numbers_are_jumpers", lib.duplicate_pin_numbers_are_jumpers);
+        if (lib.jumper_pin_groups) {
+            for (const auto& group : *lib.jumper_pin_groups) {
+                p.line("jumper pin group: " + fmt(group));
+            }
+        }
         for (const auto& item : lib.items) {
             if (std::holds_alternative<kicad::SchProperty>(item)) {
                 show_sch_property(p, std::get<kicad::SchProperty>(item));
@@ -1376,28 +1436,38 @@ void show_lib_symbol(Printer& p, const kicad::LibSymbol& lib) {
                                                                unit_style->second)
                                                  : ""),
                           [&] {
+                              p.field("unit_name", body.unit_name);
                               for (const auto& child : body.items) {
-                                  std::visit(
-                                      [&](const auto& v) {
-                                          using T = std::decay_t<decltype(v)>;
-                                          if constexpr (std::is_same_v<T, kicad::SchGraphic>) {
-                                              show_sch_graphic(p, v);
-                                          } else if constexpr (std::is_same_v<T, kicad::SchText>) {
-                                              show_sch_text(p, v);
-                                          } else if constexpr (std::is_same_v<T, kicad::SchTextBox>) {
-                                              show_text_box(p, v);
-                                          } else if constexpr (std::is_same_v<T, kicad::LibPin>) {
-                                              show_lib_pin(p, v);
-                                          } else {
-                                              p.line("[kept verbatim] " + fmt(v));
-                                          }
-                                      },
-                                      child);
+                                  show_lib_item(p, child);
                               }
                           });
             } else {
-                p.line("[kept verbatim] " + fmt(std::get<kicad::sexpr::Node>(item)));
+                show_lib_item(p, item); // outside any body, or kept verbatim
             }
+        }
+        if (lib.associated_footprints) {
+            p.section("Associated footprints", [&] {
+                for (const auto& f : lib.associated_footprints->footprints) {
+                    p.line(fmt(f.footprint) + (f.map ? " map " + fmt(*f.map) : std::string()));
+                    show_verbatim(p, f.extra);
+                }
+                show_verbatim(p, lib.associated_footprints->extra);
+            });
+        }
+        if (lib.pin_maps) {
+            for (const auto& map : lib.pin_maps->maps) {
+                p.section("Pin map " + fmt(map.name), [&] {
+                    for (const auto& entry : map.entries) {
+                        p.line(std::format("pin {} -> pad {}", fmt(entry.pin), fmt(entry.pad)));
+                    }
+                    show_verbatim(p, map.extra);
+                });
+            }
+            show_verbatim(p, lib.pin_maps->extra);
+        }
+        p.field("embedded_fonts", lib.embedded_fonts);
+        if (lib.embedded_files) {
+            show_embedded_files(p, *lib.embedded_files);
         }
     });
 }
@@ -1630,30 +1700,43 @@ void show_schematic(Printer& p, const std::filesystem::path& file, const kicad::
             });
         }
         if (s.embedded_files) {
-            static constexpr std::array<std::string_view, 5> types = {"datasheet", "font", "model", "worksheet",
-                                                                      "other"};
-            p.section(std::format("Embedded files ({})", s.embedded_files->size()), [&] {
-                for (const auto& entry : *s.embedded_files) {
-                    if (std::holds_alternative<kicad::sexpr::Node>(entry)) {
-                        p.line("[kept verbatim] " + fmt(std::get<kicad::sexpr::Node>(entry)));
-                        continue;
-                    }
-                    const auto& f = std::get<kicad::EmbeddedFile>(entry);
-                    std::size_t chars = 0;
-                    for (const auto& chunk : f.data.value_or(kicad::StringList{})) {
-                        chars += chunk.size();
-                    }
-                    p.section(std::format("File {} ({}{})", fmt(f.name), name_of(types, f.type),
-                                          f.data ? std::format(", {} base64 characters", chars) : ", no data"),
-                              [&] {
-                                  p.field("checksum", f.checksum);
-                                  show_verbatim(p, f.extra);
-                              });
-                }
-            });
+            show_embedded_files(p, *s.embedded_files);
         }
     });
     for (const auto& c : s.trailing_comments) {
+        p.line("#" + c.text);
+    }
+}
+
+// --- symbol libraries ----------------------------------------------------------
+
+void show_symbol_library(Printer& p, const std::filesystem::path& file, const kicad::SymbolLibrary& l) {
+    for (const auto& c : l.leading_comments) {
+        p.line("#" + c.text);
+    }
+    p.section(std::format("Symbol library {}", file.filename().string()), [&] {
+        p.line(std::format("format version: {}{}", l.version,
+                           l.version < kicad::sym_versions::current
+                               ? std::format(" (converted; written as {})", kicad::sym_versions::current)
+                               : ""));
+        for (const auto& blocker : l.upgrade_blockers) {
+            p.line("[cannot be written] " + blocker.message);
+        }
+        p.field("generator", l.generator);
+        p.field("generator_version", l.generator_version);
+        if (l.host) {
+            p.line("host (historical): " + fmt(l.host->name) + (l.host->version ? " " + fmt(*l.host->version) : ""));
+        }
+        for (const auto& entry : l.symbols) {
+            if (const auto* s = std::get_if<kicad::LibSymbol>(&entry)) {
+                show_lib_symbol(p, *s);
+            } else {
+                const auto& node = std::get<kicad::sexpr::Node>(entry);
+                p.line(node.is_comment() ? "#" + node.comment().text : "[kept verbatim] " + fmt(node));
+            }
+        }
+    });
+    for (const auto& c : l.trailing_comments) {
         p.line("#" + c.text);
     }
 }
@@ -1774,7 +1857,7 @@ void show_custom_rules(Printer& p, const std::filesystem::path& file, const kica
 
 int usage() {
     std::cerr << "usage: kicad_show [--lenient] [--normalized] "
-                 "FILE.kicad_pro|FILE.kicad_pcb|FILE.kicad_mod|FILE.kicad_sch|FILE.kicad_dru\n";
+                 "FILE.kicad_pro|FILE.kicad_pcb|FILE.kicad_mod|FILE.kicad_sch|FILE.kicad_sym|FILE.kicad_dru\n";
     return 2;
 }
 
@@ -1868,6 +1951,24 @@ int main(int argc, char* argv[]) {
             return EXIT_SUCCESS;
         }
         show_schematic(printer, *file, result->value);
+        return EXIT_SUCCESS;
+    }
+
+    if (file->extension() == ".kicad_sym") {
+        const auto result = kicad::read_symbol_library(*file, options);
+        if (!result) {
+            return fail(result.error());
+        }
+        print_diagnostics(result->diagnostics);
+        if (normalized) {
+            const auto text = kicad::serialize_symbol_library(result->value, write_options);
+            if (!text) {
+                return fail(text.error());
+            }
+            std::cout << *text;
+            return EXIT_SUCCESS;
+        }
+        show_symbol_library(printer, *file, result->value);
         return EXIT_SUCCESS;
     }
 

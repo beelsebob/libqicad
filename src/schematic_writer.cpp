@@ -1,4 +1,5 @@
 // Schematic -> S-expression tree.
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <string>
@@ -9,6 +10,11 @@
 #include "detail/schematic.hpp"
 #include "detail/sexpr_encode.hpp"
 #include "kicad/schematic.hpp"
+#include "kicad/symbol_library.hpp"
+
+#ifndef KICAD_RW_VERSION
+#define KICAD_RW_VERSION "0"
+#endif
 
 namespace kicad::detail::sch {
 
@@ -26,10 +32,13 @@ constexpr std::array<std::string_view, 9> pin_styles = {"line",      "inverted",
 constexpr std::array<std::string_view, 9> label_shapes = {"input",   "output", "bidirectional", "tri_state", "passive",
                                                           "dot",     "round",  "diamond",       "rectangle"};
 
-/// Schematic forms on top of the shared list builders.
+/// Schematic forms on top of the shared list builders.  With `library`,
+/// symbols are written as a symbol library writes them, and library pins
+/// without the members a current writer emits are reported.
 class Encoder : public sx::Encoder {
 public:
-    explicit Encoder(std::vector<Error>& violations) : violations_(violations) {}
+    explicit Encoder(std::vector<Error>& violations, bool library = false)
+        : violations_(violations), library_(library) {}
 
     /// Labels, symbols and library pins must be written with a cardinal angle.
     void require_cardinal(const Placement& at, std::string_view what) {
@@ -129,6 +138,9 @@ public:
         static constexpr std::array<std::string_view, 7> heads = {"polyline", "arc",     "circle",     "rectangle",
                                                                   "bezier",   "ellipse", "ellipse_arc"};
         List l(pick(heads, g.shape));
+        if (g.is_private) {
+            l.symbol("private");
+        }
         if (g.pts) {
             l.add(pts(*g.pts));
         }
@@ -208,6 +220,9 @@ public:
         static constexpr std::array<std::string_view, 5> heads = {"text", "label", "global_label",
                                                                   "hierarchical_label", "directive_label"};
         List l(pick(heads, t.kind));
+        if (t.is_private) {
+            l.symbol("private");
+        }
         l.string(t.text);
         opt_bool(l, "exclude_from_sim", t.exclude_from_sim);
         opt_number(l, "length", t.length);
@@ -251,6 +266,9 @@ public:
 
     List text_box(const SchTextBox& b) {
         List l("text_box");
+        if (b.is_private) {
+            l.symbol("private");
+        }
         box_head(l, b);
         opt_stroke(l, b.stroke);
         opt_fill(l, b.fill);
@@ -486,6 +504,12 @@ public:
     }
 
     List lib_pin(const LibPin& pin) {
+        if (library_ && (!pin.at || !pin.length || !pin.name || !pin.number)) {
+            violations_.push_back(Error{ErrorCode::MissingRequiredField,
+                                        "symbol \"" + symbol_ + "\": a library pin (number " +
+                                            (pin.number ? "\"" + pin.number->text + "\"" : std::string("missing")) +
+                                            ") is written with (at ...), (length ...), (name ...) and (number ...)"});
+        }
         List l("pin");
         l.symbol(pick(pin_types, pin.type));
         l.symbol(pick(pin_styles, pin.style));
@@ -544,7 +568,92 @@ public:
         return l;
     }
 
+    void body_item(List& l, const LibBodyItem& item) {
+        std::visit(
+            [&](const auto& v) {
+                using T = std::decay_t<decltype(v)>;
+                if constexpr (std::is_same_v<T, SchGraphic>) {
+                    l.add(graphic(v));
+                } else if constexpr (std::is_same_v<T, SchText>) {
+                    l.add(text(v));
+                } else if constexpr (std::is_same_v<T, SchTextBox>) {
+                    l.add(text_box(v));
+                } else if constexpr (std::is_same_v<T, LibPin>) {
+                    l.add(lib_pin(v));
+                } else if constexpr (std::is_same_v<T, SchProperty>) {
+                    l.add(property(v));
+                } else {
+                    l.add(v);
+                }
+            },
+            item);
+    }
+
+    static List associated_footprints(const AssociatedFootprints& a) {
+        List l("associated_footprints");
+        for (const auto& f : a.footprints) {
+            List fp("footprint");
+            fp.string(f.footprint);
+            opt_string(fp, "map", f.map);
+            extra(fp, f.extra);
+            l.add(std::move(fp));
+        }
+        extra(l, a.extra);
+        return l;
+    }
+
+    static List pin_maps(const SymbolPinMaps& p) {
+        List l("pin_maps");
+        for (const auto& map : p.maps) {
+            List m("pin_map");
+            m.string(map.name);
+            for (const auto& entry : map.entries) {
+                List e("entry");
+                e.string(entry.pin);
+                e.string(entry.pad);
+                m.add(std::move(e));
+            }
+            extra(m, map.extra);
+            l.add(std::move(m));
+        }
+        extra(l, p.extra);
+        return l;
+    }
+
+    /// Symbol-library policy: local canonical names, and a derived symbol
+    /// whose typed members are only its canonical ones.
+    void check_library_symbol(const LibSymbol& s) {
+        const auto refuse = [&](ErrorCode code, const std::string& detail) {
+            violations_.push_back(Error{code, "symbol \"" + s.lib_id + "\": " + detail});
+        };
+        if (!is_canonical_symbol_name(s.lib_id)) {
+            refuse(ErrorCode::InvalidValue, "not a canonical symbol name (nonempty, without < > \" \\ : tab, CR or LF)");
+        }
+        if (!s.extends) {
+            return;
+        }
+        if (!is_canonical_symbol_name(*s.extends)) {
+            refuse(ErrorCode::InvalidValue, "the parent name \"" + *s.extends + "\" is not a canonical local name");
+        }
+        // The assembly and simulation flags are recognized overrides.
+        const bool typed_extension =
+            s.power || s.pin_names || s.pin_numbers || s.body_styles || s.duplicate_pin_numbers_are_jumpers ||
+            s.jumper_pin_groups ||
+            std::ranges::any_of(s.items, [](const LibSymbolItem& item) {
+                return !std::holds_alternative<SchProperty>(item) && !std::holds_alternative<sexpr::Node>(item);
+            });
+        if (typed_extension) {
+            refuse(ErrorCode::InvalidValue,
+                   "a derived symbol holds only extends, fields, assembly flags, footprint associations, pin maps "
+                   "and embedded resources (keep other material verbatim)");
+        }
+    }
+
     List lib_symbol(const LibSymbol& s) {
+        symbol_ = s.lib_id;
+        if (library_) {
+            check_library_symbol(s);
+        }
         List l("symbol");
         l.string(s.lib_id);
         opt_string(l, "extends", s.extends);
@@ -583,41 +692,70 @@ public:
         opt_bool(l, "on_board", s.on_board);
         opt_bool(l, "in_pos_files", s.in_pos_files);
         opt_bool(l, "duplicate_pin_numbers_are_jumpers", s.duplicate_pin_numbers_are_jumpers);
-        for (const auto& item : s.items) {
-            if (std::holds_alternative<SchProperty>(item)) {
-                l.add(property(std::get<SchProperty>(item)));
-            } else if (std::holds_alternative<LibSymbolBody>(item)) {
-                const auto& b = std::get<LibSymbolBody>(item);
-                List body("symbol");
-                body.string(b.name);
-                for (const auto& child : b.items) {
-                    std::visit(
-                        [&](const auto& v) {
-                            using T = std::decay_t<decltype(v)>;
-                            if constexpr (std::is_same_v<T, SchGraphic>) {
-                                body.add(graphic(v));
-                            } else if constexpr (std::is_same_v<T, SchText>) {
-                                body.add(text(v));
-                            } else if constexpr (std::is_same_v<T, SchTextBox>) {
-                                body.add(text_box(v));
-                            } else if constexpr (std::is_same_v<T, LibPin>) {
-                                body.add(lib_pin(v));
-                            } else {
-                                body.add(v);
-                            }
-                        },
-                        child);
+        if (s.jumper_pin_groups) {
+            List groups("jumper_pin_groups");
+            for (const auto& group : *s.jumper_pin_groups) {
+                List g; // a list without a head: ("1" "2")
+                for (const auto& pin : group) {
+                    g.string(pin);
                 }
-                l.add(std::move(body));
-            } else {
-                l.add(std::get<Node>(item));
+                groups.add(std::move(g));
             }
+            l.add(std::move(groups));
+        }
+        // Footprint associations and pin maps follow the fields and precede
+        // the bodies.
+        bool associations_written = false;
+        const auto write_associations = [&] {
+            if (associations_written) {
+                return;
+            }
+            associations_written = true;
+            if (s.associated_footprints) {
+                l.add(associated_footprints(*s.associated_footprints));
+            }
+            if (s.pin_maps) {
+                l.add(pin_maps(*s.pin_maps));
+            }
+        };
+        for (const auto& item : s.items) {
+            std::visit(
+                [&](const auto& v) {
+                    using T = std::decay_t<decltype(v)>;
+                    if constexpr (std::is_same_v<T, SchProperty>) {
+                        l.add(property(v));
+                    } else if constexpr (std::is_same_v<T, LibSymbolBody>) {
+                        write_associations();
+                        List body("symbol");
+                        body.string(v.name);
+                        opt_string(body, "unit_name", v.unit_name);
+                        for (const auto& child : v.items) {
+                            body_item(body, child);
+                        }
+                        l.add(std::move(body));
+                    } else if constexpr (std::is_same_v<T, sexpr::Node>) {
+                        l.add(v);
+                    } else {
+                        write_associations();
+                        body_item(l, v); // a drawing item or pin outside any body
+                    }
+                },
+                item);
+        }
+        write_associations();
+        if (s.embedded_fonts) {
+            l.add(bool_form("embedded_fonts", *s.embedded_fonts));
+        }
+        if (s.embedded_files) {
+            l.add(embedded_files(*s.embedded_files));
         }
         return l;
     }
 
 private:
     std::vector<Error>& violations_;
+    bool library_ = false;
+    std::string symbol_; ///< The library symbol being written, for messages.
 };
 
 } // namespace
@@ -720,6 +858,36 @@ Result<sexpr::List> encode_schematic(const Schematic& schematic, std::int64_t ve
     }
     if (schematic.embedded_files) {
         root.add(e.embedded_files(*schematic.embedded_files));
+    }
+    if (e.error()) {
+        return std::unexpected(*e.error());
+    }
+    return root;
+}
+
+Result<sexpr::List> encode_symbol_library(const SymbolLibrary& library, std::int64_t version,
+                                          std::vector<Error>& violations) {
+    Encoder e(violations, /*library=*/true);
+    List root("kicad_symbol_lib");
+    {
+        List v("version");
+        v.integer(version);
+        root.add(std::move(v));
+    }
+    // A current writer identifies itself; this library does when no other
+    // producer is recorded.
+    root.add(Encoder::string_form("generator", library.generator.value_or("kicad_rw")));
+    if (library.generator_version) {
+        root.add(Encoder::string_form("generator_version", *library.generator_version));
+    } else if (!library.generator) {
+        root.add(Encoder::string_form("generator_version", KICAD_RW_VERSION));
+    }
+    for (const auto& entry : library.symbols) {
+        if (const auto* s = std::get_if<LibSymbol>(&entry)) {
+            root.add(e.lib_symbol(*s));
+        } else {
+            root.add(std::get<Node>(entry));
+        }
     }
     if (e.error()) {
         return std::unexpected(*e.error());

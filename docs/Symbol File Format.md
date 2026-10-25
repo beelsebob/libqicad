@@ -1,0 +1,201 @@
+# KiCad Symbol Library File Format
+
+This document specifies KiCad’s standalone modern symbol-library format: a UTF-8 `.kicad_sym` file. It is intentionally source-free and is intended to permit an independent implementation. It does not describe legacy `.lib` files, schematic `.kicad_sch` files, symbol-library tables, or the packed/unpacked-library directory convention.
+
+A reader that edits a library must preserve an unknown list at the parent where it occurred. Do not infer electrical information, inheritance, or drawing geometry from a rendered preview.
+
+## File identity, version, and coordinate system
+
+The root expression is:
+
+`(kicad_symbol_lib (version INTEGER) (generator STRING) (generator_version STRING) SYMBOL...)`
+
+The current writer version is `20261015`. `generator` and `generator_version` identify the producer; they do not alter semantics. A reader must reject a declared version newer than the highest version it implements, or retain the file as opaque source without claiming to understand it. The initial modern format version is `20200126`.
+
+All coordinates, text sizes, pin lengths, line widths, radii, margins, and offsets are decimal millimetres. The library coordinate system has X increasing rightward and Y increasing upward. Geometry is therefore not in the same Y orientation as a schematic sheet. Angles are decimal degrees unless a layout explicitly says tenths of a degree. Positive geometric angles follow the library coordinate system.
+
+The root may contain `generator`, historical `host`, `generator_version`, and `symbol` records. Historical host syntax is `(host eeschema [HOST-VERSION])`; the optional second value is producer metadata. A current writer emits `generator` and `generator_version`, then symbols. Symbol order matters for inheritance: write each parent before every symbol which extends it.
+
+## Lexical grammar
+
+The file is an S-expression document. A list is an opening parenthesis, a head atom, zero or more atoms or lists, and a closing parenthesis. Whitespace and indentation have no meaning. A line with `#` as its first non-whitespace character is a comment; comments are non-semantic and need not be reproduced.
+
+Double quote is the only string delimiter. Quoted text is UTF-8 and may not contain a raw newline. Readers must accept escapes for quote, backslash, `a`, `b`, `f`, `n`, `r`, `t`, `v`, one to three octal digits, and `x` followed by one or two hexadecimal digits. There are no Unicode escapes; Unicode characters are ordinary UTF-8 text.
+
+An unquoted atom is nonempty and excludes ASCII space, tab, carriage return, newline, parentheses, and, from version `20240529`, vertical bar. A number accepts an optional sign, decimal point, and exponent. Integers are acceptable wherever a decimal is expected. Writers should quote all user strings, including symbol names, property names and values, pin names and numbers, and footprint identifiers. Reserve unquoted atoms for keywords and enumerations.
+
+Current Boolean members use `(name yes)` or `(name no)`. Boolean absence means that the member was not supplied; it is not a third Boolean spelling. The historical bare `hide` form is only permitted where this document explicitly notes it.
+
+## Shared records
+
+| Meaning | Layout |
+| --- | --- |
+| point | `(at X Y ANGLE)`, `(start X Y)`, `(mid X Y)`, `(end X Y)`, `(center X Y)`, or `(xy X Y)` |
+| point list | `(pts (xy X Y) ...)` |
+| stroke | `(stroke (width WIDTH) (type STYLE) [(color R G B ALPHA)])` |
+| fill | `(fill [(type TYPE)] [(color R G B ALPHA)])` |
+| custom user property | `(custom_property NAME VALUE)` |
+| line ending | `(start_shape|end_shape ENDING-STYLE [(length LENGTH)] [(width WIDTH)] [(stroke ...)])` |
+
+`STYLE` is one of `solid`, `dash`, `dot`, `dash_dot`, `dash_dot_dot`, or `default`. The spelling uses underscores, not hyphens. `ENDING-STYLE` is independently one of `arrow`, `circle`, `square`, `arrow_open`, or `none`. `TYPE` is `none`, `outline`, `background`, `color`, `hatch`, `reverse_hatch`, or `cross_hatch`. A missing fill type means no fill. Colour channels R, G, and B are integer channels; alpha is a decimal. A reader should retain rather than reject unusual numeric values, because rendering normalization is not a file-validity rule.
+
+An effects record is `(effects (font (size HEIGHT WIDTH) [(face STRING)] [(line_spacing NUMBER)] [(thickness WIDTH)] [(bold yes|no)] [(italic yes|no)] [(color R G B ALPHA)]) [(justify [left|right] [top|bottom] [mirror])] [(hide yes|no)] [(href URL)])`. Missing horizontal and vertical justification means centred. `mirror` is ignored on library text, but is syntactically accepted. `href`, not `hyperlink`, is the serialized hyperlink member in both symbol libraries and schematics. A current writer supplies explicit Boolean values. Before `20260826`, the thickness of bold stroke-font text was its rendered thickness; from that version it is the base thickness and bold renders at 1.6 times that width. The multiplier is rounded in internal units (one million units per millimetre); a writer converting old data must divide by 1.6 with nearest-unit rounding. A font with no `face`, and the explicit faces `Default Font` and `KiCad Font`, are stroke fonts; other faces are outline fonts.
+
+## Top-level symbol
+
+A symbol begins with a positional library item name:
+
+`(symbol SYMBOL-NAME SYMBOL-MEMBER...)`
+
+`SYMBOL-NAME` is the item name, not the filesystem name. A canonical standalone-library name is nonempty UTF-8 and does not contain `<`, `>`, double quote, backslash, colon, tab, carriage return, or newline. A current writer quotes it. A reader may accept a qualified input such as `Lib:Part`; `Lib:` is an external lookup nickname, not part of the local standalone-library namespace. It must use `Part` as the local name and a canonical standalone writer emits `Part` without the prefix. `extends` names are local names and must not carry that prefix. A slash is a valid item-name character. In a historical top-level symbol name, nested body name, or `extends` name only, the exact sequence `{slash}` means `/`; it is not an escape in other strings or property values.
+
+There are two forms:
+
+- A root symbol owns its fields, drawing bodies, pin definitions, and symbol-wide options.
+- A derived symbol begins `(symbol DERIVED-NAME (extends PARENT-NAME) ...)`. It inherits the parent definition and normally has only overrides such as fields, pin-map data, embedded resources, and its own properties. A parent must occur before its derived symbol and must resolve by name in the same library.
+
+Do not copy inherited graphics or pins into a derived symbol during a lossless read. Keep the inheritance relationship and apply normal inheritance at evaluation time. Canonical derived-symbol output contains `extends`, `property`, `associated_footprints`, `pin_maps`, `embedded_fonts`, and `embedded_files`. The four known Boolean flags `exclude_from_sim`, `in_bom`, `on_board`, and `in_pos_files` are also readable on a derived symbol and have their ordinary Boolean meanings. Current canonical output does not normally emit those derived overrides, so retain them verbatim in lossless data rather than merging them into the parent or dropping them. Other root-symbol members or nested body graphics in a derived symbol are non-canonical extension material: preserve them losslessly rather than silently applying, merging, or discarding them.
+
+### Root-symbol members
+
+| Member | Layout and meaning |
+| --- | --- |
+| power status | `(power)`, `(power global)`, or `(power local)`; bare/no argument means global |
+| body styles | `(body_styles [demorgan] [STYLE-NAME...])` |
+| pin-name display | `(pin_names [(offset LENGTH)] [(hide yes|no)])` |
+| pin-number display | `(pin_numbers [(hide yes|no)])` |
+| simulation/assembly state | `(exclude_from_sim yes|no)`, `(in_bom yes|no)`, `(on_board yes|no)`, `(in_pos_files yes|no)` |
+| jumper state | `(duplicate_pin_numbers_are_jumpers yes|no)` and `(jumper_pin_groups (PIN-NUMBER...)...)` |
+| field | `property` as specified below |
+| footprint association | `associated_footprints` as specified below |
+| pin-to-pad maps | `pin_maps` as specified below |
+| body | nested `symbol` as specified below |
+| resources | `(embedded_fonts yes|no)` and `embedded_files` |
+
+The four simulation/assembly members use their stated positive sense. For example, `in_bom no` means excluded from the bill of materials. Pin-name offset is a length. Pin-name and pin-number `hide` are visibility controls, not deletion instructions.
+
+Before `20241004`, the display records may use a bare `hide`: `(pin_names hide)` and `(pin_numbers hide)`. A current writer must emit `(hide yes)` instead. The same historical bare `hide` is accepted on an individual pin.
+
+`body_styles` uses the bare atom `demorgan` for the traditional alternate body. Otherwise each quoted or unquoted item is a body-style name. The normal style is number `1`; further style numbers select entries in body-style order. Before `20250827`, libraries did not reliably declare all body styles; a reader may infer the legacy De Morgan alternative only for an old file with no declaration.
+
+Jumper groups are nested anonymous lists. Each group lists one or more pin numbers, typically quoted: `(jumper_pin_groups ("1" "2") ("3" "4"))`. The group relation declares pins which may share a number as jumpers; it does not redefine pin identity.
+
+### Fields and ordinary properties
+
+Fields are visible or hidden symbol metadata and use `property`, not `custom_property`:
+
+`(property [private] NAME VALUE (at X Y ANGLE) [(show_name yes|no)] [(do_not_autoplace yes|no)] [(hide yes|no)] [(effects ...)] [(custom_property NAME VALUE)]...)`
+
+`private` is a positional bare atom before the field name. `at` is required in current output. `show_name` controls the field-name label; `do_not_autoplace` prevents automatic placement; `hide` controls visibility. A historical `(id INTEGER)` child is ignored at every read version and is never written. Standard names such as `Reference`, `Value`, `Footprint`, `Datasheet`, `Description`, `ki_keywords`, and `ki_fp_filters` are ordinary string keys at the syntax level. A clean-room implementation must retain unknown names.
+
+`custom_property` is a metadata pair attached to the enclosing field, pin, text, text box, or—starting with `20261015`—graphic shape. It is not an alias for a visible `property` field. It was introduced for symbol data at `20260830`; shape custom properties begin at `20261015`.
+
+### Footprint associations and pin maps
+
+Footprint associations are:
+
+`(associated_footprints (footprint FOOTPRINT-LIBRARY-ID [(map MAP-NAME)])...)`
+
+A map name selects a named pin-to-pad relation. Pin maps are:
+
+`(pin_maps (pin_map MAP-NAME (entry PIN-NUMBER PAD-NUMBER)...)...)`
+
+Entries are strings; neither a pin number nor a pad number is necessarily numeric. Pin maps were added at `20260629`. Map names are unique in canonical data: when duplicate `pin_map` lists occur, the last list replaces the earlier one. An associated-footprint `map` is allowed to name no map; retain that unresolved association rather than rejecting the whole symbol.
+
+## Unit and body storage
+
+Every root symbol may contain nested body records:
+
+`(symbol BODY-NAME [(unit_name DISPLAY-NAME)] DRAWING-OR-PIN...)`
+
+The current body name is `ROOT-NAME_UNIT_STYLE`, where `ROOT-NAME` is the full outer symbol name, and `UNIT` and `STYLE` are decimal integers. Unit `0` means artwork common to all logical units. Positive units are the numbered logical units. Style `1` is normal; style `2` is the De Morgan alternate when `body_styles` contains `demorgan`, and higher values select later declared named styles. This encoded name is the only storage for unit/style membership; the child has no separate `unit` or `style` member.
+
+Do not split an unfamiliar body name by guessing. Preserve it as an opaque nested body or reject it in semantic strict mode. `unit_name` was added at `20220914` and labels a logical unit for display.
+
+The only children of a nested body are `unit_name` and drawing primitives or pins. In particular, `property` is not valid inside a body. Any draw item in a body applies to that body’s unit/style. A root-level draw item is compatible input and applies to unit 1, style 1 for historical reasons; a current writer moves it into an explicit `ROOT-NAME_1_1` nested body. Fields are symbol-level metadata and never have unit/style membership. On upgrade, add `(body_styles demorgan)` only when the old library has an actual alternate (style 2) body. Do not manufacture that declaration merely because the file predates `20250827`; when it is absent, determine the old De Morgan state from the bodies present.
+
+## Pins
+
+Pins have two positional tokens—electrical type and graphical style—followed by members:
+
+`(pin ELECTRICAL-TYPE GRAPHICAL-STYLE (at X Y ANGLE) (length LENGTH) [(hide yes|no)] (name TEXT [(effects ...)]) (number TEXT [(effects ...)]) [(alternate NAME ELECTRICAL-TYPE GRAPHICAL-STYLE)] [(custom_property NAME VALUE)]...)`
+
+`at`, `length`, `name`, and `number` are required in current-writer output. A tolerant reader accepts an older or incomplete pin lacking one or more of them, using its retained source or a display default; a strict current writer must refuse to invent a missing member. Pin angles are exactly `0`, `90`, `180`, or `270`. They specify the direction from the pin’s connection end toward its body. A pin with `hide yes` remains electrically present but is not drawn.
+
+Electrical types are `input`, `output`, `bidirectional`, `tri_state`, `passive`, `unspecified`, `power_in`, `power_out`, `open_collector`, `open_emitter`, `free`, and `no_connect`. The historical spelling `unconnected` is readable as `no_connect`.
+
+Graphical styles are `line`, `inverted`, `clock`, `inverted_clock`, `input_low`, `clock_low`, `output_low`, `edge_clock_high`, and `non_logic`.
+
+Pin name and number are strings. Their optional effects control their displayed text size and style. An `alternate` gives an alternate pin function, positional alternate name, electrical type, and graphical style. Library pins do not have persistent UUIDs; any UUID child is unknown material, not a link target.
+
+For a declared version before `20210606`, legacy overbar conversion applies to library graphic text, pin names, pin numbers, and the Value field only; it does not apply to text boxes, alternate-pin names, or other field values. The conversion is a left-to-right state machine: a lone `~` opens or closes an overbar; `~~` produces one literal `~`; a space, `}`, or `)` closes an open overbar before that character; and an unclosed overbar is closed at end of string. If the input is exactly `~`, or contains the newer `~{` sequence, leave the entire string unchanged. The writer representation is `~{text}`. Before `20250318`, a field value, pin name, or pin number consisting exactly of `~` represents empty text. A modern writer writes an actual empty string instead.
+
+Starting at `20250901`, the text in a pin `number` may use stacked-pin notation: `[ITEM,ITEM,...]`. An item is ordinarily a literal pin number or an inclusive range such as `1-4`, `A1-A4`, or `AA1-AA3`; ranges conventionally use matching nonnumeric prefixes. The outer number remains one quoted string in the file. From `20260622`, a literal item escapes the structural characters `[`, `]`, comma, hyphen, and backslash by preceding each with backslash. Pin-number text remains syntactically opaque at file-read time: a reader does not reject empty items, unmatched range prefixes, or other malformed stacked notation. It preserves the string exactly. A writer targeting before `20250901` must not emit bracketed notation, and a writer targeting `20250901` through `20260621` must not emit a backslash-escaped stacked item because the target would interpret it differently.
+
+## Drawing primitives
+
+Each shape, graphic text, or text box can begin with positional bare `private` before its normal positional content, at every version. It marks library-internal artwork. `private` is not valid on a pin. A primitive may carry the members stated below and, where supported by the version, custom properties.
+
+| Primitive | Layout |
+| --- | --- |
+| arc | `(arc [private] (start X Y) (mid X Y) (end X Y) (stroke ...) [(fill ...)] [(start_shape ...)] [(end_shape ...)] ...)` |
+| Bezier | `(bezier [private] (pts (xy X Y) (xy X Y) (xy X Y) (xy X Y)) (stroke ...) [(fill ...)] [(start_shape ...)] [(end_shape ...)] ...)` |
+| circle | `(circle [private] (center X Y) (radius R) (stroke ...) [(fill ...)] ...)` |
+| rectangle | `(rectangle [private] (start X Y) (end X Y) [(radius R)] (stroke ...) [(fill ...)] ...)` |
+| polyline | `(polyline [private] (pts (xy X Y) ...) (stroke ...) [(fill ...)] [(start_shape ...)] [(end_shape ...)] ...)` |
+| text | `(text [private] TEXT (at X Y TENTHS-DEGREE) (effects ...) ...)` |
+| text box | `(text_box [private] TEXT (at X Y ANGLE) (size WIDTH HEIGHT) (margins LEFT TOP RIGHT BOTTOM) (stroke ...) (fill ...) (effects ...) ...)` |
+| ellipse | `(ellipse [private] (center X Y) (major_radius R) (minor_radius R) (rotation_angle A) (stroke ...) [(fill ...)] ...)` |
+| elliptical arc | `(ellipse_arc [private] (center X Y) (major_radius R) (minor_radius R) (rotation_angle A) (start_angle A) (end_angle A) (stroke ...) [(fill ...)] ...)` |
+
+A Bezier has exactly four points: start, first control, second control, end. A filled polyline is closed by meaning; a writer should either repeat the first point as the last point or write a closed outline consistently. Rectangle radius is a length. `stroke` is required in current writer output but a tolerant reader accepts a shape without it, using the historical default stroke; a strict current writer must emit an explicit stroke.
+
+Text is exceptional: its stored angle is tenths of a degree, not degrees. This applies at every symbol-library version and also to a library symbol cached in a schematic. Text-box angle is degrees. Text effects contain the text’s visible font and justification. A library graphic text is hidden by `(effects ... (hide yes))`; historical bare `hide` in its effects also means `hide yes`. Hidden graphic text remains a `text` primitive. Do not convert it to `property`: `property` is not legal in a nested body, a field cannot preserve unit/body-style membership, and an empty property name is invalid. A lossless writer retains the text primitive in place. A graphic text does not validly carry `uuid`, `locked`, `exclude_from_sim`, `fields_autoplaced`, or label-field members. If such an extension accompanies hidden text, retain the whole original text list or refuse canonical writing; do not partially convert it. Modern designs should use fields for new hidden metadata where unit/style-specific placement is not required.
+
+Current arcs use start, midpoint, and end. Before `20211014`, a legacy arc has `(start SX SY)`, `(end EX EY)`, and `(radius (at CX CY) (length R) (angles START END))`. `length` and `angles` identify the legacy radius form; its geometry is recovered from centre and endpoints. Coordinates are first rounded independently to the nearest `0.000001` mm. There is no radius-consistency tolerance: do not compare `length`, distance C-to-S, and distance C-to-E as a validity test. The converted radius is the distance C-to-E, not their mean and not `length`.
+
+To upgrade, use the counter-clockwise direction in the file’s Y-up coordinates. Start with the directed circular sweep E-to-S. If that sweep is greater than 180 degrees, instead use S-to-E; if it is exactly 180 degrees retain E-to-S. The midpoint is the point halfway along the selected sweep, rounded independently to the nearest `0.000001` mm. Write the converted `start` and `end` as their rounded input coordinates. The legacy `length` and `angles` do not choose a different sweep. Retain the original list and refuse canonical conversion when C, S, or E is missing; C equals S or E; or S and E have the same radial direction, including a zero sweep. This special rule also applies to a cached library-symbol arc in a schematic whenever the arc uses the legacy radius form; it is selected by that form, not by the enclosing schematic version. Do not replace it with generic screen-coordinate rotation.
+
+Native ellipse primitives begin at `20260508`. Line-ending shapes begin at `20260710`. A target older than either milestone cannot faithfully represent the later construct and must refuse conversion unless it has an explicitly selected, loss-aware downgrade policy.
+
+## Embedded resources
+
+`(embedded_fonts yes|no)` declares whether the symbol elects to embed fonts. The payload records are:
+
+`(embedded_files (file (name NAME) (type TYPE) [(data | BASE64-CHUNK... |)] (checksum CHECKSUM))...)`
+
+`TYPE` is `datasheet`, `font`, `model`, `worksheet`, or `other`. The literal vertical-bar atoms delimit base64 data. These resources begin at `20240529`; the checksum algorithm changed at `20240819`. The format does not provide a portable compression or checksum specification. An implementation that cannot process the resource must preserve every base64 chunk and checksum verbatim; it must not recompress, recalculate, or silently discard the resource.
+
+## Compatibility and writing rules
+
+The historical presence forms `(show_name)`, `(do_not_autoplace)`, `(bold)`, and `(italic)` mean `yes`. Readers accept them at every version; current writers emit explicit `yes` or `no`. For pre-`20260826` bold stroke-font migration, divide thickness by 1.6, round to the nearest internal unit, and break an exact half away from zero; then clamp the base thickness to at least two internal units.
+
+| Version | Change relevant to a reader or writer |
+| --- | --- |
+| `20200827` | `generator` replaced historical `host`. |
+| `20200908` | `in_bom` and `on_board` state added. |
+| `20210619` | New `~{...}` pin/text overbar notation in writer output. The compatibility conversion threshold is `20210606`, as specified under Pins. |
+| `20211014` | Modern arc representation. |
+| `20220126` | Text boxes. |
+| `20220328` | Text boxes use `at`/`size` rather than `start`/`end`. |
+| `20220914` | Unit display names; fields no longer serialize legacy numeric IDs. |
+| `20231120` | `generator_version`. |
+| `20240529` | Embedded files and vertical-bar token rule. |
+| `20240819` | Embedded-file checksum algorithm changed. Preserve old checksum text verbatim when upgrading; do not recalculate it solely because the enclosing library version changes. |
+| `20241209` | Private fields. |
+| `20250318` | A literal `~` no longer denotes empty pin text. |
+| `20250324` | Jumper pin groups. |
+| `20250827` | Explicit custom body-style declaration. |
+| `20250829` | Rounded rectangles. |
+| `20250901` | Stacked-pin notation. |
+| `20260508` | Native ellipses and elliptical arcs. |
+| `20260622` | Escaped special characters in stacked-pin notation. |
+| `20260629` | Pin-to-pad maps. |
+| `20260710` | Line ending shapes. |
+| `20260826` | Bold/thickness semantics. |
+| `20260830` | Custom user properties. |
+| `20261015` | Custom user properties on shapes. |
+
+A current writer emits version `20261015`, quoted user strings, explicit Boolean values, modern arc/text-box spellings, and nested unit bodies. It must not claim an older target version while emitting constructs introduced later. For a requested older target, preserve the requested version only when every construct has an exact representation at that target; otherwise refuse the conversion or require an explicitly loss-aware downgrade policy.
+
+When saving an old library normally, upgrading to the current format is the safe default. Never silently lower a declared format version. If a lossless writer cannot type an unknown or future list, it must retain that list verbatim and must not claim to have canonicalized the library.
