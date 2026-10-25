@@ -1,0 +1,168 @@
+# KiCad Custom Design Rules File Format
+
+## Scope
+
+A KiCad custom design-rules file has the extension `.kicad_dru`.  It is a UTF-8, parenthesized rule-language document associated with a PCB; it is not part of the `.kicad_pcb` document.  Its purpose is to add conditional DRC and routing constraints to the board defaults.
+
+This document specifies the language written by current KiCad.  It deliberately does not cover DRC exclusions or board-setup defaults: exclusions are stored with project data, and the defaults belong to the board/project settings rather than to this file.
+
+The file has no enclosing root list.  Its top-level lists are a version list followed by zero or more rule lists.  A conforming writer emits version `2`.
+
+## Lexical format
+
+The document is UTF-8 text.  Space, tab, carriage return, and line feed separate tokens.  Parentheses delimit lists and cannot occur unquoted in an atom.
+
+An unquoted atom is a non-empty sequence of characters other than whitespace and parentheses.  This makes quoting technically optional for a simple rule name, a layer name, and many literals.  A writer should nevertheless quote all user-provided text, except where the syntax expressly calls for a keyword or a numeric expression.  This avoids ambiguity with keywords and punctuation.
+
+Double quotes delimit a quoted atom.  The reader decodes these backslash escapes: `\\`, `\"`, `\a`, `\b`, `\f`, `\n`, `\r`, `\t`, `\v`, a one- or two-digit `\x` hexadecimal byte escape, and a one- to three-digit octal byte escape.  An unrecognised backslash sequence leaves the backslash as data and processes the following character normally.  There is no Unicode `\u` escape.  A quoted atom may include a physical newline only if the underlying line reader supplies it as content; writers must not do this.  Use `\n` instead.
+
+`#` begins a comment only when it is the first non-whitespace character of a physical line.  The comment runs to the end of that line.  An inline `#` is not a comment and is part of the atom.  Writers may indent comments and otherwise use any whitespace and indentation.
+
+Numbers accepted by the lexer have an optional sign, digits on either side of an optional decimal point (at least one digit total), and an optional `e` or `E` exponent with an optional sign.  Thus `1`, `-1`, `.5`, `1.`, and `1e-3` are lexical numbers.  Constraint values are expressions, not merely number tokens, so writers should use ordinary decimal notation with an explicit unit where a dimensional value is required.
+
+The expression language inside a `condition` or `assertion` is itself carried as one double-quoted file string.  Its own text literals use single quotes.  Therefore a writer escapes any double quote in an expression for the outer file string, and uses single quotes for values such as a net name.
+
+## Document grammar
+
+The notation below uses `[]` for optional material and `{}` for repetition.  Literal keywords are shown in backticks.  It describes the file language, not program source.
+
+`file = version { rule }`
+
+`version = ( version integer )`
+
+`rule = ( rule rule-name { rule-clause } )`
+
+`rule-clause = constraint | condition | layer | severity`
+
+`condition = ( condition expression-string )`
+
+`layer = ( layer layer-selector )`
+
+`severity = ( severity severity-name )`
+
+`rule-name`, `expression-string`, a named layer, and a net name may be either a quoted atom or an unquoted atom where that atom contains no separators.  For portable output, quote them.
+
+The version list must be the first top-level list.  A reader should require it, retain its integer, and still validate all actual clauses and vocabulary.  Current output is `(version 2)`; do not use the version number by itself to assume a later vocabulary is understood.
+
+Each rule may contain any number of constraints, at most one `layer` clause, and at most one `severity` clause.  A rule must not contain the same constraint type twice.  A missing condition means that the rule is unconditional.  A missing layer clause means all layers.  A missing severity leaves the normal error severity in force.
+
+Unknown top-level forms or unknown rule clauses are invalid.  A clean-room reader that preserves text for round-trip purposes may retain comments and layout separately, but must not silently treat an unknown rule clause as a valid semantic constraint.
+
+## Rule application and severity
+
+The rule name is an informational label used in diagnostics; it is not an identifier and duplicate names are permitted.
+
+Rules are evaluated in file order.  For ordinary constraints, each later matching rule replaces the corresponding value supplied by an earlier matching rule.  `min`, `opt`, and `max` are independently replaceable: a later rule containing only `max` preserves an earlier matching `min` and `opt`.  Consequently writers should place general rules first and progressively more specific overrides later.
+
+`error` is the default severity.  The valid severity names are:
+
+| Name | Meaning |
+|---|---|
+| `error` | Report a normal DRC error. |
+| `warning` | Report a warning. |
+| `ignore` | Suppress the report. |
+| `exclusion` | Report it as an exclusion-class result. |
+
+The severity form is `(severity error)`, `(severity warning)`, `(severity ignore)`, or `(severity exclusion)`.  Severity has no presence-only form.
+
+## Layer selector
+
+The layer form selects the layer at which a rule is evaluated:
+
+`(layer outer)` selects the two outer copper layers.
+
+`(layer inner)` selects all internal copper layers.
+
+`(layer "F.Cu")` selects one named board layer.  The canonical names, such as `F.Cu`, `B.Cu`, `F.SilkS`, and `Edge.Cuts`, are portable.  A reader may also resolve a board-specific layer name.  Only one named layer may appear in a `layer` form; it is not a list.
+
+## Constraint grammar
+
+Every ordinary numeric constraint has the following shape:
+
+`(constraint constraint-type { (min value-expression) | (opt value-expression) | (max value-expression) | (within_diff_pairs) })`
+
+The value text is collected from the entire nested value list, so a value can be a unit-aware arithmetic expression rather than a single atom.  For example, `1mm`, `-1`, and `"1.5mm + 2mm"` are valid value expressions.  The latter uses quotes because the expression contains spaces.
+
+Only `skew` accepts `(within_diff_pairs)`.  It has no value.  `min`, `opt`, and `max` may be stated in any order but not more than once each.  Values within one constraint must use compatible dimensions.  A dimensional expression may use `mm`, `mil`, or `in`; length-like constraints also accept the evaluator's ordinary unit arithmetic.  The parser accepts negative values where its quantity evaluator accepts them; notably a negative `clearance` is used to allow copper overlap.
+
+Syntactically, every constraint in the following table that uses nested value clauses accepts `min`, `opt`, and `max`.  The “intended value clauses” column identifies the values KiCad uses for that constraint.  A compatibility reader must accept the full syntax; a strict semantic validator may diagnose an otherwise accepted but ineffective value clause.  This distinction prevents a reader from rejecting files that KiCad itself loads.
+
+Use the following constraint forms.
+
+| Constraint type | Intended value clauses | Meaning |
+|---|---|---|
+| `annular_width` | min, max | Via annular-ring width. |
+| `clearance` | min | Electrical copper clearance between different nets. |
+| `creepage` | min | Creepage distance between copper objects of different nets. |
+| `connection_width` | min | Width of a pad-to-zone connection. |
+| `courtyard_clearance` | min | Clearance between footprint courtyards. |
+| `diff_pair_gap` | min, opt, max | Gap between parallel sections of a differential pair. |
+| `diff_pair_uncoupled` | max | Allowed uncoupled differential-pair distance. |
+| `edge_clearance` | min | Clearance to the board edge, including milled oval holes. |
+| `hole_clearance` | min | Electrical clearance from a drilled hole to copper of a different net. |
+| `hole_size` | min, opt, max | Pad or via drill diameter.  For an oval drill, min tests the minor diameter and max tests the major diameter. |
+| `hole_to_hole` | min | Mechanical drill-to-drill clearance. |
+| `hole_aspect_ratio` | max | Plated-hole depth divided by drill diameter.  This is unitless. |
+| `length` | min, opt, max | Total routed length for a net. |
+| `net_chain_length` | min, max | Routed trunk length of a named multi-net chain. |
+| `stub_length` | min, max | Routed length of a branch off a multi-net chain's trunk. |
+| `microvia_stack_depth` | max | Number of stacked microvias.  This is unitless. |
+| `physical_clearance` | min | Physical separation between items, irrespective of net and including non-copper layers. |
+| `physical_hole_clearance` | min | Physical separation from a round drilled hole, irrespective of net. |
+| `silk_clearance` | min | Clearance between silkscreen and other items. |
+| `solder_mask_expansion` | opt | Mask expansion for pads, shapes, and tracks. |
+| `solder_mask_sliver` | min | Minimum solder-mask web. |
+| `solder_paste_abs_margin` | opt | Absolute paste-margin adjustment. |
+| `solder_paste_rel_margin` | opt | Relative paste-margin adjustment. |
+| `text_height` | min, max | Text and text-box height. |
+| `text_thickness` | min, max | Text and text-box stroke thickness. |
+| `thermal_relief_gap` | min | Gap around a thermal-relief connection. |
+| `thermal_spoke_width` | opt | Thermal-relief spoke width. |
+| `track_width` | min, opt, max | Track and track-arc width. |
+| `track_angle` | min, max | Angle between connected track segments.  This is unitless degrees. |
+| `track_segment_length` | min, max | Length of an individual track or track-arc segment. |
+| `via_count` | min, max | Number of vias on each matching net.  This is unitless. |
+| `via_diameter` | min, opt, max | Via diameter. |
+| `skew` | min, opt, max, within_diff_pairs | Length skew across matching nets; with `within_diff_pairs`, evaluate each differential pair separately. |
+
+`min_resolved_spokes` is exceptional: its entire form is `(constraint min_resolved_spokes integer)`.  It has no nested `min` list and specifies the minimum number of resolved thermal spokes on a pad.  KiCad lexes this as a number and converts it to an integer; a writer must emit a non-negative decimal integer.
+
+`zone_connection` is exceptional: its form is `(constraint zone_connection solid)`, `(constraint zone_connection thermal_reliefs)`, or `(constraint zone_connection none)`.
+
+`disallow` is exceptional: its form is `(constraint disallow item-kind { item-kind })`.  At least one item kind is required.  Valid item kinds are `track`, `via`, `through_via`, `blind_via`, `buried_via`, `micro_via`, `pad`, `zone`, `text`, `graphic`, `hole`, and `footprint`.  `via` means all via kinds.
+
+`via_dangling` and `bridged_mask` are presence constraints: their entire forms are `(constraint via_dangling)` and `(constraint bridged_mask)`.  They take no value clauses.
+
+`assertion` has the form `(constraint assertion "expression")`.  The expression is evaluated for the item selected by the enclosing rule.  An assertion cannot refer to `B`, because it is always a single-item test.
+
+`return_path` has the form `(constraint return_path (layer layer-name) [(net net-name-or-pattern)])`.  A writer must supply the layer clause.  The optional net clause limits qualifying reference zones; without it any zone on that layer qualifies.  Layer and net values may be quoted or unquoted atoms, but writers should quote them.  For compatibility, a reader may accept an empty return-path constraint as an incomplete rule with no usable reference layer.  It also accepts unrecognised nested option lists for this constraint by skipping them; a writer must not emit such extensions without a documented meaning.
+
+Deprecated input spellings `mechanical_clearance`, `mechanical_hole_clearance`, and `hole` mean `physical_clearance`, `physical_hole_clearance`, and `hole_size`, respectively.  A writer must emit the current spellings.
+
+## Conditions and assertions
+
+The `condition` form controls whether a rule applies.  The expression must evaluate true.  `A` denotes the first item, `B` the second item of a binary test, and `L` the layer under test.  `AB` is used by pair-oriented expression functions.  Unary constraints have no `B`; using `B` in their condition is invalid.  A condition containing no text is treated as unconditional, but writers should omit an empty condition rather than emit one.
+
+Expressions use case-insensitive variable, property, and function names.  Property values and identifiers returned by the PCB model preserve their own spelling; string comparison should therefore be implemented with the same comparison semantics as the expression evaluator, rather than by lowercasing stored board data.
+
+The expression grammar supports parentheses; unary `!`, unary `+`, and unary `-`; multiplication, division, and remainder; addition and subtraction; comparisons `==`, `!=`, `<`, `<=`, `>`, and `>=`; and boolean `&&` and `||`.  The usual precedence applies in that order, with `&&` binding more tightly than `||`.  Literals include numbers with units, single-quoted strings, and `null`.  Pattern-taking functions use simple wildcards: `*` matches any sequence and `?` matches one character.
+
+Common item properties include `Type`, `Layer`, `Net`, `Net_Name`, `Net_Class`, `Reference`, `Value`, `Pad_Number`, `Pad_Type`, `Pad_Shape`, `Via_Type`, `Hole_Size_X`, `Hole_Size_Y`, `Line_Width`, `Soldermask_Margin_Override`, and footprint-related properties.  A property not applicable to an item evaluates as undefined, not as a fabricated value.  For a child of a footprint, a footprint property such as `Reference` may be resolved from the parent footprint.  `A.Parent` and `B.Parent` explicitly select that parent; no other navigation segment is valid.
+
+Built-in member functions include `enclosedByArea`, `existsOnLayer`, `fromTo`, `getField`, `customProperty`, `hasCustomProperty`, `hasComponentClass`, `hasExactNetclass`, `hasNetclass`, `inDiffPair`, `inNetChain`, `hasNetChain`, `inNetChainClass`, `insideArea`, `insideCourtyard`, `insideFrontCourtyard`, `insideBackCourtyard`, `intersectsArea`, `intersectsKeepout`, `intersectsCourtyard`, `intersectsFrontCourtyard`, `intersectsBackCourtyard`, `isBlindBuriedVia`, `isBlindVia`, `isBuriedVia`, `isCoupledDiffPair`, `isMicroVia`, `isPlated`, `isStackedVia`, `memberOfGroup`, `memberOfFootprint`, `memberOfSheet`, and `memberOfSheetOrChildren`.  They are invoked as members of `A`, `B`, or `AB` as appropriate.  Most are predicates; `getField` and `customProperty` return a value for comparison.
+
+For compatibility, a reader should recognise the older `memberOf` spelling as an alias of `memberOfGroup`.  The selector `${Class:name}` is a special component-class footprint selector, not an ordinary unresolved text variable.  Other unresolved `${...}` text-variable substitutions are invalid after board/project variable expansion.
+
+## Required reader and writer behaviour
+
+A strict reader must reject an absent version list, a non-list top-level token, unbalanced parentheses, an unterminated quoted string, an unknown top-level keyword, an unknown rule clause, a duplicate constraint type within one rule, a duplicate layer clause, a malformed severity, or a malformed constraint-specific form.
+
+It must validate a condition or assertion expression while reading.  It must also reject a condition that refers to `B` for a unary constraint.  It must retain numeric expression text or its evaluated typed value with units; do not reduce all values to an untyped floating-point number.
+
+A writer should produce UTF-8, `(version 2)` first, quoted user text, canonical current keywords, and one rule list per semantic rule.  Indentation, line wrapping, comments, and rule names do not affect evaluation.  A writer that does not preserve formatting should write a final newline.
+
+When a reader is intended to round-trip a file, preserve comments and unrecognised future material only as opaque text.  Do not claim semantic support for it.  A semantic editor that changes a rule must either retain its unmodified opaque material exactly or refuse that edit.
+
+## Minimal valid file
+
+The smallest useful document is a version list and an empty rule set.  In compact notation it is `(version 2)`.  A typical conditional rule then consists of one rule name, one constraint, and one quoted condition, with no enclosing document list.
