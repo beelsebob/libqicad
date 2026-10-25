@@ -1,5 +1,6 @@
 // Reading, writing and validating KiCad project (`.kicad_pro`), local state
-// (`.kicad_prl`), board (`.kicad_pcb`) and schematic (`.kicad_sch`) documents.
+// (`.kicad_prl`), board (`.kicad_pcb`), schematic (`.kicad_sch`) and custom
+// design-rules (`.kicad_dru`) documents.
 //
 // Every fallible function returns std::expected<T, kicad::Error>.  The
 // single-argument parse/read overloads are strict; the overloads taking
@@ -13,6 +14,7 @@
 
 #include "kicad/board.hpp"
 #include "kicad/common.hpp"
+#include "kicad/custom_rules.hpp"
 #include "kicad/local_state.hpp"
 #include "kicad/project.hpp"
 #include "kicad/schematic.hpp"
@@ -138,5 +140,41 @@ namespace kicad {
 
 /// Every problem strict writing would report for this Schematic.
 [[nodiscard]] std::vector<Error> validate_schematic(const Schematic& schematic);
+
+// --- .kicad_dru -------------------------------------------------------------
+//
+// Any declared version is read, and every clause is validated against the
+// vocabulary of dru_versions::current.  Writing always declares that version;
+// a document read from a newer version is refused unless options allow the
+// downgrade.  In lenient mode an unknown top-level form, and a rule whose
+// name, condition, layer or severity is invalid, are kept verbatim as items;
+// an invalid or unknown clause inside an otherwise valid rule is kept in the
+// rule's `extra`.  Kept material makes strict writing fail.
+
+[[nodiscard]] Result<CustomRules> parse_custom_rules(std::string_view text);
+[[nodiscard]] Result<ReadResult<CustomRules>> parse_custom_rules(std::string_view text, const ReadOptions& options);
+
+/// Interpret already-parsed top-level nodes (a version list, rule lists and
+/// comments).  Parse with sexpr::ParseOptions::keep_unknown_escapes set.
+[[nodiscard]] Result<ReadResult<CustomRules>> custom_rules_from_sexpr(const std::vector<sexpr::Node>& document,
+                                                                      const ReadOptions& options = {});
+
+/// Read a file whose name ends in ".kicad_dru".
+[[nodiscard]] Result<CustomRules> read_custom_rules(const std::filesystem::path& path);
+[[nodiscard]] Result<ReadResult<CustomRules>> read_custom_rules(const std::filesystem::path& path,
+                                                                const ReadOptions& options);
+
+[[nodiscard]] Result<std::vector<sexpr::Node>> custom_rules_to_sexpr(const CustomRules& rules,
+                                                                     const WriteOptions& options = {});
+[[nodiscard]] Result<std::string> serialize_custom_rules(const CustomRules& rules, const WriteOptions& options = {});
+
+/// Write atomically to a file whose name ends in ".kicad_dru".  An existing
+/// file declaring a newer version is not overwritten unless options allow
+/// the downgrade.
+[[nodiscard]] Result<void> write_custom_rules(const std::filesystem::path& path, const CustomRules& rules,
+                                              const WriteOptions& options = {});
+
+/// Every problem strict writing would report for these rules.
+[[nodiscard]] std::vector<Error> validate_custom_rules(const CustomRules& rules);
 
 } // namespace kicad

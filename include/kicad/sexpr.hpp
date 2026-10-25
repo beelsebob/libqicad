@@ -96,10 +96,19 @@ inline List::List(std::string head_) : head(std::move(head_)) {}
 
 inline bool operator==(const List& a, const List& b) { return a.head == b.head && a.args == b.args; }
 
+struct ParseOptions {
+    /// Custom design-rules files: a backslash that does not begin one of the
+    /// listed escapes (including `\x` without a hexadecimal digit) is kept as
+    /// data, and the character after it is read normally.  Otherwise such a
+    /// sequence is a syntax error.
+    bool keep_unknown_escapes = false;
+};
+
 /// Parse a whole document: the top-level nodes (lists and comments).
 /// Syntax errors are reported with ErrorCode::InvalidSyntax or
 /// ErrorCode::InvalidEncoding and a "line L, column C" location.
 [[nodiscard]] Result<std::vector<Node>> parse(std::string_view text);
+[[nodiscard]] Result<std::vector<Node>> parse(std::string_view text, const ParseOptions& options);
 
 /// True if `text` is a number per the format grammar: optional sign, digits
 /// with an optional decimal point (at least one digit overall), optional

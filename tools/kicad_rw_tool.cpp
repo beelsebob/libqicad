@@ -1,9 +1,9 @@
-// kicad_rw_tool: validate or round-trip KiCad project files.
+// kicad_rw_tool: validate or round-trip KiCad files.
 //
 //   kicad_rw_tool validate [--lenient] FILE...
 //   kicad_rw_tool roundtrip [--lenient] INPUT OUTPUT
 //
-// FILE / INPUT / OUTPUT must end in .kicad_pro, .kicad_prl, .kicad_pcb or .kicad_sch.
+// FILE / INPUT / OUTPUT must end in .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_sch or .kicad_dru.
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -104,7 +104,15 @@ bool handle(const fs::path& input, const std::optional<fs::path>& output, const 
                 return kicad::write_schematic(p, v, o);
             });
     }
-    std::cerr << input.string() << ": not a .kicad_pro, .kicad_prl, .kicad_pcb or .kicad_sch file\n";
+    if (extension == ".kicad_dru") {
+        return process_file<kicad::CustomRules>(
+            input, output, options,
+            [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::read_custom_rules(p, o); },
+            [](const fs::path& p, const kicad::CustomRules& v, const kicad::WriteOptions& o) {
+                return kicad::write_custom_rules(p, v, o);
+            });
+    }
+    std::cerr << input.string() << ": not a .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_sch or .kicad_dru file\n";
     return false;
 }
 

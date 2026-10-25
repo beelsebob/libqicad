@@ -1,0 +1,89 @@
+# Hand-written test design rules for kicad_rw (version 2).
+(version 2)
+
+# --- general rules first ---
+(rule "Default clearance"
+	(constraint clearance (min 0.2mm)))
+
+(rule HV
+	(layer outer)
+	(condition "A.NetClass == 'HV' && B.NetClass != 'HV'")
+	# 1.5 mm creepage-driven clearance
+	(constraint clearance (min "1.5mm + 0.5mm"))
+	(constraint creepage (min 3mm))
+	(severity warning))
+
+(rule "Track widths"
+	(layer "F.Cu")
+	(condition "A.Type == 'Track' && A.memberOfGroup('power')")
+	(constraint track_width (min 5mil) (opt 0.3mm) (max 0.01in)))
+
+(rule "Via rules"
+	(layer inner)
+	(condition "A.Type == 'Via' && !A.isMicroVia()")
+	(constraint via_diameter (min 0.45mm) (max 1mm))
+	(constraint hole (min 0.2mm))
+	(constraint annular_width (min 0.1mm))
+	(constraint hole_aspect_ratio (max 10))
+	(constraint microvia_stack_depth (max 2))
+	(constraint via_count (max 4))
+	(constraint via_dangling))
+
+(rule "Thermals"
+	(condition "A.Type == 'Pad' && B.Type == 'Zone'")
+	(constraint zone_connection thermal_reliefs)
+	(constraint thermal_relief_gap (min 0.3mm))
+	(constraint thermal_spoke_width (opt 0.4mm))
+	(constraint min_resolved_spokes 2))
+
+(rule "Diff pairs"
+	(condition "A.inDiffPair('USB_*')")
+	(constraint diff_pair_gap (min 0.15mm) (opt 0.18mm) (max 0.2mm))
+	(constraint diff_pair_uncoupled (max 5mm))
+	(constraint skew (max 0.1mm) (within_diff_pairs))
+	(constraint length (min 10mm) (max 80mm)))
+
+(rule "No vias under BGA"
+	(condition "A.insideCourtyard('U1')")
+	(constraint disallow through_via blind_via micro_via)
+	(severity error))
+
+(rule "Mechanical"
+	(constraint mechanical_clearance (min 0.1mm))
+	(constraint mechanical_hole_clearance (min 0.2mm))
+	(constraint edge_clearance (min 0.5mm))
+	(constraint hole_to_hole (min 0.25mm))
+	(constraint hole_clearance (min 0.2mm))
+	(constraint courtyard_clearance (min 0))
+	(constraint silk_clearance (min 0.1mm))
+	(severity ignore))
+
+(rule "Masks and paste"
+	(constraint solder_mask_expansion (opt 0.05mm))
+	(constraint solder_mask_sliver (min 0.1mm))
+	(constraint solder_paste_abs_margin (opt -0.02mm))
+	(constraint solder_paste_rel_margin (opt -0.05))
+	(constraint bridged_mask))
+
+(rule "Text"
+	(constraint text_height (min 0.8mm) (max 3mm))
+	(constraint text_thickness (min 0.12mm))
+	(constraint track_angle (min 45) (max 135))
+	(constraint track_segment_length (min 0.1mm))
+	(constraint connection_width (min 0.2mm))
+	(severity exclusion))
+
+(rule "Chains"
+	(condition "A.inNetChain('DDR_*')")
+	(constraint net_chain_length (max 50mm))
+	(constraint stub_length (max 2mm))
+	(constraint assertion "A.Net_Class == 'DDR' || A.Net_Class == null"))
+
+(rule "Return path"
+	(condition "A.Net_Name == '/CLK'")
+	(constraint return_path (layer "In1.Cu") (net "GND*")))
+
+(rule "Overlap allowed"
+	(condition "A.Net_Name == '${NET}' && B.memberOf('shield')")
+	(constraint clearance (min -1)))
+# end of file

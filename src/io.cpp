@@ -8,6 +8,7 @@
 #include <system_error>
 
 #include "detail/board.hpp"
+#include "detail/custom_rules.hpp"
 #include "detail/schematic.hpp"
 #include "detail/reader.hpp"
 #include "detail/writer.hpp"
@@ -771,6 +772,171 @@ std::vector<Error> validate_schematic(const Schematic& schematic) {
         problems.push_back(std::move(d));
     }
     if (auto text = sexpr::write(schematic_document(schematic, std::move(*root))); !text) {
+        problems.push_back(text.error());
+    }
+    return problems;
+}
+
+// --- .kicad_dru ------------------------------------------------------------------
+
+Result<ReadResult<CustomRules>> custom_rules_from_sexpr(const std::vector<sexpr::Node>& document,
+                                                        const ReadOptions& options) {
+    detail::ParseContext pc(options.validation);
+    auto bound = detail::dru::bind_custom_rules(pc, document);
+    if (pc.failed()) {
+        return std::unexpected(*pc.fatal());
+    }
+    if (!bound) {
+        return std::unexpected(Error{ErrorCode::InvalidValue, "the document is not a design-rules file"});
+    }
+    return ReadResult<CustomRules>{std::move(*bound), pc.take_diagnostics()};
+}
+
+Result<ReadResult<CustomRules>> parse_custom_rules(std::string_view text, const ReadOptions& options) {
+    auto document = sexpr::parse(text, detail::dru::parse_options);
+    if (!document) {
+        return std::unexpected(document.error());
+    }
+    return custom_rules_from_sexpr(*document, options);
+}
+
+Result<CustomRules> parse_custom_rules(std::string_view text) {
+    return strip_diagnostics(parse_custom_rules(text, ReadOptions{}));
+}
+
+Result<ReadResult<CustomRules>> read_custom_rules(const std::filesystem::path& path, const ReadOptions& options) {
+    if (auto error = check_extension(path, ".kicad_dru")) {
+        return std::unexpected(*error);
+    }
+    auto text = read_text_file(path);
+    if (!text) {
+        return std::unexpected(text.error());
+    }
+    auto result = parse_custom_rules(*text, options);
+    if (!result) {
+        return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
+    }
+    return result;
+}
+
+Result<CustomRules> read_custom_rules(const std::filesystem::path& path) {
+    return strip_diagnostics(read_custom_rules(path, ReadOptions{}));
+}
+
+namespace {
+
+std::optional<Error> custom_rules_version_problem(std::int64_t version, bool allow_downgrade) {
+    if (version > dru_versions::current && !allow_downgrade) {
+        return Error{ErrorCode::UnsupportedVersion, "version: format version " + std::to_string(version) +
+                                                        " is newer than the newest supported version " +
+                                                        std::to_string(dru_versions::current) +
+                                                        "; writing would discard information"};
+    }
+    return std::nullopt;
+}
+
+/// The declared version of an existing design-rules file, if it has one.
+std::optional<std::int64_t> existing_custom_rules_version(const std::filesystem::path& path) {
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec)) {
+        return std::nullopt;
+    }
+    auto text = read_text_file(path);
+    if (!text) {
+        return std::nullopt;
+    }
+    auto existing = sexpr::parse(*text, detail::dru::parse_options);
+    if (!existing) {
+        return std::nullopt;
+    }
+    for (const auto& node : *existing) {
+        if (node.is_list() && node.list().head == "version" && node.list().args.size() == 1 &&
+            node.list().args[0].is_atom()) {
+            const std::string& v = node.list().args[0].atom().value;
+            std::int64_t version = 0;
+            const auto r = std::from_chars(v.data(), v.data() + v.size(), version);
+            if (r.ec == std::errc{} && r.ptr == v.data() + v.size()) {
+                return version;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
+Result<std::vector<sexpr::Node>> custom_rules_to_sexpr(const CustomRules& rules, const WriteOptions& options) {
+    if (auto error = detail::check_write_options(options)) {
+        return std::unexpected(*error);
+    }
+    if (auto error = custom_rules_version_problem(rules.version, options.allow_version_downgrade)) {
+        return std::unexpected(*error);
+    }
+    std::vector<Error> violations;
+    auto nodes = detail::dru::encode_custom_rules(rules, violations);
+    if (!nodes) {
+        return std::unexpected(nodes.error());
+    }
+    if (options.validation == Validation::Strict) {
+        if (!violations.empty()) {
+            return std::unexpected(violations.front());
+        }
+        detail::ParseContext pc(Validation::Strict);
+        (void)detail::dru::bind_custom_rules(pc, *nodes);
+        if (pc.failed()) {
+            return std::unexpected(*pc.fatal());
+        }
+    }
+    return nodes;
+}
+
+Result<std::string> serialize_custom_rules(const CustomRules& rules, const WriteOptions& options) {
+    auto nodes = custom_rules_to_sexpr(rules, options);
+    if (!nodes) {
+        return std::unexpected(nodes.error());
+    }
+    return sexpr::write(*nodes, sexpr::WriteStyle{.indent = options.indent});
+}
+
+Result<void> write_custom_rules(const std::filesystem::path& path, const CustomRules& rules,
+                                const WriteOptions& options) {
+    if (auto error = check_extension(path, ".kicad_dru")) {
+        return std::unexpected(*error);
+    }
+    if (!options.allow_version_downgrade) {
+        if (const auto existing = existing_custom_rules_version(path); existing && *existing > dru_versions::current) {
+            return std::unexpected(Error{ErrorCode::UnsupportedVersion,
+                                         quoted(path) + ": refusing to overwrite a design-rules file with format "
+                                                        "version " +
+                                             std::to_string(*existing) + "; the newest supported version is " +
+                                             std::to_string(dru_versions::current)});
+        }
+    }
+    auto text = serialize_custom_rules(rules, options);
+    if (!text) {
+        return std::unexpected(text.error());
+    }
+    return write_text_file_atomically(path, *text);
+}
+
+std::vector<Error> validate_custom_rules(const CustomRules& rules) {
+    std::vector<Error> problems;
+    if (auto error = custom_rules_version_problem(rules.version, false)) {
+        problems.push_back(*error);
+    }
+    std::vector<Error> violations;
+    auto nodes = detail::dru::encode_custom_rules(rules, violations);
+    if (!nodes) {
+        problems.push_back(nodes.error());
+        return problems;
+    }
+    problems.insert(problems.end(), violations.begin(), violations.end());
+    detail::ParseContext pc(Validation::Lenient);
+    (void)detail::dru::bind_custom_rules(pc, *nodes);
+    for (auto& d : pc.take_diagnostics()) {
+        problems.push_back(std::move(d));
+    }
+    if (auto text = sexpr::write(*nodes); !text) {
         problems.push_back(text.error());
     }
     return problems;

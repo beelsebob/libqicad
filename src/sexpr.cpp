@@ -126,7 +126,7 @@ int hex_value(char ch) noexcept {
 
 class Parser {
 public:
-    explicit Parser(std::string_view text) : text_(text) {}
+    Parser(std::string_view text, const ParseOptions& options) : text_(text), options_(options) {}
 
     Result<std::vector<Node>> run() {
         std::vector<Node> top;
@@ -344,12 +344,20 @@ private:
                     ++column_;
                     ++count;
                 }
+                if (count == 0 && options_.keep_unknown_escapes) {
+                    value += "\\x";
+                    continue;
+                }
                 if (count == 0) {
                     return std::unexpected(Error{ErrorCode::InvalidSyntax,
                                                  location(escape_at.line, escape_at.column) +
                                                      ": \\x must be followed by a hexadecimal digit"});
                 }
                 value.push_back(static_cast<char>(code));
+                continue;
+            }
+            if (options_.keep_unknown_escapes) {
+                value.push_back('\\'); // the next character is read normally
                 continue;
             }
             return std::unexpected(Error{ErrorCode::InvalidSyntax,
@@ -365,6 +373,7 @@ private:
     }
 
     std::string_view text_;
+    ParseOptions options_;
     std::size_t pos_ = 0;
     std::size_t line_ = 1;
     std::size_t column_ = 1;
@@ -415,7 +424,9 @@ std::optional<std::size_t> first_invalid_utf8(std::string_view text) {
 
 } // namespace
 
-Result<std::vector<Node>> parse(std::string_view text) {
+Result<std::vector<Node>> parse(std::string_view text) { return parse(text, ParseOptions{}); }
+
+Result<std::vector<Node>> parse(std::string_view text, const ParseOptions& options) {
     if (text.starts_with("\xEF\xBB\xBF")) {
         text.remove_prefix(3); // UTF-8 byte-order mark
     }
@@ -424,7 +435,7 @@ Result<std::vector<Node>> parse(std::string_view text) {
         return std::unexpected(
             Error{ErrorCode::InvalidEncoding, location(p.line, p.column) + ": text is not valid UTF-8"});
     }
-    return Parser(text).run();
+    return Parser(text, options).run();
 }
 
 // --- writer --------------------------------------------------------------------

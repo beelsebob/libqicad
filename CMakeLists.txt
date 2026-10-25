@@ -37,6 +37,9 @@ endif()
 add_library(kicad_rw
     src/board_reader.cpp
     src/board_writer.cpp
+    src/custom_rules_reader.cpp
+    src/custom_rules_writer.cpp
+    src/drc_expression.cpp
     src/detail/image_resolution.cpp
     src/detail/reader.cpp
     src/detail/writer.cpp
@@ -143,6 +146,12 @@ if(KICAD_RW_BUILD_TESTS)
         add_test(NAME kicad_show_schematic COMMAND kicad_show ${schematic_fixture})
         set_tests_properties(kicad_show_schematic PROPERTIES PASS_REGULAR_EXPRESSION "Library symbol \"Device:R\"")
         add_test(NAME kicad_rw_tool_schematic COMMAND kicad_rw_tool validate ${schematic_fixture})
+        set(rules_fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_dru)
+        add_test(NAME kicad_show_custom_rules COMMAND kicad_show ${rules_fixture})
+        set_tests_properties(kicad_show_custom_rules PROPERTIES PASS_REGULAR_EXPRESSION "Rule \"HV\"")
+        add_test(NAME kicad_show_custom_rules_normalized COMMAND kicad_show --normalized ${rules_fixture})
+        set_tests_properties(kicad_show_custom_rules_normalized PROPERTIES PASS_REGULAR_EXPRESSION "\\(version 2\\)")
+        add_test(NAME kicad_rw_tool_custom_rules COMMAND kicad_rw_tool validate ${rules_fixture})
         add_test(NAME kicad_show_wrong_type COMMAND kicad_show ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_prl)
         set_tests_properties(kicad_show_wrong_type PROPERTIES WILL_FAIL TRUE)
     endif()

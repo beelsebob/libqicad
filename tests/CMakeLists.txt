@@ -6,7 +6,8 @@ add_executable(kicad_rw_tests
     test_files.cpp
     test_sexpr.cpp
     test_board.cpp
-    test_schematic.cpp)
+    test_schematic.cpp
+    test_custom_rules.cpp)
 
 target_link_libraries(kicad_rw_tests PRIVATE kicad_rw::kicad_rw)
 target_compile_definitions(kicad_rw_tests PRIVATE
