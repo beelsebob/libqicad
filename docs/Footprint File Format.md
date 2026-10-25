@@ -8,10 +8,34 @@ record is also used, with additional board-instance data, inside a
 `.kicad_pcb` board file.  This document specifies the library-file form and
 identifies the members that are meaningful only on a board instance.
 
-The current writer uses format version `20260206`.  The version is a format
-date, not a KiCad release number.  A reader should retain an older declared
-version and read its compatible forms; a writer should emit the current
-spelling and current version unless explicitly writing a historical format.
+The version is a format date, not a KiCad release number. Footprints and
+boards use the same date-based version sequence and the same version-gated
+compatibility rules. A footprint has its own `version` member; when it is
+embedded in a board, the effective version is the greater of the board version
+and the footprint's own version.
+
+The `version` member was introduced for footprint files at `20201116`.
+Absence is valid legacy input, not a read error. In the standalone-footprint
+reader, absence leaves the effective format at the unversioned legacy baseline
+(before all date gates); it must not be rejected or silently promoted to a
+modern version. The `20201115` fallback used by the board-header reader is a
+board-file convention, not a substitute standalone-footprint version. The
+current writer in the documented source emits `20260206` for a standalone
+footprint. Its reader accepts the shared sequence through `20261018`;
+`20260616` is only one of several later reader milestones and introduces
+affine footprint transforms. A reader should retain an older declared version
+and read its compatible forms; a writer should emit the current spelling and
+current version unless explicitly writing a historical format.
+
+Version gates that apply to equivalent board objects also apply to objects
+inside a footprint. In particular, legacy centre/start/angle arcs apply through
+`20210925`; direct graphic `width` rather than `stroke` applies before
+`20211229`; group `id` is the historical identity spelling from `20200811`
+through `20231215`; and numeric net codes ceased to be current output at
+`20251028`. Groups themselves begin at `20200811`. These dates constrain
+normal output, not general compatibility intake: a reader may accept a
+structurally valid group outside its historical range and must treat either
+`id` or `uuid` as its identity, not discard the `id`.
 
 All coordinates, sizes, widths, clearances, offsets, and distances are decimal
 millimetres.  Angles are decimal degrees.  Local footprint X increases right
@@ -27,8 +51,10 @@ return, and line feed separate tokens.  A comment begins with `#` only when
 that is the first non-white character of a physical line; it runs to the end
 of that line.
 
-Double quote is the string delimiter.  An unquoted atom cannot contain white
-space, parentheses, or vertical bar.  A string-valued position may accept an
+Double quote is the string delimiter. An unquoted atom cannot contain white
+space or parentheses. From version `20240706`, it also cannot contain vertical
+bar: `|` is its own token, even when adjacent to other text. Before that
+version, vertical bar is an ordinary unquoted-atom character. A string-valued position may accept an
 unquoted atom when it has no separators, but a writer should quote all names,
 text, paths, layer names, pad numbers, and other user-supplied strings.
 
@@ -38,10 +64,19 @@ hexadecimal byte escapes.  There are no Unicode escapes.  A raw newline is not
 allowed inside a quoted string.  Numbers may have a sign, decimal point, and
 exponent; integer spelling is valid for a decimal quantity.
 
-The normalized boolean form is `(NAME yes)` or `(NAME no)`.  Old files may use
-the presence form `(NAME)` for true.  A compatibility reader should also
-accept the historical `true` and `false` spellings where a boolean is expected.
-A current writer uses `yes` and `no`.
+The normalized boolean form is `(NAME yes)` or `(NAME no)`. Presence-only
+`(NAME)` is a legacy true form only for members that historically used it; it
+is not a general rule for every Boolean. In footprint content this includes
+footprint `locked` and `placed`; text, model, and typed-body `hide`; font
+`bold` and `italic`; graphic, text-box, barcode, dimension, and pad `locked`;
+pad `remove_unused_layers` and `keep_end_layers`; and legacy teardrop flags.
+Readers should also accept historical `true` and `false` for those Boolean
+members. A current writer uses `yes` and `no`. In particular, do not extend
+the presence form to every Boolean: `fp_text` `locked` and `unlocked`, group
+and zone `locked`, table `locked`, and ordinary Boolean members require an
+explicit value. Generic graphics, text boxes, barcodes, dimensions, the
+footprint itself, and pads retain their historical presence-form `locked`
+compatibility.
 
 ## Document grammar
 
@@ -55,14 +90,17 @@ below says otherwise.
 
 `LIBRARY-ID` is normally the item name in a library file, such as `SOIC-8`.
 When the record is embedded in a board it can be a qualified `library:item`
-identifier.  The historical root keyword is `module`; readers should accept it
-but writers must use `footprint`.
+identifier. The first colon is the library/item separator; a colon is not valid
+in the item-name portion. A permissive reader may repair an old malformed name,
+but a writer must not create one. The historical root keyword is `module`;
+readers should accept it at every declared version, but writers must use
+`footprint`.
 
 The usual initial members are:
 
 | Member | Layout and meaning |
 | --- | --- |
-| `version` | `(version INTEGER)`.  Required in current output. |
+| `version` | `(version INTEGER)`. Required in current output; absent legacy input uses the unversioned legacy baseline. |
 | `generator` | `(generator STRING)`; producer identity only. |
 | `generator_version` | `(generator_version STRING)`; producer version only. |
 | `layer` | `(layer LAYER-NAME)`.  A footprint is on `F.Cu` or `B.Cu`. |
@@ -73,17 +111,26 @@ The usual initial members are:
 | `at` | Legacy board-instance placement: `(at X Y [ANGLE])`. |
 | `descr`, `tags` | `(descr STRING)` and `(tags STRING)`. |
 
-In a library file, local child coordinates are written directly.  It normally
-has neither `at` nor `transform`.  In a board, `transform` maps those local
-coordinates to board coordinates:
+In a library file, local child coordinates are written directly. It normally
+has neither `at` nor `transform`. In a board, a footprint declaring version
+`20260616` or later uses `transform` to map those local coordinates to board
+coordinates:
 
 `(transform (translate X Y) (rotate ANGLE) (scale SX SY))`
 
-All three child lists are written by the current format.  `SX` and `SY` must
-be finite and greater than zero.  A legacy board footprint uses `at`; its
+All three child lists are written by that format. `SX` and `SY` must be finite
+and greater than zero. Before `20260616`, a board footprint uses `at`; its
 translation and rotation correspond to `translate` and `rotate` with unit
-scale.  The transform rotation follows the same clockwise-on-screen convention
-as an `at` angle.
+scale. The transform rotation follows the same clockwise-on-screen convention
+as an `at` angle. Readers accept both placement forms for recovery, but must
+use the declared version to choose the child-coordinate interpretation and any
+legacy conversion. A `transform` with a non-unit scale cannot be represented
+by an old `at` form. A strict conversion to a pre-`20260616` file must therefore
+fail rather than discard or bake that scale; a compatibility reader may retain
+the transform exactly even if the declared date is older. Changing an input
+whose version is later than the writer's target is a downgrade, not an ordinary
+save: require explicit downgrade authority even when every conversion is
+lossless.
 
 ## Footprint metadata and attributes
 
@@ -99,16 +146,26 @@ preserved by a library manager even when it does not use them.
 | Layer privacy | `(private_layers LAYER-NAME...)` |
 | Net-tie groups | `(net_tie_pad_groups STRING...)` |
 | Jumper setting | `(duplicate_pad_numbers_are_jumpers BOOL)` |
-| Jumper groups | `(jumper_pad_groups (PAD-NUMBER...)...)` |
+| Jumper groups | `(jumper_pad_groups (PAD-NUMBER...)...)`; each inner list has no head keyword. |
 | Local mask margin | `(solder_mask_margin LENGTH)` |
 | Local paste margin | `(solder_paste_margin LENGTH)` |
 | Local paste ratio | `(solder_paste_margin_ratio NUMBER)` |
 | Local clearance | `(clearance LENGTH)` |
-| Local zone connection | `(zone_connect INTEGER)` |
+| Local zone connection | `(zone_connect INTEGER)`; `-1` inherited, `0` none, `1` thermal, `2` solid, `3` through-hole-only thermal |
 | Component classes | `(component_classes (class NAME)...)` |
 | Embedded fonts | `(embedded_fonts BOOL)` |
 | Embedded resources | `(embedded_files ...)`; retain opaque data if unsupported. |
 | User data | `(custom_property NAME VALUE)` |
+
+Within an embedded file, encoded data uses bar delimiters: `(data | BASE64-TEXT... |)`.
+From the embedded-files format onward, `|` is a standalone delimiter token even
+when it touches adjacent data, so `(data |abc|)` is equivalent to the spaced
+form. The data itself is a sequence of atom chunks between the bars.
+
+Each jumper-group pad number is a string token. A numeric-looking pad number
+therefore must be quoted; `(jumper_pad_groups ("1" "2"))` is valid whereas
+unquoted `1` is not. A non-numeric safe atom can be unquoted on input, but a
+writer should quote every pad number.
 
 `property` is a field, not merely a name/value association.  Its remaining
 members use the same text layout as `fp_text`: normally `at`, `layer`,
@@ -123,7 +180,10 @@ the older dedicated `fp_text reference` and `fp_text value` records.
 Each atom is independently optional.  `smd`, `through_hole`, and `board_only`
 describe the footprint type; the others modify manufacture, reporting, or DRC
 behaviour.  The old atom `virtual` means both `exclude_from_pos_files` and
-`exclude_from_bom`.
+`exclude_from_bom`. Readers accept `virtual` at every declared version for
+compatibility; writers must emit its two current replacements. The
+`exclude_from_sim` atom begins at `20260828`; a `20260206` writer must omit it
+or refuse the requested target rather than emit it beneath that earlier version.
 
 `stackup`, when present, contains one or more `(layer LAYER-NAME)` lists and
 selects the footprint's inner-layer treatment.  `units` carries gate-swap
@@ -143,17 +203,23 @@ The standard text members are:
 | --- | --- |
 | Position | `(at X Y [ANGLE])` |
 | Layer | `(layer LAYER-NAME)` |
-| Effects | `(effects (font font-member...) [justify JUSTIFY-ATOM...] [hide BOOL])` |
+| Effects | `(effects (font font-member...) [(justify JUSTIFY-ATOM...)] [(hide BOOL)])` |
 | Identity | `(uuid UUID)` or legacy `(tstamp UUID)` |
-| Visibility | `(hide BOOL)` as a sibling of `effects` |
+| Legacy/current field visibility | `(hide BOOL)` as a sibling of `effects` |
 | Keep-upright control | `(unlocked BOOL)` |
 | Lock | `(locked BOOL)` |
 
 `font` contains `(size HEIGHT WIDTH)` and may contain `(face STRING)`,
 `(line_spacing NUMBER)`, `(thickness LENGTH)`, `(color R G B A)`, `bold`, and
 `italic`.  `justify` accepts `left` or `right`, `top` or `bottom`, and
-`mirror`; omission means centred on that axis.  `hide` is a sibling text
-member, not a `font` or `justify` member.  `unlocked` controls the text's
+`mirror`; omission means centred on that axis. `justify` is always a nested
+list. Older text records can carry `(hide BOOL)` inside `effects`; current
+field output carries it as a sibling text member. Readers must accept both
+locations. If both occur, normal compatibility parsing applies them in physical
+file order, so the later occurrence wins; there is no universal sibling
+precedence. A strict reader may accept duplicates only when their decoded
+Boolean values agree; it must reject a conflict and write one canonical sibling
+member. `unlocked` controls the text's
 automatic upright behaviour; it is not the inverse of `locked`.
 
 Text boxes use `fp_text_box`; tables use `table`; and a footprint can also
@@ -199,6 +265,9 @@ A pad begins with three positional values followed by child members:
 `round-rect` or `chamfered-rect` shape atoms.  A chamfered rounded rectangle is
 `roundrect` plus `roundrect_rratio`, `chamfer_ratio`, and a `chamfer` list whose
 members are `top_left`, `top_right`, `bottom_left`, and `bottom_right`.
+`NUMBER` may be an unquoted number token in the pad header, so `(pad 1 smd
+rect ...)` is valid; the stricter quoting rule applies only inside
+`jumper_pad_groups`.
 
 Core pad members are:
 
@@ -223,24 +292,80 @@ may have `backdrill`, `tertiary_drill`, and post-machining forms.  Complex
 padstacks and custom-pad `primitives` are extensible; preserve any member not
 implemented by the reader rather than flattening it to a simple pad.
 
+The layouts omitted from the compact pad table are:
+
+| Member | Layout and interpretation |
+| --- | --- |
+| Rectangle delta | `(rect_delta DX DY)` |
+| Die delay | `(die_delay TIME)`. From `20250927`, the number is in picoseconds. Before that date, it is a length in millimetres. There is no lossless unit conversion between them: preserve the old tagged length or refuse a semantic current-format rewrite unless a propagation model has been supplied independently. |
+| Zone connection | `(zone_connect INTEGER)` |
+| Zone-layer overrides | `(zone_layer_connections LAYER-NAME...)` |
+| Thermal spoke width | `(thermal_bridge_width LENGTH)`. `thermal_width` is its legacy spelling; they name the same pad setting. |
+| Thermal spoke angle | `(thermal_bridge_angle ANGLE)` |
+| Secondary / tertiary drill | `(backdrill (size DIAMETER) (layers START END))` and `(tertiary_drill (size DIAMETER) (layers START END))` |
+| Post-machining | `(front_post_machining counterbore-or-countersink [(size LENGTH)] [(depth LENGTH)] [(angle ANGLE)])`, and equivalently `back_post_machining` |
+| Custom property | `(custom_property NAME VALUE)` |
+
+`counterbore-or-countersink` is exactly `counterbore` or `countersink`. The
+three post-machining value lists are optional, and `angle` is accepted for
+either operation. A compatibility reader may retain any integer in
+`zone_connect`; a strict semantic reader accepts only `-1` through `3`, with
+the meanings given above. A writer emits only a known numeric value and omits
+the inherited value (`-1`). `thermal_width` is accepted as a legacy alias at
+any version. If both thermal-width spellings occur, the ordinary permissive
+reader applies the one encountered last. A strict reader may accept the pair
+only when the decoded lengths agree; it must reject a conflict and write the
+canonical `thermal_bridge_width` spelling once.
+
 Library pads normally have no `net`, `pinfunction`, or `pintype`; those are
-assigned on a placed footprint in a board.  Historical pads may use
-`(net CODE NAME)`; a library reader should retain it as board-instance data,
-not treat the numeric code as the net name.
+assigned on a placed footprint in a board. Historical pads may use
+`(net CODE NAME)`; the name is the usable identity when no board net table is
+available. A code-only net on a zone or graphic has no resolvable meaning in a
+standalone library file. A strict format reader must nevertheless accept a
+version-appropriate legacy reference and retain its code-only representation;
+it is valid legacy syntax with unresolved library semantics. A current-format
+writer that preserves board-instance data then fails or omits it with a
+diagnostic. Ordinary library serialization omits all net assignments and need
+not diagnose this particular omitted reference. It must not invent a net name
+from the number.
 
 ## Other child objects
 
 A footprint may additionally contain `zone`, `group`, `point`, `dimension`,
 `constraint`, `variant`, `model`, and typed 3D body records.  Zone outlines
-use `(polygon (pts (xy X Y)...))`; cached fill polygons are non-authoritative
-and may be omitted after editing an outline.  A `group` has positional name,
+and cached fill polygons use `(polygon (pts OUTLINE-POINT...))` and
+`(filled_polygon (pts OUTLINE-POINT...))`, respectively, where an outline
+point is either `(xy X Y)` or `(arc (start X Y) (mid X Y) (end X Y))`. Cached
+fill polygons are non-authoritative and may be omitted after editing an
+outline. An `image` child uses the board image layout and applies the
+`20260623` PPI scale correction according to the footprint's effective
+version (the greater of its own and enclosing board versions). A `group` has positional name,
 identity, optional lock, and `(members UUID...)`, whose UUIDs are bare tokens.
+An outline `pts` list may also contain an `arc` record with `start`, `mid`, and
+`end` points. Apply the full inverse placement transform to every point of
+either outline record. If an unimplemented outline record prevents that mapping,
+do not discard the placement: retain the source instance verbatim, or refuse a
+canonical standalone-library write.
+A `point` has `(at X Y)`, `(size LENGTH)`, `(layer LAYER-NAME)`, `uuid`, and
+optional custom properties. In a pre-`20260616` footprint its `at` is in board
+coordinates; conversion to library-frame storage applies the full inverse
+footprint transform, including scale.
 
 A conventional external 3D model is:
 
-`(model PATH [(hide BOOL)] [(opacity NUMBER)] (offset (xyz X Y Z)) (scale (xyz X Y Z)) (rotate (xyz X Y Z)))`
+`(model PATH [(hide BOOL)] [(opacity NUMBER)] [(offset (xyz X Y Z))] [(scale (xyz X Y Z))] [(rotate (xyz X Y Z))])`
 
-Its coordinates are decimal model-space values.  Typed extrusion bodies are
+`offset`, `scale`, and `rotate` are optional; their omitted defaults are the
+model's normal zero offset, unit scale, and zero rotation. Legacy model files
+may use `(at (xyz X Y Z))` for offset, with its values in inches; current
+`offset` values are in millimetres. A compatibility reader accepts the old
+`at` spelling at every declared version and converts inches to millimetres. If
+both `at` and `offset` occur, the one encountered last supplies the offset. A
+strict reader may accept them only when their decoded millimetre vectors agree;
+it must reject a conflict and write the current `offset` spelling once. Compare
+the decimal values exactly after applying the exact factor 25.4 to inches; do
+not use a floating-point tolerance that could merge distinct positions. Its
+coordinates are otherwise decimal model-space values. Typed extrusion bodies are
 newer and may include layer, material, color, dimensions, placement vectors,
 visibility, and UUID.  A reader without a 3D implementation must preserve
 them losslessly.
@@ -257,10 +382,55 @@ malformed coordinate or boolean values.  It should accept both `footprint` and
 legacy `module`, `uuid` and legacy `tstamp`, legacy direct graphic widths, and
 presence-only legacy booleans.
 
-A writer should produce a single `footprint` root, `(version 20260206)`, a
-quoted `generator`, current UUID spelling, normalized booleans, quoted
-user-provided strings, and local child coordinates.  It must not emit board
-net assignments, board path data, or a placement transform into a reusable
-library footprint unless those board-instance values are intentionally being
-serialized.  A round-trip implementation must retain comments and unknown
-future members as opaque data.
+An unknown value in a closed enumeration, such as a pad `property` atom or
+stroke `type`, is not semantically valid current syntax. A strict reader must
+reject it. A lossless reader may retain the complete unmodified containing
+record as opaque material, but must not treat the value as a known equivalent.
+
+A library writer should produce a single `footprint` root, a current version,
+a quoted `generator`, normalized booleans, quoted user-provided strings, and
+local child coordinates. The standard library serialization omits root and
+child UUIDs, placement (`at` or `transform`), the schematic `path`, and all
+pad/zone/graphic net assignments, including pad `pinfunction` and `pintype`.
+When a footprint is written as part of a board, its own `version` member is
+omitted; the enclosing board version governs it. A standalone library writer
+emits the current footprint version.
+
+A group cannot remain meaningful after its member UUIDs are omitted. A clean
+library writer must therefore either omit the group, or retain the UUID of the
+group and of every object named by its `members` list. It must not emit a group
+with dangling member identifiers. UUIDs inside an otherwise opaque, verbatim
+future form must be retained verbatim, since changing such a form is not a
+lossless operation.
+
+There is no current standalone-library representation for a code-only legacy
+net reference such as `(net 3)`: in current syntax `(net 3)` denotes the name
+`"3"`, not code 3. A rewrite that retains board-instance data must fail or
+omit that datum with a diagnostic; ordinary library serialization drops it with
+the other net assignments. It must never reinterpret the code as a net name.
+
+“Verbatim footprint” means retaining the whole footprint expression unchanged;
+do not call it verbatim after selectively rewriting children. When converting a
+known legacy footprint in the same `at` frame, frame-independent changes are
+safe only for fully typed material: legacy arc geometry to start/mid/end,
+direct graphic width to a solid stroke, and group identity `id` to `uuid`.
+Code-only nets require a board net table; without one they are not safe to
+rewrite. Vertical-bar tokenization is not a geometric conversion: only rewrite
+it where the current grammar is known, and quote or preserve unknown atoms that
+would otherwise be split. Board embedding omits the footprint's own version.
+
+A reusable library file has no board placement. If a legacy child such as a
+text box remains in a non-identity placement frame and cannot be mapped into
+the library frame, a library writer must refuse the write rather than omit the
+placement and move the child. A source-preserving board-instance export may
+retain the footprint and its placement verbatim.
+
+Before `20240706`, an unquoted atom may contain vertical bar. In a known
+string-valued current field, quote that value on rewrite. In an unknown form,
+quoting changes the atom category and is not a lossless repair: preserve the
+raw form with its original version, or refuse a current-format rewrite.
+It also writes the unqualified library item name rather than a `library:item`
+identifier. `placed`, `sheetname`, and `sheetfile` are not automatically
+stripped by KiCad's library writer, although they are board-instance metadata
+and a clean reusable-library writer should normally omit them. A round-trip
+implementation must retain comments and unknown future members as opaque data.

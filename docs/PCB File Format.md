@@ -16,11 +16,17 @@ first atom in every list is its kind; following atoms and child lists are its
 arguments.  Whitespace separates atoms.  Strings are quoted when required and
 may contain spaces and escaped characters.  Symbol spelling is case-sensitive.
 
-The document's outer list is `kicad_pcb`.  Its required `version` is an integer
-format date, not a product version.  The source revision documented here writes
-version `20261018`.  A reader should reject a document declaring a later format
-version unless it deliberately supports that version.  `generator` and
-`generator_version` identify the producing application and are informational.
+The document's outer list is `kicad_pcb`. Its `version` is an integer format
+date, not a product version. It is required in current output. A compatibility
+reader accepts a missing board version as the `20201115` legacy fallback. The
+writer documented here emits `20260206`; its reader recognizes declared
+versions through `20261018`. A reader must reject a later date unless it
+deliberately supports that version. `generator` and `generator_version`
+identify the producing application and are informational.
+The `transform` footprint-placement form belongs to the later `20260616`
+milestone. It is recognized for forward compatibility, but a `20260206` writer
+uses legacy `(at X Y [ANGLE])` placement and must not claim that it has emitted
+the later format.
 
 All board coordinates, lengths, widths, clearances, diameters, and text sizes
 are decimal millimetres.  Angles are decimal degrees.  Coordinates use the
@@ -57,7 +63,7 @@ Numbers such as `1`, `+1`, `-.5`, `.5`, `1.`, and `1e-3` are valid. Integer synt
 
 ASCII space, tab, carriage return, and line feed are interchangeable token separators. Indentation and list layout have no semantics. A comment is a line whose first non-white character is `#`; it extends to the line end. A writer may emit such whole-line comments, but must not emit a trailing comment after another token. A `#` elsewhere is part of an atom.
 
-Normalized booleans use a one-member list containing `yes` or `no`. For the old compatibility fields listed below, a bare keyword inside its parent and an empty list containing only the keyword both mean true; an explicit list may also use `true` or `false` when reading legacy data. Writers must use the normalized `yes` or `no` form. This legacy tolerance applies to `hide`, `locked`, `placed`, `unlocked`, text `bold` and `italic`, pad/via `remove_unused_layers` and `keep_end_layers`, via `start_end_only` and `free`, and the legacy teardrop and dimension-presence flags. It is not a general permission to treat every omitted value as true.
+Normalized booleans use a one-member list containing `yes` or `no`. For the old compatibility fields listed below, a bare keyword inside its parent and an empty list containing only the keyword both mean true; an explicit list may also use `true` or `false` when reading legacy data. Writers must use the normalized `yes` or `no` form. This legacy tolerance applies to the applicable `hide`, footprint/graphic/pad/via `locked`, `placed`, text `bold` and `italic`, pad/via `remove_unused_layers` and `keep_end_layers`, via `start_end_only` and `free`, and the legacy teardrop and dimension-presence flags. It is not a general permission to treat every omitted value as true. In particular, a board-level zone `locked` and a nested group `locked` require an explicit Boolean value. A group alone also has a distinct historical positional bare `locked` flag immediately after its name.
 
 ## Concrete form grammar
 
@@ -72,7 +78,7 @@ The following compact layouts use uppercase placeholders, square brackets for an
 | point collection | `(pts (xy X Y) ...)` |
 | stroke | `(stroke (width W) (type STYLE) [(color R G B A)])` |
 | fill | `(fill yes)`, `(fill no)`, `(fill hatch)`, `(fill reverse_hatch)`, or `(fill cross_hatch)` |
-| footprint transform | `(transform (translate X Y) (rotate DEGREES) (scale SX SY))` |
+| footprint transform, from `20260616` | `(transform (translate X Y) (rotate DEGREES) (scale SX SY))` |
 | footprint attribute list | `(attr ATTRIBUTE ...)` |
 | footprint text | `(fp_text ROLE TEXT MEMBER ...)` |
 | footprint property | `(property NAME VALUE TEXT-MEMBER ...)` |
@@ -111,11 +117,11 @@ An `fp_text` record begins with role atom `reference`, `value`, or `user`, then 
 
 ### Footprints and pads
 
-A current footprint starts with a quoted library identifier, normally in the `library:item` form. It has optional footprint-level `version`, `generator`, and `generator_version`; then members. Its current transform is a `transform` list containing exactly `translate` (X Y), `rotate` (degrees), and `scale` (X Y) child lists. Child geometry is in the footprint coordinate system. A legacy footprint uses `at` instead.
+A footprint starts with a quoted library identifier, normally in the `library:item` form. It has optional footprint-level `version`, `generator`, and `generator_version`; then members. From `20260616`, its placement is a `transform` list containing exactly `translate` (X Y), `rotate` (degrees), and `scale` (X Y) child lists. Child geometry is in the footprint coordinate system. `20260206` and earlier board output use `at` instead.
 
 `attr` is a flat list of zero or more atoms: `smd`, `through_hole`, `board_only`, `exclude_from_pos_files`, `exclude_from_bom`, `exclude_from_sim`, `allow_missing_courtyard`, `dnp`, and `allow_soldermask_bridges`. A footprint `property` begins with quoted name and quoted value and then carries the same text members as a field: at minimum `at`, `layer`, `effects`, and `uuid`, with optional `hide` and `unlocked`. It is therefore not merely a name/value pair.
 
-A pad begins with quoted pad number, one type atom, and one shape atom. The type atoms are `thru_hole`, `smd`, `connect`, and `np_thru_hole`. The shape atoms are `circle`, `rect`, `oval`, `trapezoid`, `roundrect`, and `custom`. Chamfered rectangles are encoded as `roundrect` plus `chamfer_ratio` and a `chamfer` list containing any of `top_left`, `top_right`, `bottom_left`, and `bottom_right`; `round-rect` and `chamfered-rect` are not format atoms.
+A pad begins with a pad number, one type atom, and one shape atom. The number may be quoted or an unquoted numeric token. The type atoms are `thru_hole`, `smd`, `connect`, and `np_thru_hole`. The shape atoms are `circle`, `rect`, `oval`, `trapezoid`, `roundrect`, and `custom`. Chamfered rectangles are encoded as `roundrect` plus `chamfer_ratio` and a `chamfer` list containing any of `top_left`, `top_right`, `bottom_left`, and `bottom_right`; `round-rect` and `chamfered-rect` are not format atoms.
 
 Pad `at` is X, Y, and optional degrees; `size` is width then height. `drill` contains one diameter for a round hole, or begins with `oval` followed by width and height for an oblong hole; it can also contain an `offset` X/Y child list. The pad's `layers` list follows its layer names. Other standard siblings are `net`, `pinfunction`, `pintype`, `property`, `roundrect_rratio`, `solder_mask_margin`, `solder_paste_margin`, `clearance`, `zone_connect`, `thermal_gap`, `primitives`, `padstack`, and `uuid`.
 
@@ -129,9 +135,9 @@ A via has a bare `blind`, `buried`, or `micro` atom when that is its type. Throu
 
 A zone's core members are `net`, `layer` or `layers`, `uuid`, `hatch`, `priority`, `connect_pads`, `min_thickness`, `fill`, and one or more `polygon` records. `hatch` contains `none`, `edge`, or `full`, then its pitch. A `connect_pads` list contains `yes`, `no`, or `thru_hole_only`, plus an optional `clearance` child. `fill` may contain `yes`, a `mode` of `segment`, `polygon`, `hatch`, or (in current versions) `thieving`, followed by fill tuning members. A keepout is a rule-area zone with a `keepout` list containing `tracks`, `vias`, `copperpour`, `pads`, and/or `footprints`; each carries `allowed` or `not_allowed`.
 
-Each `polygon` contains one `pts` list of repeated `xy`/outline-point records. Each cached `filled_polygon` contains a `pts` list and may first identify its `layer` and `island` flag. Filled polygons are cached fill results, not the authoritative boundary; they may be omitted when the zone must be refilled.
+Each `polygon` contains one `pts` list of outline-point records. Each cached `filled_polygon` contains the same `pts` grammar and may first identify its `layer` and `island` flag. An outline point is either `(xy X Y)` or `(arc (start X Y) (mid X Y) (end X Y))`; therefore readers must accept arc records in cached fills as well as in authoritative boundaries. Filled polygons are cached fill results, not the authoritative boundary; they may be omitted when the zone must be refilled.
 
-A group starts with its quoted name as a positional argument; legacy bare `locked` may follow. Its members are `uuid`, optional `locked`, optional `lib_id`, zero or more custom properties, and `members`. The `members` list contains bare UUID strings, not nested member lists.
+A group starts with its quoted name as a positional argument; legacy bare `locked` may follow immediately. Its members are `uuid`, optional `locked`, optional `lib_id`, zero or more custom properties, and `members`. The `members` list contains bare UUID strings, not nested member lists. A bare `locked` in any other position is not an extension: a strict reader rejects the group. A lossless reader may retain the entire malformed group as opaque material, but must not silently treat that stray atom as an unknown child or as a lock.
 
 ## Top-level contents
 
@@ -207,9 +213,11 @@ not implemented.
 
 `stackup` is inside `setup`.  Its `layer` entries identify the canonical layer
 or a dielectric and can contain `type`, `thickness`, `material`, `epsilon_r`,
-`loss_tangent`, `spec_frequency`, `dielectric_model`, and `color`.  A dielectric
-may use one or more `addsublayer` sections.  Recognized dielectric models are
-`constant` and `djordjevic_sarkar`.  Board-level stackup options include
+`loss_tangent`, `spec_frequency`, `dielectric_model`, and `color`.
+`spec_frequency` and `dielectric_model` both begin at `20260511`; a `20260206`
+writer must not emit either one. A dielectric may use one or more `addsublayer`
+sections. Recognized dielectric models are `constant` and
+`djordjevic_sarkar`. Board-level stackup options include
 `copper_finish`, `edge_plating`, `dielectric_constraints`, and `edge_connector`.
 The latter can be `no`, `yes`, or `bevelled`.  Because fabrication stackups are
 extensible, preserve unknown members and their order.
@@ -242,9 +250,9 @@ Most drawable or placeable objects support these forms.
 | `group` | A group reference on an object where supported. |
 | `tstamp` | Legacy name for `uuid`; retain it when reading old boards. |
 
-An `at` position carries X and Y, optionally followed by a rotation.  A
-footprint in current files can instead use `transform`, which contains a
-translation, rotation, and scale.  Its child geometry is expressed in the
+An `at` position carries X and Y, optionally followed by a rotation. From
+`20260616`, a footprint can instead use `transform`, which contains a
+translation, rotation, and scale. Its child geometry is expressed in the
 footprint's library coordinate system and the transform maps it to the board.
 
 Text effects occur on text, fields, and dimensions.  `effects` contains `font`
@@ -410,10 +418,19 @@ the board has a construct it cannot faithfully represent in that target.
 The following version transitions are useful for a dedicated downgrade writer,
 but are not a license to retain an old header with new data:
 
+Except where a date changes the interpretation or grammar of a form, readers
+should accept recognized, structurally valid forms even if a hand-edited file
+declares an earlier date. The date then controls output eligibility. Important
+exceptions are the legacy/current arc interpretation, version-selected lexical
+rules, and constructs whose parser explicitly requires their introduction date,
+such as thieving zone fill. Do not reject an ellipse, footprint height, group,
+or `module` solely because its declared date is earlier than the usual writer
+milestone.
+
 | Version range or historical spelling | Required reader behavior |
 | --- | --- |
 | before `20200512` | Use `page`; `paper` begins at `20200512`. |
-| before `20201115` | Use `module`; `footprint` begins at `20201115`. |
+| before `20201115` | Writers use `module`; `footprint` begins at `20201115`. Readers accept both root spellings for compatibility, including an unversioned board. |
 | through `20210925` | Interpret a circular arc using center/start-point/angle legacy geometry rather than current start/mid/end geometry. |
 | before `20251028` | Non-pad connected objects use code-only net references; pads use code plus name. Name-only object net references begin at `20251028`. |
 | before `20230924` | Presence-style booleans are the historical form; normalized `yes`/`no` begins at `20230924`. |
@@ -422,11 +439,56 @@ but are not a license to retain an old header with new data:
 | legacy graphic fill | Accept boolean fill; retain historical cached fill and segment data. |
 | older footprints | Accept `at` placement and their pre-transform child coordinate frame. Current affine `transform` placement begins at `20260616`. |
 
+The reader's additional forward-compatible milestones are: `20260410`
+(extruded 3D bodies), `20260508` (ellipses), `20260511` (frequency-dependent
+stackup dielectric models), `20260512` (net chains), `20260513` (copper
+thieving), `20260521` (pad simulation type), `20260603` (table-cell knockout),
+`20260623` (reference-image scale correction), `20260624` (geometric
+constraints), `20260728` (grid items), `20260816` (via stitching and
+guarding), `20260818` (line endings), `20260826` (font bold/thickness
+semantics), `20260828` (exclude-from-simulation), `20260830` (via stacks),
+`20260831` (custom user properties), `20260901` (drill charts and maps),
+`20260930` (extruded-body UUID), `20261017` (footprint height), and `20261018`
+(linked placement-rule areas). A reader claiming support through `20261018`
+must recognize or losslessly retain each of these forms.
+
+### Later-milestone forms
+
+The following layouts complete the later milestone list. A `20260206` writer
+must not emit them. It must either perform the stated lossless conversion or
+refuse the write; retaining the newer syntax beneath an older header is not
+valid output.
+
+| Milestone | Form and handling |
+| --- | --- |
+| `20260410` | A footprint typed 3D body begins with a `model` whose first child is exactly `type extruded`, not a model path followed by that child. Its members are `hide`, `overall_height`, `body_pcb_gap`, `layer` (`auto`, `pad_bbox`, or a layer name), `material` (`plastic`, `matte`, `metal`, or `copper`), `color` (`unspecified` or RGBA), and `offset`, `scale`, and `rotate`, each carrying an `xyz` triple. Its identity `uuid` begins at `20260930`. A target before `20260410` cannot represent the body. A lossless reader must retain a `model` whose first child is an unrecognized `type` verbatim; a semantic strict mode may additionally report the type as unsupported. |
+| `20260511` | A dielectric stackup sublayer may carry `dielectric_model constant` or `dielectric_model djordjevic_sarkar`, plus numeric `spec_frequency`. Earlier targets cannot represent either member. |
+| `20260521` | A pad may carry `sim_electrical_type source` or `sim_electrical_type sink`. |
+| `20260603` | A `table_cell` may carry Boolean `knockout`. This is the ordinary text-box knockout member, scoped to a table cell. |
+| `20260623` | This is a scale interpretation change, not a new image syntax. An image has `at`, `layer`, optional numeric `scale`, optional `locked`, embedded base64 `data`, `uuid`, and optional custom properties. Missing scale means 1. On reading an older image, multiply stored scale by corrected PPI divided by legacy PPI; when downgrading, apply the reciprocal. The decoder supplies horizontal resolution and its unit: current PPI is the nearest integer after converting pixels/cm by 2.54, or the nearest integer horizontal pixels/inch. Legacy PPI first converts that decoder-supplied horizontal resolution to an integer: it therefore truncates both pixels/cm and pixels/inch, and only then converts and rounds the pixels/cm value. If no usable horizontal physical-resolution value is supplied, both are 300 PPI. This covers PNG pHYs and any JPEG/BMP metadata exposed through the image decoder; the format itself does not separately parse JFIF or EXIF. A BMP follows the pixels/cm branch when the active decoder reports pixels/cm; this is decoder metadata, not a BMP-specific file-format rule. Write a finite scale with enough significant decimal digits to round-trip its binary value; shortest round-trip decimal is recommended, and no coarser fixed precision is required. |
+| `20260816` | Via stitching/guarding is a `generated` record with type `via_stitch`, normal generator identity, name, layer, templates, and members. Its settings are `pitch`, numeric `layout` (`0` plain, `1` staggered, `2` Poisson), numeric `mode` (`0` stitch, `1` guard), `seed`, origin offsets, net names, excluded cells or positions, and outline. A target without the generator drops only editability if an explicit lossy downgrade policy permits it; generated copper remains ordinary board content. |
+| `20260818` | A graphic may carry `start_shape` or `end_shape`, followed by `arrow`, `circle`, `square`, `arrow_open`, or `none`, and optional `length`, `width`, and `stroke`. Earlier output must lower the ending to ordinary graphic geometry or refuse. |
+| `20260826` | No new text syntax. For a bold stroke font, old `thickness` stores the rendered bold width; new `thickness` stores the base width and bold multiplies it by 1.6. The rounding is in internal board units (one million per millimetre): a 0.15 mm base becomes 0.24 mm. A writer targeting an earlier version must write that rounded rendered width. A missing face is a stroke font; explicit `KiCad Font` and `Default Font` are also stroke fonts. Other resolved faces are outline fonts and do not use this conversion. |
+| `20260828` | The footprint `attr` atom `exclude_from_sim`, and its variant Boolean override, are introduced here. |
+| `20260830` | A microvia-stack `generated` record has type `via_stack`. Its settings are start and end layer names, style `stacked` or `staggered`, Booleans `filled`, `capped`, and `use_netclass`, a preset name, pitch, via size, via drill, and optional hop points. |
+| `20260831` | `custom_property` is an object member with name and value, including on footprints and pads. |
+| `20261018` | A placement-rule area may carry `link` with a link UUID and Boolean `placement`, `routing`, `connected_routing`, `other_items`, `group_items`, and `locked_items`, plus optional anchor UUID. `link` is a child of that zone's `placement` member; it is not valid directly on an ordinary zone. |
+
+For a newer unknown or unsupported typed form, lossless retention is suitable
+for an editor that does not claim a `20260206` rewrite. It is not permission to
+emit that form in `20260206` output.
+
 The `uuid` spelling was introduced incrementally for different object families,
 so a downgrade writer must use the exact target-version capability table for
 the object it writes rather than applying one board-wide "uuid introduction"
 date. A normal current writer always emits `uuid`; its reader accepts both
 `uuid` and `tstamp`.
+
+A PCB reference point has `at` (X/Y), `size`, `layer`, `uuid`, and optional
+custom properties. In a legacy footprint, its `at` coordinates are in board
+space; convert them with the full inverse footprint transform, including scale,
+when changing to library-frame storage. A point whose placement/frame cannot be
+resolved must remain opaque or block conversion.
 
 ### Conversion of old arcs and footprints
 
@@ -439,18 +501,28 @@ the current midpoint, and rotating S around C by positive A to obtain the
 current end point. Positive is clockwise on screen; retain the sign and do not
 take an absolute value of A.
 
-Before `20260616`, the footprint placement is `(at TX TY [R])` and has unit
-scale. Its common child geometry and pads are footprint-relative: retain their
-local coordinates, use translate TX/TY, rotate R, and write scale 1/1 in the
-current transform. There are two important exceptions. Legacy footprint text
+Before `20260616`, the footprint placement is `(at TX TY [R])` and normally has
+unit scale. Its common child geometry and pads are footprint-relative: retain
+their local coordinates, use translate TX/TY, rotate R, and write scale 1/1 in
+the current transform. A malformed-but-recoverable legacy `transform` with a
+non-unit scale must be retained as a transform; it cannot be represented by
+`at`. For its old board-frame zone outlines, apply the full inverse transform,
+including scale. There are two important exceptions. Legacy footprint text
 has a footprint-relative position but an absolute board-frame angle. Convert
 its angle to the current footprint-frame value by subtracting R, the footprint
-rotation, while retaining its local position. This applies both to `fp_text`
-and to footprint `property` fields. Legacy footprint-zone outlines and
-footprint points are stored in board coordinates; convert each such point with
-the inverse of the footprint translation/rotation before writing current
-library-frame data. A converter that cannot distinguish these cases must refuse
-conversion rather than guessing.
+rotation, while retaining its local position: do not scale that position. This
+applies both to `fp_text` and to footprint `property` fields. Legacy footprint
+points are also stored in board coordinates and require the full inverse
+transform. A converter that cannot distinguish these cases must retain the
+affected record verbatim or refuse conversion rather than guessing.
+
+The `20260206` footprint form still uses this legacy `at` coordinate frame.
+Consequently, a legacy child whose frame cannot be resolved may remain unchanged
+when writing `20260206`. That is not a licence to call a partly rewritten
+footprint verbatim: normalize another child only when that child's conversion
+is independently known to preserve its geometry and meaning. An `at` angle of
+zero may be omitted, including for a footprint child under rotated placement;
+omission means zero.
 
 Older files can contain presence-only booleans, old arc syntax, old net-code
 references, and deprecated zone fill caches at the same time. A reader should
@@ -465,6 +537,7 @@ unique UUID to every persisted object and keep it stable across ordinary edits.
 For a lossless editor, parse the whole expression tree, bind known forms to its
 internal objects, and retain every unknown form at its original parent.  Do not
 drop unsupported stackup, padstack, zone-fill, variant, generator, constraint,
-or embedded-resource data.  Preserve the declared format version unless the
-application deliberately migrates the file.  A writer must not claim a format
-version newer than the newest construct it can emit correctly.
+or embedded-resource data. A source-preserving mode retains the declared
+format version. A canonical writer deliberately chooses a target, migrates or
+downgrades as required, and must not claim a version whose required constructs
+it cannot emit correctly.
