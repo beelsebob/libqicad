@@ -155,9 +155,9 @@ public:
         opt_number(l, "start_angle", g.start_angle);
         opt_number(l, "end_angle", g.end_angle);
         if (library_ && !g.stroke) {
-            violations_.push_back(Error{ErrorCode::MissingRequiredField,
-                                        "symbol \"" + symbol_ + "\": a " + std::string(pick(heads, g.shape)) +
-                                            " is written with (stroke ...)"});
+            // A current library writer always emits a stroke.
+            l.add(stroke(Stroke{.width = default_shape_stroke_width, .type = StrokeType::Default, .color = {},
+                                .extra = {}}));
         }
         opt_stroke(l, g.stroke);
         opt_fill(l, g.fill);

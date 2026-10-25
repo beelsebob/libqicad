@@ -463,6 +463,9 @@ std::optional<SchGraphic> graphic(Ctx& c, const List& l, const std::string& path
     m.boolean("locked", g.locked, /*legacy=*/true);
     custom_properties(c, m, g.custom_properties);
     m.run(g.is_private ? 1 : 0, g.extra);
+    if (c.library && !g.stroke) {
+        g.stroke = Stroke{.width = default_shape_stroke_width, .type = StrokeType::Default, .color = {}, .extra = {}};
+    }
     switch (shape) {
     case SchShape::Polyline:
         m.require("pts");
@@ -1418,24 +1421,32 @@ bool legacy_hide(const Ctx& c) {
     return c.version < (c.library ? sym_versions::normalized_hide : sch_versions::normalized_hide);
 }
 
-/// Pin numbers are opaque when read; an older one is only checked for a
-/// form the current format would read differently: a `[...]` number before
-/// stacked-pin notation (20250901), or a stacked number containing a
-/// backslash before the escapes (20260622).
-void check_stacked_number(Ctx& c, const std::string& number, const std::string& path, sexpr::Position position) {
+/// Pin numbers are opaque when read, but an older `[...]` number the current
+/// stacked-pin notation would read differently is respelled with its
+/// escapes: before 20250901 it is one literal number, which becomes a
+/// one-item stacked list with `[`, `]`, `,`, `-` and `\` escaped; before
+/// 20260622 a backslash in it was literal, and is escaped.
+std::string upgrade_pin_number(const Ctx& c, std::string number) {
     if (c.version >= sym_versions::stacked_pin_escapes || number.size() < 2 || !number.starts_with('[') ||
         !number.ends_with(']')) {
-        return;
+        return number;
     }
-    if (c.version < sym_versions::stacked_pins) {
-        block_upgrade(c, path, position,
-                      "pin number \"" + number + "\" would be read as stacked-pin notation (from format " +
-                          std::to_string(sym_versions::stacked_pins) + ")");
-    } else if (number.find('\\') != std::string::npos) {
-        block_upgrade(c, path, position,
-                      "stacked pin number \"" + number + "\" contains a backslash, an escape from format " +
-                          std::to_string(sym_versions::stacked_pin_escapes));
+    const bool literal = c.version < sym_versions::stacked_pins;
+    std::string out;
+    out.reserve(number.size() + 4);
+    if (literal) {
+        out += '[';
     }
+    for (const char ch : number) {
+        if (ch == '\\' || (literal && std::string_view("[],-").find(ch) != std::string_view::npos)) {
+            out += '\\';
+        }
+        out += ch;
+    }
+    if (literal) {
+        out += ']';
+    }
+    return out;
 }
 
 std::optional<LibPin> lib_pin(Ctx& c, const List& l, const std::string& path) {
@@ -1486,7 +1497,7 @@ std::optional<LibPin> lib_pin(Ctx& c, const List& l, const std::string& path) {
         return std::nullopt;
     }
     if (c.library && pin.number) {
-        check_stacked_number(c, pin.number->text, path, l.position);
+        pin.number->text = upgrade_pin_number(c, std::move(pin.number->text));
     }
     return pin;
 }
@@ -1793,9 +1804,13 @@ std::optional<SymbolPinMaps> pin_maps(Ctx& c, const List& l, const std::string& 
                 return false;
             }
             // Map names are unique: a later list of the same name replaces
-            // the earlier one.
-            std::erase_if(out.maps, [&map](const SymbolPinMap& earlier) { return earlier.name == map.name; });
-            out.maps.push_back(std::move(map));
+            // the earlier one's contents, in the earlier one's place.
+            const auto earlier = std::ranges::find(out.maps, map.name, &SymbolPinMap::name);
+            if (earlier != out.maps.end()) {
+                *earlier = std::move(map);
+            } else {
+                out.maps.push_back(std::move(map));
+            }
             return true;
         },
         /*repeatable=*/true);
@@ -1811,7 +1826,7 @@ std::optional<std::vector<EmbeddedFileEntry>> embedded_files(Ctx& c, const List&
 /// The members only the symbol-library specification gives layouts for.
 /// A derived symbol's canonical members are only the associations, pin maps
 /// and embedded resources among them.
-void library_members(Ctx& c, Members& m, LibSymbol& s, bool derived, std::vector<LibBodyItem>& root_items) {
+void library_members(Ctx& c, Members& m, LibSymbol& s, bool derived) {
     m.on("associated_footprints", [&](const List& v, const std::string& at) {
         s.associated_footprints = associated_footprints(c, v, at);
         return s.associated_footprints.has_value();
@@ -1832,7 +1847,6 @@ void library_members(Ctx& c, Members& m, LibSymbol& s, bool derived, std::vector
         s.jumper_pin_groups = jumper_pin_groups(c, v, at);
         return s.jumper_pin_groups.has_value();
     });
-    draw_item_members(c, m, root_items); // compatible input: items outside any body
 }
 
 /// Validate a local symbol name: nonempty, without `<`, `>`, `"`, `\`, `:`,
@@ -1892,7 +1906,7 @@ std::optional<LibSymbol> lib_symbol(Ctx& c, const List& l, const std::string& pa
     m.boolean("in_pos_files", s.in_pos_files, /*legacy=*/false);
     std::vector<LibBodyItem> root_items;
     if (c.library) {
-        library_members(c, m, s, derived, root_items);
+        library_members(c, m, s, derived);
     }
     // A derived symbol's other members are non-canonical extension material:
     // kept verbatim in place, never applied.
@@ -1948,6 +1962,7 @@ std::optional<LibSymbol> lib_symbol(Ctx& c, const List& l, const std::string& pa
             return true;
         });
         m.boolean("duplicate_pin_numbers_are_jumpers", s.duplicate_pin_numbers_are_jumpers, /*legacy=*/false);
+        draw_item_members(c, m, root_items); // compatible input: items outside any body
         m.on(
             "symbol",
             [&c, &s](const List& v, const std::string& at) {
@@ -1960,7 +1975,7 @@ std::optional<LibSymbol> lib_symbol(Ctx& c, const List& l, const std::string& pa
     if (!m.valid()) {
         return std::nullopt;
     }
-    if (!c.library || derived) {
+    if (derived) {
         return s; // a derived symbol's bodies are kept verbatim
     }
     if (!qualified.empty()) {
@@ -1974,8 +1989,9 @@ std::optional<LibSymbol> lib_symbol(Ctx& c, const List& l, const std::string& pa
             }
         }
     }
-    // Drawing items and pins outside any body belong to unit 1, style 1:
-    // they move into that body (created after the others when missing).
+    // Drawing items and pins outside any body belong to unit 1, style 1, in
+    // libraries and caches: they move into that body (created after the
+    // others when missing).
     if (!root_items.empty()) {
         const std::string name = s.lib_id + "_1_1";
         auto it = std::ranges::find_if(s.items, [&](const LibSymbolItem& item) {
@@ -1992,7 +2008,7 @@ std::optional<LibSymbol> lib_symbol(Ctx& c, const List& l, const std::string& pa
     }
     // Before 20250827 body styles were not reliably declared: an actual
     // alternate (style 2) body declares the De Morgan style.
-    if (c.version < sym_versions::explicit_body_styles && !s.body_styles &&
+    if (c.library && c.version < sym_versions::explicit_body_styles && !s.body_styles &&
         std::ranges::any_of(s.items, [&s](const LibSymbolItem& item) {
             const auto* b = std::get_if<LibSymbolBody>(&item);
             const auto unit_style = b ? body_unit_and_style(s, *b) : std::nullopt;

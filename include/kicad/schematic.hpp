@@ -670,8 +670,7 @@ struct SymbolPinMaps {
 };
 
 /// A child of a library symbol: a property, a body, or kept verbatim
-/// (comments and unknown members).  In a symbol library, drawing items and
-/// pins outside any body (compatible input for unit 1, style 1) are moved
+/// (comments and unknown members).  Drawing items and pins outside any body (compatible input for unit 1, style 1) are moved
 /// into the `NAME_1_1` body when read.
 using LibSymbolItem = std::variant<SchProperty, LibSymbolBody, sexpr::Node>;
 

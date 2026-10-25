@@ -9,8 +9,7 @@
 // Libraries are always written in the current format (sym_versions::current)
 // and older files are converted while they are read.  Content the current
 // format cannot represent faithfully (a legacy arc without a consistent
-// circle, an old pin number the current stacked-pin notation would read
-// differently) is recorded in `SymbolLibrary::upgrade_blockers`, making
+// circle) is recorded in `SymbolLibrary::upgrade_blockers`, making
 // writing fail with ErrorCode::ConversionRefused.
 //
 // Names are local: a qualified `Lib:Part` is read as `Part`.  Derived symbols
@@ -52,6 +51,11 @@ inline constexpr std::int64_t stacked_pins = 20250901;      ///< Stacked-pin not
 inline constexpr std::int64_t stacked_pin_escapes = 20260622; ///< Escapes in stacked-pin items
 inline constexpr std::int64_t font_base_thickness = 20260826; ///< Bold stroke-font thickness is the base width
 } // namespace sym_versions
+
+/// The stroke width of a library shape that has no `stroke` (6 mil, with
+/// type `default`): supplied when such a shape is read, and written when a
+/// typed shape has none.
+inline constexpr double default_shape_stroke_width = 0.1524;
 
 /// `(host eeschema [HOST-VERSION])`: the producer record of files before
 /// 20200827.

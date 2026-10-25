@@ -741,7 +741,7 @@ TEST_CASE("symbol library: the De Morgan style is inferred from an alternate bod
     CHECK(!symbol(*declared, "A").body_styles->demorgan);
 }
 
-TEST_CASE("symbol library: stacked pin numbers the current format would misread block writing") {
+TEST_CASE("symbol library: older pin numbers are respelled in stacked-pin notation") {
     const auto with_number = [](const std::string& number, const std::string& version) {
         const auto parsed = kicad::parse_symbol_library(
             lib("(symbol \"A\" (symbol \"A_1_1\" (pin input line (at 0 0 0) (length 1) (name \"\") (number \"" +
@@ -751,14 +751,19 @@ TEST_CASE("symbol library: stacked pin numbers the current format would misread 
             test::fail(__FILE__, __LINE__, "parse failed: " + parsed.error().message);
             throw test::Abort{};
         }
-        return parsed->upgrade_blockers.size();
+        CHECK(parsed->upgrade_blockers.empty());
+        return all_of<kicad::LibPin>(body(symbol(*parsed, "A"), 0).items).at(0).number->text;
     };
-    CHECK_EQ(with_number("[1,2]", "20250831"), 1U); // not yet stacked notation
-    CHECK_EQ(with_number("1", "20250831"), 0U);
-    CHECK_EQ(with_number("[1-4,A1]", "20250901"), 0U);
-    CHECK_EQ(with_number("[A\\\\B]", "20250901"), 1U); // a backslash before escapes existed
-    CHECK_EQ(with_number("A\\\\B", "20250901"), 0U);   // not stacked notation
-    CHECK_EQ(with_number("[A\\\\-B]", "20260622"), 0U);
+    // Before 20250901 a [...] number is one literal number.
+    CHECK_EQ(with_number("[1,2]", "20250831"), std::string("[\\[1\\,2\\]]"));
+    CHECK_EQ(with_number("[A-B\\\\C]", "20250831"), std::string("[\\[A\\-B\\\\C\\]]"));
+    CHECK_EQ(with_number("1,2", "20250831"), std::string("1,2")); // not stacked notation
+    // Before 20260622 a backslash in a stacked number was literal.
+    CHECK_EQ(with_number("[1-4,A1]", "20250901"), std::string("[1-4,A1]"));
+    CHECK_EQ(with_number("[A\\\\B,C]", "20250901"), std::string("[A\\\\B,C]")); // [A\B,C] -> [A\\B,C]
+    CHECK_EQ(with_number("[A\\\\B,C]", "20260621"), std::string("[A\\\\B,C]"));
+    CHECK_EQ(with_number("A\\\\B", "20250901"), std::string("A\\B")); // not stacked notation
+    CHECK_EQ(with_number("[A\\\\-B]", "20260622"), std::string("[A\\-B]"));
 }
 
 TEST_CASE("symbol library: embedded-file checksums are kept verbatim across upgrades") {
@@ -843,9 +848,9 @@ TEST_CASE("symbol library: pin maps and associations") {
     REQUIRE_OK(maps);
     const auto& a = symbol(*maps, "A");
     REQUIRE(a.pin_maps && a.pin_maps->maps.size() == 2U);
-    CHECK_EQ(a.pin_maps->maps[0].name, std::string("n"));
-    CHECK_EQ(a.pin_maps->maps[1].name, std::string("m"));
-    CHECK((a.pin_maps->maps[1].entries.at(0) == kicad::SymbolPinMapEntry{"1", "B"}));
+    CHECK_EQ(a.pin_maps->maps[0].name, std::string("m")); // in the first one's place
+    CHECK_EQ(a.pin_maps->maps[1].name, std::string("n"));
+    CHECK((a.pin_maps->maps[0].entries.at(0) == kicad::SymbolPinMapEntry{"1", "B"}));
     // An association naming no map is kept.
     CHECK_EQ(*a.associated_footprints->footprints.at(0).map, std::string("none"));
     const auto text = kicad::serialize_symbol_library(*maps);
@@ -888,23 +893,31 @@ TEST_CASE("symbol library: tolerant reading and compatibility forms") {
     CHECK(presence_text->find("(show_name yes)") != std::string::npos);
     CHECK(presence_text->find("(italic yes)") != std::string::npos);
 
-    // A pin or shape missing members is read, but not written strictly.
+    // A pin missing members is read, but not written strictly.
     const auto loose = kicad::parse_symbol_library(
-        lib("(symbol \"A\" (symbol \"A_1_1\" (pin input line (number \"1\")) (rectangle (start 0 0) (end 1 1))))"));
+        lib("(symbol \"A\" (symbol \"A_1_1\" (pin input line (number \"1\"))))"));
     REQUIRE_OK(loose);
-    const auto& items = body(symbol(*loose, "A"), 0).items;
-    CHECK_EQ(all_of<kicad::LibPin>(items).size(), 1U);
-    REQUIRE(all_of<kicad::SchGraphic>(items).size() == 1U);
-    CHECK(!all_of<kicad::SchGraphic>(items)[0].stroke);
+    CHECK_EQ(all_of<kicad::LibPin>(body(symbol(*loose, "A"), 0).items).size(), 1U);
     const auto strict = kicad::serialize_symbol_library(*loose);
     CHECK(!strict && strict.error().code == ErrorCode::MissingRequiredField);
-    auto pin_fixed = *loose;
-    auto& fixed_items = std::get<kicad::LibSymbolBody>(pin_fixed.find("A")->items.at(0)).items;
-    std::erase_if(fixed_items, [](const kicad::LibBodyItem& i) { return std::holds_alternative<kicad::LibPin>(i); });
-    const auto shape_only = kicad::serialize_symbol_library(pin_fixed);
-    CHECK(!shape_only && shape_only.error().code == ErrorCode::MissingRequiredField &&
-          shape_only.error().message.find("stroke") != std::string::npos);
-    CHECK(kicad::serialize_symbol_library(pin_fixed, kicad::WriteOptions{.validation = kicad::Validation::Lenient}));
+
+    // A shape without a stroke has the default one: 0.1524 mm, type default.
+    const auto bare = kicad::parse_symbol_library(
+        lib("(symbol \"A\" (symbol \"A_1_1\" (rectangle (start 0 0) (end 1 1))))", "20200126"));
+    REQUIRE_OK(bare);
+    const auto shape = all_of<kicad::SchGraphic>(body(symbol(*bare, "A"), 0).items).at(0);
+    REQUIRE(shape.stroke);
+    CHECK_EQ(*shape.stroke->width, 0.1524);
+    CHECK(*shape.stroke->type == kicad::StrokeType::Default);
+    const auto bare_text = kicad::serialize_symbol_library(*bare);
+    REQUIRE_OK(bare_text);
+    CHECK(bare_text->find("(stroke (width 0.1524) (type default))") != std::string::npos);
+    // A typed shape built without one is written with it too.
+    auto built = *bare;
+    std::get<kicad::SchGraphic>(std::get<kicad::LibSymbolBody>(built.find("A")->items.at(0)).items.at(0)).stroke.reset();
+    const auto built_text = kicad::serialize_symbol_library(built);
+    REQUIRE_OK(built_text);
+    CHECK(built_text->find("(stroke (width 0.1524) (type default))") != std::string::npos);
 }
 
 TEST_CASE("symbol library: legacy arcs in a schematic's cache are selected by their form") {
@@ -976,6 +989,28 @@ TEST_CASE("symbol library: files") {
     CHECK(!newer && newer.error().code == ErrorCode::UnsupportedVersion);
     REQUIRE_OK(kicad::write_symbol_library(path, *parsed, kicad::WriteOptions{.allow_version_downgrade = true}));
     std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("symbol library: items outside a body in a schematic's cache move into unit 1, style 1") {
+    const auto s = kicad::parse_schematic(
+        "(kicad_sch (version 20261015) (uuid \"a0000000-0000-4000-8000-0000000000aa\")\n"
+        "(lib_symbols (symbol \"L:S\" (property \"Reference\" \"U\" (at 0 0 0)) (symbol \"L:S_0_1\") "
+        "(rectangle (start 0 0) (end 1 1) (stroke (width 0) (type default))) " +
+        pin("1") + ")))");
+    REQUIRE_OK(s);
+    const auto& cached = std::get<kicad::LibSymbol>(s->lib_symbols->at(0));
+    REQUIRE(cached.items.size() == 3U);
+    const auto& unit = body(cached, 1);
+    CHECK_EQ(unit.name, std::string("L:S_1_1"));
+    REQUIRE(unit.items.size() == 2U);
+    CHECK(std::holds_alternative<kicad::SchGraphic>(unit.items[0]));
+    CHECK(std::holds_alternative<kicad::LibPin>(unit.items[1]));
+    const auto text = kicad::serialize_schematic(*s);
+    REQUIRE_OK(text);
+    CHECK(text->find("(rectangle") > position_of(*text, "(symbol \"L:S_1_1\""));
+    const auto again = kicad::parse_schematic(*text);
+    REQUIRE_OK(again);
+    CHECK((std::get<kicad::LibSymbol>(again->lib_symbols->at(0)).items == cached.items));
 }
 
 TEST_CASE("symbol library: schematic caches keep library-only members verbatim") {

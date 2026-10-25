@@ -356,7 +356,9 @@ specification still needs.
   Library text angles in the cache are tenths of a degree, as stored, and
   library text hidden by its effects (including a bare `hide` there) stays a
   hidden `text`, as in symbol libraries. A cached arc in the legacy radius
-  form is converted as in symbol libraries, whatever the schematic version.
+  form is converted as in symbol libraries, whatever the schematic version,
+  and drawing items and pins outside any cached body move into its
+  `LIB-ID_1_1` body.
 * **Kept verbatim:** variant lists, embedded-file records without a name or with
   an unknown type, and every unknown member (including a `uuid` on a library
   pin, which has none, and `tstamp`, which is not a schematic spelling).
@@ -437,7 +439,8 @@ if (const kicad::LibSymbol* r = lib->find("R"))
 * **Kept as written:** body names (`body_unit_and_style()` decodes
   `NAME_UNIT_STYLE`, style 1 being normal; an unfamiliar body name is not
   split), text angles (tenths of a degree), pin numbers (stacked-pin notation
-  is opaque: malformed items are not rejected), associations whose `map`
+  is opaque: malformed items are not rejected; only the older forms below are
+  respelled), associations whose `map`
   names no pin map, and every unknown member. Hidden library text stays a
   `text` primitive in its body; text carrying `uuid`, `locked`,
   `exclude_from_sim`, `fields_autoplaced` or fields is kept whole, verbatim.
@@ -461,7 +464,13 @@ if (const kicad::LibSymbol* r = lib->find("R"))
     `at`/`size` (before 20220328); field `id`s are dropped (any version);
   - drawing items and pins outside any body move into the `NAME_1_1` body
     (created when missing);
-  - a later `pin_map` with the name of an earlier one replaces it;
+  - a shape without `stroke` gets `(stroke (width 0.1524) (type default))`;
+  - a `[...]` pin number before 20250901 (one literal number) becomes a
+    one-item stacked list with `[ ] , - \` escaped (`[1,2]` →
+    `[\[1\,2\]]`), and a backslash in a stacked number before 20260622 is
+    escaped (`[A\B]` → `[A\\B]`);
+  - a later `pin_map` with the name of an earlier one replaces its contents,
+    in the earlier one's place;
   - `{slash}` becomes `/` in symbol names, body names and `extends`;
   - legacy arcs `(radius (at C) (length R) (angles A B))` (before 20211014)
     become start/mid/end: with the coordinates rounded to 1e-6 mm, the
@@ -480,17 +489,16 @@ if (const kicad::LibSymbol* r = lib->find("R"))
 * **Refused conversions** (`SymbolLibrary::upgrade_blockers`, so writing
   fails with `ConversionRefused` until the application clears them): a
   degenerate legacy arc (a missing centre or endpoint, an endpoint at the
-  centre, or both endpoints in the same direction; kept verbatim); a pin number in
-  the stacked form `[...]` before 20250901, or a stacked one containing a
-  backslash before 20260622 (the current format would read either
-  differently).
+  centre, or both endpoints in the same direction; kept verbatim).
 * **Writer policy:** always version 20261015, `generator` (and, when this
   library is the producer, `generator_version`), symbols in model order,
   names and strings quoted, keywords bare, `yes`/`no` booleans; footprint
   associations and pin maps follow the fields and precede the bodies, and
   embedded resources come last. Strict writing also refuses a library pin
-  without `at`, `length`, `name` and `number`, or with a non-cardinal angle,
-  and a shape without `stroke` (both are accepted when read).
+  without `at`, `length`, `name` and `number`, or with a non-cardinal angle
+  (accepted when read). A typed shape without a stroke is written with the
+  default one. `private` fields are accepted at every version and written
+  in the current format.
 
 ## Custom design-rules format (`.kicad_dru`) notes
 
