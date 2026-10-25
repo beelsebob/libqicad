@@ -295,29 +295,31 @@ namespace {
 
 /// Tracks the position of the nlohmann SAX-style callback so duplicate
 /// member names can be reported with a JSON Pointer.
+template <class J>
 class DuplicateKeyTracker {
 public:
     explicit DuplicateKeyTracker(ParseContext& ctx) : ctx_(ctx) {}
 
-    bool operator()(int /*depth*/, Json::parse_event_t event, Json& parsed) {
+    bool operator()(int /*depth*/, typename J::parse_event_t event, J& parsed) {
+        using event_t = typename J::parse_event_t;
         switch (event) {
-        case Json::parse_event_t::object_start: frames_.push_back(Frame{.is_object = true}); break;
-        case Json::parse_event_t::array_start: frames_.push_back(Frame{.is_object = false}); break;
-        case Json::parse_event_t::key: {
+        case event_t::object_start: frames_.push_back(Frame{.is_object = true}); break;
+        case event_t::array_start: frames_.push_back(Frame{.is_object = false}); break;
+        case event_t::key: {
             auto& top = frames_.back();
-            top.key = parsed.get<std::string>();
+            top.key = parsed.template get<std::string>();
             if (!top.keys.insert(top.key).second) {
                 ctx_.report(ErrorCode::DuplicateKey, current_path(),
                             "member name \"" + top.key + "\" appears more than once in the same object");
             }
             break;
         }
-        case Json::parse_event_t::object_end:
-        case Json::parse_event_t::array_end:
+        case event_t::object_end:
+        case event_t::array_end:
             frames_.pop_back();
             element_done();
             break;
-        case Json::parse_event_t::value: element_done(); break;
+        case event_t::value: element_done(); break;
         }
         return true;
     }
@@ -348,17 +350,26 @@ private:
     std::vector<Frame> frames_;
 };
 
+template <class J>
+Result<J> parse_text(std::string_view text, ParseContext& ctx, bool allow_comments) {
+    DuplicateKeyTracker<J> tracker(ctx);
+    try {
+        J document = J::parse(text, std::ref(tracker), /*allow_exceptions=*/true,
+                              /*ignore_comments=*/allow_comments);
+        return document;
+    } catch (const typename J::parse_error& e) {
+        return std::unexpected(Error{ErrorCode::InvalidJson, e.what()});
+    }
+}
+
 } // namespace
 
 Result<Json> parse_json_text(std::string_view text, ParseContext& ctx, bool allow_comments) {
-    DuplicateKeyTracker tracker(ctx);
-    try {
-        Json document = Json::parse(text, std::ref(tracker), /*allow_exceptions=*/true,
-                                    /*ignore_comments=*/allow_comments);
-        return document;
-    } catch (const Json::parse_error& e) {
-        return std::unexpected(Error{ErrorCode::InvalidJson, e.what()});
-    }
+    return parse_text<Json>(text, ctx, allow_comments);
+}
+
+Result<OrderedJson> parse_ordered_json_text(std::string_view text, ParseContext& ctx, bool allow_comments) {
+    return parse_text<OrderedJson>(text, ctx, allow_comments);
 }
 
 } // namespace kicad::detail

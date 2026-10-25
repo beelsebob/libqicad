@@ -41,11 +41,13 @@ add_library(kicad_rw
     src/custom_rules_reader.cpp
     src/custom_rules_writer.cpp
     src/database_library.cpp
+    src/design_block.cpp
     src/drc_expression.cpp
     src/footprint_library.cpp
     src/library_table.cpp
     src/detail/image_resolution.cpp
     src/detail/reader.cpp
+    src/detail/unicode.cpp
     src/detail/writer.cpp
     src/io.cpp
     src/jobset.cpp
@@ -218,6 +220,18 @@ if(KICAD_RW_BUILD_TESTS)
         set_tests_properties(kicad_show_database_library_normalized PROPERTIES PASS_REGULAR_EXPRESSION
                              "\"timeout_seconds\": 5")
         add_test(NAME kicad_rw_tool_database_library COMMAND kicad_rw_tool validate ${dbl_fixture})
+        set(block_library_fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_blocks)
+        add_test(NAME kicad_show_design_block_library COMMAND kicad_show ${block_library_fixture})
+        set_tests_properties(kicad_show_design_block_library PROPERTIES PASS_REGULAR_EXPRESSION
+                             "\"Alpha\" = \"listed after Author\"")
+        add_test(NAME kicad_show_design_block_normalized COMMAND kicad_show --normalized
+                 ${block_library_fixture}/Divider.kicad_block)
+        set_tests_properties(kicad_show_design_block_normalized PROPERTIES PASS_REGULAR_EXPRESSION
+                             "==> Divider.kicad_block/Divider.json <==")
+        add_test(NAME kicad_rw_tool_design_block_library COMMAND kicad_rw_tool validate ${block_library_fixture}
+                 ${block_library_fixture}/Header_Pins.kicad_block)
+        set_tests_properties(kicad_rw_tool_design_block_library PROPERTIES PASS_REGULAR_EXPRESSION
+                             "OK \\(2 design block\\(s\\)\\)")
         add_test(NAME kicad_show_wrong_type COMMAND kicad_show ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_prl)
         set_tests_properties(kicad_show_wrong_type PROPERTIES WILL_FAIL TRUE)
     endif()

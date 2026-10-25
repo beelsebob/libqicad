@@ -1,0 +1,10 @@
+{
+  "description": "Resistive voltage divider with \"tap\" output",
+  "keywords": "divider resistor\tbias",
+  "fields": {
+    "Ratio": "1:2",
+    "Author": "kicad_rw tests",
+    "Alpha": "listed after Author"
+  },
+  "x_future": {"enabled": true, "weights": [1, 2.5]}
+}

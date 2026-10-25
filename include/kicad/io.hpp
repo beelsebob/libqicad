@@ -3,8 +3,8 @@
 // (`.kicad_sch`), symbol library (`.kicad_sym`), custom design-rules
 // (`.kicad_dru`), worksheet (`.kicad_wks`), jobset (`.kicad_jobset`) and
 // database library (`.kicad_dbl`) documents, footprint (`.pretty`) and symbol
-// (`.kicad_symdir`) library directories, and library tables (`fp-lib-table`,
-// `sym-lib-table`).
+// (`.kicad_symdir`) library directories, design blocks (`.kicad_block`) and
+// their libraries, and library tables (`fp-lib-table`, `sym-lib-table`).
 //
 // Every fallible function returns std::expected<T, kicad::Error>.  The
 // single-argument parse/read overloads are strict; the overloads taking
@@ -21,6 +21,7 @@
 #include "kicad/common.hpp"
 #include "kicad/custom_rules.hpp"
 #include "kicad/database_library.hpp"
+#include "kicad/design_block.hpp"
 #include "kicad/footprint_library.hpp"
 #include "kicad/jobset.hpp"
 #include "kicad/library_table.hpp"
@@ -627,5 +628,107 @@ namespace kicad {
 
 /// Every problem strict writing would report for this descriptor.
 [[nodiscard]] std::vector<Error> validate_database_library(const DatabaseLibrary& library);
+
+// --- design blocks (.kicad_block) and their libraries (.kicad_blocks) -----------
+//
+// See design_block.hpp.  Payloads are read and written exactly as standalone
+// .kicad_sch and .kicad_pcb files (ReadOptions and WriteOptions apply to them
+// as there).
+//
+// Metadata (`NAME.json`) is a UTF-8 JSON object, without comments.  Strict
+// reading refuses text that is not JSON, a root that is not an object,
+// duplicate member names, a `description` or `keywords` that is not a
+// string, and a `fields` that is not an object of strings.  Lenient reading
+// reports each of those it can read past: for a duplicate member name the
+// last value is used, a wrongly typed `description`, `keywords` or `fields`
+// is kept verbatim in `extra`, and a field whose value is not a string is
+// dropped.  Writing
+// always produces `description`, `keywords` and `fields` (in order), then the
+// kept members; strict writing refuses what strict reading refuses, and both
+// modes refuse two fields with the same name (DuplicateEntry).
+//
+// Reading a block strictly fails on an invalid name, anything other than a
+// regular file at a payload or metadata name, a block with neither payload,
+// unreadable metadata, and any payload it is asked to read that cannot be
+// read.  Best-effort (lenient) reading records each of those in
+// DesignBlockItem::problems instead and keeps what could be read; the
+// diagnostics hold those of the parts that were read, each naming its file.
+
+[[nodiscard]] Result<DesignBlockMetadata> parse_design_block_metadata(std::string_view text);
+[[nodiscard]] Result<ReadResult<DesignBlockMetadata>> parse_design_block_metadata(std::string_view text,
+                                                                                  const ReadOptions& options);
+[[nodiscard]] Result<std::string> serialize_design_block_metadata(const DesignBlockMetadata& metadata,
+                                                                  const WriteOptions& options = {});
+/// Every problem strict writing would report for this metadata.
+[[nodiscard]] std::vector<Error> validate_design_block_metadata(const DesignBlockMetadata& metadata);
+
+/// Every problem strict writing would report for this block: its metadata,
+/// its payloads, and a block with neither payload.
+[[nodiscard]] std::vector<Error> validate_design_block(const DesignBlock& block);
+
+/// Read the block directory `block_directory`, whose name must end in
+/// ".kicad_block" (ErrorCode::InvalidFileName otherwise).  The block name
+/// comes from the directory name.
+[[nodiscard]] Result<DesignBlockItem> read_design_block(const std::filesystem::path& block_directory);
+[[nodiscard]] Result<ReadResult<DesignBlockItem>> read_design_block(const std::filesystem::path& block_directory,
+                                                                    const ReadOptions& options,
+                                                                    DesignBlockParts parts = {});
+
+/// Create an empty library directory (and any missing parents).  The name
+/// must end in ".kicad_blocks".  An existing directory is accepted as it is.
+[[nodiscard]] Result<void> create_design_block_library(const std::filesystem::path& directory);
+
+/// The blocks of a library directory, sorted by name, without reading them.
+/// Blocks with invalid names are listed too.
+[[nodiscard]] Result<std::vector<DesignBlockMember>> list_design_block_library(
+    const std::filesystem::path& directory);
+
+/// Read every block.  Strictly, the first block that cannot be read fails the
+/// whole read, with an error naming it.  In lenient mode reading is
+/// best-effort: a block whose name is invalid is reported in
+/// DesignBlockLibrary::failures, and other problems are recorded on the
+/// block.  In both modes, names that differ only in case or Unicode
+/// normalization are distinct blocks, reported in
+/// DesignBlockLibrary::portability_warnings.
+[[nodiscard]] Result<DesignBlockLibrary> read_design_block_library(const std::filesystem::path& directory);
+[[nodiscard]] Result<ReadResult<DesignBlockLibrary>> read_design_block_library(
+    const std::filesystem::path& directory, const ReadOptions& options, DesignBlockParts parts = {});
+
+/// Read the block named exactly `name`.  A missing block is an
+/// ErrorCode::IoError; a name that cannot denote a child directory (empty or
+/// containing a path separator or NUL) is an ErrorCode::InvalidArgument.
+[[nodiscard]] Result<DesignBlockItem> read_design_block_library_item(const std::filesystem::path& directory,
+                                                                     std::string_view name);
+[[nodiscard]] Result<ReadResult<DesignBlockItem>> read_design_block_library_item(
+    const std::filesystem::path& directory, std::string_view name, const ReadOptions& options,
+    DesignBlockParts parts = {});
+
+/// Write a block as `directory/name.kicad_block`, canonically: each present
+/// payload as `name.kicad_sch` / `name.kicad_pcb` and always `name.json`.  The
+/// library directory must exist, and `name` must be writable
+/// (is_writable_design_block_name; ErrorCode::InvalidFileName otherwise).
+/// Strict writing refuses a block with neither payload, and everything is
+/// validated before anything is written.
+///
+/// A new block is written into a staging directory beside it and renamed
+/// into place, so it appears complete or not at all.  An existing block is
+/// updated file by file, each file replaced atomically, and a payload file
+/// the new block does not have is removed; any other entry in the block
+/// directory is left alone.  As for write_schematic and write_board, an
+/// existing payload declaring a newer format version is not overwritten (or
+/// removed) unless options allow the downgrade; that is checked before
+/// anything is changed.  When the host filesystem resolves the new directory
+/// name to another block's directory (a case-insensitive one and a name
+/// differing only by case), writing fails with ErrorCode::DuplicateEntry.
+[[nodiscard]] Result<void> write_design_block(const std::filesystem::path& directory, std::string_view name,
+                                              const DesignBlock& block, const WriteOptions& options = {});
+
+/// Delete the block named exactly `name`, found as by
+/// read_design_block_library_item.  Unless `remove_unrelated` is set, a block
+/// directory that also holds anything other than its payload and metadata
+/// files is left untouched and the call fails with
+/// ErrorCode::InvalidArgument listing those entries.
+[[nodiscard]] Result<void> delete_design_block(const std::filesystem::path& directory, std::string_view name,
+                                               bool remove_unrelated = false);
 
 } // namespace kicad

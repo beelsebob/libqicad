@@ -1,9 +1,10 @@
 // kicad_show: read a KiCad project (.kicad_pro), board (.kicad_pcb),
 // footprint (.kicad_mod), schematic (.kicad_sch), symbol library
 // (.kicad_sym), custom design-rules (.kicad_dru), worksheet (.kicad_wks),
-// jobset (.kicad_jobset) or database library (.kicad_dbl) file, a library table (fp-lib-table, sym-lib-table), or a footprint
-// (.pretty) or symbol (.kicad_symdir) library directory, and display its
-// contents.
+// jobset (.kicad_jobset) or database library (.kicad_dbl) file, a library table (fp-lib-table, sym-lib-table), a footprint
+// (.pretty) or symbol (.kicad_symdir) library directory, or a design block
+// (.kicad_block) or design-block library (.kicad_blocks) directory, and
+// display its contents.
 //
 //   kicad_show [--lenient] [--normalized] FILE|DIRECTORY
 //
@@ -2158,7 +2159,8 @@ int usage() {
     std::cerr << "usage: kicad_show [--lenient] [--normalized] "
                  "FILE.kicad_pro|FILE.kicad_pcb|FILE.kicad_mod|FILE.kicad_sch|FILE.kicad_sym|FILE.kicad_dru|FILE.kicad_wks|"
                  "FILE.kicad_jobset|FILE.kicad_dbl|"
-                 "fp-lib-table|sym-lib-table|DIRECTORY.pretty|DIRECTORY.kicad_symdir\n";
+                 "fp-lib-table|sym-lib-table|DIRECTORY.pretty|DIRECTORY.kicad_symdir|DIRECTORY.kicad_block|"
+                 "DIRECTORY.kicad_blocks\n";
     return 2;
 }
 
@@ -2171,6 +2173,82 @@ void print_diagnostics(const std::vector<kicad::Error>& diagnostics) {
 int fail(const kicad::Error& error) {
     std::cerr << kicad::to_string(error.code) << ": " << error.message << '\n';
     return EXIT_FAILURE;
+}
+
+// --- design blocks -------------------------------------------------------------
+
+void show_design_block(Printer& p, const kicad::DesignBlockItem& item) {
+    p.section(std::format("Design block {}", fmt(item.name)), [&] {
+        const auto present = [](bool has) { return has ? "present" : "absent"; };
+        p.line(std::format("schematic: {}, board: {}, metadata: {}", present(item.has_schematic),
+                           present(item.has_board), present(item.has_metadata)));
+        const auto& m = item.block.metadata;
+        p.line("description: " + fmt(m.description));
+        p.line("keywords: " + fmt(m.keywords));
+        if (m.fields.empty()) {
+            p.line("fields: (none)");
+        } else {
+            p.section("Fields (in order)", [&] {
+                for (const auto& field : m.fields) {
+                    p.line(std::format("{} = {}", fmt(field.name), fmt(field.value)));
+                }
+            });
+        }
+        for (const auto& [key, value] : m.extra.items()) {
+            p.line(std::format("[unknown] {}: {}", key, value.dump()));
+        }
+        for (const auto& problem : item.problems) {
+            p.line(std::format("[{} unavailable] {}: {}", kicad::to_string(problem.part),
+                               kicad::to_string(problem.error.code), problem.error.message));
+        }
+        if (item.block.schematic) {
+            show_schematic(p, item.path / (item.name + ".kicad_sch"), *item.block.schematic);
+        }
+        if (item.block.board) {
+            show_board(p, item.path / (item.name + ".kicad_pcb"), *item.block.board);
+        }
+    });
+}
+
+void show_design_block_library(Printer& p, const std::filesystem::path& directory,
+                               const kicad::DesignBlockLibrary& lib) {
+    p.section(std::format("Design block library {}: {} design block(s)", directory.string(), lib.items.size()), [&] {
+        for (const auto& item : lib.items) {
+            show_design_block(p, item);
+        }
+        for (const auto& failure : lib.failures) {
+            p.line(std::format("Design block {} could not be read: {}: {}", fmt(failure.name),
+                               kicad::to_string(failure.error.code), failure.error.message));
+        }
+    });
+}
+
+/// Each file of a block as the library writes it.
+int print_normalized_design_block(const kicad::DesignBlockItem& item, const kicad::WriteOptions& options) {
+    const std::string prefix = "==> " + item.path.filename().string() + "/" + item.name;
+    if (item.block.schematic) {
+        const auto text = kicad::serialize_schematic(*item.block.schematic, options);
+        if (!text) {
+            return fail(text.error());
+        }
+        std::cout << prefix << ".kicad_sch <==\n" << *text;
+    }
+    if (item.block.board) {
+        const auto text = kicad::serialize_board(*item.block.board, options);
+        if (!text) {
+            return fail(text.error());
+        }
+        std::cout << prefix << ".kicad_pcb <==\n" << *text;
+    }
+    const auto text = kicad::serialize_design_block_metadata(item.block.metadata, options);
+    if (!text) {
+        return fail(text.error());
+    }
+    std::cout << prefix << ".json <==\n" << *text;
+    for (const auto& problem : item.problems) {
+        std::cerr << "warning: " << kicad::to_string(problem.error.code) << ": " << problem.error.message << '\n';
+    }
+    return EXIT_SUCCESS;
 }
 
 } // namespace
@@ -2199,6 +2277,40 @@ int main(int argc, char* argv[]) {
     Printer printer(std::cout);
 
     const auto directory_name = file->has_filename() ? *file : file->parent_path();
+    if (std::filesystem::is_directory(*file) && directory_name.extension() == kicad::design_block_suffix) {
+        const auto result = kicad::read_design_block(*file, options);
+        if (!result) {
+            return fail(result.error());
+        }
+        print_diagnostics(result->diagnostics);
+        if (normalized) {
+            return print_normalized_design_block(result->value, write_options);
+        }
+        show_design_block(printer, result->value);
+        return EXIT_SUCCESS;
+    }
+    if (std::filesystem::is_directory(*file) && directory_name.extension() == kicad::design_block_library_suffix) {
+        const auto result = kicad::read_design_block_library(*file, options);
+        if (!result) {
+            return fail(result.error());
+        }
+        print_diagnostics(result->diagnostics);
+        print_diagnostics(result->value.portability_warnings);
+        if (normalized) {
+            for (const auto& item : result->value.items) {
+                if (const int status = print_normalized_design_block(item, write_options); status != EXIT_SUCCESS) {
+                    return status;
+                }
+            }
+            for (const auto& failure : result->value.failures) {
+                std::cerr << "warning: " << kicad::to_string(failure.error.code) << ": " << failure.error.message
+                          << '\n';
+            }
+            return EXIT_SUCCESS;
+        }
+        show_design_block_library(printer, *file, result->value);
+        return EXIT_SUCCESS;
+    }
     if (std::filesystem::is_directory(*file) &&
         directory_name.extension() == kicad::symbol_library_directory_suffix) {
         const auto result = kicad::read_symbol_library_directory(*file, options);

@@ -1181,6 +1181,12 @@ Result<void> write_file_atomically(const std::filesystem::path& path, const std:
     return write_text_file_atomically(path, text);
 }
 
+std::optional<Error> existing_sexpr_version_problem(const std::filesystem::path& path, std::string_view head,
+                                                    std::int64_t supported, std::string_view what,
+                                                    bool allow_downgrade) {
+    return check_existing_sexpr_version(path, head, supported, what, allow_downgrade);
+}
+
 std::vector<Error> validate_symbol_library_member(const SymbolLibrary& library) {
     return validate_library(library, true);
 }

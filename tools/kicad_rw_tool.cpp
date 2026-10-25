@@ -4,11 +4,15 @@
 //   kicad_rw_tool roundtrip [--lenient] INPUT OUTPUT
 //
 // FILE / INPUT / OUTPUT must end in .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_mod, .kicad_sch,
-// .kicad_sym, .kicad_dru, .kicad_wks, .kicad_jobset or .kicad_dbl, be named fp-lib-table or sym-lib-table, or be a library directory: a symbol library if its name ends in
-// .kicad_symdir, a footprint library otherwise.  A footprint file is round-tripped with its
-// board-instance members; a footprint library's items are written in library context into
-// OUTPUT (created if missing), leaving other files there alone.  A symbol library is written
-// into OUTPUT (created if missing) member by member, leaving other files there alone.
+// .kicad_sym, .kicad_dru, .kicad_wks, .kicad_jobset or .kicad_dbl, be named fp-lib-table or sym-lib-table, or be a
+// directory: a design block if its name ends in .kicad_block, a design-block library if it ends in
+// .kicad_blocks, a symbol library if it ends in .kicad_symdir, a footprint library otherwise.  A
+// footprint file is round-tripped with its board-instance members; a footprint library's items are
+// written in library context into OUTPUT (created if missing), leaving other files there alone.  A
+// symbol library is written into OUTPUT (created if missing) member by member, leaving other files
+// there alone.  A design block is written as OUTPUT (named after it); a design-block library's blocks
+// are written into OUTPUT (created if missing), leaving other entries there alone.  A block with
+// problems (lenient mode) is reported and not written.
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -165,8 +169,116 @@ bool process_symbol_directory(const fs::path& input, const std::optional<fs::pat
     return ok;
 }
 
+/// The name of a directory, even when the path ends in a separator.
+fs::path directory_name(const fs::path& path) {
+    return path.has_filename() ? path.filename() : path.parent_path().filename();
+}
+
+/// Prints a block's problems.  Returns whether it had none.
+bool report_block(const kicad::DesignBlockItem& item) {
+    for (const auto& problem : item.problems) {
+        print_error(item.path, problem.error);
+    }
+    return item.problems.empty();
+}
+
+/// Reads the design block at `input`; writes it as `output` when given.
+bool process_design_block(const fs::path& input, const std::optional<fs::path>& output,
+                          const kicad::ReadOptions& options) {
+    auto result = kicad::read_design_block(input, options);
+    if (!result) {
+        print_error(input, result.error());
+        return false;
+    }
+    print_diagnostics(input, *result);
+    if (!report_block(result->value)) {
+        return false;
+    }
+    if (!output) {
+        std::cout << input.string() << ": OK";
+        if (!result->diagnostics.empty()) {
+            std::cout << " (" << result->diagnostics.size() << " problem(s) skipped)";
+        }
+        std::cout << '\n';
+        return true;
+    }
+    const std::string name = directory_name(*output).stem().string();
+    const fs::path library = output->has_filename() ? output->parent_path() : output->parent_path().parent_path();
+    const kicad::WriteOptions write_options{.validation = options.validation};
+    if (auto written = kicad::write_design_block(library.empty() ? fs::path(".") : library, name,
+                                                 result->value.block, write_options);
+        !written) {
+        print_error(*output, written.error());
+        return false;
+    }
+    std::cout << input.string() << " -> " << output->string() << '\n';
+    return true;
+}
+
+/// Reads the design-block library at `input`; writes its blocks into `output`
+/// when given.  Returns success: blocks that could not be read, or only in
+/// part (lenient mode), are failures and are not written.
+bool process_design_block_library(const fs::path& input, const std::optional<fs::path>& output,
+                                  const kicad::ReadOptions& options) {
+    auto result = kicad::read_design_block_library(input, options);
+    if (!result) {
+        print_error(input, result.error());
+        return false;
+    }
+    print_diagnostics(input, *result);
+    for (const auto& warning : result->value.portability_warnings) {
+        std::cerr << input.string() << ": warning: " << kicad::to_string(warning.code) << ": " << warning.message
+                  << '\n';
+    }
+    bool ok = true;
+    for (const auto& failure : result->value.failures) {
+        print_error(failure.path, failure.error);
+        ok = false;
+    }
+    for (const auto& item : result->value.items) {
+        ok = report_block(item) && ok;
+    }
+    if (!output) {
+        if (ok) {
+            std::cout << input.string() << ": OK (" << result->value.items.size() << " design block(s))";
+            if (!result->diagnostics.empty()) {
+                std::cout << " (" << result->diagnostics.size() << " problem(s) skipped)";
+            }
+            std::cout << '\n';
+        }
+        return ok;
+    }
+    std::error_code ec;
+    if (!fs::is_directory(*output, ec)) {
+        if (auto created = kicad::create_design_block_library(*output); !created) {
+            print_error(*output, created.error());
+            return false;
+        }
+    }
+    const kicad::WriteOptions write_options{.validation = options.validation};
+    for (const auto& item : result->value.items) {
+        if (!item.problems.empty()) {
+            continue;
+        }
+        if (auto written = kicad::write_design_block(*output, item.name, item.block, write_options); !written) {
+            print_error(*output, written.error());
+            ok = false;
+        }
+    }
+    if (ok) {
+        std::cout << input.string() << " -> " << output->string() << '\n';
+    }
+    return ok;
+}
+
 bool handle(const fs::path& input, const std::optional<fs::path>& output, const kicad::ReadOptions& options) {
     if (std::error_code ec; fs::is_directory(input, ec)) {
+        if (directory_name(input).extension() == kicad::design_block_suffix) {
+            return process_design_block(input, output, options);
+        }
+        if (directory_name(input).extension() == kicad::design_block_library_suffix) {
+            return process_design_block_library(input, output, options);
+        }
         if (input.extension() == kicad::symbol_library_directory_suffix ||
             (!input.has_filename() && input.parent_path().extension() == kicad::symbol_library_directory_suffix)) {
             return process_symbol_directory(input, output, options);
@@ -298,7 +410,7 @@ int main(int argc, char* argv[]) {
     if (command == "roundtrip" && args.size() == 2) {
         const fs::path input(args[0]);
         const fs::path output(args[1]);
-        if (input.extension() != output.extension() ||
+        if (directory_name(input).extension() != directory_name(output).extension() ||
             kicad::library_table_kind_of(input) != kicad::library_table_kind_of(output)) {
             std::cerr << "input and output must be files of the same type\n";
             return EXIT_FAILURE;
