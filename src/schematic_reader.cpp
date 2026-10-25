@@ -17,6 +17,7 @@
 #include "detail/schematic.hpp"
 #include "detail/sexpr_bind.hpp"
 #include "kicad/schematic.hpp"
+#include "kicad/symbol_library.hpp"
 
 namespace kicad {
 
@@ -83,6 +84,10 @@ std::optional<std::pair<std::int64_t, std::int64_t>> body_unit_and_style(const L
     return std::pair{u, s};
 }
 
+bool is_canonical_symbol_name(std::string_view name) noexcept {
+    return !name.empty() && name.find_first_of("<>\"\\:\t\r\n") == std::string_view::npos;
+}
+
 } // namespace kicad
 
 namespace kicad::detail::sch {
@@ -99,7 +104,8 @@ enum class Context { Sheet, Library };
 
 /// Before 20250318 a literal `~` meant an empty property or pin string.
 std::string untilde(const Ctx& c, std::string text) {
-    if (c.version < sch_versions::literal_tilde && text == "~") {
+    const std::int64_t literal = c.library ? sym_versions::literal_tilde : sch_versions::literal_tilde;
+    if (c.version < literal && text == "~") {
         return {};
     }
     return text;
@@ -107,9 +113,11 @@ std::string untilde(const Ctx& c, std::string text) {
 
 /// The old overbar notation: `~TEXT~` becomes `~{TEXT}`.  An unclosed overbar
 /// is closed at a space, `}`, `)` or the end of the string, and `~~` is one
-/// literal tilde.  A string already beginning `~{` is in the new notation.
-std::string convert_overbar(std::string_view text) {
-    if (text.starts_with("~{")) {
+/// literal tilde.  A schematic string already beginning `~{` is in the new
+/// notation; in a symbol library, so is one containing `~{` anywhere, and a
+/// string that is exactly `~` is left alone.
+std::string convert_overbar(std::string_view text, bool library) {
+    if (text.starts_with("~{") || (library && (text == "~" || text.find("~{") != std::string_view::npos))) {
         return std::string(text);
     }
     std::string out;
@@ -139,10 +147,38 @@ std::string convert_overbar(std::string_view text) {
     return out;
 }
 
-/// Text that used the old overbar notation before 20210606: drawing text,
-/// labels, sheet-pin text, pin names and numbers, and Value fields.
+/// Text that used the old overbar notation before 20210606: in schematics
+/// drawing text, labels, sheet-pin text, pin names and numbers, and Value
+/// fields; in symbol libraries library text, pin names and numbers, and the
+/// Value field (not text boxes, alternate names or other fields).
 std::string overbar_text(const Ctx& c, std::string text) {
-    return c.version < sch_versions::overbar_text ? convert_overbar(text) : text;
+    const std::int64_t modern = c.library ? sym_versions::overbar_text : sch_versions::overbar_text;
+    return c.version < modern ? convert_overbar(text, c.library) : text;
+}
+
+/// Whether a symbol-library primitive begins with the positional bare
+/// `private` flag.
+bool leading_private(const Ctx& c, const List& l) {
+    return c.library && !l.args.empty() && l.args[0].is_atom() && !l.args[0].atom().quoted &&
+           l.args[0].atom().value == "private";
+}
+
+/// Historical symbol libraries may spell `/` as `{slash}` in a top-level
+/// symbol name, a body name or an `extends` name (and nowhere else).
+std::string symbol_name(const Ctx& c, std::string name) {
+    if (!c.library) {
+        return name;
+    }
+    static constexpr std::string_view slash = "{slash}";
+    for (auto at = name.find(slash); at != std::string::npos; at = name.find(slash, at + 1)) {
+        name.replace(at, slash.size(), "/");
+    }
+    return name;
+}
+
+/// Record a conversion an older file needs that cannot be carried out.
+void block_upgrade(Ctx& c, const std::string& path, sexpr::Position position, const std::string& detail) {
+    c.blockers.push_back(Error{ErrorCode::ConversionRefused, where(path, position) + ": " + detail});
 }
 
 /// A Value field's text from an older file.
@@ -244,7 +280,7 @@ constexpr int without_angle = -1;
 
 void effects_member(Ctx& c, Members& m, Opt<Effects>& out) {
     m.on("effects", [&c, &out](const List& e, const std::string& at) {
-        out = effects(c, e, at, /*with_hyperlink=*/true);
+        out = effects(c, e, at, /*schematic=*/true);
         return out.has_value();
     });
 }
@@ -391,6 +427,7 @@ std::size_t xy_count(const std::vector<PathElement>& pts) {
 std::optional<SchGraphic> graphic(Ctx& c, const List& l, const std::string& path, SchShape shape, Context where_) {
     SchGraphic g;
     g.shape = shape;
+    g.is_private = leading_private(c, l);
     Members m(c, l, path);
     const auto point_member = [&](std::string name, Opt<Point>& out) {
         m.on(std::move(name), [&c, &out](const List& p, const std::string& at) {
@@ -425,7 +462,7 @@ std::optional<SchGraphic> graphic(Ctx& c, const List& l, const std::string& path
     m.uuid(g.uuid);
     m.boolean("locked", g.locked, /*legacy=*/true);
     custom_properties(c, m, g.custom_properties);
-    m.run(0, g.extra);
+    m.run(g.is_private ? 1 : 0, g.extra);
     switch (shape) {
     case SchShape::Polyline:
         m.require("pts");
@@ -596,12 +633,14 @@ std::optional<LabelShape> label_shape(Ctx& c, const Node& n, const std::string& 
 }
 
 std::optional<SchText> text(Ctx& c, const List& l, const std::string& path, SchTextKind kind, Context where_) {
-    if (!positional(c, l, path, 0, "the text")) {
+    const std::size_t first = leading_private(c, l) ? 1 : 0;
+    if (!positional(c, l, path, first, "the text")) {
         return std::nullopt;
     }
     SchText t;
     t.kind = kind;
-    t.text = overbar_text(c, l.args[0].atom().value);
+    t.is_private = first == 1;
+    t.text = overbar_text(c, l.args[first].atom().value);
     const bool shaped = kind == SchTextKind::GlobalLabel || kind == SchTextKind::HierarchicalLabel ||
                         kind == SchTextKind::DirectiveLabel;
     Members m(c, l, path);
@@ -620,12 +659,16 @@ std::optional<SchText> text(Ctx& c, const List& l, const std::string& path, SchT
         m.number("length", t.length);
     }
     m.boolean("fields_autoplaced", t.fields_autoplaced, /*legacy=*/true);
-    effects_member(c, m, t.effects);
+    m.on("effects", [&](const List& e, const std::string& at) {
+        // In library text a historical bare `hide` in the effects means hidden.
+        t.effects = effects(c, e, at, /*schematic=*/true, /*bare_hide=*/where_ == Context::Library);
+        return t.effects.has_value();
+    });
     m.uuid(t.uuid);
     property_members(c, m, t.properties);
     m.boolean("locked", t.locked, /*legacy=*/true);
     custom_properties(c, m, t.custom_properties);
-    m.run(1, t.extra);
+    m.run(first + 1, t.extra);
     m.require("at");
     if (shaped) {
         m.require("shape");
@@ -651,7 +694,7 @@ void box_members(Ctx& c, Members& m, T& b, std::optional<Point>& legacy_start, s
     fill_member(c, m, b.fill);
     effects_member(c, m, b.effects);
     m.uuid(b.uuid);
-    if (c.version < sch_versions::text_box_at_size) {
+    if (c.version < (c.library ? sym_versions::text_box_at_size : sch_versions::text_box_at_size)) {
         m.on("start", [&c, &legacy_start](const List& v, const std::string& at) {
             legacy_start = point(c, v, at);
             return legacy_start.has_value();
@@ -677,11 +720,13 @@ bool settle_box_geometry(Ctx& c, Members& m, T& b, const std::optional<Point>& s
 }
 
 std::optional<SchTextBox> text_box(Ctx& c, const List& l, const std::string& path, Context where_) {
-    if (!positional(c, l, path, 0, "the text")) {
+    const std::size_t first = leading_private(c, l) ? 1 : 0;
+    if (!positional(c, l, path, first, "the text")) {
         return std::nullopt;
     }
     SchTextBox b;
-    b.text = l.args[0].atom().value;
+    b.is_private = first == 1;
+    b.text = l.args[first].atom().value;
     Members m(c, l, path);
     std::optional<Point> start;
     std::optional<Point> end;
@@ -689,7 +734,7 @@ std::optional<SchTextBox> text_box(Ctx& c, const List& l, const std::string& pat
     stroke_member(c, m, b.stroke);
     m.boolean("locked", b.locked, /*legacy=*/true);
     custom_properties(c, m, b.custom_properties);
-    m.run(1, b.extra);
+    m.run(first + 1, b.extra);
     settle_box_geometry(c, m, b, start, end);
     if (where_ == Context::Sheet) {
         settle_uuid(c, m, b.uuid, sch_versions::item_uuids, l, path);
@@ -907,7 +952,7 @@ std::optional<BusAlias> bus_alias(Ctx& c, const List& l, const std::string& path
     BusAlias b;
     b.name = l.args[0].atom().value;
     if (old_overbar) {
-        b.name = convert_overbar(b.name);
+        b.name = convert_overbar(b.name, /*library=*/false);
     }
     Members m(c, l, path);
     m.on("members", [&](const List& v, const std::string& at) {
@@ -916,7 +961,7 @@ std::optional<BusAlias> bus_alias(Ctx& c, const List& l, const std::string& path
             b.members = std::move(*list);
             if (old_overbar) {
                 for (auto& member : b.members) {
-                    member = convert_overbar(member);
+                    member = convert_overbar(member, /*library=*/false);
                 }
             }
         }
@@ -1370,7 +1415,35 @@ std::optional<PinText> pin_text(Ctx& c, const List& l, const std::string& path) 
 /// Bare `hide` is the historical form in pin_names, pin_numbers and library
 /// pins before 20241004.
 bool legacy_hide(const Ctx& c) {
-    return c.version < sch_versions::normalized_hide;
+    return c.version < (c.library ? sym_versions::normalized_hide : sch_versions::normalized_hide);
+}
+
+/// Pin numbers are opaque when read, but an older `[...]` number the current
+/// stacked-pin notation would read differently is respelled with its
+/// escapes: before 20250901 it is one literal number, which becomes a
+/// one-item stacked list with `[`, `]`, `,`, `-` and `\` escaped; before
+/// 20260622 a backslash in it was literal, and is escaped.
+std::string upgrade_pin_number(const Ctx& c, std::string number) {
+    if (c.version >= sym_versions::stacked_pin_escapes || number.size() < 2 || !number.starts_with('[') ||
+        !number.ends_with(']')) {
+        return number;
+    }
+    const bool literal = c.version < sym_versions::stacked_pins;
+    std::string out;
+    out.reserve(number.size() + 4);
+    if (literal) {
+        out += '[';
+    }
+    for (const char ch : number) {
+        if (ch == '\\' || (literal && std::string_view("[],-").find(ch) != std::string_view::npos)) {
+            out += '\\';
+        }
+        out += ch;
+    }
+    if (literal) {
+        out += ']';
+    }
+    return out;
 }
 
 std::optional<LibPin> lib_pin(Ctx& c, const List& l, const std::string& path) {
@@ -1420,6 +1493,9 @@ std::optional<LibPin> lib_pin(Ctx& c, const List& l, const std::string& path) {
     if (!m.valid()) {
         return std::nullopt;
     }
+    if (c.library && pin.number) {
+        pin.number->text = upgrade_pin_number(c, std::move(pin.number->text));
+    }
     return pin;
 }
 
@@ -1434,47 +1510,211 @@ void bind_item(Ctx& c, std::vector<Item>& items, const Node& node, F&& bind) {
     }
 }
 
-std::optional<LibSymbolBody> body(Ctx& c, const List& l, const std::string& path) {
-    if (!positional(c, l, path, 0, "a body name")) {
+/// Whether a symbol-library `arc` uses the representation before 20211014:
+/// `(radius (at CX CY) (length R) (angles START END))` with the endpoints,
+/// identified by `length` or `angles`; in a schematic's cache, at any
+/// version.
+bool legacy_arc(const Ctx& c, const List& l) {
+    // A library is selected by its version; a schematic's cache by the form.
+    if (l.head != "arc" || (c.library && c.version >= sym_versions::modern_arcs)) {
+        return false;
+    }
+    const auto ri = child_index(l, "radius");
+    if (!ri) {
+        return false;
+    }
+    const List& radius = l.args[*ri].list();
+    return child_index(radius, "length").has_value() || child_index(radius, "angles").has_value();
+}
+
+/// `(HEAD X Y)` among the children of `l`, without reporting.
+std::optional<Point> quiet_point(const List& l, std::string_view head) {
+    const auto i = child_index(l, head);
+    if (!i) {
         return std::nullopt;
     }
-    LibSymbolBody b;
-    b.name = l.args[0].atom().value;
-    Members m(c, l, path);
+    const List& p = l.args[*i].list();
+    if (p.args.size() != 2 || !p.args[0].is_atom() || !p.args[1].is_atom() || p.args[0].atom().quoted ||
+        p.args[1].atom().quoted || !sexpr::is_number(p.args[0].atom().value) ||
+        !sexpr::is_number(p.args[1].atom().value)) {
+        return std::nullopt;
+    }
+    const auto value = [](const std::string& text) {
+        double v = 0.0;
+        const std::string_view t = text.front() == '+' ? std::string_view(text).substr(1) : std::string_view(text);
+        const auto r = std::from_chars(t.data(), t.data() + t.size(), v);
+        return r.ec == std::errc{} && std::isfinite(v) ? std::optional(v) : std::nullopt;
+    };
+    const auto x = value(p.args[0].atom().value);
+    const auto y = value(p.args[1].atom().value);
+    if (!x || !y) {
+        return std::nullopt;
+    }
+    return Point{*x, *y};
+}
+
+/// A legacy library arc in the current representation.  The coordinates are
+/// first rounded to 1e-6 mm.  On the circle about C with radius |CE|, in the
+/// positive (counter-clockwise, Y-up) direction, the sweep from E to S is
+/// selected, or the sweep from S to E when that one exceeds 180 degrees (at
+/// exactly 180 degrees E to S is kept); the midpoint lies halfway along it,
+/// rounded to 1e-6 mm.  `start` and `end` keep their rounded values; `length`
+/// and `angles` play no part, and the radii are not compared.  std::nullopt
+/// when C, S or E is missing, C equals S or E, or S and E have the same
+/// radial direction (a zero sweep).
+std::optional<List> upgrade_legacy_arc(const List& arc) {
+    const auto round = [](double v) { return std::round(v * 1e6) / 1e6; };
+    const auto ri = child_index(arc, "radius");
+    const auto s = quiet_point(arc, "start");
+    const auto e = quiet_point(arc, "end");
+    const auto centre = quiet_point(arc.args[*ri].list(), "at");
+    if (!s || !e || !centre) {
+        return std::nullopt;
+    }
+    const Point c{round(centre->x), round(centre->y)};
+    const Point start{round(s->x), round(s->y)};
+    const Point end{round(e->x), round(e->y)};
+    const double sx = start.x - c.x;
+    const double sy = start.y - c.y;
+    const double ex = end.x - c.x;
+    const double ey = end.y - c.y;
+    const double rs = std::hypot(sx, sy);
+    const double r = std::hypot(ex, ey);
+    if (r == 0.0 || rs == 0.0) {
+        return std::nullopt;
+    }
+    const double cross = ex * sy - ey * sx; // > 0: the sweep from E to S is under 180 degrees
+    const double dot = ex * sx + ey * sy;
+    double mx = 0.0;
+    double my = 0.0;
+    if (cross == 0.0) {
+        if (dot > 0.0) {
+            return std::nullopt; // a zero sweep
+        }
+        mx = -ey / r; // exactly 180 degrees: E to S, a quarter turn on from E
+        my = ex / r;
+    } else {
+        // Either way the selected sweep is under 180 degrees, bisected by
+        // the sum of the two unit vectors.
+        mx = sx / rs + ex / r;
+        my = sy / rs + ey / r;
+        const double n = std::hypot(mx, my);
+        mx /= n;
+        my /= n;
+    }
+    List out = arc;
+    const auto set_point = [&out](std::string_view head, const Point& p) {
+        List& l = std::get<List>(out.args[*child_index(out, head)].value);
+        List rounded(l.head);
+        rounded.position = l.position;
+        rounded.number(p.x);
+        rounded.number(p.y);
+        l = std::move(rounded);
+    };
+    set_point("start", start);
+    set_point("end", end);
+    List mid("mid");
+    mid.position = arc.args[*ri].position();
+    mid.number(round(c.x + r * mx));
+    mid.number(round(c.y + r * my));
+    out.args[*ri] = Node(std::move(mid));
+    return out;
+}
+
+/// A library-symbol shape, in a library or a schematic's cache: one without
+/// a stroke has the default stroke (0.1524 mm, type default).
+std::optional<SchGraphic> library_shape(Ctx& c, const List& l, const std::string& path, SchShape shape) {
+    auto g = graphic(c, l, path, shape, Context::Library);
+    if (g && !g->stroke) {
+        g->stroke = Stroke{.width = default_shape_stroke_width, .type = StrokeType::Default, .color = {}, .extra = {}};
+    }
+    return g;
+}
+
+/// Graphics, text, text boxes and pins, appended to `items` in order.  A
+/// legacy library arc is converted to the current representation; one that
+/// cannot be is kept verbatim and blocks writing.
+template <class Item>
+void draw_item_members(Ctx& c, Members& m, std::vector<Item>& items) {
     static constexpr std::array<std::string_view, 7> shapes = {"polyline", "arc",     "circle",     "rectangle",
                                                                "bezier",   "ellipse", "ellipse_arc"};
     for (const std::string_view head : shapes) {
         m.on(
             std::string(head),
-            [&c, &b](const List& v, const std::string& at) {
-                bind_item<LibBodyItem, SchGraphic>(
-                    c, b.items, Node(v), [&] { return graphic(c, v, at, *shape_of(v.head), Context::Library); });
+            [&c, &items](const List& v, const std::string& at) {
+                if (legacy_arc(c, v)) {
+                    const auto upgraded = upgrade_legacy_arc(v);
+                    if (!upgraded) {
+                        block_upgrade(c, at, v.position,
+                                      "a legacy arc (before format " + std::to_string(sym_versions::modern_arcs) +
+                                          ") whose centre and endpoints define no arc");
+                        items.emplace_back(Node(v));
+                        return true;
+                    }
+                    bind_item<Item, SchGraphic>(
+                        c, items, Node(v), [&] { return library_shape(c, *upgraded, at, SchShape::Arc); });
+                    return true;
+                }
+                bind_item<Item, SchGraphic>(
+                    c, items, Node(v), [&] { return library_shape(c, v, at, *shape_of(v.head)); });
                 return true;
             },
             true);
     }
     m.on(
         "text",
-        [&c, &b](const List& v, const std::string& at) {
-            bind_item<LibBodyItem, SchText>(c, b.items, Node(v),
-                                            [&] { return text(c, v, at, SchTextKind::Text, Context::Library); });
+        [&c, &items](const List& v, const std::string& at) {
+            // Graphic text does not validly carry these: such a text is kept
+            // whole, never partially typed.
+            static constexpr std::array<std::string_view, 5> extensions = {"uuid", "locked", "exclude_from_sim",
+                                                                           "fields_autoplaced", "property"};
+            if (std::ranges::any_of(extensions, [&v](std::string_view h) { return child_index(v, h).has_value(); })) {
+                items.emplace_back(Node(v));
+                return true;
+            }
+            bind_item<Item, SchText>(c, items, Node(v),
+                                     [&] { return text(c, v, at, SchTextKind::Text, Context::Library); });
             return true;
         },
         true);
     m.on(
         "text_box",
-        [&c, &b](const List& v, const std::string& at) {
-            bind_item<LibBodyItem, SchTextBox>(c, b.items, Node(v), [&] { return text_box(c, v, at, Context::Library); });
+        [&c, &items](const List& v, const std::string& at) {
+            bind_item<Item, SchTextBox>(c, items, Node(v), [&] { return text_box(c, v, at, Context::Library); });
             return true;
         },
         true);
     m.on(
         "pin",
-        [&c, &b](const List& v, const std::string& at) {
-            bind_item<LibBodyItem, LibPin>(c, b.items, Node(v), [&] { return lib_pin(c, v, at); });
+        [&c, &items](const List& v, const std::string& at) {
+            bind_item<Item, LibPin>(c, items, Node(v), [&] { return lib_pin(c, v, at); });
             return true;
         },
         true);
+}
+
+std::optional<LibSymbolBody> body(Ctx& c, const List& l, const std::string& path) {
+    if (!positional(c, l, path, 0, "a body name")) {
+        return std::nullopt;
+    }
+    LibSymbolBody b;
+    b.name = symbol_name(c, l.args[0].atom().value);
+    Members m(c, l, path);
+    if (c.library) {
+        m.string("unit_name", b.unit_name);
+    }
+    draw_item_members(c, m, b.items);
+    if (c.library) {
+        // Fields are symbol-level: one in a body is invalid (kept leniently).
+        m.on(
+            "property",
+            [&c](const List& v, const std::string& at) {
+                c.pc.report(ErrorCode::InvalidValue, where(at, v.position),
+                            "a field (property) is not valid inside a body; fields belong to the symbol");
+                return false;
+            },
+            true);
+    }
     m.run(1, [&b](const Node& n) { b.items.emplace_back(n); });
     if (!m.valid()) {
         return std::nullopt;
@@ -1482,69 +1722,182 @@ std::optional<LibSymbolBody> body(Ctx& c, const List& l, const std::string& path
     return b;
 }
 
+/// `(jumper_pin_groups (PIN-NUMBER ...) ...)`.  The groups are lists without
+/// a head keyword: a group beginning with a quoted pin number is read with an
+/// empty head, one beginning with an unquoted pin number has it as its head.
+std::optional<std::vector<StringList>> jumper_pin_groups(Ctx& c, const List& l, const std::string& path) {
+    std::vector<StringList> out;
+    for (std::size_t i = 0; i < l.args.size(); ++i) {
+        const Node& n = l.args[i];
+        const std::string at = path + "/" + std::to_string(i);
+        if (!n.is_list()) {
+            c.pc.report(ErrorCode::InvalidValue, where(at, n.position()),
+                        "(jumper_pin_groups ...) contains lists of pin numbers, found " + describe(n));
+            return std::nullopt;
+        }
+        const List& g = n.list();
+        if (!arity(c, g, at, 0, g.args.size())) {
+            return std::nullopt;
+        }
+        StringList group;
+        if (!g.head.empty()) {
+            group.push_back(g.head);
+        }
+        for (const auto& a : g.args) {
+            group.push_back(a.atom().value);
+        }
+        if (group.empty()) {
+            c.pc.report(ErrorCode::InvalidDimensions, where(at, g.position),
+                        "a jumper pin group lists one or more pin numbers");
+            return std::nullopt;
+        }
+        out.push_back(std::move(group));
+    }
+    return out;
+}
+
+std::optional<AssociatedFootprints> associated_footprints(Ctx& c, const List& l, const std::string& path) {
+    AssociatedFootprints out;
+    Members m(c, l, path);
+    m.on(
+        "footprint",
+        [&](const List& v, const std::string& at) {
+            if (!positional(c, v, at, 0, "a footprint library identifier")) {
+                return false;
+            }
+            AssociatedFootprint f;
+            f.footprint = v.args[0].atom().value;
+            Members fm(c, v, at);
+            fm.string("map", f.map);
+            fm.run(1, f.extra);
+            if (!fm.valid()) {
+                return false;
+            }
+            out.footprints.push_back(std::move(f));
+            return true;
+        },
+        /*repeatable=*/true);
+    m.run(0, out.extra);
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return out;
+}
+
+std::optional<SymbolPinMaps> pin_maps(Ctx& c, const List& l, const std::string& path) {
+    SymbolPinMaps out;
+    Members m(c, l, path);
+    m.on(
+        "pin_map",
+        [&](const List& v, const std::string& at) {
+            if (!positional(c, v, at, 0, "a pin map name")) {
+                return false;
+            }
+            SymbolPinMap map;
+            map.name = v.args[0].atom().value;
+            Members mm(c, v, at);
+            mm.on(
+                "entry",
+                [&](const List& e, const std::string& eat) {
+                    if (!arity(c, e, eat, 2, 2)) {
+                        return false;
+                    }
+                    map.entries.push_back(SymbolPinMapEntry{e.args[0].atom().value, e.args[1].atom().value});
+                    return true;
+                },
+                /*repeatable=*/true);
+            mm.run(1, map.extra);
+            if (!mm.valid()) {
+                return false;
+            }
+            // Map names are unique: a later list of the same name replaces
+            // the earlier one's contents, in the earlier one's place.
+            const auto earlier = std::ranges::find(out.maps, map.name, &SymbolPinMap::name);
+            if (earlier != out.maps.end()) {
+                *earlier = std::move(map);
+            } else {
+                out.maps.push_back(std::move(map));
+            }
+            return true;
+        },
+        /*repeatable=*/true);
+    m.run(0, out.extra);
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return out;
+}
+
+std::optional<std::vector<EmbeddedFileEntry>> embedded_files(Ctx& c, const List& l, const std::string& path);
+
+/// The members only the symbol-library specification gives layouts for.
+/// A derived symbol's canonical members are only the associations, pin maps
+/// and embedded resources among them.
+void library_members(Ctx& c, Members& m, LibSymbol& s, bool derived) {
+    m.on("associated_footprints", [&](const List& v, const std::string& at) {
+        s.associated_footprints = associated_footprints(c, v, at);
+        return s.associated_footprints.has_value();
+    });
+    m.on("pin_maps", [&](const List& v, const std::string& at) {
+        s.pin_maps = pin_maps(c, v, at);
+        return s.pin_maps.has_value();
+    });
+    m.boolean("embedded_fonts", s.embedded_fonts, /*legacy=*/false);
+    m.on("embedded_files", [&](const List& v, const std::string& at) {
+        s.embedded_files = embedded_files(c, v, at); // old checksums are kept verbatim
+        return s.embedded_files.has_value();
+    });
+    if (derived) {
+        return;
+    }
+    m.on("jumper_pin_groups", [&](const List& v, const std::string& at) {
+        s.jumper_pin_groups = jumper_pin_groups(c, v, at);
+        return s.jumper_pin_groups.has_value();
+    });
+}
+
+/// Validate a local symbol name: nonempty, without `<`, `>`, `"`, `\`, `:`,
+/// tab, CR or LF.
+bool check_symbol_name(Ctx& c, const std::string& name, std::string_view what, const List& l,
+                       const std::string& path) {
+    if (is_canonical_symbol_name(name)) {
+        return true;
+    }
+    c.pc.report(ErrorCode::InvalidValue, where(path, l.position),
+                std::string(what) + " \"" + name +
+                    "\" is not a valid symbol name (nonempty, without < > \" \\ : tab, CR or LF)");
+    return false;
+}
+
 std::optional<LibSymbol> lib_symbol(Ctx& c, const List& l, const std::string& path) {
     if (!positional(c, l, path, 0, "a library identifier")) {
         return std::nullopt;
     }
     LibSymbol s;
-    s.lib_id = l.args[0].atom().value;
+    s.lib_id = symbol_name(c, l.args[0].atom().value);
+    // A library reads a qualified `Lib:Part` as its local name `Part`; `Lib:`
+    // is an external lookup nickname.  Bodies named after the qualified name
+    // are renamed with it.
+    std::string qualified;
+    if (const auto colon = s.lib_id.find(':'); c.library && colon != std::string::npos) {
+        qualified = s.lib_id;
+        s.lib_id.erase(0, colon + 1);
+    }
+    if (c.library && !check_symbol_name(c, s.lib_id, "symbol name", l, path)) {
+        return std::nullopt;
+    }
+    const bool derived = c.library && child_index(l, "extends").has_value();
     Members m(c, l, path);
-    m.string("extends", s.extends);
-    m.on("power", [&](const List& v, const std::string& at) {
-        if (!arity(c, v, at, 0, 1)) {
-            return false;
+    m.on("extends", [&](const List& v, const std::string& at) {
+        s.extends = single_string(c, v, at);
+        if (s.extends) {
+            s.extends = symbol_name(c, std::move(*s.extends));
+            if (c.library && !check_symbol_name(c, *s.extends, "the parent name", v, at)) {
+                return false;
+            }
         }
-        if (v.args.empty()) {
-            s.power = PowerKind::Global; // (power) with no value means global
-            return true;
-        }
-        s.power = keyword<PowerKind>(c, v.args[0], at, {{"global", PowerKind::Global}, {"local", PowerKind::Local}});
-        return s.power.has_value();
+        return s.extends.has_value();
     });
-    m.on("pin_names", [&](const List& v, const std::string& at) {
-        PinNames pn;
-        Members pm(c, v, at);
-        pm.number("offset", pn.offset);
-        pm.boolean("hide", pn.hide, legacy_hide(c));
-        pm.run(0, pn.extra);
-        if (!pm.valid()) {
-            return false;
-        }
-        s.pin_names = std::move(pn);
-        return true;
-    });
-    m.on("pin_numbers", [&](const List& v, const std::string& at) {
-        PinNumbers pn;
-        Members pm(c, v, at);
-        pm.boolean("hide", pn.hide, legacy_hide(c));
-        pm.run(0, pn.extra);
-        if (!pm.valid()) {
-            return false;
-        }
-        s.pin_numbers = std::move(pn);
-        return true;
-    });
-    m.on("body_styles", [&](const List& v, const std::string& at) {
-        if (!arity(c, v, at, 0, v.args.size())) {
-            return false;
-        }
-        BodyStyles styles;
-        std::size_t first = 0;
-        if (!v.args.empty() && !v.args[0].atom().quoted && v.args[0].atom().value == "demorgan") {
-            styles.demorgan = true;
-            first = 1;
-        }
-        for (std::size_t i = first; i < v.args.size(); ++i) {
-            styles.names.push_back(v.args[i].atom().value);
-        }
-        s.body_styles = std::move(styles);
-        return true;
-    });
-    m.boolean("exclude_from_sim", s.exclude_from_sim, /*legacy=*/false);
-    m.boolean("in_bom", s.in_bom, /*legacy=*/false);
-    m.boolean("on_board", s.on_board, /*legacy=*/false);
-    m.boolean("in_pos_files", s.in_pos_files, /*legacy=*/false);
-    m.boolean("duplicate_pin_numbers_are_jumpers", s.duplicate_pin_numbers_are_jumpers, /*legacy=*/false);
     m.on(
         "property",
         [&c, &s](const List& v, const std::string& at) {
@@ -1552,16 +1905,123 @@ std::optional<LibSymbol> lib_symbol(Ctx& c, const List& l, const std::string& pa
             return true;
         },
         true);
-    m.on(
-        "symbol",
-        [&c, &s](const List& v, const std::string& at) {
-            bind_item<LibSymbolItem, LibSymbolBody>(c, s.items, Node(v), [&] { return body(c, v, at); });
+    // The assembly and simulation flags have their ordinary meaning on a
+    // derived symbol too.
+    m.boolean("exclude_from_sim", s.exclude_from_sim, /*legacy=*/false);
+    m.boolean("in_bom", s.in_bom, /*legacy=*/false);
+    m.boolean("on_board", s.on_board, /*legacy=*/false);
+    m.boolean("in_pos_files", s.in_pos_files, /*legacy=*/false);
+    std::vector<LibBodyItem> root_items;
+    if (c.library) {
+        library_members(c, m, s, derived);
+    }
+    // A derived symbol's other members are non-canonical extension material:
+    // kept verbatim in place, never applied.
+    if (!derived) {
+        m.on("power", [&](const List& v, const std::string& at) {
+            if (!arity(c, v, at, 0, 1)) {
+                return false;
+            }
+            if (v.args.empty()) {
+                s.power = PowerKind::Global; // (power) with no value means global
+                return true;
+            }
+            s.power = keyword<PowerKind>(c, v.args[0], at, {{"global", PowerKind::Global}, {"local", PowerKind::Local}});
+            return s.power.has_value();
+        });
+        m.on("pin_names", [&](const List& v, const std::string& at) {
+            PinNames pn;
+            Members pm(c, v, at);
+            pm.number("offset", pn.offset);
+            pm.boolean("hide", pn.hide, legacy_hide(c));
+            pm.run(0, pn.extra);
+            if (!pm.valid()) {
+                return false;
+            }
+            s.pin_names = std::move(pn);
             return true;
-        },
-        true);
+        });
+        m.on("pin_numbers", [&](const List& v, const std::string& at) {
+            PinNumbers pn;
+            Members pm(c, v, at);
+            pm.boolean("hide", pn.hide, legacy_hide(c));
+            pm.run(0, pn.extra);
+            if (!pm.valid()) {
+                return false;
+            }
+            s.pin_numbers = std::move(pn);
+            return true;
+        });
+        m.on("body_styles", [&](const List& v, const std::string& at) {
+            if (!arity(c, v, at, 0, v.args.size())) {
+                return false;
+            }
+            BodyStyles styles;
+            std::size_t first = 0;
+            if (!v.args.empty() && !v.args[0].atom().quoted && v.args[0].atom().value == "demorgan") {
+                styles.demorgan = true;
+                first = 1;
+            }
+            for (std::size_t i = first; i < v.args.size(); ++i) {
+                styles.names.push_back(v.args[i].atom().value);
+            }
+            s.body_styles = std::move(styles);
+            return true;
+        });
+        m.boolean("duplicate_pin_numbers_are_jumpers", s.duplicate_pin_numbers_are_jumpers, /*legacy=*/false);
+        draw_item_members(c, m, root_items); // compatible input: items outside any body
+        m.on(
+            "symbol",
+            [&c, &s](const List& v, const std::string& at) {
+                bind_item<LibSymbolItem, LibSymbolBody>(c, s.items, Node(v), [&] { return body(c, v, at); });
+                return true;
+            },
+            true);
+    }
     m.run(1, [&s](const Node& n) { s.items.emplace_back(n); });
     if (!m.valid()) {
         return std::nullopt;
+    }
+    if (derived) {
+        return s; // a derived symbol's bodies are kept verbatim
+    }
+    if (!qualified.empty()) {
+        for (auto& item : s.items) {
+            if (auto* b = std::get_if<LibSymbolBody>(&item); b && b->name.starts_with(qualified + "_")) {
+                LibSymbolBody renamed = *b;
+                renamed.name = s.lib_id + b->name.substr(qualified.size());
+                if (body_unit_and_style(s, renamed)) {
+                    b->name = std::move(renamed.name);
+                }
+            }
+        }
+    }
+    // Drawing items and pins outside any body belong to unit 1, style 1, in
+    // libraries and caches: they move into that body (created after the
+    // others when missing).
+    if (!root_items.empty()) {
+        const std::string name = s.lib_id + "_1_1";
+        auto it = std::ranges::find_if(s.items, [&](const LibSymbolItem& item) {
+            const auto* b = std::get_if<LibSymbolBody>(&item);
+            return b != nullptr && b->name == name;
+        });
+        if (it == s.items.end()) {
+            s.items.emplace_back(LibSymbolBody{name, std::nullopt, {}});
+            it = std::prev(s.items.end());
+        }
+        auto& unit = std::get<LibSymbolBody>(*it);
+        unit.items.insert(unit.items.end(), std::make_move_iterator(root_items.begin()),
+                          std::make_move_iterator(root_items.end()));
+    }
+    // Before 20250827 body styles were not reliably declared: an actual
+    // alternate (style 2) body declares the De Morgan style.
+    if (c.library && c.version < sym_versions::explicit_body_styles && !s.body_styles &&
+        std::ranges::any_of(s.items, [&s](const LibSymbolItem& item) {
+            const auto* b = std::get_if<LibSymbolBody>(&item);
+            const auto unit_style = b ? body_unit_and_style(s, *b) : std::nullopt;
+            return unit_style && unit_style->second == 2;
+        })) {
+        s.body_styles = BodyStyles{.demorgan = true, .names = {}};
     }
     return s;
 }
@@ -1892,6 +2352,91 @@ void upgrade_spellings(Ctx& c, List& root, const std::string& path) {
     }
 }
 
+// --- symbol libraries ----------------------------------------------------------
+
+/// From 20240529 `|` may not appear in an unquoted atom of a symbol library,
+/// except as the literal delimiter atoms of embedded-file data (checked when
+/// it is bound).
+void check_library_bars(Ctx& c, const List& l, const std::string& path, bool embedded_file = false) {
+    List atoms(l.head);
+    atoms.position = l.position;
+    for (const auto& n : l.args) {
+        if (c.pc.failed()) {
+            return;
+        }
+        if (!n.is_list()) {
+            atoms.args.push_back(n);
+            continue;
+        }
+        const List& child = n.list();
+        if (embedded_file && child.head == "data") {
+            continue;
+        }
+        check_library_bars(c, child, path + "/" + child.head, l.head == "embedded_files" && child.head == "file");
+    }
+    check_bars(c, atoms, path, sym_versions::bar_delimits_atoms);
+}
+
+/// Before 20260826 a bold stroke font's `thickness` was its rendered width;
+/// the current format stores the base width, which bold text renders at 1.6
+/// times.  The stored width is rounded to a whole internal unit (1e-6 mm),
+/// then divided by 1.6 and rounded to the nearest unit again.  A font without a `face`, or with `KiCad
+/// Font` or `Default Font`, is a stroke font; other faces are outline fonts.
+void base_bold_thickness(Ctx& c, List& font, const std::string& path) {
+    bool bold = false;
+    for (const auto& a : font.args) {
+        if (a.is_atom() && !a.atom().quoted && a.atom().value == "bold") {
+            bold = true;
+        } else if (a.is_list() && a.list().head == "bold") {
+            bold = a.list().args.empty() || (a.list().args[0].is_atom() && (a.list().args[0].atom().value == "yes" ||
+                                                                             a.list().args[0].atom().value == "true"));
+        }
+    }
+    if (const auto fi = child_index(font, "face")) {
+        const List& face = font.args[*fi].list();
+        const bool stroke = face.args.size() == 1 && face.args[0].is_atom() &&
+                            (face.args[0].atom().value == "KiCad Font" || face.args[0].atom().value == "Default Font");
+        if (!stroke) {
+            return; // an outline font
+        }
+    }
+    const auto ti = child_index(font, "thickness");
+    if (!bold || !ti) {
+        return;
+    }
+    List& thickness = std::get<List>(font.args[*ti].value);
+    const auto rendered = single_number(c, thickness, path + "/thickness");
+    if (!rendered) {
+        return;
+    }
+    const auto pos = thickness.position;
+    thickness = List("thickness");
+    thickness.position = pos;
+    // In internal units the base is exactly rendered * 5 / 8: rounded to the
+    // nearest unit (an exact half away from zero), then at least two units.
+    const auto units = static_cast<std::int64_t>(std::llround(*rendered * 1e6));
+    const std::int64_t base = units > 0 ? (units * 5 + 4) / 8 : 0;
+    thickness.number(static_cast<double>(std::max<std::int64_t>(base, 2)) / 1e6);
+}
+
+/// Apply base_bold_thickness() to every font in the tree.
+void upgrade_fonts(Ctx& c, List& l, const std::string& path) {
+    for (auto& n : l.args) {
+        if (c.pc.failed()) {
+            return;
+        }
+        if (!n.is_list()) {
+            continue;
+        }
+        List& child = std::get<List>(n.value);
+        const std::string at = path + "/" + child.head;
+        if (child.head == "font") {
+            base_bold_thickness(c, child, at);
+        }
+        upgrade_fonts(c, child, at);
+    }
+}
+
 } // namespace
 
 std::optional<Schematic> bind_schematic(Ctx& c, const List& root) {
@@ -2094,6 +2639,138 @@ std::optional<Schematic> bind_schematic(Ctx& c, const List& root) {
     upgrade_instances(c, s);
     s.upgrade_blockers = std::move(c.blockers);
     return s;
+}
+
+std::optional<SymbolLibrary> bind_symbol_library(Ctx& c, const List& root) {
+    const std::string path = "kicad_symbol_lib";
+    if (root.head != "kicad_symbol_lib") {
+        c.pc.report(ErrorCode::InvalidValue, where(path, root.position),
+                    "the document must be a (kicad_symbol_lib ...) list, found (" + root.head + " ...)");
+        return std::nullopt;
+    }
+    std::optional<std::int64_t> version;
+    for (const auto& n : root.args) {
+        if (n.is_list() && n.list().head == "version") {
+            if (version) {
+                c.pc.report(ErrorCode::DuplicateEntry, where(path + "/version", n.position()),
+                            "(version ...) may appear only once");
+                return std::nullopt;
+            }
+            version = single_integer(c, n.list(), path + "/version");
+            if (!version) {
+                return std::nullopt;
+            }
+        }
+    }
+    if (!version) {
+        c.pc.report(ErrorCode::MissingRequiredField, where(path, root.position),
+                    "(kicad_symbol_lib ...) requires a (version ...) member");
+        return std::nullopt;
+    }
+    if (*version > sym_versions::current) {
+        c.pc.report(ErrorCode::UnsupportedVersion, where(path + "/version", root.position),
+                    "format version " + std::to_string(*version) + " is newer than the newest supported version " +
+                        std::to_string(sym_versions::current));
+        if (c.pc.failed()) {
+            return std::nullopt;
+        }
+    }
+    c.version = *version;
+    check_headless(c, root, path, "jumper_pin_groups");
+    if (c.version >= sym_versions::bar_delimits_atoms) {
+        check_library_bars(c, root, path);
+    }
+    if (c.pc.failed()) {
+        return std::nullopt;
+    }
+    List current = root;
+    if (c.version < sym_versions::font_base_thickness) {
+        upgrade_fonts(c, current, path);
+        if (c.pc.failed()) {
+            return std::nullopt;
+        }
+    }
+
+    SymbolLibrary lib;
+    lib.version = *version;
+    std::set<std::string> header_seen;
+    std::set<std::string> names; // symbols defined so far
+    std::size_t index = 0;
+    for (const auto& n : current.args) {
+        if (c.pc.failed()) {
+            return std::nullopt;
+        }
+        if (!n.is_list()) {
+            lib.symbols.emplace_back(n); // comments
+            continue;
+        }
+        const List& l = n.list();
+        if (l.head == "version") {
+            continue;
+        }
+        if (l.head == "generator" || l.head == "generator_version" || l.head == "host") {
+            const std::string at = path + "/" + l.head;
+            if (!header_seen.insert(l.head).second) {
+                c.pc.report(ErrorCode::DuplicateEntry, where(at, l.position), "(" + l.head + " ...) may appear only once");
+                lib.symbols.emplace_back(n);
+                continue;
+            }
+            if (l.head == "host") {
+                // (host eeschema [HOST-VERSION]): kept, not written
+                if (!arity(c, l, at, 1, 2)) {
+                    if (!c.pc.failed()) {
+                        lib.symbols.emplace_back(n);
+                    }
+                    continue;
+                }
+                lib.host = LegacyHost{l.args[0].atom().value, std::nullopt};
+                if (l.args.size() == 2) {
+                    lib.host->version = l.args[1].atom().value;
+                }
+                continue;
+            }
+            auto value = single_string(c, l, at);
+            if (!value) {
+                if (!c.pc.failed()) {
+                    lib.symbols.emplace_back(n);
+                }
+                continue;
+            }
+            (l.head == "generator" ? lib.generator : lib.generator_version) = std::move(value);
+            continue;
+        }
+        if (l.head != "symbol") {
+            lib.symbols.emplace_back(n); // forms this library does not type
+            continue;
+        }
+        const std::string at = path + "/symbol[" + std::to_string(index++) + "]";
+        auto s = lib_symbol(c, l, at);
+        if (!s) {
+            if (!c.pc.failed()) {
+                lib.symbols.emplace_back(n);
+            }
+            continue;
+        }
+        if (names.contains(s->lib_id)) {
+            c.pc.report(ErrorCode::DuplicateEntry, where(at, l.position),
+                        "symbol \"" + s->lib_id + "\" is defined more than once");
+            lib.symbols.emplace_back(n);
+            continue;
+        }
+        if (s->extends && !names.contains(*s->extends)) {
+            // Kept typed (leniently): the relationship is data, not something to repair.
+            c.pc.report(ErrorCode::InvalidValue, where(at + "/extends", l.position),
+                        "symbol \"" + s->lib_id + "\" extends \"" + *s->extends +
+                            "\", which is not defined before it in this library");
+        }
+        names.insert(s->lib_id);
+        lib.symbols.emplace_back(std::move(*s));
+    }
+    if (c.pc.failed()) {
+        return std::nullopt;
+    }
+    lib.upgrade_blockers = std::move(c.blockers);
+    return lib;
 }
 
 } // namespace kicad::detail::sch

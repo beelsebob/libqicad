@@ -199,7 +199,8 @@ public:
             }
             l.add(std::move(j));
         }
-        opt_string(l, "hyperlink", e.hyperlink);
+        opt_bool(l, "hide", e.hide);
+        opt_string(l, "href", e.hyperlink);
         extra(l, e.extra);
         return l;
     }

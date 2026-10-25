@@ -3,8 +3,8 @@
 //   kicad_rw_tool validate [--lenient] FILE...
 //   kicad_rw_tool roundtrip [--lenient] INPUT OUTPUT
 //
-// FILE / INPUT / OUTPUT must end in .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_mod, .kicad_sch or
-// .kicad_dru.  A footprint is round-tripped with its board-instance members.
+// FILE / INPUT / OUTPUT must end in .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_mod, .kicad_sch,
+// .kicad_sym or .kicad_dru.  A footprint is round-tripped with its board-instance members.
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -114,6 +114,14 @@ bool handle(const fs::path& input, const std::optional<fs::path>& output, const 
                 return kicad::write_schematic(p, v, o);
             });
     }
+    if (extension == ".kicad_sym") {
+        return process_file<kicad::SymbolLibrary>(
+            input, output, options,
+            [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::read_symbol_library(p, o); },
+            [](const fs::path& p, const kicad::SymbolLibrary& v, const kicad::WriteOptions& o) {
+                return kicad::write_symbol_library(p, v, o);
+            });
+    }
     if (extension == ".kicad_dru") {
         return process_file<kicad::CustomRules>(
             input, output, options,
@@ -123,7 +131,7 @@ bool handle(const fs::path& input, const std::optional<fs::path>& output, const 
             });
     }
     std::cerr << input.string()
-              << ": not a .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_mod, .kicad_sch or .kicad_dru file\n";
+              << ": not a .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_mod, .kicad_sch, .kicad_sym or .kicad_dru file\n";
     return false;
 }
 

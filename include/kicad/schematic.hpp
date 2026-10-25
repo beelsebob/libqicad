@@ -111,6 +111,8 @@ enum class SchShape { Polyline, Arc, Circle, Rectangle, Bezier, Ellipse, Ellipse
 ///   EllipseArc: as Ellipse plus start_angle and end_angle
 struct SchGraphic {
     SchShape shape = SchShape::Polyline;
+    /// `(SHAPE private ...)`: library-internal artwork (symbol libraries).
+    bool is_private = false;
     Opt<std::vector<PathElement>> pts;
     Opt<Point> start;
     Opt<Point> mid;
@@ -196,8 +198,17 @@ enum class LabelShape { Input, Output, Bidirectional, TriState, Passive, Dot, Ro
 /// `text` and the labels: `(KIND "TEXT" ...)`.  Label angles must be
 /// cardinal when written.  Text from files before 20210606 has its `~TEXT~`
 /// overbars converted to `~{TEXT}`.
+///
+/// In a library symbol (in a symbol library, or cached in a schematic's
+/// `lib_symbols`) the angle of a `text` is stored, and held here, in tenths
+/// of a degree; library text is hidden by `(hide yes)` in its effects (or a
+/// historical bare `hide` there).  Library text carrying `uuid`, `locked`,
+/// `exclude_from_sim`, `fields_autoplaced` or fields is not valid graphic
+/// text and is kept whole, verbatim.
 struct SchText {
     SchTextKind kind = SchTextKind::Text;
+    /// `(text private "TEXT" ...)`: library-internal artwork (symbol libraries).
+    bool is_private = false;
     std::string text;
     Opt<bool> exclude_from_sim; ///< `text`
     Placement at;               ///< Required, with an angle.
@@ -228,6 +239,8 @@ struct Margins {
 /// Older `(start)`/`(end)` boxes are converted to `at` (angle 0) and `size`
 /// on read.
 struct SchTextBox {
+    /// `(text_box private "TEXT" ...)`: library-internal artwork (symbol libraries).
+    bool is_private = false;
     std::string text;
     Opt<bool> exclude_from_sim;
     Placement at;
@@ -442,7 +455,7 @@ struct SchSymbol {
     std::string lib_id;
     Placement at;
     Opt<std::int64_t> unit;       ///< 0 selects common artwork.
-    Opt<std::int64_t> body_style; ///< 0 is the normal body style.
+    Opt<std::int64_t> body_style; ///< 1 is normal, 2 the De Morgan alternative when present.
     Opt<Mirror> mirror;
     Opt<bool> exclude_from_sim;
     Opt<bool> in_bom;
@@ -498,6 +511,30 @@ struct SchSheet {
 };
 
 // ---------------------------------------------------------------------------
+// Embedded files
+// ---------------------------------------------------------------------------
+
+enum class EmbeddedFileType { Datasheet, Font, Model, Worksheet, Other };
+
+/// `(file (name N) (type TYPE) [(data | CHUNK... |)] (checksum C))` in
+/// `embedded_files`.  `data` holds the base64 chunks between the literal `|`
+/// atoms; concatenated and decoded they are the compressed payload.  The
+/// checksum applies to the decoded file and is never recomputed.
+struct EmbeddedFile {
+    std::string name;
+    EmbeddedFileType type = EmbeddedFileType::Other;
+    Opt<StringList> data;
+    Opt<std::string> checksum;
+    Extra extra;
+
+    friend bool operator==(const EmbeddedFile&, const EmbeddedFile&) = default;
+};
+
+/// A child of `embedded_files`: a typed file, or a record kept verbatim
+/// (one without a name or of an unknown type, and comments).
+using EmbeddedFileEntry = std::variant<EmbeddedFile, sexpr::Node>;
+
+// ---------------------------------------------------------------------------
 // Library symbols
 // ---------------------------------------------------------------------------
 
@@ -550,9 +587,14 @@ using LibBodyItem = std::variant<SchGraphic, SchText, SchTextBox, LibPin, sexpr:
 
 /// A nested `(symbol BODY-NAME ...)` body.  The name encodes the unit and
 /// body style as `LIBRARY-ID_UNIT_STYLE`, where LIBRARY-ID is the complete
-/// cached ID (library prefix included); see body_unit_and_style().
+/// cached ID (library prefix included); see body_unit_and_style().  Unit 0 is
+/// common to all units; style 1 is normal, style 2 the De Morgan alternate
+/// when `body_styles` declares it, and later styles the declared names.
 struct LibSymbolBody {
     std::string name;
+    /// `(unit_name NAME)`: the unit's display name (typed in symbol
+    /// libraries; kept in `items` in a schematic's cache).
+    Opt<std::string> unit_name;
     std::vector<LibBodyItem> items;
 
     friend bool operator==(const LibSymbolBody&, const LibSymbolBody&) = default;
@@ -585,11 +627,59 @@ struct BodyStyles {
     friend bool operator==(const BodyStyles&, const BodyStyles&) = default;
 };
 
+/// `(footprint FOOTPRINT-LIBRARY-ID [(map MAP-NAME)])` in `associated_footprints`.
+struct AssociatedFootprint {
+    std::string footprint;
+    Opt<std::string> map; ///< Names one of the symbol's pin maps.
+    Extra extra;
+
+    friend bool operator==(const AssociatedFootprint&, const AssociatedFootprint&) = default;
+};
+
+/// `(associated_footprints (footprint ...) ...)`
+struct AssociatedFootprints {
+    std::vector<AssociatedFootprint> footprints;
+    Extra extra; ///< Other children, kept verbatim.
+
+    friend bool operator==(const AssociatedFootprints&, const AssociatedFootprints&) = default;
+};
+
+/// `(entry PIN-NUMBER PAD-NUMBER)`: both are strings, not necessarily numeric.
+struct SymbolPinMapEntry {
+    std::string pin;
+    std::string pad;
+
+    friend bool operator==(const SymbolPinMapEntry&, const SymbolPinMapEntry&) = default;
+};
+
+/// `(pin_map MAP-NAME (entry ...) ...)`: a named pin-to-pad relation.
+struct SymbolPinMap {
+    std::string name;
+    std::vector<SymbolPinMapEntry> entries;
+    Extra extra;
+
+    friend bool operator==(const SymbolPinMap&, const SymbolPinMap&) = default;
+};
+
+/// `(pin_maps (pin_map ...) ...)`
+struct SymbolPinMaps {
+    std::vector<SymbolPinMap> maps;
+    Extra extra; ///< Other children, kept verbatim.
+
+    friend bool operator==(const SymbolPinMaps&, const SymbolPinMaps&) = default;
+};
+
 /// A child of a library symbol: a property, a body, or kept verbatim
-/// (associated footprints, pin maps, comments, ...).
+/// (comments and unknown members).  Drawing items and pins outside any body (compatible input for unit 1, style 1) are moved
+/// into the `NAME_1_1` body when read.
 using LibSymbolItem = std::variant<SchProperty, LibSymbolBody, sexpr::Node>;
 
-/// A cached library definition: `(symbol "LIB-ID" ...)` in `lib_symbols`.
+/// A library symbol definition: `(symbol "NAME" ...)` in a symbol library,
+/// or `(symbol "LIB-ID" ...)` cached in a schematic's `lib_symbols`.
+///
+/// The members from `jumper_pin_groups` on have layouts in the symbol-library
+/// specification and are typed in symbol libraries; in a schematic's cache
+/// they are kept verbatim in `items`.  They are written whenever present.
 struct LibSymbol {
     std::string lib_id;
     Opt<std::string> extends;
@@ -603,7 +693,15 @@ struct LibSymbol {
     Opt<bool> on_board;
     Opt<bool> in_pos_files;
     Opt<bool> duplicate_pin_numbers_are_jumpers;
+    /// Properties, bodies and other children in document order.
     std::vector<LibSymbolItem> items;
+    /// `(jumper_pin_groups ("1" "2") ...)`: pins that may share a number as
+    /// jumpers, one list of pin numbers per group.
+    Opt<std::vector<StringList>> jumper_pin_groups;
+    Opt<AssociatedFootprints> associated_footprints;
+    Opt<SymbolPinMaps> pin_maps;
+    Opt<bool> embedded_fonts;
+    Opt<std::vector<EmbeddedFileEntry>> embedded_files;
 
     friend bool operator==(const LibSymbol&, const LibSymbol&) = default;
 };
@@ -615,30 +713,6 @@ struct LibSymbol {
 
 /// A child of `lib_symbols`: a definition, or kept verbatim.
 using LibraryEntry = std::variant<LibSymbol, sexpr::Node>;
-
-// ---------------------------------------------------------------------------
-// Embedded files
-// ---------------------------------------------------------------------------
-
-enum class EmbeddedFileType { Datasheet, Font, Model, Worksheet, Other };
-
-/// `(file (name N) (type TYPE) [(data | CHUNK... |)] (checksum C))` in
-/// `embedded_files`.  `data` holds the base64 chunks between the literal `|`
-/// atoms; concatenated and decoded they are the compressed payload.  The
-/// checksum applies to the decoded file and is never recomputed.
-struct EmbeddedFile {
-    std::string name;
-    EmbeddedFileType type = EmbeddedFileType::Other;
-    Opt<StringList> data;
-    Opt<std::string> checksum;
-    Extra extra;
-
-    friend bool operator==(const EmbeddedFile&, const EmbeddedFile&) = default;
-};
-
-/// A child of `embedded_files`: a typed file, or a record kept verbatim
-/// (one without a name or of an unknown type, and comments).
-using EmbeddedFileEntry = std::variant<EmbeddedFile, sexpr::Node>;
 
 // ---------------------------------------------------------------------------
 // Document

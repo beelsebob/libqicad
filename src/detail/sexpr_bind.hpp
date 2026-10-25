@@ -550,12 +550,18 @@ inline std::optional<Justify> justify(BindContext& c, const List& l, const std::
     return j;
 }
 
+/// `schematic`: also type the schematic and symbol-library members `hide`
+/// and `href`; `bare_hide`: a bare `hide` atom means hidden.
 inline std::optional<Effects> effects(BindContext& c, const List& l, const std::string& path,
-                                      bool with_hyperlink = false) {
+                                      bool schematic = false, bool bare_hide = false) {
     Effects e;
     Members m(c, l, path);
-    if (with_hyperlink) {
-        m.string("hyperlink", e.hyperlink);
+    if (schematic) {
+        m.boolean("hide", e.hide, /*legacy=*/false);
+        if (bare_hide) {
+            m.on_atom("hide", [&e] { e.hide = true; });
+        }
+        m.string("href", e.hyperlink);
     }
     m.on("font", [&](const List& f, const std::string& p) {
         auto v = font(c, f, p);
@@ -770,20 +776,23 @@ inline void split_bars(BindContext& c, List& l, const std::string& path) {
     l.args = std::move(out);
 }
 
-/// Refuse lists without a head keyword, except the pad-number groups of
-/// `jumper_pad_groups` (documents parsed with allow_headless_lists).
-inline void check_headless(BindContext& c, const List& l, const std::string& path) {
+/// Refuse lists without a head keyword, except the number groups directly
+/// inside `allowed_parent` (`jumper_pad_groups` in footprints,
+/// `jumper_pin_groups` in symbols), in documents parsed with
+/// allow_headless_lists.
+inline void check_headless(BindContext& c, const List& l, const std::string& path,
+                           std::string_view allowed_parent = "jumper_pad_groups") {
     for (const auto& a : l.args) {
         if (c.pc.failed() || !a.is_list()) {
             continue;
         }
         const List& child = a.list();
-        if (child.head.empty() && l.head != "jumper_pad_groups") {
+        if (child.head.empty() && l.head != allowed_parent) {
             c.pc.report(ErrorCode::InvalidSyntax, where(path, child.position),
                         "a list must begin with a head atom");
             continue;
         }
-        check_headless(c, child, path + "/" + (child.head.empty() ? std::string("()") : child.head));
+        check_headless(c, child, path + "/" + (child.head.empty() ? std::string("()") : child.head), allowed_parent);
     }
 }
 

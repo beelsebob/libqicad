@@ -1,6 +1,7 @@
 // Reading, writing and validating KiCad project (`.kicad_pro`), local state
 // (`.kicad_prl`), board (`.kicad_pcb`), footprint (`.kicad_mod`), schematic
-// (`.kicad_sch`) and custom design-rules (`.kicad_dru`) documents.
+// (`.kicad_sch`), symbol library (`.kicad_sym`) and custom design-rules
+// (`.kicad_dru`) documents.
 //
 // Every fallible function returns std::expected<T, kicad::Error>.  The
 // single-argument parse/read overloads are strict; the overloads taking
@@ -19,6 +20,7 @@
 #include "kicad/project.hpp"
 #include "kicad/schematic.hpp"
 #include "kicad/sexpr.hpp"
+#include "kicad/symbol_library.hpp"
 
 namespace kicad {
 
@@ -181,6 +183,43 @@ namespace kicad {
 
 /// Every problem strict writing would report for this Schematic.
 [[nodiscard]] std::vector<Error> validate_schematic(const Schematic& schematic);
+
+// --- .kicad_sym -------------------------------------------------------------
+//
+// Versions up to sym_versions::current are read, older ones converted where
+// the specification defines a conversion (conversions it requires but does
+// not define are recorded in SymbolLibrary::upgrade_blockers, which make
+// writing fail).  A newer version fails strictly and is read with a
+// diagnostic in lenient mode.  Writing always declares sym_versions::current.
+
+[[nodiscard]] Result<SymbolLibrary> parse_symbol_library(std::string_view text);
+[[nodiscard]] Result<ReadResult<SymbolLibrary>> parse_symbol_library(std::string_view text,
+                                                                     const ReadOptions& options);
+
+/// Interpret already-parsed top-level nodes (one `kicad_symbol_lib` list,
+/// plus optional comments) as a symbol library.  Lists without a head are
+/// accepted only as the groups of `jumper_pin_groups`.
+[[nodiscard]] Result<ReadResult<SymbolLibrary>> symbol_library_from_sexpr(const std::vector<sexpr::Node>& document,
+                                                                          const ReadOptions& options = {});
+
+/// Read a file whose name ends in ".kicad_sym".
+[[nodiscard]] Result<SymbolLibrary> read_symbol_library(const std::filesystem::path& path);
+[[nodiscard]] Result<ReadResult<SymbolLibrary>> read_symbol_library(const std::filesystem::path& path,
+                                                                    const ReadOptions& options);
+
+[[nodiscard]] Result<std::vector<sexpr::Node>> symbol_library_to_sexpr(const SymbolLibrary& library,
+                                                                       const WriteOptions& options = {});
+[[nodiscard]] Result<std::string> serialize_symbol_library(const SymbolLibrary& library,
+                                                           const WriteOptions& options = {});
+
+/// Write atomically to a file whose name ends in ".kicad_sym".  An existing
+/// file declaring a newer format version is not overwritten unless options
+/// allow the downgrade.
+[[nodiscard]] Result<void> write_symbol_library(const std::filesystem::path& path, const SymbolLibrary& library,
+                                                const WriteOptions& options = {});
+
+/// Every problem strict writing would report for this SymbolLibrary.
+[[nodiscard]] std::vector<Error> validate_symbol_library(const SymbolLibrary& library);
 
 // --- .kicad_dru -------------------------------------------------------------
 //

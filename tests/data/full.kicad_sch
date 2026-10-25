@@ -59,7 +59,7 @@
 	(ellipse_arc (center 0 0) (major_radius 5) (minor_radius 3) (rotation_angle 30) (start_angle 0) (end_angle 90)
 		(stroke (width 0.2) (type solid)) (uuid "a0000000-0000-4000-8000-000000000019"))
 	(text "Note: \"quoted\"" (exclude_from_sim no) (at 10 10 0)
-		(effects (font (size 1.27 1.27)) (justify left) (hyperlink "https://example.com"))
+		(effects (font (size 1.27 1.27)) (justify left) (href "https://example.com"))
 		(uuid "a0000000-0000-4000-8000-000000000020"))
 	(label "SDA" (at 90 50 0) (fields_autoplaced yes) (effects (font (size 1.27 1.27)) (justify left bottom))
 		(uuid "a0000000-0000-4000-8000-000000000021") (locked yes) (custom_property "bus" "I2C"))
