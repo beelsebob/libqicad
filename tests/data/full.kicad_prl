@@ -1,0 +1,37 @@
+{
+  "meta": { "version": 7, "filename": "full.kicad_prl" },
+  "board": {
+    "visible_layers": "00000000_00000000_00000008_82002663",
+    "visible_items": ["vias", "pads", "zones"],
+    "active_layer": 0,
+    "active_layer_preset": "",
+    "high_contrast_mode": 0,
+    "net_color_mode": 1,
+    "zone_display_mode": 0,
+    "auto_track_width": true,
+    "prototype_zone_fills": false,
+    "hidden_nets": ["GND"],
+    "hidden_netclasses": [],
+    "opacity": { "tracks": 1.0, "vias": 1.0, "pads": 1.0, "zones": 0.6, "images": 0.6, "shapes": 1.0 },
+    "selection_filter": {
+      "lockedItems": false, "footprints": true, "text": true, "tracks": true, "vias": true, "pads": true,
+      "graphics": true, "zones": true, "keepouts": true, "dimensions": true, "gridItems": true, "otherItems": true
+    }
+  },
+  "schematic": {
+    "selection_filter": {
+      "lockedItems": false, "symbols": true, "text": true, "wires": true, "labels": true, "pins": true,
+      "graphics": true, "images": true, "ruleAreas": true, "otherItems": true
+    },
+    "hierarchy_collapsed": []
+  },
+  "project": {
+    "files": [
+      { "name": "full.kicad_sch", "open": true,
+        "window": { "size_x": 1200, "size_y": 800, "pos_x": -10, "pos_y": 20, "display": 0, "maximized": false } }
+    ]
+  },
+  "open_jobsets": ["release.kicad_jobset"],
+  "net_inspector_panel": { "filter_text": "", "col_order": [0, 1, 2], "expanded_rows": [] },
+  "git": { "repo_username": "someone", "repo_type": "", "integration_disabled": false }
+}

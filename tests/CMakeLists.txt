@@ -1,0 +1,16 @@
+add_executable(kicad_rw_tests
+    test_main.cpp
+    test_project.cpp
+    test_local_state.cpp
+    test_validation.cpp
+    test_files.cpp
+    test_sexpr.cpp
+    test_board.cpp
+    test_schematic.cpp)
+
+target_link_libraries(kicad_rw_tests PRIVATE kicad_rw::kicad_rw)
+target_compile_definitions(kicad_rw_tests PRIVATE
+    KICAD_RW_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+kicad_rw_set_warnings(kicad_rw_tests)
+
+add_test(NAME kicad_rw_tests COMMAND kicad_rw_tests)

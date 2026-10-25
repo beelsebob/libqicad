@@ -1,0 +1,1692 @@
+// S-expression tree -> Schematic, with validation and version upgrades.
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <map>
+#include <optional>
+#include <random>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "detail/schematic.hpp"
+#include "detail/sexpr_bind.hpp"
+#include "kicad/schematic.hpp"
+
+namespace kicad {
+
+std::string new_uuid() {
+    thread_local std::mt19937_64 engine{std::random_device{}()};
+    std::uniform_int_distribution<std::uint64_t> dist;
+    const std::uint64_t hi = (dist(engine) & 0xFFFFFFFFFFFF0FFFULL) | 0x0000000000004000ULL; // version 4
+    const std::uint64_t lo = (dist(engine) & 0x3FFFFFFFFFFFFFFFULL) | 0x8000000000000000ULL; // variant 1
+    static constexpr std::string_view digits = "0123456789abcdef";
+    std::string out;
+    out.reserve(36);
+    for (int i = 0; i < 32; ++i) {
+        const std::uint64_t word = i < 16 ? hi : lo;
+        const int shift = 60 - 4 * (i % 16);
+        out.push_back(digits[(word >> shift) & 0xFU]);
+        if (i == 7 || i == 11 || i == 15 || i == 19) {
+            out.push_back('-');
+        }
+    }
+    return out;
+}
+
+Opt<std::string> SchSheet::sheet_name() const {
+    for (const auto& p : properties) {
+        if (p.name == "Sheetname") {
+            return p.value;
+        }
+    }
+    return std::nullopt;
+}
+
+Opt<std::string> SchSheet::sheet_file() const {
+    for (const auto& p : properties) {
+        if (p.name == "Sheetfile") {
+            return p.value;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<std::pair<std::int64_t, std::int64_t>> body_unit_and_style(const LibSymbol& symbol,
+                                                                         const LibSymbolBody& body) {
+    // LIBRARY-ID_UNIT_STYLE with decimal UNIT and STYLE.
+    const std::string prefix = symbol.lib_id + "_";
+    if (!body.name.starts_with(prefix)) {
+        return std::nullopt;
+    }
+    const std::string_view rest = std::string_view(body.name).substr(prefix.size());
+    const auto sep = rest.find('_');
+    if (sep == std::string_view::npos) {
+        return std::nullopt;
+    }
+    const std::string_view unit = rest.substr(0, sep);
+    const std::string_view style = rest.substr(sep + 1);
+    if (!detail::is_decimal_digits(unit) || !detail::is_decimal_digits(style)) {
+        return std::nullopt;
+    }
+    std::int64_t u = 0;
+    std::int64_t s = 0;
+    if (std::from_chars(unit.data(), unit.data() + unit.size(), u).ec != std::errc{} ||
+        std::from_chars(style.data(), style.data() + style.size(), s).ec != std::errc{}) {
+        return std::nullopt;
+    }
+    return std::pair{u, s};
+}
+
+} // namespace kicad
+
+namespace kicad::detail::sch {
+
+using namespace kicad::detail::sx;
+
+namespace {
+
+/// Where a uuid is mandatory: on the sheet itself, or optional inside a
+/// library definition / container.
+enum class Context { Sheet, Library };
+
+// --- shared forms --------------------------------------------------------------
+
+/// Before 20250318 a literal `~` meant an empty property or pin string.
+std::string untilde(const Ctx& c, std::string text) {
+    if (c.version < sch_versions::literal_tilde && text == "~") {
+        return {};
+    }
+    return text;
+}
+
+/// After the members were read: allocate a UUID for an object that predates
+/// UUIDs for its kind, or report one missing from a newer file.
+void settle_uuid(Ctx& c, Members& m, Opt<std::string>& uuid, std::int64_t introduced, const List& l,
+                 const std::string& path) {
+    if (uuid || c.pc.failed()) {
+        return;
+    }
+    if (c.version < introduced) {
+        uuid = new_uuid(); // stable from now on
+        return;
+    }
+    c.pc.report(ErrorCode::MissingRequiredField, where(path, l.position),
+                "(" + l.head + " ...) requires a (uuid ...) member in a file of format " + std::to_string(c.version));
+    m.invalidate();
+}
+
+void custom_properties(Ctx& c, Members& m, CustomProperties& out) {
+    m.on(
+        "custom_property",
+        [&c, &out](const List& l, const std::string& at) {
+            if (!arity(c, l, at, 2, 2)) {
+                return false;
+            }
+            out.push_back(CustomProperty{l.args[0].atom().value, l.args[1].atom().value});
+            return true;
+        },
+        /*repeatable=*/true);
+}
+
+std::optional<SchFill> sch_fill(Ctx& c, const List& l, const std::string& path) {
+    SchFill f;
+    Members m(c, l, path);
+    m.on("type", [&](const List& t, const std::string& at) {
+        if (!arity(c, t, at, 1, 1)) {
+            return false;
+        }
+        f.type = keyword<SchFillType>(c, t.args[0], at,
+                                      {{"none", SchFillType::None},
+                                       {"outline", SchFillType::Outline},
+                                       {"background", SchFillType::Background},
+                                       {"color", SchFillType::Color},
+                                       {"hatch", SchFillType::Hatch},
+                                       {"reverse_hatch", SchFillType::ReverseHatch},
+                                       {"cross_hatch", SchFillType::CrossHatch}});
+        return f.type.has_value();
+    });
+    m.on("color", [&](const List& t, const std::string& at) {
+        f.color = color(c, t, at);
+        return f.color.has_value();
+    });
+    m.run(0, f.extra);
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return f;
+}
+
+/// `(at X Y ANGLE)` where the layout requires the angle.
+std::optional<Placement> placement_with_angle(Ctx& c, const List& l, const std::string& path) {
+    if (!arity(c, l, path, 3, 3)) {
+        return std::nullopt;
+    }
+    return placement(c, l, path);
+}
+
+/// `(at X Y)` where the layout omits the angle (sheets, images).
+std::optional<Placement> placement_without_angle(Ctx& c, const List& l, const std::string& path) {
+    if (!arity(c, l, path, 2, 2)) {
+        return std::nullopt;
+    }
+    return placement(c, l, path);
+}
+
+void at_member(Ctx& c, Members& m, Placement& out, int angle) {
+    m.on("at", [&c, &out, angle](const List& l, const std::string& at) {
+        const auto v = angle > 0   ? placement_with_angle(c, l, at)
+                       : angle < 0 ? placement_without_angle(c, l, at)
+                                   : placement(c, l, at);
+        if (v) {
+            out = *v;
+        }
+        return v.has_value();
+    });
+}
+constexpr int with_angle = 1;
+constexpr int any_angle = 0;
+constexpr int without_angle = -1;
+
+void effects_member(Ctx& c, Members& m, Opt<Effects>& out) {
+    m.on("effects", [&c, &out](const List& e, const std::string& at) {
+        out = effects(c, e, at, /*with_hyperlink=*/true);
+        return out.has_value();
+    });
+}
+
+void stroke_member(Ctx& c, Members& m, Opt<Stroke>& out) {
+    m.on("stroke", [&c, &out](const List& s, const std::string& at) {
+        out = stroke(c, s, at);
+        return out.has_value();
+    });
+}
+
+void fill_member(Ctx& c, Members& m, Opt<SchFill>& out) {
+    m.on("fill", [&c, &out](const List& s, const std::string& at) {
+        out = sch_fill(c, s, at);
+        return out.has_value();
+    });
+}
+
+void size_member(Ctx& c, Members& m, Size& out) {
+    m.on("size", [&c, &out](const List& v, const std::string& at) {
+        const auto p = point(c, v, at);
+        if (p) {
+            out = Size{p->x, p->y};
+        }
+        return p.has_value();
+    });
+}
+
+void margins_member(Ctx& c, Members& m, Opt<Margins>& out) {
+    m.on("margins", [&c, &out](const List& v, const std::string& at) {
+        if (!arity(c, v, at, 4, 4)) {
+            return false;
+        }
+        std::array<double, 4> values{};
+        for (std::size_t i = 0; i < 4; ++i) {
+            const auto n = number(c, v.args[i], at);
+            if (!n) {
+                return false;
+            }
+            values[i] = *n;
+        }
+        out = Margins{values[0], values[1], values[2], values[3]};
+        return true;
+    });
+}
+
+/// The assembly/simulation booleans, always explicit yes/no.
+template <class T>
+void assembly_flags(Members& m, T& t) {
+    m.boolean("exclude_from_sim", t.exclude_from_sim, /*legacy=*/false);
+    m.boolean("in_bom", t.in_bom, /*legacy=*/false);
+    m.boolean("on_board", t.on_board, /*legacy=*/false);
+    m.boolean("dnp", t.dnp, /*legacy=*/false);
+}
+
+std::optional<SchProperty> property(Ctx& c, const List& l, const std::string& path) {
+    SchProperty p;
+    std::size_t first = 0;
+    if (!l.args.empty() && l.args[0].is_atom() && !l.args[0].atom().quoted && l.args[0].atom().value == "private") {
+        p.is_private = true;
+        first = 1;
+    }
+    if (!positional(c, l, path, first, "a property name") || !positional(c, l, path, first + 1, "a property value")) {
+        return std::nullopt;
+    }
+    p.name = l.args[first].atom().value;
+    p.value = untilde(c, l.args[first + 1].atom().value);
+    Members m(c, l, path);
+    at_member(c, m, p.at, with_angle);
+    m.boolean("hide", p.hide, /*legacy=*/false);
+    m.boolean("show_name", p.show_name, /*legacy=*/true);
+    m.boolean("do_not_autoplace", p.do_not_autoplace, /*legacy=*/true);
+    effects_member(c, m, p.effects);
+    custom_properties(c, m, p.custom_properties);
+    if (c.version < sch_versions::field_id_legacy) {
+        m.on("id", [](const List&, const std::string&) { return true; }); // legacy field id: dropped
+    }
+    m.run(first + 2, p.extra);
+    m.require("at");
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return p;
+}
+
+void property_members(Ctx& c, Members& m, std::vector<SchProperty>& out) {
+    m.on(
+        "property",
+        [&c, &out](const List& l, const std::string& at) {
+            auto p = property(c, l, at);
+            if (p) {
+                out.push_back(std::move(*p));
+            }
+            return p.has_value();
+        },
+        /*repeatable=*/true);
+}
+
+// --- graphics ------------------------------------------------------------------
+
+std::optional<SchShape> shape_of(std::string_view head) {
+    if (head == "polyline") return SchShape::Polyline;
+    if (head == "arc") return SchShape::Arc;
+    if (head == "circle") return SchShape::Circle;
+    if (head == "rectangle") return SchShape::Rectangle;
+    if (head == "bezier") return SchShape::Bezier;
+    if (head == "ellipse") return SchShape::Ellipse;
+    if (head == "ellipse_arc") return SchShape::EllipseArc;
+    return std::nullopt;
+}
+
+std::optional<LineEnding> line_ending(Ctx& c, const List& l, const std::string& path) {
+    if (!positional(c, l, path, 0, "a line-ending style")) {
+        return std::nullopt;
+    }
+    LineEnding e;
+    const auto style = keyword<LineEndingStyle>(c, l.args[0], path,
+                                                {{"arrow", LineEndingStyle::Arrow},
+                                                 {"circle", LineEndingStyle::Circle},
+                                                 {"square", LineEndingStyle::Square},
+                                                 {"arrow_open", LineEndingStyle::ArrowOpen},
+                                                 {"none", LineEndingStyle::None}});
+    if (!style) {
+        return std::nullopt;
+    }
+    e.style = *style;
+    Members m(c, l, path);
+    m.number("length", e.length);
+    m.number("width", e.width);
+    stroke_member(c, m, e.stroke);
+    m.run(1, e.extra);
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return e;
+}
+
+std::size_t xy_count(const std::vector<PathElement>& pts) {
+    return static_cast<std::size_t>(
+        std::ranges::count_if(pts, [](const PathElement& e) { return std::holds_alternative<Point>(e); }));
+}
+
+std::optional<SchGraphic> graphic(Ctx& c, const List& l, const std::string& path, SchShape shape, Context where_) {
+    SchGraphic g;
+    g.shape = shape;
+    Members m(c, l, path);
+    const auto point_member = [&](std::string name, Opt<Point>& out) {
+        m.on(std::move(name), [&c, &out](const List& p, const std::string& at) {
+            out = point(c, p, at);
+            return out.has_value();
+        });
+    };
+    m.on("pts", [&](const List& p, const std::string& at) {
+        g.pts = pts(c, p, at);
+        return g.pts.has_value();
+    });
+    point_member("start", g.start);
+    point_member("mid", g.mid);
+    point_member("end", g.end);
+    point_member("center", g.center);
+    m.number("radius", g.radius);
+    m.number("major_radius", g.major_radius);
+    m.number("minor_radius", g.minor_radius);
+    m.number("rotation_angle", g.rotation_angle);
+    m.number("start_angle", g.start_angle);
+    m.number("end_angle", g.end_angle);
+    stroke_member(c, m, g.stroke);
+    fill_member(c, m, g.fill);
+    m.on("start_shape", [&](const List& v, const std::string& at) {
+        g.start_shape = line_ending(c, v, at);
+        return g.start_shape.has_value();
+    });
+    m.on("end_shape", [&](const List& v, const std::string& at) {
+        g.end_shape = line_ending(c, v, at);
+        return g.end_shape.has_value();
+    });
+    m.uuid(g.uuid);
+    m.boolean("locked", g.locked, /*legacy=*/true);
+    custom_properties(c, m, g.custom_properties);
+    m.run(0, g.extra);
+    switch (shape) {
+    case SchShape::Polyline:
+        m.require("pts");
+        if (g.pts && xy_count(*g.pts) < 2) {
+            c.pc.report(ErrorCode::InvalidDimensions, where(path, l.position), "a polyline needs two or more points");
+            m.invalidate();
+        }
+        break;
+    case SchShape::Bezier:
+        m.require("pts");
+        if (g.pts && xy_count(*g.pts) != 4) {
+            c.pc.report(ErrorCode::InvalidDimensions, where(path, l.position),
+                        "a bezier has exactly four points (start, two controls, end)");
+            m.invalidate();
+        }
+        break;
+    case SchShape::Arc:
+        m.require("start");
+        m.require("mid");
+        m.require("end");
+        break;
+    case SchShape::Circle:
+        m.require("center");
+        m.require("radius");
+        break;
+    case SchShape::Rectangle:
+        m.require("start");
+        m.require("end");
+        break;
+    case SchShape::EllipseArc:
+        m.require("start_angle");
+        m.require("end_angle");
+        [[fallthrough]];
+    case SchShape::Ellipse:
+        m.require("center");
+        m.require("major_radius");
+        m.require("minor_radius");
+        m.require("rotation_angle");
+        break;
+    }
+    if (where_ == Context::Sheet) {
+        settle_uuid(c, m, g.uuid, sch_versions::item_uuids, l, path);
+    }
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return g;
+}
+
+// --- connectivity --------------------------------------------------------------
+
+std::optional<SchWire> wire(Ctx& c, const List& l, const std::string& path) {
+    SchWire w;
+    w.bus = l.head == "bus";
+    Members m(c, l, path);
+    m.on("pts", [&](const List& p, const std::string& at) {
+        auto v = pts(c, p, at);
+        if (!v) {
+            return false;
+        }
+        if (xy_count(*v) < 2) {
+            c.pc.report(ErrorCode::InvalidDimensions, where(at, p.position),
+                        "a " + l.head + " needs two xy points, found " + std::to_string(xy_count(*v)));
+            return false;
+        }
+        w.pts = std::move(*v);
+        return true;
+    });
+    stroke_member(c, m, w.stroke);
+    m.uuid(w.uuid);
+    m.boolean("locked", w.locked, /*legacy=*/true);
+    custom_properties(c, m, w.custom_properties);
+    m.run(0, w.extra);
+    m.require("pts");
+    settle_uuid(c, m, w.uuid, sch_versions::item_uuids, l, path);
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return w;
+}
+
+std::optional<SchJunction> junction(Ctx& c, const List& l, const std::string& path) {
+    SchJunction j;
+    Members m(c, l, path);
+    at_member(c, m, j.at, any_angle);
+    m.number("diameter", j.diameter);
+    m.on("color", [&](const List& v, const std::string& at) {
+        j.color = color(c, v, at);
+        return j.color.has_value();
+    });
+    m.uuid(j.uuid);
+    m.run(0, j.extra);
+    m.require("at");
+    settle_uuid(c, m, j.uuid, sch_versions::junction_uuid, l, path);
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return j;
+}
+
+std::optional<SchNoConnect> no_connect(Ctx& c, const List& l, const std::string& path) {
+    SchNoConnect n;
+    Members m(c, l, path);
+    at_member(c, m, n.at, any_angle);
+    m.uuid(n.uuid);
+    m.run(0, n.extra);
+    m.require("at");
+    settle_uuid(c, m, n.uuid, sch_versions::item_uuids, l, path);
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return n;
+}
+
+std::optional<SchBusEntry> bus_entry(Ctx& c, const List& l, const std::string& path) {
+    SchBusEntry b;
+    Members m(c, l, path);
+    at_member(c, m, b.at, any_angle);
+    m.on("size", [&](const List& v, const std::string& at) {
+        b.size = point(c, v, at);
+        return b.size.has_value();
+    });
+    stroke_member(c, m, b.stroke);
+    m.uuid(b.uuid);
+    m.run(0, b.extra);
+    m.require("at");
+    settle_uuid(c, m, b.uuid, sch_versions::item_uuids, l, path);
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return b;
+}
+
+std::optional<SchTextKind> text_kind(std::string_view head) {
+    if (head == "text") return SchTextKind::Text;
+    if (head == "label") return SchTextKind::Label;
+    if (head == "global_label") return SchTextKind::GlobalLabel;
+    if (head == "hierarchical_label") return SchTextKind::HierarchicalLabel;
+    if (head == "directive_label") return SchTextKind::DirectiveLabel;
+    return std::nullopt;
+}
+
+std::optional<LabelShape> label_shape(Ctx& c, const Node& n, const std::string& path, bool extended) {
+    if (extended) {
+        return keyword<LabelShape>(c, n, path,
+                                   {{"input", LabelShape::Input},
+                                    {"output", LabelShape::Output},
+                                    {"bidirectional", LabelShape::Bidirectional},
+                                    {"tri_state", LabelShape::TriState},
+                                    {"passive", LabelShape::Passive},
+                                    {"dot", LabelShape::Dot},
+                                    {"round", LabelShape::Round},
+                                    {"diamond", LabelShape::Diamond},
+                                    {"rectangle", LabelShape::Rectangle}});
+    }
+    return keyword<LabelShape>(c, n, path,
+                               {{"input", LabelShape::Input},
+                                {"output", LabelShape::Output},
+                                {"bidirectional", LabelShape::Bidirectional},
+                                {"tri_state", LabelShape::TriState},
+                                {"passive", LabelShape::Passive}});
+}
+
+std::optional<SchText> text(Ctx& c, const List& l, const std::string& path, SchTextKind kind, Context where_) {
+    if (!positional(c, l, path, 0, "the text")) {
+        return std::nullopt;
+    }
+    SchText t;
+    t.kind = kind;
+    t.text = l.args[0].atom().value;
+    const bool shaped = kind == SchTextKind::GlobalLabel || kind == SchTextKind::HierarchicalLabel ||
+                        kind == SchTextKind::DirectiveLabel;
+    Members m(c, l, path);
+    m.boolean("exclude_from_sim", t.exclude_from_sim, /*legacy=*/false);
+    at_member(c, m, t.at, with_angle);
+    if (shaped) {
+        m.on("shape", [&](const List& s, const std::string& at) {
+            if (!arity(c, s, at, 1, 1)) {
+                return false;
+            }
+            t.shape = label_shape(c, s.args[0], at, /*extended=*/true);
+            return t.shape.has_value();
+        });
+    }
+    if (kind == SchTextKind::DirectiveLabel) {
+        m.number("length", t.length);
+    }
+    m.boolean("fields_autoplaced", t.fields_autoplaced, /*legacy=*/false);
+    effects_member(c, m, t.effects);
+    m.uuid(t.uuid);
+    property_members(c, m, t.properties);
+    m.run(1, t.extra);
+    m.require("at");
+    if (shaped) {
+        m.require("shape");
+    }
+    if (where_ == Context::Sheet) {
+        settle_uuid(c, m, t.uuid, sch_versions::item_uuids, l, path);
+    }
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return t;
+}
+
+/// Text boxes and table cells share most members.  Before 20220328 a text
+/// box used (start X Y) (end X Y); it becomes at = start, size = end - start.
+template <class T>
+void box_members(Ctx& c, Members& m, T& b, std::optional<Point>& legacy_start, std::optional<Point>& legacy_end) {
+    m.boolean("exclude_from_sim", b.exclude_from_sim, /*legacy=*/false);
+    at_member(c, m, b.at, with_angle);
+    size_member(c, m, b.size);
+    margins_member(c, m, b.margins);
+    fill_member(c, m, b.fill);
+    effects_member(c, m, b.effects);
+    m.uuid(b.uuid);
+    if (c.version < sch_versions::text_box_at_size) {
+        m.on("start", [&c, &legacy_start](const List& v, const std::string& at) {
+            legacy_start = point(c, v, at);
+            return legacy_start.has_value();
+        });
+        m.on("end", [&c, &legacy_end](const List& v, const std::string& at) {
+            legacy_end = point(c, v, at);
+            return legacy_end.has_value();
+        });
+    }
+}
+
+template <class T>
+bool settle_box_geometry(Ctx& c, Members& m, T& b, const std::optional<Point>& start, const std::optional<Point>& end) {
+    if (start && end) {
+        b.at = Placement{start->x, start->y, b.at.angle.value_or(0.0)};
+        b.size = Size{end->x - start->x, end->y - start->y};
+        return true;
+    }
+    (void)c;
+    m.require("at");
+    m.require("size");
+    return m.valid();
+}
+
+std::optional<SchTextBox> text_box(Ctx& c, const List& l, const std::string& path, Context where_) {
+    if (!positional(c, l, path, 0, "the text")) {
+        return std::nullopt;
+    }
+    SchTextBox b;
+    b.text = l.args[0].atom().value;
+    Members m(c, l, path);
+    std::optional<Point> start;
+    std::optional<Point> end;
+    box_members(c, m, b, start, end);
+    stroke_member(c, m, b.stroke);
+    m.boolean("locked", b.locked, /*legacy=*/true);
+    custom_properties(c, m, b.custom_properties);
+    m.run(1, b.extra);
+    settle_box_geometry(c, m, b, start, end);
+    if (where_ == Context::Sheet) {
+        settle_uuid(c, m, b.uuid, sch_versions::item_uuids, l, path);
+    }
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return b;
+}
+
+std::optional<SchTableCell> table_cell(Ctx& c, const List& l, const std::string& path) {
+    if (!positional(c, l, path, 0, "the text")) {
+        return std::nullopt;
+    }
+    SchTableCell cell;
+    cell.text = l.args[0].atom().value;
+    Members m(c, l, path);
+    std::optional<Point> start;
+    std::optional<Point> end;
+    box_members(c, m, cell, start, end);
+    m.on("span", [&](const List& v, const std::string& at) {
+        if (!arity(c, v, at, 2, 2)) {
+            return false;
+        }
+        const auto cols = integer(c, v.args[0], at);
+        const auto rows = integer(c, v.args[1], at);
+        if (!cols || !rows) {
+            return false;
+        }
+        cell.span = CellSpan{*cols, *rows};
+        return true;
+    });
+    m.run(1, cell.extra);
+    settle_box_geometry(c, m, cell, start, end);
+    settle_uuid(c, m, cell.uuid, sch_versions::table_cell_uuids, l, path);
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return cell;
+}
+
+std::optional<SchTable> table(Ctx& c, const List& l, const std::string& path) {
+    SchTable t;
+    Members m(c, l, path);
+    m.integer("column_count", t.column_count);
+    m.on("border", [&](const List& v, const std::string& at) {
+        TableBorder b;
+        Members bm(c, v, at);
+        bm.boolean("external", b.external, /*legacy=*/false);
+        bm.boolean("header", b.header, /*legacy=*/false);
+        stroke_member(c, bm, b.stroke);
+        bm.run(0, b.extra);
+        if (!bm.valid()) {
+            return false;
+        }
+        t.border = std::move(b);
+        return true;
+    });
+    m.on("separators", [&](const List& v, const std::string& at) {
+        TableSeparators s;
+        Members sm(c, v, at);
+        sm.boolean("rows", s.rows, /*legacy=*/false);
+        sm.boolean("cols", s.cols, /*legacy=*/false);
+        stroke_member(c, sm, s.stroke);
+        sm.run(0, s.extra);
+        if (!sm.valid()) {
+            return false;
+        }
+        t.separators = std::move(s);
+        return true;
+    });
+    const auto numbers = [&](std::string name, Opt<std::vector<double>>& out) {
+        m.on(std::move(name), [&c, &out](const List& v, const std::string& at) {
+            std::vector<double> values;
+            for (const auto& a : v.args) {
+                const auto n = number(c, a, at);
+                if (!n) {
+                    return false;
+                }
+                values.push_back(*n);
+            }
+            out = std::move(values);
+            return true;
+        });
+    };
+    numbers("column_widths", t.column_widths);
+    numbers("row_heights", t.row_heights);
+    m.uuid(t.uuid);
+    m.on("cells", [&](const List& v, const std::string& at) {
+        std::size_t index = 0;
+        for (const auto& n : v.args) {
+            if (!n.is_list() || n.list().head != "table_cell") {
+                c.pc.report(ErrorCode::InvalidValue, where(at, n.position()),
+                            "(cells ...) contains table_cell records, found " + describe(n));
+                return false;
+            }
+            auto cell = table_cell(c, n.list(), at + "/table_cell[" + std::to_string(index++) + "]");
+            if (!cell) {
+                return false;
+            }
+            t.cells.push_back(std::move(*cell));
+        }
+        return true;
+    });
+    m.boolean("locked", t.locked, /*legacy=*/true);
+    custom_properties(c, m, t.custom_properties);
+    m.run(0, t.extra);
+    m.require("cells");
+    settle_uuid(c, m, t.uuid, sch_versions::item_uuids, l, path);
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return t;
+}
+
+bool is_base64(std::string_view text) {
+    return !text.empty() && std::ranges::all_of(text, [](char ch) {
+        return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '+' ||
+               ch == '/' || ch == '=';
+    });
+}
+
+std::optional<SchImage> image(Ctx& c, const List& l, const std::string& path) {
+    SchImage img;
+    Members m(c, l, path);
+    at_member(c, m, img.at, without_angle);
+    m.number("scale", img.scale);
+    m.uuid(img.uuid);
+    m.on("data", [&](const List& v, const std::string& at) {
+        StringList chunks;
+        for (const auto& a : v.args) {
+            if (!a.is_atom() || a.atom().quoted || !is_base64(a.atom().value)) {
+                c.pc.report(ErrorCode::InvalidValue, where(at, a.position()),
+                            "image data is unquoted base64 chunks, found " + describe(a));
+                return false;
+            }
+            chunks.push_back(a.atom().value);
+        }
+        img.data = std::move(chunks);
+        return true;
+    });
+    m.boolean("locked", img.locked, /*legacy=*/true);
+    custom_properties(c, m, img.custom_properties);
+    m.run(0, img.extra);
+    m.require("at");
+    m.require("data");
+    settle_uuid(c, m, img.uuid, sch_versions::item_uuids, l, path);
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    c.saw_image = true;
+    return img;
+}
+
+std::optional<SchRuleArea> rule_area(Ctx& c, const List& l, const std::string& path) {
+    SchRuleArea r;
+    Members m(c, l, path);
+    assembly_flags(m, r);
+    m.boolean("locked", r.locked, /*legacy=*/true);
+    m.on("polyline", [&](const List& v, const std::string& at) {
+        auto g = graphic(c, v, at, SchShape::Polyline, Context::Library);
+        if (g) {
+            r.boundary = std::move(*g);
+        }
+        return g.has_value();
+    });
+    custom_properties(c, m, r.custom_properties);
+    m.run(0, r.extra);
+    m.require("polyline"); // exactly one: a second is a duplicate entry
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return r;
+}
+
+std::optional<BusAlias> bus_alias(Ctx& c, const List& l, const std::string& path) {
+    if (!positional(c, l, path, 0, "an alias name")) {
+        return std::nullopt;
+    }
+    BusAlias b;
+    b.name = l.args[0].atom().value;
+    Members m(c, l, path);
+    m.on("members", [&](const List& v, const std::string& at) {
+        auto list = string_list(c, v, at);
+        if (list) {
+            b.members = std::move(*list);
+        }
+        return list.has_value();
+    });
+    m.run(1, b.extra);
+    m.require("members");
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return b;
+}
+
+std::optional<NetChain> net_chain(Ctx& c, const List& l, const std::string& path) {
+    if (!positional(c, l, path, 0, "a chain name")) {
+        return std::nullopt;
+    }
+    NetChain n;
+    n.name = l.args[0].atom().value;
+    Members m(c, l, path);
+    const auto end = [&](std::string name, Opt<NetChainEnd>& out) {
+        m.on(std::move(name), [&c, &out](const List& v, const std::string& at) {
+            if (!arity(c, v, at, 2, 2)) {
+                return false;
+            }
+            out = NetChainEnd{v.args[0].atom().value, v.args[1].atom().value};
+            return true;
+        });
+    };
+    end("from", n.from);
+    end("to", n.to);
+    m.string("net_class", n.net_class);
+    m.on("color", [&](const List& v, const std::string& at) {
+        n.color = color(c, v, at);
+        return n.color.has_value();
+    });
+    m.strings("nets", n.nets);
+    m.run(1, n.extra);
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return n;
+}
+
+// --- instances -----------------------------------------------------------------
+
+bool valid_instance_path(Ctx& c, const List& l, const std::string& path) {
+    if (!positional(c, l, path, 0, "a UUID path")) {
+        return false;
+    }
+    if (!l.args[0].atom().value.starts_with("/")) {
+        c.pc.report(ErrorCode::InvalidValue, where(path, l.args[0].position()),
+                    "instance path \"" + l.args[0].atom().value + "\" must begin with '/'");
+        return false;
+    }
+    return true;
+}
+
+/// A variant list under an instance path is kept verbatim; note that one
+/// was seen for the upgrade policy.
+void variant_members(Ctx& c, Members& m, Extra& extra) {
+    m.on(
+        "variant",
+        [&c, &extra](const List& v, const std::string&) {
+            c.saw_variant = true;
+            extra.push_back(Node(v));
+            return true;
+        },
+        /*repeatable=*/true);
+}
+
+std::optional<SymbolInstance> symbol_instance(Ctx& c, const List& l, const std::string& path) {
+    if (!valid_instance_path(c, l, path)) {
+        return std::nullopt;
+    }
+    SymbolInstance s;
+    s.path = l.args[0].atom().value;
+    Members m(c, l, path);
+    m.string("reference", s.reference);
+    m.integer("unit", s.unit);
+    variant_members(c, m, s.extra);
+    m.run(1, s.extra);
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return s;
+}
+
+std::optional<SheetInstance> sheet_instance(Ctx& c, const List& l, const std::string& path) {
+    if (!valid_instance_path(c, l, path)) {
+        return std::nullopt;
+    }
+    SheetInstance s;
+    s.path = l.args[0].atom().value;
+    Members m(c, l, path);
+    m.string("page", s.page);
+    variant_members(c, m, s.extra);
+    m.run(1, s.extra);
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return s;
+}
+
+template <class Path, class Parse>
+std::optional<std::vector<InstanceProject<Path>>> instances(Ctx& c, const List& l, const std::string& path,
+                                                            Parse parse_path) {
+    std::vector<InstanceProject<Path>> out;
+    std::size_t index = 0;
+    for (const auto& n : l.args) {
+        if (!n.is_list() || n.list().head != "project") {
+            c.pc.report(ErrorCode::InvalidValue, where(path, n.position()),
+                        "(instances ...) contains (project ...) records, found " + describe(n));
+            return std::nullopt;
+        }
+        const List& p = n.list();
+        const std::string at = path + "/project[" + std::to_string(index++) + "]";
+        if (!positional(c, p, at, 0, "a project name")) {
+            return std::nullopt;
+        }
+        InstanceProject<Path> project;
+        project.name = p.args[0].atom().value;
+        Members m(c, p, at);
+        m.on(
+            "path",
+            [&](const List& v, const std::string& vp) {
+                auto entry = parse_path(c, v, vp);
+                if (entry) {
+                    project.paths.push_back(std::move(*entry));
+                }
+                return entry.has_value();
+            },
+            /*repeatable=*/true);
+        m.run(1, project.extra);
+        if (!m.valid()) {
+            return std::nullopt;
+        }
+        out.push_back(std::move(project));
+    }
+    return out;
+}
+
+// --- symbols and sheets --------------------------------------------------------
+
+std::optional<SchSymbolPin> symbol_pin(Ctx& c, const List& l, const std::string& path) {
+    if (!positional(c, l, path, 0, "a pin number")) {
+        return std::nullopt;
+    }
+    SchSymbolPin pin;
+    pin.number = l.args[0].atom().value;
+    Members m(c, l, path);
+    m.uuid(pin.uuid);
+    m.string("alternate", pin.alternate);
+    Extra unexpected;
+    m.run(1, unexpected);
+    if (!unexpected.empty() && m.valid()) {
+        c.pc.report(ErrorCode::InvalidValue, where(path, unexpected.front().position()),
+                    "a placed pin is exactly (pin NUMBER (uuid U) [(alternate NAME)]); found " +
+                        describe(unexpected.front()));
+        m.invalidate();
+    }
+    if (c.version == sch_versions::untrusted_pin_uuids) {
+        pin.uuid = new_uuid(); // this version duplicated the parent symbol's UUID
+    }
+    settle_uuid(c, m, pin.uuid, sch_versions::item_uuids, l, path);
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return pin;
+}
+
+std::optional<SchSymbol> symbol(Ctx& c, const List& l, const std::string& path) {
+    SchSymbol s;
+    Members m(c, l, path);
+    m.string("lib_name", s.lib_name);
+    m.on("lib_id", [&](const List& v, const std::string& at) {
+        auto id = single_string(c, v, at);
+        if (id) {
+            s.lib_id = std::move(*id);
+        }
+        return id.has_value();
+    });
+    at_member(c, m, s.at, with_angle);
+    m.integer("unit", s.unit);
+    m.integer("body_style", s.body_style);
+    m.on("mirror", [&](const List& v, const std::string& at) {
+        if (!arity(c, v, at, 1, 2)) {
+            return false;
+        }
+        Mirror mirror;
+        for (const auto& a : v.args) {
+            const auto axis = keyword<char>(c, a, at, {{"x", 'x'}, {"y", 'y'}});
+            if (!axis) {
+                return false;
+            }
+            bool& flag = *axis == 'x' ? mirror.x : mirror.y;
+            if (flag) {
+                c.pc.report(ErrorCode::DuplicateEntry, where(at, v.position), "a mirror axis is given twice");
+                return false;
+            }
+            flag = true;
+        }
+        s.mirror = mirror;
+        return true;
+    });
+    assembly_flags(m, s);
+    m.boolean("in_pos_files", s.in_pos_files, /*legacy=*/false);
+    m.boolean("fields_autoplaced", s.fields_autoplaced, /*legacy=*/false);
+    m.uuid(s.uuid);
+    property_members(c, m, s.properties);
+    m.on(
+        "pin",
+        [&](const List& v, const std::string& at) {
+            auto pin = symbol_pin(c, v, at);
+            if (pin) {
+                s.pins.push_back(std::move(*pin));
+            }
+            return pin.has_value();
+        },
+        /*repeatable=*/true);
+    m.on("instances", [&](const List& v, const std::string& at) {
+        s.instances = instances<SymbolInstance>(c, v, at, symbol_instance);
+        return s.instances.has_value();
+    });
+    custom_properties(c, m, s.custom_properties);
+    m.run(0, s.extra);
+    m.require("lib_id");
+    m.require("at");
+    if (c.version >= sch_versions::current) {
+        // Required in current writer output.
+        static constexpr std::array<std::string_view, 7> required = {
+            "unit", "body_style", "exclude_from_sim", "in_bom", "on_board", "in_pos_files", "dnp"};
+        for (const std::string_view member : required) {
+            m.require(member);
+        }
+    }
+    settle_uuid(c, m, s.uuid, sch_versions::item_uuids, l, path);
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return s;
+}
+
+std::optional<SchSheetPin> sheet_pin(Ctx& c, const List& l, const std::string& path) {
+    if (!positional(c, l, path, 0, "the pin text") || !positional(c, l, path, 1, "a pin shape")) {
+        return std::nullopt;
+    }
+    SchSheetPin pin;
+    pin.text = l.args[0].atom().value;
+    const auto shape = label_shape(c, l.args[1], path, /*extended=*/false);
+    if (!shape) {
+        return std::nullopt;
+    }
+    pin.shape = *shape;
+    Members m(c, l, path);
+    at_member(c, m, pin.at, with_angle);
+    m.uuid(pin.uuid);
+    effects_member(c, m, pin.effects);
+    m.run(2, pin.extra);
+    m.require("at");
+    settle_uuid(c, m, pin.uuid, sch_versions::item_uuids, l, path);
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return pin;
+}
+
+std::optional<SchSheet> sheet(Ctx& c, const List& l, const std::string& path) {
+    SchSheet s;
+    Members m(c, l, path);
+    at_member(c, m, s.at, without_angle);
+    size_member(c, m, s.size);
+    assembly_flags(m, s);
+    m.boolean("fields_autoplaced", s.fields_autoplaced, /*legacy=*/false);
+    stroke_member(c, m, s.stroke);
+    fill_member(c, m, s.fill);
+    m.uuid(s.uuid);
+    property_members(c, m, s.properties);
+    m.on(
+        "pin",
+        [&](const List& v, const std::string& at) {
+            auto pin = sheet_pin(c, v, at);
+            if (pin) {
+                s.pins.push_back(std::move(*pin));
+            }
+            return pin.has_value();
+        },
+        /*repeatable=*/true);
+    m.on("instances", [&](const List& v, const std::string& at) {
+        s.instances = instances<SheetInstance>(c, v, at, sheet_instance);
+        return s.instances.has_value();
+    });
+    custom_properties(c, m, s.custom_properties);
+    m.run(0, s.extra);
+    m.require("at");
+    m.require("size");
+    settle_uuid(c, m, s.uuid, sch_versions::item_uuids, l, path);
+    if (c.version == sch_versions::oldest) {
+        // The first format wrote incorrect field ids: its first two fields
+        // are the sheet name and file.
+        if (!s.properties.empty()) {
+            s.properties[0].name = "Sheetname";
+        }
+        if (s.properties.size() > 1) {
+            s.properties[1].name = "Sheetfile";
+        }
+    }
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return s;
+}
+
+// --- library symbols -----------------------------------------------------------
+
+std::optional<PinElectricalType> pin_type(Ctx& c, const Node& n, const std::string& path) {
+    return keyword<PinElectricalType>(c, n, path,
+                                      {{"input", PinElectricalType::Input},
+                                       {"output", PinElectricalType::Output},
+                                       {"bidirectional", PinElectricalType::Bidirectional},
+                                       {"tri_state", PinElectricalType::TriState},
+                                       {"passive", PinElectricalType::Passive},
+                                       {"unspecified", PinElectricalType::Unspecified},
+                                       {"power_in", PinElectricalType::PowerIn},
+                                       {"power_out", PinElectricalType::PowerOut},
+                                       {"open_collector", PinElectricalType::OpenCollector},
+                                       {"open_emitter", PinElectricalType::OpenEmitter},
+                                       {"free", PinElectricalType::Free},
+                                       {"no_connect", PinElectricalType::NoConnect},
+                                       {"unconnected", PinElectricalType::NoConnect}}); // legacy spelling
+}
+
+std::optional<PinGraphicStyle> pin_style(Ctx& c, const Node& n, const std::string& path) {
+    return keyword<PinGraphicStyle>(c, n, path,
+                                    {{"line", PinGraphicStyle::Line},
+                                     {"inverted", PinGraphicStyle::Inverted},
+                                     {"clock", PinGraphicStyle::Clock},
+                                     {"inverted_clock", PinGraphicStyle::InvertedClock},
+                                     {"input_low", PinGraphicStyle::InputLow},
+                                     {"clock_low", PinGraphicStyle::ClockLow},
+                                     {"output_low", PinGraphicStyle::OutputLow},
+                                     {"edge_clock_high", PinGraphicStyle::EdgeClockHigh},
+                                     {"non_logic", PinGraphicStyle::NonLogic}});
+}
+
+std::optional<PinText> pin_text(Ctx& c, const List& l, const std::string& path) {
+    if (!positional(c, l, path, 0, "the text")) {
+        return std::nullopt;
+    }
+    PinText t;
+    t.text = untilde(c, l.args[0].atom().value);
+    Members m(c, l, path);
+    effects_member(c, m, t.effects);
+    m.run(1, t.extra);
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return t;
+}
+
+/// Bare `hide` is the historical form in pin_names, pin_numbers and library
+/// pins before 20241004.
+bool legacy_hide(const Ctx& c) {
+    return c.version < sch_versions::normalized_hide;
+}
+
+std::optional<LibPin> lib_pin(Ctx& c, const List& l, const std::string& path) {
+    if (!positional(c, l, path, 0, "an electrical type") || !positional(c, l, path, 1, "a graphical style")) {
+        return std::nullopt;
+    }
+    LibPin pin;
+    const auto type = pin_type(c, l.args[0], path);
+    const auto style = pin_style(c, l.args[1], path);
+    if (!type || !style) {
+        return std::nullopt;
+    }
+    pin.type = *type;
+    pin.style = *style;
+    Members m(c, l, path);
+    m.on("at", [&](const List& v, const std::string& at) {
+        pin.at = placement_with_angle(c, v, at);
+        return pin.at.has_value();
+    });
+    m.number("length", pin.length);
+    m.on("name", [&](const List& v, const std::string& at) {
+        pin.name = pin_text(c, v, at);
+        return pin.name.has_value();
+    });
+    m.on("number", [&](const List& v, const std::string& at) {
+        pin.number = pin_text(c, v, at);
+        return pin.number.has_value();
+    });
+    m.boolean("hide", pin.hide, legacy_hide(c));
+    m.on(
+        "alternate",
+        [&](const List& v, const std::string& at) {
+            if (!arity(c, v, at, 3, 3)) {
+                return false;
+            }
+            const auto at_type = pin_type(c, v.args[1], at);
+            const auto at_style = pin_style(c, v.args[2], at);
+            if (!at_type || !at_style) {
+                return false;
+            }
+            pin.alternates.push_back(PinAlternate{v.args[0].atom().value, *at_type, *at_style});
+            return true;
+        },
+        /*repeatable=*/true);
+    m.uuid(pin.uuid);
+    custom_properties(c, m, pin.custom_properties);
+    m.run(2, pin.extra);
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return pin;
+}
+
+/// Binds `node` with `bind`; on failure (lenient mode) keeps it verbatim.
+template <class Item, class T, class F>
+void bind_item(Ctx& c, std::vector<Item>& items, const Node& node, F&& bind) {
+    std::optional<T> value = bind();
+    if (value) {
+        items.emplace_back(std::move(*value));
+    } else if (!c.pc.failed()) {
+        items.emplace_back(node);
+    }
+}
+
+std::optional<LibSymbolBody> body(Ctx& c, const List& l, const std::string& path) {
+    if (!positional(c, l, path, 0, "a body name")) {
+        return std::nullopt;
+    }
+    LibSymbolBody b;
+    b.name = l.args[0].atom().value;
+    Members m(c, l, path);
+    static constexpr std::array<std::string_view, 7> shapes = {"polyline", "arc",     "circle",     "rectangle",
+                                                               "bezier",   "ellipse", "ellipse_arc"};
+    for (const std::string_view head : shapes) {
+        m.on(
+            std::string(head),
+            [&c, &b](const List& v, const std::string& at) {
+                bind_item<LibBodyItem, SchGraphic>(
+                    c, b.items, Node(v), [&] { return graphic(c, v, at, *shape_of(v.head), Context::Library); });
+                return true;
+            },
+            true);
+    }
+    m.on(
+        "text",
+        [&c, &b](const List& v, const std::string& at) {
+            bind_item<LibBodyItem, SchText>(c, b.items, Node(v),
+                                            [&] { return text(c, v, at, SchTextKind::Text, Context::Library); });
+            return true;
+        },
+        true);
+    m.on(
+        "text_box",
+        [&c, &b](const List& v, const std::string& at) {
+            bind_item<LibBodyItem, SchTextBox>(c, b.items, Node(v), [&] { return text_box(c, v, at, Context::Library); });
+            return true;
+        },
+        true);
+    m.on(
+        "pin",
+        [&c, &b](const List& v, const std::string& at) {
+            bind_item<LibBodyItem, LibPin>(c, b.items, Node(v), [&] { return lib_pin(c, v, at); });
+            return true;
+        },
+        true);
+    m.run(1, [&b](const Node& n) { b.items.emplace_back(n); });
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return b;
+}
+
+std::optional<LibSymbol> lib_symbol(Ctx& c, const List& l, const std::string& path) {
+    if (!positional(c, l, path, 0, "a library identifier")) {
+        return std::nullopt;
+    }
+    LibSymbol s;
+    s.lib_id = l.args[0].atom().value;
+    Members m(c, l, path);
+    m.string("extends", s.extends);
+    m.on("power", [&](const List& v, const std::string& at) {
+        if (!arity(c, v, at, 0, 1)) {
+            return false;
+        }
+        if (v.args.empty()) {
+            s.power = PowerKind::Global; // (power) with no value means global
+            return true;
+        }
+        s.power = keyword<PowerKind>(c, v.args[0], at, {{"global", PowerKind::Global}, {"local", PowerKind::Local}});
+        return s.power.has_value();
+    });
+    m.on("pin_names", [&](const List& v, const std::string& at) {
+        PinNames pn;
+        Members pm(c, v, at);
+        pm.number("offset", pn.offset);
+        pm.boolean("hide", pn.hide, legacy_hide(c));
+        pm.run(0, pn.extra);
+        if (!pm.valid()) {
+            return false;
+        }
+        s.pin_names = std::move(pn);
+        return true;
+    });
+    m.on("pin_numbers", [&](const List& v, const std::string& at) {
+        PinNumbers pn;
+        Members pm(c, v, at);
+        pm.boolean("hide", pn.hide, legacy_hide(c));
+        pm.run(0, pn.extra);
+        if (!pm.valid()) {
+            return false;
+        }
+        s.pin_numbers = std::move(pn);
+        return true;
+    });
+    m.on("body_styles", [&](const List& v, const std::string& at) {
+        if (!arity(c, v, at, 0, v.args.size())) {
+            return false;
+        }
+        BodyStyles styles;
+        std::size_t first = 0;
+        if (!v.args.empty() && !v.args[0].atom().quoted && v.args[0].atom().value == "demorgan") {
+            styles.demorgan = true;
+            first = 1;
+        }
+        for (std::size_t i = first; i < v.args.size(); ++i) {
+            styles.names.push_back(v.args[i].atom().value);
+        }
+        s.body_styles = std::move(styles);
+        return true;
+    });
+    m.boolean("exclude_from_sim", s.exclude_from_sim, /*legacy=*/false);
+    m.boolean("in_bom", s.in_bom, /*legacy=*/false);
+    m.boolean("on_board", s.on_board, /*legacy=*/false);
+    m.boolean("in_pos_files", s.in_pos_files, /*legacy=*/false);
+    m.boolean("duplicate_pin_numbers_are_jumpers", s.duplicate_pin_numbers_are_jumpers, /*legacy=*/false);
+    m.on(
+        "property",
+        [&c, &s](const List& v, const std::string& at) {
+            bind_item<LibSymbolItem, SchProperty>(c, s.items, Node(v), [&] { return property(c, v, at); });
+            return true;
+        },
+        true);
+    m.on(
+        "symbol",
+        [&c, &s](const List& v, const std::string& at) {
+            bind_item<LibSymbolItem, LibSymbolBody>(c, s.items, Node(v), [&] { return body(c, v, at); });
+            return true;
+        },
+        true);
+    m.run(1, [&s](const Node& n) { s.items.emplace_back(n); });
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return s;
+}
+
+std::optional<std::vector<LibraryEntry>> lib_symbols(Ctx& c, const List& l, const std::string& path) {
+    std::vector<LibraryEntry> out;
+    std::set<std::string> ids;
+    std::size_t index = 0;
+    for (const auto& n : l.args) {
+        if (c.pc.failed()) {
+            return std::nullopt;
+        }
+        if (!n.is_list() || n.list().head != "symbol") {
+            out.emplace_back(n);
+            continue;
+        }
+        const std::string at = path + "/symbol[" + std::to_string(index++) + "]";
+        auto s = lib_symbol(c, n.list(), at);
+        if (!s) {
+            if (!c.pc.failed()) {
+                out.emplace_back(n);
+            }
+            continue;
+        }
+        if (!ids.insert(s->lib_id).second) {
+            c.pc.report(ErrorCode::DuplicateEntry, where(at, n.position()),
+                        "library symbol \"" + s->lib_id + "\" is defined more than once");
+            out.emplace_back(n);
+            continue;
+        }
+        out.emplace_back(std::move(*s));
+    }
+    return out;
+}
+
+std::optional<LegacySymbolInstance> legacy_symbol_instance(Ctx& c, const List& l, const std::string& path) {
+    if (!valid_instance_path(c, l, path)) {
+        return std::nullopt;
+    }
+    LegacySymbolInstance s;
+    s.path = l.args[0].atom().value;
+    Members m(c, l, path);
+    m.string("reference", s.reference);
+    m.integer("unit", s.unit);
+    m.string("value", s.value);
+    m.string("footprint", s.footprint);
+    m.run(1, s.extra);
+    if (!m.valid()) {
+        return std::nullopt;
+    }
+    return s;
+}
+
+template <class T, class Parse>
+std::optional<std::vector<T>> path_list(Ctx& c, const List& l, const std::string& path, Parse parse) {
+    std::vector<T> out;
+    std::size_t index = 0;
+    for (const auto& n : l.args) {
+        if (!n.is_list() || n.list().head != "path") {
+            c.pc.report(ErrorCode::InvalidValue, where(path, n.position()),
+                        "(" + l.head + " ...) contains (path ...) records, found " + describe(n));
+            return std::nullopt;
+        }
+        auto entry = parse(c, n.list(), path + "/path[" + std::to_string(index++) + "]");
+        if (!entry) {
+            return std::nullopt;
+        }
+        out.push_back(std::move(*entry));
+    }
+    return out;
+}
+
+// --- upgrading older schematics ------------------------------------------------
+
+void upgrade_spellings(Ctx& c, List& root, const std::string& path) {
+    for (auto& child : root.args) {
+        if (!child.is_list()) {
+            continue;
+        }
+        List& l = std::get<List>(child.value);
+        if (l.head == "page") {
+            if (c.version < sch_versions::paper_spelling) {
+                l.head = "paper";
+            } else {
+                c.pc.report(ErrorCode::InvalidValue, where(path + "/page", l.position),
+                            "(page ...) is the spelling before format " + std::to_string(sch_versions::paper_spelling) +
+                                "; this schematic uses (paper ...)");
+            }
+        } else if (l.head == "paper" && c.version < sch_versions::paper_spelling) {
+            c.pc.report(ErrorCode::InvalidValue, where(path + "/paper", l.position),
+                        "(paper ...) begins at format " + std::to_string(sch_versions::paper_spelling) +
+                            "; a schematic of format " + std::to_string(c.version) + " uses (page ...)");
+        }
+    }
+}
+
+/// Conversions the specification requires but does not define.
+void record_blockers(Ctx& c, const Schematic& s) {
+    if (c.version >= sch_versions::current) {
+        return;
+    }
+    const auto block = [&](const std::string& why) {
+        c.blockers.push_back(Error{ErrorCode::ConversionRefused,
+                                   "kicad_sch: a schematic of format " + std::to_string(c.version) +
+                                       " cannot be written in the current format: " + why});
+    };
+    if (c.version < sch_versions::modern_overbar) {
+        block("its overbar notation must be converted, and the old notation is not specified");
+    }
+    if (c.version < sch_versions::instance_locations) {
+        block("its instance data must be moved from historical locations, which are not specified");
+    }
+    if (s.symbol_instances) {
+        block("its legacy symbol_instances must be moved into each symbol's instances; the mapping is not "
+              "specified");
+    }
+    if (c.saw_image && c.version < sch_versions::image_scale) {
+        block("its image scales must be converted to preserve displayed size, and the conversion is not "
+              "specified");
+    }
+    if (c.saw_variant && c.version < sch_versions::current_variants) {
+        block("its variant lists must be rewritten in the current form, which is not specified");
+    }
+}
+
+} // namespace
+
+std::optional<Schematic> bind_schematic(Ctx& c, const List& root) {
+    const std::string path = "kicad_sch";
+    if (root.head != "kicad_sch") {
+        c.pc.report(ErrorCode::InvalidValue, where(path, root.position),
+                    "the document must be a (kicad_sch ...) list, found (" + root.head + " ...)");
+        return std::nullopt;
+    }
+    std::optional<std::int64_t> version;
+    for (const auto& n : root.args) {
+        if (n.is_list() && n.list().head == "version") {
+            if (version) {
+                c.pc.report(ErrorCode::DuplicateEntry, where(path + "/version", n.position()),
+                            "(version ...) may appear only once");
+                return std::nullopt;
+            }
+            version = single_integer(c, n.list(), path + "/version");
+            if (!version) {
+                return std::nullopt;
+            }
+        }
+    }
+    if (!version) {
+        c.pc.report(ErrorCode::MissingRequiredField, where(path, root.position),
+                    "(kicad_sch ...) requires a (version ...) member");
+        return std::nullopt;
+    }
+    if (*version > sch_versions::current) {
+        c.pc.report(ErrorCode::UnsupportedVersion, where(path + "/version", root.position),
+                    "format version " + std::to_string(*version) + " is newer than the newest supported version " +
+                        std::to_string(sch_versions::current));
+        if (c.pc.failed()) {
+            return std::nullopt;
+        }
+    }
+    c.version = *version;
+    if (c.version >= sch_versions::bar_delimits_atoms) {
+        check_bars(c, root, path, sch_versions::bar_delimits_atoms);
+        if (c.pc.failed()) {
+            return std::nullopt;
+        }
+    }
+    List current = root;
+    upgrade_spellings(c, current, path);
+    if (c.pc.failed()) {
+        return std::nullopt;
+    }
+
+    Schematic s;
+    s.version = *version;
+    std::map<std::string, std::size_t> counts;
+    std::set<std::string> header_seen;
+    for (const auto& n : current.args) {
+        if (c.pc.failed()) {
+            return std::nullopt;
+        }
+        if (!n.is_list()) {
+            s.items.emplace_back(n);
+            continue;
+        }
+        const List& l = n.list();
+        const std::string at = path + "/" + l.head + "[" + std::to_string(counts[l.head]++) + "]";
+        const auto once = [&](std::string_view name) {
+            if (!header_seen.insert(std::string(name)).second) {
+                c.pc.report(ErrorCode::DuplicateEntry, where(at, l.position),
+                            "(" + std::string(name) + " ...) may appear only once");
+                s.items.emplace_back(n);
+                return false;
+            }
+            return true;
+        };
+        const auto keep_if_failed = [&](bool ok) {
+            if (!ok && !c.pc.failed()) {
+                s.items.emplace_back(n);
+            }
+        };
+        if (l.head == "version") {
+            continue;
+        }
+        if (l.head == "generator" || l.head == "generator_version" || l.head == "uuid") {
+            if (!once(l.head)) {
+                continue;
+            }
+            auto value = single_string(c, l, at);
+            (l.head == "generator" ? s.generator : l.head == "generator_version" ? s.generator_version : s.uuid) =
+                value;
+            keep_if_failed(value.has_value());
+            continue;
+        }
+        if (l.head == "paper") {
+            if (once("paper")) {
+                s.paper = paper(c, l, at);
+                keep_if_failed(s.paper.has_value());
+            }
+            continue;
+        }
+        if (l.head == "title_block") {
+            if (once("title_block")) {
+                s.title_block = title_block(c, l, at);
+                keep_if_failed(s.title_block.has_value());
+            }
+            continue;
+        }
+        if (l.head == "lib_symbols") {
+            if (once("lib_symbols")) {
+                s.lib_symbols = lib_symbols(c, l, at);
+                keep_if_failed(s.lib_symbols.has_value());
+            }
+            continue;
+        }
+        if (l.head == "sheet_instances") {
+            if (once("sheet_instances")) {
+                s.sheet_instances = path_list<SheetInstance>(c, l, at, sheet_instance);
+                keep_if_failed(s.sheet_instances.has_value());
+            }
+            continue;
+        }
+        if (l.head == "symbol_instances") {
+            if (once("symbol_instances")) {
+                s.symbol_instances = path_list<LegacySymbolInstance>(c, l, at, legacy_symbol_instance);
+                keep_if_failed(s.symbol_instances.has_value());
+            }
+            continue;
+        }
+        if (l.head == "embedded_fonts") {
+            if (once("embedded_fonts")) {
+                s.embedded_fonts = boolean(c, l, at, /*legacy=*/false);
+                keep_if_failed(s.embedded_fonts.has_value());
+            }
+            continue;
+        }
+        if (l.head == "symbol") {
+            bind_item<SchItem, SchSymbol>(c, s.items, n, [&] { return symbol(c, l, at); });
+        } else if (l.head == "wire" || l.head == "bus") {
+            bind_item<SchItem, SchWire>(c, s.items, n, [&] { return wire(c, l, at); });
+        } else if (const auto shape = shape_of(l.head)) {
+            bind_item<SchItem, SchGraphic>(c, s.items, n, [&] { return graphic(c, l, at, *shape, Context::Sheet); });
+        } else if (l.head == "junction") {
+            bind_item<SchItem, SchJunction>(c, s.items, n, [&] { return junction(c, l, at); });
+        } else if (l.head == "no_connect") {
+            bind_item<SchItem, SchNoConnect>(c, s.items, n, [&] { return no_connect(c, l, at); });
+        } else if (l.head == "bus_entry") {
+            bind_item<SchItem, SchBusEntry>(c, s.items, n, [&] { return bus_entry(c, l, at); });
+        } else if (const auto kind = text_kind(l.head)) {
+            bind_item<SchItem, SchText>(c, s.items, n, [&] { return text(c, l, at, *kind, Context::Sheet); });
+        } else if (l.head == "text_box") {
+            bind_item<SchItem, SchTextBox>(c, s.items, n, [&] { return text_box(c, l, at, Context::Sheet); });
+        } else if (l.head == "table") {
+            bind_item<SchItem, SchTable>(c, s.items, n, [&] { return table(c, l, at); });
+        } else if (l.head == "image") {
+            bind_item<SchItem, SchImage>(c, s.items, n, [&] { return image(c, l, at); });
+        } else if (l.head == "rule_area") {
+            bind_item<SchItem, SchRuleArea>(c, s.items, n, [&] { return rule_area(c, l, at); });
+        } else if (l.head == "sheet") {
+            bind_item<SchItem, SchSheet>(c, s.items, n, [&] { return sheet(c, l, at); });
+        } else if (l.head == "group") {
+            bind_item<SchItem, Group>(c, s.items, n, [&]() -> std::optional<Group> {
+                auto g = group(c, l, at);
+                if (g && !g->uuid) {
+                    Members m(c, l, at);
+                    settle_uuid(c, m, g->uuid, sch_versions::item_uuids, l, at);
+                    if (!m.valid()) {
+                        return std::nullopt;
+                    }
+                }
+                return g;
+            });
+        } else if (l.head == "bus_alias") {
+            bind_item<SchItem, BusAlias>(c, s.items, n, [&] { return bus_alias(c, l, at); });
+        } else if (l.head == "net_chain") {
+            bind_item<SchItem, NetChain>(c, s.items, n, [&] { return net_chain(c, l, at); });
+        } else {
+            s.items.emplace_back(n); // forms this library does not type
+        }
+    }
+    if (c.pc.failed()) {
+        return std::nullopt;
+    }
+    // The root UUID: allocated for files that predate it.
+    if (!s.uuid) {
+        if (c.version < sch_versions::root_uuid) {
+            s.uuid = new_uuid();
+        } else {
+            c.pc.report(ErrorCode::MissingRequiredField, where(path, root.position),
+                        "(kicad_sch ...) requires a root (uuid ...) in a file of format " + std::to_string(c.version));
+            if (c.pc.failed()) {
+                return std::nullopt;
+            }
+        }
+    }
+    record_blockers(c, s);
+    s.upgrade_blockers = std::move(c.blockers);
+    return s;
+}
+
+} // namespace kicad::detail::sch

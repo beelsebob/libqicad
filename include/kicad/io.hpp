@@ -1,0 +1,142 @@
+// Reading, writing and validating KiCad project (`.kicad_pro`), local state
+// (`.kicad_prl`), board (`.kicad_pcb`) and schematic (`.kicad_sch`) documents.
+//
+// Every fallible function returns std::expected<T, kicad::Error>.  The
+// single-argument parse/read overloads are strict; the overloads taking
+// ReadOptions additionally return the diagnostics collected in lenient mode.
+#pragma once
+
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "kicad/board.hpp"
+#include "kicad/common.hpp"
+#include "kicad/local_state.hpp"
+#include "kicad/project.hpp"
+#include "kicad/schematic.hpp"
+#include "kicad/sexpr.hpp"
+
+namespace kicad {
+
+// --- .kicad_pro -------------------------------------------------------------
+
+/// Parse JSON text (comments permitted) into a Project, strictly.
+[[nodiscard]] Result<Project> parse_project(std::string_view text);
+[[nodiscard]] Result<ReadResult<Project>> parse_project(std::string_view text,
+                                                        const ReadOptions& options);
+
+/// Interpret an already-parsed JSON document as a Project.
+[[nodiscard]] Result<ReadResult<Project>> project_from_json(const Json& document,
+                                                            const ReadOptions& options = {});
+
+/// Read a file whose name ends in ".kicad_pro".
+[[nodiscard]] Result<Project> read_project(const std::filesystem::path& path);
+[[nodiscard]] Result<ReadResult<Project>> read_project(const std::filesystem::path& path,
+                                                       const ReadOptions& options);
+
+/// Build the JSON document for a Project (validated per options).
+[[nodiscard]] Result<Json> project_to_json(const Project& project, const WriteOptions& options = {});
+
+/// Serialize a Project to standards-compliant JSON text.
+[[nodiscard]] Result<std::string> serialize_project(const Project& project,
+                                                    const WriteOptions& options = {});
+
+/// Write a Project atomically to a file whose name ends in ".kicad_pro".
+/// `meta.filename` is set to the file name.  An existing file with a newer
+/// schema version is not overwritten unless options allow the downgrade.
+[[nodiscard]] Result<void> write_project(const std::filesystem::path& path, const Project& project,
+                                         const WriteOptions& options = {});
+
+/// Every problem that strict writing would report for this Project (an
+/// empty vector means the project is valid).
+[[nodiscard]] std::vector<Error> validate_project(const Project& project);
+
+// --- .kicad_prl -------------------------------------------------------------
+
+[[nodiscard]] Result<LocalState> parse_local_state(std::string_view text);
+[[nodiscard]] Result<ReadResult<LocalState>> parse_local_state(std::string_view text,
+                                                               const ReadOptions& options);
+[[nodiscard]] Result<ReadResult<LocalState>> local_state_from_json(const Json& document,
+                                                                   const ReadOptions& options = {});
+
+/// Read a file whose name ends in ".kicad_prl".
+[[nodiscard]] Result<LocalState> read_local_state(const std::filesystem::path& path);
+[[nodiscard]] Result<ReadResult<LocalState>> read_local_state(const std::filesystem::path& path,
+                                                              const ReadOptions& options);
+
+[[nodiscard]] Result<Json> local_state_to_json(const LocalState& state,
+                                               const WriteOptions& options = {});
+[[nodiscard]] Result<std::string> serialize_local_state(const LocalState& state,
+                                                        const WriteOptions& options = {});
+[[nodiscard]] Result<void> write_local_state(const std::filesystem::path& path,
+                                             const LocalState& state,
+                                             const WriteOptions& options = {});
+[[nodiscard]] std::vector<Error> validate_local_state(const LocalState& state);
+
+// --- .kicad_pcb -------------------------------------------------------------
+//
+// Reading accepts format versions up to pcb_versions::current and converts
+// older boards to the current format.  A newer version fails strictly and is
+// read with a diagnostic in lenient mode.  Writing always declares
+// pcb_versions::current; a board read from a newer version is refused unless
+// options allow the downgrade, and a legacy footprint that could not be
+// converted makes writing fail with ErrorCode::ConversionRefused.
+// WriteOptions::indent is the S-expression indentation (-1: compact).
+
+/// Parse board text strictly.
+[[nodiscard]] Result<Board> parse_board(std::string_view text);
+[[nodiscard]] Result<ReadResult<Board>> parse_board(std::string_view text, const ReadOptions& options);
+
+/// Interpret already-parsed top-level nodes (one `kicad_pcb` list, plus
+/// optional comments) as a Board.
+[[nodiscard]] Result<ReadResult<Board>> board_from_sexpr(const std::vector<sexpr::Node>& document,
+                                                         const ReadOptions& options = {});
+
+/// Read a file whose name ends in ".kicad_pcb".
+[[nodiscard]] Result<Board> read_board(const std::filesystem::path& path);
+[[nodiscard]] Result<ReadResult<Board>> read_board(const std::filesystem::path& path, const ReadOptions& options);
+
+/// Build the S-expression document for a Board (validated per options).
+[[nodiscard]] Result<std::vector<sexpr::Node>> board_to_sexpr(const Board& board, const WriteOptions& options = {});
+[[nodiscard]] Result<std::string> serialize_board(const Board& board, const WriteOptions& options = {});
+
+/// Write atomically to a file whose name ends in ".kicad_pcb".  An existing
+/// file with a newer format version is not overwritten unless options allow
+/// the downgrade.
+[[nodiscard]] Result<void> write_board(const std::filesystem::path& path, const Board& board,
+                                       const WriteOptions& options = {});
+
+/// Every problem strict writing would report for this Board.
+[[nodiscard]] std::vector<Error> validate_board(const Board& board);
+
+// --- .kicad_sch -------------------------------------------------------------
+//
+// As for boards: versions up to sch_versions::current are read (older ones
+// converted where the specification defines a conversion), a newer version
+// fails strictly and is read with a diagnostic in lenient mode, and writing
+// always declares sch_versions::current.
+
+[[nodiscard]] Result<Schematic> parse_schematic(std::string_view text);
+[[nodiscard]] Result<ReadResult<Schematic>> parse_schematic(std::string_view text, const ReadOptions& options);
+[[nodiscard]] Result<ReadResult<Schematic>> schematic_from_sexpr(const std::vector<sexpr::Node>& document,
+                                                                 const ReadOptions& options = {});
+
+/// Read a file whose name ends in ".kicad_sch".
+[[nodiscard]] Result<Schematic> read_schematic(const std::filesystem::path& path);
+[[nodiscard]] Result<ReadResult<Schematic>> read_schematic(const std::filesystem::path& path,
+                                                           const ReadOptions& options);
+
+[[nodiscard]] Result<std::vector<sexpr::Node>> schematic_to_sexpr(const Schematic& schematic,
+                                                                  const WriteOptions& options = {});
+[[nodiscard]] Result<std::string> serialize_schematic(const Schematic& schematic, const WriteOptions& options = {});
+
+/// Write atomically to a file whose name ends in ".kicad_sch".
+[[nodiscard]] Result<void> write_schematic(const std::filesystem::path& path, const Schematic& schematic,
+                                           const WriteOptions& options = {});
+
+/// Every problem strict writing would report for this Schematic.
+[[nodiscard]] std::vector<Error> validate_schematic(const Schematic& schematic);
+
+} // namespace kicad

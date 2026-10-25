@@ -1,0 +1,132 @@
+// Common vocabulary types shared by every KiCad file format handled by
+// kicad_rw: errors, validation modes, read/write options and small value
+// types that appear in more than one document.
+#pragma once
+
+#include <cstdint>
+#include <expected>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+namespace kicad {
+
+/// JSON value type used for preserved (unknown or uninterpreted) data.
+using Json = nlohmann::json;
+
+/// Category of a failure.  The accompanying Error::message carries the
+/// location (a JSON Pointer where applicable) and a human-readable detail.
+enum class ErrorCode {
+    IoError,              ///< A file could not be opened, read, written or renamed.
+    InvalidJson,          ///< The text is not syntactically valid JSON.
+    InvalidSyntax,        ///< The text is not syntactically valid (S-expression documents).
+    DuplicateKey,         ///< A JSON object contains the same member name more than once.
+    TypeMismatch,         ///< A value does not have the JSON type the format requires.
+    MissingRequiredField, ///< A member the format requires is absent.
+    OutOfRange,           ///< A number lies outside its permitted range, or is not finite.
+    InvalidValue,         ///< A value has the right type but is not permitted (bad enum string, malformed UUID, ...).
+    InvalidDimensions,    ///< An array does not have the required number of elements.
+    DuplicateEntry,       ///< Two entries that must be unique share an identity.
+    UnsupportedVersion,   ///< A schema version is newer than this library understands.
+    ConversionRefused,    ///< Old-format data cannot be converted faithfully to the current format.
+    InvalidEncoding,      ///< A string or member name is not valid UTF-8.
+    InvalidFileName,      ///< A path does not carry the extension the file type requires.
+    InvalidArgument,      ///< An option or argument passed to the library is not valid.
+};
+
+/// Stable, human-readable name of an error code (e.g. "TypeMismatch").
+[[nodiscard]] std::string_view to_string(ErrorCode code) noexcept;
+
+/// An error: what kind of problem occurred and a detailed description.
+struct Error {
+    ErrorCode code{};
+    std::string message;
+
+    friend bool operator==(const Error&, const Error&) = default;
+};
+
+/// Result of a fallible operation.
+template <class T>
+using Result = std::expected<T, Error>;
+
+/// How strictly a document is checked.
+enum class Validation {
+    /// Any invalid value fails the whole operation with an Error.
+    Strict,
+    /// Invalid values are skipped and reported as diagnostics.  When reading,
+    /// an invalid object member is moved verbatim into the enclosing object's
+    /// `extra` so that it is preserved on write; an invalid array element or
+    /// map entry is dropped.  Structural failures (unreadable file, malformed
+    /// JSON, a root that is not an object) still fail.
+    Lenient,
+};
+
+struct ReadOptions {
+    Validation validation = Validation::Strict;
+};
+
+struct WriteOptions {
+    /// Strict: the serialized document is re-validated and any invalid value
+    /// (including invalid values preserved in `extra`) fails the write.
+    /// Lenient: only problems that make the output unrepresentable fail
+    /// (non-finite numbers, invalid UTF-8, duplicate keys, bad options).
+    Validation validation = Validation::Strict;
+    /// The root schema version is always written as the current version.  If
+    /// the in-memory document (or the file about to be overwritten) carries a
+    /// newer version than this library supports, writing fails unless this
+    /// flag explicitly permits the downgrade.
+    bool allow_version_downgrade = false;
+    /// JSON indentation in spaces (0..16), or -1 for compact output.
+    int indent = 2;
+    /// Local-state (.kicad_prl) only: omit the `git` object, which may hold
+    /// sensitive local configuration.
+    bool omit_git_settings = false;
+};
+
+/// A successfully read document together with the diagnostics collected in
+/// lenient mode (always empty in strict mode).
+template <class T>
+struct ReadResult {
+    T value;
+    std::vector<Error> diagnostics;
+};
+
+/// A JSON scalar whose exact kind (boolean, integer or real) is preserved.
+using Scalar = std::variant<bool, std::int64_t, double>;
+
+/// Rule severity used by ERC and DRC configuration.
+enum class Severity {
+    Ignore,  ///< "ignore"
+    Warning, ///< "warning"
+    Error,   ///< "error"
+};
+
+[[nodiscard]] std::string_view to_string(Severity severity) noexcept;
+
+/// The `meta` object present at the root of a document and in versioned
+/// setting groups.
+struct Meta {
+    std::optional<std::int64_t> version;
+    /// Non-semantic; only meaningful in a document root.
+    std::optional<std::string> filename;
+    Json extra = Json::object();
+
+    friend bool operator==(const Meta&, const Meta&) = default;
+};
+
+/// Current schema versions written by this library.
+namespace versions {
+inline constexpr std::int64_t project = 4;
+inline constexpr std::int64_t local_state = 7;
+inline constexpr std::int64_t net_settings = 5;
+inline constexpr std::int64_t design_settings = 3;
+inline constexpr std::int64_t erc = 1;
+inline constexpr std::int64_t tuning_profiles = 2;
+inline constexpr std::int64_t component_class_settings = 0;
+} // namespace versions
+
+} // namespace kicad

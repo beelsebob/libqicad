@@ -1,0 +1,137 @@
+cmake_minimum_required(VERSION 3.25)
+
+project(kicad_rw
+    VERSION 0.1.0
+    DESCRIPTION "Clean-room C++23 library for reading and writing KiCad project files"
+    LANGUAGES CXX)
+
+option(KICAD_RW_BUILD_TESTS "Build the kicad_rw unit tests" ${PROJECT_IS_TOP_LEVEL})
+option(KICAD_RW_BUILD_TOOLS "Build the kicad_rw command-line tool" ${PROJECT_IS_TOP_LEVEL})
+option(KICAD_RW_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+option(KICAD_RW_FETCH_JSON "Download nlohmann_json if it is not installed" ON)
+
+# --- dependencies -------------------------------------------------------------
+
+find_package(nlohmann_json 3.11 QUIET)
+if(NOT nlohmann_json_FOUND)
+    if(NOT KICAD_RW_FETCH_JSON)
+        message(FATAL_ERROR "nlohmann_json >= 3.11 not found and KICAD_RW_FETCH_JSON is OFF")
+    endif()
+    include(FetchContent)
+    FetchContent_Declare(nlohmann_json
+        URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    set(JSON_Install ON CACHE INTERNAL "")
+    FetchContent_MakeAvailable(nlohmann_json)
+endif()
+
+# --- library ------------------------------------------------------------------
+
+add_library(kicad_rw
+    src/board_reader.cpp
+    src/board_writer.cpp
+    src/detail/reader.cpp
+    src/detail/writer.cpp
+    src/io.cpp
+    src/local_state_reader.cpp
+    src/local_state_writer.cpp
+    src/project_reader.cpp
+    src/project_writer.cpp
+    src/schematic_reader.cpp
+    src/schematic_writer.cpp
+    src/sexpr.cpp)
+add_library(kicad_rw::kicad_rw ALIAS kicad_rw)
+
+target_compile_features(kicad_rw PUBLIC cxx_std_23)
+set_target_properties(kicad_rw PROPERTIES
+    CXX_EXTENSIONS OFF
+    VERSION ${PROJECT_VERSION}
+    SOVERSION ${PROJECT_VERSION_MAJOR})
+
+target_include_directories(kicad_rw
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+target_link_libraries(kicad_rw PUBLIC nlohmann_json::nlohmann_json)
+
+function(kicad_rw_set_warnings target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /permissive-)
+        if(KICAD_RW_WARNINGS_AS_ERRORS)
+            target_compile_options(${target} PRIVATE /WX)
+        endif()
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion
+                                                 -Wsign-conversion -Wnon-virtual-dtor)
+        if(KICAD_RW_WARNINGS_AS_ERRORS)
+            target_compile_options(${target} PRIVATE -Werror)
+        endif()
+    endif()
+endfunction()
+
+kicad_rw_set_warnings(kicad_rw)
+
+# --- install ------------------------------------------------------------------
+
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+
+install(TARGETS kicad_rw EXPORT kicad_rwTargets
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(DIRECTORY include/kicad DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(EXPORT kicad_rwTargets
+    NAMESPACE kicad_rw::
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/kicad_rw)
+
+configure_package_config_file(cmake/kicad_rwConfig.cmake.in
+    ${CMAKE_CURRENT_BINARY_DIR}/kicad_rwConfig.cmake
+    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/kicad_rw)
+write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/kicad_rwConfigVersion.cmake
+    COMPATIBILITY SameMajorVersion)
+install(FILES
+    ${CMAKE_CURRENT_BINARY_DIR}/kicad_rwConfig.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/kicad_rwConfigVersion.cmake
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/kicad_rw)
+
+# --- tool and tests -----------------------------------------------------------
+
+if(KICAD_RW_BUILD_TOOLS)
+    add_executable(kicad_rw_tool tools/kicad_rw_tool.cpp)
+    target_link_libraries(kicad_rw_tool PRIVATE kicad_rw::kicad_rw)
+    kicad_rw_set_warnings(kicad_rw_tool)
+
+    add_executable(kicad_show tools/kicad_show.cpp)
+    target_link_libraries(kicad_show PRIVATE kicad_rw::kicad_rw)
+    kicad_rw_set_warnings(kicad_show)
+    install(TARGETS kicad_show kicad_rw_tool RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
+
+if(KICAD_RW_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+    if(KICAD_RW_BUILD_TOOLS)
+        set(fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_pro)
+        add_test(NAME kicad_show_text COMMAND kicad_show ${fixture})
+        set_tests_properties(kicad_show_text PROPERTIES PASS_REGULAR_EXPRESSION "Net class \"Default\"")
+        add_test(NAME kicad_show_json COMMAND kicad_show --json ${fixture})
+        set_tests_properties(kicad_show_json PROPERTIES PASS_REGULAR_EXPRESSION "\"net_settings\"")
+        set(board_fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_pcb)
+        add_test(NAME kicad_show_board COMMAND kicad_show ${board_fixture})
+        set_tests_properties(kicad_show_board PROPERTIES PASS_REGULAR_EXPRESSION "Pad \"2\" \\(thru_hole circle\\)")
+        add_test(NAME kicad_show_board_normalized COMMAND kicad_show --normalized ${board_fixture})
+        set_tests_properties(kicad_show_board_normalized PROPERTIES PASS_REGULAR_EXPRESSION "\\(kicad_pcb")
+        add_test(NAME kicad_rw_tool_board COMMAND kicad_rw_tool validate ${board_fixture}
+                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/legacy.kicad_pcb)
+        set(schematic_fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_sch)
+        add_test(NAME kicad_show_schematic COMMAND kicad_show ${schematic_fixture})
+        set_tests_properties(kicad_show_schematic PROPERTIES PASS_REGULAR_EXPRESSION "Library symbol \"Device:R\"")
+        add_test(NAME kicad_rw_tool_schematic COMMAND kicad_rw_tool validate ${schematic_fixture})
+        add_test(NAME kicad_show_wrong_type COMMAND kicad_show ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_prl)
+        set_tests_properties(kicad_show_wrong_type PROPERTIES WILL_FAIL TRUE)
+    endif()
+endif()

@@ -1,0 +1,241 @@
+# KiCad schematic file format
+
+This document specifies the current KiCad schematic interchange format in `.kicad_sch` files. It is written for an independent clean-room reader and writer. It covers the S-expression schematic format, not legacy `.sch` files, project settings, or standalone symbol-library files.
+
+A reader that edits a file must retain every unknown list at its original parent. Identity, hierarchy, cached symbols, and instance data cannot safely be recreated from rendered drawing geometry.
+
+## Scope and conventions
+
+The current file version is `20261015`. A file is a UTF-8 S-expression. In the layouts below, upper-case words are values, square brackets are optional, and an ellipsis means repetition. These layouts are grammar, not program source.
+
+Coordinates, sizes, line widths, and text sizes are decimal millimetres. Angles are decimal degrees. X grows right and Y grows down. Positive angles are clockwise on screen: rotating stored point `(x,y)` by positive `a` uses `x cos(a) - y sin(a), x sin(a) + y cos(a)`.
+
+The root is `(kicad_sch (version INTEGER) (generator STRING) (generator_version STRING) MEMBER...)`. `generator` and `generator_version` identify the producer only. Root members may occur in any order, but a writer should put document metadata and `lib_symbols` before placed symbols.
+
+## Lexical grammar
+
+| Term | Accepted form |
+| --- | --- |
+| list | left parenthesis, head atom, zero or more atoms or lists, right parenthesis |
+| quoted string | double quote, UTF-8 text and escapes, double quote |
+| atom | nonempty bytes except ASCII space, tab, CR, LF, parentheses, and, from version `20240620`, vertical bar |
+| number | optional sign; digits with optional decimal point; optional `e` or `E` exponent and sign |
+
+Double quote is the only string delimiter. A quoted string cannot contain a raw line break. Readers must support escaped quote, backslash, `a`, `b`, `f`, `n`, `r`, `t`, `v`, one to three octal digits, and `x` plus one or two hexadecimal digits. There are no Unicode escapes; non-ASCII text is UTF-8.
+
+Where a layout says `STRING`, accept a quoted string or an atom. Writers should quote all user data: names, labels, property names and values, library IDs, paths, UUID text, and references. Bare atoms are appropriate for keywords and enumerations only. An integer is valid wherever a decimal is accepted. Writers must emit finite numbers with sufficient precision to preserve their stored value; no fixed decimal count is required.
+
+Whitespace and indentation are insignificant. A line whose first non-white character is `#` is a comment. Comments are non-semantic and need not be preserved; do not emit trailing comments after tokens.
+
+Current booleans are `(NAME yes)` or `(NAME no)`. Do not treat omission as a third boolean value unless the particular member says so. The historical bare form `hide`, and the historical empty/presence form for selected display members, are covered in the compatibility section.
+
+## Shared forms
+
+| Meaning | Layout |
+| --- | --- |
+| ordinary point | `(at X Y [ANGLE])` |
+| geometric point | `(xy X Y)` |
+| named geometric point | `(start X Y)`, `(mid X Y)`, `(end X Y)`, or `(center X Y)` |
+| list of points | `(pts (xy X Y) ...)` |
+| UUID | `(uuid UUID-TEXT)` |
+| colour | `(color RED GREEN BLUE ALPHA)` |
+| stroke | `(stroke (width WIDTH) (type STYLE) [(color RED GREEN BLUE ALPHA)])` |
+| fill | `(fill [(type TYPE)] [(color RED GREEN BLUE ALPHA)])` |
+| custom property | `(custom_property STRING STRING)` |
+| lock | `(locked yes)` |
+| field autoplacement | `(fields_autoplaced yes)` |
+
+`STYLE` is `solid`, `dash`, `dot`, `dash_dot`, `dash_dot_dot`, or `default`. `TYPE` is `none`, `outline`, `background`, `color`, `hatch`, `reverse_hatch`, or `cross_hatch`. A missing fill type means `none`; a colour may be present without a type, notably on sheets. RGB values are integer channels. A reader should retain, not reject, out-of-range sizes, widths, angles, colour channels, or alpha; KiCad normalizes some values for display rather than making them a file-validity condition. A zero width, zero junction diameter, or all-zero colour has no universally defined “default” meaning and must be retained.
+
+`custom_property` is intentionally a small metadata pair, not the `property` form used for visible fields. It is allowed on the item types stated below. Unless a member is explicitly marked required, the layouts describe the current writer's canonical members, not a reason to reject an older record that omits a rendering or metadata member. The required structural members are `at`, `shape` where applicable, and `uuid`, plus the placed-symbol members explicitly identified as required below.
+
+## Root members and metadata
+
+| Record | Purpose |
+| --- | --- |
+| `uuid` | Root sheet UUID. |
+| `paper` | Drawing-sheet size. `page` is legacy. |
+| `title_block` | Title, date, revision, company, indexed comments. |
+| `lib_symbols` | Cached library definitions. |
+| `symbol`, `wire`, `bus`, `polyline`, `junction`, `no_connect`, `bus_entry` | Sheet objects. |
+| `label`, `global_label`, `hierarchical_label`, `directive_label`, `text` | Text and naming objects. |
+| `sheet` | Hierarchical-sheet symbol. |
+| `arc`, `circle`, `rectangle`, `bezier`, `ellipse`, `ellipse_arc` | Graphic shapes. |
+| `text_box`, `table`, `image`, `rule_area`, `group`, `bus_alias`, `net_chain` | Other sheet objects or schematic-wide state. |
+| `sheet_instances`, `symbol_instances`, `embedded_fonts`, `embedded_files` | Hierarchy and embedded-resource state. |
+
+Paper is `(paper STRING [WIDTH HEIGHT] [portrait])`; custom paper uses the name `User` and width/height. A title block is `(title_block [(title STRING)] [(date STRING)] [(rev STRING)] [(company STRING)] [(comment INTEGER STRING)]...)`.
+
+## Text, fields, labels, and effects
+
+An effects record is `(effects (font (size HEIGHT WIDTH) [(face STRING)] [(line_spacing NUMBER)] [(thickness WIDTH)] [(bold yes)] [(italic yes)] [(color R G B A)]) [(justify [left|right] [top|bottom] [mirror])] [(hyperlink STRING)])`. The `hyperlink` child is a URL string. `left`/`right` and `top`/`bottom` are independent alternatives; their absence means centred. `hide` is not an effects member.
+
+A visible field is `(property [private] NAME VALUE (at X Y ANGLE) [(hide yes|no)] [(show_name yes|no)] [(do_not_autoplace yes|no)] [(effects ...)] [(custom_property NAME VALUE)]...)`. The `at` triple is required for a current field. `private` is a positional bare atom before the name. `hide yes` means invisible. Standard field names are opaque strings to an interchange implementation, except that sheets use the exact keys `Sheetname` and `Sheetfile` to identify their display name and child file respectively.
+
+Text and label records have positional text first:
+
+`(text STRING (exclude_from_sim yes|no) (at X Y ANGLE) (effects ...) (uuid U) ...)`
+
+`(label STRING (at X Y ANGLE) [(fields_autoplaced yes)] (effects ...) (uuid U) [(property ...)] ...)`
+
+`(global_label|hierarchical_label STRING (shape SHAPE) (at X Y ANGLE) [(fields_autoplaced yes)] (effects ...) (uuid U) [(property ...)] ...)`
+
+`(directive_label STRING (length LENGTH) (shape SHAPE) (at X Y ANGLE) [(fields_autoplaced yes)] (effects ...) (uuid U) [(property ...)] ...)`
+
+Sheet pins use `input`, `output`, `bidirectional`, `tri_state`, or `passive`. Global, hierarchical, and directive labels also accept `dot`, `round`, `diamond`, and `rectangle`; `no_connect` is not a valid label or sheet-pin shape. For labels, angles are stored as the four cardinal directions: `0`, `90`, `180`, or `270`; a writer must use those values. Text and label records may additionally carry `(locked yes)` and `(custom_property NAME VALUE)`. `fields_autoplaced` is a boolean marker emitted as `yes` when field placement was automatically or manually recorded; its omission means no such placement record.
+
+## Cached library symbols
+
+`lib_symbols` contains library-definition symbols: `(lib_symbols (symbol LIBRARY-ID LIBRARY-MEMBER...) ...)`. Library IDs must be unique in this container. Important library members are:
+
+| Member | Layout and meaning |
+| --- | --- |
+| inheritance | `(extends PARENT-LIBRARY-ID)` |
+| power status | `(power)`, `(power global)`, or `(power local)` |
+| pin names | `(pin_names [(offset LENGTH)] [(hide yes|no)])` |
+| pin numbers | `(pin_numbers [(hide yes|no)])` |
+| body styles | `(body_styles [demorgan] [STYLE-NAME...])` |
+| assembly flags | `(exclude_from_sim yes|no)`, `(in_bom yes|no)`, `(on_board yes|no)`, `(in_pos_files yes|no)` |
+| other flags | `(duplicate_pin_numbers_are_jumpers yes|no)`, properties, associated footprints, pin maps, and nested bodies |
+
+`power` with no value means global; the bare values, when present, are `global` or `local`. The four assembly flags are explicit yes/no in a current file. `pin_names`’ `offset` is a length. `body_styles` contains the optional bare atom `demorgan` followed by zero or more style names.
+
+Each nested body is another `symbol`: `(symbol BODY-NAME GRAPHIC-OR-PIN...)`. Current writers use `LIBRARY-ID_UNIT_STYLE` for `BODY-NAME`, where `LIBRARY-ID` is the complete cached ID, including its library prefix when one is present, and `UNIT` and `STYLE` are decimal integers. Unit `0` is common artwork shared by all units; positive units are the numbered logical units. Style `0` is the normal body style, with other integers selecting the style indexed by `body_styles` or the De Morgan alternative. This naming convention is the storage of body unit and style: there are no separate child members. Preserve an unrecognised body name rather than guessing its decomposition.
+
+### Library pins
+
+A library pin has two positional bare atoms immediately after `pin`:
+
+`(pin ELECTRICAL-TYPE GRAPHICAL-STYLE [(at X Y ANGLE)] [(length LENGTH)] [(name STRING [(effects ...)])] [(number STRING [(effects ...)])] [(hide yes|no)] [(alternate NAME ELECTRICAL-TYPE GRAPHICAL-STYLE)] [(custom_property NAME VALUE)]...)`
+
+`ELECTRICAL-TYPE` is one of `input`, `output`, `bidirectional`, `tri_state`, `passive`, `unspecified`, `power_in`, `power_out`, `open_collector`, `open_emitter`, `free`, or `no_connect`. The legacy spelling `unconnected` is also readable. `GRAPHICAL-STYLE` is one of `line`, `inverted`, `clock`, `inverted_clock`, `input_low`, `clock_low`, `output_low`, `edge_clock_high`, or `non_logic`. Pin angle is restricted to `0`, `90`, `180`, or `270`.
+
+The pin name and number are not positional: each is a child list with its string first and an optional effects child. `alternate` consists of its alternate name followed by its electrical type and graphical style, all positional. A library-pin `hide` is a visibility boolean.
+
+Library graphics use the shape forms below. A placed symbol refers to the definition via `lib_id`; if no matching cached definition is present, retain the placed symbol and its raw members as unresolved data rather than inventing geometry.
+
+## Placed symbols and symbol instances
+
+A placed symbol is `(symbol [(lib_name STRING)] (lib_id LIBRARY-ID) (at X Y ANGLE) (unit INTEGER) (body_style INTEGER) [(mirror x [y])] (exclude_from_sim yes|no) (in_bom yes|no) (on_board yes|no) (in_pos_files yes|no) (dnp yes|no) [(fields_autoplaced yes)] (uuid U) (property ...) (pin ...) [(instances ...)] [(custom_property NAME VALUE)]...)`.
+
+`at`, `unit`, `body_style`, and all five assembly/simulation flags are required in current writer output. Symbol angle is cardinal. `unit` is the logical unit selected for this instance; `0` selects common/no-unit artwork. The integer `body_style` selects the cached body style, with `0` normal. `mirror` contains one or both bare axes, so `(mirror x y)` is valid. A strict current writer must reject a non-cardinal placed-symbol or label angle; a lenient lossless writer may retain it unchanged, but must not round it.
+
+A placed pin is exactly `(pin PIN-NUMBER (uuid U) [(alternate ALTERNATE-NAME)])`. It binds the instance pin number to the library pin UUID; it supplies neither geometry nor electrical type.
+
+Symbol instance data, when present on the symbol, is `(instances (project PROJECT-NAME (path UUID-PATH (reference REFERENCE) (unit INTEGER) [(variant ...)]... )...)...)`. Within a symbol variant, current members are `(name STRING)`, flags using the same explicit booleans, `(field (name STRING) (value STRING))`, `(symbol_override LIBRARY-ID)`, and pin-map overrides. A reader that does not implement variants must preserve every variant list unchanged.
+
+## Sheets and sheet instances
+
+A hierarchical sheet is `(sheet (at X Y) (size WIDTH HEIGHT) (exclude_from_sim yes|no) (in_bom yes|no) (on_board yes|no) (dnp yes|no) [(fields_autoplaced yes)] (stroke ...) (fill ...) (uuid U) (property ...) (pin ...) [(instances ...)] [(custom_property NAME VALUE)]...)`.
+
+Its child file is the value of property `Sheetfile`, normally interpreted relative to the parent schematic. Its display name is property `Sheetname`. A sheet pin is `(pin TEXT SHAPE (at X Y ANGLE) (uuid U) (effects ...))`. Here `TEXT` is positional and `SHAPE` is the positional bare shape atom. Sheet pins can use the five shapes listed for labels.
+
+Per-sheet instance data is `(instances (project PROJECT-NAME (path UUID-PATH (page PAGE) [(variant ...)]...)...)...)`. At the root, current writers emit `(sheet_instances (path UUID-PATH (page PAGE)) ...)`. An empty root path is serialized as `"/"`. A non-root path begins with `/` and contains slash-separated sheet UUIDs. Treat it as an identity path, not a filesystem path.
+
+`symbol_instances` is a legacy root-level annotation store: `(symbol_instances (path FULL-INSTANCE-PATH (reference REFERENCE) (unit INTEGER) [(value STRING)] [(footprint STRING)] ...)...)`. `FULL-INSTANCE-PATH` ends in the placed symbol UUID; preceding UUIDs identify the sheet hierarchy. To convert an entry, locate the placed symbol by that final UUID, attach an `instances` entry to it, and retain the full path unchanged. The project name is not stored in the legacy entry: use the current project name supplied by the host project context, or the empty string when no project context is available. Copy `reference` and `unit`; move legacy `value` and `footprint` to that symbol's Value and Footprint fields, then omit them from the current instance entry. Current writers place symbol instance data under each placed symbol and do not normally emit `symbol_instances`.
+
+## Connectivity, graphics, and areas
+
+Canonical wire and bus forms have exactly two points: `(wire|bus (pts (xy X1 Y1) (xy X2 Y2)) (stroke ...) (uuid U) [(locked yes)] [(custom_property NAME VALUE)]...)`. More than two wire/bus points are non-canonical. A tolerant reader may retain them as one polyline but must not silently change connectivity by splitting or discarding them. `polyline` is a graphic shape, not a wire or bus; it may have two or more points and a two-point top-level polyline is compatible with an old graphic line.
+
+`(junction (at X Y) (diameter D) (color R G B A) (uuid U) [(locked yes)] [(custom_property NAME VALUE)]...)`
+
+`(no_connect (at X Y) (uuid U) [(locked yes)] [(custom_property NAME VALUE)]...)`
+
+`(bus_entry (at X Y) (size DX DY) (stroke ...) (uuid U) [(locked yes)] [(custom_property NAME VALUE)]...)`
+
+`size` on a bus entry is a signed displacement vector from its anchor, not a width/height rectangle.
+
+| Shape | Geometry |
+| --- | --- |
+| polyline | `(polyline (pts (xy X Y) ...) (stroke ...) [(fill ...)] (uuid U) ...)` |
+| arc | `(arc (start X Y) (mid X Y) (end X Y) (stroke ...) [(fill ...)] (uuid U) ...)` |
+| circle | `(circle (center X Y) (radius R) (stroke ...) [(fill ...)] (uuid U) ...)` |
+| rectangle | `(rectangle (start X Y) (end X Y) [(radius R)] (stroke ...) [(fill ...)] (uuid U) ...)` |
+| bezier | `(bezier (pts (xy X Y) (xy X Y) (xy X Y) (xy X Y)) (stroke ...) [(fill ...)] (uuid U) ...)` |
+| ellipse | `(ellipse (center X Y) (major_radius R) (minor_radius R) (rotation_angle A) (stroke ...) [(fill ...)] (uuid U) ...)` |
+| ellipse arc | `(ellipse_arc (center X Y) (major_radius R) (minor_radius R) (rotation_angle A) (start_angle A) (end_angle A) (stroke ...) [(fill ...)] (uuid U) ...)` |
+
+A Bezier has exactly four points: start, first control, second control, end. Shapes may also carry `locked`, `start_shape`, `end_shape`, and custom properties. A line ending is `(start_shape|end_shape STYLE [(length L)] [(width W)] [(stroke ...)])`, where `STYLE` is `arrow`, `circle`, `square`, `arrow_open`, or `none`.
+
+A rule area contains exactly one boundary polyline plus flags: `(rule_area (exclude_from_sim yes|no) (in_bom yes|no) (on_board yes|no) (dnp yes|no) [(locked yes)] (polyline ...) [(custom_property NAME VALUE)]...)`. The child polyline is closed by semantics even if its first point is not repeated. Other shape kinds are not rule-area boundaries.
+
+## Text boxes, tables, images, groups, and net chains
+
+A text box is `(text_box TEXT (exclude_from_sim yes|no) (at X Y ANGLE) (size WIDTH HEIGHT) (margins LEFT TOP RIGHT BOTTOM) (stroke ...) (fill ...) (effects ...) (uuid U) [(locked yes)] [(custom_property NAME VALUE)]...)`. The text is positional. `size` is width/height from `at`, not an end point. Older development files use `(start X Y)` and `(end X Y)` instead. There is no serialized cached rendering state; font rendering is recomputed from the text, effects, and geometry.
+
+A table is `(table (column_count INTEGER) (border (external yes|no) (header yes|no) [(stroke ...)]) (separators (rows yes|no) (cols yes|no) [(stroke ...)]) (column_widths WIDTH...) (row_heights HEIGHT...) (uuid U) (cells (table_cell ...) ...) [(locked yes)] [(custom_property NAME VALUE)]...)`.
+
+Each cell is text-box-like: `(table_cell TEXT (exclude_from_sim yes|no) (at X Y ANGLE) (size WIDTH HEIGHT) (margins LEFT TOP RIGHT BOTTOM) (span COLUMN-COUNT ROW-COUNT) (fill ...) (effects ...) (uuid U) ...)`.
+
+An image is `(image (at X Y) [(scale NUMBER)] (uuid U) (data BASE64-CHUNK...) [(locked yes)] [(custom_property NAME VALUE)]...)`. `data` concatenates unquoted base64 chunks before decoding. Current schematic images embed their own data; they do not use an embedded-file reference.
+
+`(embedded_fonts yes|no)` is the schematic-wide font-embedding flag. Embedded resources have the layout `(embedded_files (file (name STRING) (type TYPE) [(data | BASE64-CHUNK... |)] (checksum STRING))...)`, where `TYPE` is `datasheet`, `font`, `model`, `worksheet`, or `other`. The data is a compressed base64 payload delimited by literal vertical-bar atoms; concatenate its chunks, base64-decode, then decompress. `checksum` applies to the decoded file. Preserve an unsupported file record byte-for-byte rather than recomputing it. This is distinct from image `data`.
+
+A group is `(group NAME (uuid U) [(locked yes)] [(lib_id LIBRARY-ID)] (members UUID...) [(custom_property NAME VALUE)]...)`. Its name is positional and members are UUID strings, not nested member records. A bus alias is `(bus_alias NAME (members MEMBER-STRING...))`.
+
+A net chain is `(net_chain NAME (from REFERENCE PIN-NUMBER) (to REFERENCE PIN-NUMBER) [(net_class NAME)] [(color R G B A)] [(nets NET-NAME...)])`.
+
+## UUIDs, ordering, and validation
+
+Current files require a root UUID and UUIDs on persistent sheet objects, placed pins, and group-referenced items. Library pins have no UUID member; the placed-pin UUID is its own persistent identity and is used to associate the placed pin with its corresponding library pin. UUID text uses the canonical `8-4-4-4-12` hexadecimal form in writer output. A clean-room reader should not reject a file solely for non-canonical UUID spelling; preserve it unless an application needs strong identity validation. IDs used as references must be unique in their relevant namespace. Duplicate cached library IDs are an error. A missing cached definition makes a placed symbol unresolved, not discardable.
+
+`at` angle is mandatory for properties, placed symbols, labels, text boxes, table cells, and library pins. It is omitted for sheets and images. It is optional only in generic contexts that explicitly permit `(at X Y)`.
+
+## Compatibility and writer policy
+
+The oldest current S-expression schematic baseline is `20200310`. A reader should accept every older version it chooses to support and preserve forms it cannot interpret. These differences are deliberate from the board format: schematics adopted `paper` at `20200506` and barred `|` from unquoted atoms at `20240620`.
+
+| Version | Change and upgrade rule |
+| --- | --- |
+| `20200310` | First S-expression schematic baseline. Early sheet fields had incorrect IDs; interpret their first two fields as `Sheetname` then `Sheetfile`. |
+| `20200506` | `page` was renamed `paper`; rewrite the spelling without changing its arguments. |
+| `20200714` | Library pin alternates introduced. |
+| `20200828`–`20201110` | Symbol and sheet instance data changed locations. The legacy root stores are defined below; write current per-symbol/per-sheet `instances`. |
+| `20210123` | Library-pin electrical type `unconnected` became `no_connect`. |
+| `20210125` | Persistent item and pin UUIDs introduced. When upgrading a UUID-less file, allocate stable new UUIDs for every affected existing object and preserve them thereafter. |
+| `20210126` | First pin-UUID writer duplicated the parent symbol UUID. Allocate a fresh placed-pin UUID for every affected pin; it is not a library-pin UUID. |
+| `20210406` | Root/schematic UUID introduced. On upgrade of an older root, allocate one stable root UUID before constructing instance paths. |
+| `20210606`–`20210621` | Modern overbar text and bus aliases introduced. Convert old overbar notation to the current text representation. |
+| `20211123` | Junction UUID introduced. |
+| `20220101`–`20220126` | Sheet-level graphic shapes, richer strokes, label fields, fonts, and text boxes introduced. |
+| `20220328` | Text-box `(start)/(end)` became `(at)/(size)`; convert end minus start to size and set the current text angle to zero. |
+| `20220404` | A placed symbol could contain `(default_instance (reference R) (unit N) (value V) (footprint F))`. Copy those values to the symbol's normal fields/default instance and omit `default_instance` on current write. |
+| `20221002` / `20221004` | Symbol instance data moved into each placed symbol: use its `(instances (project ... (path ...)))` form. |
+| `20221110` | Sheet instance data moved into each sheet: use its `(instances (project ... (path ...)))` form. |
+| `20221126` | `value` and `footprint` were removed from instance entries. Move them into the placed symbol's Value and Footprint properties on upgrade. |
+| `20220822` | `hyperlink` in effects introduced. |
+| `20220929` | Field `id` became legacy/ignorable. A current writer omits it; a reader accepts it only as inert historical metadata. |
+| `20230121` | Image scaling stopped assuming 300 PPI. Use the image-scale conversion stated below. |
+| `20230221` | `(power local)` introduced; empty `(power)` remains global. |
+| `20240101` | Tables introduced. |
+| `20240417` | Rule areas introduced. |
+| `20240620` | Embedded files and the vertical-bar atom delimiter introduced. |
+| `20241004` | Display `hide` members normalized to `(hide yes|no)`. Before this, bare `hide` in `pin_names`, `pin_numbers`, and library pins meant hidden. |
+| `20250318` | Literal `~` stopped meaning an empty property/pin string. |
+| `20250425` | Table-cell UUIDs introduced. |
+| `20250513`–`20250922` | Group library IDs, custom symbol bodies, rounded rectangles, and stacked-pin notation introduced; preserve if unsupported. |
+| `20251012`–`20260326` | Flat hierarchy, updated property members, variants, and corrected variant BOM semantics introduced. Write current variant lists. |
+| `20260508` / `20260512` | Ellipses/ellipse arcs and net chains introduced. |
+| `20260623` | Image PPI calculation was corrected. Use the image-scale conversion stated below. |
+| `20260722`–`20261015` | Dedicated variant overrides, pin maps, polyline closing behavior, ending shapes, font defaults, and custom user properties introduced. Polyline closing behavior and font defaults do not require a data conversion; preserve the stored geometry and explicit font members. |
+
+The historical bare/presence boolean acceptance is intentionally narrow. Before `20241004`, bare `hide` is valid only in library `pin_names`, library `pin_numbers`, and library pins. Current readers may additionally accept legacy absent-value forms for `show_name`, `do_not_autoplace`, `locked`, and `fields_autoplaced` as true; current writers use explicit `yes` or `no`. `exclude_from_sim`, `in_bom`, `on_board`, `in_pos_files`, and `dnp` require explicit `yes` or `no`; do not infer them from presence.
+
+### Required upgrade mappings
+
+For versions before `20210606`, an overbar is delimited by a single tilde: `~TEXT~`. Convert an opening tilde to `~{`, the matching closing tilde to `}`, and close an unclosed overbar at end of string. A space, closing brace, or closing parenthesis terminates an open old-style overbar before that character. A doubled tilde means one literal tilde. Do not convert a string beginning `~{`, since it is already in the newer notation. Apply this to schematic drawing text, labels, sheet-pin text, library text, library pin names/numbers, and Value-field text; do not apply it blindly to arbitrary property names or values. `20210621` additionally applies the same rule to bus aliases and members.
+
+For legacy root `(symbol_instances ...)`, use the conversion rule in the sheet-instances section: the final UUID in each path identifies the placed symbol, but the full path is retained in that symbol's current instance entry. Its project name is supplied by the containing project; use empty string when unavailable. For a root `(sheet_instances ...)` read before `20221002`, prefix the path with the root UUID that was generated or read for that schematic. For historical sheet instance records stored at the root, attach each path to the sheet named by the final sheet UUID; retain the full hierarchy path and page. For symbol and sheet records already carrying `(instances (project ...))`, no structural conversion is needed: retain the project group, path, reference/unit or page, and move only the obsolete `value`/`footprint` members to symbol properties at `20221126`.
+
+For image scale, let `S` be the stored scale, `P` the image's corrected PPI, and `Pold` the PPI calculated by the historical image decoder. To write current scale while preserving displayed size: for file versions through `20230121`, write `S × P / 300`; for versions `20230122` through `20260622`, write `S × P / Pold`; for `20260623` and later, write `S` unchanged. `Pold` is the pre-`20260623` PPI calculation from the image's own resolution metadata, including its historical integer truncation; a converter must reproduce that calculation, not round the new PPI.
+
+Variant lists retain the same enclosing `(variant ...)` placement under a symbol or sheet path. Before `20260306`, the stored `(in_bom yes|no)` bit has inverted internal meaning: on conversion to current semantics, write the logical inverse of the old bit. The other common members—`name`, `dnp`, `exclude_from_sim`, `on_board`, `in_pos_files`, and field overrides—retain their values. Preserve unknown variant members. Later dedicated `symbol_override` and pin-map members must be retained and written in their current variant position; they do not require a value conversion.
+
+The bad `20210126` placed-pin UUIDs are not library-pin UUIDs and must not be copied. Allocate a new UUID for each placed pin, associate it with its parent placed symbol and pin number, and retain that new UUID on later writes. A normal placed-pin UUID remains distinct from every library-pin record, which has no UUID.
+
+For a pre-`20220328` text box, `(start X Y)` and `(end X Y)` define the two corners. Write `(at X Y 0)` using the start point and `(size END-X minus START-X, END-Y minus START-Y)`. The legacy form contains no rotation; set the current text angle to zero.
+
+There is no `tstamp` spelling in this S-expression schematic format. Saving to the current format must set the current version and use current spellings, explicit booleans, UUIDs, and current instance locations. It must not retain an old header while adding newer constructs. An implementation offering an older target needs an explicit, tested downgrade path; otherwise it must refuse the conversion or preserve unsupported data without claiming a successful old-format export.
+
+For ordinary edits, do not regenerate existing UUIDs, instance paths, pin UUIDs, cached definitions, embedded resource data, variants, or unknown forms.

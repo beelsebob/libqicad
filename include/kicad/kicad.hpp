@@ -1,0 +1,11 @@
+// Umbrella header for kicad_rw.
+#pragma once
+
+#include "kicad/board.hpp"
+#include "kicad/common.hpp"
+#include "kicad/drawing.hpp"
+#include "kicad/io.hpp"
+#include "kicad/local_state.hpp"
+#include "kicad/project.hpp"
+#include "kicad/schematic.hpp"
+#include "kicad/sexpr.hpp"
