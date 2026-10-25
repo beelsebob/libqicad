@@ -1,91 +1,88 @@
 # Feedback on `Design Rules File Format.md`
 
-kicad_rw implements the specification as written. The points below are not
-settled by it; each one lists the choice kicad_rw makes for now, so the answer
-may change behaviour in the place named.
+## Settled by the second revision
 
-## Rules and conditions
+kicad_rw now implements these answers:
 
-1. **Which constraints test a single item?** The specification says a
-   condition naming `B` is invalid for a unary constraint, but does not say
-   which constraint types are unary. kicad_rw currently refuses `B` only with:
-   `annular_width`, `hole_size`, `hole_aspect_ratio`, `length`,
-   `net_chain_length`, `stub_length`, `microvia_stack_depth`,
-   `solder_mask_expansion`, `solder_paste_abs_margin`, `solder_paste_rel_margin`,
-   `text_height`, `text_thickness`, `track_width`, `track_segment_length`,
-   `via_count`, `via_diameter`, `via_dangling` (and in assertions). It does not
-   check `connection_width`, `diff_pair_gap`, `diff_pair_uncoupled`, `disallow`,
-   `min_resolved_spokes`, `return_path`, `skew`, `thermal_relief_gap`,
-   `thermal_spoke_width`, `track_angle`, `zone_connection` or `bridged_mask`.
-   Please give the classification for every type. Does `AB` count as naming `B`
-   (kicad_rw assumes it does)?
-2. **More than one `condition` in a rule.** The limits are stated for `layer`
-   and `severity` only. Is a second condition valid, and if so what does it mean
-   (both must hold, or the last one wins)? kicad_rw rejects it.
-3. **Quoted keywords.** Are `(severity "warning")`, `(constraint "clearance" ...)`
-   and `(constraint zone_connection "solid")` the same as the unquoted forms?
-   kicad_rw accepts them. Is `(layer "outer")` the `outer` selector or a layer
-   named `outer`? kicad_rw treats a quoted `outer`/`inner` as a layer name.
-4. **Empty forms.** Is a numeric constraint with no value clauses, e.g.
-   `(constraint clearance)`, valid? (accepted.) Is an empty assertion valid?
-   (rejected.) Is an empty rule name valid? (accepted.) Are repeated `disallow`
-   item kinds valid? (accepted.)
+- The arity table: single-item and pair-capable types, `AB` allowed only for
+  `length`, `net_chain_length` and `skew`, and assertions refusing `B` and `AB`.
+  (`track_width` is pair-capable; the first round had wrongly guessed otherwise.)
+- Repeated `condition` clauses are accepted and the last one applies. The empty
+  rule name, repeated `disallow` kinds and empty numeric constraints are valid.
+- Constraint and severity keywords must be unquoted. `disallow` kinds and
+  `zone_connection` values may be quoted. A quoted layer is always a name.
+- Value text keeps its original whitespace. Nested lists in a value are
+  grouping parentheses.
+- Values use the numeric expression language: digit-leading decimals, no
+  exponent, no `%`, and units `mm mil in deg fs ps` in lower case. Time units
+  are allowed for `length`, `net_chain_length`, `stub_length` and `skew`.
+  Unitless types refuse every unit. A lone number in a dimensional type is
+  "missing units". A bare number inside a larger expression is accepted, and
+  strict writing refuses it.
+- `min_resolved_spokes` truncates toward zero and refuses quoted numbers.
+- The function registry and arities, `L`/`L.Layer`, bare `A`/`B`/`AB`,
+  functions on `A.Parent`/`B.Parent`, no string escapes, no `true`/`false`,
+  case-insensitive `null`, and non-associative comparisons.
+- Text variables are expanded before parsing (`ReadOptions::text_variables`).
+  Without a project context, a rule that uses a variable is kept unvalidated.
+- Octal escapes are reduced to one byte, a raw line break leaves the quoted
+  atom unterminated, and `"a"b` is an error.
+- Any integer version is read with the same vocabulary.
 
-## Value expressions
+## Open questions
 
-5. **Several atoms in a value list.** "The value text is collected from the
-   entire nested value list": for `(min 1.5mm + 2mm)`, how are the atoms joined
-   (kicad_rw joins them with one space)? Is whitespace allowed between a number
-   and its unit, as in `1 mm` (accepted)? Can a value list contain a nested list
-   (rejected)?
-6. **Dimensions.** What unit does a plain number have in a length constraint
-   (the example `-1` for `clearance`)? Is `1mm + 1` valid (rejected: `+`, `-`
-   and `%` need matching dimensions)? Is `(min 1mm) (max 2)` "compatible"
-   (accepted)? Must a final value be a length or plain number, so that
-   `1mm * 1mm` is invalid (kicad_rw requires this)? Do the unitless types
-   (`hole_aspect_ratio`, `microvia_stack_depth`, `track_angle`, `via_count`)
-   reject lengths (kicad_rw rejects them)? Is `solder_paste_rel_margin` unitless
-   (not checked)?
-7. **Units.** Are `mm`, `mil` and `in` the complete set (for example, are there
-   angle units for `track_angle` or time units for `length`/`skew`)? Are unit
-   names case-sensitive (kicad_rw accepts lower case only)?
-8. **Value grammar.** Is a value expression the arithmetic subset only
-   (numbers, units, parentheses, unary `+`/`-`, `*`, `/`, `%`, `+`, `-`), or the
-   whole condition language? kicad_rw accepts the arithmetic subset and
-   `${...}` text variables.
-9. **`min_resolved_spokes` numbers.** How is a non-integer such as `2.7`
-   converted (kicad_rw truncates towards zero)? Is a quoted number accepted
-   (rejected)?
+Each question gives the choice kicad_rw makes for now.
 
-## Condition and assertion language
-
-10. **Function names.** Is the list of member functions complete? kicad_rw
-    rejects any other function name. What arguments does each take (kicad_rw
-    accepts any number of expressions)?
-11. **Variables.** Can `L` be used on its own (`L == 'F.Cu'`) and with members
-    (both accepted)? Can `A`, `B` or `AB` be used without a member, e.g.
-    `A == null` (rejected)? Can a function be called on `A.Parent` (accepted)?
-    Are `true`/`false` literals (rejected), and is `null` case-insensitive like
-    other names (accepted)?
-12. **String literals.** Do single-quoted strings have escapes, e.g. for a
-    single quote inside a net name? kicad_rw has none: a string ends at the next
-    `'`.
-13. **Comparisons.** Can comparisons be chained (`a < b < c`)? kicad_rw accepts
-    them as left-associative.
-14. **Text variables.** Where can `${...}` appear: anywhere in the expression
-    text before parsing, or only inside string literals? kicad_rw accepts it
-    inside strings and as an operand, and cannot tell whether a variable will
-    resolve, so it does not reject "unresolved" variables.
-
-## Lexical details
-
-15. **Escapes.** Is an octal escape above `\377` an error (kicad_rw rejects
-    it)? Can a quoted atom be followed directly by an atom character, as in
-    `"a"b` (rejected)? Is a raw line break inside a quoted atom an error for
-    readers (rejected)?
-16. **Versions.** Does any version other than 2 (for example 1) change how a
-    file is read? kicad_rw reads every integer version with the same
-    vocabulary and writes 2.
+1. **`inside*` functions.** The list of built-in functions includes
+   `insideArea`, `insideCourtyard`, `insideFrontCourtyard` and
+   `insideBackCourtyard`, but the registry ("recognises only these signatures")
+   does not. Are they valid, and if so, are they aliases (of what?) taking one
+   argument? kicad_rw accepts them with one argument.
+2. **Argument checks.** Beyond the argument count, which calls "cannot satisfy
+   their function"? For example, is `A.existsOnLayer(1)` or
+   `A.memberOfGroup(null)` invalid? kicad_rw checks the count only.
+3. **"Missing units".** Is the diagnosis for a lone number in a dimensional
+   constraint an error, so that the file does not load, or a warning? Does it
+   also apply to `0` and to a signed literal such as `-1`? kicad_rw rejects all
+   three.
+4. **Expressions without units.** Is an expression made only of bare numbers,
+   such as `2 * 3` or `1 + 1`, accepted in a dimensional constraint (it has no
+   unit to infer from)? kicad_rw rejects it as a plain number. And for
+   `1mil + 1`, which unit does the bare `1` take? kicad_rw accepts the
+   expression but leaves its value undetermined.
+5. **Non-numeric values.** A value expression may syntactically contain strings,
+   comparisons, Boolean operators, properties, functions and `null`. kicad_rw
+   rejects a value whose result is not a number of known dimension, for example
+   `(min "'1mm'")`, `(min "1mm < 2mm")` or `(min A.Width)`. Is that right?
+6. **`solder_paste_rel_margin`.** Which final dimension is appropriate? kicad_rw
+   accepts a plain number or a length, and rejects a time or an angle.
+7. **`deg` in constraint values.** No constraint type in this file is angular,
+   so kicad_rw rejects `deg` in every constraint value. Is there a constraint
+   that accepts it?
+8. **Numbers in conditions.** Do `.5` and exponent notation, invalid in values,
+   also fail in conditions and assertions? kicad_rw rejects them in both.
+   Should a condition comparing literals of different dimensions, such as
+   `1mm < 1ps`, be rejected? (kicad_rw rejects it.)
+9. **Text-variable expansion details.** Are comment lines expanded? kicad_rw
+   does not expand them and does not report unresolved variables in them. Are
+   variable names case-sensitive (kicad_rw: yes)? Is an expanded value expanded
+   again (kicad_rw: no)? Are there built-in variables besides the project's
+   own, such as a project name?
+10. **`${Class:name}`.** Where may the selector appear: only inside string
+    arguments such as `A.memberOfFootprint('${Class:Power}')`, or anywhere?
+    kicad_rw accepts it anywhere and never expands it.
+11. **Repeated conditions.** Must an earlier, superseded condition still be
+    valid? kicad_rw validates every condition. It keeps only the last one, so a
+    superseded condition is not written back.
+12. **Octal escapes.** Does "converts an octal escape to one byte" mean keeping
+    the low eight bits, so that `\501` is `A` (0x41)? kicad_rw does that.
+13. **Value lists.** Are quoted tokens in a value list decoded and their quotes
+    dropped, so that `(min "1mm" + "2mm")` is `1mm + 2mm`? kicad_rw does that.
+    A comment line inside a value list counts as its line break. Outside
+    values, a list with no keyword is rejected (as an unknown clause or
+    top-level form).
+14. **Empty assertion.** Is `(constraint assertion "")` valid? kicad_rw rejects
+    it.
 
 ---
 

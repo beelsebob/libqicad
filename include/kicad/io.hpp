@@ -149,13 +149,18 @@ namespace kicad {
 // downgrade.  In lenient mode an unknown top-level form, and a rule whose
 // name, condition, layer or severity is invalid, are kept verbatim as items;
 // an invalid or unknown clause inside an otherwise valid rule is kept in the
-// rule's `extra`.  Kept material makes strict writing fail.
+// rule's `extra`.  Kept material makes strict writing fail.  A rule that uses
+// project text variables is kept unvalidated (DrcUnexpandedRule) unless
+// ReadOptions::text_variables expands them; error locations then refer to the
+// expanded text.
 
 [[nodiscard]] Result<CustomRules> parse_custom_rules(std::string_view text);
 [[nodiscard]] Result<ReadResult<CustomRules>> parse_custom_rules(std::string_view text, const ReadOptions& options);
 
 /// Interpret already-parsed top-level nodes (a version list, rule lists and
-/// comments).  Parse with sexpr::ParseOptions::keep_unknown_escapes set.
+/// comments), parsed with every sexpr::ParseOptions member set.  Without the
+/// source text, a value written as several tokens is rebuilt with single
+/// spaces, and ReadOptions::text_variables is not applied.
 [[nodiscard]] Result<ReadResult<CustomRules>> custom_rules_from_sexpr(const std::vector<sexpr::Node>& document,
                                                                       const ReadOptions& options = {});
 

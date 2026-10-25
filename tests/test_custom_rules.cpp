@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <string>
 #include <variant>
 
@@ -92,7 +93,7 @@ TEST_CASE("dru: fixture is read with every clause typed") {
     CHECK_EQ(doc.version, std::int64_t{2});
     REQUIRE(doc.leading_comments.size() == 1);
     const auto rules = doc.rules();
-    REQUIRE(rules.size() == 13);
+    REQUIRE(rules.size() == 14);
     for (const auto* r : rules) {
         CHECK(r->extra.empty());
     }
@@ -118,8 +119,8 @@ TEST_CASE("dru: fixture is read with every clause typed") {
 
     // Deprecated spellings are read as the current types.
     CHECK(find(*rules[3], DrcConstraintType::HoleSize) != nullptr);
-    CHECK(find(*rules[7], DrcConstraintType::PhysicalClearance) != nullptr);
-    CHECK(find(*rules[7], DrcConstraintType::PhysicalHoleClearance) != nullptr);
+    CHECK(find(*rules[8], DrcConstraintType::PhysicalClearance) != nullptr);
+    CHECK(find(*rules[8], DrcConstraintType::PhysicalHoleClearance) != nullptr);
 
     const auto& thermals = *rules[4];
     CHECK(find(thermals, DrcConstraintType::ZoneConnection)->zone_connection ==
@@ -127,23 +128,33 @@ TEST_CASE("dru: fixture is read with every clause typed") {
     CHECK(find(thermals, DrcConstraintType::MinResolvedSpokes)->resolved_spokes == std::int64_t{2});
 
     CHECK(find(*rules[5], DrcConstraintType::Skew)->within_diff_pairs);
-    CHECK((find(*rules[6], DrcConstraintType::Disallow)->disallow ==
+    // Time units, and nested lists as grouping parentheses.
+    CHECK_EQ(*find(*rules[6], DrcConstraintType::Length)->max, std::string("250ps"));
+    CHECK_EQ(*find(*rules[6], DrcConstraintType::Skew)->max, std::string("(2ps + 500fs) * 2"));
+    CHECK((find(*rules[7], DrcConstraintType::Disallow)->disallow ==
            std::vector<kicad::DrcItemKind>{kicad::DrcItemKind::ThroughVia, kicad::DrcItemKind::BlindVia,
                                             kicad::DrcItemKind::MicroVia}));
-    CHECK(rules[9]->severity == kicad::DrcSeverity::Exclusion);
-    CHECK_EQ(*find(*rules[10], DrcConstraintType::Assertion)->expression,
+    CHECK(rules[10]->severity == kicad::DrcSeverity::Exclusion);
+    CHECK_EQ(*find(*rules[11], DrcConstraintType::Assertion)->expression,
              std::string("A.Net_Class == 'DDR' || A.Net_Class == null"));
-    const auto* ret = find(*rules[11], DrcConstraintType::ReturnPath);
+    const auto* ret = find(*rules[12], DrcConstraintType::ReturnPath);
     CHECK_EQ(*ret->layer, std::string("In1.Cu"));
     CHECK_EQ(*ret->net, std::string("GND*"));
-    CHECK_EQ(*find(*rules[12], DrcConstraintType::Clearance)->min, std::string("-1"));
+    CHECK_EQ(*find(*rules[13], DrcConstraintType::Clearance)->min, std::string("-1mm"));
 
-    // Comments between rules stay in place.
+    // Comments between rules stay in place; a rule using project text
+    // variables is kept as written.
     std::size_t comments = 0;
+    const kicad::DrcUnexpandedRule* unexpanded = nullptr;
     for (const auto& item : doc.items) {
         comments += std::holds_alternative<kicad::sexpr::Node>(item) ? std::size_t{1} : std::size_t{0};
+        if (const auto* u = std::get_if<kicad::DrcUnexpandedRule>(&item)) {
+            unexpanded = u;
+        }
     }
     CHECK_EQ(comments, std::size_t{2});
+    REQUIRE(unexpanded != nullptr);
+    CHECK((unexpanded->variables == std::vector<std::string>{"POWER_NET", "MIN_POWER_WIDTH"}));
 }
 
 TEST_CASE("dru: write then read is lossless and stable") {
@@ -161,6 +172,8 @@ TEST_CASE("dru: write then read is lossless and stable") {
     CHECK(text->find("(min 0.2mm)") != std::string::npos);                  // atoms are not
     CHECK(text->find("(layer \"F.Cu\")") != std::string::npos);
     CHECK(text->find("(layer outer)") != std::string::npos);
+    CHECK(text->find("(max \"(2ps + 500fs) * 2\")") != std::string::npos);
+    CHECK(text->find("(min ${MIN_POWER_WIDTH})") != std::string::npos); // unexpanded rules unchanged
     CHECK(text->back() == '\n');
 
     const auto reread = kicad::parse_custom_rules(*text);
@@ -188,11 +201,14 @@ TEST_CASE("dru: minimal documents") {
 }
 
 TEST_CASE("dru: lexical rules") {
-    // Unknown escapes keep their backslash; \x needs a hexadecimal digit.
-    auto r = only_rule(dru("(rule \"a\\qb\\xg\\x41\\101\\n\")"));
-    CHECK_EQ(r.name, std::string("a\\qb\\xgAA\n"));
+    // Unknown escapes keep their backslash; \x needs a hexadecimal digit;
+    // octal escapes keep their low eight bits.
+    auto r = only_rule(dru("(rule \"a\\qb\\xg\\x41\\101\\n\\501\")"));
+    CHECK_EQ(r.name, std::string("a\\qb\\xgAA\nA"));
     // The default S-expression reader is unchanged.
     CHECK(!kicad::sexpr::parse("(a \"\\q\")"));
+    CHECK(!kicad::sexpr::parse("(a \"\\501\")"));
+    CHECK(!kicad::sexpr::parse("(a (\"x\"))"));
 
     // `#` starts a comment only at the start of a line.
     r = only_rule(dru("(rule a#b\n   # a comment\n  (condition \"A.Net_Name == '#1'\"))"));
@@ -203,15 +219,17 @@ TEST_CASE("dru: lexical rules") {
     r = only_rule(dru("(rule simple (layer B.Cu) (condition A.Type=='Via') (constraint track_width (min 1mm)))"));
     CHECK_EQ(r.layer->name, std::string("B.Cu"));
     CHECK_EQ(*r.condition, std::string("A.Type=='Via'"));
-
-    // A quoted keyword is a layer name.
-    r = only_rule(rule("(layer \"outer\")"));
-    CHECK(r.layer == (kicad::DrcLayerSelector{kicad::DrcLayerKind::Named, "outer"}));
+    r = only_rule(dru("(rule \"\")"));
+    CHECK(r.name.empty());
 
     EXPECT_ERROR("(version 2) (rule \"x)", ErrorCode::InvalidSyntax, "unterminated string");
+    EXPECT_ERROR("(version 2) (rule \"x\ny\")", ErrorCode::InvalidSyntax, "line break");
+    EXPECT_ERROR("(version 2) (rule \"a\"b)", ErrorCode::InvalidSyntax, "followed by a separator");
     EXPECT_ERROR("(version 2) (rule x", ErrorCode::InvalidSyntax, "is not closed");
     EXPECT_ERROR("(version 2) )", ErrorCode::InvalidSyntax, "unexpected");
     EXPECT_ERROR("(version 2) loose", ErrorCode::InvalidSyntax, "inside a list");
+    EXPECT_ERROR("(version 2) ((rule x))", ErrorCode::InvalidValue, "a list without a keyword");
+    EXPECT_ERROR(rule("((constraint clearance))"), ErrorCode::InvalidValue, "unknown rule clause");
 }
 
 TEST_CASE("dru: document structure is validated") {
@@ -231,12 +249,24 @@ TEST_CASE("dru: document structure is validated") {
     EXPECT_ERROR(rule("(severity warning) (severity error)"), ErrorCode::DuplicateEntry, "more than one severity");
     EXPECT_ERROR(rule("(severity)"), ErrorCode::InvalidDimensions, "severity");
     EXPECT_ERROR(rule("(severity fatal)"), ErrorCode::InvalidValue, "not one of: error, warning, ignore, exclusion");
-    EXPECT_ERROR(rule("(condition \"A.Type == 'Via'\") (condition \"A.Type == 'Pad'\")"),
-                 ErrorCode::DuplicateEntry, "more than one condition");
     EXPECT_ERROR(rule("(constraint clearance (min 1mm)) (constraint clearance (min 2mm))"),
                  ErrorCode::DuplicateEntry, "already has a clearance");
     EXPECT_ERROR(rule("(constraint hole (min 1mm)) (constraint hole_size (max 2mm))"), ErrorCode::DuplicateEntry,
                  "already has a hole_size");
+
+    // Constraint and severity keywords cannot be quoted.
+    EXPECT_ERROR(rule("(severity \"warning\")"), ErrorCode::TypeMismatch, "unquoted keyword");
+    EXPECT_ERROR(rule("(constraint \"clearance\" (min 1mm))"), ErrorCode::TypeMismatch, "unquoted keyword");
+
+    // Repeated conditions: each is validated and the last one applies.
+    auto r = only_rule(rule("(condition \"A.Type == 'Via'\") (condition \"A.Type == 'Pad'\")"));
+    CHECK_EQ(*r.condition, std::string("A.Type == 'Pad'"));
+    EXPECT_ERROR(rule("(condition \"A.Type = 'Via'\") (condition \"A.Type == 'Pad'\")"), ErrorCode::InvalidValue,
+                 "invalid condition");
+    // The last condition decides which items the rule tests.
+    r = only_rule(rule("(condition \"B.Type == 'Via'\") (condition \"A.Type == 'Pad'\") "
+                       "(constraint track_segment_length (min 1mm))"));
+    CHECK_EQ(r.constraints.size(), std::size_t{1});
 
     // Duplicate rule names are labels, not identifiers.
     const auto twice = kicad::parse_custom_rules(dru("(rule a) (rule a)"));
@@ -251,14 +281,28 @@ TEST_CASE("dru: constraint forms are validated") {
     EXPECT_ERROR(rule("(constraint clearance (minimum 1mm))"), ErrorCode::InvalidValue, "unknown value clause");
     EXPECT_ERROR(rule("(constraint clearance (min 1mm) (min 2mm))"), ErrorCode::DuplicateEntry, "more than once");
     EXPECT_ERROR(rule("(constraint clearance (min))"), ErrorCode::MissingRequiredField, "has no value");
-    EXPECT_ERROR(rule("(constraint clearance (min (1mm)))"), ErrorCode::TypeMismatch, "cannot contain");
+    EXPECT_ERROR(rule("(constraint clearance (min (+ 1mm 2mm)))"), ErrorCode::InvalidValue, "expected \")\"");
     EXPECT_ERROR(rule("(constraint clearance (min 1qq))"), ErrorCode::InvalidValue, "unknown unit \"qq\"");
-    EXPECT_ERROR(rule("(constraint clearance (min 1mm +))"), ErrorCode::InvalidValue, "expected a number");
-    EXPECT_ERROR(rule("(constraint clearance (min \"1mm + 1\"))"), ErrorCode::InvalidValue,
-                 "combines a length with a plain number");
+    EXPECT_ERROR(rule("(constraint clearance (min 1MM))"), ErrorCode::InvalidValue, "unknown unit \"MM\"");
+    EXPECT_ERROR(rule("(constraint clearance (min 1mm +))"), ErrorCode::InvalidValue, "expected a value");
+    EXPECT_ERROR(rule("(constraint clearance (min 0.2))"), ErrorCode::InvalidValue, "missing units");
+    EXPECT_ERROR(rule("(constraint clearance (min -1))"), ErrorCode::InvalidValue, "missing units");
+    EXPECT_ERROR(rule("(constraint clearance (min .5mm))"), ErrorCode::InvalidValue, "must begin with a digit");
+    EXPECT_ERROR(rule("(constraint clearance (min 1e-3mm))"), ErrorCode::InvalidValue, "unknown unit \"e\"");
+    EXPECT_ERROR(rule("(constraint clearance (min \"5mm % 2mm\"))"), ErrorCode::InvalidValue,
+                 "no remainder operator");
     EXPECT_ERROR(rule("(constraint clearance (min \"1mm * 1mm\"))"), ErrorCode::InvalidValue,
-                 "neither a length nor a plain number");
+                 "length^2");
+    EXPECT_ERROR(rule("(constraint clearance (min \"1mm + 1ps\"))"), ErrorCode::InvalidValue,
+                 "combines a length with a time");
+    EXPECT_ERROR(rule("(constraint clearance (min 45deg))"), ErrorCode::InvalidValue, "an angle");
+    EXPECT_ERROR(rule("(constraint clearance (min 10ps))"), ErrorCode::InvalidValue, "a time");
+    EXPECT_ERROR(rule("(constraint clearance (min \"'1mm'\"))"), ErrorCode::InvalidValue, "known dimension");
+    EXPECT_ERROR(rule("(constraint clearance (min \"1mm < 2mm\"))"), ErrorCode::InvalidValue, "known dimension");
+    EXPECT_ERROR(rule("(constraint clearance (min A.Width))"), ErrorCode::InvalidValue, "known dimension");
     EXPECT_ERROR(rule("(constraint via_count (max 2mm))"), ErrorCode::InvalidValue, "via_count is unitless");
+    EXPECT_ERROR(rule("(constraint track_angle (max 45deg))"), ErrorCode::InvalidValue, "track_angle is unitless");
+    EXPECT_ERROR(rule("(constraint hole_aspect_ratio (max \"4mm / 1mm\"))"), ErrorCode::InvalidValue, "unitless");
     EXPECT_ERROR(rule("(constraint clearance (min 1mm) (within_diff_pairs))"), ErrorCode::InvalidValue,
                  "only skew");
     EXPECT_ERROR(rule("(constraint skew (within_diff_pairs) (within_diff_pairs))"), ErrorCode::DuplicateEntry,
@@ -267,6 +311,7 @@ TEST_CASE("dru: constraint forms are validated") {
     EXPECT_ERROR(rule("(constraint min_resolved_spokes)"), ErrorCode::InvalidDimensions, "takes one number");
     EXPECT_ERROR(rule("(constraint min_resolved_spokes (min 2))"), ErrorCode::TypeMismatch, "expected a number");
     EXPECT_ERROR(rule("(constraint min_resolved_spokes \"2\")"), ErrorCode::TypeMismatch, "expected a number");
+    EXPECT_ERROR(rule("(constraint min_resolved_spokes 2mm)"), ErrorCode::TypeMismatch, "expected a number");
     EXPECT_ERROR(rule("(constraint zone_connection)"), ErrorCode::InvalidDimensions, "solid, thermal_reliefs");
     EXPECT_ERROR(rule("(constraint zone_connection thermal)"), ErrorCode::InvalidValue, "not one of");
     EXPECT_ERROR(rule("(constraint disallow)"), ErrorCode::InvalidDimensions, "at least one");
@@ -277,6 +322,8 @@ TEST_CASE("dru: constraint forms are validated") {
     EXPECT_ERROR(rule("(constraint assertion \"\")"), ErrorCode::InvalidValue, "the assertion is empty");
     EXPECT_ERROR(rule("(constraint assertion \"A.Type ==\")"), ErrorCode::InvalidValue, "invalid assertion");
     EXPECT_ERROR(rule("(constraint assertion \"B.Type == 'Via'\")"), ErrorCode::InvalidValue, "cannot refer to B");
+    EXPECT_ERROR(rule("(constraint assertion \"AB.isCoupledDiffPair()\")"), ErrorCode::InvalidValue,
+                 "cannot refer to B or AB");
     EXPECT_ERROR(rule("(constraint return_path GND)"), ErrorCode::InvalidValue, "expected (layer ...)");
     EXPECT_ERROR(rule("(constraint return_path (layer In1.Cu) (layer In2.Cu))"), ErrorCode::DuplicateEntry,
                  "more than once");
@@ -290,14 +337,28 @@ TEST_CASE("dru: accepted constraint variations") {
     CHECK_EQ(*r.constraints[0].max, std::string("3mm"));
     CHECK(!kicad::intended_value_clauses(DrcConstraintType::Clearance).max);
 
-    // Unquoted multi-token values are collected into one expression.
-    r = only_rule(rule("(constraint clearance (min 1.5mm + 2mm))"));
-    CHECK_EQ(*r.constraints[0].min, std::string("1.5mm + 2mm"));
+    // Value tokens keep their original whitespace; nested lists are grouping
+    // parentheses; units may follow a space.
+    r = only_rule(rule("(constraint clearance (min 1.5mm  +\t2mm) (max (1 mm + 2mil)\n * 2))"));
+    CHECK_EQ(*r.constraints[0].min, std::string("1.5mm  +\t2mm"));
+    CHECK_EQ(*r.constraints[0].max, std::string("(1 mm + 2mil)\n * 2"));
+    r = only_rule(rule("(constraint clearance (min \"1mm\" + \"2mm\") (max ((1mm))))"));
+    CHECK_EQ(*r.constraints[0].min, std::string("1mm + 2mm"));
+    CHECK_EQ(*r.constraints[0].max, std::string("((1mm))"));
 
-    // An empty numeric constraint, plain numbers and text variables.
-    r = only_rule(rule("(constraint clearance) (constraint track_width (min 0.2) (max ${MAX_W}))"));
+    // A bare number in a multi-number expression is accepted.
+    r = only_rule(rule("(constraint clearance (min \"1mm + 1\") (max \"2 * 3mm\"))"));
+    CHECK_EQ(*r.constraints[0].min, std::string("1mm + 1"));
+
+    // Time units for length-like constraints; unitless and general values.
+    r = only_rule(rule("(constraint length (min 10mm) (max 1500fs)) (constraint stub_length (max 3ps))"
+                       "(constraint via_count (max \"2 + 1\")) (constraint track_angle (min 45))"
+                       "(constraint solder_paste_rel_margin (opt -0.05))"));
+    CHECK_EQ(r.constraints.size(), std::size_t{5});
+
+    // An empty numeric constraint.
+    r = only_rule(rule("(constraint clearance)"));
     CHECK(!r.constraints[0].min);
-    CHECK_EQ(*r.constraints[1].max, std::string("${MAX_W}"));
 
     // A number of spokes is converted towards zero; negative ones are read.
     r = only_rule(rule("(constraint min_resolved_spokes 2.7)"));
@@ -311,10 +372,14 @@ TEST_CASE("dru: accepted constraint variations") {
     r = only_rule(rule("(constraint return_path (layer \"In1.Cu\") (future 1))"));
     CHECK_EQ(r.constraints[0].extra.size(), std::size_t{1});
 
-    // Quoted keywords are accepted.
-    r = only_rule(rule("(severity \"warning\") (constraint \"zone_connection\" \"solid\")"));
-    CHECK(r.severity == kicad::DrcSeverity::Warning);
+    // Item kinds and connection styles may be quoted; duplicates are harmless.
+    r = only_rule(rule("(constraint zone_connection \"solid\") (constraint disallow \"via\" track via)"));
     CHECK(r.constraints[0].zone_connection == kicad::DrcZoneConnection::Solid);
+    CHECK_EQ(r.constraints[1].disallow.size(), std::size_t{3});
+
+    // A quoted layer keyword is a layer name.
+    r = only_rule(rule("(layer \"outer\")"));
+    CHECK(r.layer == (kicad::DrcLayerSelector{kicad::DrcLayerKind::Named, "outer"}));
 }
 
 TEST_CASE("dru: conditions are validated") {
@@ -330,14 +395,18 @@ TEST_CASE("dru: conditions are validated") {
     CHECK(!ok("A.Type == 'Via' && A.Hole_Size_X > 0.3mm").refers_to_b);
     CHECK(!ok("a.type == 'via' || A.ISMICROVIA()").refers_to_b);
     CHECK(ok("A.NetClass != B.NetClass").refers_to_b);
-    CHECK(ok("AB.isCoupledDiffPair()").refers_to_b);
+    CHECK(ok("B.Parent.Reference == 'U1'").refers_to_b);
+    CHECK(!ok("AB.isCoupledDiffPair()").refers_to_b);
+    CHECK(ok("AB.isCoupledDiffPair()").refers_to_ab);
     CHECK(!ok("A.memberOf('g') && A.memberOfGroup('h')").refers_to_b);
     CHECK(!ok("A.Parent.Reference == 'U1' && A.Parent.memberOfSheet('/x')").refers_to_b);
-    CHECK(!ok("L == 'F.Cu' || A.existsOnLayer('B.Cu')").refers_to_b);
-    CHECK(!ok("!(A.Line_Width + 2 * 0.1mm >= 1mm) && -A.Value <= +.5 && 3 % 2 == 1").refers_to_b);
-    CHECK(!ok("A.Value == null || A.Value != 1e-3").refers_to_b);
-    CHECK(!ok("A.getField('MPN') == 'x' && A.fromTo('U1-1', 'U2-1')").refers_to_b);
-    CHECK(ok("A.memberOfFootprint('${Class:Power}')").has_text_variables == false);
+    CHECK(!ok("L == 'F.Cu' || l.layer == 'B.Cu' || A.existsOnLayer('B.Cu')").refers_to_b);
+    CHECK(!ok("!(A.Line_Width + 2 * 0.1mm >= 1mm) && -A.Value <= +0.5").refers_to_b);
+    CHECK(!ok("A.Value == NULL || A == null || (1 < 2) == (3 < 4)").refers_to_b);
+    CHECK(!ok("A.getField('MPN') == 'x' && A.fromTo('U1-1', 'U2-1') && A.hasNetChain()").refers_to_b);
+    CHECK(!ok("A.Length > 100ps && A.Angle == 45deg && A.Delay < 2000fs").refers_to_b);
+    CHECK(!ok("A.insideCourtyard('U1')").refers_to_b);
+    CHECK(!ok("A.memberOfFootprint('${Class:Power}')").has_text_variables);
     CHECK(ok("A.Width > ${MIN_WIDTH}").has_text_variables);
 
     const auto bad = [](const std::string& condition, const std::string& fragment) {
@@ -352,57 +421,144 @@ TEST_CASE("dru: conditions are validated") {
     bad("A.Type == 'Via' & B.Type", "did you mean \"&&\"");
     bad("A.Net_Name == \"x\"", "single quotes");
     bad("A.Net_Name == 'x", "unterminated string");
+    bad("A.Net_Name == 'it\\'s'", "unterminated string");
     bad("A.Type ==", "expected a value");
     bad("A.Type == 'Via')", "unexpected \")\"");
     bad("(A.Type == 'Via'", "expected \")\"");
-    bad("A == 'x'", "must be followed by");
+    bad("1 < 2 < 3", "cannot be chained");
+    bad("A.Width == 1 == 1", "cannot be chained");
+    bad("3 % 2 == 1", "no remainder operator");
+    bad("A.Width > .5mm", "must begin with a digit");
+    bad("A.Width > 1e-3", "unknown unit \"e\"");
+    bad("true", "unknown name \"true\"");
     bad("C.Type == 'Via'", "unknown name \"C\"");
     bad("A.isFancy()", "unknown function \"isFancy\"");
-    bad("A.Parent.Parent.Reference", "only once");
+    bad("A.isPlated('x')", "takes 0 argument(s), found 1");
+    bad("A.fromTo('U1-1')", "takes 2 argument(s), found 1");
+    bad("A.memberOfGroup()", "takes 1 argument(s), found 0");
+    bad("A.Parent.Parent.Reference", "may appear once");
     bad("AB.Parent.Reference == 'x'", "only A.Parent and B.Parent");
-    bad("A.Net.Name == 'x'", "may be followed by another member");
+    bad("A.Net.Name == 'x'", "only navigation member");
+    bad("L.Name == 'x'", "L or L.Layer");
     bad("A.Width > 1furlong", "unknown unit");
+    bad("A.Width > 1mm + 1ps", "combines a length with a time");
     bad("A.Width > ${W", "unterminated text variable");
     bad("A.inDiffPair('x',)", "expected a value");
 
-    // In a rule: the condition is validated and B is refused with unary tests.
+    // In a rule: B and AB are refused with single-item tests.
     EXPECT_ERROR(rule("(condition \"A.Type ==== 'x'\")"), ErrorCode::InvalidValue, "invalid condition");
-    EXPECT_ERROR(rule("(condition \"A.NetClass != B.NetClass\") (constraint track_width (min 1mm))"),
-                 ErrorCode::InvalidValue, "track_width constraint tests a single item");
-    const auto pair = only_rule(rule("(condition \"A.NetClass != B.NetClass\") (constraint clearance (min 1mm))"));
-    CHECK_EQ(pair.constraints.size(), std::size_t{1});
+    EXPECT_ERROR(rule("(condition \"A.NetClass != B.NetClass\") (constraint via_diameter (min 1mm))"),
+                 ErrorCode::InvalidValue, "refers to B, but the via_diameter constraint tests a single item");
+    EXPECT_ERROR(rule("(condition \"AB.isCoupledDiffPair()\") (constraint hole_size (min 1mm))"),
+                 ErrorCode::InvalidValue, "refers to AB, but the hole_size");
+    EXPECT_ERROR(rule("(condition \"B.Type == 'Via'\") (constraint length (max 1mm))"), ErrorCode::InvalidValue,
+                 "refers to B, but the length");
+    EXPECT_ERROR(rule("(condition \"B.Type == 'Via'\") (constraint disallow via)"), ErrorCode::InvalidValue,
+                 "disallow");
+    // length, net_chain_length and skew allow AB; pair-capable types allow both.
+    auto r = only_rule(rule("(condition \"AB.isCoupledDiffPair()\") (constraint length (max 1mm)) "
+                            "(constraint net_chain_length (max 1mm)) (constraint skew (max 1mm))"));
+    CHECK_EQ(r.constraints.size(), std::size_t{3});
+    r = only_rule(rule("(condition \"A.NetClass != B.NetClass\") (constraint clearance (min 1mm)) "
+                       "(constraint track_width (min 1mm)) (constraint zone_connection solid)"));
+    CHECK_EQ(r.constraints.size(), std::size_t{3});
+    CHECK(kicad::drc_arity(DrcConstraintType::TrackWidth) == kicad::DrcArity::Pair);
+    CHECK(kicad::drc_arity(DrcConstraintType::Skew) == kicad::DrcArity::SingleItemAllowingAB);
+    CHECK(kicad::drc_arity(DrcConstraintType::StubLength) == kicad::DrcArity::SingleItem);
 }
 
-TEST_CASE("dru: value expressions are evaluated with units") {
+TEST_CASE("dru: text variables") {
+    const std::string text = dru("# ${NOT_EXPANDED} in a comment\n"
+                                 "(rule \"${NAME}\" (condition \"A.Net_Name == '${NET}' && "
+                                 "A.memberOfFootprint('${Class:Power}')\") (constraint clearance (min ${CLR})))");
+    // Without the variables, the rule is kept as written and not validated.
+    auto parsed = kicad::parse_custom_rules(text);
+    REQUIRE_OK(parsed);
+    REQUIRE(parsed->items.size() == 2);
+    const auto* kept = std::get_if<kicad::DrcUnexpandedRule>(&parsed->items[1]);
+    REQUIRE(kept != nullptr);
+    CHECK((kept->variables == std::vector<std::string>{"NAME", "NET", "CLR"}));
+    const auto written = kicad::serialize_custom_rules(*parsed);
+    REQUIRE_OK(written);
+    CHECK(written->find("(min ${CLR})") != std::string::npos);
+    // Even an invalid rule is not rejected while it depends on variables.
+    REQUIRE_OK(kicad::parse_custom_rules(rule("(condition \"${COND}\") (bogus)")));
+
+    // With them, the rule is expanded before parsing and then validated.
+    const kicad::ReadOptions options{.text_variables = std::map<std::string, std::string>{
+                                         {"NAME", "Power"}, {"NET", "/VCC"}, {"CLR", "0.3mm"}}};
+    auto expanded = kicad::parse_custom_rules(text, options);
+    REQUIRE_OK(expanded);
+    const auto rules = expanded->value.rules();
+    REQUIRE(rules.size() == 1);
+    CHECK_EQ(rules[0]->name, std::string("Power"));
+    CHECK_EQ(*rules[0]->condition, std::string("A.Net_Name == '/VCC' && A.memberOfFootprint('${Class:Power}')"));
+    CHECK_EQ(*rules[0]->constraints[0].min, std::string("0.3mm"));
+    CHECK_EQ(expanded->value.items.size(), std::size_t{2});
+
+    // An unresolved variable is an error (a diagnostic when lenient).
+    const kicad::ReadOptions partial{.text_variables = std::map<std::string, std::string>{{"NAME", "x"}}};
+    const auto failed = kicad::parse_custom_rules(text, partial);
+    REQUIRE(!failed);
+    CHECK(failed.error().message.find("unresolved text variable ${NET}") != std::string::npos);
+    auto lenient_options = partial;
+    lenient_options.validation = kicad::Validation::Lenient;
+    const auto lenient = kicad::parse_custom_rules(text, lenient_options);
+    REQUIRE_OK(lenient);
+    CHECK_EQ(lenient->diagnostics.size(), std::size_t{2});
+    CHECK(std::holds_alternative<kicad::DrcUnexpandedRule>(lenient->value.items[1]));
+}
+
+TEST_CASE("dru: value expressions are analysed with units") {
     const auto value = [](const std::string& text) {
-        const auto v = kicad::evaluate_drc_value(text);
-        if (!v || !*v) {
-            test::fail(__FILE__, __LINE__, "no value for " + text);
-            return kicad::DrcQuantity{};
+        const auto v = kicad::analyze_drc_value(text);
+        if (!v) {
+            test::fail(__FILE__, __LINE__, "rejected " + text + ": " + v.error().message);
+            return kicad::DrcValueInfo{};
         }
-        return **v;
+        return *v;
     };
-    const auto near = [](double a, double b) { return std::abs(a - b) < 1e-12; };
+    const auto near = [](std::optional<double> a, double b) { return a && std::abs(*a - b) < 1e-12; };
+    using D = kicad::DrcDimension;
     CHECK(near(value("5mil").value, 0.127));
-    CHECK_EQ(value("5mil").length_power, 1);
+    CHECK(value("5mil").dimension == D::Length);
     CHECK(near(value("1in").value, 25.4));
     CHECK(near(value("-1").value, -1.0));
-    CHECK_EQ(value("-1").length_power, 0);
+    CHECK(value("-1").single_number);
+    CHECK(value("-1").dimension == D::None);
     CHECK(near(value("1.5mm + 2mm").value, 3.5));
+    CHECK(!value("1.5mm + 2mm").single_number);
     CHECK(near(value("2 * 3mm").value, 6.0));
-    CHECK_EQ(value("6mm / 2mm").length_power, 0);
+    CHECK(value("6mm / 2mm").dimension == D::None);
     CHECK(near(value("(1mm + 1mil) * 2").value, 2.0508));
     CHECK(near(value("1 mm").value, 1.0));
-    CHECK(near(value(".5").value, 0.5));
     CHECK(near(value("1.").value, 1.0));
-    CHECK(near(value("1e-3mm").value, 0.001));
-    const auto unknown = kicad::evaluate_drc_value("${CLEARANCE} + 1mm");
-    REQUIRE_OK(unknown);
-    CHECK(!unknown->has_value());
-    CHECK(!kicad::evaluate_drc_value(""));
-    CHECK(!kicad::evaluate_drc_value("1mm / 0"));
-    CHECK(!kicad::evaluate_drc_value("A.Width"));
-    CHECK(!kicad::evaluate_drc_value("1mm 2mm"));
+    CHECK(near(value("2ps + 500fs").value, 2.5));
+    CHECK(value("250fs").dimension == D::Time);
+    CHECK(value("45deg").dimension == D::Angle);
+    // A bare number added to a quantity takes an inferred unit: the
+    // dimension is known, the value is not.
+    const auto inferred = value("1mil + 1");
+    CHECK(inferred.infers_units);
+    CHECK(inferred.dimension == D::Length);
+    CHECK(!inferred.value);
+    // Non-numeric results have no dimension.
+    CHECK(!value("'text'").dimension);
+    CHECK(!value("1mm < 2mm").dimension);
+    CHECK(!value("${CLEARANCE} + 1mm").dimension);
+    CHECK(value("${CLEARANCE}").has_text_variables);
+    CHECK(!kicad::analyze_drc_value(""));
+    CHECK(!kicad::analyze_drc_value("1mm / 0"));
+    CHECK(!kicad::analyze_drc_value("1mm 2mm"));
+    CHECK(!kicad::analyze_drc_value("1mm * 1ps"));
+    CHECK(!kicad::analyze_drc_value("1e3"));
+
+    CHECK(kicad::check_drc_value(DrcConstraintType::Skew, "10ps"));
+    CHECK(!kicad::check_drc_value(DrcConstraintType::Clearance, "10ps"));
+    CHECK(!kicad::check_drc_value(DrcConstraintType::Clearance, "0"));
+    CHECK(kicad::check_drc_value(DrcConstraintType::Clearance, "0mm"));
+    CHECK(kicad::check_drc_value(DrcConstraintType::ViaCount, "3"));
+    CHECK(!kicad::check_drc_value(DrcConstraintType::ViaCount, "3mm / 1mm"));
 }
 
 // --- lenient reading -----------------------------------------------------------
@@ -486,6 +642,13 @@ TEST_CASE("dru: writer policy") {
     CHECK(refused.error().message.find("min, opt and max cannot be used") != std::string::npos);
     const auto problems = kicad::validate_custom_rules(bad);
     CHECK_EQ(problems.size(), std::size_t{3});
+
+    // A value relying on an inferred unit is read but not written strictly.
+    const auto inferred = kicad::parse_custom_rules(rule("(constraint clearance (min \"1mm + 1\"))"));
+    REQUIRE_OK(inferred);
+    const auto not_written = kicad::serialize_custom_rules(*inferred);
+    REQUIRE(!not_written);
+    CHECK(not_written.error().message.find("give every number its unit") != std::string::npos);
     CHECK(kicad::serialize_custom_rules(bad, kicad::WriteOptions{.validation = kicad::Validation::Lenient}));
 
     // Invalid expressions in the model are refused strictly.
@@ -515,6 +678,8 @@ TEST_CASE("dru: vocabulary") {
     CHECK(kicad::is_numeric(DrcConstraintType::Skew));
     CHECK(!kicad::is_numeric(DrcConstraintType::ReturnPath));
     CHECK(kicad::quantity_kind(DrcConstraintType::TrackAngle) == kicad::DrcQuantityKind::Unitless);
+    CHECK(kicad::quantity_kind(DrcConstraintType::Skew) == kicad::DrcQuantityKind::LengthOrTime);
+    CHECK(kicad::quantity_kind(DrcConstraintType::SolderPasteRelMargin) == kicad::DrcQuantityKind::General);
     CHECK((kicad::intended_value_clauses(DrcConstraintType::HoleSize) == kicad::DrcValueClauses{true, true, true}));
     CHECK_EQ(kicad::to_string(kicad::DrcItemKind::MicroVia), std::string_view("micro_via"));
     CHECK_EQ(kicad::to_string(kicad::DrcSeverity::Exclusion), std::string_view("exclusion"));

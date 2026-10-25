@@ -5,7 +5,10 @@
 //  * Rules, their constraints, layer selectors and severities are typed.
 //    Condition and assertion expressions, and constraint value expressions,
 //    are kept as text: they are validated while reading but not evaluated
-//    (see evaluate_drc_value() for value expressions).
+//    (see analyze_drc_value() for value expressions).
+//  * KiCad expands project text variables before it parses the file.  Given
+//    ReadOptions::text_variables, the reader does the same; otherwise a rule
+//    that uses one is kept as written, unvalidated (DrcUnexpandedRule).
 //  * `CustomRules::items` keeps rules and comments in document order.  Other
 //    typed objects keep comments (and, when read leniently, clauses that
 //    could not be interpreted) in `extra`, written after the typed members.
@@ -99,13 +102,23 @@ struct DrcValueClauses {
 };
 [[nodiscard]] DrcValueClauses intended_value_clauses(DrcConstraintType type) noexcept;
 
-/// The quantity a numeric constraint type measures.
+/// How a numeric constraint type's values are evaluated.
 enum class DrcQuantityKind {
-    Length,   ///< Lengths: values may use mm, mil or in (or plain numbers).
-    Unitless, ///< Counts, ratios and angles in degrees: values carry no unit.
-    Other,    ///< Not stated (solder_paste_rel_margin): lengths or plain numbers.
+    Length,       ///< A length: values need mm, mil or in.
+    LengthOrTime, ///< length, net_chain_length, stub_length, skew: a length, or a time in fs or ps.
+    Unitless,     ///< Counts, ratios and angles in degrees: values may not use any unit.
+    General,      ///< solder_paste_rel_margin: the general evaluator; a length or a plain number.
 };
 [[nodiscard]] DrcQuantityKind quantity_kind(DrcConstraintType type) noexcept;
+
+/// Which items a constraint type tests, and so which objects its rule's
+/// condition may name.
+enum class DrcArity {
+    Pair,                 ///< Pair-capable: the condition may name B and AB.
+    SingleItem,           ///< One item: the condition may name neither B nor AB.
+    SingleItemAllowingAB, ///< length, net_chain_length, skew: AB allowed, B not.
+};
+[[nodiscard]] DrcArity drc_arity(DrcConstraintType type) noexcept;
 
 enum class DrcZoneConnection { Solid, ThermalReliefs, None };
 [[nodiscard]] std::string_view to_string(DrcZoneConnection value) noexcept;
@@ -177,6 +190,8 @@ enum class DrcSeverity { Error, Warning, Ignore, Exclusion };
 /// identifier (duplicates are allowed).  A missing condition means the rule
 /// is unconditional, a missing layer means all layers and a missing severity
 /// means error.  An empty condition is unconditional and is not written.
+/// When a file repeats `condition`, the last one applies (all are validated)
+/// and only it is kept.
 /// Comments before a constraint belong to that constraint; other comments in
 /// the rule are kept in `extra`.
 struct DrcRule {
@@ -191,9 +206,22 @@ struct DrcRule {
     friend bool operator==(const DrcRule&, const DrcRule&) = default;
 };
 
-/// A rule, or a node kept as it is: a comment, or (when read leniently) a
-/// top-level form or rule that could not be interpreted.
-using CustomRulesItem = std::variant<DrcRule, sexpr::Node>;
+/// A rule that uses project text variables (`${NAME}`; the `${Class:name}`
+/// component-class selector does not count).  KiCad expands them before it
+/// parses the rules, so the rule cannot be validated without them: it is kept
+/// exactly as written and written back unchanged.
+struct DrcUnexpandedRule {
+    sexpr::List rule;
+    /// The variable names, in order of first use.
+    std::vector<std::string> variables;
+
+    friend bool operator==(const DrcUnexpandedRule&, const DrcUnexpandedRule&) = default;
+};
+
+/// A rule, a rule kept unexpanded, or a node kept as it is: a comment, or
+/// (when read leniently) a top-level form or rule that could not be
+/// interpreted.
+using CustomRulesItem = std::variant<DrcRule, DrcUnexpandedRule, sexpr::Node>;
 
 /// A whole `.kicad_dru` document.  Rules apply in item order: a later
 /// matching rule replaces the values supplied by an earlier one.
@@ -219,31 +247,60 @@ struct CustomRules {
 
 /// What a valid condition or assertion expression refers to.
 struct DrcExpressionInfo {
-    /// The expression names `B` (or the pair object `AB`), so it can only
-    /// be used with constraints that test two items.
+    /// The expression names `B` (including `B.Parent`).
     bool refers_to_b = false;
-    /// The expression contains an unexpanded `${...}` text variable.
+    /// The expression names the pair object `AB`.
+    bool refers_to_ab = false;
+    /// The expression contains an unexpanded `${...}` text variable (other
+    /// than a `${Class:name}` selector), so its meaning is not yet known.
     bool has_text_variables = false;
 };
 
-/// Check the syntax of a condition or assertion expression (the text of
-/// the quoted string, after the file's escapes are decoded).  An empty or
-/// blank expression is valid (and unconditional).
+/// Check a condition or assertion expression (the text of the quoted
+/// string, after the file's escapes are decoded): its syntax, its names (`A`,
+/// `B`, `AB`, `L`, `A.Parent`, `B.Parent`, units) and the arity of its member
+/// function calls.  An empty or blank expression is valid (unconditional).
 [[nodiscard]] Result<DrcExpressionInfo> check_drc_expression(std::string_view expression);
 
-/// The value of a constraint value expression.
-struct DrcQuantity {
-    double value = 0.0;
-    /// Power of length: 1 for a length (value in millimetres), 0 for a plain
-    /// number.
-    int length_power = 0;
-
-    friend bool operator==(const DrcQuantity&, const DrcQuantity&) = default;
+enum class DrcDimension {
+    None,   ///< A plain number.
+    Length, ///< Millimetres (mm, mil, in).
+    Time,   ///< Picoseconds (fs, ps).
+    Angle,  ///< Degrees (deg).
 };
 
-/// Check the syntax and dimensions of a value expression such as "0.2mm",
-/// "-1", "5mil" or "1.5mm + 2mm".  An unexpanded text variable makes the
-/// value unknown: it is accepted, and its quantity is std::nullopt.
-[[nodiscard]] Result<std::optional<DrcQuantity>> evaluate_drc_value(std::string_view expression);
+/// What a constraint value expression computes.
+struct DrcValueInfo {
+    /// The dimension of a numeric result; std::nullopt when the result is
+    /// not a number of known dimension (a string, a comparison or Boolean, a
+    /// property, function or `null`, or a text variable).
+    std::optional<DrcDimension> dimension;
+    /// The value in the dimension's unit; std::nullopt when it cannot be
+    /// determined (no numeric result, or units inferred for a bare number).
+    std::optional<double> value;
+    /// Some number carries a unit.
+    bool uses_units = false;
+    /// A bare number is added to or subtracted from a quantity with units,
+    /// so the evaluator infers its unit.  Accepted on read, refused by strict
+    /// writing.
+    bool infers_units = false;
+    /// The whole expression is one number, optionally signed.
+    bool single_number = false;
+    /// The expression contains an unexpanded `${...}` text variable.
+    bool has_text_variables = false;
+
+    friend bool operator==(const DrcValueInfo&, const DrcValueInfo&) = default;
+};
+
+/// Analyse a value expression such as "0.2mm", "5mil", "1.5mm + 2mm" or
+/// "(1mm + 2mm) * 2": numbers start with a digit and have no exponent; units
+/// are mm, mil, in, deg, fs and ps (lower case).  Fails on syntax errors and
+/// on arithmetic combining different dimensions.
+[[nodiscard]] Result<DrcValueInfo> analyze_drc_value(std::string_view expression);
+
+/// Check a value expression for use by a numeric constraint type, as the
+/// reader does: a dimensional type needs a numeric result of its dimension
+/// (a lone number is "missing units"), and a unitless type refuses any unit.
+[[nodiscard]] Result<DrcValueInfo> check_drc_value(DrcConstraintType type, std::string_view expression);
 
 } // namespace kicad

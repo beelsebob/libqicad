@@ -96,12 +96,19 @@ inline List::List(std::string head_) : head(std::move(head_)) {}
 
 inline bool operator==(const List& a, const List& b) { return a.head == b.head && a.args == b.args; }
 
+/// Lexical variations; the defaults are the board and schematic rules.  The
+/// custom design-rules format sets all of them.
 struct ParseOptions {
-    /// Custom design-rules files: a backslash that does not begin one of the
-    /// listed escapes (including `\x` without a hexadecimal digit) is kept as
-    /// data, and the character after it is read normally.  Otherwise such a
-    /// sequence is a syntax error.
+    /// A backslash that does not begin one of the listed escapes (including
+    /// `\x` without a hexadecimal digit) is kept as data, and the character
+    /// after it is read normally.  Otherwise such a sequence is an error.
     bool keep_unknown_escapes = false;
+    /// An octal escape above \377 keeps its low eight bits.  Otherwise it is
+    /// an error.
+    bool wrap_octal_escapes = false;
+    /// A list may begin with `(`, `)` or a quoted string instead of a head
+    /// atom; it is read with an empty `head`.  Otherwise that is an error.
+    bool allow_headless_lists = false;
 };
 
 /// Parse a whole document: the top-level nodes (lists and comments).
@@ -127,7 +134,8 @@ struct WriteStyle {
 };
 
 /// Serialize nodes.  Fails if an unquoted atom is not a valid atom, a
-/// comment contains a line break, or a list head is not a valid atom.
+/// comment contains a line break, or a list head is neither empty nor a
+/// valid atom.  A list with an empty head is written as `(ARGS ...)`.
 [[nodiscard]] Result<std::string> write(const std::vector<Node>& nodes, const WriteStyle& style = {});
 
 } // namespace kicad::sexpr

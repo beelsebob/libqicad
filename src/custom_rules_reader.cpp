@@ -5,6 +5,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -27,9 +28,8 @@ struct TypeInfo {
     Type type;
     std::string_view spelling;
     DrcValueClauses intended; ///< All false: not a numeric constraint.
-    DrcQuantityKind kind = DrcQuantityKind::Length;
-    /// The constraint tests one item, so its rule's condition may not name B.
-    bool single_item = false;
+    DrcQuantityKind kind;
+    DrcArity arity;
 };
 
 constexpr DrcValueClauses MIN{true, false, false};
@@ -39,50 +39,54 @@ constexpr DrcValueClauses MIN_MAX{true, false, true};
 constexpr DrcValueClauses ALL{true, true, true};
 constexpr DrcValueClauses NONE{};
 
-constexpr auto L = DrcQuantityKind::Length;
+constexpr auto LEN = DrcQuantityKind::Length;
+constexpr auto LT = DrcQuantityKind::LengthOrTime;
 constexpr auto U = DrcQuantityKind::Unitless;
+constexpr auto PAIR = DrcArity::Pair;
+constexpr auto ONE = DrcArity::SingleItem;
+constexpr auto ONE_AB = DrcArity::SingleItemAllowingAB;
 
 constexpr std::array<TypeInfo, 40> type_table = {{
-    {Type::AnnularWidth, "annular_width", MIN_MAX, L, true},
-    {Type::Clearance, "clearance", MIN, L, false},
-    {Type::Creepage, "creepage", MIN, L, false},
-    {Type::ConnectionWidth, "connection_width", MIN, L, false},
-    {Type::CourtyardClearance, "courtyard_clearance", MIN, L, false},
-    {Type::DiffPairGap, "diff_pair_gap", ALL, L, false},
-    {Type::DiffPairUncoupled, "diff_pair_uncoupled", MAX, L, false},
-    {Type::EdgeClearance, "edge_clearance", MIN, L, false},
-    {Type::HoleClearance, "hole_clearance", MIN, L, false},
-    {Type::HoleSize, "hole_size", ALL, L, true},
-    {Type::HoleToHole, "hole_to_hole", MIN, L, false},
-    {Type::HoleAspectRatio, "hole_aspect_ratio", MAX, U, true},
-    {Type::Length, "length", ALL, L, true},
-    {Type::NetChainLength, "net_chain_length", MIN_MAX, L, true},
-    {Type::StubLength, "stub_length", MIN_MAX, L, true},
-    {Type::MicroviaStackDepth, "microvia_stack_depth", MAX, U, true},
-    {Type::PhysicalClearance, "physical_clearance", MIN, L, false},
-    {Type::PhysicalHoleClearance, "physical_hole_clearance", MIN, L, false},
-    {Type::SilkClearance, "silk_clearance", MIN, L, false},
-    {Type::SolderMaskExpansion, "solder_mask_expansion", OPT, L, true},
-    {Type::SolderMaskSliver, "solder_mask_sliver", MIN, L, false},
-    {Type::SolderPasteAbsMargin, "solder_paste_abs_margin", OPT, L, true},
-    {Type::SolderPasteRelMargin, "solder_paste_rel_margin", OPT, DrcQuantityKind::Other, true},
-    {Type::TextHeight, "text_height", MIN_MAX, L, true},
-    {Type::TextThickness, "text_thickness", MIN_MAX, L, true},
-    {Type::ThermalReliefGap, "thermal_relief_gap", MIN, L, false},
-    {Type::ThermalSpokeWidth, "thermal_spoke_width", OPT, L, false},
-    {Type::TrackWidth, "track_width", ALL, L, true},
-    {Type::TrackAngle, "track_angle", MIN_MAX, U, false},
-    {Type::TrackSegmentLength, "track_segment_length", MIN_MAX, L, true},
-    {Type::ViaCount, "via_count", MIN_MAX, U, true},
-    {Type::ViaDiameter, "via_diameter", ALL, L, true},
-    {Type::Skew, "skew", ALL, L, false},
-    {Type::MinResolvedSpokes, "min_resolved_spokes", NONE, L, false},
-    {Type::ZoneConnection, "zone_connection", NONE, L, false},
-    {Type::Disallow, "disallow", NONE, L, false},
-    {Type::ViaDangling, "via_dangling", NONE, L, true},
-    {Type::BridgedMask, "bridged_mask", NONE, L, false},
-    {Type::Assertion, "assertion", NONE, L, true},
-    {Type::ReturnPath, "return_path", NONE, L, false},
+    {Type::AnnularWidth, "annular_width", MIN_MAX, LEN, ONE},
+    {Type::Clearance, "clearance", MIN, LEN, PAIR},
+    {Type::Creepage, "creepage", MIN, LEN, PAIR},
+    {Type::ConnectionWidth, "connection_width", MIN, LEN, PAIR},
+    {Type::CourtyardClearance, "courtyard_clearance", MIN, LEN, PAIR},
+    {Type::DiffPairGap, "diff_pair_gap", ALL, LEN, PAIR},
+    {Type::DiffPairUncoupled, "diff_pair_uncoupled", MAX, LEN, PAIR},
+    {Type::EdgeClearance, "edge_clearance", MIN, LEN, PAIR},
+    {Type::HoleClearance, "hole_clearance", MIN, LEN, PAIR},
+    {Type::HoleSize, "hole_size", ALL, LEN, ONE},
+    {Type::HoleToHole, "hole_to_hole", MIN, LEN, PAIR},
+    {Type::HoleAspectRatio, "hole_aspect_ratio", MAX, U, ONE},
+    {Type::Length, "length", ALL, LT, ONE_AB},
+    {Type::NetChainLength, "net_chain_length", MIN_MAX, LT, ONE_AB},
+    {Type::StubLength, "stub_length", MIN_MAX, LT, ONE},
+    {Type::MicroviaStackDepth, "microvia_stack_depth", MAX, U, ONE},
+    {Type::PhysicalClearance, "physical_clearance", MIN, LEN, PAIR},
+    {Type::PhysicalHoleClearance, "physical_hole_clearance", MIN, LEN, PAIR},
+    {Type::SilkClearance, "silk_clearance", MIN, LEN, PAIR},
+    {Type::SolderMaskExpansion, "solder_mask_expansion", OPT, LEN, ONE},
+    {Type::SolderMaskSliver, "solder_mask_sliver", MIN, LEN, PAIR},
+    {Type::SolderPasteAbsMargin, "solder_paste_abs_margin", OPT, LEN, ONE},
+    {Type::SolderPasteRelMargin, "solder_paste_rel_margin", OPT, DrcQuantityKind::General, ONE},
+    {Type::TextHeight, "text_height", MIN_MAX, LEN, ONE},
+    {Type::TextThickness, "text_thickness", MIN_MAX, LEN, ONE},
+    {Type::ThermalReliefGap, "thermal_relief_gap", MIN, LEN, PAIR},
+    {Type::ThermalSpokeWidth, "thermal_spoke_width", OPT, LEN, PAIR},
+    {Type::TrackWidth, "track_width", ALL, LEN, PAIR},
+    {Type::TrackAngle, "track_angle", MIN_MAX, U, PAIR},
+    {Type::TrackSegmentLength, "track_segment_length", MIN_MAX, LEN, ONE},
+    {Type::ViaCount, "via_count", MIN_MAX, U, ONE},
+    {Type::ViaDiameter, "via_diameter", ALL, LEN, ONE},
+    {Type::Skew, "skew", ALL, LT, ONE_AB},
+    {Type::MinResolvedSpokes, "min_resolved_spokes", NONE, U, PAIR},
+    {Type::ZoneConnection, "zone_connection", NONE, LEN, PAIR},
+    {Type::Disallow, "disallow", NONE, LEN, ONE},
+    {Type::ViaDangling, "via_dangling", NONE, U, ONE},
+    {Type::BridgedMask, "bridged_mask", NONE, U, ONE},
+    {Type::Assertion, "assertion", NONE, LEN, ONE},
+    {Type::ReturnPath, "return_path", NONE, LEN, ONE},
 }};
 
 const TypeInfo& info(Type type) {
@@ -162,6 +166,8 @@ DrcValueClauses intended_value_clauses(DrcConstraintType type) noexcept { return
 
 DrcQuantityKind quantity_kind(DrcConstraintType type) noexcept { return info(type).kind; }
 
+DrcArity drc_arity(DrcConstraintType type) noexcept { return info(type).arity; }
+
 std::string_view to_string(DrcZoneConnection value) noexcept { return spelling_of(zone_connections, value); }
 std::string_view to_string(DrcItemKind value) noexcept { return spelling_of(item_kinds, value); }
 std::string_view to_string(DrcSeverity value) noexcept { return spelling_of(severities, value); }
@@ -192,7 +198,14 @@ using sx::where;
 
 class Binder {
 public:
-    explicit Binder(ParseContext& pc) : pc_(pc), bind_(pc) {}
+    Binder(ParseContext& pc, std::string_view source) : pc_(pc), bind_(pc), source_(source) {
+        line_starts_.push_back(0);
+        for (std::size_t i = 0; i < source_.size(); ++i) {
+            if (source_[i] == '\n') {
+                line_starts_.push_back(i + 1);
+            }
+        }
+    }
 
     std::optional<CustomRules> document(const std::vector<Node>& nodes) {
         CustomRules out;
@@ -239,7 +252,9 @@ public:
                            "(version ...) must come before the first rule");
                     version_misplaced_reported = true;
                 }
-                if (auto rule = this->rule(list, path)) {
+                if (auto variables = text_variables(list); !variables.empty()) {
+                    out.items.emplace_back(DrcUnexpandedRule{list, std::move(variables)});
+                } else if (auto rule = this->rule(list, path)) {
                     out.items.emplace_back(std::move(*rule));
                 } else {
                     out.items.emplace_back(node); // kept verbatim (lenient)
@@ -247,7 +262,9 @@ public:
                 continue;
             }
             report(ErrorCode::InvalidValue, where("(document root)", list.position),
-                   "unknown top-level form (" + list.head + " ...); expected (version ...) or (rule ...)");
+                   (list.head.empty() ? std::string("a list without a keyword")
+                                      : "unknown top-level form (" + list.head + " ...)") +
+                       "; expected (version ...) or (rule ...)");
             out.items.emplace_back(node);
         }
         if (!have_version && rule_index == 0) {
@@ -262,12 +279,13 @@ public:
 private:
     void report(ErrorCode code, const std::string& path, const std::string& detail) { pc_.report(code, path, detail); }
 
-    /// A keyword atom (quoted or not) from `table`.
+    /// A keyword atom from `table`; quoted only where `quotable`.
     template <class E, std::size_t N>
     std::optional<E> keyword(const Node& n, const std::string& path,
-                             const std::array<std::pair<std::string_view, E>, N>& table) {
-        if (!n.is_atom()) {
-            report(ErrorCode::TypeMismatch, where(path, n.position()), "expected a keyword, found " + describe(n));
+                             const std::array<std::pair<std::string_view, E>, N>& table, bool quotable) {
+        if (!n.is_atom() || (n.atom().quoted && !quotable)) {
+            report(ErrorCode::TypeMismatch, where(path, n.position()),
+                   "expected an unquoted keyword, found " + describe(n));
             return std::nullopt;
         }
         for (const auto& [name, value] : table) {
@@ -323,6 +341,7 @@ private:
         }
         out.name = l.args[0].atom().value;
         std::optional<DrcExpressionInfo> condition_info;
+        sexpr::Position condition_position;
         std::vector<const Node*> constraint_nodes;
         std::vector<sexpr::Comment> pending; // comments awaiting the next clause
         for (std::size_t i = 1; i < l.args.size() && !pc_.failed(); ++i) {
@@ -346,12 +365,7 @@ private:
             const List& clause = arg.list();
             const std::string clause_path = path + "/" + clause.head;
             if (clause.head == "condition") {
-                if (out.condition) {
-                    report(ErrorCode::DuplicateEntry, where(clause_path, clause.position),
-                           "the rule has more than one condition");
-                    ok = false;
-                    continue;
-                }
+                // Repeated conditions are accepted; the last one applies.
                 auto text = single_atom(clause, clause_path, out.extra);
                 if (!text) {
                     ok = false;
@@ -365,6 +379,7 @@ private:
                     continue;
                 }
                 condition_info = *checked;
+                condition_position = clause.position;
                 out.condition = std::move(*text);
             } else if (clause.head == "layer") {
                 if (out.layer) {
@@ -389,7 +404,7 @@ private:
                     ok = false;
                     continue;
                 }
-                out.severity = keyword(*args[0], clause_path, severities);
+                out.severity = keyword(*args[0], clause_path, severities, false);
                 ok = ok && out.severity.has_value();
             } else if (clause.head == "constraint") {
                 const std::string constraint_path = path + "/constraint[" + std::to_string(constraint_nodes.size()) + "]";
@@ -424,17 +439,19 @@ private:
         if (!ok) {
             return std::nullopt;
         }
-        // A condition naming B cannot select the single item of a unary test.
-        if (condition_info && condition_info->refers_to_b) {
+        // A single-item test has no B (and, mostly, no AB) to select.
+        if (condition_info && (condition_info->refers_to_b || condition_info->refers_to_ab)) {
             for (std::size_t i = 0; i < out.constraints.size();) {
                 const Type type = out.constraints[i].type;
-                if (!info(type).single_item) {
+                const DrcArity arity = info(type).arity;
+                const bool names_b = condition_info->refers_to_b;
+                if (arity == DrcArity::Pair || (!names_b && arity == DrcArity::SingleItemAllowingAB)) {
                     ++i;
                     continue;
                 }
-                report(ErrorCode::InvalidValue, where(path + "/condition", l.position),
-                       "the condition refers to B, but the " + std::string(to_string(type)) +
-                           " constraint tests a single item");
+                report(ErrorCode::InvalidValue, where(path + "/condition", condition_position),
+                       std::string("the condition refers to ") + (names_b ? "B" : "AB") + ", but the " +
+                           std::string(to_string(type)) + " constraint tests a single item");
                 for (auto& c : out.constraints[i].leading_comments) {
                     out.extra.emplace_back(std::move(c));
                 }
@@ -474,6 +491,11 @@ private:
             return std::nullopt;
         }
         const Atom& type_atom = l.args[0].atom();
+        if (type_atom.quoted) {
+            report(ErrorCode::TypeMismatch, where(path, type_atom.position),
+                   "expected an unquoted keyword, found the string \"" + type_atom.value + "\"");
+            return std::nullopt;
+        }
         const auto type = drc_constraint_type(type_atom.value);
         if (!type) {
             report(ErrorCode::InvalidValue, where(path, type_atom.position),
@@ -492,7 +514,7 @@ private:
                        "zone_connection takes one of solid, thermal_reliefs or none");
                 break;
             }
-            out.zone_connection = keyword(*args[0], tpath, zone_connections);
+            out.zone_connection = keyword(*args[0], tpath, zone_connections, true);
             ok = out.zone_connection.has_value();
             break;
         case Type::Disallow:
@@ -502,7 +524,7 @@ private:
             }
             ok = true;
             for (const Node* a : args) {
-                const auto kind = keyword(*a, tpath, item_kinds);
+                const auto kind = keyword(*a, tpath, item_kinds, true);
                 if (!kind) {
                     ok = false;
                     break;
@@ -579,36 +601,123 @@ private:
         return true;
     }
 
-    /// The expression of a value clause: its atoms, joined by spaces.
+    /// The expression of a value clause: its tokens with their original
+    /// separating whitespace, nested lists becoming grouping parentheses.
     std::optional<std::string> value_text(const List& l, const std::string& path, Extra& comments) {
-        const auto args = arguments(l, 0, comments);
-        if (args.empty()) {
+        if (arguments(l, 0, comments).empty()) {
             report(ErrorCode::MissingRequiredField, where(path, l.position), "(" + l.head + ") has no value");
             return std::nullopt;
         }
-        std::string text;
-        for (const Node* a : args) {
-            if (!a->is_atom()) {
-                report(ErrorCode::TypeMismatch, where(path, a->position()),
-                       "a value expression cannot contain " + describe(*a) +
-                           "; quote an expression that needs parentheses");
-                return std::nullopt;
-            }
-            text += (text.empty() ? "" : " ") + a->atom().value;
+        if (auto text = source_text(l)) {
+            return text;
         }
+        // Without the source text, tokens are separated by single spaces.
+        std::string text;
+        join_tokens(l, text);
         return text;
     }
 
+    static void join_tokens(const List& l, std::string& out) {
+        for (const auto& a : l.args) {
+            if (a.is_comment()) {
+                continue;
+            }
+            if (!out.empty() && out.back() != '(') {
+                out.push_back(' ');
+            }
+            if (a.is_atom()) {
+                out += a.atom().value;
+                continue;
+            }
+            out.push_back('(');
+            out += a.list().head;
+            join_tokens(a.list(), out);
+            out.push_back(')');
+        }
+    }
+
+    /// The contents of the value list `l` taken from the source text, or
+    /// std::nullopt when there is no source text for it.
+    std::optional<std::string> source_text(const List& l) const {
+        const sexpr::Position at = l.position;
+        if (at.line == 0 || at.line > line_starts_.size()) {
+            return std::nullopt;
+        }
+        std::size_t i = line_starts_[at.line - 1] + at.column - 1;
+        if (i >= source_.size() || source_[i] != '(') {
+            return std::nullopt;
+        }
+        ++i;
+        std::string out;
+        std::string space; // whitespace since the previous token
+        bool head = false;
+        bool line_start = false;
+        bool have_token = false;
+        int depth = 0;
+        const auto delimiter = [](char ch) {
+            return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == '(' || ch == ')';
+        };
+        while (i < source_.size()) {
+            const char ch = source_[i];
+            if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') {
+                line_start = line_start || ch == '\n';
+                space.push_back(ch);
+                ++i;
+                continue;
+            }
+            if (ch == '#' && line_start) { // a comment line: its line break stays
+                while (i < source_.size() && source_[i] != '\n') {
+                    ++i;
+                }
+                continue;
+            }
+            line_start = false;
+            std::string token;
+            if (ch == ')' && depth == 0) {
+                break;
+            }
+            if (ch == '(' || ch == ')') {
+                depth += ch == '(' ? 1 : -1;
+                token.push_back(ch);
+                ++i;
+            } else if (ch == '"') {
+                std::size_t j = i + 1;
+                while (j < source_.size() && source_[j] != '"') {
+                    j += source_[j] == '\\' ? std::size_t{2} : std::size_t{1};
+                }
+                const auto decoded = sexpr::parse("(x " + std::string(source_.substr(i, j + 1 - i)) + ")",
+                                                  parse_options);
+                if (!decoded || decoded->size() != 1 || decoded->front().list().args.size() != 1) {
+                    return std::nullopt;
+                }
+                token = decoded->front().list().args[0].atom().value;
+                i = j + 1;
+            } else {
+                const std::size_t start = i;
+                while (i < source_.size() && !delimiter(source_[i])) {
+                    ++i;
+                }
+                token = std::string(source_.substr(start, i - start));
+            }
+            if (!head) {
+                head = true; // min, opt or max
+            } else {
+                if (have_token) {
+                    out += space;
+                }
+                out += token;
+                have_token = true;
+            }
+            space.clear();
+        }
+        return out;
+    }
+
     bool check_value(const std::string& text, const List& l, const std::string& path, Type type) {
-        const auto value = evaluate_drc_value(text);
+        const auto value = check_drc_value(type, text);
         if (!value) {
             report(ErrorCode::InvalidValue, where(path, l.position),
                    "invalid value \"" + text + "\": " + value.error().message);
-            return false;
-        }
-        if (*value && (*value)->length_power != 0 && info(type).kind == DrcQuantityKind::Unitless) {
-            report(ErrorCode::InvalidValue, where(path, l.position),
-                   "\"" + text + "\" is a length, but " + std::string(to_string(type)) + " is unitless");
             return false;
         }
         return true;
@@ -658,9 +767,9 @@ private:
             report(ErrorCode::InvalidValue, where(path, args[0]->position()), "the assertion is empty");
             return false;
         }
-        if (checked->refers_to_b) {
+        if (checked->refers_to_b || checked->refers_to_ab) {
             report(ErrorCode::InvalidValue, where(path, args[0]->position()),
-                   "an assertion tests a single item and cannot refer to B");
+                   "an assertion tests a single item and cannot refer to B or AB");
             return false;
         }
         out.expression = text;
@@ -700,14 +809,93 @@ private:
         return true;
     }
 
+    /// The project text variables a rule uses, in order of first use.
+    static std::vector<std::string> text_variables(const List& l) {
+        std::vector<std::string> out;
+        const auto scan = [&out](std::string_view text) {
+            for (auto open = text.find("${"); open != std::string_view::npos; open = text.find("${", open + 2)) {
+                const auto close = text.find('}', open + 2);
+                if (close == std::string_view::npos) {
+                    return;
+                }
+                const std::string name(text.substr(open + 2, close - open - 2));
+                if (!name.starts_with("Class:") && std::ranges::find(out, name) == out.end()) {
+                    out.push_back(name);
+                }
+            }
+        };
+        const auto walk = [&scan](const auto& self, const List& list) -> void {
+            scan(list.head);
+            for (const auto& a : list.args) {
+                if (a.is_atom()) {
+                    scan(a.atom().value);
+                } else if (a.is_list()) {
+                    self(self, a.list());
+                }
+            }
+        };
+        walk(walk, l);
+        return out;
+    }
+
     ParseContext& pc_;
     sx::BindContext bind_;
+    std::string_view source_;
+    std::vector<std::size_t> line_starts_;
 };
 
 } // namespace
 
-std::optional<CustomRules> bind_custom_rules(ParseContext& pc, const std::vector<sexpr::Node>& document) {
-    return Binder(pc).document(document);
+std::optional<CustomRules> bind_custom_rules(ParseContext& pc, const std::vector<sexpr::Node>& document,
+                                             std::string_view source) {
+    return Binder(pc, source).document(document);
+}
+
+std::string expand_text_variables(ParseContext& pc, std::string_view text,
+                                  const std::map<std::string, std::string>& variables) {
+    std::string out;
+    out.reserve(text.size());
+    std::size_t line = 1;
+    std::size_t i = 0;
+    while (i < text.size()) {
+        // Comment lines are not rule text.
+        const std::size_t end = std::min(text.find('\n', i), text.size());
+        const std::string_view current = text.substr(i, end - i);
+        const auto first = current.find_first_not_of(" \t\r");
+        if (first != std::string_view::npos && current[first] == '#') {
+            out += current;
+        } else {
+            std::size_t k = 0;
+            while (k < current.size()) {
+                const auto open = current.find("${", k);
+                const auto close = open == std::string_view::npos ? open : current.find('}', open + 2);
+                if (close == std::string_view::npos) {
+                    out += current.substr(k);
+                    break;
+                }
+                out += current.substr(k, open - k);
+                const std::string name(current.substr(open + 2, close - open - 2));
+                const auto found = variables.find(name);
+                if (found != variables.end() && !name.starts_with("Class:")) {
+                    out += found->second;
+                } else {
+                    if (!name.starts_with("Class:")) {
+                        pc.report(ErrorCode::InvalidValue,
+                                  "line " + std::to_string(line) + ", column " + std::to_string(open + 1),
+                                  "unresolved text variable ${" + name + "}");
+                    }
+                    out += current.substr(open, close + 1 - open);
+                }
+                k = close + 1;
+            }
+        }
+        if (end < text.size()) {
+            out.push_back('\n');
+        }
+        i = end + 1;
+        ++line;
+    }
+    return out;
 }
 
 } // namespace detail::dru

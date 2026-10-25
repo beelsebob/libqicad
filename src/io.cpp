@@ -779,10 +779,11 @@ std::vector<Error> validate_schematic(const Schematic& schematic) {
 
 // --- .kicad_dru ------------------------------------------------------------------
 
-Result<ReadResult<CustomRules>> custom_rules_from_sexpr(const std::vector<sexpr::Node>& document,
-                                                        const ReadOptions& options) {
-    detail::ParseContext pc(options.validation);
-    auto bound = detail::dru::bind_custom_rules(pc, document);
+namespace {
+
+Result<ReadResult<CustomRules>> bind_custom_rules_document(const std::vector<sexpr::Node>& document,
+                                                           std::string_view source, detail::ParseContext& pc) {
+    auto bound = detail::dru::bind_custom_rules(pc, document, source);
     if (pc.failed()) {
         return std::unexpected(*pc.fatal());
     }
@@ -792,12 +793,32 @@ Result<ReadResult<CustomRules>> custom_rules_from_sexpr(const std::vector<sexpr:
     return ReadResult<CustomRules>{std::move(*bound), pc.take_diagnostics()};
 }
 
+} // namespace
+
+Result<ReadResult<CustomRules>> custom_rules_from_sexpr(const std::vector<sexpr::Node>& document,
+                                                        const ReadOptions& options) {
+    detail::ParseContext pc(options.validation);
+    return bind_custom_rules_document(document, {}, pc);
+}
+
 Result<ReadResult<CustomRules>> parse_custom_rules(std::string_view text, const ReadOptions& options) {
+    if (text.starts_with("\xEF\xBB\xBF")) {
+        text.remove_prefix(3); // UTF-8 byte-order mark
+    }
+    detail::ParseContext pc(options.validation);
+    std::string expanded;
+    if (options.text_variables) {
+        expanded = detail::dru::expand_text_variables(pc, text, *options.text_variables);
+        if (pc.failed()) {
+            return std::unexpected(*pc.fatal());
+        }
+        text = expanded;
+    }
     auto document = sexpr::parse(text, detail::dru::parse_options);
     if (!document) {
         return std::unexpected(document.error());
     }
-    return custom_rules_from_sexpr(*document, options);
+    return bind_custom_rules_document(*document, text, pc);
 }
 
 Result<CustomRules> parse_custom_rules(std::string_view text) {

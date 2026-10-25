@@ -1547,11 +1547,17 @@ void show_schematic(Printer& p, const std::filesystem::path& file, const kicad::
 /// when the constraint type does not use the clause.
 std::string fmt_drc_value(const std::string& text, bool intended) {
     std::string out = text;
-    if (const auto value = kicad::evaluate_drc_value(text); value && *value) {
-        const std::string shown = (*value)->length_power == 1 ? fmt((*value)->value) + " mm" : fmt((*value)->value);
-        if (shown != text && shown + " mm" != text && fmt((*value)->value) + "mm" != text) {
+    if (const auto info = kicad::analyze_drc_value(text); info && info->value && info->dimension) {
+        static constexpr std::array<std::string_view, 4> units = {"", " mm", " ps", "°"};
+        const std::string shown = fmt(*info->value) + std::string(units.at(static_cast<std::size_t>(*info->dimension)));
+        std::string compact = shown;
+        std::erase(compact, ' ');
+        if (shown != text && compact != text) {
             out += " (= " + shown + ")";
         }
+    }
+    if (const auto info = kicad::analyze_drc_value(text); info && info->infers_units) {
+        out += " [unit of a bare number inferred]";
     }
     return intended ? out : out + " [ineffective for this constraint]";
 }
@@ -1608,12 +1614,21 @@ void show_custom_rules(Printer& p, const std::filesystem::path& file, const kica
                 p.line(node->is_comment() ? "#" + node->comment().text : "[kept verbatim] " + fmt(*node));
                 continue;
             }
+            if (const auto* unexpanded = std::get_if<kicad::DrcUnexpandedRule>(&item)) {
+                std::string names;
+                for (const auto& v : unexpanded->variables) {
+                    names += (names.empty() ? "${" : ", ${") + v + "}";
+                }
+                p.section("Rule using text variables " + names + " (not validated)",
+                          [&] { p.line("[kept verbatim] " + fmt(kicad::sexpr::Node(unexpanded->rule))); });
+                continue;
+            }
             const auto& rule = std::get<kicad::DrcRule>(item);
             p.section("Rule " + fmt(rule.name), [&] {
                 if (rule.condition) {
                     const auto info = kicad::check_drc_expression(*rule.condition);
                     p.line("condition: " + *rule.condition +
-                           (info && info->refers_to_b ? " (tests pairs of items)" : ""));
+                           (info && (info->refers_to_b || info->refers_to_ab) ? " (tests pairs of items)" : ""));
                 } else {
                     p.line("condition: (unconditional)");
                 }

@@ -160,7 +160,16 @@ public:
                     return fail(here, "unterminated list");
                 }
                 if (text_[pos_] == '(' || text_[pos_] == ')' || text_[pos_] == '"') {
-                    return fail(position(), "a list must begin with a head atom");
+                    if (!options_.allow_headless_lists) {
+                        return fail(position(), "a list must begin with a head atom");
+                    }
+                    // A list with no head: its first element is an argument.
+                    List list;
+                    list.position = here;
+                    list.args = std::move(pending_comments_);
+                    pending_comments_.clear();
+                    stack.push_back(std::move(list));
+                    continue;
                 }
                 List list(read_atom_text());
                 list.position = here;
@@ -324,6 +333,9 @@ private:
                     ++pos_;
                     ++column_;
                     ++count;
+                }
+                if (code > 0xFF && options_.wrap_octal_escapes) {
+                    code &= 0xFF;
                 }
                 if (code > 0xFF) {
                     return std::unexpected(Error{ErrorCode::InvalidSyntax,
@@ -571,7 +583,9 @@ private:
         out.push_back('(');
         out += l.head;
         for (const auto& a : l.args) {
-            out.push_back(' ');
+            if (out.back() != '(') {
+                out.push_back(' ');
+            }
             if (auto error = a.is_atom() ? atom(a.atom(), out) : flat(a.list(), out)) {
                 return error;
             }
@@ -581,7 +595,7 @@ private:
     }
 
     std::optional<Error> list(const List& l, std::size_t depth, std::string& out) {
-        if (!valid_atom(l.head)) {
+        if (!l.head.empty() && !valid_atom(l.head)) {
             return Error{ErrorCode::InvalidValue, "\"" + l.head + "\" is not a valid list head"};
         }
         const std::size_t line_start = out.rfind('\n') == std::string::npos ? 0 : out.rfind('\n') + 1;
@@ -601,7 +615,7 @@ private:
             if (a.is_atom()) {
                 // Atoms continue the current line, so one never starts a line
                 // (where a leading '#' would turn it into a comment).
-                if (!out.empty() && out.back() != '\n' && out.back() != ' ') {
+                if (!out.empty() && out.back() != '\n' && out.back() != ' ' && out.back() != '(') {
                     out.push_back(' ');
                 }
                 if (auto error = atom(a.atom(), out)) {

@@ -43,6 +43,11 @@
 	(constraint skew (max 0.1mm) (within_diff_pairs))
 	(constraint length (min 10mm) (max 80mm)))
 
+(rule "Timing"
+	(condition "AB.isCoupledDiffPair() && A.hasNetclass('DDR')")
+	(constraint length (max 250ps))
+	(constraint skew (max (2ps + 500fs) * 2)))
+
 (rule "No vias under BGA"
 	(condition "A.insideCourtyard('U1')")
 	(constraint disallow through_via blind_via micro_via)
@@ -54,7 +59,7 @@
 	(constraint edge_clearance (min 0.5mm))
 	(constraint hole_to_hole (min 0.25mm))
 	(constraint hole_clearance (min 0.2mm))
-	(constraint courtyard_clearance (min 0))
+	(constraint courtyard_clearance (min 0mm))
 	(constraint silk_clearance (min 0.1mm))
 	(severity ignore))
 
@@ -84,6 +89,10 @@
 	(constraint return_path (layer "In1.Cu") (net "GND*")))
 
 (rule "Overlap allowed"
-	(condition "A.Net_Name == '${NET}' && B.memberOf('shield')")
-	(constraint clearance (min -1)))
+	(condition "A.Type == 'Pad' && B.memberOf('shield') && A.memberOfFootprint('${Class:Power}')")
+	(constraint clearance (min -1mm)))
+
+(rule "Project specific"
+	(condition "A.Net_Name == '${POWER_NET}'")
+	(constraint track_width (min ${MIN_POWER_WIDTH})))
 # end of file

@@ -263,7 +263,7 @@ specification still needs.
 
 Implemented from `Design Rules File Format.md`; see
 [docs/design-rules-spec-feedback.md](docs/design-rules-spec-feedback.md) for the
-questions the specification leaves open and the choices made meanwhile.
+questions the specification still leaves open and the choices made meanwhile.
 
 ```cpp
 auto rules = kicad::read_custom_rules("board.kicad_dru");   // Result<CustomRules>
@@ -273,31 +273,50 @@ for (const kicad::DrcRule* rule : rules->rules())
             std::println("{}: clearance {}", rule->name, *c.min); // "0.2mm", "1.5mm + 2mm"
 ```
 
-* **Lexical layer.** The S-expression reader with
-  `sexpr::ParseOptions::keep_unknown_escapes`: an unrecognised backslash sequence
-  (including `\x` without a hexadecimal digit) keeps its backslash. Whole-line `#`
-  comments are preserved; an inline `#` is part of an atom.
+* **Lexical layer.** The S-expression reader with every `sexpr::ParseOptions`
+  member set: an unrecognised backslash sequence (including `\x` without a
+  hexadecimal digit) keeps its backslash, an octal escape above `\377` keeps its
+  low eight bits, and a list may begin with `(` (grouping parentheses in values).
+  A raw line break ends a quoted atom as unterminated; `"a"b` is an error.
+  Whole-line `#` comments are preserved; an inline `#` is part of an atom.
 * **Typed:** the version, rules (name, condition, layer selector, severity),
   and every constraint form: numeric constraints with `min`/`opt`/`max` and
   skew's `within_diff_pairs`, `min_resolved_spokes`, `zone_connection`,
   `disallow`, `via_dangling`, `bridged_mask`, `assertion` and `return_path`.
   `CustomRules::items` keeps rules and comments between them in order; comments
   before a constraint stay with it; other comments in a rule go to its `extra`.
-* **Expressions are text, validated on read.** Conditions and assertions are
-  parsed with the specified grammar (variables `A`, `B`, `AB`, `L`; properties;
-  the listed member functions, case-insensitively, with `memberOf` as an alias;
-  `A.Parent`/`B.Parent`; numbers with `mm`/`mil`/`in`; single-quoted strings;
-  `null`). `${...}` text variables are accepted as opaque operands, since they are
-  expanded by the application. `check_drc_expression()` exposes the check.
-  Value expressions are checked for syntax and dimensions (a length or a plain
-  number; unitless constraint types refuse lengths) and kept as written;
-  `evaluate_drc_value()` computes them (lengths in millimetres).
+  A repeated `condition` is accepted (all are validated) and the last one is kept.
+* **Values** are kept as written: the tokens of `min`/`opt`/`max` with their
+  original whitespace, nested lists becoming grouping parentheses, quoted tokens
+  decoded. They are checked as the numeric expression language (digit-leading
+  decimals, no exponent, no `%`; units `mm`, `mil`, `in`, `deg`, `fs`, `ps`):
+  a dimensional type needs a numeric result of its dimension (lengths; or times
+  for `length`, `net_chain_length`, `stub_length` and `skew`), a lone number is
+  "missing units", and the unitless types (`hole_aspect_ratio`,
+  `microvia_stack_depth`, `track_angle`, `via_count`) refuse any unit. A bare
+  number added to a quantity with units is accepted on read (its unit is inferred)
+  and refused by strict writing. `analyze_drc_value()` and `check_drc_value()`
+  expose this; values are computed in mm, ps or degrees where they are determined.
+* **Conditions and assertions** are validated on read with
+  `check_drc_expression()`: `A`, `B`, `AB` (with or without a member), `L` and
+  `L.Layer`, `A.Parent`/`B.Parent`, properties, the function registry with exact
+  arities (case-insensitive, `memberOf` as an alias), single-quoted strings
+  without escapes, case-insensitive `null`, and non-associative comparisons.
+  `drc_arity()` gives each constraint type's arity: a condition naming `B` is
+  refused with single-item types, and `AB` too except for `length`,
+  `net_chain_length` and `skew`; assertions refuse both.
+* **Text variables.** KiCad expands project text variables before parsing. With
+  `ReadOptions::text_variables` the reader does the same (comment lines and the
+  `${Class:name}` selector excepted) and an unresolved variable is an error.
+  Without them, a rule that uses a variable is kept exactly as written as a
+  `DrcUnexpandedRule`, not validated, and written back unchanged.
 * **Validation:** strict by default. Rejected: a missing or misplaced version, an
   unknown top-level form or rule clause, a duplicate constraint type (deprecated
-  spellings count as their current type), layer, severity or condition, malformed
-  constraint forms, invalid expressions, an assertion naming `B`, and a condition
-  naming `B` (or `AB`) in a rule with a single-item constraint. Value clauses a
-  type does not use are accepted; `intended_value_clauses()` tells them apart.
+  spellings count as their current type), layer or severity, quoted constraint or
+  severity keywords (item kinds and `zone_connection` values may be quoted; a
+  quoted layer is always a layer name), malformed constraint forms, invalid
+  expressions and values. Value clauses a type does not use are accepted;
+  `intended_value_clauses()` tells them apart.
 * **Lenient reading** keeps what it cannot interpret verbatim: an unknown
   top-level form, and a rule whose name, condition, layer or severity is invalid
   (so that it is never applied more broadly than written), stay as `sexpr::Node`
@@ -306,7 +325,8 @@ for (const kicad::DrcRule* rule : rules->rules())
 * **Writer policy:** always `(version 2)` first (a newer declared version is
   refused unless `allow_version_downgrade`), current constraint spellings, rule
   names, conditions, assertions, layer and net names quoted, keywords unquoted,
-  value expressions unquoted when they are one atom and quoted otherwise, empty
-  conditions omitted, and a final newline. A negative spoke count, a return path
-  without a layer or with undocumented options, and members a constraint type does
+  value expressions unquoted when they are one atom and quoted otherwise, at most
+  one condition and no empty one, no octal escapes, and a final newline. A
+  negative spoke count, a return path without a layer or with undocumented
+  options, a value relying on an inferred unit and members a constraint type does
   not use are refused by strict writing.

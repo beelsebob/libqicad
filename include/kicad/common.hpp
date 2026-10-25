@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -71,6 +72,12 @@ struct ReadOptions {
     /// Instance data converted from legacy root stores is filed under this
     /// project name (empty when there is no project context).
     std::string project_name{};
+    /// Custom design rules only: the project's text variables.  When given,
+    /// every `${NAME}` in the file (except the `${Class:name}` selector) is
+    /// replaced before the file is parsed, as KiCad does, and an unresolved
+    /// one is an error.  When absent, a rule that uses a text variable is kept
+    /// as written and not validated.
+    std::optional<std::map<std::string, std::string>> text_variables{};
 };
 
 struct WriteOptions {

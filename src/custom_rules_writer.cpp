@@ -43,6 +43,16 @@ public:
                 }
                 continue;
             }
+            if (const auto* unexpanded = std::get_if<DrcUnexpandedRule>(&item)) {
+                if (unexpanded->rule.head != "rule") {
+                    return std::unexpected(Error{ErrorCode::InvalidValue, "rule[" + std::to_string(index) +
+                                                                              "]: an unexpanded rule must be a "
+                                                                              "(rule ...) list"});
+                }
+                out.emplace_back(unexpanded->rule);
+                ++index;
+                continue;
+            }
             auto rule = this->rule(std::get<DrcRule>(item), "rule[" + std::to_string(index++) + "]");
             if (!rule) {
                 return std::unexpected(rule.error());
@@ -112,9 +122,15 @@ private:
             const std::array<std::pair<const char*, const Opt<std::string>*>, 3> values = {{
                 {"min", &c.min}, {"opt", &c.opt}, {"max", &c.max}}};
             for (const auto& [name, value] : values) {
-                if (*value) {
-                    out.add(List(name).add(value_atom(**value)));
+                if (!*value) {
+                    continue;
                 }
+                if (const auto info = analyze_drc_value(**value); info && info->infers_units) {
+                    violation(tpath + "/" + name, "\"" + **value +
+                                                      "\" adds a bare number to a quantity with units; give "
+                                                      "every number its unit");
+                }
+                out.add(List(name).add(value_atom(**value)));
             }
             if (c.within_diff_pairs) {
                 out.add(List("within_diff_pairs"));
