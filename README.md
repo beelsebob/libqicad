@@ -90,8 +90,8 @@ values (they are reported as warnings on stderr).
 `kicad_rw_tool` validates or round-trips any of the seven file types (footprints
 keep their board-instance members), footprint library directories (whose items
 are written in library context into the output directory) and symbol library
-directories (any directory named `*.kicad_symdir`; written member by member,
-replacing the output directory's member files):
+directories (any directory named `*.kicad_symdir`; written member by member
+into the output directory, leaving its other files alone):
 
 ```bash
 ./build/kicad_rw_tool validate path/to/project.kicad_pro path/to/project.kicad_prl
@@ -567,7 +567,7 @@ for (const auto& name : lib->symbol_names())
     std::println("{} (in {})", name, lib->member_of(name)->file_name);
 
 lib->find("R")->in_bom = false;          // edited where it is stored
-lib->remove_symbol("R_Old");             // a member left empty is removed
+(void)lib->remove_symbol("R_Old");       // a member left empty is removed
 (void)lib->add_symbol(new_symbol);        // a new member, e.g. "L{slash}Coil.kicad_sym"
 if (auto written = kicad::write_symbol_library_directory("Device.kicad_symdir", *lib); !written)
     /* written.error() */;
@@ -598,14 +598,21 @@ auto unpacked = kicad::unpack_symbol_library(*packed);      // Result<SymbolLibr
   diagnostic says which is used.
 * **Writing** (`write_symbol_library_directory`) stores each member under its
   file name, atomically, as a complete document, so editing a symbol rewrites
-  the member it came from with the symbols it shares that file with. Member
-  files on disk that are no longer in the model are deleted; the files of
-  `failures` are never rewritten or deleted, and no member may take their
-  names. Every member is serialized and every file it replaces is
-  version-checked before anything is changed. A member whose file the host
-  filesystem would merge with another (case-insensitive filesystems) is
-  refused. `create_symbol_library_directory` requires the `.kicad_symdir`
-  suffix; reading and writing accept any directory.
+  the member it came from with the symbols it shares that file with.
+  Failing is preferred to losing data. Removing a member's last symbol
+  (`remove_symbol`) removes the member and records its file in
+  `removed_members`, and saving deletes that file; comments do not keep it.
+  The removal fails, changing nothing, when the member also holds material
+  kept verbatim (unknown forms, symbols kept verbatim), and the save fails,
+  changing nothing, when a file to delete can no longer be read or has
+  gained such material. No other file is deleted: the files of `failures`,
+  member files the model does not know about, and non-member files are left
+  alone, and no member may take a failure's name. Every member is serialized
+  and every file it replaces is version-checked before anything is changed.
+  A member whose file the host filesystem would merge with another
+  (case-insensitive filesystems) is refused. `create_symbol_library_directory`
+  requires the `.kicad_symdir` suffix; reading and writing accept any
+  directory.
 * **New symbols** (`add_symbol`) get a member of their own named after the
   symbol with `/ \ " < > | :`, tab, CR and LF replaced by `{slash}`,
   `{backslash}`, `{dblquote}`, `{lt}`, `{gt}`, `{bar}`, `{colon}`, `{tab}` and

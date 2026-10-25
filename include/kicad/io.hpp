@@ -317,20 +317,24 @@ namespace kicad {
 [[nodiscard]] Result<ReadResult<SymbolLibraryDirectory>> read_symbol_library_directory(
     const std::filesystem::path& directory, const ReadOptions& options);
 
-/// Save a library into an existing directory, so that its member files are
-/// exactly `library.members` plus the files of `library.failures`, which are
-/// left unchanged.  Each member is written atomically as a complete
-/// document under its file name; member files on disk that are in neither
-/// list (members removed from the model) are then deleted, and non-member
-/// files are left alone.  Member file names must end in ".kicad_sym" and
-/// name a file directly in the directory (ErrorCode::InvalidFileName), and
-/// must be unique among members and failures (ErrorCode::DuplicateEntry);
-/// a member whose file the host filesystem resolves to that of another
-/// existing or written member (as a case-insensitive one does for names
-/// differing only by case) fails with ErrorCode::DuplicateEntry rather than
-/// replace it.  Every member is serialized, and every existing member file it
-/// would replace is checked for a newer format version (refused unless
-/// options allow the downgrade), before any file is changed.
+/// Save a library into an existing directory.  Each member is written
+/// atomically as a complete document under its file name, and the files of
+/// `library.removed_members` are then deleted.  Nothing else is changed: the
+/// files of `library.failures` are left as they are, and so are member files
+/// the model does not know about and non-member files.  Member file names
+/// (and removed ones) must end in ".kicad_sym" and name a file directly in
+/// the directory (ErrorCode::InvalidFileName); member names must be unique
+/// among members and failures, and a failure's file must not be removed
+/// (ErrorCode::DuplicateEntry).  A member whose file the host filesystem
+/// resolves to that of another existing or written member (as a
+/// case-insensitive one does for names differing only by case) fails with
+/// ErrorCode::DuplicateEntry rather than replace it.  A removed member's
+/// file that cannot be read, or that holds anything but symbols and comments
+/// (unknown forms, symbols kept verbatim), is not deleted: the save fails
+/// with ErrorCode::InvalidArgument.  All of this is checked, every member is
+/// serialized, and every existing file a member would replace is checked for
+/// a newer format version (refused unless options allow the downgrade),
+/// before any file is changed.
 [[nodiscard]] Result<void> write_symbol_library_directory(const std::filesystem::path& directory,
                                                           const SymbolLibraryDirectory& library,
                                                           const WriteOptions& options = {});

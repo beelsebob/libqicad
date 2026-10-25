@@ -8,8 +8,7 @@
 // .kicad_symdir, a footprint library otherwise.  A footprint file is round-tripped with its
 // board-instance members; a footprint library's items are written in library context into
 // OUTPUT (created if missing), leaving other files there alone.  A symbol library is written
-// into OUTPUT (created if missing) member by member, and OUTPUT's other member files are
-// removed; its non-member files are left alone.
+// into OUTPUT (created if missing) member by member, leaving other files there alone.
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>

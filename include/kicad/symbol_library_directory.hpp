@@ -87,6 +87,13 @@ struct SymbolLibraryDirectory {
     /// Members that could not be read, sorted by file name.  Always empty
     /// after a strict read, which fails instead.
     std::vector<SymbolLibraryMemberFailure> failures;
+    /// File names of members that were read and have since lost their last
+    /// symbol (remove_symbol records them).  Writing deletes these files,
+    /// unless a member of that name is written instead, after checking that
+    /// each still parses and holds nothing but symbols and comments; any
+    /// other file is kept unchanged and the save refused.  Writing deletes
+    /// no other file.
+    std::vector<std::string> removed_members;
 
     /// The typed symbol with exactly this name, or nullptr.  With duplicate
     /// definitions, the one in the member with the greatest file name.
@@ -106,11 +113,16 @@ struct SymbolLibraryDirectory {
     /// replaced), and with ErrorCode::InvalidFileName when the name cannot be
     /// stored as a file name.
     [[nodiscard]] Result<void> add_symbol(LibSymbol symbol);
-    /// Remove the definition find(name) returns.  A member left with no
-    /// entries but comments is removed too, so that writing deletes its file;
-    /// one still holding other symbols or kept material stays.  Returns
-    /// whether a definition was removed.
-    bool remove_symbol(std::string_view name);
+    /// Remove the definition find(name) returns, if any, and return whether
+    /// there was one.  A member left with other symbols stays, and writing
+    /// rewrites it.  A member left with nothing but comments is removed too,
+    /// and its file name recorded in `removed_members`, so that writing
+    /// deletes its file.  Removing the last symbol of a member that also
+    /// holds kept material (unknown forms, or symbols kept verbatim) fails
+    /// with ErrorCode::InvalidArgument and changes nothing: that material
+    /// could be kept neither by deleting the file nor by keeping it
+    /// unchanged.
+    [[nodiscard]] Result<bool> remove_symbol(std::string_view name);
 
     friend bool operator==(const SymbolLibraryDirectory&, const SymbolLibraryDirectory&) = default;
 };

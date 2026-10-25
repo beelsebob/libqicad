@@ -79,8 +79,22 @@ std::optional<Error> check_member_file_name(std::string_view file_name) {
     return std::nullopt;
 }
 
+/// Whether a member or failure is stored under `file_name`.
+template <class Range>
+bool has_file_name(const Range& range, std::string_view file_name) {
+    return std::ranges::find_if(range, [&](const auto& item) { return item.file_name == file_name; }) !=
+           std::ranges::end(range);
+}
+
+/// Whether an entry is kept material: anything but a typed symbol or a
+/// comment.
+bool is_kept_material(const SymbolLibraryEntry& entry) {
+    const auto* node = std::get_if<sexpr::Node>(&entry);
+    return node && !node->is_comment();
+}
+
 /// Storage problems of the model itself: unusable or repeated member file
-/// names, and members that would replace an unread one.
+/// names, members that would replace an unread one, and removals of one.
 std::vector<Error> storage_problems(const SymbolLibraryDirectory& library) {
     std::vector<Error> problems;
     std::set<std::string_view> names;
@@ -100,14 +114,15 @@ std::vector<Error> storage_problems(const SymbolLibraryDirectory& library) {
                                          " could not be read; another member must not replace it"});
         }
     }
+    for (const auto& removed : library.removed_members) {
+        if (auto error = check_member_file_name(removed)) {
+            problems.push_back(std::move(*error));
+        } else if (has_file_name(library.failures, removed)) {
+            problems.push_back(Error{ErrorCode::DuplicateEntry, "member " + quoted_name(removed) +
+                                                                    " could not be read; it must not be deleted"});
+        }
+    }
     return problems;
-}
-
-/// Whether a member or failure is stored under `file_name`.
-template <class Range>
-bool has_file_name(const Range& range, std::string_view file_name) {
-    return std::ranges::find_if(range, [&](const auto& item) { return item.file_name == file_name; }) !=
-           std::ranges::end(range);
 }
 
 const LibSymbol* typed_symbol(const SymbolLibraryEntry& entry) {
@@ -286,20 +301,31 @@ Result<void> SymbolLibraryDirectory::add_symbol(LibSymbol symbol) {
     return {};
 }
 
-bool SymbolLibraryDirectory::remove_symbol(std::string_view name) {
+Result<bool> SymbolLibraryDirectory::remove_symbol(std::string_view name) {
     auto* member = member_of(name);
     if (!member) {
         return false;
     }
+    const std::size_t index = *entry_index(member->library, name);
     auto& entries = member->library.symbols;
-    entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(*entry_index(member->library, name)));
-    const bool only_comments = std::ranges::all_of(entries, [](const SymbolLibraryEntry& entry) {
-        const auto* node = std::get_if<sexpr::Node>(&entry);
-        return node && node->is_comment();
+    const bool other_symbols = std::ranges::any_of(entries, [&](const SymbolLibraryEntry& entry) {
+        return typed_symbol(entry) && &entry != &entries[index];
     });
-    if (only_comments) {
+    if (!other_symbols) {
+        if (std::ranges::any_of(entries, is_kept_material)) {
+            return std::unexpected(Error{ErrorCode::InvalidArgument,
+                                         "symbol " + quoted_name(name) + " is the last symbol of member " +
+                                             quoted_name(member->file_name) +
+                                             ", which also holds material this library keeps verbatim; removing "
+                                             "it would mean deleting or rewriting that material"});
+        }
+        if (!has_file_name(failures, member->file_name)) {
+            removed_members.push_back(member->file_name);
+        }
         members.erase(members.begin() + (member - members.data()));
+        return true;
     }
+    entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(index));
     return true;
 }
 
@@ -421,6 +447,29 @@ Result<void> write_symbol_library_directory(const fs::path& directory, const Sym
         }
     }
 
+    // Removed members' files are deleted only if they still hold nothing
+    // that would be lost.
+    std::vector<fs::path> to_delete;
+    for (const auto& removed : library.removed_members) {
+        const fs::path path = member_path(directory, removed);
+        std::error_code ec;
+        if (has_file_name(library.members, removed) || !fs::exists(path, ec)) {
+            continue;
+        }
+        const auto read = detail::read_symbol_library_member(path, ReadOptions{.validation = Validation::Lenient});
+        if (!read) {
+            return std::unexpected(Error{ErrorCode::InvalidArgument,
+                                         quoted(path) + ": not deleted: it cannot be read (" + read.error().message +
+                                             ")"});
+        }
+        if (std::ranges::any_of(read->value.symbols, is_kept_material)) {
+            return std::unexpected(Error{ErrorCode::InvalidArgument,
+                                         quoted(path) + ": not deleted: it holds material this library keeps "
+                                                        "verbatim"});
+        }
+        to_delete.push_back(path);
+    }
+
     std::vector<fs::path> written;
     for (std::size_t i = 0; i < library.members.size(); ++i) {
         const fs::path path = member_path(directory, library.members[i].file_name);
@@ -440,14 +489,11 @@ Result<void> write_symbol_library_directory(const fs::path& directory, const Sym
         written.push_back(path);
     }
 
-    // Member files of removed members.  Failures' files are kept unread.
-    for (const auto& file : *existing) {
-        const bool kept = has_file_name(library.members, file.file_name) ||
-                          has_file_name(library.failures, file.file_name);
+    for (const auto& path : to_delete) {
         std::error_code ec;
-        if (!kept && (!fs::remove(file.path, ec) || ec)) {
-            return std::unexpected(Error{ErrorCode::IoError, quoted(file.path) + ": cannot delete file" +
-                                                                 (ec ? " (" + ec.message() + ")" : std::string())});
+        if (!fs::remove(path, ec) && ec) {
+            return std::unexpected(Error{ErrorCode::IoError, quoted(path) + ": cannot delete file (" + ec.message() +
+                                                                 ")"});
         }
     }
     return {};
