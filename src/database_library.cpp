@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "detail/files.hpp"
+#include "detail/paths.hpp"
 #include "detail/reader.hpp"
 #include "detail/writer.hpp"
 #include "kicad/database_library.hpp"
@@ -28,8 +29,6 @@ constexpr std::string_view extension = ".kicad_dbl";
 /// The version-0 field names whose columns became table properties.
 constexpr std::string_view legacy_description_field = "ki_description";
 constexpr std::string_view legacy_footprint_filters_field = "ki_fp_filters";
-
-std::string quoted(const fs::path& path) { return "'" + path.string() + "'"; }
 
 /// Every table whose nonempty name repeats an earlier table's, as the JSON
 /// Pointer of its name and a message naming the earlier table.
@@ -558,17 +557,13 @@ Result<void> write_database_library(const std::filesystem::path& path, const Dat
     if (!text) {
         return std::unexpected(text.error());
     }
-    if (std::error_code ec; !options.allow_version_downgrade && fs::exists(path, ec)) {
-        // Unreadable files are not protected: they cannot be preserved anyway.
-        if (const auto existing = read_database_library(path, ReadOptions{.validation = Validation::Lenient});
-            existing && existing->value.version > database_library_versions::current) {
-            return std::unexpected(Error{ErrorCode::UnsupportedVersion,
-                                         quoted(path) +
-                                             ": refusing to overwrite a database library with schema version " +
-                                             std::to_string(existing->value.version) +
-                                             "; the newest supported version is " +
-                                             std::to_string(database_library_versions::current)});
-        }
+    const auto existing_version = [](const fs::path& p) -> std::optional<std::int64_t> {
+        const auto existing = read_database_library(p, ReadOptions{.validation = Validation::Lenient});
+        return existing ? std::optional(existing->value.version) : std::nullopt;
+    };
+    if (auto error = detail::existing_version_problem(path, "database library", "schema", database_library_versions::current, options.allow_version_downgrade,
+                                                      existing_version)) {
+        return std::unexpected(*error);
     }
     return write_file_atomically(path, *text);
 }

@@ -11,6 +11,7 @@
 #include "detail/board.hpp"
 #include "detail/custom_rules.hpp"
 #include "detail/files.hpp"
+#include "detail/paths.hpp"
 #include "detail/schematic.hpp"
 #include "detail/symbol_library_member.hpp"
 #include "detail/reader.hpp"
@@ -111,10 +112,7 @@ LocalState LocalState::make_new() {
 namespace {
 
 namespace fs = std::filesystem;
-
-std::string quoted(const fs::path& path) {
-    return "'" + path.string() + "'";
-}
+using detail::quoted;
 
 std::optional<Error> check_extension(const fs::path& path, std::string_view extension) {
     if (path.extension() != extension) {
@@ -172,41 +170,6 @@ Result<void> write_text_file_atomically(const fs::path& path, const std::string&
             Error{ErrorCode::IoError, quoted(path) + ": cannot replace file (" + ec.message() + ")"});
     }
     return {};
-}
-
-/// Refuse to overwrite an existing document whose root schema version is
-/// newer than `supported`.  Files that cannot be read as JSON are not
-/// protected (they cannot be meaningfully preserved).
-std::optional<Error> check_existing_version(const fs::path& path, std::int64_t supported, bool allow_downgrade) {
-    std::error_code ec;
-    if (allow_downgrade || !fs::exists(path, ec)) {
-        return std::nullopt;
-    }
-    auto text = read_text_file(path);
-    if (!text) {
-        return text.error();
-    }
-    const Json existing = Json::parse(*text, nullptr, /*allow_exceptions=*/false, /*ignore_comments=*/true);
-    if (!existing.is_object()) {
-        return std::nullopt;
-    }
-    const auto meta = existing.find("meta");
-    if (meta == existing.end() || !meta->is_object()) {
-        return std::nullopt;
-    }
-    const auto version = meta->find("version");
-    if (version == meta->end() || !version->is_number_integer()) {
-        return std::nullopt;
-    }
-    const bool newer = version->is_number_unsigned()
-                           ? version->get<std::uint64_t>() > static_cast<std::uint64_t>(supported)
-                           : version->get<std::int64_t>() > supported;
-    if (newer) {
-        return Error{ErrorCode::UnsupportedVersion,
-                     quoted(path) + ": refusing to overwrite a file with schema version " + version->dump() +
-                         "; the newest supported version is " + std::to_string(supported)};
-    }
-    return std::nullopt;
 }
 
 template <class T, class FromJson>
@@ -283,7 +246,8 @@ Result<void> write_project(const std::filesystem::path& path, const Project& pro
     if (auto error = check_extension(path, ".kicad_pro")) {
         return std::unexpected(*error);
     }
-    if (auto error = check_existing_version(path, versions::project, options.allow_version_downgrade)) {
+    if (auto error = detail::existing_version_problem(path, "project", "schema", versions::project,
+                                                      options.allow_version_downgrade, detail::json_meta_version)) {
         return std::unexpected(*error);
     }
     Project copy = project;
@@ -342,7 +306,8 @@ Result<void> write_local_state(const std::filesystem::path& path, const LocalSta
     if (auto error = check_extension(path, ".kicad_prl")) {
         return std::unexpected(*error);
     }
-    if (auto error = check_existing_version(path, versions::local_state, options.allow_version_downgrade)) {
+    if (auto error = detail::existing_version_problem(path, "local state file", "schema", versions::local_state,
+                                                      options.allow_version_downgrade, detail::json_meta_version)) {
         return std::unexpected(*error);
     }
     LocalState copy = state;
@@ -358,45 +323,6 @@ Result<void> write_local_state(const std::filesystem::path& path, const LocalSta
 }
 
 namespace {
-
-/// Refuse to overwrite an existing S-expression document whose declared
-/// version is newer than `supported`.  Unreadable files are not protected.
-std::optional<Error> check_existing_sexpr_version(const std::filesystem::path& path, std::string_view head,
-                                                  std::int64_t supported, std::string_view what,
-                                                  bool allow_downgrade) {
-    std::error_code ec;
-    if (allow_downgrade || !std::filesystem::exists(path, ec)) {
-        return std::nullopt;
-    }
-    auto text = read_text_file(path);
-    if (!text) {
-        return std::nullopt;
-    }
-    auto existing = sexpr::parse(*text, sexpr::ParseOptions{.allow_headless_lists = true});
-    if (!existing) {
-        return std::nullopt;
-    }
-    for (const auto& node : *existing) {
-        if (!node.is_list() || node.list().head != head) {
-            continue;
-        }
-        for (const auto& child : node.list().args) {
-            if (child.is_list() && child.list().head == "version" && child.list().args.size() == 1 &&
-                child.list().args[0].is_atom()) {
-                const std::string& v = child.list().args[0].atom().value;
-                std::int64_t version = 0;
-                const auto r = std::from_chars(v.data(), v.data() + v.size(), version);
-                if (r.ec == std::errc{} && version > supported) {
-                    return Error{ErrorCode::UnsupportedVersion,
-                                 quoted(path) + ": refusing to overwrite a " + std::string(what) +
-                                     " with format version " + v + "; the newest supported version is " +
-                                     std::to_string(supported)};
-                }
-            }
-        }
-    }
-    return std::nullopt;
-}
 
 /// The single root list of an S-expression document, by index.
 Result<std::size_t> single_root(const std::vector<sexpr::Node>& document, std::string_view head) {
@@ -560,8 +486,8 @@ Result<void> write_board(const std::filesystem::path& path, const Board& board, 
     if (auto error = check_extension(path, ".kicad_pcb")) {
         return std::unexpected(*error);
     }
-    if (auto error = check_existing_sexpr_version(path, "kicad_pcb", pcb_versions::current, "board",
-                                                  options.allow_version_downgrade)) {
+    if (auto error = detail::existing_sexpr_version_problem(path, "kicad_pcb", pcb_versions::current, "board",
+                                                            options.allow_version_downgrade)) {
         return std::unexpected(*error);
     }
     auto text = serialize_board(board, options);
@@ -718,8 +644,8 @@ Result<void> write_footprint(const std::filesystem::path& path, const FootprintF
     if (auto error = check_extension(path, ".kicad_mod")) {
         return std::unexpected(*error);
     }
-    if (auto error = check_existing_sexpr_version(path, "footprint", fp_versions::current, "footprint",
-                                                  options.allow_version_downgrade)) {
+    if (auto error = detail::existing_sexpr_version_problem(path, "footprint", fp_versions::current, "footprint",
+                                                            options.allow_version_downgrade)) {
         return std::unexpected(*error);
     }
     auto text = serialize_footprint(file, options);
@@ -889,8 +815,8 @@ Result<void> write_schematic(const std::filesystem::path& path, const Schematic&
     if (auto error = check_extension(path, ".kicad_sch")) {
         return std::unexpected(*error);
     }
-    if (auto error = check_existing_sexpr_version(path, "kicad_sch", sch_versions::current, "schematic",
-                                                  options.allow_version_downgrade)) {
+    if (auto error = detail::existing_sexpr_version_problem(path, "kicad_sch", sch_versions::current, "schematic",
+                                                            options.allow_version_downgrade)) {
         return std::unexpected(*error);
     }
     auto text = serialize_schematic(schematic, options);
@@ -1142,8 +1068,8 @@ Result<void> write_symbol_library(const std::filesystem::path& path, const Symbo
     if (auto error = check_extension(path, ".kicad_sym")) {
         return std::unexpected(*error);
     }
-    if (auto error = check_existing_sexpr_version(path, "kicad_symbol_lib", sym_versions::current, "symbol library",
-                                                  options.allow_version_downgrade)) {
+    if (auto error = detail::existing_sexpr_version_problem(path, "kicad_symbol_lib", sym_versions::current, "symbol library",
+                                                            options.allow_version_downgrade)) {
         return std::unexpected(*error);
     }
     auto text = serialize_library(library, options, false);
@@ -1169,8 +1095,8 @@ Result<ReadResult<SymbolLibrary>> read_symbol_library_member(const std::filesyst
 }
 
 std::optional<Error> check_symbol_library_overwrite(const std::filesystem::path& path, bool allow_downgrade) {
-    return check_existing_sexpr_version(path, "kicad_symbol_lib", sym_versions::current, "symbol library",
-                                        allow_downgrade);
+    return detail::existing_sexpr_version_problem(path, "kicad_symbol_lib", sym_versions::current, "symbol library",
+                                                  allow_downgrade);
 }
 
 Result<std::string> read_file(const std::filesystem::path& path) {
@@ -1179,12 +1105,6 @@ Result<std::string> read_file(const std::filesystem::path& path) {
 
 Result<void> write_file_atomically(const std::filesystem::path& path, const std::string& text) {
     return write_text_file_atomically(path, text);
-}
-
-std::optional<Error> existing_sexpr_version_problem(const std::filesystem::path& path, std::string_view head,
-                                                    std::int64_t supported, std::string_view what,
-                                                    bool allow_downgrade) {
-    return check_existing_sexpr_version(path, head, supported, what, allow_downgrade);
 }
 
 std::vector<Error> validate_symbol_library_member(const SymbolLibrary& library) {
@@ -1274,10 +1194,6 @@ std::optional<Error> custom_rules_version_problem(std::int64_t version, bool all
 
 /// The declared version of an existing design-rules file, if it has one.
 std::optional<std::int64_t> existing_custom_rules_version(const std::filesystem::path& path) {
-    std::error_code ec;
-    if (!std::filesystem::exists(path, ec)) {
-        return std::nullopt;
-    }
     auto text = read_text_file(path);
     if (!text) {
         return std::nullopt;
@@ -1340,14 +1256,9 @@ Result<void> write_custom_rules(const std::filesystem::path& path, const CustomR
     if (auto error = check_extension(path, ".kicad_dru")) {
         return std::unexpected(*error);
     }
-    if (!options.allow_version_downgrade) {
-        if (const auto existing = existing_custom_rules_version(path); existing && *existing > dru_versions::current) {
-            return std::unexpected(Error{ErrorCode::UnsupportedVersion,
-                                         quoted(path) + ": refusing to overwrite a design-rules file with format "
-                                                        "version " +
-                                             std::to_string(*existing) + "; the newest supported version is " +
-                                             std::to_string(dru_versions::current)});
-        }
+    if (auto error = detail::existing_version_problem(path, "design-rules file", "format", dru_versions::current,
+                                                      options.allow_version_downgrade, existing_custom_rules_version)) {
+        return std::unexpected(*error);
     }
     auto text = serialize_custom_rules(rules, options);
     if (!text) {

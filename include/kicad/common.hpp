@@ -96,7 +96,10 @@ struct WriteOptions {
     /// The root schema version is always written as the current version.  If
     /// the in-memory document (or the file about to be overwritten) carries a
     /// newer version than this library supports, writing fails unless this
-    /// flag explicitly permits the downgrade.
+    /// flag explicitly permits the downgrade.  Every format applies the same
+    /// rule to the existing file: only a version it declares readably is
+    /// protected, so a file that cannot be read, or that declares no usable
+    /// version, is replaced.
     bool allow_version_downgrade = false;
     /// JSON indentation in spaces (0..16), or -1 for compact output.
     int indent = 2;
@@ -125,6 +128,16 @@ struct ReadResult {
 
 /// A JSON scalar whose exact kind (boolean, integer or real) is preserved.
 using Scalar = std::variant<bool, std::int64_t, double>;
+
+/// A new random (version 4) UUID in canonical 8-4-4-4-12 form.
+[[nodiscard]] std::string new_uuid();
+
+/// Whether `id` is a canonical UUID: 36 characters, lower-case hexadecimal
+/// digits in 8-4-4-4-12 groups separated by hyphens.  UUID text is otherwise
+/// opaque: readers keep a non-canonical spelling unless a format requires a
+/// canonical one, and ids are compared byte for byte, so a writer that
+/// requires one refuses the id rather than re-spelling it.
+[[nodiscard]] bool is_canonical_uuid(std::string_view id) noexcept;
 
 /// Rule severity used by ERC and DRC configuration.
 enum class Severity {

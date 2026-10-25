@@ -45,12 +45,6 @@ inline constexpr std::int64_t current = 1;
 /// remain compatible input.
 [[nodiscard]] bool is_deprecated_job_type(std::string_view type) noexcept;
 
-/// Whether `id` is a canonical UUID: 36 characters, lower-case hexadecimal
-/// digits in 8-4-4-4-12 groups separated by hyphens.  Ids are compared
-/// byte for byte, so a non-canonical id is refused by the writer, never
-/// re-spelled.
-[[nodiscard]] bool is_canonical_uuid(std::string_view id) noexcept;
-
 /// One `jobs[]` record.
 struct Job {
     std::string id;   ///< Unique among the jobs; outputs select jobs by it.

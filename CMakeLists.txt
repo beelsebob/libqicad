@@ -45,6 +45,7 @@ add_library(kicad_rw
     src/drc_expression.cpp
     src/footprint_library.cpp
     src/library_table.cpp
+    src/detail/files.cpp
     src/detail/image_resolution.cpp
     src/detail/reader.cpp
     src/detail/unicode.cpp
@@ -59,6 +60,7 @@ add_library(kicad_rw
     src/schematic_writer.cpp
     src/sexpr.cpp
     src/symbol_library_directory.cpp
+    src/uuid.cpp
     src/worksheet.cpp)
 add_library(kicad_rw::kicad_rw ALIAS kicad_rw)
 

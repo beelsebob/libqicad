@@ -115,3 +115,46 @@ TEST_CASE("files: newer file on disk is not overwritten") {
     REQUIRE_OK(reread);
     CHECK_EQ(*reread->meta->version, kicad::versions::project);
 }
+
+TEST_CASE("files: every writer applies the same overwrite policy") {
+    TempDir dir;
+    // One message for every format: the document, the kind of version and both numbers.
+    const fs::path project = dir.path() / "newer.kicad_pro";
+    write_file(project, R"({"meta": {"version": 99}})");
+    const auto json = kicad::write_project(project, kicad::Project::make_new());
+    REQUIRE(!json);
+    CHECK(json.error().message.ends_with(
+        ": refusing to overwrite a project with schema version 99; the newest supported version is " +
+        std::to_string(kicad::versions::project)));
+
+    const fs::path board = dir.path() / "newer.kicad_pcb";
+    write_file(board, "(kicad_pcb (version 20990101))");
+    const auto sexpr = kicad::write_board(board, kicad::Board{});
+    REQUIRE(!sexpr);
+    CHECK_EQ(sexpr.error().code, kicad::ErrorCode::UnsupportedVersion);
+    CHECK(sexpr.error().message.ends_with(
+        ": refusing to overwrite a board with format version 20990101; the newest supported version is " +
+        std::to_string(kicad::pcb_versions::current)));
+
+    // A version too large for an integer is still newer.
+    write_file(project, R"({"meta": {"version": 18446744073709551615}})");
+    CHECK_EQ(kicad::write_project(project, kicad::Project::make_new()).error().code,
+             kicad::ErrorCode::UnsupportedVersion);
+
+    // A file that declares no usable version, or cannot be read, is not
+    // protected: it cannot be preserved anyway.
+    write_file(project, R"({"meta": {"version": "99"}})");
+    REQUIRE_OK(kicad::write_project(project, kicad::Project::make_new()));
+    write_file(board, "(kicad_pcb (version 2099x))");
+    REQUIRE_OK(kicad::write_board(board, kicad::Board{}));
+
+    const fs::path unreadable = dir.path() / "unreadable.kicad_pro";
+    write_file(unreadable, R"({"meta": {"version": 99}})");
+    fs::permissions(unreadable, fs::perms::none);
+    const bool readable = std::ifstream(unreadable).good(); // as root, permissions do not apply
+    const auto replaced = kicad::write_project(unreadable, kicad::Project::make_new());
+    fs::permissions(unreadable, fs::perms::owner_all);
+    if (!readable) {
+        REQUIRE_OK(replaced);
+    }
+}

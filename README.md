@@ -134,9 +134,14 @@ could only be read in part are reported and not written):
   retains an existing root `meta.version` (writing the current version only when it
   is missing), refuses to discard a newer schema version (in the model or in the
   file being overwritten) unless `allow_version_downgrade` is set, and replaces files
-  atomically. `Project::make_new()` contains what a minimal writer emits: `meta`,
+  atomically. Every format applies the same overwrite rule: an existing file is
+  protected only when it readably declares a newer version, so an unreadable file, or
+  one that declares no usable version, is replaced. `Project::make_new()` contains what a minimal writer emits: `meta`,
   `text_variables` and `net_settings`. `validate_project()` / `validate_local_state()` list
   every problem at once.
+* **UUIDs** are shared vocabulary (`kicad/common.hpp`): `new_uuid()` makes a
+  version-4 UUID and `is_canonical_uuid()` checks the lower-case 8-4-4-4-12 shape.
+  UUID text is otherwise opaque and compared byte for byte.
 * No raw pointers or manual memory management.
 
 ## Specification status

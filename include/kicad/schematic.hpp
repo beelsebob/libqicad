@@ -763,7 +763,4 @@ struct Schematic {
     friend bool operator==(const Schematic&, const Schematic&) = default;
 };
 
-/// A new random (version 4) UUID in canonical 8-4-4-4-12 form.
-[[nodiscard]] std::string new_uuid();
-
 } // namespace kicad

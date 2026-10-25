@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "detail/files.hpp"
+#include "detail/paths.hpp"
 #include "detail/image_resolution.hpp"
 #include "detail/sexpr_bind.hpp"
 #include "detail/sexpr_encode.hpp"
@@ -28,6 +29,8 @@ namespace kicad {
 namespace {
 
 namespace fs = std::filesystem;
+using detail::quoted;
+
 namespace sx = detail::sx;
 using sexpr::List;
 using sexpr::Node;
@@ -56,8 +59,6 @@ std::string_view spelling_of(const std::array<std::pair<std::string_view, E>, N>
     }
     return {};
 }
-
-std::string quoted(const fs::path& path) { return "'" + path.string() + "'"; }
 
 } // namespace
 
@@ -1100,16 +1101,13 @@ Result<void> write_worksheet(const std::filesystem::path& path, const Worksheet&
     if (!text) {
         return std::unexpected(text.error());
     }
-    if (std::error_code ec; !options.allow_version_downgrade && fs::exists(path, ec)) {
-        // Unreadable files are not protected: they cannot be preserved anyway.
-        if (const auto existing = read_worksheet(path, ReadOptions{.validation = Validation::Lenient});
-            existing && existing->value.version > wks_versions::current) {
-            return std::unexpected(Error{ErrorCode::UnsupportedVersion,
-                                         quoted(path) + ": refusing to overwrite a worksheet with format version " +
-                                             std::to_string(existing->value.version) +
-                                             "; the newest supported version is " +
-                                             std::to_string(wks_versions::current)});
-        }
+    const auto existing_version = [](const fs::path& p) -> std::optional<std::int64_t> {
+        const auto existing = read_worksheet(p, ReadOptions{.validation = Validation::Lenient});
+        return existing ? std::optional(existing->value.version) : std::nullopt;
+    };
+    if (auto error = detail::existing_version_problem(path, "worksheet", "format", wks_versions::current, options.allow_version_downgrade,
+                                                      existing_version)) {
+        return std::unexpected(*error);
     }
     return detail::write_file_atomically(path, *text);
 }

@@ -6,7 +6,6 @@
 #include <iterator>
 #include <map>
 #include <optional>
-#include <random>
 #include <set>
 #include <string>
 #include <string_view>
@@ -20,25 +19,6 @@
 #include "kicad/symbol_library.hpp"
 
 namespace kicad {
-
-std::string new_uuid() {
-    thread_local std::mt19937_64 engine{std::random_device{}()};
-    std::uniform_int_distribution<std::uint64_t> dist;
-    const std::uint64_t hi = (dist(engine) & 0xFFFFFFFFFFFF0FFFULL) | 0x0000000000004000ULL; // version 4
-    const std::uint64_t lo = (dist(engine) & 0x3FFFFFFFFFFFFFFFULL) | 0x8000000000000000ULL; // variant 1
-    static constexpr std::string_view digits = "0123456789abcdef";
-    std::string out;
-    out.reserve(36);
-    for (int i = 0; i < 32; ++i) {
-        const std::uint64_t word = i < 16 ? hi : lo;
-        const int shift = 60 - 4 * (i % 16);
-        out.push_back(digits[(word >> shift) & 0xFU]);
-        if (i == 7 || i == 11 || i == 15 || i == 19) {
-            out.push_back('-');
-        }
-    }
-    return out;
-}
 
 Opt<std::string> SchSheet::sheet_name() const {
     for (const auto& p : properties) {

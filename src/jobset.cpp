@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "detail/files.hpp"
+#include "detail/paths.hpp"
 #include "detail/reader.hpp"
 #include "detail/writer.hpp"
 #include "kicad/io.hpp"
@@ -44,8 +45,6 @@ constexpr std::array<std::string_view, 2> deprecated_job_types = {"pcb_export_hp
 
 constexpr std::string_view extension = ".kicad_jobset";
 
-std::string quoted(const fs::path& path) { return "'" + path.string() + "'"; }
-
 } // namespace
 
 // --- model ---------------------------------------------------------------------
@@ -58,23 +57,6 @@ bool is_registered_job_type(std::string_view type) noexcept {
 
 bool is_deprecated_job_type(std::string_view type) noexcept {
     return std::find(deprecated_job_types.begin(), deprecated_job_types.end(), type) != deprecated_job_types.end();
-}
-
-bool is_canonical_uuid(std::string_view id) noexcept {
-    if (id.size() != 36) {
-        return false;
-    }
-    for (std::size_t i = 0; i < id.size(); ++i) {
-        const char ch = id[i];
-        if (i == 8 || i == 13 || i == 18 || i == 23) {
-            if (ch != '-') {
-                return false;
-            }
-        } else if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) {
-            return false;
-        }
-    }
-    return true;
 }
 
 std::string_view to_string(JobsetOutputType type) noexcept {
@@ -567,16 +549,13 @@ Result<void> write_jobset(const std::filesystem::path& path, const Jobset& jobse
     if (!text) {
         return std::unexpected(text.error());
     }
-    if (std::error_code ec; !options.allow_version_downgrade && fs::exists(path, ec)) {
-        // Unreadable files are not protected: they cannot be preserved anyway.
-        if (const auto existing = read_jobset(path, ReadOptions{.validation = Validation::Lenient});
-            existing && existing->value.version > jobset_versions::current) {
-            return std::unexpected(Error{ErrorCode::UnsupportedVersion,
-                                         quoted(path) + ": refusing to overwrite a jobset with schema version " +
-                                             std::to_string(existing->value.version) +
-                                             "; the newest supported version is " +
-                                             std::to_string(jobset_versions::current)});
-        }
+    const auto existing_version = [](const fs::path& p) -> std::optional<std::int64_t> {
+        const auto existing = read_jobset(p, ReadOptions{.validation = Validation::Lenient});
+        return existing ? std::optional(existing->value.version) : std::nullopt;
+    };
+    if (auto error = detail::existing_version_problem(path, "jobset", "schema", jobset_versions::current, options.allow_version_downgrade,
+                                                      existing_version)) {
+        return std::unexpected(*error);
     }
     return write_file_atomically(path, *text);
 }

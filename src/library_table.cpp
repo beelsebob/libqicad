@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "detail/files.hpp"
+#include "detail/paths.hpp"
 #include "detail/reader.hpp"
 #include "kicad/io.hpp"
 
@@ -30,23 +31,10 @@ namespace kicad {
 namespace {
 
 namespace fs = std::filesystem;
-
-std::string quoted(const fs::path& path) {
-    return "'" + path.string() + "'";
-}
-
-std::string quoted_name(std::string_view name) {
-    return "\"" + std::string(name) + "\"";
-}
-
-std::string to_utf8(const fs::path& path) {
-    const auto text = path.generic_u8string();
-    return {text.begin(), text.end()};
-}
-
-fs::path from_utf8(std::string_view text) {
-    return fs::path(std::u8string(text.begin(), text.end()));
-}
+using detail::quoted;
+using detail::quoted_name;
+using detail::to_generic_utf8;
+using detail::from_utf8;
 
 bool equals_ascii_case_insensitive(std::string_view a, std::string_view b) noexcept {
     const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
@@ -750,17 +738,13 @@ Result<void> write_library_table(const std::filesystem::path& path, const Librar
     if (!text) {
         return std::unexpected(text.error());
     }
-    if (std::error_code ec; !options.allow_version_downgrade && fs::exists(path, ec)) {
-        // Unreadable files are not protected: they cannot be preserved anyway.
-        if (const auto existing = read_library_table(path, table.kind, ReadOptions{.validation = Validation::Lenient})) {
-            const auto& version = existing->value.version;
-            if (version && *version > lib_table_versions::current) {
-                return std::unexpected(Error{ErrorCode::UnsupportedVersion,
-                                             quoted(path) + ": refusing to overwrite a library table with version " +
-                                                 std::to_string(*version) + "; the newest supported version is " +
-                                                 std::to_string(lib_table_versions::current)});
-            }
-        }
+    const auto existing_version = [&table](const fs::path& p) -> std::optional<std::int64_t> {
+        const auto existing = read_library_table(p, table.kind, ReadOptions{.validation = Validation::Lenient});
+        return existing ? existing->value.version : std::nullopt;
+    };
+    if (auto error = detail::existing_version_problem(path, "library table", "format", lib_table_versions::current,
+                                                      options.allow_version_downgrade, existing_version)) {
+        return std::unexpected(*error);
     }
     return detail::write_file_atomically(path, *text);
 }
@@ -912,7 +896,7 @@ Result<ReadResult<ResolvedLibraries>> resolve_library_tables(LibraryTableKind ki
     if (project_table && !variables.contains("KIPRJMOD")) {
         std::error_code ec;
         const auto directory = fs::absolute(project_table->parent_path(), ec);
-        variables.emplace("KIPRJMOD", to_utf8(ec ? project_table->parent_path() : directory));
+        variables.emplace("KIPRJMOD", to_generic_utf8(ec ? project_table->parent_path() : directory));
     }
     Resolver resolver(kind, options, std::move(variables));
     ScopeLibraries global;

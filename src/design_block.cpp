@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "detail/files.hpp"
+#include "detail/paths.hpp"
 #include "detail/reader.hpp"
 #include "detail/unicode.hpp"
 #include "detail/writer.hpp"
@@ -32,18 +33,6 @@ using namespace detail;
 constexpr std::string_view schematic_extension = ".kicad_sch";
 constexpr std::string_view board_extension = ".kicad_pcb";
 constexpr std::string_view metadata_extension = ".json";
-
-std::string quoted(const fs::path& path) { return "'" + path.string() + "'"; }
-
-std::string quoted_name(std::string_view name) { return "\"" + std::string(name) + "\""; }
-
-/// Block names are UTF-8; on POSIX hosts these are the file-name bytes.
-std::string to_utf8(const fs::path& path) {
-    const auto text = path.u8string();
-    return {text.begin(), text.end()};
-}
-
-fs::path from_utf8(std::string_view text) { return fs::path(std::u8string(text.begin(), text.end())); }
 
 /// Used only for portability warnings, never for block identity: names with
 /// the same key differ only in case or Unicode normalization.  A name that
@@ -250,15 +239,6 @@ DesignBlockMember describe_member(std::string name, fs::path path) {
     member.has_board = presence(member.board_path()) == Presence::File;
     member.has_metadata = presence(member.metadata_path()) == Presence::File;
     return member;
-}
-
-std::optional<Error> check_directory(const fs::path& directory) {
-    std::error_code ec;
-    if (!fs::is_directory(directory, ec)) {
-        return Error{ErrorCode::IoError, quoted(directory) + ": not a readable directory" +
-                                             (ec ? " (" + ec.message() + ")" : std::string())};
-    }
-    return std::nullopt;
 }
 
 /// A name that cannot denote a block directory directly inside a library.

@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "detail/paths.hpp"
 #include "detail/reader.hpp"
 #include "kicad/io.hpp"
 
@@ -20,24 +21,11 @@ namespace kicad {
 namespace {
 
 namespace fs = std::filesystem;
-
-std::string quoted(const fs::path& path) {
-    return "'" + path.string() + "'";
-}
-
-std::string quoted_name(std::string_view name) {
-    return "\"" + std::string(name) + "\"";
-}
-
-/// Item names are UTF-8; on POSIX hosts these are the file-name bytes.
-std::string to_utf8(const fs::path& path) {
-    const auto text = path.u8string();
-    return {text.begin(), text.end()};
-}
-
-fs::path from_utf8(std::string_view text) {
-    return fs::path(std::u8string(text.begin(), text.end()));
-}
+using detail::quoted;
+using detail::quoted_name;
+using detail::to_utf8;
+using detail::from_utf8;
+using detail::check_directory;
 
 /// Used only for portability checks, never for item identity.
 std::string fold_ascii_case(std::string_view text) {
@@ -60,15 +48,6 @@ std::optional<std::string> member_name(const fs::directory_entry& entry) {
         return std::nullopt;
     }
     return file_name.substr(0, file_name.size() - footprint_item_extension.size());
-}
-
-std::optional<Error> check_directory(const fs::path& directory) {
-    std::error_code ec;
-    if (!fs::is_directory(directory, ec)) {
-        return Error{ErrorCode::IoError, quoted(directory) + ": not a readable directory" +
-                                             (ec ? " (" + ec.message() + ")" : std::string())};
-    }
-    return std::nullopt;
 }
 
 /// A name that cannot denote a file directly inside the directory.
