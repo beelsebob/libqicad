@@ -192,3 +192,13 @@ could only be read in part are reported and not written):
     chunks, long lists of references) one atom per line.
   - `normalize = true` asks for an explicit reformat to that canonical text.
 * No raw pointers or manual memory management.
+
+## Clean-room approach
+
+The library was written in two separate steps, so that no KiCad source code
+went into it:
+
+1. ChatGPT generated the file-format documentation in [`docs/`](docs/) by
+   looking at KiCad.
+2. Claude then implemented the library from that documentation alone,
+   completely independently of KiCad's original source.
