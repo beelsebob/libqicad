@@ -129,10 +129,10 @@ using CustomProperties = std::vector<CustomProperty>;
 /// `(group NAME [locked] (uuid UUID) ... (members UUID ...))`
 struct Group {
     std::string name;
-    Opt<std::string> uuid;
+    Opt<Uuid> uuid;
     Opt<bool> locked;
     Opt<std::string> lib_id;
-    StringList members; ///< Object UUIDs; unresolved references are allowed.
+    UuidList members;   ///< Object UUIDs; unresolved references are allowed.
     Extra extra;        ///< Custom properties and other members.
 
     friend bool operator==(const Group&, const Group&) = default;

@@ -147,7 +147,7 @@ Result<void> write_text_file_atomically(const fs::path& path, const std::string&
     fs::path temporary;
     std::error_code exists_ec;
     do {
-        temporary = path.parent_path() / (".kicad_rw-" + new_uuid() + ".tmp");
+        temporary = path.parent_path() / (".kicad_rw-" + new_uuid().str() + ".tmp");
     } while (fs::exists(temporary, exists_ec));
     {
         std::ofstream out(temporary, std::ios::binary | std::ios::trunc);

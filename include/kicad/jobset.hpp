@@ -47,7 +47,7 @@ inline constexpr std::int64_t current = 1;
 
 /// One `jobs[]` record.
 struct Job {
-    std::string id;   ///< Unique among the jobs; outputs select jobs by it.
+    Uuid id;          ///< Unique among the jobs; outputs select jobs by it.
     std::string type; ///< Exact, case-sensitive type string; nonempty when written.
     /// Presentation text; empty means the type's default description.  Absent
     /// and empty are equivalent; the writer always writes it.
@@ -73,7 +73,7 @@ enum class JobsetOutputType {
 
 /// One `outputs[]` record of a known type.
 struct JobsetOutput {
-    std::string id; ///< Unique among the outputs.
+    Uuid id; ///< Unique among the outputs.
     /// The record had no id (older development files) and `id` was allocated
     /// on reading.  The allocated id is what the writer emits.
     bool id_allocated = false;
@@ -82,7 +82,7 @@ struct JobsetOutput {
     /// every job in jobs order.  An id of no job is a dangling selection: kept
     /// and written, but skipped when selecting.  A repeated id repeats the job
     /// (accepted on reading, refused by strict writing).
-    std::vector<std::string> only;
+    UuidList only;
     /// Display text; empty means the type's default label.  Absent and empty
     /// are equivalent; the writer always writes it.
     std::string description;
@@ -129,7 +129,7 @@ struct Jobset {
 
     /// The interpreted job with this id (the first, if lenient reading kept
     /// duplicates), or nullptr.
-    [[nodiscard]] const Job* find_job(std::string_view id) const noexcept;
+    [[nodiscard]] const Job* find_job(const Uuid& id) const noexcept;
 
     friend bool operator==(const Jobset&, const Jobset&) = default;
 };

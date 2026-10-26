@@ -102,7 +102,7 @@ TEST_CASE("jobset: full fixture is read") {
     CHECK_EQ(jobset->version, 1);
     REQUIRE(jobset->jobs.size() == 4U);
     const auto& gerbers = entry<kicad::Job>(jobset->jobs, 0);
-    CHECK_EQ(gerbers.id, std::string("3f0c2a1e-8b7d-4c55-9a21-0d6e4f9b1c01"));
+    CHECK_EQ(gerbers.id, kicad::Uuid("3f0c2a1e-8b7d-4c55-9a21-0d6e4f9b1c01"));
     CHECK_EQ(gerbers.type, std::string("pcb_export_gerbers"));
     CHECK_EQ(gerbers.description, std::string("Fabrication Gerbers"));
     CHECK(gerbers.settings.at("precision") == 6);
@@ -141,8 +141,9 @@ TEST_CASE("jobset: selection follows only") {
 
     // Unknown ids are ignored; repeated ids repeat the job.
     kicad::JobsetOutput output = entry<kicad::JobsetOutput>(jobset->outputs, 1);
-    output.only = {"3f0c2a1e-8b7d-4c55-9a21-0d6e4f9b1c03", "00000000-0000-4000-8000-000000000000",
-                   "3f0c2a1e-8b7d-4c55-9a21-0d6e4f9b1c03"};
+    output.only = {kicad::Uuid("3f0c2a1e-8b7d-4c55-9a21-0d6e4f9b1c03"),
+                   kicad::Uuid("00000000-0000-4000-8000-000000000000"),
+                   kicad::Uuid("3f0c2a1e-8b7d-4c55-9a21-0d6e4f9b1c03")};
     const auto repeated = kicad::selected_jobs(*jobset, output);
     REQUIRE(repeated.size() == 2U);
     CHECK(repeated[0] == repeated[1]);
@@ -289,7 +290,7 @@ TEST_CASE("jobset: compatibility input") {
     REQUIRE_OK(jobset);
     const auto& output = entry<kicad::JobsetOutput>(jobset->outputs, 0);
     CHECK(output.id_allocated);
-    CHECK(kicad::is_canonical_uuid(output.id));
+    CHECK(output.id.is_canonical());
     CHECK(output.description.empty());
     CHECK(output.settings_extra.at("mode") == "mirror");
     CHECK(jobset->extra.at("future") == 7);
@@ -379,7 +380,7 @@ TEST_CASE("jobset: a new jobset is written canonically") {
     kicad::Jobset jobset = kicad::Jobset::make_new();
     kicad::Job drc = kicad::make_job("pcb_drc");
     drc.settings["output_filename"] = "drc.rpt";
-    const std::string drc_id = drc.id;
+    const kicad::Uuid drc_id = drc.id;
     jobset.jobs.emplace_back(std::move(drc));
     jobset.jobs.emplace_back(kicad::make_job("sch_erc"));
     kicad::JobsetOutput archive = kicad::make_jobset_output(kicad::JobsetOutputType::Archive, "fab.zip");
@@ -397,7 +398,7 @@ TEST_CASE("jobset: a new jobset is written canonically") {
     CHECK((job["settings"] == Json{{"description", ""}, {"output_filename", "drc.rpt"}}));
     const Json& zip = (*document)["outputs"][0];
     CHECK(zip["type"] == "archive");
-    CHECK(zip["only"] == Json::array({drc_id}));
+    CHECK(zip["only"] == Json::array({drc_id.str()}));
     CHECK(zip["description"] == "");
     CHECK((zip["settings"] == Json{{"output_path", "fab.zip"}, {"format", "zip"}}));
     const Json& folder = (*document)["outputs"][1];
@@ -417,7 +418,7 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
     REQUIRE_OK(base);
 
     kicad::Jobset upper = *base;
-    std::get<kicad::Job>(upper.jobs[0]).id = "11111111-1111-4111-8111-11111111111A";
+    std::get<kicad::Job>(upper.jobs[0]).id = kicad::Uuid("11111111-1111-4111-8111-11111111111A");
     const auto refused = kicad::serialize_jobset(upper);
     REQUIRE(!refused);
     CHECK(refused.error().code == ErrorCode::InvalidValue);
@@ -425,7 +426,7 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
     CHECK(kicad::serialize_jobset(upper, kicad::WriteOptions{.validation = Validation::Lenient}).has_value());
 
     kicad::Jobset repeated = *base;
-    std::get<kicad::JobsetOutput>(repeated.outputs[0]).only = {std::string(job_b), std::string(job_b)};
+    std::get<kicad::JobsetOutput>(repeated.outputs[0]).only = {kicad::Uuid(std::string(job_b)), kicad::Uuid(std::string(job_b))};
     const auto twice = kicad::serialize_jobset(repeated);
     REQUIRE(!twice);
     CHECK(twice.error().code == ErrorCode::DuplicateEntry);
@@ -433,14 +434,14 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
     CHECK_EQ(kicad::validate_jobset(repeated).size(), 1U);
 
     kicad::Jobset duplicate = *base;
-    std::get<kicad::Job>(duplicate.jobs[1]).id = std::string(job_a);
+    std::get<kicad::Job>(duplicate.jobs[1]).id = kicad::Uuid(std::string(job_a));
     const auto same = kicad::serialize_jobset(duplicate);
     REQUIRE(!same);
     CHECK(same.error().code == ErrorCode::DuplicateEntry);
 
     // Empty ids, types and output paths; a format on a folder.
     kicad::Jobset empty = *base;
-    std::get<kicad::Job>(empty.jobs[0]).id.clear();
+    std::get<kicad::Job>(empty.jobs[0]).id = kicad::Uuid();
     std::get<kicad::Job>(empty.jobs[1]).type.clear();
     auto& output = std::get<kicad::JobsetOutput>(empty.outputs[0]);
     output.output_path = "";
@@ -459,7 +460,7 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
     auto& archive = std::get<kicad::JobsetOutput>(dangling.outputs[0]);
     archive.type = kicad::JobsetOutputType::Archive;
     archive.format = "7z";
-    archive.only = {"00000000-0000-4000-8000-000000000000"};
+    archive.only = {kicad::Uuid("00000000-0000-4000-8000-000000000000")};
     const auto written = kicad::jobset_to_json(dangling);
     REQUIRE_OK(written);
     CHECK(((*written)["outputs"][0]["only"] == Json::array({"00000000-0000-4000-8000-000000000000"})));

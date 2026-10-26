@@ -68,7 +68,7 @@ std::string_view to_string(JobsetOutputType type) noexcept {
     return "";
 }
 
-const Job* Jobset::find_job(std::string_view id) const noexcept {
+const Job* Jobset::find_job(const Uuid& id) const noexcept {
     for (const auto& entry : jobs) {
         if (const auto* job = std::get_if<Job>(&entry); job && job->id == id) {
             return job;
@@ -119,6 +119,7 @@ std::vector<const Job*> selected_jobs(const Jobset& jobset, const JobsetOutput& 
 namespace {
 
 const StringParser any_string{};
+const UuidParser any_uuid{};
 
 /// An absent description is the empty string.
 void read_description(ObjectReader& r, std::string& out) {
@@ -128,7 +129,7 @@ void read_description(ObjectReader& r, std::string& out) {
 }
 
 const auto job_record = object_of<Job>([](ObjectReader& r, Job& v) {
-    r.required("id", v.id, any_string);
+    r.required("id", v.id, any_uuid);
     r.required("type", v.type, any_string);
     read_description(r, v.description);
     r.required("settings", v.settings, AnyObjectParser{});
@@ -192,8 +193,8 @@ private:
         if (!r.valid()) {
             return std::nullopt; // Nothing else can be interpreted without the type.
         }
-        std::optional<std::string> id;
-        r.optional("id", id, any_string);
+        std::optional<Uuid> id;
+        r.optional("id", id, any_uuid);
         if (id) {
             out.id = std::move(*id);
         } else if (!value.contains("id")) {
@@ -203,8 +204,8 @@ private:
             r.invalidate();
         }
         // A wrongly typed element is not dropped: the record is kept verbatim.
-        std::optional<std::vector<std::string>> only;
-        r.optional("only", only, array_of(any_string));
+        std::optional<UuidList> only;
+        r.optional("only", only, array_of(any_uuid));
         if (only && only->size() == value.at("only").size()) {
             out.only = std::move(*only);
         } else if (value.contains("only")) {
@@ -235,14 +236,14 @@ private:
 };
 
 /// Report every id in `ids` (with its JSON Pointer) that repeats an earlier one.
-void report_duplicates(ParseContext& ctx, const std::vector<std::pair<std::string, std::string>>& ids,
+void report_duplicates(ParseContext& ctx, const std::vector<std::pair<Uuid, std::string>>& ids,
                        std::string_view what) {
-    std::map<std::string, std::string, std::less<>> seen;
+    std::map<Uuid, std::string> seen;
     for (const auto& [id, path] : ids) {
         const auto [it, inserted] = seen.emplace(id, path);
         if (!inserted) {
             ctx.report(ErrorCode::DuplicateEntry, path,
-                       std::string(what) + " id \"" + id + "\" is already used by " + display_path(it->second));
+                       std::string(what) + " id \"" + id.str() + "\" is already used by " + display_path(it->second));
             if (ctx.failed()) {
                 return;
             }
@@ -251,8 +252,8 @@ void report_duplicates(ParseContext& ctx, const std::vector<std::pair<std::strin
 }
 
 template <class Entry, class Record>
-std::vector<std::pair<std::string, std::string>> ids_of(const std::vector<Entry>& entries, std::string_view array) {
-    std::vector<std::pair<std::string, std::string>> ids;
+std::vector<std::pair<Uuid, std::string>> ids_of(const std::vector<Entry>& entries, std::string_view array) {
+    std::vector<std::pair<Uuid, std::string>> ids;
     for (std::size_t i = 0; i < entries.size(); ++i) {
         if (const auto* record = std::get_if<Record>(&entries[i])) {
             ids.emplace_back(record->id, child_path(index_path(array, i), "id"));
@@ -460,10 +461,10 @@ std::optional<Error> version_problem(const Jobset& jobset, bool allow_downgrade)
 /// output's `only`.
 std::vector<Error> canonical_problems(const Jobset& jobset) {
     std::vector<Error> problems;
-    const auto check_id = [&](const std::string& id, const std::string& path) {
-        if (!is_canonical_uuid(id)) {
+    const auto check_id = [&](const Uuid& id, const std::string& path) {
+        if (!id.is_canonical()) {
             problems.push_back(Error{ErrorCode::InvalidValue,
-                                     path + ": \"" + id + "\" is not a canonical (lower-case 8-4-4-4-12) UUID"});
+                                     path + ": \"" + id.str() + "\" is not a canonical (lower-case 8-4-4-4-12) UUID"});
         }
     };
     for (std::size_t i = 0; i < jobset.jobs.size(); ++i) {
@@ -493,12 +494,12 @@ std::vector<Error> canonical_problems(const Jobset& jobset) {
             problems.push_back(Error{ErrorCode::InvalidValue,
                                      child_path(settings, "format") + ": only an archive output has a format"});
         }
-        std::map<std::string_view, std::size_t> seen;
+        std::map<Uuid, std::size_t> seen;
         for (std::size_t k = 0; k < output->only.size(); ++k) {
             const auto [it, inserted] = seen.emplace(output->only[k], k);
             if (!inserted) {
                 problems.push_back(Error{ErrorCode::DuplicateEntry,
-                                         index_path(child_path(path, "only"), k) + ": job id \"" + output->only[k] +
+                                         index_path(child_path(path, "only"), k) + ": job id \"" + output->only[k].str() +
                                              "\" is already listed at index " + std::to_string(it->second)});
             }
         }

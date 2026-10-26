@@ -782,13 +782,13 @@ Footprint without_board_instance_data(Footprint f) {
     f.path.reset();
     f.sheetname.reset();
     f.sheetfile.reset();
-    std::set<std::string> referenced;
+    std::set<Uuid> referenced;
     for (const auto& item : f.items) {
         if (const auto* group = std::get_if<Group>(&item)) {
             referenced.insert(group->members.begin(), group->members.end());
         }
     }
-    const auto strip = [&referenced](Opt<std::string>& uuid) {
+    const auto strip = [&referenced](Opt<Uuid>& uuid) {
         if (uuid && !referenced.contains(*uuid)) {
             uuid.reset();
         }

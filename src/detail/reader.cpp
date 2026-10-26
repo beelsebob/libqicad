@@ -229,6 +229,14 @@ std::optional<std::string> StringParser::operator()(ParseContext& ctx, const Jso
     return text;
 }
 
+std::optional<Uuid> UuidParser::operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
+    auto text = StringParser{}(ctx, value, path);
+    if (!text) {
+        return std::nullopt;
+    }
+    return Uuid(std::move(*text));
+}
+
 std::optional<Scalar> ScalarParser::operator()(ParseContext& ctx, const Json& value,
                                                const std::string& path) const {
     if (value.is_boolean()) {

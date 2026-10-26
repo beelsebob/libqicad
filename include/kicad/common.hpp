@@ -3,12 +3,15 @@
 // types that appear in more than one document.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -136,15 +139,36 @@ struct ReadResult {
 /// A JSON scalar whose exact kind (boolean, integer or real) is preserved.
 using Scalar = std::variant<bool, std::int64_t, double>;
 
-/// A new random (version 4) UUID in canonical 8-4-4-4-12 form.
-[[nodiscard]] std::string new_uuid();
-
 /// Whether `id` is a canonical UUID: 36 characters, lower-case hexadecimal
-/// digits in 8-4-4-4-12 groups separated by hyphens.  UUID text is otherwise
-/// opaque: readers keep a non-canonical spelling unless a format requires a
-/// canonical one, and ids are compared byte for byte, so a writer that
-/// requires one refuses the id rather than re-spelling it.
+/// digits in 8-4-4-4-12 groups separated by hyphens.
 [[nodiscard]] bool is_canonical_uuid(std::string_view id) noexcept;
+
+/// A UUID as a file spells it.  The text is opaque: readers keep a
+/// non-canonical spelling unless a format requires a canonical one, and ids
+/// are compared byte for byte, so a writer that requires one refuses the id
+/// rather than re-spelling it.
+class Uuid {
+public:
+    Uuid() = default;
+    explicit Uuid(std::string text) noexcept : text_(std::move(text)) {}
+
+    /// The text exactly as read or given.
+    [[nodiscard]] const std::string& str() const noexcept { return text_; }
+    [[nodiscard]] bool empty() const noexcept { return text_.empty(); }
+    /// Whether the text is canonical (is_canonical_uuid).
+    [[nodiscard]] bool is_canonical() const noexcept { return is_canonical_uuid(text_); }
+
+    friend bool operator==(const Uuid&, const Uuid&) = default;
+    friend auto operator<=>(const Uuid&, const Uuid&) = default;
+
+private:
+    std::string text_;
+};
+
+using UuidList = std::vector<Uuid>;
+
+/// A new random (version 4) UUID in canonical 8-4-4-4-12 form.
+[[nodiscard]] Uuid new_uuid();
 
 /// Rule severity used by ERC and DRC configuration.
 enum class Severity {
@@ -178,3 +202,8 @@ inline constexpr std::int64_t component_class_settings = 0;
 } // namespace versions
 
 } // namespace kicad
+
+template <>
+struct std::hash<kicad::Uuid> {
+    std::size_t operator()(const kicad::Uuid& id) const noexcept { return std::hash<std::string>{}(id.str()); }
+};

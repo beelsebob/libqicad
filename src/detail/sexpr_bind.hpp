@@ -185,6 +185,27 @@ inline std::optional<StringList> string_list(BindContext& c, const List& l, cons
     return out;
 }
 
+inline std::optional<Uuid> single_uuid(BindContext& c, const List& l, const std::string& path) {
+    auto text = single_string(c, l, path);
+    if (!text) {
+        return std::nullopt;
+    }
+    return Uuid(std::move(*text));
+}
+
+inline std::optional<UuidList> uuid_list(BindContext& c, const List& l, const std::string& path) {
+    auto texts = string_list(c, l, path);
+    if (!texts) {
+        return std::nullopt;
+    }
+    UuidList out;
+    out.reserve(texts->size());
+    for (auto& text : *texts) {
+        out.emplace_back(std::move(text));
+    }
+    return out;
+}
+
 inline std::optional<Point> point(BindContext& c, const List& l, const std::string& path) {
     if (!arity(c, l, path, 2, 2)) {
         return std::nullopt;
@@ -323,9 +344,9 @@ public:
 
     /// `uuid` and (where the format has it) legacy `tstamp`: the last one
     /// encountered wins.
-    void uuid(Opt<std::string>& out) {
+    void uuid(Opt<Uuid>& out) {
         const auto handler = [this, &out](const List& l, const std::string& path) {
-            auto v = single_string(c_, l, path);
+            auto v = single_uuid(c_, l, path);
             if (v) {
                 out = std::move(v);
             }
@@ -630,7 +651,7 @@ inline std::optional<Group> group(BindContext& c, const List& l, const std::stri
     m.boolean("locked", g.locked, presence_locked);
     m.string("lib_id", g.lib_id);
     m.on("members", [&](const List& v, const std::string& at) {
-        auto list = string_list(c, v, at);
+        auto list = uuid_list(c, v, at);
         if (list) {
             g.members = std::move(*list);
         }

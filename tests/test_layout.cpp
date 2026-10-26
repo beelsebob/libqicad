@@ -461,7 +461,7 @@ TEST_CASE("layout: a new item is laid out like its siblings") {
     REQUIRE(via != board->items.end());
     auto copy = std::get<kicad::Via>(*via);
     copy.at = {42, 43};
-    copy.uuid = "0b6b1f9a-9999-4c1e-8b7a-000000000001";
+    copy.uuid = kicad::Uuid("0b6b1f9a-9999-4c1e-8b7a-000000000001");
     board->items.insert(via + 1, copy);
     REQUIRE_OK(kicad::write_board(path, *board));
     const std::string after = read_file(path);
@@ -487,7 +487,7 @@ TEST_CASE("layout: a new item of a new kind is readable and takes the file's ind
     via.size = 0.3;
     via.drill = 0.1;
     via.layers = kicad::ViaLayers{"F.Cu", "B.Cu"};
-    via.uuid = "0b6b1f9a-9999-4c1e-8b7a-000000000002";
+    via.uuid = kicad::Uuid("0b6b1f9a-9999-4c1e-8b7a-000000000002");
     board->items.emplace_back(via);
     REQUIRE_OK(kicad::write_board(path, *board));
     const std::string after = read_file(path);

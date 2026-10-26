@@ -41,6 +41,7 @@ std::string fmt(std::int64_t v) { return std::to_string(v); }
 std::string fmt(double v) { return std::format("{}", v); }
 std::string fmt(const std::string& v) { return kicad::Json(v).dump(); } // quoted and escaped
 std::string fmt(const kicad::Json& v) { return v.dump(); }
+std::string fmt(const kicad::Uuid& v) { return fmt(v.str()); }
 std::string fmt(kicad::Severity v) { return std::string(kicad::to_string(v)); }
 std::string fmt(const kicad::Scalar& v) {
     return std::visit([](const auto& x) { return fmt(x); }, v);
@@ -645,7 +646,7 @@ void show_project(Printer& p, const std::filesystem::path& file, const kicad::Pr
             if (list && !list->empty()) {
                 p.section(title, [&] {
                     for (const auto& e : *list) {
-                        p.line(std::format("{} {}", e.uuid, fmt(e.name)));
+                        p.line(std::format("{} {}", e.uuid.str(), fmt(e.name)));
                     }
                 });
             }
@@ -2047,7 +2048,7 @@ void show_jobset(Printer& p, const std::filesystem::path& file, const kicad::Job
                 note = " (deprecated)";
             }
             p.section("Job " + fmt(job.type) + note, [&] {
-                p.line("id: " + job.id);
+                p.line("id: " + job.id.str());
                 if (!job.description.empty()) {
                     p.line("description: " + fmt(job.description));
                 }
@@ -2067,7 +2068,7 @@ void show_jobset(Printer& p, const std::filesystem::path& file, const kicad::Job
             const auto& output = std::get<kicad::JobsetOutput>(entry);
             const std::string path = output.output_path ? fmt(*output.output_path) : "(no output path)";
             p.section(std::format("Output {} {}", kicad::to_string(output.type), path), [&] {
-                p.line("id: " + output.id + (output.id_allocated ? " (allocated: the record had none)" : ""));
+                p.line("id: " + output.id.str() + (output.id_allocated ? " (allocated: the record had none)" : ""));
                 if (!output.description.empty()) {
                     p.line("description: " + fmt(output.description));
                 }

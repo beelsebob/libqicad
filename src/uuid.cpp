@@ -4,12 +4,13 @@
 #include <random>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "kicad/common.hpp"
 
 namespace kicad {
 
-std::string new_uuid() {
+Uuid new_uuid() {
     thread_local std::mt19937_64 engine{std::random_device{}()};
     std::uniform_int_distribution<std::uint64_t> dist;
     const std::uint64_t hi = (dist(engine) & 0xFFFFFFFFFFFF0FFFULL) | 0x0000000000004000ULL; // version 4
@@ -25,7 +26,7 @@ std::string new_uuid() {
             out.push_back('-');
         }
     }
-    return out;
+    return Uuid(std::move(out));
 }
 
 bool is_canonical_uuid(std::string_view id) noexcept {

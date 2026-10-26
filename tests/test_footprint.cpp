@@ -261,7 +261,7 @@ TEST_CASE("footprint: legacy forms are converted") {
     REQUIRE_OK(file);
     const auto& fp = file->footprint;
     CHECK_EQ(*fp.version, std::int64_t{20200101});
-    CHECK_EQ(*fp.uuid, std::string("5F0C3B1E"));
+    CHECK_EQ(*fp.uuid, kicad::Uuid("5F0C3B1E"));
     // An identity legacy placement becomes an identity transform.
     REQUIRE(fp.transform.has_value());
     CHECK((fp.transform->translate == kicad::Point{0, 0}));
@@ -610,7 +610,7 @@ TEST_CASE("footprint: versions") {
     // accepted with `id` as its identity.
     const auto early = kicad::parse_footprint(R"((footprint "X" (group "g" (id "1") (members))))");
     REQUIRE_OK(early);
-    CHECK_EQ(*all_of<kicad::Group>(early->footprint.items).at(0).uuid, std::string("1"));
+    CHECK_EQ(*all_of<kicad::Group>(early->footprint.items).at(0).uuid, kicad::Uuid("1"));
 
     // The item name cannot contain a colon after the library separator.
     auto colon = kicad::FootprintFile::make_new("Lib:Bad:Name");

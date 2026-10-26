@@ -128,7 +128,7 @@ struct SchGraphic {
     Opt<SchFill> fill;
     Opt<LineEnding> start_shape;
     Opt<LineEnding> end_shape;
-    Opt<std::string> uuid;
+    Opt<Uuid> uuid;
     Opt<bool> locked;
     CustomProperties custom_properties;
     Extra extra;
@@ -146,7 +146,7 @@ struct SchWire {
     bool bus = false;
     std::vector<PathElement> pts;
     Opt<Stroke> stroke;
-    Opt<std::string> uuid;
+    Opt<Uuid> uuid;
     Opt<bool> locked;
     CustomProperties custom_properties;
     Extra extra;
@@ -158,7 +158,7 @@ struct SchJunction {
     Placement at;
     Opt<double> diameter;
     Opt<Color> color;
-    Opt<std::string> uuid;
+    Opt<Uuid> uuid;
     Opt<bool> locked;
     CustomProperties custom_properties;
     Extra extra;
@@ -168,7 +168,7 @@ struct SchJunction {
 
 struct SchNoConnect {
     Placement at;
-    Opt<std::string> uuid;
+    Opt<Uuid> uuid;
     Opt<bool> locked;
     CustomProperties custom_properties;
     Extra extra;
@@ -181,7 +181,7 @@ struct SchBusEntry {
     Placement at;
     Opt<Point> size;
     Opt<Stroke> stroke;
-    Opt<std::string> uuid;
+    Opt<Uuid> uuid;
     Opt<bool> locked;
     CustomProperties custom_properties;
     Extra extra;
@@ -216,7 +216,7 @@ struct SchText {
     Opt<double> length;         ///< Directive labels.
     Opt<bool> fields_autoplaced;
     Opt<Effects> effects;
-    Opt<std::string> uuid;
+    Opt<Uuid> uuid;
     std::vector<SchProperty> properties; ///< Label fields.
     Opt<bool> locked;
     CustomProperties custom_properties;
@@ -249,7 +249,7 @@ struct SchTextBox {
     Opt<Stroke> stroke;
     Opt<SchFill> fill;
     Opt<Effects> effects;
-    Opt<std::string> uuid;
+    Opt<Uuid> uuid;
     Opt<bool> locked;
     CustomProperties custom_properties;
     Extra extra;
@@ -274,7 +274,7 @@ struct SchTableCell {
     Opt<CellSpan> span;
     Opt<SchFill> fill;
     Opt<Effects> effects;
-    Opt<std::string> uuid;
+    Opt<Uuid> uuid;
     Extra extra;
 
     friend bool operator==(const SchTableCell&, const SchTableCell&) = default;
@@ -306,7 +306,7 @@ struct SchTable {
     Opt<TableSeparators> separators;
     Opt<std::vector<double>> column_widths;
     Opt<std::vector<double>> row_heights;
-    Opt<std::string> uuid;
+    Opt<Uuid> uuid;
     std::vector<SchTableCell> cells;
     Opt<bool> locked;
     CustomProperties custom_properties;
@@ -322,7 +322,7 @@ struct SchTable {
 struct SchImage {
     Placement at;
     Opt<double> scale;
-    Opt<std::string> uuid;
+    Opt<Uuid> uuid;
     StringList data; ///< Base64 chunks; concatenate before decoding.
     Opt<bool> locked;
     CustomProperties custom_properties;
@@ -442,7 +442,7 @@ struct Mirror {
 /// UUID is the placed pin's own identity (library pins have none).
 struct SchSymbolPin {
     std::string number;
-    Opt<std::string> uuid;
+    Opt<Uuid> uuid;
     Opt<std::string> alternate;
 
     friend bool operator==(const SchSymbolPin&, const SchSymbolPin&) = default;
@@ -463,7 +463,7 @@ struct SchSymbol {
     Opt<bool> in_pos_files;
     Opt<bool> dnp;
     Opt<bool> fields_autoplaced;
-    Opt<std::string> uuid;
+    Opt<Uuid> uuid;
     std::vector<SchProperty> properties;
     std::vector<SchSymbolPin> pins;
     Opt<std::vector<InstanceProject<SymbolInstance>>> instances;
@@ -478,7 +478,7 @@ struct SchSheetPin {
     std::string text;
     LabelShape shape = LabelShape::Input; ///< One of the first five shapes.
     Placement at;
-    Opt<std::string> uuid;
+    Opt<Uuid> uuid;
     Opt<Effects> effects;
     Extra extra;
 
@@ -496,7 +496,7 @@ struct SchSheet {
     Opt<bool> fields_autoplaced;
     Opt<Stroke> stroke;
     Opt<SchFill> fill;
-    Opt<std::string> uuid;
+    Opt<Uuid> uuid;
     std::vector<SchProperty> properties;
     std::vector<SchSheetPin> pins;
     Opt<std::vector<InstanceProject<SheetInstance>>> instances;
@@ -731,7 +731,7 @@ struct Schematic {
     std::int64_t version = sch_versions::current;
     Opt<std::string> generator;
     Opt<std::string> generator_version;
-    Opt<std::string> uuid; ///< Root sheet UUID; required in current files.
+    Opt<Uuid> uuid; ///< Root sheet UUID; required in current files.
     Opt<Paper> paper;
     Opt<TitleBlock> title_block;
     Opt<std::vector<LibraryEntry>> lib_symbols; ///< Ids must be unique.

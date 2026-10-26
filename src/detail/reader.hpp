@@ -89,6 +89,11 @@ struct StringParser {
                                           const std::string& path) const;
 };
 
+/// Any string, kept as opaque UUID text.
+struct UuidParser {
+    std::optional<Uuid> operator()(ParseContext& ctx, const Json& value, const std::string& path) const;
+};
+
 /// Boolean or number, preserving integer vs real.
 struct ScalarParser {
     std::optional<Scalar> operator()(ParseContext& ctx, const Json& value, const std::string& path) const;

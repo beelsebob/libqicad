@@ -70,7 +70,8 @@ void expect_error(const std::string& text, kicad::ErrorCode code, const std::str
     }
 }
 
-bool canonical_uuid(const std::string& s) {
+bool canonical_uuid(const kicad::Uuid& id) {
+    const std::string& s = id.str();
     if (s.size() != 36) {
         return false;
     }
@@ -90,7 +91,7 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     REQUIRE_OK(parsed);
     const kicad::Schematic& s = *parsed;
     CHECK_EQ(s.version, 20261015);
-    CHECK_EQ(*s.uuid, std::string("a0000000-0000-4000-8000-000000000001"));
+    CHECK_EQ(*s.uuid, kicad::Uuid("a0000000-0000-4000-8000-000000000001"));
     CHECK_EQ(s.paper->name, std::string("A4"));
     CHECK_EQ(*s.embedded_fonts, false);
     CHECK(s.upgrade_blockers.empty());

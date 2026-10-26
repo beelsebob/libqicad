@@ -302,7 +302,7 @@ TEST_CASE("validation: values are not range-checked beyond the specification") {
     })");
     REQUIRE_OK(project);
     CHECK_EQ(*project->schematic->subpart_first_id, 55296);
-    CHECK_EQ((*project->sheets)[0].uuid, std::string("not-a-uuid"));
+    CHECK_EQ((*project->sheets)[0].uuid, kicad::Uuid("not-a-uuid"));
     // Numeric enumerations keep values outside the defined set.
     CHECK(static_cast<std::int64_t>((*project->erc->pin_map)[0][0]) == 3);
     CHECK(static_cast<std::int64_t>(*(*project->tuning_profiles->tuning_profiles_impedance_geometric)[0].type) == 7);

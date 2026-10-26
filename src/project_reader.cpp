@@ -25,6 +25,7 @@ const IntegerParser any_integer{};
 const RealParser any_real{};
 const MetaParser meta{};
 const AnyParser any_json{};
+const UuidParser any_uuid{};
 const auto string_list = array_of(StringParser{});
 const auto severity_map = map_of(SeverityParser{});
 
@@ -42,7 +43,7 @@ struct LegacyEntryParser {
                            " elements");
             return std::nullopt;
         }
-        auto uuid = any_string(ctx, value[0], index_path(path, 0));
+        auto uuid = any_uuid(ctx, value[0], index_path(path, 0));
         auto name = any_string(ctx, value[1], index_path(path, 1));
         if (!uuid || !name) {
             return std::nullopt;
@@ -64,7 +65,7 @@ const auto cvpcb_settings = object_of<CvpcbSettings>([](ObjectReader& r, CvpcbSe
 // --- schematic ---------------------------------------------------------------
 
 const auto top_level_sheet = object_of<TopLevelSheet>([](ObjectReader& r, TopLevelSheet& v) {
-    r.optional("uuid", v.uuid, any_string);
+    r.optional("uuid", v.uuid, any_uuid);
     r.optional("name", v.name, any_string);
     r.optional("filename", v.filename, any_string);
 });

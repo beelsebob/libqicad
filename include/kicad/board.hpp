@@ -138,7 +138,7 @@ struct TextAttributes {
     Opt<Placement> at;
     Opt<std::string> layer;
     Opt<Effects> effects;
-    Opt<std::string> uuid;
+    Opt<Uuid> uuid;
     Opt<bool> hide;
     Opt<bool> locked;
     Opt<bool> unlocked; ///< Keep-upright control; not the inverse of `locked`.
@@ -197,7 +197,7 @@ struct Graphic {
     Opt<Stroke> stroke;
     Opt<Fill> fill;
     Opt<NetRef> net;
-    Opt<std::string> uuid;
+    Opt<Uuid> uuid;
     Opt<bool> locked;
     Extra extra;
 
@@ -303,7 +303,7 @@ struct Pad {
     Opt<PostMachining> front_post_machining;
     Opt<PostMachining> back_post_machining;
     Opt<bool> locked;
-    Opt<std::string> uuid;
+    Opt<Uuid> uuid;
     Opt<PadProperty> property;
     CustomProperties custom_properties;
     Opt<sexpr::List> primitives; ///< Custom-pad primitives, kept verbatim.
@@ -386,7 +386,7 @@ struct Zone {
     /// Written as `(layer L)` when there is one layer, else `(layers ...)`.
     Opt<StringList> layers;
     Opt<std::string> name;
-    Opt<std::string> uuid;
+    Opt<Uuid> uuid;
     Opt<ZoneHatch> hatch;
     Opt<std::int64_t> priority;
     Opt<ZoneConnectPads> connect_pads;
@@ -413,7 +413,7 @@ struct Segment {
     Opt<double> width;
     Opt<std::string> layer;
     Opt<NetRef> net;
-    Opt<std::string> uuid;
+    Opt<Uuid> uuid;
     Opt<bool> locked;
     Extra extra;
 
@@ -428,7 +428,7 @@ struct TrackArc {
     Opt<double> width;
     Opt<std::string> layer;
     Opt<NetRef> net;
-    Opt<std::string> uuid;
+    Opt<Uuid> uuid;
     Opt<bool> locked;
     Extra extra;
 
@@ -457,7 +457,7 @@ struct Via {
     Opt<double> drill; ///< Diameter.
     Opt<ViaLayers> layers;
     Opt<NetRef> net;
-    Opt<std::string> uuid;
+    Opt<Uuid> uuid;
     Opt<bool> locked;
     Opt<bool> free;
     Opt<bool> remove_unused_layers;
@@ -543,7 +543,7 @@ struct ReferencePoint {
     Point at;
     Opt<double> size;
     Opt<std::string> layer;
-    Opt<std::string> uuid;
+    Opt<Uuid> uuid;
     CustomProperties custom_properties;
     Extra extra;
 
@@ -563,7 +563,7 @@ struct Footprint {
     Opt<std::string> generator;
     Opt<std::string> generator_version;
     Opt<std::string> layer;
-    Opt<std::string> uuid;
+    Opt<Uuid> uuid;
     Opt<FootprintTransform> transform;
     Opt<bool> locked;
     Opt<bool> placed;

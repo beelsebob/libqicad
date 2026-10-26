@@ -77,6 +77,14 @@ public:
         return l;
     }
 
+    static List uuids_form(std::string head, const UuidList& values) {
+        List l(std::move(head));
+        for (const auto& v : values) {
+            l.string(v.str());
+        }
+        return l;
+    }
+
     void opt_number(List& parent, std::string head, const Opt<double>& v) {
         if (v) {
             parent.add(number_form(std::move(head), *v));
@@ -104,7 +112,11 @@ public:
             parent.add(point_form(std::move(head), *v));
         }
     }
-    static void uuid(List& parent, const Opt<std::string>& v) { opt_string(parent, "uuid", v); }
+    static void uuid(List& parent, const Opt<Uuid>& v) {
+        if (v) {
+            parent.add(string_form("uuid", v->str()));
+        }
+    }
     static void extra(List& parent, const Extra& nodes) {
         for (const auto& n : nodes) {
             parent.add(n);
@@ -221,7 +233,7 @@ public:
         opt_bool(l, "locked", g.locked);
         opt_string(l, "lib_id", g.lib_id);
         extra(l, g.extra);
-        l.add(strings_form("members", g.members));
+        l.add(uuids_form("members", g.members));
         return l;
     }
 

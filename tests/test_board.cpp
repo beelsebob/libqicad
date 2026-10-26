@@ -196,7 +196,7 @@ TEST_CASE("board: a 2022 board is converted to the current format") {
 
     const auto fp = all_of<kicad::Footprint>(b.items).at(0);
     CHECK_EQ(fp.lib_id, std::string("Lib:Old"));
-    CHECK_EQ(*fp.uuid, std::string("5A1B2C3D")); // from tstamp
+    CHECK_EQ(*fp.uuid, kicad::Uuid("5A1B2C3D")); // from tstamp
     CHECK_EQ(*fp.locked, true);                  // bare keyword
     // (at 10 20 180) becomes a unit-scale transform.
     REQUIRE(fp.transform.has_value());
@@ -231,7 +231,7 @@ TEST_CASE("board: a 2022 board is converted to the current format") {
     CHECK_EQ(*via.free, true);
     CHECK_EQ(*via.locked, true); // (locked true)
     CHECK_EQ(all_of<kicad::Zone>(b.items).at(0).net->name, std::string("")); // net 0
-    CHECK_EQ(*all_of<kicad::Group>(b.items).at(0).uuid, std::string("5A1B2C42")); // from id
+    CHECK_EQ(*all_of<kicad::Group>(b.items).at(0).uuid, kicad::Uuid("5A1B2C42")); // from id
 
     const auto out = kicad::serialize_board(b);
     REQUIRE_OK(out);
@@ -430,7 +430,7 @@ TEST_CASE("board: forms before their milestone") {
     // A structurally valid group before 20200811 is accepted, its `id` as identity.
     const auto early = kicad::parse_board(board(R"((group "g" (id "1234") (members)))", "20200801"));
     REQUIRE_OK(early);
-    CHECK_EQ(*all_of<kicad::Group>(early->items).at(0).uuid, std::string("1234"));
+    CHECK_EQ(*all_of<kicad::Group>(early->items).at(0).uuid, kicad::Uuid("1234"));
     // So are an ellipse and a footprint height (whose output is still refused).
     CHECK(kicad::parse_board(board("(gr_ellipse (center 0 0) (major_radius 2) (minor_radius 1) (rotation_angle 0))",
                                    "20250101")));
@@ -661,7 +661,7 @@ TEST_CASE("board: unquoted atoms with a vertical bar from older content") {
 TEST_CASE("board: uuid and tstamp - the last one wins") {
     const auto b = kicad::parse_board(board("(segment (start 0 0) (end 1 1) (uuid \"first\") (tstamp \"second\"))"));
     REQUIRE_OK(b);
-    CHECK_EQ(*all_of<kicad::Segment>(b->items).at(0).uuid, std::string("second"));
+    CHECK_EQ(*all_of<kicad::Segment>(b->items).at(0).uuid, kicad::Uuid("second"));
     const auto text = kicad::serialize_board(*b);
     REQUIRE_OK(text);
     CHECK(text->find("(uuid \"second\")") != std::string::npos);
@@ -822,7 +822,7 @@ TEST_CASE("board: building a board from code") {
     s.width = 0.25;
     s.layer = "F.Cu";
     s.net = kicad::NetRef{"GND"};
-    s.uuid = "seg";
+    s.uuid = kicad::Uuid("seg");
     b.items.emplace_back(s);
     kicad::Via v;
     v.type = kicad::ViaType::Micro;

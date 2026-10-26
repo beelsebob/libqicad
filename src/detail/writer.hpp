@@ -42,6 +42,7 @@ inline Json encode(WriteContext&, const std::string&, bool value) { return value
 inline Json encode(WriteContext&, const std::string&, std::int64_t value) { return value; }
 inline Json encode(WriteContext&, const std::string&, double value) { return value; }
 inline Json encode(WriteContext&, const std::string&, const std::string& value) { return value; }
+inline Json encode(WriteContext&, const std::string&, const Uuid& value) { return value.str(); }
 inline Json encode(WriteContext&, const std::string&, const Json& value) { return value; }
 
 inline Json encode(WriteContext&, const std::string&, const Scalar& value) {

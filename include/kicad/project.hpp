@@ -37,7 +37,7 @@ using StringMap = std::map<std::string, std::string>;
 
 /// Legacy project-manager entry (`sheets[]`, `boards[]`): `[uuid, name]`.
 struct LegacyEntry {
-    std::string uuid;
+    Uuid uuid;
     std::string name;
 
     friend bool operator==(const LegacyEntry&, const LegacyEntry&) = default;
@@ -67,7 +67,7 @@ struct CvpcbSettings {
 
 /// `schematic.top_level_sheets[]`
 struct TopLevelSheet {
-    Opt<std::string> uuid;     ///< UUID string, kept opaque.
+    Opt<Uuid> uuid;            ///< UUID, kept opaque.
     Opt<std::string> name;     ///< May be empty for the root sheet.
     Opt<std::string> filename; ///< Normally project-relative.
     Json extra = Json::object();

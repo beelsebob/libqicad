@@ -185,7 +185,7 @@ void set_field(SchSymbol& s, std::string_view name, std::string value) {
 
 /// After the members were read: allocate a UUID for an object that predates
 /// UUIDs for its kind, or report one missing from a newer file.
-void settle_uuid(Ctx& c, Members& m, Opt<std::string>& uuid, std::int64_t introduced, const List& l,
+void settle_uuid(Ctx& c, Members& m, Opt<Uuid>& uuid, std::int64_t introduced, const List& l,
                  const std::string& path) {
     if (uuid || c.pc.failed()) {
         return;
@@ -2233,7 +2233,7 @@ T* item_with_uuid(Schematic& s, std::string_view uuid) {
         return nullptr;
     }
     for (auto& item : s.items) {
-        if (auto* v = std::get_if<T>(&item); v && v->uuid && *v->uuid == uuid) {
+        if (auto* v = std::get_if<T>(&item); v && v->uuid && v->uuid->str() == uuid) {
             return v;
         }
     }
@@ -2268,7 +2268,7 @@ void upgrade_instances(Ctx& c, Schematic& s) {
         std::vector<SheetInstance> kept;
         for (auto& entry : *s.sheet_instances) {
             if (c.version < sch_versions::per_symbol_instances && s.uuid) {
-                entry.path = "/" + *s.uuid + (entry.path == "/" ? "" : entry.path);
+                entry.path = "/" + s.uuid->str() + (entry.path == "/" ? "" : entry.path);
             }
             auto* sheet = item_with_uuid<SchSheet>(s, final_uuid(entry.path));
             if (!sheet) {
@@ -2497,14 +2497,20 @@ std::optional<Schematic> bind_schematic(Ctx& c, const List& root) {
         if (l.head == "version") {
             continue;
         }
-        if (l.head == "generator" || l.head == "generator_version" || l.head == "uuid") {
+        if (l.head == "generator" || l.head == "generator_version") {
             if (!once(l.head)) {
                 continue;
             }
             auto value = single_string(c, l, at);
-            (l.head == "generator" ? s.generator : l.head == "generator_version" ? s.generator_version : s.uuid) =
-                value;
+            (l.head == "generator" ? s.generator : s.generator_version) = value;
             keep_if_failed(value.has_value());
+            continue;
+        }
+        if (l.head == "uuid") {
+            if (once("uuid")) {
+                s.uuid = single_uuid(c, l, at);
+                keep_if_failed(s.uuid.has_value());
+            }
             continue;
         }
         if (l.head == "paper") {
