@@ -91,7 +91,7 @@ namespace {
     }
 
     std::string fmt(const kicad::Placement& p) {
-        return std::format("({}, {}){}", fmt(p.x), fmt(p.y), p.angle ? std::format(" rotated {}°", fmt(*p.angle)) : "");
+        return std::format("({}, {}){}", fmt(p.position.x()), fmt(p.position.y()), p.angle ? std::format(" rotated {}°", fmt(*p.angle)) : "");
     }
 
     std::string fmt(const kicad::Vector3d& v) {
@@ -1655,7 +1655,8 @@ namespace {
         static constexpr std::array<std::string_view, 5> kinds = {"Text", "Label", "Global label", "Hierarchical label", "Directive label"};
         p.section(std::format("{}{} {}", nameOf(kinds, t.kind), t.isPrivate ? " (private)" : "", fmt(t.text)), [&] {
             if (tenths && t.at.angle) {
-                p.line(std::format("at: ({}, {}) rotated {} tenths of a degree ({}°)", fmt(t.at.x), fmt(t.at.y), fmt(*t.at.angle), fmt(*t.at.angle / 10.0)));
+                p.line(std::format("at: ({}, {}) rotated {} tenths of a degree ({}°)", fmt(t.at.position.x()), fmt(t.at.position.y()), fmt(*t.at.angle),
+                                   fmt(*t.at.angle / 10.0)));
             } else {
                 p.line("at: " + fmt(t.at));
             }

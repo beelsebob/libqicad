@@ -247,7 +247,7 @@ TEST_CASE("symbol library: a new library is written by kicad_rw") {
     kicad::schematic::SymbolBody b;
     b.name = "Q_1_1";
     kicad::schematic::LibraryPin p;
-    p.at = kicad::Placement{0, 0, 90.0};
+    p.at = kicad::Placement{{0, 0}, 90.0};
     p.length = 2.54;
     p.name = kicad::schematic::PinText{"B", std::nullopt, {}};
     p.number = kicad::schematic::PinText{"1", std::nullopt, {}};
@@ -488,7 +488,7 @@ TEST_CASE("symbol library: older files are converted on read") {
         library("(symbol \"A\" (symbol \"A_1_1\" (text_box \"b\" (start 1 2) (end 4 6) (effects (font (size 1 1))))))", "20220126"));
     REQUIRE_OK(box);
     const auto tb = all_of<kicad::schematic::TextBox>(body(symbol(*box, "A"), 0).items).at(0);
-    CHECK((tb.at == kicad::Placement{1, 2, 0.0}));
+    CHECK((tb.at == kicad::Placement{{1, 2}, 0.0}));
     CHECK((tb.size == kicad::Vector2d{3, 4}));
 
     // Field ids are ignored at every version and never written.
@@ -647,7 +647,7 @@ TEST_CASE("symbol library: hidden text stays a text primitive in its body") {
         const auto& t = textsRead[0];
         CHECK(t.isPrivate);
         CHECK_EQ(t.text, std::string("secret"));
-        CHECK((t.at == kicad::Placement{1, 2, 900.0}));  // tenths of a degree, as stored
+        CHECK((t.at == kicad::Placement{{1, 2}, 900.0}));  // tenths of a degree, as stored
         CHECK_EQ(*t.effects->hide, true);
         CHECK_EQ(*t.effects->hyperlink, std::string("https://x"));
         CHECK_EQ(t.customProperties.at(0).value, std::string("v"));

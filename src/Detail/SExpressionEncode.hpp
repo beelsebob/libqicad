@@ -147,8 +147,8 @@ namespace kicad::detail::sx {
 
         List placement(const Placement& p) {
             List l("at");
-            num(l, p.x);
-            num(l, p.y);
+            num(l, p.position.x());
+            num(l, p.position.y());
             if (p.angle) {
                 num(l, *p.angle);
             }

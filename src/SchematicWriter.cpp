@@ -46,16 +46,16 @@ namespace kicad::detail::sch {
 
             List atWithAngle(const Placement& p) {
                 List l("at");
-                num(l, p.x);
-                num(l, p.y);
+                num(l, p.position.x());
+                num(l, p.position.y());
                 num(l, p.angle.value_or(0.0));
                 return l;
             }
 
             List atWithoutAngle(const Placement& p) {
                 List l("at");
-                num(l, p.x);
-                num(l, p.y);
+                num(l, p.position.x());
+                num(l, p.position.y());
                 return l;
             }
 

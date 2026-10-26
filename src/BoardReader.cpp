@@ -2508,7 +2508,7 @@ namespace kicad::detail::pcb {
                         const auto position = textAt.position;
                         textAt = List("at");
                         textAt.position = position;
-                        textAt.number(p->x).number(p->y).number(p->angle.value_or(0.0) - r);
+                        textAt.number(p->position.x()).number(p->position.y()).number(p->angle.value_or(0.0) - r);
                     }
                 }
                 // Footprint zone outlines are in board coordinates: map every point
@@ -2576,7 +2576,7 @@ namespace kicad::detail::pcb {
                 if (!at) {
                     return;
                 }
-                t = board::FootprintTransform{Point2d{at->x, at->y}, at->angle.value_or(0.0), Point2d{1.0, 1.0}};
+                t = board::FootprintTransform{Point2d{at->position.x(), at->position.y()}, at->angle.value_or(0.0), Point2d{1.0, 1.0}};
             } else if (ti) {
                 t = transform(c, f.args[*ti].list(), path + "/transform");
                 if (!t) {

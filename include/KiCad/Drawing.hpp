@@ -36,8 +36,7 @@ namespace kicad {
 
     /// `(at X Y [ANGLE])`
     struct Placement {
-        double x = 0.0;
-        double y = 0.0;
+        Point2d position;
         std::optional<double> angle;
 
         friend bool operator==(const Placement&, const Placement&) = default;

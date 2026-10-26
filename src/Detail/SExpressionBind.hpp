@@ -240,7 +240,7 @@ namespace kicad::detail::sx {
         if (!x || !y) {
             return std::nullopt;
         }
-        return Placement{*x, *y, angle};
+        return Placement{{*x, *y}, angle};
     }
 
     inline std::optional<Color4f> color(BindContext& c, const List& l, const std::string& path) {

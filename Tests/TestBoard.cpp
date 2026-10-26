@@ -145,7 +145,7 @@ TEST_CASE("board: full fixture parses with typed values") {
     CHECK_EQ(boardGraphics[3].points.size(), 3U);
     const auto text = all_of<kicad::board::Text>(b.items()).at(0);
     CHECK_EQ(text.text, std::string("Hello"));
-    CHECK((*text.at == kicad::Placement{10, 10, std::nullopt}));
+    CHECK((*text.at == kicad::Placement{{10, 10}, std::nullopt}));
     CHECK_EQ(*text.layer, std::string("F.SilkS"));
     CHECK_EQ(*text.effects->font.height, 1.0);
     const auto target = all_of<kicad::board::Target>(b.items()).at(0);
@@ -407,8 +407,8 @@ TEST_CASE("board: a 2022 board is converted to the current format") {
     // relative to the footprint rotation.
     const auto texts = all_of<kicad::board::FootprintText>(footprint.footprint.items());
     REQUIRE(texts.size() == 2U);
-    CHECK((*texts[0].attributes.at == kicad::Placement{1, 0, -180.0}));
-    CHECK((*texts[1].attributes.at == kicad::Placement{0, 2, -90.0}));
+    CHECK((*texts[0].attributes.at == kicad::Placement{{1, 0}, -180.0}));
+    CHECK((*texts[1].attributes.at == kicad::Placement{{0, 2}, -90.0}));
     CHECK_EQ(*texts[0].attributes.hide, true);
     CHECK_EQ(*texts[0].attributes.effects->font.bold, true);
     // Other children keep their local coordinates.

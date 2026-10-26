@@ -333,7 +333,7 @@ TEST_CASE("schematic: defined upgrades are applied on read") {
     CHECK(pin.type == kicad::schematic::PinElectricalType::NoConnect);
     CHECK_EQ(pin.name->text, std::string(""));
     const auto box = all_of<kicad::schematic::TextBox>(s->items()).at(0);
-    CHECK((box.at == kicad::Placement{1, 2, 0.0}));
+    CHECK((box.at == kicad::Placement{{1, 2}, 0.0}));
     CHECK((box.size == kicad::Vector2d{10, 5}));
 
     // The first format's sheet fields are the sheet name and file.
@@ -565,7 +565,7 @@ TEST_CASE("schematic: legacy symbol_instances move into each symbol") {
     REQUIRE(footprint != nullptr);
     CHECK_EQ(footprint->value, std::string("R_0603"));
     CHECK_EQ(*footprint->hide, true);
-    CHECK((footprint->at == kicad::Placement{10, 20, 0.0}));
+    CHECK((footprint->at == kicad::Placement{{10, 20}, 0.0}));
     // The entry for a symbol in another file of the hierarchy stays at the root.
     REQUIRE(!s._legacy().symbolInstances().empty() && s._legacy().symbolInstances().size() == 1U);
     CHECK_EQ(*s._legacy().symbolInstances().at(0).reference, std::string("R8"));
@@ -712,7 +712,7 @@ TEST_CASE("schematic: specification clarifications") {
     // A legacy text box has no rotation: its text angle becomes 0.
     const auto box = kicad::Schematic::parse(sch("(text_box \"T\" (at 5 5 90) (start 1 2) (end 11 7) " + U + ")", "20220101"));
     REQUIRE_OK(box);
-    CHECK((all_of<kicad::schematic::TextBox>(box->items()).at(0).at == kicad::Placement{1, 2, 0.0}));
+    CHECK((all_of<kicad::schematic::TextBox>(box->items()).at(0).at == kicad::Placement{{1, 2}, 0.0}));
 
     // Embedded-file data is delimited by | atoms, joined to the chunks or not.
     const auto joined = kicad::Schematic::parse(sch("(embedded_files (file (name \"m\") (type model) (data |AAAA BBBB|) (checksum \"C\")))"));
@@ -785,12 +785,12 @@ TEST_CASE("schematic: building a schematic from code") {
     label.kind = kicad::schematic::TextKind::HierarchicalLabel;
     label.text = "OUT";
     label.shape = kicad::schematic::LabelShape::Output;
-    label.at = kicad::Placement{10, 0, 180.0};
+    label.at = kicad::Placement{{10, 0}, 180.0};
     label.uuid = kicad::newUuid();
     s.items().emplace_back(label);
     kicad::schematic::SymbolInstance sym;
     sym.libraryId = "Device:R";
-    sym.at = kicad::Placement{5, 5, 0.0};
+    sym.at = kicad::Placement{{5, 5}, 0.0};
     sym.unit = 1;
     sym.bodyStyle = 0;
     sym.excludeFromSimulation = false;
@@ -803,7 +803,7 @@ TEST_CASE("schematic: building a schematic from code") {
     kicad::schematic::Property reference;
     reference.name = "Reference";
     reference.value = "R1";
-    reference.at = kicad::Placement{5, 4, 0.0};
+    reference.at = kicad::Placement{{5, 4}, 0.0};
     sym.properties.push_back(reference);
     sym.pins.push_back(kicad::schematic::SymbolInstancePin{"1", kicad::newUuid(), std::nullopt});
     s.items().emplace_back(sym);

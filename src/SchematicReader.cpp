@@ -181,7 +181,7 @@ namespace kicad::detail::sch {
             schematic::Property p;
             p.name = std::string(name);
             p.value = std::move(value);
-            p.at = Placement{s.at.x, s.at.y, 0.0};
+            p.at = Placement{s.at.position, 0.0};
             p.hide = true;
             s.properties.push_back(std::move(p));
         }
@@ -660,7 +660,7 @@ namespace kicad::detail::sch {
         template <class T>
         bool settleBoxGeometry(Ctx& c, Members& m, T& b, const std::optional<Point2d>& start, const std::optional<Point2d>& end) {
             if (start && end) {
-                b.at = Placement{start->x(), start->y(), 0.0};
+                b.at = Placement{*start, 0.0};
                 b.size = Vector2d{end->x() - start->x(), end->y() - start->y()};
                 return true;
             }
