@@ -10,7 +10,7 @@
 
 namespace kicad {
 
-    Uuid new_uuid() {
+    Uuid newUuid() {
         thread_local std::mt19937_64 engine{std::random_device{}()};
         std::uniform_int_distribution<std::uint64_t> dist;
         const std::uint64_t hi = (dist(engine) & 0xFFFFFFFFFFFF0FFFULL) | 0x0000000000004000ULL;  // version 4
@@ -29,7 +29,7 @@ namespace kicad {
         return Uuid(std::move(out));
     }
 
-    bool is_canonical_uuid(std::string_view id) noexcept {
+    bool isCanonicalUuid(std::string_view id) noexcept {
         if (id.size() != 36) {
             return false;
         }

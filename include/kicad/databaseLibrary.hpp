@@ -1,0 +1,148 @@
+// Data model of KiCad database library descriptors (`*.kicad_dbl`).
+//
+// A descriptor is JSON configuration for a database-backed symbol library: an
+// ODBC connection and, for each database table exposed as a sub-library, the
+// columns that supply the row key, symbol and footprint identifiers, intrinsic
+// symbol properties and ordinary fields.  It holds neither the database nor
+// any symbols, and nothing here connects to a database.
+//
+// As in the project model, a scalar member with a documented default is a
+// std::optional: absent means the default and is not written.  `meta.version`
+// is required.  The other members canonical output requires (a table's name,
+// table, key, symbols and footprints columns, a field's column and name) are
+// always written; when absent on reading they are empty.  Unknown members of every object are kept
+// in its `extra`.  An `extra` member that lenient reading rejected (a known
+// member of the wrong JSON type) is written back in place of a typed member
+// still holding its empty or absent value.
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "kicad/common.hpp"
+#include "kicad/databaseLibrary/connection.hpp"
+#include "kicad/databaseLibrary/tableMapping.hpp"
+#include "kicad/databaseLibrary/versions.hpp"
+
+namespace kicad {
+
+    /// A `.kicad_dbl` document.
+    class DatabaseLibrary {
+    public:
+        /// A new, empty descriptor at the current schema version.
+        DatabaseLibrary() = default;
+
+        /// `meta.version` as read (required: strict reading refuses a descriptor
+        /// without one); the writer always emits the current version.
+        [[nodiscard]] std::int64_t version() const noexcept { return _version; }
+
+        [[nodiscard]] std::int64_t& version() noexcept { return _version; }
+
+        void setVersion(std::int64_t value) noexcept { _version = value; }
+
+        /// `meta.filename`: advisory only, kept as read and never updated.
+        [[nodiscard]] const std::optional<std::string>& filename() const noexcept { return _filename; }
+
+        [[nodiscard]] std::optional<std::string>& filename() noexcept { return _filename; }
+
+        void setFilename(std::optional<std::string> value) { _filename = std::move(value); }
+
+        /// Unknown members of `meta`.
+        [[nodiscard]] const Json& metaExtra() const noexcept { return _metaExtra; }
+
+        [[nodiscard]] Json& metaExtra() noexcept { return _metaExtra; }
+
+        void setMetaExtra(Json value) { _metaExtra = std::move(value); }
+
+        /// Display name; default "".  Not the library-table nickname.
+        [[nodiscard]] const std::optional<std::string>& name() const noexcept { return _name; }
+
+        [[nodiscard]] std::optional<std::string>& name() noexcept { return _name; }
+
+        void setName(std::optional<std::string> value) { _name = std::move(value); }
+
+        /// Default "".
+        [[nodiscard]] const std::optional<std::string>& description() const noexcept { return _description; }
+
+        [[nodiscard]] std::optional<std::string>& description() noexcept { return _description; }
+
+        void setDescription(std::optional<std::string> value) { _description = std::move(value); }
+
+        [[nodiscard]] const databaseLibrary::Source& source() const noexcept { return _source; }
+
+        [[nodiscard]] databaseLibrary::Source& source() noexcept { return _source; }
+
+        void setSource(databaseLibrary::Source value) { _source = std::move(value); }
+
+        [[nodiscard]] const std::vector<databaseLibrary::TableMapping>& libraries() const noexcept { return _libraries; }
+
+        [[nodiscard]] std::vector<databaseLibrary::TableMapping>& libraries() noexcept { return _libraries; }
+
+        void setLibraries(std::vector<databaseLibrary::TableMapping> value) { _libraries = std::move(value); }
+
+        [[nodiscard]] const databaseLibrary::Cache& cache() const noexcept { return _cache; }
+
+        [[nodiscard]] databaseLibrary::Cache& cache() noexcept { return _cache; }
+
+        void setCache(databaseLibrary::Cache value) { _cache = std::move(value); }
+
+        /// Whether a row key alone identifies a symbol across every mapping, so
+        /// that keys are not prefixed by the sub-library name.  Default false.
+        [[nodiscard]] const std::optional<bool>& globallyUniqueKeys() const noexcept { return _globallyUniqueKeys; }
+
+        [[nodiscard]] std::optional<bool>& globallyUniqueKeys() noexcept { return _globallyUniqueKeys; }
+
+        void setGloballyUniqueKeys(std::optional<bool> value) { _globallyUniqueKeys = std::move(value); }
+
+        [[nodiscard]] const Json& extra() const noexcept { return _extra; }
+
+        [[nodiscard]] Json& extra() noexcept { return _extra; }
+
+        void setExtra(Json value) { _extra = std::move(value); }
+
+        /// Whether the descriptor declares a schema newer than this library
+        /// understands.  Its material is kept, but it is not rewritten as the
+        /// current version unless that is allowed and provably lossless.
+        [[nodiscard]] bool isNewerVersion() const noexcept { return version() > databaseLibrary::versions::current; }
+
+        /// The first table mapping with this sub-library name, or nullptr.
+        [[nodiscard]] const databaseLibrary::TableMapping* findTable(std::string_view name) const noexcept;
+
+        friend bool operator==(const DatabaseLibrary&, const DatabaseLibrary&) = default;
+
+    private:
+        explicit DatabaseLibrary(detail::Blank) {}
+
+        std::int64_t _version = databaseLibrary::versions::current;
+        std::optional<std::string> _filename;
+        Json _metaExtra = Json::object();
+        std::optional<std::string> _name;
+        std::optional<std::string> _description;
+        databaseLibrary::Source _source;
+        std::vector<databaseLibrary::TableMapping> _libraries;
+        databaseLibrary::Cache _cache;
+        std::optional<bool> _globallyUniqueKeys;
+        Json _extra = Json::object();
+
+        friend struct detail::DocumentAccess;
+    };
+
+    /// The name, within the descriptor's library-table nickname, of the symbol
+    /// for the row with `key` in `table`: the sub-library name, `/` and the
+    /// sanitized key, or the sanitized key alone when keys are globally unique.
+    [[nodiscard]] std::string databaseSymbolName(const DatabaseLibrary& library, const databaseLibrary::TableMapping& table, std::string_view key);
+
+    /// What must hold before a database is connected or symbols produced, beyond
+    /// what reading and writing check: every table has a nonempty name, table,
+    /// key, symbols and footprints column, no two tables share a nonempty name,
+    /// and every field has a nonempty column and name.  These are mapping errors, distinct from descriptor
+    /// parsing, and do not stop the descriptor being read or written.  (That the
+    /// named columns exist, and that identifiers and pin maps in the database are
+    /// valid, can only be checked against the database.)
+    [[nodiscard]] std::vector<Error> databaseMappingProblems(const DatabaseLibrary& library);
+
+}  // namespace kicad

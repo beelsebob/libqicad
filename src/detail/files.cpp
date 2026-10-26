@@ -19,8 +19,8 @@ namespace kicad::detail {
     namespace {
 
         /// An integer atom, wholly.
-        std::optional<std::int64_t> integer_atom(const sexpr::Node& node) {
-            if (!node.is_atom()) {
+        std::optional<std::int64_t> integerAtom(const sexpr::Node& node) {
+            if (!node.isAtom()) {
                 return std::nullopt;
             }
             const std::string& text = node.atom().value;
@@ -34,10 +34,10 @@ namespace kicad::detail {
 
     }  // namespace
 
-    std::optional<Error> existing_version_problem(const std::filesystem::path& path, std::string_view what, std::string_view kind, std::int64_t supported,
-                                                  bool allow_downgrade, const VersionProbe& probe) {
+    std::optional<Error> existingVersionProblem(const std::filesystem::path& path, std::string_view what, std::string_view kind, std::int64_t supported,
+                                                bool allowDowngrade, const VersionProbe& probe) {
         std::error_code ec;
-        if (allow_downgrade || !std::filesystem::exists(path, ec)) {
+        if (allowDowngrade || !std::filesystem::exists(path, ec)) {
             return std::nullopt;
         }
         const auto version = probe(path);
@@ -49,8 +49,8 @@ namespace kicad::detail {
                                                std::to_string(*version) + "; the newest supported version is " + std::to_string(supported)};
     }
 
-    std::optional<std::int64_t> json_meta_version(const std::filesystem::path& path) {
-        auto text = read_file(path);
+    std::optional<std::int64_t> jsonMetaVersion(const std::filesystem::path& path) {
+        auto text = readFile(path);
         if (!text) {
             return std::nullopt;
         }
@@ -72,22 +72,22 @@ namespace kicad::detail {
         return version->get<std::int64_t>();
     }
 
-    std::optional<std::int64_t> sexpr_root_version(const std::filesystem::path& path, std::string_view head) {
-        auto text = read_file(path);
+    std::optional<std::int64_t> sexprRootVersion(const std::filesystem::path& path, std::string_view head) {
+        auto text = readFile(path);
         if (!text) {
             return std::nullopt;
         }
-        auto existing = sexpr::parse(*text, sexpr::ParseOptions{.allow_headless_lists = true});
+        auto existing = sexpr::parse(*text, sexpr::ParseOptions{.allowHeadlessLists = true});
         if (!existing) {
             return std::nullopt;
         }
         for (const auto& node : *existing) {
-            if (!node.is_list() || node.list().head != head) {
+            if (!node.isList() || node.list().head != head) {
                 continue;
             }
             for (const auto& child : node.list().args) {
-                if (child.is_list() && child.list().head == "version" && child.list().args.size() == 1) {
-                    if (auto version = integer_atom(child.list().args[0])) {
+                if (child.isList() && child.list().head == "version" && child.list().args.size() == 1) {
+                    if (auto version = integerAtom(child.list().args[0])) {
                         return version;
                     }
                 }
@@ -96,10 +96,10 @@ namespace kicad::detail {
         return std::nullopt;
     }
 
-    std::optional<Error> existing_sexpr_version_problem(const std::filesystem::path& path, std::string_view head, std::int64_t supported, std::string_view what,
-                                                        bool allow_downgrade) {
-        return existing_version_problem(path, what, "format", supported, allow_downgrade,
-                                        [head](const std::filesystem::path& p) { return sexpr_root_version(p, head); });
+    std::optional<Error> existingSexprVersionProblem(const std::filesystem::path& path, std::string_view head, std::int64_t supported, std::string_view what,
+                                                     bool allowDowngrade) {
+        return existingVersionProblem(path, what, "format", supported, allowDowngrade,
+                                      [head](const std::filesystem::path& p) { return sexprRootVersion(p, head); });
     }
 
 }  // namespace kicad::detail

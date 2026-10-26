@@ -14,7 +14,7 @@ namespace kicad::worksheet {
         LeftTop,      ///< `ltcorner`
     };
 
-    [[nodiscard]] std::string_view to_string(Anchor anchor) noexcept;
+    [[nodiscard]] std::string_view toString(Anchor anchor) noexcept;
 
     /// `(start|end|pos X Y [ANCHOR])`: a distance from the anchor corner of the
     /// usable page rectangle toward the opposite corner.  The default anchor is

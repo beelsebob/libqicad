@@ -15,7 +15,7 @@ namespace kicad::schematic {
 
     struct TableCell {
         std::string text;
-        std::optional<bool> exclude_from_sim;
+        std::optional<bool> excludeFromSim;
         Placement at;
         Size size;
         std::optional<Margins> margins;
@@ -29,15 +29,15 @@ namespace kicad::schematic {
     };
 
     struct Table {
-        std::optional<std::int64_t> column_count;
+        std::optional<std::int64_t> columnCount;
         std::optional<TableBorder> border;
         std::optional<TableSeparators> separators;
-        std::optional<std::vector<double>> column_widths;
-        std::optional<std::vector<double>> row_heights;
+        std::optional<std::vector<double>> columnWidths;
+        std::optional<std::vector<double>> rowHeights;
         std::optional<Uuid> uuid;
         std::vector<TableCell> cells;
         std::optional<bool> locked;
-        CustomProperties custom_properties;
+        CustomProperties customProperties;
         Extra extra;
 
         friend bool operator==(const Table&, const Table&) = default;

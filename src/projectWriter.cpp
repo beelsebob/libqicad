@@ -1,0 +1,732 @@
+// Project -> JSON.
+#include <algorithm>
+#include <cstddef>
+#include <set>
+#include <string>
+#include <variant>
+
+#include "detail/writer.hpp"
+#include "kicad/io.hpp"
+#include "kicad/project.hpp"
+
+// Encoders live in kicad::detail (the namespace of WriteContext) so that the
+// container templates in writer.hpp find them through argument-dependent
+// lookup.  They are given internal linkage with `static`.
+namespace kicad::detail {
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::LegacyEntry& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::LibrarySettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::CvpcbSettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TopLevelSheet& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::FieldNameTemplate& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::FieldNames& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::SchematicDrawing& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::AnnotationSettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::SymbolComparison& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::SchematicSettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, project::PinConflict v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ErcSettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::NetClass& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::NetClassPattern& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::NetSettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, project::ConditionsOperator v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ComponentClassAssignment& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::SheetComponentClasses& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ComponentClassSettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, project::TuningProfileType v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TuningLayerEntry& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TuningViaOverride& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ImpedanceProfile& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TuningProfiles& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ViaDimension& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::DiffPairDimension& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::DesignRules& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ScalarGroup& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::PadDefaults& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::BoardDefaults& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TeardropOptions& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TuningPatternDefaults& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TuningPatternSettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::DesignSettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::LayerPreset& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::Viewport& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::Viewport3D& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::LayerPair& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::Ipc2581Settings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::IdfExportSettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::BoardSettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::FindByProperties& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::PcbnewLastPaths& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::PcbnewSettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const Project& v);
+
+    // --- root helpers ------------------------------------------------------------
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::LegacyEntry& v) {
+        return Json::array({encode(ctx, indexPath(path, 0), v.uuid), encode(ctx, indexPath(path, 1), v.name)});
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::LibrarySettings& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("pinned_symbol_libs", v.pinnedSymbolLibs);
+        w.optional("pinned_footprint_libs", v.pinnedFootprintLibs);
+        w.optional("pinned_design_block_libs", v.pinnedDesignBlockLibs);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::CvpcbSettings& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("equivalence_files", v.equivalenceFiles);
+        return w.take();
+    }
+
+    // --- schematic ---------------------------------------------------------------
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TopLevelSheet& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("uuid", v.uuid);
+        w.optional("name", v.name);
+        w.optional("filename", v.filename);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::FieldNameTemplate& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("name", v.name);
+        w.optional("visible", v.visible);
+        w.optional("url", v.url);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::FieldNames& v) {
+        return std::visit([&](const auto& alternative) { return encode(ctx, path, alternative); }, v);
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::SchematicDrawing& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("field_names", v.fieldNames);
+        w.optional("intersheets_ref_show", v.intersheetsRefShow);
+        w.optional("intersheets_ref_own_page", v.intersheetsRefOwnPage);
+        w.optional("intersheets_ref_short", v.intersheetsRefShort);
+        w.optional("show_dnp_markers", v.showDnpMarkers);
+        w.optional("dashed_lines_dash_length_ratio", v.dashedLinesDashLengthRatio);
+        w.optional("dashed_lines_gap_length_ratio", v.dashedLinesGapLengthRatio);
+        w.optional("default_line_thickness", v.defaultLineThickness);
+        w.optional("default_text_size", v.defaultTextSize);
+        w.optional("text_offset_ratio", v.textOffsetRatio);
+        w.optional("label_size_ratio", v.labelSizeRatio);
+        w.optional("overbar_offset_ratio", v.overbarOffsetRatio);
+        w.optional("pin_symbol_size", v.pinSymbolSize);
+        w.optional("junction_size_choice", v.junctionSizeChoice);
+        w.optional("hop_over_size_choice", v.hopOverSizeChoice);
+        w.optional("operating_point_overlay_v_precision", v.operatingPointOverlayVPrecision);
+        w.optional("operating_point_overlay_v_range", v.operatingPointOverlayVRange);
+        w.optional("operating_point_overlay_i_precision", v.operatingPointOverlayIPrecision);
+        w.optional("operating_point_overlay_i_range", v.operatingPointOverlayIRange);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::AnnotationSettings& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("sort_order", v.sortOrder);
+        w.optional("method", v.method);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::SymbolComparison& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("missing_fields", v.missingFields);
+        w.optional("extra_fields", v.extraFields);
+        w.optional("field_texts", v.fieldTexts);
+        w.optional("field_visibilities", v.fieldVisibilities);
+        w.optional("field_styles", v.fieldStyles);
+        w.optional("field_positions", v.fieldPositions);
+        w.optional("pin_name_number_visibilities", v.pinNameNumberVisibilities);
+        w.optional("pin_alt_function_definitions", v.pinAltFunctionDefinitions);
+        w.optional("exclude_from_board_flags", v.excludeFromBoardFlags);
+        w.optional("dnp_flags", v.dnpFlags);
+        w.optional("exclude_from_bom_flags", v.excludeFromBomFlags);
+        w.optional("exclude_from_position_file_flags", v.excludeFromPositionFileFlags);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::SchematicSettings& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("top_level_sheets", v.topLevelSheets);
+        w.optional("drawing", v.drawing);
+        w.optional("bus_aliases", v.busAliases);
+        w.optional("legacy_lib_dir", v.legacyLibDir);
+        w.optional("legacy_lib_list", v.legacyLibList);
+        w.optional("annotate_start_num", v.annotateStartNum);
+        w.optional("annotation", v.annotation);
+        w.optional("subpart_id_separator", v.subpartIdSeparator);
+        w.optional("subpart_first_id", v.subpartFirstId);
+        w.optional("compare_symbols", v.compareSymbols);
+        w.optional("page_layout_descr_file", v.pageLayoutDescrFile);
+        w.optional("plot_directory", v.plotDirectory);
+        w.optional("bom_export_filename", v.bomExportFilename);
+        w.optional("bom_settings", v.bomSettings);
+        w.optional("bom_presets", v.bomPresets);
+        w.optional("bom_fmt_settings", v.bomFmtSettings);
+        w.optional("bom_fmt_presets", v.bomFmtPresets);
+        return w.take();
+    }
+
+    // --- ERC ---------------------------------------------------------------------
+
+    // Numeric enumerations are written as their underlying value, including
+    // values outside the defined set that were retained when reading.
+    static Json encode(WriteContext&, const std::string&, project::PinConflict v) {
+        return static_cast<std::int64_t>(v);
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ErcSettings& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("meta", v.meta);
+        w.optional("rule_severities", v.ruleSeverities);
+        w.optional("erc_exclusions", v.ercExclusions);
+        w.optional("pin_map", v.pinMap);
+        return w.take();
+    }
+
+    // --- net settings ------------------------------------------------------------
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::NetClass& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.required("name", v.name);
+        w.optional("priority", v.priority);
+        w.optional("schematic_color", v.schematicColor);
+        w.optional("pcb_color", v.pcbColor);
+        w.optional("clearance", v.clearance);
+        w.optional("track_width", v.trackWidth);
+        w.optional("via_diameter", v.viaDiameter);
+        w.optional("via_drill", v.viaDrill);
+        w.optional("microvia_diameter", v.microviaDiameter);
+        w.optional("microvia_drill", v.microviaDrill);
+        w.optional("diff_pair_width", v.diffPairWidth);
+        w.optional("diff_pair_gap", v.diffPairGap);
+        w.optional("diff_pair_via_gap", v.diffPairViaGap);
+        w.optional("wire_width", v.wireWidth);
+        w.optional("bus_width", v.busWidth);
+        w.optional("line_style", v.lineStyle);
+        w.optional("tuning_profile", v.tuningProfile);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::NetClassPattern& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("pattern", v.pattern);
+        w.optional("netclass", v.netclass);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::NetSettings& v) {
+        for (const auto& name : v.nullMaps) {
+            if (std::ranges::find(project::NetSettings::nullableMaps, name) == project::NetSettings::nullableMaps.end()) {
+                ctx.fail(ErrorCode::InvalidValue, childPath(path, name),
+                         "null_maps may only name net_colors, netclass_assignments, net_chain_classes or "
+                         "net_chain_netclasses");
+            }
+        }
+        ObjectWriter w(ctx, path, v.extra);
+        // A map read as null stays null until it gains entries.
+        const auto nullable = [&](std::string_view key, const auto& map) {
+            if (map && map->empty() && v.nullMaps.contains(std::string(key))) {
+                w.required(key, Json(nullptr));
+            } else {
+                w.optional(key, map);
+            }
+        };
+        w.optional("meta", v.meta);
+        w.optional("classes", v.classes);
+        nullable("net_colors", v.netColors);
+        nullable("netclass_assignments", v.netclassAssignments);
+        w.optional("netclass_patterns", v.netclassPatterns);
+        nullable("net_chain_classes", v.netChainClasses);
+        nullable("net_chain_netclasses", v.netChainNetclasses);
+        return w.take();
+    }
+
+    // --- component classes -------------------------------------------------------
+
+    static Json encode(WriteContext& ctx, const std::string& path, project::ConditionsOperator v) {
+        switch (v) {
+            case project::ConditionsOperator::All:
+                return "ALL";
+            case project::ConditionsOperator::Any:
+                return "ANY";
+        }
+        ctx.fail(ErrorCode::InvalidValue, path, "conditions operator enumerator has no JSON representation");
+        return nullptr;
+    }
+
+    static Json encodeConditions(WriteContext& ctx, const std::string& path, const std::vector<project::ComponentClassCondition>& conditions) {
+        Json out = Json::object();
+        for (const auto& condition : conditions) {
+            const std::string key = condition.key();
+            const std::string itemPath = childPath(path, key);
+            if (toString(condition.kind).empty()) {
+                ctx.fail(ErrorCode::InvalidValue, path, "condition kind enumerator has no JSON representation");
+                continue;
+            }
+            if (!condition.suffix.empty() && !isDecimalDigits(condition.suffix)) {
+                ctx.fail(ErrorCode::InvalidValue, itemPath, "condition suffix \"" + condition.suffix + "\" must be a decimal number");
+                continue;
+            }
+            if (out.contains(key)) {
+                ctx.fail(ErrorCode::DuplicateEntry, itemPath, "condition \"" + key + "\" appears more than once; give duplicates distinct suffixes");
+                continue;
+            }
+            ObjectWriter w(ctx, itemPath, condition.extra);
+            w.optional("primary", condition.primary);
+            w.optional("secondary", condition.secondary);
+            out[key] = w.take();
+        }
+        return out;
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ComponentClassAssignment& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("component_class", v.componentClass);
+        w.optional("conditions_operator", v.conditionsOperator);
+        if (v.conditions) {
+            w.required("conditions", encodeConditions(ctx, childPath(path, "conditions"), *v.conditions));
+        }
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::SheetComponentClasses& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("enabled", v.enabled);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ComponentClassSettings& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("meta", v.meta);
+        w.optional("sheet_component_classes", v.sheetComponentClasses);
+        w.optional("assignments", v.assignments);
+        return w.take();
+    }
+
+    // --- tuning profiles ---------------------------------------------------------
+
+    static Json encode(WriteContext&, const std::string&, project::TuningProfileType v) {
+        return static_cast<std::int64_t>(v);
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TuningLayerEntry& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("signal_layer", v.signalLayer);
+        w.optional("top_reference_layer", v.topReferenceLayer);
+        w.optional("bottom_reference_layer", v.bottomReferenceLayer);
+        w.optional("width", v.width);
+        w.optional("diff_pair_gap", v.diffPairGap);
+        w.optional("delay", v.delay);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TuningViaOverride& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("signal_layer_from", v.signalLayerFrom);
+        w.optional("signal_layer_to", v.signalLayerTo);
+        w.optional("via_layer_from", v.viaLayerFrom);
+        w.optional("via_layer_to", v.viaLayerTo);
+        w.optional("delay", v.delay);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ImpedanceProfile& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("profile_name", v.profileName);
+        w.optional("type", v.type);
+        w.optional("target_impedance", v.targetImpedance);
+        w.optional("frequency", v.frequency);
+        w.optional("model_solder_mask", v.modelSolderMask);
+        w.optional("enable_time_domain_tuning", v.enableTimeDomainTuning);
+        w.optional("via_prop_delay", v.viaPropDelay);
+        w.optional("net_chain_bridge_prop_delay", v.netChainBridgePropDelay);
+        w.optional("layer_entries", v.layerEntries);
+        w.optional("via_overrides", v.viaOverrides);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TuningProfiles& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("meta", v.meta);
+        w.optional("tuning_profiles_impedance_geometric", v.tuningProfilesImpedanceGeometric);
+        return w.take();
+    }
+
+    // --- board -------------------------------------------------------------------
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ViaDimension& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("diameter", v.diameter);
+        w.optional("drill", v.drill);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::DiffPairDimension& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("width", v.width);
+        w.optional("gap", v.gap);
+        w.optional("via_gap", v.viaGap);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::DesignRules& v) {
+        for (const auto& [key, limit] : v.minLimits) {
+            if (!key.starts_with("min_") || key == "min_resolved_spokes") {
+                ctx.fail(ErrorCode::InvalidValue, childPath(path, key),
+                         "min_limits keys must begin with \"min_\" (and min_resolved_spokes has its own member)");
+            }
+        }
+        ObjectWriter w(ctx, path, v.extra);
+        w.entries(v.minLimits);
+        w.optional("min_resolved_spokes", v.minResolvedSpokes);
+        w.optional("max_error", v.maxError);
+        w.optional("solder_mask_clearance", v.solderMaskClearance);
+        w.optional("solder_mask_min_width", v.solderMaskMinWidth);
+        w.optional("solder_mask_to_copper_clearance", v.solderMaskToCopperClearance);
+        w.optional("solder_paste_clearance", v.solderPasteClearance);
+        w.optional("solder_paste_margin_ratio", v.solderPasteMarginRatio);
+        w.optional("use_height_for_length_calcs", v.useHeightForLengthCalcs);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ScalarGroup& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.entries(v.values);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::PadDefaults& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("width", v.width);
+        w.optional("height", v.height);
+        w.optional("drill", v.drill);
+        return w.take();
+    }
+
+    static void writeTextDefaults(ObjectWriter& w, std::string_view layer, const project::TextDefaults& t) {
+        const std::string prefix = std::string(layer) + "_text_";
+        w.optional(prefix + "size_h", t.sizeH);
+        w.optional(prefix + "size_v", t.sizeV);
+        w.optional(prefix + "thickness", t.thickness);
+        w.optional(prefix + "italic", t.italic);
+        w.optional(prefix + "upright", t.upright);
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::BoardDefaults& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("board_outline_line_width", v.boardOutlineLineWidth);
+        w.optional("copper_line_width", v.copperLineWidth);
+        w.optional("courtyard_line_width", v.courtyardLineWidth);
+        w.optional("fab_line_width", v.fabLineWidth);
+        w.optional("other_line_width", v.otherLineWidth);
+        w.optional("silk_line_width", v.silkLineWidth);
+        writeTextDefaults(w, "copper", v.copperText);
+        writeTextDefaults(w, "fab", v.fabText);
+        writeTextDefaults(w, "other", v.otherText);
+        writeTextDefaults(w, "silk", v.silkText);
+        w.optional("apply_defaults_to_fp_fields", v.applyDefaultsToFpFields);
+        w.optional("apply_defaults_to_fp_text", v.applyDefaultsToFpText);
+        w.optional("apply_defaults_to_fp_shapes", v.applyDefaultsToFpShapes);
+        w.optional("apply_defaults_to_fp_dimensions", v.applyDefaultsToFpDimensions);
+        w.optional("apply_defaults_to_fp_barcodes", v.applyDefaultsToFpBarcodes);
+        w.optional("pads", v.pads);
+        w.optional("zones", v.zones);
+        w.optional("dimensions", v.dimensions);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TeardropOptions& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("td_onpthpad", v.tdOnpthpad);
+        w.optional("td_onsmdpad", v.tdOnsmdpad);
+        w.optional("td_ontrackend", v.tdOntrackend);
+        w.optional("td_onvia", v.tdOnvia);
+        w.optional("td_onroundshapesonly", v.tdOnroundshapesonly);
+        w.optional("td_allow_use_two_tracks", v.tdAllowUseTwoTracks);
+        w.optional("td_on_pad_in_zone", v.tdOnPadInZone);
+        w.optional("td_curve_segcount", v.tdCurveSegcount);
+        w.optional("td_height_ratio", v.tdHeightRatio);
+        w.optional("td_length_ratio", v.tdLengthRatio);
+        w.optional("td_maxheight", v.tdMaxheight);
+        w.optional("td_maxlen", v.tdMaxlen);
+        w.optional("td_width_to_size_filter_ratio", v.tdWidthToSizeFilterRatio);
+        w.optional("td_target_name", v.tdTargetName);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TuningPatternDefaults& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("spacing", v.spacing);
+        w.optional("min_amplitude", v.minAmplitude);
+        w.optional("max_amplitude", v.maxAmplitude);
+        w.optional("corner_radius_percentage", v.cornerRadiusPercentage);
+        w.optional("corner_style", v.cornerStyle);
+        w.optional("single_sided", v.singleSided);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TuningPatternSettings& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("single_track_defaults", v.singleTrackDefaults);
+        w.optional("diff_pair_defaults", v.diffPairDefaults);
+        w.optional("diff_pair_skew_defaults", v.diffPairSkewDefaults);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::DesignSettings& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("meta", v.meta);
+        w.optional("track_widths", v.trackWidths);
+        w.optional("via_dimensions", v.viaDimensions);
+        w.optional("diff_pair_dimensions", v.diffPairDimensions);
+        w.optional("drc_exclusions", v.drcExclusions);
+        w.optional("rule_severities", v.ruleSeverities);
+        w.optional("rules", v.rules);
+        w.optional("defaults", v.defaults);
+        w.optional("teardrop_options", v.teardropOptions);
+        w.optional("teardrop_parameters", v.teardropParameters);
+        w.optional("tuning_pattern_settings", v.tuningPatternSettings);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::LayerPreset& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("name", v.name);
+        w.optional("activeLayer", v.activeLayer);
+        w.optional("flipBoard", v.flipBoard);
+        w.optional("layers", v.layers);
+        w.optional("renderLayers", v.renderLayers);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::Viewport& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("name", v.name);
+        w.optional("x", v.x);
+        w.optional("y", v.y);
+        w.optional("w", v.w);
+        w.optional("h", v.h);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::Viewport3D& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("name", v.name);
+        for (std::size_t i = 0; i < project::Viewport3D::matrixMemberNames.size(); ++i) {
+            w.optional(project::Viewport3D::matrixMemberNames[i], v.matrix[i]);
+        }
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::LayerPair& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("topLayer", v.topLayer);
+        w.optional("bottomLayer", v.bottomLayer);
+        w.optional("enabled", v.enabled);
+        w.optional("name", v.name);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::Ipc2581Settings& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("internal_id", v.internalId);
+        w.optional("mpn", v.mpn);
+        w.optional("mfg", v.mfg);
+        w.optional("distpn", v.distpn);
+        w.optional("dist", v.dist);
+        w.optional("bom_rev", v.bomRev);
+        w.optional("sch_revision", v.schRevision);
+        w.optional("mode", v.mode);
+        w.optional("sections", v.sections);
+        w.optional("net_names", v.netNames);
+        w.optional("ref_des", v.refDes);
+        w.optional("custom_sections", v.customSections);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::IdfExportSettings& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("units", v.units);
+        w.optional("origin_mode", v.originMode);
+        w.optional("user_origin_x", v.userOriginX);
+        w.optional("user_origin_y", v.userOriginY);
+        w.optional("include_unspecified", v.includeUnspecified);
+        w.optional("include_dnp", v.includeDnp);
+        w.optional("calculate_height_from_models", v.calculateHeightFromModels);
+        w.optional("part_number_field", v.partNumberField);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::BoardSettings& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("design_settings", v.designSettings);
+        w.optional("zones_allow_external_fillets", v.zonesAllowExternalFillets);
+        w.optional("layer_presets", v.layerPresets);
+        w.optional("viewports", v.viewports);
+        w.optional("3dviewports", v.viewports3d);
+        w.optional("layer_pairs", v.layerPairs);
+        w.optional("ipc2581", v.ipc2581);
+        w.optional("idf_export", v.idfExport);
+        return w.take();
+    }
+
+    // --- pcbnew ------------------------------------------------------------------
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::FindByProperties& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("recent_queries", v.recentQueries);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::PcbnewLastPaths& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("netlist", v.netlist);
+        w.optional("idf", v.idf);
+        w.optional("vrml", v.vrml);
+        w.optional("specctra_dsn", v.specctraDsn);
+        w.optional("plot", v.plot);
+        w.optional("step", v.step);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::PcbnewSettings& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("page_layout_descr_file", v.pageLayoutDescrFile);
+        w.optional("find_by_properties", v.findByProperties);
+        w.optional("last_paths", v.lastPaths);
+        return w.take();
+    }
+
+    // --- root --------------------------------------------------------------------
+
+    static Json encode(WriteContext& ctx, const std::string& path, const Project& v) {
+        ObjectWriter w(ctx, path, v.extra());
+        w.optional("meta", v.meta());
+        w.optional("sheets", v.sheets());
+        w.optional("boards", v.boards());
+        w.optional("text_variables", v.textVariables());
+        w.optional("libraries", v.libraries());
+        w.optional("cvpcb", v.cvpcb());
+        w.optional("schematic", v.schematic());
+        w.optional("erc", v.erc());
+        w.optional("net_settings", v.netSettings());
+        w.optional("component_class_settings", v.componentClassSettings());
+        w.optional("tuning_profiles", v.tuningProfiles());
+        w.optional("time_domain_parameters", v.timeDomainParameters());
+        w.optional("board", v.board());
+        w.optional("pcbnew", v.pcbnew());
+        return w.take();
+    }
+
+    /// Versioned setting groups: (JSON Pointer of the group's meta, supported version).
+    struct GroupVersion {
+        const std::optional<Meta>& meta;
+        std::string_view pointer;
+        std::int64_t supported;
+    };
+
+    static std::vector<GroupVersion> groupVersions(const Project& p) {
+        static const std::optional<Meta> none;
+        const auto metaOf = [](const auto& group) -> const std::optional<Meta>& {
+            return group ? group->meta : none;
+        };
+        const std::optional<Meta>& design = p.board() && p.board()->designSettings ? p.board()->designSettings->meta : none;
+        return {
+            {metaOf(p.netSettings()), "/net_settings/meta", project::versions::netSettings},
+            {design, "/board/design_settings/meta", project::versions::designSettings},
+            {metaOf(p.erc()), "/erc/meta", project::versions::erc},
+            {metaOf(p.tuningProfiles()), "/tuning_profiles/meta", project::versions::tuningProfiles},
+            {metaOf(p.componentClassSettings()), "/component_class_settings/meta", project::versions::componentClassSettings},
+        };
+    }
+
+    /// Encode with version handling; returns the document or the first hard error.
+    static Result<Json> buildDocument(const Project& project, bool allowDowngrade) {
+        if (auto error = checkVersion(project.meta(), project::versions::current, "/meta/version", allowDowngrade)) {
+            return std::unexpected(*error);
+        }
+        for (const auto& group : groupVersions(project)) {
+            if (auto error = checkVersion(group.meta, group.supported, std::string(group.pointer) + "/version", allowDowngrade)) {
+                return std::unexpected(*error);
+            }
+        }
+
+        WriteContext ctx;
+        Json document = encode(ctx, "", project);
+        if (ctx.failed()) {
+            return std::unexpected(*ctx.error());
+        }
+
+        stampRootVersion(document, project::versions::current, allowDowngrade);
+        if (allowDowngrade) {
+            for (const auto& group : groupVersions(project)) {
+                if (group.meta && group.meta->version && *group.meta->version > group.supported) {
+                    document[Json::json_pointer(std::string(group.pointer))]["version"] = group.supported;
+                }
+            }
+        }
+        return document;
+    }
+
+}  // namespace kicad::detail
+
+namespace kicad {
+
+    Result<Json> projectToJson(const Project& project, const WriteOptions& options) {
+        if (auto error = detail::checkWriteOptions(options)) {
+            return std::unexpected(*error);
+        }
+        auto document = detail::buildDocument(project, options.allowVersionDowngrade);
+        if (!document) {
+            return document;
+        }
+        if (auto error = detail::checkRepresentable(*document)) {
+            return std::unexpected(*error);
+        }
+        if (options.validation == Validation::Strict) {
+            auto reread = projectFromJson(*document, ReadOptions{.validation = Validation::Strict});
+            if (!reread) {
+                return std::unexpected(reread.error());
+            }
+        }
+        return document;
+    }
+
+    std::vector<Error> validateProject(const Project& project) {
+        std::vector<Error> problems;
+        const auto add = [&](Error error) {
+            if (std::find(problems.begin(), problems.end(), error) == problems.end()) {
+                problems.push_back(std::move(error));
+            }
+        };
+        auto document = detail::buildDocument(project, /*allowDowngrade=*/false);
+        if (!document) {
+            add(document.error());
+            // Validate the content regardless of the version problem.
+            document = detail::buildDocument(project, /*allowDowngrade=*/true);
+            if (!document) {
+                add(document.error());
+                return problems;
+            }
+        }
+        if (auto error = detail::checkRepresentable(*document)) {
+            add(*error);
+        }
+        auto reread = projectFromJson(*document, ReadOptions{.validation = Validation::Lenient});
+        if (!reread) {
+            add(reread.error());
+        } else {
+            for (auto& diagnostic : reread->diagnostics) {
+                add(std::move(diagnostic));
+            }
+        }
+        return problems;
+    }
+
+}  // namespace kicad

@@ -18,7 +18,7 @@ namespace kicad::schematic {
         std::optional<Uuid> uuid;
         StringList data;  ///< Base64 chunks; concatenate before decoding.
         std::optional<bool> locked;
-        CustomProperties custom_properties;
+        CustomProperties customProperties;
         Extra extra;
 
         friend bool operator==(const Image&, const Image&) = default;

@@ -1,0 +1,124 @@
+// Schematic settings of the project file (`schematic`).  The conventions of
+// project.hpp apply.
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
+
+#include "kicad/common.hpp"
+
+namespace kicad::project {
+
+    /// `schematic.topLevelSheets[]`
+    struct TopLevelSheet {
+        std::optional<Uuid> uuid;             ///< UUID, kept opaque.
+        std::optional<std::string> name;      ///< May be empty for the root sheet.
+        std::optional<std::string> filename;  ///< Normally project-relative.
+        Json extra = Json::object();
+
+        friend bool operator==(const TopLevelSheet&, const TopLevelSheet&) = default;
+    };
+
+    /// `schematic.drawing.field_names[]`
+    struct FieldNameTemplate {
+        std::optional<std::string> name;
+        std::optional<bool> visible;
+        std::optional<bool> url;
+        Json extra = Json::object();
+
+        friend bool operator==(const FieldNameTemplate&, const FieldNameTemplate&) = default;
+    };
+
+    /// Current list form, or the single-string form written by older producers.
+    using FieldNames = std::variant<std::vector<FieldNameTemplate>, std::string>;
+
+    /// `schematic.drawing`.  The intersheet-reference prefix and suffix strings,
+    /// whose member names the format specification does not give, are kept in
+    /// `extra`.
+    struct SchematicDrawing {
+        std::optional<FieldNames> fieldNames;
+        std::optional<bool> intersheetsRefShow;
+        std::optional<bool> intersheetsRefOwnPage;
+        std::optional<bool> intersheetsRefShort;
+        std::optional<bool> showDnpMarkers;
+        std::optional<double> dashedLinesDashLengthRatio;
+        std::optional<double> dashedLinesGapLengthRatio;
+        std::optional<double> defaultLineThickness;  ///< mils
+        std::optional<double> defaultTextSize;       ///< mils
+        std::optional<double> textOffsetRatio;
+        std::optional<double> labelSizeRatio;
+        std::optional<double> overbarOffsetRatio;
+        std::optional<double> pinSymbolSize;             ///< mils
+        std::optional<std::int64_t> junctionSizeChoice;  ///< Defined choices are 0..5.
+        std::optional<std::int64_t> hopOverSizeChoice;   ///< Defined choices are 0..5.
+        std::optional<std::int64_t> operatingPointOverlayVPrecision;
+        std::optional<std::string> operatingPointOverlayVRange;
+        std::optional<std::int64_t> operatingPointOverlayIPrecision;
+        std::optional<std::string> operatingPointOverlayIRange;
+        Json extra = Json::object();
+
+        friend bool operator==(const SchematicDrawing&, const SchematicDrawing&) = default;
+    };
+
+    /// `schematic.annotation`
+    struct AnnotationSettings {
+        std::optional<std::int64_t> sortOrder;
+        std::optional<std::int64_t> method;
+        Json extra = Json::object();
+
+        friend bool operator==(const AnnotationSettings&, const AnnotationSettings&) = default;
+    };
+
+    /// `schematic.compareSymbols`
+    struct SymbolComparison {
+        std::optional<bool> missingFields;
+        std::optional<bool> extraFields;
+        std::optional<bool> fieldTexts;
+        std::optional<bool> fieldVisibilities;
+        std::optional<bool> fieldStyles;
+        std::optional<bool> fieldPositions;
+        std::optional<bool> pinNameNumberVisibilities;
+        std::optional<bool> pinAltFunctionDefinitions;
+        std::optional<bool> excludeFromBoardFlags;
+        std::optional<bool> dnpFlags;
+        std::optional<bool> excludeFromBomFlags;
+        std::optional<bool> excludeFromPositionFileFlags;
+        Json extra = Json::object();
+
+        friend bool operator==(const SymbolComparison&, const SymbolComparison&) = default;
+    };
+
+    /// `schematic`.  Simulation settings (e.g. `ngspice`) are kept in `extra`, as
+    /// are any other members not listed here.
+    struct SchematicSettings {
+        std::optional<std::vector<TopLevelSheet>> topLevelSheets;
+        std::optional<SchematicDrawing> drawing;
+        /// Non-empty alias name -> non-empty bus member names.
+        std::optional<std::map<std::string, StringList>> busAliases;
+        std::optional<Json> legacyLibDir;   ///< Migration-only; retained uninterpreted.
+        std::optional<Json> legacyLibList;  ///< Migration-only; retained uninterpreted.
+
+        std::optional<std::int64_t> annotateStartNum;
+        std::optional<AnnotationSettings> annotation;
+        std::optional<std::int64_t> subpartIdSeparator;  ///< Historical integer character code.
+        std::optional<std::int64_t> subpartFirstId;      ///< Historical integer character code.
+
+        std::optional<SymbolComparison> compareSymbols;
+
+        std::optional<std::string> pageLayoutDescrFile;
+        std::optional<std::string> plotDirectory;
+        std::optional<std::string> bomExportFilename;
+        std::optional<Json> bomSettings;     ///< BOM-dialog persistence; retained verbatim.
+        std::optional<Json> bomPresets;      ///< BOM-dialog persistence; retained verbatim.
+        std::optional<Json> bomFmtSettings;  ///< BOM-dialog persistence; retained verbatim.
+        std::optional<Json> bomFmtPresets;   ///< BOM-dialog persistence; retained verbatim.
+        Json extra = Json::object();
+
+        friend bool operator==(const SchematicSettings&, const SchematicSettings&) = default;
+    };
+
+}  // namespace kicad::project

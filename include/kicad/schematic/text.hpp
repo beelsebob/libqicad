@@ -48,18 +48,18 @@ namespace kicad::schematic {
     struct Text {
         TextKind kind = TextKind::Text;
         /// `(text private "TEXT" ...)`: library-internal artwork (symbol libraries).
-        bool is_private = false;
+        bool isPrivate = false;
         std::string text;
-        std::optional<bool> exclude_from_sim;  ///< `text`
-        Placement at;                          ///< Required, with an angle.
-        std::optional<LabelShape> shape;       ///< Required for global, hierarchical, directive labels.
-        std::optional<double> length;          ///< Directive labels.
-        std::optional<bool> fields_autoplaced;
+        std::optional<bool> excludeFromSim;  ///< `text`
+        Placement at;                        ///< Required, with an angle.
+        std::optional<LabelShape> shape;     ///< Required for global, hierarchical, directive labels.
+        std::optional<double> length;        ///< Directive labels.
+        std::optional<bool> fieldsAutoplaced;
         std::optional<Effects> effects;
         std::optional<Uuid> uuid;
         std::vector<Property> properties;  ///< Label fields.
         std::optional<bool> locked;
-        CustomProperties custom_properties;
+        CustomProperties customProperties;
         Extra extra;
 
         friend bool operator==(const Text&, const Text&) = default;
@@ -70,9 +70,9 @@ namespace kicad::schematic {
     /// on read.
     struct TextBox {
         /// `(text_box private "TEXT" ...)`: library-internal artwork (symbol libraries).
-        bool is_private = false;
+        bool isPrivate = false;
         std::string text;
-        std::optional<bool> exclude_from_sim;
+        std::optional<bool> excludeFromSim;
         Placement at;
         Size size;
         std::optional<Margins> margins;
@@ -81,7 +81,7 @@ namespace kicad::schematic {
         std::optional<Effects> effects;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
-        CustomProperties custom_properties;
+        CustomProperties customProperties;
         Extra extra;
 
         friend bool operator==(const TextBox&, const TextBox&) = default;

@@ -12,15 +12,15 @@ namespace kicad::schematic {
     /// `(property [private] NAME VALUE (at X Y ANGLE) ...)`.  Names are opaque,
     /// except that sheets use "Sheetname" and "Sheetfile".
     struct Property {
-        bool is_private = false;
+        bool isPrivate = false;
         std::string name;
         std::string value;
         Placement at;  ///< Required, with an angle.
         std::optional<bool> hide;
-        std::optional<bool> show_name;
-        std::optional<bool> do_not_autoplace;
+        std::optional<bool> showName;
+        std::optional<bool> doNotAutoplace;
         std::optional<Effects> effects;
-        CustomProperties custom_properties;
+        CustomProperties customProperties;
         Extra extra;
 
         friend bool operator==(const Property&, const Property&) = default;

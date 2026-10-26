@@ -29,10 +29,10 @@ namespace kicad::board {
         std::optional<std::string> prefix;
         std::optional<std::string> suffix;
         std::optional<std::int64_t> units;
-        std::optional<std::int64_t> units_format;
+        std::optional<std::int64_t> unitsFormat;
         std::optional<std::int64_t> precision;
-        std::optional<std::string> override_value;
-        std::optional<bool> suppress_zeroes;
+        std::optional<std::string> overrideValue;
+        std::optional<bool> suppressZeroes;
         Extra extra;
 
         friend bool operator==(const DimensionFormat&, const DimensionFormat&) = default;
@@ -48,13 +48,13 @@ namespace kicad::board {
     /// 2 manual; text_frame 0 none, 1 rectangle, 2 circle, 3 rounded rectangle.
     struct DimensionStyle {
         std::optional<double> thickness;
-        std::optional<double> arrow_length;
-        std::optional<std::int64_t> text_position_mode;
-        std::optional<ArrowDirection> arrow_direction;
-        std::optional<double> extension_height;
-        std::optional<std::int64_t> text_frame;
-        std::optional<double> extension_offset;
-        std::optional<bool> keep_text_aligned;
+        std::optional<double> arrowLength;
+        std::optional<std::int64_t> textPositionMode;
+        std::optional<ArrowDirection> arrowDirection;
+        std::optional<double> extensionHeight;
+        std::optional<std::int64_t> textFrame;
+        std::optional<double> extensionOffset;
+        std::optional<bool> keepTextAligned;
         Extra extra;
 
         friend bool operator==(const DimensionStyle&, const DimensionStyle&) = default;
@@ -73,7 +73,7 @@ namespace kicad::board {
         std::optional<std::vector<PathElement>> pts;
         std::optional<double> height;
         std::optional<std::int64_t> orientation;  ///< Orthogonal: 0 horizontal, 1 vertical.
-        std::optional<double> leader_length;      ///< Radial.
+        std::optional<double> leaderLength;       ///< Radial.
         std::optional<Text> text;                 ///< `(gr_text ...)`
         std::optional<DimensionFormat> format;
         std::optional<DimensionStyle> style;

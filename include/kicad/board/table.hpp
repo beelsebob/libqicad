@@ -23,7 +23,7 @@ namespace kicad::board {
         std::optional<std::string> layer;
         std::optional<Uuid> uuid;
         std::optional<Effects> effects;
-        /// `(knockout B)`, from board::versions::cell_knockout (refused by the
+        /// `(knockout B)`, from board::versions::cellKnockout (refused by the
         /// written format).
         std::optional<bool> knockout;
         Extra extra;
@@ -34,13 +34,13 @@ namespace kicad::board {
     /// `(table (column_count N) (layer L) [(border ...)] [(separators ...)]
     /// [(column_widths W...)] [(row_heights H...)] (cells (table_cell ...)...))`
     struct Table {
-        std::optional<std::int64_t> column_count;
+        std::optional<std::int64_t> columnCount;
         std::optional<bool> locked;
         std::optional<std::string> layer;
         std::optional<TableBorder> border;
         std::optional<TableSeparators> separators;
-        std::optional<std::vector<double>> column_widths;
-        std::optional<std::vector<double>> row_heights;
+        std::optional<std::vector<double>> columnWidths;
+        std::optional<std::vector<double>> rowHeights;
         std::vector<TableCell> cells;
         std::optional<Uuid> uuid;
         Extra extra;

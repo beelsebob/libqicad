@@ -15,7 +15,7 @@ namespace kicad::detail {
     namespace {
 
         struct Mapping {
-            char32_t code_point;
+            char32_t codePoint;
             std::uint32_t offset;
             std::uint8_t length;
         };
@@ -26,17 +26,17 @@ namespace kicad::detail {
             std::uint8_t ccc;
         };
 
-#include "detail/unicode_tables.inc"
+#include "detail/unicodeTables.inc"
 
-        constexpr char32_t hangul_first = 0xAC00;
-        constexpr char32_t hangul_l_first = 0x1100;
-        constexpr char32_t hangul_v_first = 0x1161;
-        constexpr char32_t hangul_t_first = 0x11A7;
-        constexpr char32_t hangul_v_count = 21;
-        constexpr char32_t hangul_t_count = 28;
-        constexpr char32_t hangul_count = 19 * hangul_v_count * hangul_t_count;
+        constexpr char32_t hangulFirst = 0xAC00;
+        constexpr char32_t hangulLFirst = 0x1100;
+        constexpr char32_t hangulVFirst = 0x1161;
+        constexpr char32_t hangulTFirst = 0x11A7;
+        constexpr char32_t hangulVCount = 21;
+        constexpr char32_t hangulTCount = 28;
+        constexpr char32_t hangulCount = 19 * hangulVCount * hangulTCount;
 
-        std::optional<std::u32string> decode_utf8(std::string_view text) {
+        std::optional<std::u32string> decodeUtf8(std::string_view text) {
             std::u32string out;
             std::size_t i = 0;
             while (i < text.size()) {
@@ -79,16 +79,16 @@ namespace kicad::detail {
         }
 
         std::span<const char32_t> lookup(std::span<const Mapping> table, char32_t cp) {
-            const auto it = std::ranges::lower_bound(table, cp, {}, &Mapping::code_point);
-            if (it == table.end() || it->code_point != cp) {
+            const auto it = std::ranges::lower_bound(table, cp, {}, &Mapping::codePoint);
+            if (it == table.end() || it->codePoint != cp) {
                 return {};
             }
-            return std::span<const char32_t>(mapping_pool).subspan(it->offset, it->length);
+            return std::span<const char32_t>(mappingPool).subspan(it->offset, it->length);
         }
 
-        std::uint8_t combining_class(char32_t cp) {
-            const auto it = std::ranges::upper_bound(combining_classes, cp, {}, &CombiningRange::first);
-            if (it == std::begin(combining_classes)) {
+        std::uint8_t combiningClass(char32_t cp) {
+            const auto it = std::ranges::upper_bound(combiningClasses, cp, {}, &CombiningRange::first);
+            if (it == std::begin(combiningClasses)) {
                 return 0;
             }
             const auto& range = *std::prev(it);
@@ -99,12 +99,12 @@ namespace kicad::detail {
         std::u32string decompose(const std::u32string& text) {
             std::u32string out;
             for (const char32_t cp : text) {
-                if (cp >= hangul_first && cp < hangul_first + hangul_count) {
-                    const char32_t index = cp - hangul_first;
-                    out.push_back(hangul_l_first + index / (hangul_v_count * hangul_t_count));
-                    out.push_back(hangul_v_first + (index % (hangul_v_count * hangul_t_count)) / hangul_t_count);
-                    if (const char32_t t = index % hangul_t_count; t != 0) {
-                        out.push_back(hangul_t_first + t);
+                if (cp >= hangulFirst && cp < hangulFirst + hangulCount) {
+                    const char32_t index = cp - hangulFirst;
+                    out.push_back(hangulLFirst + index / (hangulVCount * hangulTCount));
+                    out.push_back(hangulVFirst + (index % (hangulVCount * hangulTCount)) / hangulTCount);
+                    if (const char32_t t = index % hangulTCount; t != 0) {
+                        out.push_back(hangulTFirst + t);
                     }
                 } else if (const auto mapped = lookup(decompositions, cp); !mapped.empty()) {
                     out.append(mapped.begin(), mapped.end());
@@ -114,21 +114,21 @@ namespace kicad::detail {
             }
             // Each run of non-starters is ordered by combining class, stably.
             for (auto it = out.begin(); it != out.end();) {
-                if (combining_class(*it) == 0) {
+                if (combiningClass(*it) == 0) {
                     ++it;
                     continue;
                 }
-                const auto run_end = std::find_if(it, out.end(), [](char32_t cp) { return combining_class(cp) == 0; });
-                std::stable_sort(it, run_end, [](char32_t a, char32_t b) { return combining_class(a) < combining_class(b); });
-                it = run_end;
+                const auto runEnd = std::find_if(it, out.end(), [](char32_t cp) { return combiningClass(cp) == 0; });
+                std::stable_sort(it, runEnd, [](char32_t a, char32_t b) { return combiningClass(a) < combiningClass(b); });
+                it = runEnd;
             }
             return out;
         }
 
-        std::u32string case_fold(const std::u32string& text) {
+        std::u32string caseFold(const std::u32string& text) {
             std::u32string out;
             for (const char32_t cp : text) {
-                if (const auto mapped = lookup(case_folds, cp); !mapped.empty()) {
+                if (const auto mapped = lookup(caseFolds, cp); !mapped.empty()) {
                     out.append(mapped.begin(), mapped.end());
                 } else {
                     out.push_back(cp);
@@ -139,12 +139,12 @@ namespace kicad::detail {
 
     }  // namespace
 
-    std::optional<std::u32string> canonical_caseless_key(std::string_view text) {
-        auto decoded = decode_utf8(text);
+    std::optional<std::u32string> canonicalCaselessKey(std::string_view text) {
+        auto decoded = decodeUtf8(text);
         if (!decoded) {
             return std::nullopt;
         }
-        return decompose(case_fold(decompose(*decoded)));
+        return decompose(caseFold(decompose(*decoded)));
     }
 
 }  // namespace kicad::detail

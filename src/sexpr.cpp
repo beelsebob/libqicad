@@ -31,7 +31,7 @@ namespace kicad::sexpr {
     }
 
     List& List::number(double value) {
-        return add(Atom::symbol(format_number(value)));
+        return add(Atom::symbol(formatNumber(value)));
     }
 
     List& List::integer(std::int64_t value) {
@@ -44,7 +44,7 @@ namespace kicad::sexpr {
 
     // --- numbers -------------------------------------------------------------------
 
-    bool is_number(std::string_view text) noexcept {
+    bool isNumber(std::string_view text) noexcept {
         std::size_t i = 0;
         if (i < text.size() && (text[i] == '+' || text[i] == '-')) {
             ++i;
@@ -69,12 +69,12 @@ namespace kicad::sexpr {
             if (i < text.size() && (text[i] == '+' || text[i] == '-')) {
                 ++i;
             }
-            std::size_t exponent_digits = 0;
+            std::size_t exponentDigits = 0;
             while (i < text.size() && text[i] >= '0' && text[i] <= '9') {
                 ++i;
-                ++exponent_digits;
+                ++exponentDigits;
             }
-            if (exponent_digits == 0) {
+            if (exponentDigits == 0) {
                 return false;
             }
         }
@@ -97,7 +97,7 @@ namespace kicad::sexpr {
         return true;
     }
 
-    std::string format_number(double value) {
+    std::string formatNumber(double value) {
         if (value == 0.0) {
             return "0";  // also normalises negative zero
         }
@@ -117,15 +117,15 @@ namespace kicad::sexpr {
             return "line " + std::to_string(line) + ", column " + std::to_string(column);
         }
 
-        bool is_separator(char ch) noexcept {
+        bool isSeparator(char ch) noexcept {
             return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n';
         }
 
-        bool is_delimiter(char ch) noexcept {
-            return is_separator(ch) || ch == '(' || ch == ')';
+        bool isDelimiter(char ch) noexcept {
+            return isSeparator(ch) || ch == '(' || ch == ')';
         }
 
-        int hex_value(char ch) noexcept {
+        int hexValue(char ch) noexcept {
             if (ch >= '0' && ch <= '9') {
                 return ch - '0';
             }
@@ -143,22 +143,22 @@ namespace kicad::sexpr {
 
         class Parser {
         public:
-            Parser(std::string_view text, const ParseOptions& options) : text_(text), options_(options) {}
+            Parser(std::string_view text, const ParseOptions& options) : _text(text), _options(options) {}
 
             /// Also record the span tree (for layout-preserving writing).
-            void record_spans(bool split_bars) {
-                spans_ = true;
-                split_bars_ = split_bars;
-                span_stack_.emplace_back();
-                span_stack_.back().kind = Kind::Container;
-                span_stack_.back().key = "#document";
+            void recordSpans(bool splitBars) {
+                _spans = true;
+                _splitBars = splitBars;
+                _spanStack.emplace_back();
+                _spanStack.back().kind = Kind::Container;
+                _spanStack.back().key = "#document";
             }
 
             /// The document span tree, after a successful run().
-            SpanNode take_spans() {
-                SpanNode root = std::move(span_stack_.front());
+            SpanNode takeSpans() {
+                SpanNode root = std::move(_spanStack.front());
                 root.begin = 0;
-                root.end = root.close_begin = text_.size();
+                root.end = root.closeBegin = _text.size();
                 return root;
             }
 
@@ -175,46 +175,46 @@ namespace kicad::sexpr {
                 };
 
                 while (true) {
-                    skip_separators();
-                    if (pos_ >= text_.size()) {
+                    skipSeparators();
+                    if (_pos >= _text.size()) {
                         break;
                     }
-                    const char ch = text_[pos_];
-                    if (ch == '#' && at_line_start_) {
-                        emit(read_comment());
-                        span_leaf_done();
+                    const char ch = _text[_pos];
+                    if (ch == '#' && _atLineStart) {
+                        emit(readComment());
+                        spanLeafDone();
                         continue;
                     }
-                    at_line_start_ = false;
+                    _atLineStart = false;
                     const Position here = position();
                     if (ch == '(') {
-                        const std::size_t open_at = pos_;
-                        ++pos_;
-                        ++column_;
-                        span_open(open_at);
-                        skip_to_head();
-                        if (pos_ >= text_.size()) {
+                        const std::size_t openAt = _pos;
+                        ++_pos;
+                        ++_column;
+                        spanOpen(openAt);
+                        skipToHead();
+                        if (_pos >= _text.size()) {
                             return fail(here, "unterminated list");
                         }
-                        if (text_[pos_] == '(' || text_[pos_] == ')' || text_[pos_] == '"') {
-                            if (!options_.allow_headless_lists) {
+                        if (_text[_pos] == '(' || _text[_pos] == ')' || _text[_pos] == '"') {
+                            if (!_options.allowHeadlessLists) {
                                 return fail(position(), "a list must begin with a head atom");
                             }
                             // A list with no head: its first element is an argument.
                             List list;
                             list.position = here;
-                            list.args = std::move(pending_comments_);
-                            pending_comments_.clear();
+                            list.args = std::move(_pendingComments);
+                            _pendingComments.clear();
                             stack.push_back(std::move(list));
-                            span_head(open_at + 1, "");
+                            spanHead(openAt + 1, "");
                             continue;
                         }
-                        List list(read_atom_text());
-                        span_head(pos_, list.head);
+                        List list(readAtomText());
+                        spanHead(_pos, list.head);
                         list.position = here;
                         // Comments seen between "(" and the head belong to the list.
-                        list.args = std::move(pending_comments_);
-                        pending_comments_.clear();
+                        list.args = std::move(_pendingComments);
+                        _pendingComments.clear();
                         stack.push_back(std::move(list));
                         continue;
                     }
@@ -222,9 +222,9 @@ namespace kicad::sexpr {
                         if (stack.empty()) {
                             return fail(here, "unexpected \")\"");
                         }
-                        span_close(pos_);
-                        ++pos_;
-                        ++column_;
+                        spanClose(_pos);
+                        ++_pos;
+                        ++_column;
                         List done = std::move(stack.back());
                         stack.pop_back();
                         emit(Node(std::move(done)));
@@ -233,17 +233,17 @@ namespace kicad::sexpr {
                     if (stack.empty()) {
                         return fail(here, "atoms and strings must be inside a list");
                     }
-                    const std::size_t token_at = pos_;
+                    const std::size_t tokenAt = _pos;
                     if (ch == '"') {
-                        auto string = read_string();
+                        auto string = readString();
                         if (!string) {
                             return std::unexpected(string.error());
                         }
-                        span_atom(token_at, *string);
+                        spanAtom(tokenAt, *string);
                         emit(Node(std::move(*string)));
                     } else {
-                        Atom atom{read_atom_text(), false, here};
-                        span_atom(token_at, atom);
+                        Atom atom{readAtomText(), false, here};
+                        spanAtom(tokenAt, atom);
                         emit(Node(std::move(atom)));
                     }
                 }
@@ -254,124 +254,124 @@ namespace kicad::sexpr {
             }
 
         private:
-            Position position() const { return Position{line_, column_}; }
+            Position position() const { return Position{_line, _column}; }
 
             Result<std::vector<Node>> fail(Position at, std::string detail) {
                 return std::unexpected(Error{ErrorCode::InvalidSyntax, location(at.line, at.column) + ": " + detail});
             }
 
-            void advance_newline() {
-                ++line_;
-                column_ = 1;
-                at_line_start_ = true;
+            void advanceNewline() {
+                ++_line;
+                _column = 1;
+                _atLineStart = true;
             }
 
-            void skip_separators() {
-                while (pos_ < text_.size() && is_separator(text_[pos_])) {
-                    if (text_[pos_] == '\n') {
-                        advance_newline();
+            void skipSeparators() {
+                while (_pos < _text.size() && isSeparator(_text[_pos])) {
+                    if (_text[_pos] == '\n') {
+                        advanceNewline();
                     } else {
-                        ++column_;
+                        ++_column;
                     }
-                    ++pos_;
+                    ++_pos;
                 }
             }
 
             // Between "(" and the head, comments are possible on their own lines.
-            void skip_to_head() {
+            void skipToHead() {
                 while (true) {
-                    skip_separators();
-                    if (pos_ < text_.size() && text_[pos_] == '#' && at_line_start_) {
-                        pending_comments_.push_back(read_comment());
-                        span_leaf_done();
+                    skipSeparators();
+                    if (_pos < _text.size() && _text[_pos] == '#' && _atLineStart) {
+                        _pendingComments.push_back(readComment());
+                        spanLeafDone();
                         continue;
                     }
                     break;
                 }
-                at_line_start_ = false;
+                _atLineStart = false;
             }
 
-            Node read_comment() {
+            Node readComment() {
                 const Position here = position();
-                const std::size_t hash_at = pos_;
-                const std::size_t start = pos_ + 1;
-                while (pos_ < text_.size() && text_[pos_] != '\n') {
-                    ++pos_;
+                const std::size_t hashAt = _pos;
+                const std::size_t start = _pos + 1;
+                while (_pos < _text.size() && _text[_pos] != '\n') {
+                    ++_pos;
                 }
-                std::size_t end = pos_;
-                if (end > start && text_[end - 1] == '\r') {
+                std::size_t end = _pos;
+                if (end > start && _text[end - 1] == '\r') {
                     --end;
                 }
-                column_ += pos_ - (start - 1);
-                if (spans_) {
+                _column += _pos - (start - 1);
+                if (_spans) {
                     SpanNode span;
                     span.kind = Kind::Comment;
-                    span.begin = hash_at;
+                    span.begin = hashAt;
                     span.end = end;
-                    span.key = "#" + std::string(text_.substr(start, end - start));
+                    span.key = "#" + std::string(_text.substr(start, end - start));
                     span.group = "#comment";
-                    pending_leaf_ = std::move(span);
+                    _pendingLeaf = std::move(span);
                 }
-                return Node(Comment{std::string(text_.substr(start, end - start)), here});
+                return Node(Comment{std::string(_text.substr(start, end - start)), here});
             }
 
-            // --- span recording (only when record_spans() was called) ---------------
+            // --- span recording (only when recordSpans() was called) ---------------
 
-            void span_open(std::size_t at) {
-                if (!spans_) {
+            void spanOpen(std::size_t at) {
+                if (!_spans) {
                     return;
                 }
                 SpanNode span;
                 span.kind = Kind::Container;
                 span.begin = at;
-                span_stack_.push_back(std::move(span));
+                _spanStack.push_back(std::move(span));
             }
 
-            void span_head(std::size_t open_end, std::string_view head) {
-                if (!spans_) {
+            void spanHead(std::size_t openEnd, std::string_view head) {
+                if (!_spans) {
                     return;
                 }
-                auto& span = span_stack_.back();
-                span.open_end = open_end;
+                auto& span = _spanStack.back();
+                span.openEnd = openEnd;
                 span.key = "(" + std::string(head);
                 span.group = span.key;
             }
 
-            void span_close(std::size_t at) {
-                if (!spans_) {
+            void spanClose(std::size_t at) {
+                if (!_spans) {
                     return;
                 }
-                SpanNode span = std::move(span_stack_.back());
-                span_stack_.pop_back();
-                span.close_begin = at;
+                SpanNode span = std::move(_spanStack.back());
+                _spanStack.pop_back();
+                span.closeBegin = at;
                 span.end = at + 1;
-                span_stack_.back().children.push_back(std::move(span));
+                _spanStack.back().children.push_back(std::move(span));
             }
 
-            void span_atom(std::size_t at, const Atom& atom) {
-                if (!spans_) {
+            void spanAtom(std::size_t at, const Atom& atom) {
+                if (!_spans) {
                     return;
                 }
-                if (split_bars_ && !atom.quoted && atom.value != "|" && atom.value.find('|') != std::string::npos) {
+                if (_splitBars && !atom.quoted && atom.value != "|" && atom.value.find('|') != std::string::npos) {
                     // As the board reader reads it: `|` and the runs between bars.
                     for (std::size_t from = 0; from < atom.value.size();) {
                         const std::size_t bar = atom.value.find('|', from);
                         const std::size_t to = bar == from ? from + 1 : std::min(bar, atom.value.size());
-                        span_atom(at + from, Atom{atom.value.substr(from, to - from), false, {}}, at + to);
+                        spanAtom(at + from, Atom{atom.value.substr(from, to - from), false, {}}, at + to);
                         from = to;
                     }
                     return;
                 }
-                span_atom(at, atom, pos_);
+                spanAtom(at, atom, _pos);
             }
 
-            void span_atom(std::size_t at, const Atom& atom, std::size_t end) {
+            void spanAtom(std::size_t at, const Atom& atom, std::size_t end) {
                 SpanNode span;
                 span.begin = at;
                 span.end = end;
                 span.key = (atom.quoted ? "\"" : "") + atom.value;
                 span.group = "#atom";
-                if (!atom.quoted && is_number(atom.value)) {
+                if (!atom.quoted && isNumber(atom.value)) {
                     double value = 0;
                     const auto [ptr, ec] = std::from_chars(atom.value.data(), atom.value.data() + atom.value.size(), value);
                     if (ec == std::errc{} && ptr == atom.value.data() + atom.value.size()) {
@@ -379,59 +379,59 @@ namespace kicad::sexpr {
                         span.key = "n";
                     }
                 }
-                span_stack_.back().children.push_back(std::move(span));
+                _spanStack.back().children.push_back(std::move(span));
             }
 
             /// A comment just read becomes a child of the innermost open list (or of
             /// the document), in text order.
-            void span_leaf_done() {
-                if (spans_ && pending_leaf_) {
-                    span_stack_.back().children.push_back(std::move(*pending_leaf_));
-                    pending_leaf_.reset();
+            void spanLeafDone() {
+                if (_spans && _pendingLeaf) {
+                    _spanStack.back().children.push_back(std::move(*_pendingLeaf));
+                    _pendingLeaf.reset();
                 }
             }
 
-            std::string read_atom_text() {
-                const std::size_t start = pos_;
-                while (pos_ < text_.size() && !is_delimiter(text_[pos_])) {
-                    ++pos_;
+            std::string readAtomText() {
+                const std::size_t start = _pos;
+                while (_pos < _text.size() && !isDelimiter(_text[_pos])) {
+                    ++_pos;
                 }
-                column_ += pos_ - start;
-                return std::string(text_.substr(start, pos_ - start));
+                _column += _pos - start;
+                return std::string(_text.substr(start, _pos - start));
             }
 
-            Result<Atom> read_string() {
+            Result<Atom> readString() {
                 const Position here = position();
-                ++pos_;  // opening quote
-                ++column_;
+                ++_pos;  // opening quote
+                ++_column;
                 std::string value;
                 while (true) {
-                    if (pos_ >= text_.size()) {
+                    if (_pos >= _text.size()) {
                         return std::unexpected(Error{ErrorCode::InvalidSyntax, location(here.line, here.column) + ": unterminated string"});
                     }
-                    const char ch = text_[pos_];
+                    const char ch = _text[_pos];
                     if (ch == '\n' || ch == '\r') {
-                        return std::unexpected(Error{ErrorCode::InvalidSyntax, location(line_, column_) + ": raw line break inside a quoted string"});
+                        return std::unexpected(Error{ErrorCode::InvalidSyntax, location(_line, _column) + ": raw line break inside a quoted string"});
                     }
                     if (ch == '"') {
-                        ++pos_;
-                        ++column_;
+                        ++_pos;
+                        ++_column;
                         break;
                     }
                     if (ch != '\\') {
                         value.push_back(ch);
-                        ++pos_;
-                        ++column_;
+                        ++_pos;
+                        ++_column;
                         continue;
                     }
                     // Escape sequence.
-                    const Position escape_at = position();
-                    ++pos_;
-                    ++column_;
-                    if (pos_ >= text_.size()) {
-                        return std::unexpected(Error{ErrorCode::InvalidSyntax, location(escape_at.line, escape_at.column) + ": unterminated escape"});
+                    const Position escapeAt = position();
+                    ++_pos;
+                    ++_column;
+                    if (_pos >= _text.size()) {
+                        return std::unexpected(Error{ErrorCode::InvalidSyntax, location(escapeAt.line, escapeAt.column) + ": unterminated escape"});
                     }
-                    const char e = text_[pos_];
+                    const char e = _text[_pos];
                     char decoded = 0;
                     bool simple = true;
                     switch (e) {
@@ -468,81 +468,81 @@ namespace kicad::sexpr {
                     }
                     if (simple) {
                         value.push_back(decoded);
-                        ++pos_;
-                        ++column_;
+                        ++_pos;
+                        ++_column;
                         continue;
                     }
                     if (e >= '0' && e <= '7') {
                         int code = 0;
                         int count = 0;
-                        while (count < 3 && pos_ < text_.size() && text_[pos_] >= '0' && text_[pos_] <= '7') {
-                            code = code * 8 + (text_[pos_] - '0');
-                            ++pos_;
-                            ++column_;
+                        while (count < 3 && _pos < _text.size() && _text[_pos] >= '0' && _text[_pos] <= '7') {
+                            code = code * 8 + (_text[_pos] - '0');
+                            ++_pos;
+                            ++_column;
                             ++count;
                         }
-                        if (code > 0xFF && options_.wrap_octal_escapes) {
+                        if (code > 0xFF && _options.wrapOctalEscapes) {
                             code &= 0xFF;
                         }
                         if (code > 0xFF) {
                             return std::unexpected(
-                                Error{ErrorCode::InvalidSyntax, location(escape_at.line, escape_at.column) + ": octal escape exceeds one byte"});
+                                Error{ErrorCode::InvalidSyntax, location(escapeAt.line, escapeAt.column) + ": octal escape exceeds one byte"});
                         }
                         value.push_back(static_cast<char>(code));
                         continue;
                     }
                     if (e == 'x') {
-                        ++pos_;
-                        ++column_;
+                        ++_pos;
+                        ++_column;
                         int code = 0;
                         int count = 0;
-                        while (count < 2 && pos_ < text_.size() && hex_value(text_[pos_]) >= 0) {
-                            code = code * 16 + hex_value(text_[pos_]);
-                            ++pos_;
-                            ++column_;
+                        while (count < 2 && _pos < _text.size() && hexValue(_text[_pos]) >= 0) {
+                            code = code * 16 + hexValue(_text[_pos]);
+                            ++_pos;
+                            ++_column;
                             ++count;
                         }
-                        if (count == 0 && options_.keep_unknown_escapes) {
+                        if (count == 0 && _options.keepUnknownEscapes) {
                             value += "\\x";
                             continue;
                         }
                         if (count == 0) {
                             return std::unexpected(
-                                Error{ErrorCode::InvalidSyntax, location(escape_at.line, escape_at.column) + ": \\x must be followed by a hexadecimal digit"});
+                                Error{ErrorCode::InvalidSyntax, location(escapeAt.line, escapeAt.column) + ": \\x must be followed by a hexadecimal digit"});
                         }
                         value.push_back(static_cast<char>(code));
                         continue;
                     }
-                    if (options_.keep_unknown_escapes) {
+                    if (_options.keepUnknownEscapes) {
                         value.push_back('\\');  // the next character is read normally
                         continue;
                     }
                     return std::unexpected(
-                        Error{ErrorCode::InvalidSyntax, location(escape_at.line, escape_at.column) + ": unknown escape \"\\" + std::string(1, e) + "\""});
+                        Error{ErrorCode::InvalidSyntax, location(escapeAt.line, escapeAt.column) + ": unknown escape \"\\" + std::string(1, e) + "\""});
                 }
-                if (pos_ < text_.size() && !is_delimiter(text_[pos_])) {
+                if (_pos < _text.size() && !isDelimiter(_text[_pos])) {
                     return std::unexpected(Error{
-                        ErrorCode::InvalidSyntax, location(line_, column_) + ": a quoted string must be followed by a "
+                        ErrorCode::InvalidSyntax, location(_line, _column) + ": a quoted string must be followed by a "
                                                                              "separator or parenthesis"});
                 }
                 return Atom{std::move(value), true, here};
             }
 
-            std::string_view text_;
-            ParseOptions options_;
-            std::size_t pos_ = 0;
-            std::size_t line_ = 1;
-            std::size_t column_ = 1;
-            bool at_line_start_ = true;
-            std::vector<Node> pending_comments_;
-            bool spans_ = false;
-            bool split_bars_ = false;
-            std::vector<SpanNode> span_stack_;
-            std::optional<SpanNode> pending_leaf_;
+            std::string_view _text;
+            ParseOptions _options;
+            std::size_t _pos = 0;
+            std::size_t _line = 1;
+            std::size_t _column = 1;
+            bool _atLineStart = true;
+            std::vector<Node> _pendingComments;
+            bool _spans = false;
+            bool _splitBars = false;
+            std::vector<SpanNode> _spanStack;
+            std::optional<SpanNode> _pendingLeaf;
         };
 
         /// Line and column of byte offset `offset` (for encoding errors).
-        Position position_of(std::string_view text, std::size_t offset) {
+        Position positionOf(std::string_view text, std::size_t offset) {
             Position p{1, 1};
             for (std::size_t i = 0; i < offset && i < text.size(); ++i) {
                 if (text[i] == '\n') {
@@ -556,8 +556,8 @@ namespace kicad::sexpr {
         }
 
         /// Byte offset of the first invalid UTF-8 sequence, if any.
-        std::optional<std::size_t> first_invalid_utf8(std::string_view text) {
-            if (detail::is_valid_utf8(text)) {
+        std::optional<std::size_t> firstInvalidUtf8(std::string_view text) {
+            if (detail::isValidUtf8(text)) {
                 return std::nullopt;
             }
             // Narrow down by validating growing prefixes at character boundaries.
@@ -573,7 +573,7 @@ namespace kicad::sexpr {
                 } else if (lead >= 0xC0) {
                     length = 2;
                 }
-                if (i + length > text.size() || !detail::is_valid_utf8(text.substr(i, length))) {
+                if (i + length > text.size() || !detail::isValidUtf8(text.substr(i, length))) {
                     return i;
                 }
                 i += length;
@@ -592,8 +592,8 @@ namespace kicad::sexpr {
         if (text.starts_with("\xEF\xBB\xBF")) {
             text.remove_prefix(3);  // UTF-8 byte-order mark
         }
-        if (const auto bad = first_invalid_utf8(text)) {
-            const Position p = position_of(text, *bad);
+        if (const auto bad = firstInvalidUtf8(text)) {
+            const Position p = positionOf(text, *bad);
             return std::unexpected(Error{ErrorCode::InvalidEncoding, location(p.line, p.column) + ": text is not valid UTF-8"});
         }
         return Parser(text, options).run();
@@ -603,19 +603,19 @@ namespace kicad::sexpr {
 
     namespace {
 
-        bool valid_atom(std::string_view text) {
+        bool validAtom(std::string_view text) {
             if (text.empty() || text.front() == '"') {
                 return false;
             }
             for (const char ch : text) {
-                if (is_delimiter(ch)) {
+                if (isDelimiter(ch)) {
                     return false;
                 }
             }
             return true;
         }
 
-        void append_string(std::string& out, std::string_view value) {
+        void appendString(std::string& out, std::string_view value) {
             out.push_back('"');
             std::size_t i = 0;
             while (i < value.size()) {
@@ -649,7 +649,7 @@ namespace kicad::sexpr {
                 // Copy a valid UTF-8 sequence as is; escape bytes that are not part
                 // of one so that the document stays valid UTF-8.
                 std::size_t length = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
-                if (length > 1 && i + length <= value.size() && detail::is_valid_utf8(value.substr(i, length))) {
+                if (length > 1 && i + length <= value.size() && detail::isValidUtf8(value.substr(i, length))) {
                     out.append(value.substr(i, length));
                     i += length;
                     continue;
@@ -665,21 +665,21 @@ namespace kicad::sexpr {
 
         class Writer {
         public:
-            explicit Writer(const WriteStyle& style) : style_(style) {}
+            explicit Writer(const WriteStyle& style) : _style(style) {}
 
             std::optional<Error> node(const Node& n, std::size_t depth, std::string& out) {
-                if (n.is_comment()) {
+                if (n.isComment()) {
                     return comment(n.comment(), depth, out);
                 }
-                if (n.is_atom()) {
+                if (n.isAtom()) {
                     return atom(n.atom(), out);
                 }
                 return list(n.list(), depth, out);
             }
 
-            std::optional<Error> top_level(const std::vector<Node>& nodes, std::string& out) {
+            std::optional<Error> topLevel(const std::vector<Node>& nodes, std::string& out) {
                 for (const auto& n : nodes) {
-                    if (n.is_atom()) {
+                    if (n.isAtom()) {
                         return Error{ErrorCode::InvalidSyntax, "a top-level node must be a list or comment"};
                     }
                     if (auto error = node(n, 0, out)) {
@@ -695,10 +695,10 @@ namespace kicad::sexpr {
         private:
             std::optional<Error> atom(const Atom& a, std::string& out) {
                 if (a.quoted) {
-                    append_string(out, a.value);
+                    appendString(out, a.value);
                     return std::nullopt;
                 }
-                if (!valid_atom(a.value)) {
+                if (!validAtom(a.value)) {
                     return Error{
                         ErrorCode::InvalidValue, "\"" + a.value +
                                                      "\" cannot be written as an unquoted atom (empty, starts with a quote, "
@@ -728,14 +728,14 @@ namespace kicad::sexpr {
                 if (!out.empty() && out.back() != '\n') {
                     out.push_back('\n');
                 }
-                if (style_.indent > 0) {
-                    out.append(depth * static_cast<std::size_t>(style_.indent), ' ');
+                if (_style.indent > 0) {
+                    out.append(depth * static_cast<std::size_t>(_style.indent), ' ');
                 }
             }
 
-            static bool contains_comment(const List& l) {
+            static bool containsComment(const List& l) {
                 for (const auto& a : l.args) {
-                    if (a.is_comment() || (a.is_list() && contains_comment(a.list()))) {
+                    if (a.isComment() || (a.isList() && containsComment(a.list()))) {
                         return true;
                     }
                 }
@@ -749,7 +749,7 @@ namespace kicad::sexpr {
                     if (out.back() != '(') {
                         out.push_back(' ');
                     }
-                    if (auto error = a.is_atom() ? atom(a.atom(), out) : flat(a.list(), out)) {
+                    if (auto error = a.isAtom() ? atom(a.atom(), out) : flat(a.list(), out)) {
                         return error;
                     }
                 }
@@ -758,33 +758,33 @@ namespace kicad::sexpr {
             }
 
             std::optional<Error> list(const List& l, std::size_t depth, std::string& out) {
-                if (!l.head.empty() && !valid_atom(l.head)) {
+                if (!l.head.empty() && !validAtom(l.head)) {
                     return Error{ErrorCode::InvalidValue, "\"" + l.head + "\" is not a valid list head"};
                 }
                 // A leaf (a list of atoms only) stays on one line when it fits, or
                 // when it has a single atom; a list with child lists or comments puts
                 // each child on its own line.
-                const bool leaf = std::ranges::all_of(l.args, [](const Node& a) { return a.is_atom(); });
-                if (leaf || (style_.indent < 0 && !contains_comment(l))) {
-                    std::string one_line;
-                    if (auto error = flat(l, one_line)) {
+                const bool leaf = std::ranges::all_of(l.args, [](const Node& a) { return a.isAtom(); });
+                if (leaf || (_style.indent < 0 && !containsComment(l))) {
+                    std::string oneLine;
+                    if (auto error = flat(l, oneLine)) {
                         return error;
                     }
-                    const std::size_t line_start = out.rfind('\n') == std::string::npos ? 0 : out.rfind('\n') + 1;
-                    if (style_.indent < 0 || l.args.size() < 2 || (out.size() - line_start) + one_line.size() <= style_.line_width) {
-                        out += one_line;
+                    const std::size_t lineStart = out.rfind('\n') == std::string::npos ? 0 : out.rfind('\n') + 1;
+                    if (_style.indent < 0 || l.args.size() < 2 || (out.size() - lineStart) + oneLine.size() <= _style.lineWidth) {
+                        out += oneLine;
                         return std::nullopt;
                     }
                 }
                 out.push_back('(');
                 out += l.head;
                 // Positional atoms before the first child list stay on the head line.
-                bool own_lines = leaf;
+                bool ownLines = leaf;
                 for (const auto& a : l.args) {
-                    if (a.is_atom()) {
+                    if (a.isAtom()) {
                         // An unquoted atom starting with '#' never starts a line,
                         // where it would be read as a comment.
-                        if (own_lines && style_.indent >= 0 && (a.atom().quoted || !a.atom().value.starts_with('#'))) {
+                        if (ownLines && _style.indent >= 0 && (a.atom().quoted || !a.atom().value.starts_with('#'))) {
                             newline(depth + 1, out);
                         } else if (!out.empty() && out.back() != '\n' && out.back() != ' ' && out.back() != '(') {
                             out.push_back(' ');
@@ -794,14 +794,14 @@ namespace kicad::sexpr {
                         }
                         continue;
                     }
-                    own_lines = true;
-                    if (a.is_comment()) {
+                    ownLines = true;
+                    if (a.isComment()) {
                         if (auto error = comment(a.comment(), depth + 1, out)) {
                             return error;
                         }
                         continue;
                     }
-                    if (style_.indent < 0) {
+                    if (_style.indent < 0) {
                         out.push_back(' ');
                     } else {
                         newline(depth + 1, out);
@@ -810,14 +810,14 @@ namespace kicad::sexpr {
                         return error;
                     }
                 }
-                if (style_.indent >= 0) {
+                if (_style.indent >= 0) {
                     newline(depth, out);
                 }
                 out.push_back(')');
                 return std::nullopt;
             }
 
-            const WriteStyle& style_;
+            const WriteStyle& _style;
         };
 
     }  // namespace
@@ -825,7 +825,7 @@ namespace kicad::sexpr {
     Result<std::string> write(const std::vector<Node>& nodes, const WriteStyle& style) {
         std::string out;
         Writer writer(style);
-        if (auto error = writer.top_level(nodes, out)) {
+        if (auto error = writer.topLevel(nodes, out)) {
             return std::unexpected(*error);
         }
         return out;
@@ -835,16 +835,16 @@ namespace kicad::sexpr {
 
 namespace kicad::detail::layout {
 
-    std::optional<SpanNode> sexpr_spans(std::string_view text, const sexpr::ParseOptions& options, bool split_bars) {
-        if (!is_valid_utf8(text)) {
+    std::optional<SpanNode> sexprSpans(std::string_view text, const sexpr::ParseOptions& options, bool splitBars) {
+        if (!isValidUtf8(text)) {
             return std::nullopt;
         }
         sexpr::Parser parser(text, options);
-        parser.record_spans(split_bars);
+        parser.recordSpans(splitBars);
         if (!parser.run()) {
             return std::nullopt;
         }
-        return parser.take_spans();
+        return parser.takeSpans();
     }
 
 }  // namespace kicad::detail::layout

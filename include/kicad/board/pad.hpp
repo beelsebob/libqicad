@@ -58,8 +58,8 @@ namespace kicad::board {
     /// `tertiary_drill`.
     struct LayerSpanDrill {
         std::optional<double> size;
-        std::optional<std::string> start_layer;
-        std::optional<std::string> end_layer;
+        std::optional<std::string> startLayer;
+        std::optional<std::string> endLayer;
         Extra extra;
 
         friend bool operator==(const LayerSpanDrill&, const LayerSpanDrill&) = default;
@@ -84,10 +84,10 @@ namespace kicad::board {
 
     /// `(chamfer CORNER ...)`
     struct ChamferCorners {
-        bool top_left = false;
-        bool top_right = false;
-        bool bottom_left = false;
-        bool bottom_right = false;
+        bool topLeft = false;
+        bool topRight = false;
+        bool bottomLeft = false;
+        bool bottomRight = false;
 
         friend bool operator==(const ChamferCorners&, const ChamferCorners&) = default;
     };
@@ -110,14 +110,14 @@ namespace kicad::board {
         std::optional<PadShape> shape;  ///< `(shape SHAPE)`
         std::optional<Size> size;
         std::optional<Point> offset;
-        std::optional<Point> rect_delta;
-        std::optional<double> roundrect_rratio;
-        std::optional<double> chamfer_ratio;
+        std::optional<Point> rectDelta;
+        std::optional<double> roundrectRratio;
+        std::optional<double> chamferRatio;
         std::optional<ChamferCorners> chamfer;
-        std::optional<double> thermal_bridge_width;
-        std::optional<double> thermal_bridge_angle;
-        std::optional<double> thermal_gap;
-        std::optional<std::int64_t> zone_connect;  ///< As for Pad::zone_connect.
+        std::optional<double> thermalBridgeWidth;
+        std::optional<double> thermalBridgeAngle;
+        std::optional<double> thermalGap;
+        std::optional<std::int64_t> zoneConnect;  ///< As for Pad::zoneConnect.
         std::optional<double> clearance;
         std::optional<std::vector<PadPrimitive>> primitives;
         Extra extra;
@@ -136,7 +136,7 @@ namespace kicad::board {
         friend bool operator==(const Padstack&, const Padstack&) = default;
     };
 
-    /// `(sim_electrical_type source|sink)`, from board::versions::pad_simulation
+    /// `(sim_electrical_type source|sink)`, from board::versions::padSimulation
     /// (refused by the written format).
     enum class PadSimulationType {
         Source,
@@ -155,40 +155,40 @@ namespace kicad::board {
         std::optional<NetRef> net;
         std::optional<std::string> pinfunction;
         std::optional<std::string> pintype;
-        std::optional<double> roundrect_rratio;
-        std::optional<double> chamfer_ratio;
+        std::optional<double> roundrectRratio;
+        std::optional<double> chamferRatio;
         std::optional<ChamferCorners> chamfer;
-        std::optional<Point> rect_delta;  ///< `(rect_delta DX DY)`
-        std::optional<double> die_length;
-        std::optional<double> die_delay;  ///< Picoseconds.
-        /// A `die_delay` read from a file before versions::die_delay_time,
+        std::optional<Point> rectDelta;  ///< `(rect_delta DX DY)`
+        std::optional<double> dieLength;
+        std::optional<double> dieDelay;  ///< Picoseconds.
+        /// A `die_delay` read from a file before versions::dieDelayTime,
         /// where it is a length in millimetres.  There is no lossless conversion
         /// to picoseconds, so a pad holding one cannot be written.
-        std::optional<double> legacy_die_delay_length;
+        std::optional<double> legacyDieDelayLength;
         std::optional<double> clearance;
-        std::optional<double> solder_mask_margin;
-        std::optional<double> solder_paste_margin;
-        std::optional<double> solder_paste_margin_ratio;
+        std::optional<double> solderMaskMargin;
+        std::optional<double> solderPasteMargin;
+        std::optional<double> solderPasteMarginRatio;
         /// -1 inherited, 0 none, 1 thermal, 2 solid, 3 through-hole-only thermal.
         /// Other values are refused by strict reading and writing; -1 is not
         /// written.
-        std::optional<std::int64_t> zone_connect;
-        std::optional<StringList> zone_layer_connections;
+        std::optional<std::int64_t> zoneConnect;
+        std::optional<StringList> zoneLayerConnections;
         /// `thermal_bridge_width`; `thermal_width` is read as its legacy spelling.
-        std::optional<double> thermal_bridge_width;
-        std::optional<double> thermal_bridge_angle;
-        std::optional<double> thermal_gap;
-        std::optional<bool> remove_unused_layers;
-        std::optional<bool> keep_end_layers;
+        std::optional<double> thermalBridgeWidth;
+        std::optional<double> thermalBridgeAngle;
+        std::optional<double> thermalGap;
+        std::optional<bool> removeUnusedLayers;
+        std::optional<bool> keepEndLayers;
         std::optional<LayerSpanDrill> backdrill;
-        std::optional<LayerSpanDrill> tertiary_drill;
-        std::optional<PostMachining> front_post_machining;
-        std::optional<PostMachining> back_post_machining;
+        std::optional<LayerSpanDrill> tertiaryDrill;
+        std::optional<PostMachining> frontPostMachining;
+        std::optional<PostMachining> backPostMachining;
         std::optional<bool> locked;
         std::optional<Uuid> uuid;
         std::optional<PadProperty> property;
-        CustomProperties custom_properties;
-        std::optional<PadSimulationType> sim_electrical_type;
+        CustomProperties customProperties;
+        std::optional<PadSimulationType> simElectricalType;
         std::optional<std::vector<PadPrimitive>> primitives;  ///< Custom-pad primitives.
         std::optional<Padstack> padstack;
         Extra extra;

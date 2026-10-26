@@ -21,7 +21,7 @@
 #include "kicad/common.hpp"
 #include "kicad/jobset/entries.hpp"
 #include "kicad/jobset/job.hpp"
-#include "kicad/jobset/kept_record.hpp"
+#include "kicad/jobset/keptRecord.hpp"
 #include "kicad/jobset/output.hpp"
 #include "kicad/jobset/versions.hpp"
 
@@ -34,51 +34,51 @@ namespace kicad {
         Jobset() = default;
 
         /// `meta.version`: the schema version read (or jobset::versions::current).
-        [[nodiscard]] std::int64_t version() const noexcept { return version_; }
+        [[nodiscard]] std::int64_t version() const noexcept { return _version; }
 
-        [[nodiscard]] std::int64_t& version() noexcept { return version_; }
+        [[nodiscard]] std::int64_t& version() noexcept { return _version; }
 
-        void set_version(std::int64_t value) noexcept { version_ = value; }
+        void setVersion(std::int64_t value) noexcept { _version = value; }
 
         /// Unknown members of `meta`.
-        [[nodiscard]] const Json& meta_extra() const noexcept { return meta_extra_; }
+        [[nodiscard]] const Json& metaExtra() const noexcept { return _metaExtra; }
 
-        [[nodiscard]] Json& meta_extra() noexcept { return meta_extra_; }
+        [[nodiscard]] Json& metaExtra() noexcept { return _metaExtra; }
 
-        void set_meta_extra(Json value) { meta_extra_ = std::move(value); }
+        void setMetaExtra(Json value) { _metaExtra = std::move(value); }
 
-        [[nodiscard]] const std::vector<jobset::JobEntry>& jobs() const noexcept { return jobs_; }
+        [[nodiscard]] const std::vector<jobset::JobEntry>& jobs() const noexcept { return _jobs; }
 
-        [[nodiscard]] std::vector<jobset::JobEntry>& jobs() noexcept { return jobs_; }
+        [[nodiscard]] std::vector<jobset::JobEntry>& jobs() noexcept { return _jobs; }
 
-        void set_jobs(std::vector<jobset::JobEntry> value) { jobs_ = std::move(value); }
+        void setJobs(std::vector<jobset::JobEntry> value) { _jobs = std::move(value); }
 
-        [[nodiscard]] const std::vector<jobset::OutputEntry>& outputs() const noexcept { return outputs_; }
+        [[nodiscard]] const std::vector<jobset::OutputEntry>& outputs() const noexcept { return _outputs; }
 
-        [[nodiscard]] std::vector<jobset::OutputEntry>& outputs() noexcept { return outputs_; }
+        [[nodiscard]] std::vector<jobset::OutputEntry>& outputs() noexcept { return _outputs; }
 
-        void set_outputs(std::vector<jobset::OutputEntry> value) { outputs_ = std::move(value); }
+        void setOutputs(std::vector<jobset::OutputEntry> value) { _outputs = std::move(value); }
 
-        [[nodiscard]] const Json& extra() const noexcept { return extra_; }
+        [[nodiscard]] const Json& extra() const noexcept { return _extra; }
 
-        [[nodiscard]] Json& extra() noexcept { return extra_; }
+        [[nodiscard]] Json& extra() noexcept { return _extra; }
 
-        void set_extra(Json value) { extra_ = std::move(value); }
+        void setExtra(Json value) { _extra = std::move(value); }
 
         /// The interpreted job with this id (the first, if lenient reading kept
         /// duplicates), or nullptr.
-        [[nodiscard]] const jobset::Job* find_job(const Uuid& id) const noexcept;
+        [[nodiscard]] const jobset::Job* findJob(const Uuid& id) const noexcept;
 
         friend bool operator==(const Jobset&, const Jobset&) = default;
 
     private:
         explicit Jobset(detail::Blank) {}
 
-        std::int64_t version_ = jobset::versions::current;
-        Json meta_extra_ = Json::object();
-        std::vector<jobset::JobEntry> jobs_;
-        std::vector<jobset::OutputEntry> outputs_;
-        Json extra_ = Json::object();
+        std::int64_t _version = jobset::versions::current;
+        Json _metaExtra = Json::object();
+        std::vector<jobset::JobEntry> _jobs;
+        std::vector<jobset::OutputEntry> _outputs;
+        Json _extra = Json::object();
 
         friend struct detail::DocumentAccess;
     };
@@ -87,6 +87,6 @@ namespace kicad {
     /// in jobs order when `only` is empty, otherwise each listed id that names a
     /// job, in `only` order and repeated as often as it is listed.  Kept records
     /// are never selected.
-    [[nodiscard]] std::vector<const jobset::Job*> selected_jobs(const Jobset& jobset, const jobset::Output& output);
+    [[nodiscard]] std::vector<const jobset::Job*> selectedJobs(const Jobset& jobset, const jobset::Output& output);
 
 }  // namespace kicad

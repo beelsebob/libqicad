@@ -19,18 +19,18 @@ namespace kicad::board {
     /// The members of one stackup section: a whole copper, mask or silk layer,
     /// or one section of a dielectric (see StackupLayer::sublayers).
     /// `spec_frequency` and `dielectric_model` begin at
-    /// board::versions::dielectric_models and are refused by the written format.
+    /// board::versions::dielectricModels and are refused by the written format.
     struct StackupSublayer {
         std::optional<std::string> color;  ///< A colour name, or `#RRGGBBAA`.
         std::optional<double> thickness;
         /// `(thickness T locked)`: the thickness is fixed when the stackup is
         /// recalculated.
-        bool thickness_locked = false;
+        bool thicknessLocked = false;
         std::optional<std::string> material;
-        std::optional<double> epsilon_r;
-        std::optional<double> loss_tangent;
-        std::optional<double> spec_frequency;  ///< Hz
-        std::optional<DielectricModel> dielectric_model;
+        std::optional<double> epsilonR;
+        std::optional<double> lossTangent;
+        std::optional<double> specFrequency;  ///< Hz
+        std::optional<DielectricModel> dielectricModel;
         Extra extra;
 
         friend bool operator==(const StackupSublayer&, const StackupSublayer&) = default;
@@ -62,11 +62,11 @@ namespace kicad::board {
     /// [(edge_connector E)] [(castellated_pads B)] [(edge_plating B)])`
     struct Stackup {
         std::vector<StackupLayer> layers;
-        std::optional<std::string> copper_finish;
-        std::optional<bool> dielectric_constraints;
-        std::optional<EdgeConnector> edge_connector;
-        std::optional<bool> castellated_pads;
-        std::optional<bool> edge_plating;
+        std::optional<std::string> copperFinish;
+        std::optional<bool> dielectricConstraints;
+        std::optional<EdgeConnector> edgeConnector;
+        std::optional<bool> castellatedPads;
+        std::optional<bool> edgePlating;
         Extra extra;
 
         friend bool operator==(const Stackup&, const Stackup&) = default;
@@ -88,18 +88,18 @@ namespace kicad::board {
     /// kept in `extra`.
     struct Setup {
         std::optional<Stackup> stackup;
-        std::optional<double> pad_to_mask_clearance;
-        std::optional<double> solder_mask_min_width;
-        std::optional<double> pad_to_paste_clearance;
-        std::optional<double> pad_to_paste_clearance_ratio;
-        std::optional<bool> allow_soldermask_bridges_in_footprints;
+        std::optional<double> padToMaskClearance;
+        std::optional<double> solderMaskMinWidth;
+        std::optional<double> padToPasteClearance;
+        std::optional<double> padToPasteClearanceRatio;
+        std::optional<bool> allowSoldermaskBridgesInFootprints;
         std::optional<ViaProtection> tenting;
         std::optional<ViaProtection> covering;
         std::optional<ViaProtection> plugging;
         std::optional<bool> capping;
         std::optional<bool> filling;
-        std::optional<Point> aux_axis_origin;
-        std::optional<Point> grid_origin;
+        std::optional<Point> auxAxisOrigin;
+        std::optional<Point> gridOrigin;
         Extra extra;
 
         friend bool operator==(const Setup&, const Setup&) = default;

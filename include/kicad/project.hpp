@@ -16,19 +16,19 @@
 #include <vector>
 
 #include "kicad/common.hpp"
-#include "kicad/project/board_defaults.hpp"
-#include "kicad/project/board_export_settings.hpp"
-#include "kicad/project/board_settings.hpp"
-#include "kicad/project/board_view_settings.hpp"
-#include "kicad/project/component_class_settings.hpp"
-#include "kicad/project/design_settings.hpp"
-#include "kicad/project/erc_settings.hpp"
-#include "kicad/project/legacy_entry.hpp"
-#include "kicad/project/library_settings.hpp"
-#include "kicad/project/net_settings.hpp"
-#include "kicad/project/pcbnew_settings.hpp"
-#include "kicad/project/schematic_settings.hpp"
-#include "kicad/project/tuning_profiles.hpp"
+#include "kicad/project/boardDefaults.hpp"
+#include "kicad/project/boardExportSettings.hpp"
+#include "kicad/project/boardSettings.hpp"
+#include "kicad/project/boardViewSettings.hpp"
+#include "kicad/project/componentClassSettings.hpp"
+#include "kicad/project/designSettings.hpp"
+#include "kicad/project/ercSettings.hpp"
+#include "kicad/project/legacyEntry.hpp"
+#include "kicad/project/librarySettings.hpp"
+#include "kicad/project/netSettings.hpp"
+#include "kicad/project/pcbnewSettings.hpp"
+#include "kicad/project/schematicSettings.hpp"
+#include "kicad/project/tuningProfiles.hpp"
 #include "kicad/project/versions.hpp"
 
 namespace kicad {
@@ -40,119 +40,119 @@ namespace kicad {
         /// current schema version, empty `text_variables`, and `net_settings`.
         Project();
 
-        [[nodiscard]] const std::optional<Meta>& meta() const noexcept { return meta_; }
+        [[nodiscard]] const std::optional<Meta>& meta() const noexcept { return _meta; }
 
-        [[nodiscard]] std::optional<Meta>& meta() noexcept { return meta_; }
+        [[nodiscard]] std::optional<Meta>& meta() noexcept { return _meta; }
 
-        void set_meta(std::optional<Meta> value) { meta_ = std::move(value); }
-
-        /// Legacy; retain, need not create.
-        [[nodiscard]] const std::optional<std::vector<project::LegacyEntry>>& sheets() const noexcept { return sheets_; }
-
-        [[nodiscard]] std::optional<std::vector<project::LegacyEntry>>& sheets() noexcept { return sheets_; }
-
-        void set_sheets(std::optional<std::vector<project::LegacyEntry>> value) { sheets_ = std::move(value); }
+        void setMeta(std::optional<Meta> value) { _meta = std::move(value); }
 
         /// Legacy; retain, need not create.
-        [[nodiscard]] const std::optional<std::vector<project::LegacyEntry>>& boards() const noexcept { return boards_; }
+        [[nodiscard]] const std::optional<std::vector<project::LegacyEntry>>& sheets() const noexcept { return _sheets; }
 
-        [[nodiscard]] std::optional<std::vector<project::LegacyEntry>>& boards() noexcept { return boards_; }
+        [[nodiscard]] std::optional<std::vector<project::LegacyEntry>>& sheets() noexcept { return _sheets; }
 
-        void set_boards(std::optional<std::vector<project::LegacyEntry>> value) { boards_ = std::move(value); }
+        void setSheets(std::optional<std::vector<project::LegacyEntry>> value) { _sheets = std::move(value); }
 
-        [[nodiscard]] const std::optional<StringMap>& text_variables() const noexcept { return text_variables_; }
+        /// Legacy; retain, need not create.
+        [[nodiscard]] const std::optional<std::vector<project::LegacyEntry>>& boards() const noexcept { return _boards; }
 
-        [[nodiscard]] std::optional<StringMap>& text_variables() noexcept { return text_variables_; }
+        [[nodiscard]] std::optional<std::vector<project::LegacyEntry>>& boards() noexcept { return _boards; }
 
-        void set_text_variables(std::optional<StringMap> value) { text_variables_ = std::move(value); }
+        void setBoards(std::optional<std::vector<project::LegacyEntry>> value) { _boards = std::move(value); }
 
-        [[nodiscard]] const std::optional<project::LibrarySettings>& libraries() const noexcept { return libraries_; }
+        [[nodiscard]] const std::optional<StringMap>& textVariables() const noexcept { return _textVariables; }
 
-        [[nodiscard]] std::optional<project::LibrarySettings>& libraries() noexcept { return libraries_; }
+        [[nodiscard]] std::optional<StringMap>& textVariables() noexcept { return _textVariables; }
 
-        void set_libraries(std::optional<project::LibrarySettings> value) { libraries_ = std::move(value); }
+        void setTextVariables(std::optional<StringMap> value) { _textVariables = std::move(value); }
 
-        [[nodiscard]] const std::optional<project::CvpcbSettings>& cvpcb() const noexcept { return cvpcb_; }
+        [[nodiscard]] const std::optional<project::LibrarySettings>& libraries() const noexcept { return _libraries; }
 
-        [[nodiscard]] std::optional<project::CvpcbSettings>& cvpcb() noexcept { return cvpcb_; }
+        [[nodiscard]] std::optional<project::LibrarySettings>& libraries() noexcept { return _libraries; }
 
-        void set_cvpcb(std::optional<project::CvpcbSettings> value) { cvpcb_ = std::move(value); }
+        void setLibraries(std::optional<project::LibrarySettings> value) { _libraries = std::move(value); }
 
-        [[nodiscard]] const std::optional<project::SchematicSettings>& schematic() const noexcept { return schematic_; }
+        [[nodiscard]] const std::optional<project::CvpcbSettings>& cvpcb() const noexcept { return _cvpcb; }
 
-        [[nodiscard]] std::optional<project::SchematicSettings>& schematic() noexcept { return schematic_; }
+        [[nodiscard]] std::optional<project::CvpcbSettings>& cvpcb() noexcept { return _cvpcb; }
 
-        void set_schematic(std::optional<project::SchematicSettings> value) { schematic_ = std::move(value); }
+        void setCvpcb(std::optional<project::CvpcbSettings> value) { _cvpcb = std::move(value); }
 
-        [[nodiscard]] const std::optional<project::ErcSettings>& erc() const noexcept { return erc_; }
+        [[nodiscard]] const std::optional<project::SchematicSettings>& schematic() const noexcept { return _schematic; }
 
-        [[nodiscard]] std::optional<project::ErcSettings>& erc() noexcept { return erc_; }
+        [[nodiscard]] std::optional<project::SchematicSettings>& schematic() noexcept { return _schematic; }
 
-        void set_erc(std::optional<project::ErcSettings> value) { erc_ = std::move(value); }
+        void setSchematic(std::optional<project::SchematicSettings> value) { _schematic = std::move(value); }
 
-        [[nodiscard]] const std::optional<project::NetSettings>& net_settings() const noexcept { return net_settings_; }
+        [[nodiscard]] const std::optional<project::ErcSettings>& erc() const noexcept { return _erc; }
 
-        [[nodiscard]] std::optional<project::NetSettings>& net_settings() noexcept { return net_settings_; }
+        [[nodiscard]] std::optional<project::ErcSettings>& erc() noexcept { return _erc; }
 
-        void set_net_settings(std::optional<project::NetSettings> value) { net_settings_ = std::move(value); }
+        void setErc(std::optional<project::ErcSettings> value) { _erc = std::move(value); }
 
-        [[nodiscard]] const std::optional<project::ComponentClassSettings>& component_class_settings() const noexcept { return component_class_settings_; }
+        [[nodiscard]] const std::optional<project::NetSettings>& netSettings() const noexcept { return _netSettings; }
 
-        [[nodiscard]] std::optional<project::ComponentClassSettings>& component_class_settings() noexcept { return component_class_settings_; }
+        [[nodiscard]] std::optional<project::NetSettings>& netSettings() noexcept { return _netSettings; }
 
-        void set_component_class_settings(std::optional<project::ComponentClassSettings> value) { component_class_settings_ = std::move(value); }
+        void setNetSettings(std::optional<project::NetSettings> value) { _netSettings = std::move(value); }
 
-        [[nodiscard]] const std::optional<project::TuningProfiles>& tuning_profiles() const noexcept { return tuning_profiles_; }
+        [[nodiscard]] const std::optional<project::ComponentClassSettings>& componentClassSettings() const noexcept { return _componentClassSettings; }
 
-        [[nodiscard]] std::optional<project::TuningProfiles>& tuning_profiles() noexcept { return tuning_profiles_; }
+        [[nodiscard]] std::optional<project::ComponentClassSettings>& componentClassSettings() noexcept { return _componentClassSettings; }
 
-        void set_tuning_profiles(std::optional<project::TuningProfiles> value) { tuning_profiles_ = std::move(value); }
+        void setComponentClassSettings(std::optional<project::ComponentClassSettings> value) { _componentClassSettings = std::move(value); }
+
+        [[nodiscard]] const std::optional<project::TuningProfiles>& tuningProfiles() const noexcept { return _tuningProfiles; }
+
+        [[nodiscard]] std::optional<project::TuningProfiles>& tuningProfiles() noexcept { return _tuningProfiles; }
+
+        void setTuningProfiles(std::optional<project::TuningProfiles> value) { _tuningProfiles = std::move(value); }
 
         /// Obsolete; retained verbatim.
-        [[nodiscard]] const std::optional<Json>& time_domain_parameters() const noexcept { return time_domain_parameters_; }
+        [[nodiscard]] const std::optional<Json>& timeDomainParameters() const noexcept { return _timeDomainParameters; }
 
-        [[nodiscard]] std::optional<Json>& time_domain_parameters() noexcept { return time_domain_parameters_; }
+        [[nodiscard]] std::optional<Json>& timeDomainParameters() noexcept { return _timeDomainParameters; }
 
-        void set_time_domain_parameters(std::optional<Json> value) { time_domain_parameters_ = std::move(value); }
+        void setTimeDomainParameters(std::optional<Json> value) { _timeDomainParameters = std::move(value); }
 
-        [[nodiscard]] const std::optional<project::BoardSettings>& board() const noexcept { return board_; }
+        [[nodiscard]] const std::optional<project::BoardSettings>& board() const noexcept { return _board; }
 
-        [[nodiscard]] std::optional<project::BoardSettings>& board() noexcept { return board_; }
+        [[nodiscard]] std::optional<project::BoardSettings>& board() noexcept { return _board; }
 
-        void set_board(std::optional<project::BoardSettings> value) { board_ = std::move(value); }
+        void setBoard(std::optional<project::BoardSettings> value) { _board = std::move(value); }
 
-        [[nodiscard]] const std::optional<project::PcbnewSettings>& pcbnew() const noexcept { return pcbnew_; }
+        [[nodiscard]] const std::optional<project::PcbnewSettings>& pcbnew() const noexcept { return _pcbnew; }
 
-        [[nodiscard]] std::optional<project::PcbnewSettings>& pcbnew() noexcept { return pcbnew_; }
+        [[nodiscard]] std::optional<project::PcbnewSettings>& pcbnew() noexcept { return _pcbnew; }
 
-        void set_pcbnew(std::optional<project::PcbnewSettings> value) { pcbnew_ = std::move(value); }
+        void setPcbnew(std::optional<project::PcbnewSettings> value) { _pcbnew = std::move(value); }
 
-        [[nodiscard]] const Json& extra() const noexcept { return extra_; }
+        [[nodiscard]] const Json& extra() const noexcept { return _extra; }
 
-        [[nodiscard]] Json& extra() noexcept { return extra_; }
+        [[nodiscard]] Json& extra() noexcept { return _extra; }
 
-        void set_extra(Json value) { extra_ = std::move(value); }
+        void setExtra(Json value) { _extra = std::move(value); }
 
         friend bool operator==(const Project&, const Project&) = default;
 
     private:
         explicit Project(detail::Blank) {}
 
-        std::optional<Meta> meta_;
-        std::optional<std::vector<project::LegacyEntry>> sheets_;
-        std::optional<std::vector<project::LegacyEntry>> boards_;
-        std::optional<StringMap> text_variables_;
-        std::optional<project::LibrarySettings> libraries_;
-        std::optional<project::CvpcbSettings> cvpcb_;
-        std::optional<project::SchematicSettings> schematic_;
-        std::optional<project::ErcSettings> erc_;
-        std::optional<project::NetSettings> net_settings_;
-        std::optional<project::ComponentClassSettings> component_class_settings_;
-        std::optional<project::TuningProfiles> tuning_profiles_;
-        std::optional<Json> time_domain_parameters_;
-        std::optional<project::BoardSettings> board_;
-        std::optional<project::PcbnewSettings> pcbnew_;
-        Json extra_ = Json::object();
+        std::optional<Meta> _meta;
+        std::optional<std::vector<project::LegacyEntry>> _sheets;
+        std::optional<std::vector<project::LegacyEntry>> _boards;
+        std::optional<StringMap> _textVariables;
+        std::optional<project::LibrarySettings> _libraries;
+        std::optional<project::CvpcbSettings> _cvpcb;
+        std::optional<project::SchematicSettings> _schematic;
+        std::optional<project::ErcSettings> _erc;
+        std::optional<project::NetSettings> _netSettings;
+        std::optional<project::ComponentClassSettings> _componentClassSettings;
+        std::optional<project::TuningProfiles> _tuningProfiles;
+        std::optional<Json> _timeDomainParameters;
+        std::optional<project::BoardSettings> _board;
+        std::optional<project::PcbnewSettings> _pcbnew;
+        Json _extra = Json::object();
 
         friend struct detail::DocumentAccess;
     };

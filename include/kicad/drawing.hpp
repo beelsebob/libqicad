@@ -98,7 +98,7 @@ namespace kicad {
         std::optional<double> height;  ///< `size` first value
         std::optional<double> width;   ///< `size` second value
         std::optional<std::string> face;
-        std::optional<double> line_spacing;
+        std::optional<double> lineSpacing;
         std::optional<double> thickness;
         std::optional<bool> bold;
         std::optional<bool> italic;
@@ -160,7 +160,7 @@ namespace kicad {
         std::string name;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
-        std::optional<std::string> lib_id;
+        std::optional<std::string> libId;
         UuidList members;  ///< Object UUIDs; unresolved references are allowed.
         Extra extra;       ///< Custom properties and other members.
 

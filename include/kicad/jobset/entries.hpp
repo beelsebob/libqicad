@@ -4,7 +4,7 @@
 #include <variant>
 
 #include "kicad/jobset/job.hpp"
-#include "kicad/jobset/kept_record.hpp"
+#include "kicad/jobset/keptRecord.hpp"
 #include "kicad/jobset/output.hpp"
 
 namespace kicad::jobset {

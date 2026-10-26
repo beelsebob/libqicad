@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate src/detail/unicode_tables.inc from Python's unicodedata module.
+"""Generate src/detail/unicodeTables.inc from Python's unicodedata module.
 
 The tables support canonical caseless comparison of names
 (NFD(casefold(NFD(text)))), which is used only for portability warnings:
@@ -9,7 +9,7 @@ The tables support canonical caseless comparison of names
   * canonical combining classes, as ranges,
   * full case folding.
 
-Usage: tools/gen_unicode_tables.py > src/detail/unicode_tables.inc
+Usage: tools/gen_unicode_tables.py > src/detail/unicodeTables.inc
 """
 import sys
 import unicodedata

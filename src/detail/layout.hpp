@@ -45,10 +45,10 @@ namespace kicad::detail::layout {
         /// The whole node: [begin, end).
         std::size_t begin = 0;
         std::size_t end = 0;
-        /// Containers: the opening part [begin, open_end) (such as `(head`, `{`
-        /// or `"key": `) and the closing part [close_begin, end) (such as `)`).
-        std::size_t open_end = 0;
-        std::size_t close_begin = 0;
+        /// Containers: the opening part [begin, openEnd) (such as `(head`, `{`
+        /// or `"key": `) and the closing part [closeBegin, end) (such as `)`).
+        std::size_t openEnd = 0;
+        std::size_t closeBegin = 0;
         /// What the node is: scalars by value, containers by their opening part.
         std::string key;
         /// Children are aligned within groups of the same group key.
@@ -63,7 +63,7 @@ namespace kicad::detail::layout {
     };
 
     /// The library tables' S-expressions have a lexical profile of their own (see
-    /// library_table.cpp), so their span trees come from their own lexer.
+    /// libraryTable.cpp), so their span trees come from their own lexer.
     enum class Syntax {
         Sexpr,
         Json,
@@ -73,35 +73,35 @@ namespace kicad::detail::layout {
     struct LayoutSyntax {
         Syntax syntax = Syntax::Sexpr;
         /// S-expressions: the format's lexical options.
-        sexpr::ParseOptions sexpr_options{};
+        sexpr::ParseOptions sexprOptions{};
         /// S-expressions: `|` is a token of its own inside unquoted atoms (the
         /// board and footprint rule from format 20240706).
-        bool split_bars = false;
+        bool splitBars = false;
         /// JSON: whether `//` and `/* */` comments are accepted.
-        bool json_comments = false;
+        bool jsonComments = false;
     };
 
     /// The span tree of a whole document: a container whose children are the
     /// top-level nodes (S-expressions) or the root value (JSON).  Nothing when the
     /// text cannot be parsed.
-    std::optional<SpanNode> parse_spans(std::string_view text, const LayoutSyntax& syntax);
+    std::optional<SpanNode> parseSpans(std::string_view text, const LayoutSyntax& syntax);
 
     /// The S-expression span tree (implemented beside the S-expression parser).
-    std::optional<SpanNode> sexpr_spans(std::string_view text, const sexpr::ParseOptions& options, bool split_bars);
+    std::optional<SpanNode> sexprSpans(std::string_view text, const sexpr::ParseOptions& options, bool splitBars);
 
     /// The library-table span tree (implemented beside the library-table lexer).
-    std::optional<SpanNode> library_table_spans(std::string_view text);
+    std::optional<SpanNode> libraryTableSpans(std::string_view text);
 
-    /// `canonical` laid out like `base`.  With `base_order`, children keep the
+    /// `canonical` laid out like `base`.  With `baseOrder`, children keep the
     /// order they have in `base`; otherwise the order they have in `canonical`.
     /// Nothing when either text cannot be parsed.
-    std::optional<std::string> merge(std::string_view base, std::string_view canonical, const LayoutSyntax& syntax, bool base_order);
+    std::optional<std::string> merge(std::string_view base, std::string_view canonical, const LayoutSyntax& syntax, bool baseOrder);
 
-    /// A `read` for preserving_text from a format's parse function
+    /// A `read` for preservingText from a format's parse function
     /// `(text, ReadOptions) -> Result<ReadResult<Model>>`: lenient, so that the
     /// comparison does not depend on how strict the write was.
     template <class Parse>
-    auto lenient_reader(Parse parse) {
+    auto lenientReader(Parse parse) {
         return [parse](std::string_view text) {
             auto result = parse(text, ReadOptions{.validation = Validation::Lenient});
             using Model = std::decay_t<decltype(result->value)>;
@@ -110,15 +110,15 @@ namespace kicad::detail::layout {
     }
 
     /// The lexical profiles the writers use.
-    inline LayoutSyntax json_syntax(bool comments) {
-        return LayoutSyntax{.syntax = Syntax::Json, .json_comments = comments};
+    inline LayoutSyntax jsonSyntax(bool comments) {
+        return LayoutSyntax{.syntax = Syntax::Json, .jsonComments = comments};
     }
 
-    inline LayoutSyntax sexpr_syntax(const sexpr::ParseOptions& options = {}, bool split_bars = false) {
-        return LayoutSyntax{.syntax = Syntax::Sexpr, .sexpr_options = options, .split_bars = split_bars};
+    inline LayoutSyntax sexprSyntax(const sexpr::ParseOptions& options = {}, bool splitBars = false) {
+        return LayoutSyntax{.syntax = Syntax::Sexpr, .sexprOptions = options, .splitBars = splitBars};
     }
 
-    inline LayoutSyntax library_table_syntax() {
+    inline LayoutSyntax libraryTableSyntax() {
         return LayoutSyntax{.syntax = Syntax::LibraryTable};
     }
 
@@ -128,8 +128,8 @@ namespace kicad::detail::layout {
     /// (std::optional<Model>, compared with ==); a merged candidate is used only
     /// when it reads as exactly what `canonical` reads as.
     template <class Read>
-    std::string preserving_text(const std::filesystem::path& path, std::string canonical, const WriteOptions& options, const LayoutSyntax& syntax,
-                                const Read& read) {
+    std::string preservingText(const std::filesystem::path& path, std::string canonical, const WriteOptions& options, const LayoutSyntax& syntax,
+                               const Read& read) {
         if (options.normalize) {
             return canonical;
         }
@@ -137,7 +137,7 @@ namespace kicad::detail::layout {
         if (!std::filesystem::is_regular_file(path, ec)) {
             return canonical;
         }
-        auto base = read_file(path);
+        auto base = readFile(path);
         if (!base || *base == canonical) {
             return canonical;
         }
@@ -145,8 +145,8 @@ namespace kicad::detail::layout {
         if (!reference) {
             return canonical;
         }
-        for (const bool base_order : {true, false}) {
-            auto candidate = merge(*base, canonical, syntax, base_order);
+        for (const bool baseOrder : {true, false}) {
+            auto candidate = merge(*base, canonical, syntax, baseOrder);
             if (!candidate) {
                 return canonical;
             }

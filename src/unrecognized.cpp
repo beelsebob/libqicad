@@ -5,11 +5,11 @@
 namespace kicad {
 
     const std::string& Unrecognized::name() const noexcept {
-        return form_->name;
+        return _form->name;
     }
 
     std::string Unrecognized::text() const {
-        auto text = sexpr::write({form_->node}, sexpr::WriteStyle{.indent = -1, .line_width = 0});
+        auto text = sexpr::write({_form->node}, sexpr::WriteStyle{.indent = -1, .lineWidth = 0});
         if (!text) {
             return {};
         }
@@ -20,7 +20,7 @@ namespace kicad {
     }
 
     bool operator==(const Unrecognized& a, const Unrecognized& b) {
-        return a.form_ == b.form_ || a.form_->node == b.form_->node;
+        return a._form == b._form || a._form->node == b._form->node;
     }
 
 }  // namespace kicad

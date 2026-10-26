@@ -8,7 +8,7 @@
 
 #include "kicad/drawing.hpp"
 #include "kicad/worksheet/coordinate.hpp"
-#include "kicad/worksheet/item_base.hpp"
+#include "kicad/worksheet/itemBase.hpp"
 
 namespace kicad::worksheet {
 
@@ -18,7 +18,7 @@ namespace kicad::worksheet {
         std::optional<Coordinate> start;
         std::optional<Coordinate> end;
         /// `(linewidth W)`: absent means the setup line width.
-        std::optional<double> line_width;
+        std::optional<double> lineWidth;
 
         friend bool operator==(const Line&, const Line&) = default;
     };
@@ -28,7 +28,7 @@ namespace kicad::worksheet {
     struct Rect : ItemBase {
         std::optional<Coordinate> start;
         std::optional<Coordinate> end;
-        std::optional<double> line_width;
+        std::optional<double> lineWidth;
 
         friend bool operator==(const Rect&, const Rect&) = default;
     };
@@ -40,7 +40,7 @@ namespace kicad::worksheet {
         std::optional<Coordinate> pos;
         std::optional<double> rotation;
         /// `(linewidth W)`: the outline; absent means 0 (no setup default).
-        std::optional<double> line_width;
+        std::optional<double> lineWidth;
         std::vector<std::vector<Point>> contours;
 
         friend bool operator==(const Polygon&, const Polygon&) = default;

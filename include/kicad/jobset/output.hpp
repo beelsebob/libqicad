@@ -15,14 +15,14 @@ namespace kicad::jobset {
         Archive,  ///< "archive": package each selected job's output tree into a ZIP archive.
     };
 
-    [[nodiscard]] std::string_view to_string(OutputType type) noexcept;
+    [[nodiscard]] std::string_view toString(OutputType type) noexcept;
 
     /// One `outputs[]` record of a known type.
     struct Output {
         Uuid id;  ///< Unique among the outputs.
         /// The record had no id (older development files) and `id` was allocated
         /// on reading.  The allocated id is what the writer emits.
-        bool id_allocated = false;
+        bool idAllocated = false;
         OutputType type = OutputType::Folder;
         /// Job ids to run, in order; absent on reading means empty.  Empty selects
         /// every job in jobs order.  An id of no job is a dangling selection: kept
@@ -34,17 +34,17 @@ namespace kicad::jobset {
         std::string description;
         /// `settings.output_path`: the destination directory or archive, with
         /// project variables unexpanded.  Strict writing refuses it absent or empty.
-        std::optional<std::string> output_path;
+        std::optional<std::string> outputPath;
         /// `settings.format` of an archive, as read; absent means "zip", which is
         /// the only format KiCad currently produces.  Any string is kept.  An
         /// archive member only: strict writing refuses it on a folder.
         std::optional<std::string> format;
 
         /// The archive format in effect: `format`, or "zip" when absent.
-        [[nodiscard]] std::string archive_format() const { return format.value_or("zip"); }
+        [[nodiscard]] std::string archiveFormat() const { return format.value_or("zip"); }
 
         /// Unknown members of `settings`.
-        Json settings_extra = Json::object();
+        Json settingsExtra = Json::object();
         Json extra = Json::object();
 
         friend bool operator==(const Output&, const Output&) = default;
@@ -52,6 +52,6 @@ namespace kicad::jobset {
 
     /// A new output of `type` with a fresh canonical id, selecting every job (an
     /// archive with format "zip").
-    [[nodiscard]] Output make_output(OutputType type, std::string output_path);
+    [[nodiscard]] Output makeOutput(OutputType type, std::string outputPath);
 
 }  // namespace kicad::jobset

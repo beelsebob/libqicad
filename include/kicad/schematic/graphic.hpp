@@ -48,25 +48,25 @@ namespace kicad::schematic {
     struct Graphic {
         Shape shape = Shape::Polyline;
         /// `(SHAPE private ...)`: library-internal artwork (symbol libraries).
-        bool is_private = false;
+        bool isPrivate = false;
         std::optional<std::vector<PathElement>> pts;
         std::optional<Point> start;
         std::optional<Point> mid;
         std::optional<Point> end;
         std::optional<Point> center;
         std::optional<double> radius;
-        std::optional<double> major_radius;
-        std::optional<double> minor_radius;
-        std::optional<double> rotation_angle;
-        std::optional<double> start_angle;
-        std::optional<double> end_angle;
+        std::optional<double> majorRadius;
+        std::optional<double> minorRadius;
+        std::optional<double> rotationAngle;
+        std::optional<double> startAngle;
+        std::optional<double> endAngle;
         std::optional<Stroke> stroke;
         std::optional<Fill> fill;
-        std::optional<LineEnding> start_shape;
-        std::optional<LineEnding> end_shape;
+        std::optional<LineEnding> startShape;
+        std::optional<LineEnding> endShape;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
-        CustomProperties custom_properties;
+        CustomProperties customProperties;
         Extra extra;
 
         friend bool operator==(const Graphic&, const Graphic&) = default;

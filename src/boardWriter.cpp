@@ -1,0 +1,1309 @@
+// Board -> S-expression tree.
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cmath>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <variant>
+
+#include "detail/board.hpp"
+#include "detail/sexprEncode.hpp"
+#include "kicad/board.hpp"
+
+namespace kicad::detail::pcb {
+
+    using sexpr::Atom;
+    using sexpr::List;
+    using sexpr::Node;
+
+    namespace {
+
+        /// Board forms on top of the shared list builders.
+        class Encoder : public sx::Encoder {
+        public:
+            List net(const board::NetRef& n) {
+                if (n.code) {
+                    fail(ErrorCode::ConversionRefused, "net code " + std::to_string(*n.code) +
+                                                           " is an unresolved legacy reference with no current representation (written as (net " +
+                                                           std::to_string(*n.code) + ") it would name a net \"" + std::to_string(*n.code) + "\")");
+                }
+                return stringForm("net", n.name);
+            }
+
+            List referencePoint(const board::ReferencePoint& p) {
+                List l("point");
+                l.add(pointForm("at", p.at));
+                optNumber(l, "size", p.size);
+                optString(l, "layer", p.layer);
+                uuid(l, p.uuid);
+                custom(l, p.customProperties);
+                extra(l, p.extra);
+                return l;
+            }
+
+            List fill(const board::Fill& f) {
+                List l("fill");
+                if (f.type) {
+                    static constexpr std::array<std::string_view, 5> names = {"yes", "no", "hatch", "reverse_hatch", "cross_hatch"};
+                    l.symbol(pick(names, *f.type));
+                }
+                extra(l, f.extra);
+                return l;
+            }
+
+            void textAttributes(List& l, const board::TextAttributes& t) {
+                if (t.at) {
+                    l.add(placement(*t.at));
+                }
+                optString(l, "layer", t.layer);
+                optBool(l, "hide", t.hide);
+                optBool(l, "locked", t.locked);
+                optBool(l, "unlocked", t.unlocked);
+                uuid(l, t.uuid);
+                if (t.effects) {
+                    l.add(effects(*t.effects));
+                }
+            }
+
+            /// `primitive`: a custom pad's primitive, whose line width is written as a
+            /// direct `(width W)` when its stroke has nothing more.
+            List graphic(const board::Graphic& g, std::string_view prefix, bool primitive = false) {
+                static constexpr std::array<std::string_view, 8> kinds = {"line", "rect", "circle", "arc", "poly", "curve", "ellipse", "ellipse_arc"};
+                List l(std::string(prefix) + pick(kinds, g.shape));
+                optPoint(l, "start", g.start);
+                optPoint(l, "mid", g.mid);
+                optPoint(l, "end", g.end);
+                optPoint(l, "center", g.center);
+                optNumber(l, "radius", g.radius);
+                if (g.pts) {
+                    l.add(pts(*g.pts));
+                }
+                optNumber(l, "major_radius", g.majorRadius);
+                optNumber(l, "minor_radius", g.minorRadius);
+                optNumber(l, "rotation_angle", g.rotationAngle);
+                optNumber(l, "start_angle", g.startAngle);
+                optNumber(l, "end_angle", g.endAngle);
+                if (g.stroke && primitive && !g.stroke->type && !g.stroke->color && g.stroke->extra.empty()) {
+                    optNumber(l, "width", g.stroke->width);
+                } else if (g.stroke) {
+                    l.add(stroke(*g.stroke));
+                }
+                if (g.fill) {
+                    l.add(fill(*g.fill));
+                }
+                if (g.startShape) {
+                    l.add(lineEnding("start_shape", *g.startShape));
+                }
+                if (g.endShape) {
+                    l.add(lineEnding("end_shape", *g.endShape));
+                }
+                optBool(l, "locked", g.locked);
+                optString(l, "layer", g.layer);
+                if (g.net) {
+                    l.add(net(*g.net));
+                }
+                uuid(l, g.uuid);
+                extra(l, g.extra);
+                return l;
+            }
+
+            static List chamfer(const board::ChamferCorners& c) {
+                List ch("chamfer");
+                if (c.topLeft)
+                    ch.symbol("top_left");
+                if (c.topRight)
+                    ch.symbol("top_right");
+                if (c.bottomLeft)
+                    ch.symbol("bottom_left");
+                if (c.bottomRight)
+                    ch.symbol("bottom_right");
+                return ch;
+            }
+
+            List primitives(const std::vector<board::PadPrimitive>& items) {
+                List l("primitives");
+                for (const auto& item : items) {
+                    if (const auto* g = std::get_if<board::Graphic>(&item)) {
+                        l.add(graphic(*g, "gr_", /*primitive=*/true));
+                    } else {
+                        l.add(nodeOf(item));
+                    }
+                }
+                return l;
+            }
+
+            List padstack(const board::Padstack& p) {
+                static constexpr std::array<std::string_view, 3> modes = {"normal", "front_inner_back", "custom"};
+                static constexpr std::array<std::string_view, 6> shapes = {"circle", "rect", "oval", "trapezoid", "roundrect", "custom"};
+                List l("padstack");
+                if (p.mode) {
+                    l.add(List("mode").symbol(pick(modes, *p.mode)));
+                }
+                for (const auto& layer : p.layers) {
+                    List entry("layer");
+                    entry.string(layer.name);
+                    if (layer.shape) {
+                        entry.add(List("shape").symbol(pick(shapes, *layer.shape)));
+                    }
+                    if (layer.size) {
+                        List size("size");
+                        num(size, layer.size->width);
+                        num(size, layer.size->height);
+                        entry.add(std::move(size));
+                    }
+                    optPoint(entry, "offset", layer.offset);
+                    optPoint(entry, "rect_delta", layer.rectDelta);
+                    optNumber(entry, "roundrect_rratio", layer.roundrectRratio);
+                    optNumber(entry, "chamfer_ratio", layer.chamferRatio);
+                    if (layer.chamfer) {
+                        entry.add(chamfer(*layer.chamfer));
+                    }
+                    optNumber(entry, "thermal_bridge_width", layer.thermalBridgeWidth);
+                    optNumber(entry, "thermal_bridge_angle", layer.thermalBridgeAngle);
+                    optNumber(entry, "thermal_gap", layer.thermalGap);
+                    zoneConnect(entry, layer.zoneConnect);
+                    optNumber(entry, "clearance", layer.clearance);
+                    if (layer.primitives) {
+                        entry.add(primitives(*layer.primitives));
+                    }
+                    extra(entry, layer.extra);
+                    l.add(std::move(entry));
+                }
+                extra(l, p.extra);
+                return l;
+            }
+
+            List pad(const board::Pad& p) {
+                static constexpr std::array<std::string_view, 4> types = {"thru_hole", "smd", "connect", "np_thru_hole"};
+                static constexpr std::array<std::string_view, 6> shapes = {"circle", "rect", "oval", "trapezoid", "roundrect", "custom"};
+                List l("pad");
+                l.string(p.number);
+                l.symbol(pick(types, p.type));
+                l.symbol(pick(shapes, p.shape));
+                if (p.at) {
+                    l.add(placement(*p.at));
+                }
+                if (p.size) {
+                    List s("size");
+                    num(s, p.size->width);
+                    num(s, p.size->height);
+                    l.add(std::move(s));
+                }
+                if (p.drill) {
+                    List d("drill");
+                    if (p.drill->oval) {
+                        d.symbol("oval");
+                        num(d, p.drill->width.value_or(0.0));
+                        num(d, p.drill->height.value_or(0.0));
+                    } else if (p.drill->diameter) {
+                        num(d, *p.drill->diameter);
+                    }
+                    optPoint(d, "offset", p.drill->offset);
+                    extra(d, p.drill->extra);
+                    l.add(std::move(d));
+                }
+                if (p.layers) {
+                    l.add(stringsForm("layers", *p.layers));
+                }
+                optBool(l, "remove_unused_layers", p.removeUnusedLayers);
+                optBool(l, "keep_end_layers", p.keepEndLayers);
+                optNumber(l, "roundrect_rratio", p.roundrectRratio);
+                optNumber(l, "chamfer_ratio", p.chamferRatio);
+                if (p.chamfer) {
+                    l.add(chamfer(*p.chamfer));
+                }
+                if (p.net) {
+                    l.add(net(*p.net));
+                }
+                optString(l, "pinfunction", p.pinfunction);
+                optString(l, "pintype", p.pintype);
+                optPoint(l, "rect_delta", p.rectDelta);
+                optNumber(l, "die_length", p.dieLength);
+                optNumber(l, "die_delay", p.dieDelay);
+                if (p.legacyDieDelayLength) {
+                    fail(ErrorCode::ConversionRefused, "pad \"" + p.number + "\" has a die_delay length from a file before format " +
+                                                           std::to_string(board::versions::dieDelayTime) +
+                                                           ", which has no current representation (the current die_delay is a time)");
+                }
+                optNumber(l, "solder_mask_margin", p.solderMaskMargin);
+                optNumber(l, "solder_paste_margin", p.solderPasteMargin);
+                optNumber(l, "solder_paste_margin_ratio", p.solderPasteMarginRatio);
+                optNumber(l, "clearance", p.clearance);
+                zoneConnect(l, p.zoneConnect);
+                if (p.zoneLayerConnections) {
+                    l.add(stringsForm("zone_layer_connections", *p.zoneLayerConnections));
+                }
+                optNumber(l, "thermal_bridge_width", p.thermalBridgeWidth);
+                optNumber(l, "thermal_bridge_angle", p.thermalBridgeAngle);
+                optNumber(l, "thermal_gap", p.thermalGap);
+                const auto span = [&](std::string head, const std::optional<board::LayerSpanDrill>& d) {
+                    if (!d) {
+                        return;
+                    }
+                    List dl(std::move(head));
+                    optNumber(dl, "size", d->size);
+                    if (d->startLayer || d->endLayer) {
+                        List layers("layers");
+                        layers.string(d->startLayer.value_or(""));
+                        layers.string(d->endLayer.value_or(""));
+                        dl.add(std::move(layers));
+                    }
+                    extra(dl, d->extra);
+                    l.add(std::move(dl));
+                };
+                span("backdrill", p.backdrill);
+                span("tertiary_drill", p.tertiaryDrill);
+                const auto machining = [&](std::string head, const std::optional<board::PostMachining>& m) {
+                    if (!m) {
+                        return;
+                    }
+                    static constexpr std::array<std::string_view, 2> kinds = {"counterbore", "countersink"};
+                    List ml(std::move(head));
+                    ml.symbol(pick(kinds, m->kind));
+                    optNumber(ml, "size", m->size);
+                    optNumber(ml, "depth", m->depth);
+                    optNumber(ml, "angle", m->angle);
+                    extra(ml, m->extra);
+                    l.add(std::move(ml));
+                };
+                machining("front_post_machining", p.frontPostMachining);
+                machining("back_post_machining", p.backPostMachining);
+                optBool(l, "locked", p.locked);
+                if (p.property) {
+                    static constexpr std::array<std::string_view, 8> properties = {"pad_prop_bga",        "pad_prop_fiducial_glob", "pad_prop_fiducial_loc",
+                                                                                   "pad_prop_testpoint",  "pad_prop_heatsink",      "pad_prop_castellated",
+                                                                                   "pad_prop_mechanical", "pad_prop_pressfit"};
+                    List prop("property");
+                    prop.symbol(pick(properties, *p.property));
+                    l.add(std::move(prop));
+                }
+                if (p.simElectricalType) {
+                    static constexpr std::array<std::string_view, 2> simTypes = {"source", "sink"};
+                    l.add(List("sim_electrical_type").symbol(pick(simTypes, *p.simElectricalType)));
+                }
+                custom(l, p.customProperties);
+                if (p.primitives) {
+                    l.add(primitives(*p.primitives));
+                }
+                if (p.padstack) {
+                    l.add(padstack(*p.padstack));
+                }
+                uuid(l, p.uuid);
+                extra(l, p.extra);
+                return l;
+            }
+
+            List zone(const board::Zone& z) {
+                List l("zone");
+                if (z.net) {
+                    l.add(net(*z.net));
+                }
+                if (z.layers) {
+                    if (z.layers->size() == 1) {
+                        l.add(stringForm("layer", z.layers->front()));
+                    } else {
+                        l.add(stringsForm("layers", *z.layers));
+                    }
+                }
+                uuid(l, z.uuid);
+                optString(l, "name", z.name);
+                if (z.hatch) {
+                    static constexpr std::array<std::string_view, 3> styles = {"none", "edge", "full"};
+                    List h("hatch");
+                    h.symbol(pick(styles, z.hatch->style));
+                    num(h, z.hatch->pitch);
+                    l.add(std::move(h));
+                }
+                optInteger(l, "priority", z.priority);
+                if (z.connectPads) {
+                    static constexpr std::array<std::string_view, 3> modes = {"yes", "no", "thru_hole_only"};
+                    List cp("connect_pads");
+                    if (z.connectPads->mode) {
+                        cp.symbol(pick(modes, *z.connectPads->mode));
+                    }
+                    optNumber(cp, "clearance", z.connectPads->clearance);
+                    extra(cp, z.connectPads->extra);
+                    l.add(std::move(cp));
+                }
+                optNumber(l, "min_thickness", z.minThickness);
+                if (z.keepout) {
+                    List k("keepout");
+                    const auto rule = [&k](std::string name, const std::optional<board::KeepoutRule>& r) {
+                        if (r) {
+                            List entry(std::move(name));
+                            entry.symbol(*r == board::KeepoutRule::Allowed ? "allowed" : "not_allowed");
+                            k.add(std::move(entry));
+                        }
+                    };
+                    rule("tracks", z.keepout->tracks);
+                    rule("vias", z.keepout->vias);
+                    rule("pads", z.keepout->pads);
+                    rule("copperpour", z.keepout->copperpour);
+                    rule("footprints", z.keepout->footprints);
+                    extra(k, z.keepout->extra);
+                    l.add(std::move(k));
+                }
+                if (z.fill) {
+                    static constexpr std::array<std::string_view, 4> modes = {"segment", "polygon", "hatch", "thieving"};
+                    List f("fill");
+                    if (z.fill->filled) {
+                        f.symbol(*z.fill->filled ? "yes" : "no");
+                    }
+                    if (z.fill->mode) {
+                        List mode("mode");
+                        mode.symbol(pick(modes, *z.fill->mode));
+                        f.add(std::move(mode));
+                    }
+                    extra(f, z.fill->extra);
+                    l.add(std::move(f));
+                }
+                optBool(l, "locked", z.locked);
+                for (const auto& poly : z.polygons) {
+                    List pl("polygon");
+                    pl.add(pts(poly.pts));
+                    extra(pl, poly.extra);
+                    l.add(std::move(pl));
+                }
+                for (const auto& poly : z.filledPolygons) {
+                    List pl("filled_polygon");
+                    optString(pl, "layer", poly.layer);
+                    optBool(pl, "island", poly.island);
+                    pl.add(pts(poly.pts));
+                    extra(pl, poly.extra);
+                    l.add(std::move(pl));
+                }
+                extra(l, z.extra);
+                return l;
+            }
+
+            template <class T>
+            void trackTail(List& l, const T& t) {
+                optNumber(l, "width", t.width);
+                optBool(l, "locked", t.locked);
+                optString(l, "layer", t.layer);
+                if (t.net) {
+                    l.add(net(*t.net));
+                }
+                uuid(l, t.uuid);
+                extra(l, t.extra);
+            }
+
+            List segment(const board::Segment& s) {
+                List l("segment");
+                l.add(pointForm("start", s.start));
+                l.add(pointForm("end", s.end));
+                trackTail(l, s);
+                return l;
+            }
+
+            List trackArc(const board::TrackArc& a) {
+                List l("arc");
+                l.add(pointForm("start", a.start));
+                l.add(pointForm("mid", a.mid));
+                l.add(pointForm("end", a.end));
+                trackTail(l, a);
+                return l;
+            }
+
+            List via(const board::Via& v) {
+                List l("via");
+                static constexpr std::array<std::string_view, 4> types = {"", "blind", "buried", "micro"};
+                if (auto type = pick(types, v.type); !type.empty()) {
+                    l.symbol(std::move(type));  // through vias have no type atom
+                }
+                l.add(pointForm("at", v.at));
+                optNumber(l, "size", v.size);
+                optNumber(l, "drill", v.drill);
+                if (v.layers) {
+                    List layers("layers");
+                    layers.string(v.layers->start);
+                    layers.string(v.layers->end);
+                    l.add(std::move(layers));
+                }
+                optBool(l, "free", v.free);
+                optBool(l, "remove_unused_layers", v.removeUnusedLayers);
+                optBool(l, "keep_end_layers", v.keepEndLayers);
+                optBool(l, "start_end_only", v.startEndOnly);
+                optBool(l, "locked", v.locked);
+                if (v.net) {
+                    l.add(net(*v.net));
+                }
+                uuid(l, v.uuid);
+                extra(l, v.extra);
+                return l;
+            }
+
+            /// A footprint's children mapped from its own frame to the frame of the
+            /// written format's `at` placement: text angles become absolute and zone
+            /// outlines board coordinates.  Records a failure when that is not
+            /// possible.
+            board::FootprintInstance legacyFrame(board::FootprintInstance instance) {
+                Footprint& f = instance.footprint;
+                const std::string what = "footprint \"" + f.libId() + "\"";
+                // Text boxes kept in the legacy frame of the placement they were read
+                // with stay valid only under that same placement.
+                const bool keptFrame = instance.unresolvedFrame.has_value();
+                if (keptFrame && instance.transform != instance.unresolvedFrame) {
+                    fail(ErrorCode::ConversionRefused, what +
+                                                           " holds text boxes in the legacy frame of the placement it was read with, so it cannot be "
+                                                           "written with a different placement");
+                    return instance;
+                }
+                if (!instance.transform) {
+                    return instance;
+                }
+                const board::FootprintTransform t = *instance.transform;
+                if (t.scale != Point{1.0, 1.0}) {
+                    fail(ErrorCode::ConversionRefused, what + " has a non-unit transform scale, which (at X Y [ANGLE]) placement cannot express");
+                    return instance;
+                }
+                if (t.translate == Point{} && t.rotate == 0.0) {
+                    return instance;  // the frames coincide
+                }
+                const auto boardPoint = [&t](const Point& p) {
+                    const Point turned = rotate(p, Point{}, t.rotate);
+                    return Point{turned.x + t.translate.x, turned.y + t.translate.y};
+                };
+                // An outline record other than `xy` or `arc` cannot be mapped: such a
+                // zone is held in the legacy frame when the footprint was read so.
+                const auto mappable = [](const std::vector<PathElement>& pts) {
+                    return std::ranges::none_of(pts, [](const PathElement& e) {
+                        const auto* n = std::get_if<Unrecognized>(&e);
+                        return n != nullptr && nodeOf(*n).isList();
+                    });
+                };
+                const auto toBoard = [&](std::vector<PathElement>& pts) {
+                    for (auto& e : pts) {
+                        if (auto* p = std::get_if<Point>(&e)) {
+                            *p = boardPoint(*p);
+                        } else if (auto* arc = std::get_if<PathArc>(&e)) {
+                            *arc = PathArc{boardPoint(arc->start), boardPoint(arc->mid), boardPoint(arc->end)};
+                        }
+                    }
+                };
+                const auto absolute = [&](board::TextAttributes& a) {
+                    if (a.at && t.rotate != 0.0) {
+                        const double angle = a.at->angle.value_or(0.0) + t.rotate;
+                        a.at->angle = angle == 0.0 ? std::optional<double>{} : std::optional<double>{angle};
+                    }
+                };
+                for (auto& item : f.items()) {
+                    if (auto* text = std::get_if<board::FootprintText>(&item)) {
+                        absolute(text->attributes);
+                    } else if (auto* property = std::get_if<board::FootprintProperty>(&item)) {
+                        absolute(property->attributes);
+                    } else if (auto* zone = std::get_if<board::Zone>(&item)) {
+                        const bool allMappable = std::ranges::all_of(zone->polygons, [&](const board::ZonePolygon& p) { return mappable(p.pts); }) &&
+                                                 std::ranges::all_of(zone->filledPolygons, [&](const board::FilledPolygon& p) { return mappable(p.pts); });
+                        if (!allMappable) {
+                            if (!keptFrame) {
+                                fail(ErrorCode::ConversionRefused, what +
+                                                                       " has a zone outline record other than xy or arc, which cannot be moved to "
+                                                                       "board coordinates");
+                            }
+                            continue;  // held in the legacy frame
+                        }
+                        for (auto& poly : zone->polygons) {
+                            toBoard(poly.pts);
+                        }
+                        for (auto& poly : zone->filledPolygons) {
+                            toBoard(poly.pts);
+                        }
+                    } else if (auto* point = std::get_if<board::ReferencePoint>(&item)) {
+                        const Point turned = rotate(point->at, Point{}, t.rotate);
+                        point->at = Point{turned.x + t.translate.x, turned.y + t.translate.y};
+                    } else if (std::holds_alternative<board::TextBox>(item) && !keptFrame) {
+                        fail(ErrorCode::ConversionRefused, what + " contains (fp_text_box ...), whose frame under (at ...) placement is not specified");
+                    }
+                }
+                return instance;
+            }
+
+            /// `standalone`: a footprint file's root, which declares its own version
+            /// (in a board, the board version governs and none is written).
+            List footprint(const board::FootprintInstance& source, bool standalone) {
+                const board::FootprintInstance instance = legacyFrame(source);
+                const Footprint& f = instance.footprint;
+                if (const auto colon = f.libId().find(':'); colon != std::string::npos && f.libId().find(':', colon + 1) != std::string::npos) {
+                    fail(ErrorCode::InvalidValue, "footprint \"" + f.libId() +
+                                                      "\": the first colon separates the library from the item name, "
+                                                      "which cannot contain one");
+                }
+                List l("footprint");
+                l.string(f.libId());
+                if (standalone) {
+                    optInteger(l, "version", f.version());
+                }
+                optString(l, "generator", f.generator());
+                optString(l, "generator_version", f.generatorVersion());
+                optString(l, "layer", instance.layer);
+                uuid(l, instance.uuid);
+                if (instance.transform) {
+                    const auto& t = *instance.transform;
+                    l.add(placement(Placement{t.translate.x, t.translate.y, t.rotate == 0.0 ? std::optional<double>{} : std::optional<double>{t.rotate}}));
+                }
+                optBool(l, "locked", instance.locked);
+                optBool(l, "placed", instance.placed);
+                optString(l, "descr", f.descr());
+                optString(l, "tags", f.tags());
+                optString(l, "path", instance.path);
+                optString(l, "sheetname", instance.sheetname);
+                optString(l, "sheetfile", instance.sheetfile);
+                if (f.attributes()) {
+                    List attr("attr");
+                    for (const auto& a : *f.attributes()) {
+                        attr.symbol(a);
+                    }
+                    l.add(std::move(attr));
+                }
+                if (f.privateLayers()) {
+                    l.add(stringsForm("private_layers", *f.privateLayers()));
+                }
+                optNumber(l, "height", f.height());
+                if (f.netTiePadGroups()) {
+                    l.add(stringsForm("net_tie_pad_groups", *f.netTiePadGroups()));
+                }
+                optBool(l, "duplicate_pad_numbers_are_jumpers", f.duplicatePadNumbersAreJumpers());
+                if (f.jumperPadGroups()) {
+                    List groups("jumper_pad_groups");
+                    for (const auto& g : *f.jumperPadGroups()) {
+                        groups.add(stringsForm("", g));  // a group has no head keyword
+                    }
+                    l.add(std::move(groups));
+                }
+                optNumber(l, "solder_mask_margin", f.solderMaskMargin());
+                optNumber(l, "solder_paste_margin", f.solderPasteMargin());
+                optNumber(l, "solder_paste_margin_ratio", f.solderPasteMarginRatio());
+                optNumber(l, "clearance", f.clearance());
+                zoneConnect(l, f.zoneConnect());
+                if (f.componentClasses()) {
+                    List classes("component_classes");
+                    for (const auto& c : *f.componentClasses()) {
+                        classes.add(stringForm("class", c));
+                    }
+                    l.add(std::move(classes));
+                }
+                optBool(l, "embedded_fonts", f.embeddedFonts());
+                if (f.embeddedFiles()) {
+                    l.add(embeddedFiles(*f.embeddedFiles()));
+                }
+                if (f.stackup()) {
+                    List stackup("stackup");
+                    for (const auto& layer : *f.stackup()) {
+                        stackup.add(stringForm("layer", layer));
+                    }
+                    l.add(std::move(stackup));
+                }
+                if (f.units()) {
+                    List units("units");
+                    for (const auto& u : *f.units()) {
+                        List unit("unit");
+                        unit.add(stringForm("name", u.name));
+                        unit.add(stringsForm("pins", u.pins));
+                        extra(unit, u.extra);
+                        units.add(std::move(unit));
+                    }
+                    l.add(std::move(units));
+                }
+                custom(l, f.customProperties());
+                for (const auto& item : f.items()) {
+                    std::visit(
+                        [&](const auto& v) {
+                            using T = std::decay_t<decltype(v)>;
+                            if constexpr (std::is_same_v<T, board::FootprintProperty>) {
+                                List p("property");
+                                p.string(v.name);
+                                p.string(v.value);
+                                textAttributes(p, v.attributes);
+                                extra(p, v.extra);
+                                l.add(std::move(p));
+                            } else if constexpr (std::is_same_v<T, board::FootprintText>) {
+                                static constexpr std::array<std::string_view, 3> roles = {"reference", "value", "user"};
+                                List t("fp_text");
+                                t.symbol(pick(roles, v.role));
+                                t.string(v.text);
+                                textAttributes(t, v.attributes);
+                                extra(t, v.extra);
+                                l.add(std::move(t));
+                            } else if constexpr (std::is_same_v<T, board::Graphic>) {
+                                l.add(graphic(v, "fp_"));
+                            } else if constexpr (std::is_same_v<T, board::Pad>) {
+                                l.add(pad(v));
+                            } else if constexpr (std::is_same_v<T, board::Zone>) {
+                                l.add(zone(v));
+                            } else if constexpr (std::is_same_v<T, Group>) {
+                                l.add(group(v));
+                            } else if constexpr (std::is_same_v<T, board::Model3D>) {
+                                l.add(model(v));
+                            } else if constexpr (std::is_same_v<T, board::FootprintVariant>) {
+                                l.add(variant(v));
+                            } else if constexpr (std::is_same_v<T, board::ReferencePoint>) {
+                                l.add(referencePoint(v));
+                            } else if constexpr (std::is_same_v<T, board::TextBox>) {
+                                l.add(textBox(v, "fp_"));
+                            } else if constexpr (std::is_same_v<T, board::Table>) {
+                                l.add(table(v));
+                            } else if constexpr (std::is_same_v<T, board::Image>) {
+                                l.add(image(v));
+                            } else if constexpr (std::is_same_v<T, board::Dimension>) {
+                                l.add(dimension(v));
+                            } else if constexpr (std::is_same_v<T, board::ExtrudedBody>) {
+                                l.add(extrudedBody(v));
+                            } else {
+                                l.add(nodeOf(v));
+                            }
+                        },
+                        item);
+                }
+                return l;
+            }
+
+            /// The inherited value (-1) is not written.
+            static void zoneConnect(List& l, const std::optional<std::int64_t>& v) {
+                if (v && *v != -1) {
+                    optInteger(l, "zone_connect", v);
+                }
+            }
+
+            List vector3(std::string head, const board::Vector3& v) {
+                List xyz("xyz");
+                num(xyz, v.x);
+                num(xyz, v.y);
+                num(xyz, v.z);
+                List l(std::move(head));
+                l.add(std::move(xyz));
+                return l;
+            }
+
+            void stackupSection(List& l, const board::StackupSublayer& s) {
+                optString(l, "color", s.color);
+                if (s.thickness) {
+                    List t("thickness");
+                    num(t, *s.thickness);
+                    if (s.thicknessLocked) {
+                        t.symbol("locked");
+                    }
+                    l.add(std::move(t));
+                }
+                optString(l, "material", s.material);
+                optNumber(l, "epsilon_r", s.epsilonR);
+                optNumber(l, "loss_tangent", s.lossTangent);
+                optNumber(l, "spec_frequency", s.specFrequency);
+                if (s.dielectricModel) {
+                    static constexpr std::array<std::string_view, 2> models = {"constant", "djordjevic_sarkar"};
+                    l.add(List("dielectric_model").symbol(pick(models, *s.dielectricModel)));
+                }
+                extra(l, s.extra);
+            }
+
+            List stackup(const board::Stackup& s) {
+                List l("stackup");
+                for (const auto& layer : s.layers) {
+                    List entry("layer");
+                    entry.string(layer.name);
+                    optString(entry, "type", layer.type);
+                    stackupSection(entry, layer.properties);
+                    for (const auto& sub : layer.sublayers) {
+                        entry.symbol("addsublayer");
+                        stackupSection(entry, sub);
+                    }
+                    l.add(std::move(entry));
+                }
+                optString(l, "copper_finish", s.copperFinish);
+                optBool(l, "dielectric_constraints", s.dielectricConstraints);
+                if (s.edgeConnector) {
+                    static constexpr std::array<std::string_view, 3> connectors = {"no", "yes", "bevelled"};
+                    l.add(List("edge_connector").symbol(pick(connectors, *s.edgeConnector)));
+                }
+                optBool(l, "castellated_pads", s.castellatedPads);
+                optBool(l, "edge_plating", s.edgePlating);
+                extra(l, s.extra);
+                return l;
+            }
+
+            static List viaProtection(std::string head, const board::ViaProtection& v) {
+                List l(std::move(head));
+                optBool(l, "front", v.front);
+                optBool(l, "back", v.back);
+                extra(l, v.extra);
+                return l;
+            }
+
+            List setup(const board::Setup& s) {
+                List l("setup");
+                if (s.stackup) {
+                    l.add(stackup(*s.stackup));
+                }
+                optNumber(l, "pad_to_mask_clearance", s.padToMaskClearance);
+                optNumber(l, "solder_mask_min_width", s.solderMaskMinWidth);
+                optNumber(l, "pad_to_paste_clearance", s.padToPasteClearance);
+                optNumber(l, "pad_to_paste_clearance_ratio", s.padToPasteClearanceRatio);
+                optBool(l, "allow_soldermask_bridges_in_footprints", s.allowSoldermaskBridgesInFootprints);
+                if (s.tenting) {
+                    l.add(viaProtection("tenting", *s.tenting));
+                }
+                if (s.covering) {
+                    l.add(viaProtection("covering", *s.covering));
+                }
+                if (s.plugging) {
+                    l.add(viaProtection("plugging", *s.plugging));
+                }
+                optBool(l, "capping", s.capping);
+                optBool(l, "filling", s.filling);
+                if (s.auxAxisOrigin) {
+                    l.add(pointForm("aux_axis_origin", *s.auxAxisOrigin));
+                }
+                if (s.gridOrigin) {
+                    l.add(pointForm("grid_origin", *s.gridOrigin));
+                }
+                extra(l, s.extra);
+                return l;
+            }
+
+            void layerWithKnockout(List& l, const std::optional<std::string>& layer, bool knockout) {
+                if (layer) {
+                    List ll("layer");
+                    ll.string(*layer);
+                    if (knockout) {
+                        ll.symbol("knockout");
+                    }
+                    l.add(std::move(ll));
+                }
+            }
+
+            List boardText(const board::Text& t) {
+                List l("gr_text");
+                l.string(t.text);
+                if (t.at) {
+                    l.add(placement(*t.at));
+                }
+                layerWithKnockout(l, t.layer, t.knockout);
+                uuid(l, t.uuid);
+                optBool(l, "locked", t.locked);
+                if (t.effects) {
+                    l.add(effects(*t.effects));
+                }
+                extra(l, t.extra);
+                return l;
+            }
+
+            template <class T>
+            void boxGeometry(List& l, const T& b) {
+                optPoint(l, "start", b.start);
+                optPoint(l, "end", b.end);
+                if (b.pts) {
+                    l.add(pts(*b.pts));
+                }
+                optNumber(l, "angle", b.angle);
+                if (b.margins) {
+                    l.add(margins(*b.margins));
+                }
+            }
+
+            List textBox(const board::TextBox& b, std::string_view prefix) {
+                List l(std::string(prefix) + "text_box");
+                l.string(b.text);
+                boxGeometry(l, b);
+                layerWithKnockout(l, b.layer, b.knockout);
+                uuid(l, b.uuid);
+                optBool(l, "locked", b.locked);
+                if (b.effects) {
+                    l.add(effects(*b.effects));
+                }
+                optBool(l, "border", b.border);
+                if (b.stroke) {
+                    l.add(stroke(*b.stroke));
+                }
+                extra(l, b.extra);
+                return l;
+            }
+
+            List table(const board::Table& t) {
+                List l("table");
+                optInteger(l, "column_count", t.columnCount);
+                optBool(l, "locked", t.locked);
+                optString(l, "layer", t.layer);
+                if (t.border) {
+                    l.add(tableBorder(*t.border));
+                }
+                if (t.separators) {
+                    l.add(tableSeparators(*t.separators));
+                }
+                if (t.columnWidths) {
+                    l.add(numbers("column_widths", *t.columnWidths));
+                }
+                if (t.rowHeights) {
+                    l.add(numbers("row_heights", *t.rowHeights));
+                }
+                List cells("cells");
+                for (const auto& cell : t.cells) {
+                    List c("table_cell");
+                    c.string(cell.text);
+                    boxGeometry(c, cell);
+                    if (cell.span) {
+                        c.add(span(*cell.span));
+                    }
+                    optString(c, "layer", cell.layer);
+                    uuid(c, cell.uuid);
+                    if (cell.effects) {
+                        c.add(effects(*cell.effects));
+                    }
+                    optBool(c, "knockout", cell.knockout);
+                    extra(c, cell.extra);
+                    cells.add(std::move(c));
+                }
+                l.add(std::move(cells));
+                uuid(l, t.uuid);
+                extra(l, t.extra);
+                return l;
+            }
+
+            List image(const board::Image& img) {
+                List l("image");
+                optPoint(l, "at", img.at);
+                optString(l, "layer", img.layer);
+                optNumber(l, "scale", img.scale);
+                optBool(l, "locked", img.locked);
+                if (img.data) {
+                    List data("data");
+                    if (img.dataDelimited) {
+                        data.symbol("|");
+                    }
+                    for (const auto& chunk : *img.data) {
+                        data.symbol(chunk);
+                    }
+                    if (img.dataDelimited) {
+                        data.symbol("|");
+                    }
+                    l.add(std::move(data));
+                }
+                uuid(l, img.uuid);
+                custom(l, img.customProperties);
+                extra(l, img.extra);
+                return l;
+            }
+
+            List dimension(const board::Dimension& d) {
+                static constexpr std::array<std::string_view, 5> types = {"aligned", "orthogonal", "leader", "center", "radial"};
+                List l("dimension");
+                optBool(l, "locked", d.locked);
+                l.add(List("type").symbol(pick(types, d.type)));
+                optString(l, "layer", d.layer);
+                uuid(l, d.uuid);
+                if (d.pts) {
+                    l.add(pts(*d.pts));
+                }
+                optNumber(l, "height", d.height);
+                optInteger(l, "orientation", d.orientation);
+                optNumber(l, "leader_length", d.leaderLength);
+                if (d.text) {
+                    l.add(boardText(*d.text));
+                }
+                if (d.format) {
+                    const auto& f = *d.format;
+                    List fl("format");
+                    optString(fl, "prefix", f.prefix);
+                    optString(fl, "suffix", f.suffix);
+                    optInteger(fl, "units", f.units);
+                    optInteger(fl, "units_format", f.unitsFormat);
+                    optInteger(fl, "precision", f.precision);
+                    optString(fl, "override_value", f.overrideValue);
+                    optBool(fl, "suppress_zeroes", f.suppressZeroes);
+                    extra(fl, f.extra);
+                    l.add(std::move(fl));
+                }
+                if (d.style) {
+                    const auto& st = *d.style;
+                    List sl("style");
+                    optNumber(sl, "thickness", st.thickness);
+                    optNumber(sl, "arrow_length", st.arrowLength);
+                    optInteger(sl, "text_position_mode", st.textPositionMode);
+                    if (st.arrowDirection) {
+                        static constexpr std::array<std::string_view, 2> directions = {"inward", "outward"};
+                        sl.add(List("arrow_direction").symbol(pick(directions, *st.arrowDirection)));
+                    }
+                    optNumber(sl, "extension_height", st.extensionHeight);
+                    optInteger(sl, "text_frame", st.textFrame);
+                    optNumber(sl, "extension_offset", st.extensionOffset);
+                    optBool(sl, "keep_text_aligned", st.keepTextAligned);
+                    extra(sl, st.extra);
+                    l.add(std::move(sl));
+                }
+                extra(l, d.extra);
+                return l;
+            }
+
+            List target(const board::Target& t) {
+                static constexpr std::array<std::string_view, 2> shapes = {"plus", "x"};
+                List l("target");
+                l.symbol(pick(shapes, t.shape));
+                optPoint(l, "at", t.at);
+                optNumber(l, "size", t.size);
+                optNumber(l, "width", t.width);
+                optString(l, "layer", t.layer);
+                optBool(l, "locked", t.locked);
+                uuid(l, t.uuid);
+                extra(l, t.extra);
+                return l;
+            }
+
+            static List generated(const board::Generated& g) {
+                List l("generated");
+                uuid(l, g.uuid);
+                l.add(List("type").symbol(g.type));
+                optString(l, "name", g.name);
+                optString(l, "layer", g.layer);
+                optBool(l, "locked", g.locked);
+                extra(l, g.extra);  // the generator's settings
+                l.add(uuidsForm("members", g.members));
+                return l;
+            }
+
+            List extrudedBody(const board::ExtrudedBody& b) {
+                static constexpr std::array<std::string_view, 4> materials = {"plastic", "matte", "metal", "copper"};
+                List l("model");
+                l.add(List("type").symbol("extruded"));
+                optBool(l, "hide", b.hide);
+                optNumber(l, "overall_height", b.overallHeight);
+                optNumber(l, "body_pcb_gap", b.bodyPcbGap);
+                optString(l, "layer", b.layer);
+                if (b.material) {
+                    l.add(List("material").symbol(pick(materials, *b.material)));
+                }
+                if (b.color) {
+                    if (b.color->rgba) {
+                        l.add(color(*b.color->rgba));
+                    } else {
+                        l.add(List("color").symbol("unspecified"));
+                    }
+                }
+                if (b.offset) {
+                    l.add(vector3("offset", *b.offset));
+                }
+                if (b.scale) {
+                    l.add(vector3("scale", *b.scale));
+                }
+                if (b.rotate) {
+                    l.add(vector3("rotate", *b.rotate));
+                }
+                uuid(l, b.uuid);
+                extra(l, b.extra);
+                return l;
+            }
+
+            List model(const board::Model3D& m) {
+                List l("model");
+                l.string(m.path);
+                optBool(l, "hide", m.hide);
+                optNumber(l, "opacity", m.opacity);
+                if (m.offset) {
+                    l.add(vector3("offset", *m.offset));
+                }
+                if (m.scale) {
+                    l.add(vector3("scale", *m.scale));
+                }
+                if (m.rotate) {
+                    l.add(vector3("rotate", *m.rotate));
+                }
+                extra(l, m.extra);
+                return l;
+            }
+
+            static List variant(const board::FootprintVariant& v) {
+                List l("variant");
+                l.add(stringForm("name", v.name));
+                optBool(l, "dnp", v.dnp);
+                optBool(l, "exclude_from_bom", v.excludeFromBom);
+                optBool(l, "exclude_from_pos_files", v.excludeFromPosFiles);
+                for (const auto& f : v.fields) {
+                    List field("field");
+                    field.add(stringForm("name", f.name));
+                    field.add(stringForm("value", f.value));
+                    extra(field, f.extra);
+                    l.add(std::move(field));
+                }
+                extra(l, v.extra);
+                return l;
+            }
+        };
+
+        /// A form of a milestone after the written format, anywhere in the written
+        /// tree (typed or kept verbatim).  `parent` is the enclosing list's head.
+        std::optional<Error> laterForm(const List& l, const std::string& parent, bool inSetup) {
+            const auto refuse = [](const std::string& what, std::int64_t milestone) {
+                return Error{
+                    ErrorCode::ConversionRefused,
+                    what + " belongs to format " + std::to_string(milestone) + " and cannot be written in format " + std::to_string(board::versions::current)};
+            };
+            const auto childWith = [&l](std::string_view head, std::string_view value) {
+                return std::ranges::any_of(l.args, [&](const Node& n) {
+                    return n.isList() && n.list().head == head && !n.list().args.empty() && n.list().args[0].isAtom() && n.list().args[0].atom().value == value;
+                });
+            };
+            const std::string& h = l.head;
+            const std::string form = "(" + h + " ...)";
+            if (h == "custom_property") {
+                return refuse(form, board::versions::customProperties);
+            }
+            if ((h == "start_shape" || h == "end_shape") && (parent.starts_with("gr_") || parent.starts_with("fp_"))) {
+                return refuse("a graphic line ending " + form, board::versions::lineEndings);
+            }
+            if (h == "sim_electrical_type" && parent == "pad") {
+                return refuse("pad " + form, board::versions::padSimulation);
+            }
+            if (h == "knockout" && parent == "table_cell") {
+                return refuse("table-cell " + form, board::versions::cellKnockout);
+            }
+            if (inSetup && (h == "dielectric_model" || h == "spec_frequency")) {
+                return refuse("stackup " + form, board::versions::dielectricModels);
+            }
+            if (h == "generated" && childWith("type", "via_stitch")) {
+                return refuse("a via_stitch generator", board::versions::viaStitching);
+            }
+            if (h == "generated" && childWith("type", "via_stack")) {
+                return refuse("a via_stack generator", board::versions::viaStacks);
+            }
+            if (h == "link" && parent == "placement") {
+                return refuse("a placement-rule area " + form, board::versions::placementLinks);
+            }
+            if (h == "model" && !l.args.empty() && l.args[0].isList() && l.args[0].list().head == "type") {
+                return refuse("a typed 3D body", board::versions::extrudedBodies);
+            }
+            if (h.ends_with("_ellipse") || h.ends_with("_ellipse_arc")) {
+                return refuse("an ellipse " + form, board::versions::ellipses);
+            }
+            if (h == "fill" && parent == "zone" && childWith("mode", "thieving")) {
+                return refuse("copper thieving fill", board::versions::copperThieving);
+            }
+            if (h == "net_chains") {
+                return refuse(form, board::versions::netChains);
+            }
+            if (h == "constraint") {
+                return refuse(form, board::versions::constraints);
+            }
+            if (h == "grid_item") {
+                return refuse(form, board::versions::gridItems);
+            }
+            if (h == "drill_chart" || h == "drill_map") {
+                return refuse(form, board::versions::drillCharts);
+            }
+            if (h == "height" && parent == "footprint") {
+                return refuse("footprint " + form, board::versions::footprintHeight);
+            }
+            if ((h == "attr" && parent == "footprint" &&
+                 std::ranges::any_of(l.args, [](const Node& n) { return n.isAtom() && n.atom().value == "exclude_from_sim"; })) ||
+                (h == "exclude_from_sim" && parent == "variant")) {
+                return refuse("exclude_from_sim", board::versions::excludeFromSim);
+            }
+            for (const auto& a : l.args) {
+                if (a.isList()) {
+                    if (auto error = laterForm(a.list(), h, inSetup || h == "setup")) {
+                        return error;
+                    }
+                }
+            }
+            return std::nullopt;
+        }
+
+        /// The written format splits unquoted atoms at `|`.  Known string fields are
+        /// always written quoted, so an unquoted atom containing one comes from older
+        /// content kept as read; quoting it would change its kind, so it is refused.
+        /// A lone `|` is the delimiter.
+        std::optional<Error> unquotedBar(const List& l) {
+            for (const auto& a : l.args) {
+                if (a.isList()) {
+                    if (auto error = unquotedBar(a.list())) {
+                        return error;
+                    }
+                } else if (a.isAtom() && !a.atom().quoted && a.atom().value != "|" && a.atom().value.find('|') != std::string::npos) {
+                    return Error{
+                        ErrorCode::ConversionRefused, "(" + l.head + " ...): the unquoted atom " + a.atom().value + " (from content before format " +
+                                                          std::to_string(board::versions::barDelimitsAtoms) + ") would be split at '|' in format " +
+                                                          std::to_string(board::versions::current) + ", and quoting it would change its kind"};
+                }
+            }
+            return std::nullopt;
+        }
+
+        /// Final checks of a written tree.
+        Result<sexpr::List> finish(List root) {
+            if (auto error = laterForm(root, "", false)) {
+                return std::unexpected(*error);
+            }
+            if (auto error = unquotedBar(root)) {
+                return std::unexpected(*error);
+            }
+            return root;
+        }
+
+        /// A library copy of `f`, as KiCad's standard library serialization writes
+        /// it: without net assignments, UUIDs, or a `library:` prefix on the name.
+        /// A group keeps its own UUID and those of its members, so that it stays
+        /// meaningful.  UUIDs inside forms kept verbatim are not touched.
+        Footprint withoutBoardInstanceData(Footprint f) {
+            if (const auto colon = f.libId().find(':'); colon != std::string::npos) {
+                f.libId().erase(0, colon + 1);
+            }
+            std::set<Uuid> referenced;
+            for (const auto& item : f.items()) {
+                if (const auto* group = std::get_if<Group>(&item)) {
+                    referenced.insert(group->members.begin(), group->members.end());
+                }
+            }
+            const auto strip = [&referenced](std::optional<Uuid>& uuid) {
+                if (uuid && !referenced.contains(*uuid)) {
+                    uuid.reset();
+                }
+            };
+            for (auto& item : f.items()) {
+                if (auto* pad = std::get_if<board::Pad>(&item)) {
+                    pad->net.reset();
+                    pad->pinfunction.reset();
+                    pad->pintype.reset();
+                    strip(pad->uuid);
+                } else if (auto* graphic = std::get_if<board::Graphic>(&item)) {
+                    graphic->net.reset();
+                    strip(graphic->uuid);
+                } else if (auto* zone = std::get_if<board::Zone>(&item)) {
+                    zone->net.reset();
+                    strip(zone->uuid);
+                } else if (auto* property = std::get_if<board::FootprintProperty>(&item)) {
+                    strip(property->attributes.uuid);
+                } else if (auto* text = std::get_if<board::FootprintText>(&item)) {
+                    strip(text->attributes.uuid);
+                }
+            }
+            return f;
+        }
+
+    }  // namespace
+
+    Result<sexpr::List> encodeFootprintFile(const Footprint& footprint, std::int64_t version, bool boardInstanceData) {
+        if (const auto colon = footprint.libId().find(':'); colon != std::string::npos && footprint.libId().find(':', colon + 1) != std::string::npos) {
+            return std::unexpected(Error{
+                ErrorCode::InvalidValue, "footprint \"" + footprint.libId() +
+                                             "\": the first colon separates the library from the item name, which "
+                                             "cannot contain one"});
+        }
+        // A footprint file holds the definition alone, always on the front.
+        board::FootprintInstance file{.footprint = boardInstanceData ? footprint : withoutBoardInstanceData(footprint), .layer = "F.Cu"};
+        file.footprint.version() = version;
+        if (!file.footprint.generator()) {
+            file.footprint.generator() = "kicad_rw";
+        }
+        Encoder e;
+        List root = e.footprint(file, /*standalone=*/true);
+        if (e.error()) {
+            return std::unexpected(*e.error());
+        }
+        return finish(std::move(root));
+    }
+
+    Result<sexpr::List> encodeBoard(const Board& board, std::int64_t version) {
+        Encoder e;
+        List root("kicad_pcb");
+        {
+            List v("version");
+            v.integer(version);
+            root.add(std::move(v));
+        }
+        Encoder::optString(root, "generator", board.generator());
+        Encoder::optString(root, "generator_version", board.generatorVersion());
+        if (board.general()) {
+            List g("general");
+            e.optNumber(g, "thickness", board.general()->thickness);
+            Encoder::optBool(g, "legacy_teardrops", board.general()->legacyTeardrops);
+            Encoder::extra(g, board.general()->extra);
+            root.add(std::move(g));
+        }
+        if (board.paper()) {
+            root.add(e.paper(*board.paper()));
+        }
+        if (board.titleBlock()) {
+            root.add(Encoder::titleBlock(*board.titleBlock()));
+        }
+        if (board.layers()) {
+            static constexpr std::array<std::string_view, 8> types = {"signal", "power", "mixed", "jumper", "auxiliary", "front", "back", "user"};
+            List layers("layers");
+            for (const auto& def : *board.layers()) {
+                List entry(std::to_string(def.id));
+                entry.string(def.name);
+                entry.symbol(e.pick(types, def.type));
+                if (def.hidden) {
+                    entry.symbol("hide");
+                } else if (def.displayName) {
+                    entry.string(*def.displayName);
+                }
+                layers.add(std::move(entry));
+            }
+            root.add(std::move(layers));
+        }
+        if (board.setup()) {
+            root.add(e.setup(*board.setup()));
+        }
+        for (const auto& p : board.properties()) {
+            List l("property");
+            l.string(p.name);
+            l.string(p.value);
+            root.add(std::move(l));
+        }
+        for (const auto& n : board.nets()) {
+            List l("net");
+            l.integer(n.code);
+            l.string(n.name);
+            root.add(std::move(l));
+        }
+        for (const auto& item : board.items()) {
+            std::visit(
+                [&](const auto& v) {
+                    using T = std::decay_t<decltype(v)>;
+                    if constexpr (std::is_same_v<T, board::FootprintInstance>) {
+                        root.add(e.footprint(v, /*standalone=*/false));
+                    } else if constexpr (std::is_same_v<T, board::Graphic>) {
+                        root.add(e.graphic(v, "gr_"));
+                    } else if constexpr (std::is_same_v<T, board::Segment>) {
+                        root.add(e.segment(v));
+                    } else if constexpr (std::is_same_v<T, board::TrackArc>) {
+                        root.add(e.trackArc(v));
+                    } else if constexpr (std::is_same_v<T, board::Via>) {
+                        root.add(e.via(v));
+                    } else if constexpr (std::is_same_v<T, board::Zone>) {
+                        root.add(e.zone(v));
+                    } else if constexpr (std::is_same_v<T, Group>) {
+                        root.add(Encoder::group(v));
+                    } else if constexpr (std::is_same_v<T, board::ReferencePoint>) {
+                        root.add(e.referencePoint(v));
+                    } else if constexpr (std::is_same_v<T, board::Text>) {
+                        root.add(e.boardText(v));
+                    } else if constexpr (std::is_same_v<T, board::TextBox>) {
+                        root.add(e.textBox(v, "gr_"));
+                    } else if constexpr (std::is_same_v<T, board::Table>) {
+                        root.add(e.table(v));
+                    } else if constexpr (std::is_same_v<T, board::Image>) {
+                        root.add(e.image(v));
+                    } else if constexpr (std::is_same_v<T, board::Dimension>) {
+                        root.add(e.dimension(v));
+                    } else if constexpr (std::is_same_v<T, board::Target>) {
+                        root.add(e.target(v));
+                    } else if constexpr (std::is_same_v<T, board::Generated>) {
+                        root.add(Encoder::generated(v));
+                    } else {
+                        root.add(nodeOf(v));
+                    }
+                },
+                item);
+        }
+        Encoder::optBool(root, "embedded_fonts", board.embeddedFonts());
+        if (board.embeddedFiles()) {
+            root.add(e.embeddedFiles(*board.embeddedFiles()));
+        }
+        if (e.error()) {
+            return std::unexpected(*e.error());
+        }
+        return finish(std::move(root));
+    }
+
+}  // namespace kicad::detail::pcb

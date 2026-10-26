@@ -19,7 +19,7 @@ namespace kicad::schematic {
         std::optional<Stroke> stroke;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
-        CustomProperties custom_properties;
+        CustomProperties customProperties;
         Extra extra;
 
         friend bool operator==(const Wire&, const Wire&) = default;
@@ -31,7 +31,7 @@ namespace kicad::schematic {
         std::optional<Color> color;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
-        CustomProperties custom_properties;
+        CustomProperties customProperties;
         Extra extra;
 
         friend bool operator==(const Junction&, const Junction&) = default;
@@ -41,7 +41,7 @@ namespace kicad::schematic {
         Placement at;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
-        CustomProperties custom_properties;
+        CustomProperties customProperties;
         Extra extra;
 
         friend bool operator==(const NoConnect&, const NoConnect&) = default;
@@ -54,7 +54,7 @@ namespace kicad::schematic {
         std::optional<Stroke> stroke;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
-        CustomProperties custom_properties;
+        CustomProperties customProperties;
         Extra extra;
 
         friend bool operator==(const BusEntry&, const BusEntry&) = default;
@@ -82,7 +82,7 @@ namespace kicad::schematic {
         std::string name;
         std::optional<NetChainEnd> from;
         std::optional<NetChainEnd> to;
-        std::optional<std::string> net_class;
+        std::optional<std::string> netClass;
         std::optional<Color> color;
         std::optional<StringList> nets;
         Extra extra;

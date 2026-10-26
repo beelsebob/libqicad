@@ -12,7 +12,7 @@ namespace kicad::detail {
 
     // --- paths and descriptions -------------------------------------------------
 
-    std::string child_path(std::string_view parent, std::string_view key) {
+    std::string childPath(std::string_view parent, std::string_view key) {
         std::string out(parent);
         out.reserve(out.size() + key.size() + 1);
         out.push_back('/');
@@ -28,14 +28,14 @@ namespace kicad::detail {
         return out;
     }
 
-    std::string index_path(std::string_view parent, std::size_t index) {
+    std::string indexPath(std::string_view parent, std::size_t index) {
         std::string out(parent);
         out.push_back('/');
         out += std::to_string(index);
         return out;
     }
 
-    std::string display_path(std::string_view path) {
+    std::string displayPath(std::string_view path) {
         if (path.empty()) {
             return "(document root)";
         }
@@ -67,7 +67,7 @@ namespace kicad::detail {
         return "an unknown value";
     }
 
-    bool is_valid_utf8(std::string_view text) noexcept {
+    bool isValidUtf8(std::string_view text) noexcept {
         std::size_t i = 0;
         const std::size_t n = text.size();
         while (i < n) {
@@ -112,7 +112,7 @@ namespace kicad::detail {
         return true;
     }
 
-    bool is_decimal_digits(std::string_view text) noexcept {
+    bool isDecimalDigits(std::string_view text) noexcept {
         if (text.empty()) {
             return false;
         }
@@ -127,21 +127,21 @@ namespace kicad::detail {
     // --- context ----------------------------------------------------------------
 
     void ParseContext::report(ErrorCode code, std::string_view path, std::string_view detail) {
-        Error error{code, display_path(path) + ": " + std::string(detail)};
+        Error error{code, displayPath(path) + ": " + std::string(detail)};
         if (lenient()) {
-            diagnostics_.push_back(std::move(error));
-        } else if (!fatal_) {
-            fatal_ = std::move(error);
+            _diagnostics.push_back(std::move(error));
+        } else if (!_fatal) {
+            _fatal = std::move(error);
         }
     }
 
     void ParseContext::refuse(ErrorCode code, std::string_view path, std::string_view detail) {
-        if (!fatal_) {
-            fatal_ = Error{code, display_path(path) + ": " + std::string(detail)};
+        if (!_fatal) {
+            _fatal = Error{code, displayPath(path) + ": " + std::string(detail)};
         }
     }
 
-    void ParseContext::type_mismatch(std::string_view path, std::string_view expected, const Json& found) {
+    void ParseContext::typeMismatch(std::string_view path, std::string_view expected, const Json& found) {
         report(ErrorCode::TypeMismatch, path, "expected " + std::string(expected) + ", found " + describe(found));
     }
 
@@ -149,7 +149,7 @@ namespace kicad::detail {
 
     std::optional<bool> BoolParser::operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
         if (!value.is_boolean()) {
-            ctx.type_mismatch(path, "a boolean", value);
+            ctx.typeMismatch(path, "a boolean", value);
             return std::nullopt;
         }
         return value.get<bool>();
@@ -167,7 +167,7 @@ namespace kicad::detail {
         } else if (value.is_number_integer()) {
             result = value.get<std::int64_t>();
         } else {
-            ctx.type_mismatch(path, "an integer", value);
+            ctx.typeMismatch(path, "an integer", value);
             return std::nullopt;
         }
         if ((min && result < *min) || (max && result > *max)) {
@@ -186,14 +186,14 @@ namespace kicad::detail {
     }
 
     namespace {
-        std::string format_real(double value) {
+        std::string formatReal(double value) {
             return Json(value).dump();
         }
     }  // namespace
 
     std::optional<double> RealParser::operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
         if (!value.is_number()) {
-            ctx.type_mismatch(path, "a number", value);
+            ctx.typeMismatch(path, "a number", value);
             return std::nullopt;
         }
         const double result = value.get<double>();
@@ -204,13 +204,13 @@ namespace kicad::detail {
         if ((min && result < *min) || (max && result > *max)) {
             std::string range;
             if (min && max) {
-                range = "in the range " + format_real(*min) + ".." + format_real(*max);
+                range = "in the range " + formatReal(*min) + ".." + formatReal(*max);
             } else if (min) {
-                range = ">= " + format_real(*min);
+                range = ">= " + formatReal(*min);
             } else {
-                range = "<= " + format_real(*max);
+                range = "<= " + formatReal(*max);
             }
-            ctx.report(ErrorCode::OutOfRange, path, "number " + format_real(result) + " is out of range (must be " + range + ")");
+            ctx.report(ErrorCode::OutOfRange, path, "number " + formatReal(result) + " is out of range (must be " + range + ")");
             return std::nullopt;
         }
         return result;
@@ -218,11 +218,11 @@ namespace kicad::detail {
 
     std::optional<std::string> StringParser::operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
         if (!value.is_string()) {
-            ctx.type_mismatch(path, "a string", value);
+            ctx.typeMismatch(path, "a string", value);
             return std::nullopt;
         }
         const auto& text = value.get_ref<const std::string&>();
-        if (!is_valid_utf8(text)) {
+        if (!isValidUtf8(text)) {
             ctx.report(ErrorCode::InvalidEncoding, path, "string is not valid UTF-8");
             return std::nullopt;
         }
@@ -265,13 +265,13 @@ namespace kicad::detail {
             }
             return Scalar{*real};
         }
-        ctx.type_mismatch(path, "a boolean or a number", value);
+        ctx.typeMismatch(path, "a boolean or a number", value);
         return std::nullopt;
     }
 
     std::optional<Json> AnyObjectParser::operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
         if (!value.is_object()) {
-            ctx.type_mismatch(path, "an object", value);
+            ctx.typeMismatch(path, "an object", value);
             return std::nullopt;
         }
         return value;
@@ -296,7 +296,7 @@ namespace kicad::detail {
     }
 
     std::optional<Meta> MetaParser::operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
-        return object_of<Meta>([](ObjectReader& r, Meta& m) {
+        return objectOf<Meta>([](ObjectReader& r, Meta& m) {
             r.optional("version", m.version, IntegerParser{});
             r.optional("filename", m.filename, StringParser{});
         })(ctx, value, path);
@@ -311,32 +311,32 @@ namespace kicad::detail {
         template <class J>
         class DuplicateKeyTracker {
         public:
-            explicit DuplicateKeyTracker(ParseContext& ctx) : ctx_(ctx) {}
+            explicit DuplicateKeyTracker(ParseContext& ctx) : _ctx(ctx) {}
 
             bool operator()(int /*depth*/, typename J::parse_event_t event, J& parsed) {
-                using event_t = typename J::parse_event_t;
+                using eventT = typename J::parse_event_t;
                 switch (event) {
-                    case event_t::object_start:
-                        frames_.push_back(Frame{.is_object = true});
+                    case eventT::object_start:
+                        _frames.push_back(Frame{.is_object = true});
                         break;
-                    case event_t::array_start:
-                        frames_.push_back(Frame{.is_object = false});
+                    case eventT::array_start:
+                        _frames.push_back(Frame{.is_object = false});
                         break;
-                    case event_t::key: {
-                        auto& top = frames_.back();
+                    case eventT::key: {
+                        auto& top = _frames.back();
                         top.key = parsed.template get<std::string>();
                         if (!top.keys.insert(top.key).second) {
-                            ctx_.report(ErrorCode::DuplicateKey, current_path(), "member name \"" + top.key + "\" appears more than once in the same object");
+                            _ctx.report(ErrorCode::DuplicateKey, current_path(), "member name \"" + top.key + "\" appears more than once in the same object");
                         }
                         break;
                     }
-                    case event_t::object_end:
-                    case event_t::array_end:
-                        frames_.pop_back();
-                        element_done();
+                    case eventT::object_end:
+                    case eventT::array_end:
+                        _frames.pop_back();
+                        elementDone();
                         break;
-                    case event_t::value:
-                        element_done();
+                    case eventT::value:
+                        elementDone();
                         break;
                 }
                 return true;
@@ -350,30 +350,30 @@ namespace kicad::detail {
                 std::size_t index = 0;
             };
 
-            void element_done() {
-                if (!frames_.empty() && !frames_.back().is_object) {
-                    ++frames_.back().index;
+            void elementDone() {
+                if (!_frames.empty() && !_frames.back().is_object) {
+                    ++_frames.back().index;
                 }
             }
 
             [[nodiscard]] std::string current_path() const {
                 std::string path;
-                for (const auto& frame : frames_) {
-                    path = frame.is_object ? child_path(path, frame.key) : index_path(path, frame.index);
+                for (const auto& frame : _frames) {
+                    path = frame.is_object ? childPath(path, frame.key) : indexPath(path, frame.index);
                 }
                 return path;
             }
 
-            ParseContext& ctx_;
-            std::vector<Frame> frames_;
+            ParseContext& _ctx;
+            std::vector<Frame> _frames;
         };
 
         template <class J>
-        Result<J> parse_text(std::string_view text, ParseContext& ctx, bool allow_comments) {
+        Result<J> parseText(std::string_view text, ParseContext& ctx, bool allowComments) {
             DuplicateKeyTracker<J> tracker(ctx);
             try {
                 J document = J::parse(text, std::ref(tracker), /*allow_exceptions=*/true,
-                                      /*ignore_comments=*/allow_comments);
+                                      /*ignore_comments=*/allowComments);
                 return document;
             } catch (const typename J::parse_error& e) {
                 return std::unexpected(Error{ErrorCode::InvalidJson, e.what()});
@@ -382,12 +382,12 @@ namespace kicad::detail {
 
     }  // namespace
 
-    Result<Json> parse_json_text(std::string_view text, ParseContext& ctx, bool allow_comments) {
-        return parse_text<Json>(text, ctx, allow_comments);
+    Result<Json> parseJsonText(std::string_view text, ParseContext& ctx, bool allowComments) {
+        return parseText<Json>(text, ctx, allowComments);
     }
 
-    Result<OrderedJson> parse_ordered_json_text(std::string_view text, ParseContext& ctx, bool allow_comments) {
-        return parse_text<OrderedJson>(text, ctx, allow_comments);
+    Result<OrderedJson> parseOrderedJsonText(std::string_view text, ParseContext& ctx, bool allowComments) {
+        return parseText<OrderedJson>(text, ctx, allowComments);
     }
 
 }  // namespace kicad::detail

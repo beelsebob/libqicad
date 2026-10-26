@@ -40,9 +40,9 @@ namespace kicad {
     private:
         struct Form;
 
-        explicit Unrecognized(std::shared_ptr<const Form> form) noexcept : form_(std::move(form)) {}
+        explicit Unrecognized(std::shared_ptr<const Form> form) noexcept : _form(std::move(form)) {}
 
-        std::shared_ptr<const Form> form_;
+        std::shared_ptr<const Form> _form;
 
         friend struct detail::UnrecognizedAccess;
     };

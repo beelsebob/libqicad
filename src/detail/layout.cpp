@@ -35,43 +35,43 @@ namespace kicad::detail::layout {
         /// holding the root value.
         class JsonSpans {
         public:
-            JsonSpans(std::string_view text, bool comments) : text_(text), comments_(comments) {}
+            JsonSpans(std::string_view text, bool comments) : _text(text), _comments(comments) {}
 
             std::optional<SpanNode> run() {
                 SpanNode root;
                 root.kind = Kind::Container;
                 root.key = "#document";
-                if (!skip_space()) {
+                if (!skipSpace()) {
                     return std::nullopt;
                 }
-                auto value = parse_value(0);
-                if (!value || !skip_space() || pos_ != text_.size()) {
+                auto value = parseValue(0);
+                if (!value || !skipSpace() || _pos != _text.size()) {
                     return std::nullopt;
                 }
                 root.children.push_back(std::move(*value));
-                root.end = root.close_begin = text_.size();
+                root.end = root.closeBegin = _text.size();
                 return root;
             }
 
         private:
-            static constexpr int max_depth = 512;
+            static constexpr int maxDepth = 512;
 
             /// Skips whitespace and, when allowed, comments.  False on a bad comment.
-            bool skip_space() {
-                while (pos_ < text_.size()) {
-                    const char c = text_[pos_];
+            bool skipSpace() {
+                while (_pos < _text.size()) {
+                    const char c = _text[_pos];
                     if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
-                        ++pos_;
-                    } else if (comments_ && c == '/' && pos_ + 1 < text_.size() && text_[pos_ + 1] == '/') {
-                        while (pos_ < text_.size() && text_[pos_] != '\n') {
-                            ++pos_;
+                        ++_pos;
+                    } else if (_comments && c == '/' && _pos + 1 < _text.size() && _text[_pos + 1] == '/') {
+                        while (_pos < _text.size() && _text[_pos] != '\n') {
+                            ++_pos;
                         }
-                    } else if (comments_ && c == '/' && pos_ + 1 < text_.size() && text_[pos_ + 1] == '*') {
-                        const auto close = text_.find("*/", pos_ + 2);
+                    } else if (_comments && c == '/' && _pos + 1 < _text.size() && _text[_pos + 1] == '*') {
+                        const auto close = _text.find("*/", _pos + 2);
                         if (close == std::string_view::npos) {
                             return false;
                         }
-                        pos_ = close + 2;
+                        _pos = close + 2;
                     } else {
                         break;
                     }
@@ -79,32 +79,32 @@ namespace kicad::detail::layout {
                 return true;
             }
 
-            std::optional<SpanNode> parse_value(int depth) {
-                if (pos_ >= text_.size() || depth > max_depth) {
+            std::optional<SpanNode> parseValue(int depth) {
+                if (_pos >= _text.size() || depth > maxDepth) {
                     return std::nullopt;
                 }
-                const char c = text_[pos_];
+                const char c = _text[_pos];
                 if (c == '{' || c == '[') {
-                    return parse_container(depth, c == '{');
+                    return parseContainer(depth, c == '{');
                 }
                 SpanNode node;
-                node.begin = pos_;
+                node.begin = _pos;
                 node.group = "#value";
                 if (c == '"') {
-                    auto text = parse_string();
+                    auto text = parseString();
                     if (!text) {
                         return std::nullopt;
                     }
                     node.key = "s" + *text;
                 } else if (c == '-' || (c >= '0' && c <= '9')) {
-                    if (!parse_number(node)) {
+                    if (!parseNumber(node)) {
                         return std::nullopt;
                     }
                 } else {
                     for (const std::string_view literal : {"true", "false", "null"}) {
-                        if (text_.substr(pos_).starts_with(literal)) {
+                        if (_text.substr(_pos).starts_with(literal)) {
                             node.key = "l" + std::string(literal);
-                            pos_ += literal.size();
+                            _pos += literal.size();
                             break;
                         }
                     }
@@ -112,80 +112,80 @@ namespace kicad::detail::layout {
                         return std::nullopt;
                     }
                 }
-                node.end = pos_;
+                node.end = _pos;
                 return node;
             }
 
-            std::optional<SpanNode> parse_container(int depth, bool object) {
+            std::optional<SpanNode> parseContainer(int depth, bool object) {
                 SpanNode node;
                 node.kind = Kind::Container;
-                node.begin = pos_;
-                node.open_end = ++pos_;
+                node.begin = _pos;
+                node.openEnd = ++_pos;
                 node.key = object ? "{" : "[";
                 node.group = "#value";
                 const char close = object ? '}' : ']';
-                if (!skip_space()) {
+                if (!skipSpace()) {
                     return std::nullopt;
                 }
-                if (pos_ < text_.size() && text_[pos_] == close) {
-                    node.close_begin = pos_;
-                    node.end = ++pos_;
+                if (_pos < _text.size() && _text[_pos] == close) {
+                    node.closeBegin = _pos;
+                    node.end = ++_pos;
                     return node;
                 }
                 while (true) {
-                    auto child = object ? parse_member(depth + 1) : parse_value(depth + 1);
-                    if (!child || !skip_space() || pos_ >= text_.size()) {
+                    auto child = object ? parseMember(depth + 1) : parseValue(depth + 1);
+                    if (!child || !skipSpace() || _pos >= _text.size()) {
                         return std::nullopt;
                     }
                     node.children.push_back(std::move(*child));
-                    if (text_[pos_] == close) {
-                        node.close_begin = pos_;
-                        node.end = ++pos_;
+                    if (_text[_pos] == close) {
+                        node.closeBegin = _pos;
+                        node.end = ++_pos;
                         return node;
                     }
-                    if (text_[pos_] != ',') {
+                    if (_text[_pos] != ',') {
                         return std::nullopt;
                     }
-                    node.commas.push_back(pos_++);
-                    if (!skip_space()) {
+                    node.commas.push_back(_pos++);
+                    if (!skipSpace()) {
                         return std::nullopt;
                     }
                 }
             }
 
-            std::optional<SpanNode> parse_member(int depth) {
-                if (pos_ >= text_.size() || text_[pos_] != '"') {
+            std::optional<SpanNode> parseMember(int depth) {
+                if (_pos >= _text.size() || _text[_pos] != '"') {
                     return std::nullopt;
                 }
                 SpanNode member;
                 member.kind = Kind::Container;
-                member.begin = pos_;
-                auto name = parse_string();
-                if (!name || !skip_space() || pos_ >= text_.size() || text_[pos_] != ':') {
+                member.begin = _pos;
+                auto name = parseString();
+                if (!name || !skipSpace() || _pos >= _text.size() || _text[_pos] != ':') {
                     return std::nullopt;
                 }
-                ++pos_;
-                if (!skip_space()) {
+                ++_pos;
+                if (!skipSpace()) {
                     return std::nullopt;
                 }
-                member.open_end = pos_;
+                member.openEnd = _pos;
                 member.key = "m" + *name;
                 member.group = member.key;
-                auto value = parse_value(depth);
+                auto value = parseValue(depth);
                 if (!value) {
                     return std::nullopt;
                 }
-                member.end = member.close_begin = value->end;
+                member.end = member.closeBegin = value->end;
                 member.children.push_back(std::move(*value));
                 return member;
             }
 
-            /// The decoded string at pos_ (the opening quote).
-            std::optional<std::string> parse_string() {
+            /// The decoded string at _pos (the opening quote).
+            std::optional<std::string> parseString() {
                 std::string out;
-                ++pos_;
-                while (pos_ < text_.size()) {
-                    const char c = text_[pos_++];
+                ++_pos;
+                while (_pos < _text.size()) {
+                    const char c = _text[_pos++];
                     if (c == '"') {
                         return out;
                     }
@@ -196,10 +196,10 @@ namespace kicad::detail::layout {
                         out.push_back(c);
                         continue;
                     }
-                    if (pos_ >= text_.size()) {
+                    if (_pos >= _text.size()) {
                         return std::nullopt;
                     }
-                    const char e = text_[pos_++];
+                    const char e = _text[_pos++];
                     switch (e) {
                         case '"':
                             out.push_back('"');
@@ -232,10 +232,10 @@ namespace kicad::detail::layout {
                             }
                             char32_t cp = *unit;
                             if (cp >= 0xD800 && cp <= 0xDBFF) {
-                                if (pos_ + 1 >= text_.size() || text_[pos_] != '\\' || text_[pos_ + 1] != 'u') {
+                                if (_pos + 1 >= _text.size() || _text[_pos] != '\\' || _text[_pos + 1] != 'u') {
                                     return std::nullopt;
                                 }
-                                pos_ += 2;
+                                _pos += 2;
                                 auto low = hex4();
                                 if (!low || *low < 0xDC00 || *low > 0xDFFF) {
                                     return std::nullopt;
@@ -244,7 +244,7 @@ namespace kicad::detail::layout {
                             } else if (cp >= 0xDC00 && cp <= 0xDFFF) {
                                 return std::nullopt;
                             }
-                            append_utf8(out, cp);
+                            appendUtf8(out, cp);
                             break;
                         }
                         default:
@@ -255,19 +255,19 @@ namespace kicad::detail::layout {
             }
 
             std::optional<char32_t> hex4() {
-                if (text_.size() - pos_ < 4) {
+                if (_text.size() - _pos < 4) {
                     return std::nullopt;
                 }
                 std::uint32_t value = 0;
-                const auto [ptr, ec] = std::from_chars(text_.data() + pos_, text_.data() + pos_ + 4, value, 16);
-                if (ec != std::errc{} || ptr != text_.data() + pos_ + 4) {
+                const auto [ptr, ec] = std::from_chars(_text.data() + _pos, _text.data() + _pos + 4, value, 16);
+                if (ec != std::errc{} || ptr != _text.data() + _pos + 4) {
                     return std::nullopt;
                 }
-                pos_ += 4;
+                _pos += 4;
                 return static_cast<char32_t>(value);
             }
 
-            static void append_utf8(std::string& out, char32_t cp) {
+            static void appendUtf8(std::string& out, char32_t cp) {
                 if (cp < 0x80) {
                     out.push_back(static_cast<char>(cp));
                 } else if (cp < 0x800) {
@@ -288,40 +288,40 @@ namespace kicad::detail::layout {
             /// Numbers are compared by value, whatever their spelling: `6`, `6.0`
             /// and `6e0` are the same number.  (Where the kind matters to a format,
             /// reading the merged text back tells.)
-            bool parse_number(SpanNode& node) {
-                const std::size_t start = pos_;
-                if (text_[pos_] == '-') {
-                    ++pos_;
+            bool parseNumber(SpanNode& node) {
+                const std::size_t start = _pos;
+                if (_text[_pos] == '-') {
+                    ++_pos;
                 }
                 const auto digits = [&] {
-                    const std::size_t from = pos_;
-                    while (pos_ < text_.size() && text_[pos_] >= '0' && text_[pos_] <= '9') {
-                        ++pos_;
+                    const std::size_t from = _pos;
+                    while (_pos < _text.size() && _text[_pos] >= '0' && _text[_pos] <= '9') {
+                        ++_pos;
                     }
-                    return pos_ - from;
+                    return _pos - from;
                 };
                 if (digits() == 0) {
                     return false;
                 }
                 bool real = false;
-                if (pos_ < text_.size() && text_[pos_] == '.') {
-                    ++pos_;
+                if (_pos < _text.size() && _text[_pos] == '.') {
+                    ++_pos;
                     real = true;
                     if (digits() == 0) {
                         return false;
                     }
                 }
-                if (pos_ < text_.size() && (text_[pos_] == 'e' || text_[pos_] == 'E')) {
-                    ++pos_;
+                if (_pos < _text.size() && (_text[_pos] == 'e' || _text[_pos] == 'E')) {
+                    ++_pos;
                     real = true;
-                    if (pos_ < text_.size() && (text_[pos_] == '+' || text_[pos_] == '-')) {
-                        ++pos_;
+                    if (_pos < _text.size() && (_text[_pos] == '+' || _text[_pos] == '-')) {
+                        ++_pos;
                     }
                     if (digits() == 0) {
                         return false;
                     }
                 }
-                const std::string_view spelling = text_.substr(start, pos_ - start);
+                const std::string_view spelling = _text.substr(start, _pos - start);
                 double value = 0;
                 const auto [ptr, ec] = std::from_chars(spelling.data(), spelling.data() + spelling.size(), value);
                 if (ec != std::errc{} && ec != std::errc::result_out_of_range) {
@@ -336,9 +336,9 @@ namespace kicad::detail::layout {
                 return true;
             }
 
-            std::string_view text_;
-            bool comments_;
-            std::size_t pos_ = 0;
+            std::string_view _text;
+            bool _comments;
+            std::size_t _pos = 0;
         };
 
         // --- hashing and comparison -------------------------------------------------------
@@ -347,7 +347,7 @@ namespace kicad::detail::layout {
             return seed ^ (value + 0x9E3779B97F4A7C15ULL + (seed << 6) + (seed >> 2));
         }
 
-        void compute_hashes(SpanNode& node) {
+        void computeHashes(SpanNode& node) {
             std::uint64_t hash = std::hash<int>{}(static_cast<int>(node.kind));
             if (node.number) {
                 const double value = *node.number == 0.0 ? 0.0 : *node.number;  // -0 is 0
@@ -356,13 +356,13 @@ namespace kicad::detail::layout {
                 hash = mix(hash, std::hash<std::string>{}(node.key));
             }
             for (auto& child : node.children) {
-                compute_hashes(child);
+                computeHashes(child);
                 hash = mix(hash, child.hash);
             }
             node.hash = hash;
         }
 
-        bool same_scalar(const SpanNode& a, const SpanNode& b) {
+        bool sameScalar(const SpanNode& a, const SpanNode& b) {
             if (a.number && b.number) {
                 // By value (and, for JSON integers beyond a double's precision, by
                 // spelling as well).
@@ -376,7 +376,7 @@ namespace kicad::detail::layout {
                 return false;
             }
             if (a.kind != Kind::Container) {
-                return same_scalar(a, b);
+                return sameScalar(a, b);
             }
             if (a.key != b.key) {
                 return false;
@@ -401,21 +401,21 @@ namespace kicad::detail::layout {
         /// A container whose children do not all follow its opening part (a comment
         /// between `(` and the head) is never merged, only copied or replaced.
         bool mergeable(const SpanNode& node) {
-            return std::ranges::all_of(node.children, [&](const SpanNode& c) { return c.begin >= node.open_end; });
+            return std::ranges::all_of(node.children, [&](const SpanNode& c) { return c.begin >= node.openEnd; });
         }
 
         // --- alignment ----------------------------------------------------------------------
 
         constexpr std::size_t npos = static_cast<std::size_t>(-1);
 
-        /// Order-preserving matches between `a` and `b` (indices into `old_children`
-        /// and `new_children`): equal nodes are matched, then unmatched pairable
+        /// Order-preserving matches between `a` and `b` (indices into `oldChildren`
+        /// and `newChildren`): equal nodes are matched, then unmatched pairable
         /// nodes between consecutive matches are paired in order.
-        void align_group(const std::vector<SpanNode>& old_children, const std::vector<SpanNode>& new_children, const std::vector<std::size_t>& a,
-                         const std::vector<std::size_t>& b, std::vector<std::size_t>& old_partner, std::vector<std::size_t>& new_partner,
-                         std::vector<bool>& exact) {
+        void alignGroup(const std::vector<SpanNode>& oldChildren, const std::vector<SpanNode>& newChildren, const std::vector<std::size_t>& a,
+                        const std::vector<std::size_t>& b, std::vector<std::size_t>& oldPartner, std::vector<std::size_t>& newPartner,
+                        std::vector<bool>& exact) {
             const auto eq = [&](std::size_t i, std::size_t j) {
-                return equal(old_children[a[i]], new_children[b[j]]);
+                return equal(oldChildren[a[i]], newChildren[b[j]]);
             };
             std::vector<std::pair<std::size_t, std::size_t>> matches;
             // Common prefix and suffix.
@@ -428,10 +428,10 @@ namespace kicad::detail::layout {
             while (suffix < a.size() - prefix && suffix < b.size() - prefix && eq(a.size() - 1 - suffix, b.size() - 1 - suffix)) {
                 ++suffix;
             }
-            const std::size_t a_end = a.size() - suffix;
-            const std::size_t b_end = b.size() - suffix;
-            const std::size_t m = a_end - prefix;
-            const std::size_t n = b_end - prefix;
+            const std::size_t aEnd = a.size() - suffix;
+            const std::size_t bEnd = b.size() - suffix;
+            const std::size_t m = aEnd - prefix;
+            const std::size_t n = bEnd - prefix;
             if (m > 0 && n > 0) {
                 if (m * n <= 4'000'000) {
                     // Longest common subsequence.
@@ -457,14 +457,14 @@ namespace kicad::detail::layout {
                     }
                 } else {
                     // Too large: match equal nodes greedily, in order.
-                    std::unordered_multimap<std::uint64_t, std::size_t> by_hash;
-                    for (std::size_t i = prefix; i < a_end; ++i) {
-                        by_hash.emplace(old_children[a[i]].hash, i);
+                    std::unordered_multimap<std::uint64_t, std::size_t> byHash;
+                    for (std::size_t i = prefix; i < aEnd; ++i) {
+                        byHash.emplace(oldChildren[a[i]].hash, i);
                     }
                     std::size_t last = prefix;
-                    for (std::size_t j = prefix; j < b_end; ++j) {
+                    for (std::size_t j = prefix; j < bEnd; ++j) {
                         std::size_t best = npos;
-                        const auto [first, end] = by_hash.equal_range(new_children[b[j]].hash);
+                        const auto [first, end] = byHash.equal_range(newChildren[b[j]].hash);
                         for (auto it = first; it != end; ++it) {
                             if (it->second >= last && it->second < best && eq(it->second, j)) {
                                 best = it->second;
@@ -478,20 +478,20 @@ namespace kicad::detail::layout {
                 }
             }
             for (std::size_t k = 0; k < suffix; ++k) {
-                matches.emplace_back(a_end + k, b_end + k);
+                matches.emplace_back(aEnd + k, bEnd + k);
             }
             std::ranges::sort(matches);
             // Record the matches, and pair what lies between them.
             std::size_t i0 = 0;
             std::size_t j0 = 0;
-            const auto pair_gap = [&](std::size_t i1, std::size_t j1) {
+            const auto pairGap = [&](std::size_t i1, std::size_t j1) {
                 for (std::size_t i = i0, j = j0; i < i1 && j < j1;) {
-                    if (pairable(old_children[a[i]], new_children[b[j]])) {
-                        old_partner[a[i]] = b[j];
-                        new_partner[b[j]] = a[i];
+                    if (pairable(oldChildren[a[i]], newChildren[b[j]])) {
+                        oldPartner[a[i]] = b[j];
+                        newPartner[b[j]] = a[i];
                         ++i;
                         ++j;
-                    } else if (old_children[a[i]].kind == Kind::Comment) {
+                    } else if (oldChildren[a[i]].kind == Kind::Comment) {
                         ++i;
                     } else {
                         ++j;
@@ -499,36 +499,36 @@ namespace kicad::detail::layout {
                 }
             };
             for (const auto& [i, j] : matches) {
-                pair_gap(i, j);
-                old_partner[a[i]] = b[j];
-                new_partner[b[j]] = a[i];
+                pairGap(i, j);
+                oldPartner[a[i]] = b[j];
+                newPartner[b[j]] = a[i];
                 exact[a[i]] = true;
                 i0 = i + 1;
                 j0 = j + 1;
             }
-            pair_gap(a.size(), b.size());
+            pairGap(a.size(), b.size());
         }
 
         // --- the merge ----------------------------------------------------------------------
 
         class Merger {
         public:
-            Merger(std::string_view base, std::string_view canonical, Syntax syntax, bool base_order)
-                : base_(base), canonical_(canonical), syntax_(syntax), base_order_(base_order) {
-                newline_ = base.find("\r\n") != std::string_view::npos ? "\r\n" : "\n";
-                unit_ = indent_unit(base);
-                canonical_unit_ = indent_unit(canonical);
+            Merger(std::string_view base, std::string_view canonical, Syntax syntax, bool baseOrder)
+                : _base(base), _canonical(canonical), _syntax(syntax), _baseOrder(baseOrder) {
+                _newline = base.find("\r\n") != std::string_view::npos ? "\r\n" : "\n";
+                _unit = indentUnit(base);
+                _canonicalUnit = indentUnit(canonical);
             }
 
-            std::string run(const SpanNode& old_root, const SpanNode& new_root) {
-                merge_children(old_root, new_root);
-                return std::move(out_);
+            std::string run(const SpanNode& oldRoot, const SpanNode& newRoot) {
+                mergeChildren(oldRoot, newRoot);
+                return std::move(_out);
             }
 
         private:
             /// The indentation of the first indented line: one level, in a typical
             /// file.
-            static std::string indent_unit(std::string_view text) {
+            static std::string indentUnit(std::string_view text) {
                 for (std::size_t at = text.find('\n'); at != std::string_view::npos; at = text.find('\n', at + 1)) {
                     const std::size_t start = at + 1;
                     const std::size_t end = text.find_first_not_of(" \t", start);
@@ -539,7 +539,7 @@ namespace kicad::detail::layout {
                 return "  ";
             }
 
-            static std::string_view line_indent(std::string_view text, std::size_t at) {
+            static std::string_view lineIndent(std::string_view text, std::size_t at) {
                 const std::size_t line = text.rfind('\n', at == 0 ? 0 : at - 1);
                 const std::size_t start = line == std::string_view::npos || at == 0 ? 0 : line + 1;
                 const std::size_t end = text.find_first_not_of(" \t", start);
@@ -547,50 +547,50 @@ namespace kicad::detail::layout {
             }
 
             /// The indentation of the line being written.
-            [[nodiscard]] std::string current_indent() const { return std::string(line_indent(out_, out_.size())); }
+            [[nodiscard]] std::string currentIndent() const { return std::string(lineIndent(_out, _out.size())); }
 
-            void copy_base(std::size_t from, std::size_t to) { out_.append(base_.substr(from, to - from)); }
+            void copyBase(std::size_t from, std::size_t to) { _out.append(_base.substr(from, to - from)); }
 
             /// A canonical node, re-indented from where it lies in the canonical text
             /// to where it is written, with the file's newline convention.
-            void copy_canonical(const SpanNode& node) {
-                const std::string_view slice = canonical_.substr(node.begin, node.end - node.begin);
-                const std::string_view from_indent = line_indent(canonical_, node.begin);
-                const std::string to_indent = current_indent();
+            void copyCanonical(const SpanNode& node) {
+                const std::string_view slice = _canonical.substr(node.begin, node.end - node.begin);
+                const std::string_view fromIndent = lineIndent(_canonical, node.begin);
+                const std::string toIndent = currentIndent();
                 std::size_t start = 0;
                 while (true) {
-                    const std::size_t line_end = slice.find('\n', start);
-                    out_.append(slice.substr(start, line_end == std::string_view::npos ? std::string_view::npos : line_end - start));
-                    if (line_end == std::string_view::npos) {
+                    const std::size_t lineEnd = slice.find('\n', start);
+                    _out.append(slice.substr(start, lineEnd == std::string_view::npos ? std::string_view::npos : lineEnd - start));
+                    if (lineEnd == std::string_view::npos) {
                         return;
                     }
-                    out_ += newline_;
-                    start = line_end + 1;
-                    const std::size_t text_at = std::min(slice.find_first_not_of(" \t", start), slice.size());
-                    std::string_view indent = slice.substr(start, text_at - start);
-                    if (indent.starts_with(from_indent)) {
-                        indent.remove_prefix(from_indent.size());
+                    _out += _newline;
+                    start = lineEnd + 1;
+                    const std::size_t textAt = std::min(slice.find_first_not_of(" \t", start), slice.size());
+                    std::string_view indent = slice.substr(start, textAt - start);
+                    if (indent.starts_with(fromIndent)) {
+                        indent.remove_prefix(fromIndent.size());
                     }
-                    out_ += to_indent;
+                    _out += toIndent;
                     // Canonical levels become the file's levels.
                     std::size_t levels = 0;
-                    while (!canonical_unit_.empty() && indent.starts_with(canonical_unit_)) {
-                        indent.remove_prefix(canonical_unit_.size());
+                    while (!_canonicalUnit.empty() && indent.starts_with(_canonicalUnit)) {
+                        indent.remove_prefix(_canonicalUnit.size());
                         ++levels;
                     }
                     for (std::size_t k = 0; k < levels; ++k) {
-                        out_ += unit_;
+                        _out += _unit;
                     }
-                    out_.append(indent);
-                    start = text_at;
+                    _out.append(indent);
+                    start = textAt;
                 }
             }
 
             /// The gap before old child `i` of `node`, without its JSON comma.
-            [[nodiscard]] std::string gap_before(const SpanNode& node, std::size_t i) const {
-                const std::size_t from = i == 0 ? node.open_end : node.children[i - 1].end;
-                std::string gap(base_.substr(from, node.children[i].begin - from));
-                if (syntax_ == Syntax::Json && i > 0) {
+            [[nodiscard]] std::string gapBefore(const SpanNode& node, std::size_t i) const {
+                const std::size_t from = i == 0 ? node.openEnd : node.children[i - 1].end;
+                std::string gap(_base.substr(from, node.children[i].begin - from));
+                if (_syntax == Syntax::Json && i > 0) {
                     const std::size_t comma = node.commas[i - 1] - from;
                     if (comma < gap.size()) {
                         gap.erase(comma, 1);
@@ -599,75 +599,75 @@ namespace kicad::detail::layout {
                 return gap;
             }
 
-            void merge(const SpanNode& old_node, const SpanNode& new_node, bool exact) {
+            void merge(const SpanNode& oldNode, const SpanNode& newNode, bool exact) {
                 if (exact) {
-                    copy_base(old_node.begin, old_node.end);
+                    copyBase(oldNode.begin, oldNode.end);
                     return;
                 }
-                if (old_node.kind != Kind::Container || new_node.kind != Kind::Container || old_node.key != new_node.key || !mergeable(old_node) ||
-                    !mergeable(new_node) || old_node.children.empty() || new_node.children.empty()) {
-                    copy_canonical(new_node);
+                if (oldNode.kind != Kind::Container || newNode.kind != Kind::Container || oldNode.key != newNode.key || !mergeable(oldNode) ||
+                    !mergeable(newNode) || oldNode.children.empty() || newNode.children.empty()) {
+                    copyCanonical(newNode);
                     return;
                 }
-                copy_base(old_node.begin, old_node.open_end);
-                merge_children(old_node, new_node);
-                copy_base(old_node.close_begin, old_node.end);
+                copyBase(oldNode.begin, oldNode.openEnd);
+                mergeChildren(oldNode, newNode);
+                copyBase(oldNode.closeBegin, oldNode.end);
             }
 
             struct Slot {
-                std::size_t old_index = npos;
-                std::size_t new_index = npos;
+                std::size_t oldIndex = npos;
+                std::size_t newIndex = npos;
             };
 
             /// The children of a pair of containers, and the old text between them,
             /// up to the old closing part.
-            void merge_children(const SpanNode& old_node, const SpanNode& new_node) {
-                const auto& old_children = old_node.children;
-                const auto& new_children = new_node.children;
-                std::vector<std::size_t> old_partner(old_children.size(), npos);
-                std::vector<std::size_t> new_partner(new_children.size(), npos);
-                std::vector<bool> exact(old_children.size(), false);
+            void mergeChildren(const SpanNode& oldNode, const SpanNode& newNode) {
+                const auto& oldChildren = oldNode.children;
+                const auto& newChildren = newNode.children;
+                std::vector<std::size_t> oldPartner(oldChildren.size(), npos);
+                std::vector<std::size_t> newPartner(newChildren.size(), npos);
+                std::vector<bool> exact(oldChildren.size(), false);
                 {
                     std::unordered_map<std::string, std::pair<std::vector<std::size_t>, std::vector<std::size_t>>> groups;
                     std::vector<std::string> order;
-                    for (std::size_t i = 0; i < old_children.size(); ++i) {
-                        auto [it, inserted] = groups.try_emplace(old_children[i].group);
+                    for (std::size_t i = 0; i < oldChildren.size(); ++i) {
+                        auto [it, inserted] = groups.try_emplace(oldChildren[i].group);
                         if (inserted) {
-                            order.push_back(old_children[i].group);
+                            order.push_back(oldChildren[i].group);
                         }
                         it->second.first.push_back(i);
                     }
-                    for (std::size_t j = 0; j < new_children.size(); ++j) {
-                        auto [it, inserted] = groups.try_emplace(new_children[j].group);
+                    for (std::size_t j = 0; j < newChildren.size(); ++j) {
+                        auto [it, inserted] = groups.try_emplace(newChildren[j].group);
                         if (inserted) {
-                            order.push_back(new_children[j].group);
+                            order.push_back(newChildren[j].group);
                         }
                         it->second.second.push_back(j);
                     }
                     for (const auto& group : order) {
                         const auto& [a, b] = groups[group];
-                        align_group(old_children, new_children, a, b, old_partner, new_partner, exact);
+                        alignGroup(oldChildren, newChildren, a, b, oldPartner, newPartner, exact);
                     }
                 }
 
                 // The output order.
                 std::vector<Slot> slots;
-                if (base_order_) {
-                    for (std::size_t i = 0; i < old_children.size(); ++i) {
-                        if (old_partner[i] != npos) {
-                            slots.push_back(Slot{i, old_partner[i]});
+                if (_baseOrder) {
+                    for (std::size_t i = 0; i < oldChildren.size(); ++i) {
+                        if (oldPartner[i] != npos) {
+                            slots.push_back(Slot{i, oldPartner[i]});
                         }
                     }
-                    std::vector<std::size_t> slot_of(new_children.size(), npos);
+                    std::vector<std::size_t> slotOf(newChildren.size(), npos);
                     const auto renumber = [&] {
-                        std::ranges::fill(slot_of, npos);
+                        std::ranges::fill(slotOf, npos);
                         for (std::size_t s = 0; s < slots.size(); ++s) {
-                            slot_of[slots[s].new_index] = s;
+                            slotOf[slots[s].newIndex] = s;
                         }
                     };
                     renumber();
-                    for (std::size_t j = 0; j < new_children.size(); ++j) {
-                        if (new_partner[j] != npos) {
+                    for (std::size_t j = 0; j < newChildren.size(); ++j) {
+                        if (newPartner[j] != npos) {
                             continue;
                         }
                         // Beside the nearest placed sibling of the same group, else of
@@ -675,28 +675,28 @@ namespace kicad::detail::layout {
                         // A comment belongs with its neighbours, not with other
                         // comments: before the sibling it precedes, else after the
                         // one it follows.
-                        const auto find = [&](bool same_group, bool before) -> std::size_t {
+                        const auto find = [&](bool sameGroup, bool before) -> std::size_t {
                             if (before) {
                                 for (std::size_t k = j; k-- > 0;) {
-                                    if (slot_of[k] != npos && (!same_group || new_children[k].group == new_children[j].group)) {
-                                        return slot_of[k] + 1;
+                                    if (slotOf[k] != npos && (!sameGroup || newChildren[k].group == newChildren[j].group)) {
+                                        return slotOf[k] + 1;
                                     }
                                 }
                             } else {
-                                for (std::size_t k = j + 1; k < new_children.size(); ++k) {
-                                    if (slot_of[k] != npos && (!same_group || new_children[k].group == new_children[j].group)) {
-                                        return slot_of[k];
+                                for (std::size_t k = j + 1; k < newChildren.size(); ++k) {
+                                    if (slotOf[k] != npos && (!sameGroup || newChildren[k].group == newChildren[j].group)) {
+                                        return slotOf[k];
                                     }
                                 }
                             }
                             return npos;
                         };
                         using Search = std::pair<bool, bool>;  // same group, look before
-                        static constexpr std::array<Search, 4> item_order{{{true, true}, {true, false}, {false, true}, {false, false}}};
-                        static constexpr std::array<Search, 2> comment_order{{{false, false}, {false, true}}};
+                        static constexpr std::array<Search, 4> itemOrder{{{true, true}, {true, false}, {false, true}, {false, false}}};
+                        static constexpr std::array<Search, 2> commentOrder{{{false, false}, {false, true}}};
                         std::size_t at = npos;
                         for (const auto& [same, before] :
-                             new_children[j].kind == Kind::Comment ? std::span<const Search>(comment_order) : std::span<const Search>(item_order)) {
+                             newChildren[j].kind == Kind::Comment ? std::span<const Search>(commentOrder) : std::span<const Search>(itemOrder)) {
                             if (at == npos) {
                                 at = find(same, before);
                             }
@@ -708,23 +708,23 @@ namespace kicad::detail::layout {
                         renumber();
                     }
                 } else {
-                    for (std::size_t j = 0; j < new_children.size(); ++j) {
-                        slots.push_back(Slot{new_partner[j], j});
+                    for (std::size_t j = 0; j < newChildren.size(); ++j) {
+                        slots.push_back(Slot{newPartner[j], j});
                     }
                 }
 
                 // A new child is laid out like the nearest written old sibling of the
                 // same kind, if any: the slots of old children, by group.
-                std::unordered_map<std::string_view, std::vector<std::size_t>> old_slots;
+                std::unordered_map<std::string_view, std::vector<std::size_t>> oldSlots;
                 for (std::size_t s = 0; s < slots.size(); ++s) {
-                    if (slots[s].old_index != npos) {
-                        old_slots[old_children[slots[s].old_index].group].push_back(s);
+                    if (slots[s].oldIndex != npos) {
+                        oldSlots[oldChildren[slots[s].oldIndex].group].push_back(s);
                     }
                 }
-                const auto layout_template = [&](std::size_t s) -> const SpanNode* {
-                    const SpanNode& node = new_children[slots[s].new_index];
-                    const auto found = old_slots.find(node.group);
-                    if (node.kind != Kind::Container || found == old_slots.end()) {
+                const auto layoutTemplate = [&](std::size_t s) -> const SpanNode* {
+                    const SpanNode& node = newChildren[slots[s].newIndex];
+                    const auto found = oldSlots.find(node.group);
+                    if (node.kind != Kind::Container || found == oldSlots.end()) {
                         return nullptr;
                     }
                     // The nearest one before and after it: the one sharing more
@@ -735,7 +735,7 @@ namespace kicad::detail::layout {
                         return k > s ? k - s : s - k;
                     };
                     const auto shared = [&](std::size_t k) {
-                        const SpanNode& sibling = old_children[slots[k].old_index];
+                        const SpanNode& sibling = oldChildren[slots[k].oldIndex];
                         std::unordered_multiset<std::uint64_t> hashes;
                         for (const auto& child : sibling.children) {
                             hashes.insert(child.hash);
@@ -751,77 +751,77 @@ namespace kicad::detail::layout {
                     };
                     auto chosen = after == candidates.end() ? std::prev(after) : after;
                     if (after != candidates.begin() && after != candidates.end()) {
-                        const std::size_t before_shared = shared(*std::prev(after));
-                        const std::size_t after_shared = shared(*after);
-                        if (before_shared > after_shared || (before_shared == after_shared && distance(*std::prev(after)) <= distance(*after))) {
+                        const std::size_t beforeShared = shared(*std::prev(after));
+                        const std::size_t afterShared = shared(*after);
+                        if (beforeShared > afterShared || (beforeShared == afterShared && distance(*std::prev(after)) <= distance(*after))) {
                             chosen = std::prev(after);
                         }
                     }
-                    const SpanNode& sibling = old_children[slots[*chosen].old_index];
+                    const SpanNode& sibling = oldChildren[slots[*chosen].oldIndex];
                     return sibling.kind == Kind::Container && sibling.key == node.key ? &sibling : nullptr;
                 };
 
                 // The text.
-                const bool has_old = !old_children.empty();
-                const std::string typical = typical_gap(old_node);
+                const bool hasOld = !oldChildren.empty();
+                const std::string typical = typicalGap(oldNode);
                 for (std::size_t s = 0; s < slots.size(); ++s) {
                     const Slot& slot = slots[s];
                     std::string gap;
                     if (s == 0) {
-                        gap = has_old ? gap_before(old_node, 0) : typical;
-                    } else if (slot.old_index != npos && slot.old_index > 0) {
-                        gap = gap_before(old_node, slot.old_index);
+                        gap = hasOld ? gapBefore(oldNode, 0) : typical;
+                    } else if (slot.oldIndex != npos && slot.oldIndex > 0) {
+                        gap = gapBefore(oldNode, slot.oldIndex);
                     } else {
-                        gap = neighbour_gap(old_node, slots, s, typical);
+                        gap = neighbourGap(oldNode, slots, s, typical);
                     }
-                    if (s > 0 && syntax_ == Syntax::Json) {
-                        out_ += ',';
+                    if (s > 0 && _syntax == Syntax::Json) {
+                        _out += ',';
                     }
-                    const SpanNode& written = slot.new_index != npos ? new_children[slot.new_index] : old_children[slot.old_index];
+                    const SpanNode& written = slot.newIndex != npos ? newChildren[slot.newIndex] : oldChildren[slot.oldIndex];
                     // A comment owns the rest of its line.
-                    const bool after_comment = s > 0 && slot_kind(old_children, new_children, slots[s - 1]) == Kind::Comment;
-                    if ((written.kind == Kind::Comment || after_comment) && gap.find('\n') == std::string::npos && !out_.empty()) {
-                        gap = newline_ + current_indent();
+                    const bool afterComment = s > 0 && slotKind(oldChildren, newChildren, slots[s - 1]) == Kind::Comment;
+                    if ((written.kind == Kind::Comment || afterComment) && gap.find('\n') == std::string::npos && !_out.empty()) {
+                        gap = _newline + currentIndent();
                     }
-                    out_ += gap;
-                    if (slot.old_index != npos && slot.new_index != npos) {
-                        merge(old_children[slot.old_index], new_children[slot.new_index], exact[slot.old_index]);
-                    } else if (const SpanNode* sibling = layout_template(s)) {
+                    _out += gap;
+                    if (slot.oldIndex != npos && slot.newIndex != npos) {
+                        merge(oldChildren[slot.oldIndex], newChildren[slot.newIndex], exact[slot.oldIndex]);
+                    } else if (const SpanNode* sibling = layoutTemplate(s)) {
                         // Merged into the sibling's layout: its content is replaced,
                         // its line structure kept.
-                        merge(*sibling, new_children[slot.new_index], false);
+                        merge(*sibling, newChildren[slot.newIndex], false);
                     } else {
-                        copy_canonical(new_children[slot.new_index]);
+                        copyCanonical(newChildren[slot.newIndex]);
                     }
                 }
                 // The closing gap: after the last old child, or the inside of an
                 // empty old container.
-                std::size_t from = has_old ? old_children.back().end : old_node.open_end;
-                std::string closing(base_.substr(from, old_node.close_begin - from));
-                if (!slots.empty() && slot_kind(old_children, new_children, slots.back()) == Kind::Comment && closing.find('\n') == std::string::npos) {
-                    closing = newline_ + closing;
+                std::size_t from = hasOld ? oldChildren.back().end : oldNode.openEnd;
+                std::string closing(_base.substr(from, oldNode.closeBegin - from));
+                if (!slots.empty() && slotKind(oldChildren, newChildren, slots.back()) == Kind::Comment && closing.find('\n') == std::string::npos) {
+                    closing = _newline + closing;
                 }
-                out_ += closing;
+                _out += closing;
             }
 
-            static Kind slot_kind(const std::vector<SpanNode>& old_children, const std::vector<SpanNode>& new_children, const Slot& slot) {
-                return slot.new_index != npos ? new_children[slot.new_index].kind : old_children[slot.old_index].kind;
+            static Kind slotKind(const std::vector<SpanNode>& oldChildren, const std::vector<SpanNode>& newChildren, const Slot& slot) {
+                return slot.newIndex != npos ? newChildren[slot.newIndex].kind : oldChildren[slot.oldIndex].kind;
             }
 
             /// For a new child: the gap of the old child it is placed before, else
             /// of the one it follows, else the container's typical gap.
-            [[nodiscard]] std::string neighbour_gap(const SpanNode& old_node, const std::vector<Slot>& slots, std::size_t s, const std::string& typical) const {
+            [[nodiscard]] std::string neighbourGap(const SpanNode& oldNode, const std::vector<Slot>& slots, std::size_t s, const std::string& typical) const {
                 for (std::size_t k = s + 1; k < slots.size(); ++k) {
-                    if (slots[k].old_index != npos && slots[k].old_index > 0) {
-                        return gap_before(old_node, slots[k].old_index);
+                    if (slots[k].oldIndex != npos && slots[k].oldIndex > 0) {
+                        return gapBefore(oldNode, slots[k].oldIndex);
                     }
-                    if (slots[k].old_index != npos) {
+                    if (slots[k].oldIndex != npos) {
                         break;
                     }
                 }
                 for (std::size_t k = s; k-- > 0;) {
-                    if (slots[k].old_index != npos && slots[k].old_index > 0) {
-                        return gap_before(old_node, slots[k].old_index);
+                    if (slots[k].oldIndex != npos && slots[k].oldIndex > 0) {
+                        return gapBefore(oldNode, slots[k].oldIndex);
                     }
                 }
                 return typical;
@@ -830,12 +830,12 @@ namespace kicad::detail::layout {
             /// The gap between siblings in this container: the first one between
             /// old children, else (for one child) the gap before it when that starts
             /// a new line, else a space.
-            [[nodiscard]] std::string typical_gap(const SpanNode& node) const {
+            [[nodiscard]] std::string typicalGap(const SpanNode& node) const {
                 if (node.children.size() > 1) {
-                    return gap_before(node, 1);
+                    return gapBefore(node, 1);
                 }
                 if (!node.children.empty()) {
-                    std::string gap = gap_before(node, 0);
+                    std::string gap = gapBefore(node, 0);
                     if (gap.find('\n') != std::string::npos) {
                         return gap;
                     }
@@ -843,48 +843,48 @@ namespace kicad::detail::layout {
                 return " ";
             }
 
-            std::string_view base_;
-            std::string_view canonical_;
-            Syntax syntax_;
-            bool base_order_;
-            std::string newline_;
-            std::string unit_;
-            std::string canonical_unit_;
-            std::string out_;
+            std::string_view _base;
+            std::string_view _canonical;
+            Syntax _syntax;
+            bool _baseOrder;
+            std::string _newline;
+            std::string _unit;
+            std::string _canonicalUnit;
+            std::string _out;
         };
 
     }  // namespace
 
-    std::optional<SpanNode> parse_spans(std::string_view text, const LayoutSyntax& syntax) {
+    std::optional<SpanNode> parseSpans(std::string_view text, const LayoutSyntax& syntax) {
         std::optional<SpanNode> root;
         switch (syntax.syntax) {
             case Syntax::Sexpr:
-                root = sexpr_spans(text, syntax.sexpr_options, syntax.split_bars);
+                root = sexprSpans(text, syntax.sexprOptions, syntax.splitBars);
                 break;
             case Syntax::Json:
-                root = JsonSpans(text, syntax.json_comments).run();
+                root = JsonSpans(text, syntax.jsonComments).run();
                 break;
             case Syntax::LibraryTable:
-                root = library_table_spans(text);
+                root = libraryTableSpans(text);
                 break;
         }
         if (root) {
-            compute_hashes(*root);
+            computeHashes(*root);
         }
         return root;
     }
 
-    std::optional<std::string> merge(std::string_view base, std::string_view canonical, const LayoutSyntax& syntax, bool base_order) {
+    std::optional<std::string> merge(std::string_view base, std::string_view canonical, const LayoutSyntax& syntax, bool baseOrder) {
         // The output has no byte-order mark, as every writer's output.
         if (base.starts_with(bom)) {
             base.remove_prefix(bom.size());
         }
-        const auto old_root = parse_spans(base, syntax);
-        const auto new_root = parse_spans(canonical, syntax);
-        if (!old_root || !new_root) {
+        const auto oldRoot = parseSpans(base, syntax);
+        const auto newRoot = parseSpans(canonical, syntax);
+        if (!oldRoot || !newRoot) {
             return std::nullopt;
         }
-        return Merger(base, canonical, syntax.syntax, base_order).run(*old_root, *new_root);
+        return Merger(base, canonical, syntax.syntax, baseOrder).run(*oldRoot, *newRoot);
     }
 
 }  // namespace kicad::detail::layout

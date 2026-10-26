@@ -56,7 +56,7 @@ namespace kicad {
     };
 
     /// Stable, human-readable name of an error code (e.g. "TypeMismatch").
-    [[nodiscard]] std::string_view to_string(ErrorCode code) noexcept;
+    [[nodiscard]] std::string_view toString(ErrorCode code) noexcept;
 
     /// An error: what kind of problem occurred and a detailed description.
     struct Error {
@@ -87,7 +87,7 @@ namespace kicad {
         /// Schematics only: the name of the project that contains the schematic.
         /// Instance data converted from legacy root stores is filed under this
         /// project name (empty when there is no project context).
-        std::string project_name{};
+        std::string projectName{};
         /// Custom design rules only: the text variables of the board and project,
         /// including the resolver's built-in names (PROJECTNAME, CURRENT_DATE,
         /// VCSHASH, VARIANTNAME, ...) the caller wants available.  When given,
@@ -96,7 +96,7 @@ namespace kicad {
         /// does; an unresolved one is an error unless it is on a comment line.
         /// When absent, a rule that uses a text variable is kept as written and
         /// not validated.
-        std::optional<std::map<std::string, std::string>> text_variables{};
+        std::optional<std::map<std::string, std::string>> textVariables{};
     };
 
     struct WriteOptions {
@@ -112,7 +112,7 @@ namespace kicad {
         /// rule to the existing file: only a version it declares readably is
         /// protected, so a file that cannot be read, or that declares no usable
         /// version, is replaced.
-        bool allow_version_downgrade = false;
+        bool allowVersionDowngrade = false;
         /// JSON indentation in spaces (0..16), or -1 for compact output.
         int indent = 2;
         /// Writing over an existing file is version-control friendly by default:
@@ -124,17 +124,17 @@ namespace kicad {
         bool normalize = false;
         /// Local-state (.kicad_prl) only: omit the `git` object, which may hold
         /// sensitive local configuration.
-        bool omit_git_settings = false;
+        bool omitGitSettings = false;
         /// Database libraries (.kicad_dbl) only: omit `source.password`, which is
         /// sensitive, even when the descriptor holds one.
-        bool omit_database_password = false;
+        bool omitDatabasePassword = false;
         /// Footprint-library files (.kicad_mod) only: also write the members of a
         /// footprint that belong to a particular copy of it on a board (net,
         /// pin-function and pin-type assignments, UUIDs not referenced by a group,
         /// and a `library:` prefix on its name).  By default they are omitted, as
         /// in KiCad's standard library serialization.  The placement itself is
         /// not part of a footprint (see board::FootprintInstance).
-        bool keep_board_instance_data = false;
+        bool keepBoardInstanceData = false;
     };
 
     /// A successfully read document together with the diagnostics collected in
@@ -153,7 +153,7 @@ namespace kicad {
 
     /// Whether `id` is a canonical UUID: 36 characters, lower-case hexadecimal
     /// digits in 8-4-4-4-12 groups separated by hyphens.
-    [[nodiscard]] bool is_canonical_uuid(std::string_view id) noexcept;
+    [[nodiscard]] bool isCanonicalUuid(std::string_view id) noexcept;
 
     /// A UUID as a file spells it.  The text is opaque: readers keep a
     /// non-canonical spelling unless a format requires a canonical one, and ids
@@ -163,27 +163,27 @@ namespace kicad {
     public:
         Uuid() = default;
 
-        explicit Uuid(std::string text) noexcept : text_(std::move(text)) {}
+        explicit Uuid(std::string text) noexcept : _text(std::move(text)) {}
 
         /// The text exactly as read or given.
-        [[nodiscard]] const std::string& str() const noexcept { return text_; }
+        [[nodiscard]] const std::string& str() const noexcept { return _text; }
 
-        [[nodiscard]] bool empty() const noexcept { return text_.empty(); }
+        [[nodiscard]] bool empty() const noexcept { return _text.empty(); }
 
-        /// Whether the text is canonical (is_canonical_uuid).
-        [[nodiscard]] bool is_canonical() const noexcept { return is_canonical_uuid(text_); }
+        /// Whether the text is canonical (isCanonicalUuid).
+        [[nodiscard]] bool isCanonical() const noexcept { return isCanonicalUuid(_text); }
 
         friend bool operator==(const Uuid&, const Uuid&) = default;
         friend auto operator<=>(const Uuid&, const Uuid&) = default;
 
     private:
-        std::string text_;
+        std::string _text;
     };
 
     using UuidList = std::vector<Uuid>;
 
     /// A new random (version 4) UUID in canonical 8-4-4-4-12 form.
-    [[nodiscard]] Uuid new_uuid();
+    [[nodiscard]] Uuid newUuid();
 
     /// Rule severity used by ERC and DRC configuration.
     enum class Severity {
@@ -192,7 +192,7 @@ namespace kicad {
         Error,    ///< "error"
     };
 
-    [[nodiscard]] std::string_view to_string(Severity severity) noexcept;
+    [[nodiscard]] std::string_view toString(Severity severity) noexcept;
 
     /// The `meta` object present at the root of a document and in versioned
     /// setting groups.

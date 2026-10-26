@@ -9,19 +9,19 @@
 #include <vector>
 
 #include "kicad/board/dimension.hpp"
-#include "kicad/board/footprint_text.hpp"
-#include "kicad/board/footprint_variant.hpp"
+#include "kicad/board/footprintText.hpp"
+#include "kicad/board/footprintVariant.hpp"
 #include "kicad/board/graphic.hpp"
 #include "kicad/board/image.hpp"
-#include "kicad/board/model_3d.hpp"
+#include "kicad/board/model3d.hpp"
 #include "kicad/board/pad.hpp"
-#include "kicad/board/reference_point.hpp"
+#include "kicad/board/referencePoint.hpp"
 #include "kicad/board/table.hpp"
 #include "kicad/board/text.hpp"
 #include "kicad/board/zone.hpp"
 #include "kicad/common.hpp"
 #include "kicad/drawing.hpp"
-#include "kicad/embedded_files.hpp"
+#include "kicad/embeddedFiles.hpp"
 #include "kicad/unrecognized.hpp"
 
 namespace kicad::board {

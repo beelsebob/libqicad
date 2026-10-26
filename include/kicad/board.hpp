@@ -25,7 +25,7 @@
 //    non-unit scale, or contents whose legacy frame is unspecified) makes
 //    writing fail with ErrorCode::ConversionRefused.  Legacy children that
 //    cannot be read into the footprint's frame are kept as read, under the
-//    placement recorded in board::FootprintInstance::unresolved_frame.
+//    placement recorded in board::FootprintInstance::unresolvedFrame.
 #pragma once
 
 #include <cstdint>
@@ -34,21 +34,21 @@
 #include <utility>
 #include <vector>
 
-#include "kicad/board/board_metadata.hpp"
+#include "kicad/board/boardMetadata.hpp"
 #include "kicad/board/dimension.hpp"
 #include "kicad/board/footprint.hpp"
-#include "kicad/board/footprint_instance.hpp"
-#include "kicad/board/footprint_text.hpp"
-#include "kicad/board/footprint_variant.hpp"
+#include "kicad/board/footprintInstance.hpp"
+#include "kicad/board/footprintText.hpp"
+#include "kicad/board/footprintVariant.hpp"
 #include "kicad/board/generated.hpp"
 #include "kicad/board/graphic.hpp"
 #include "kicad/board/image.hpp"
 #include "kicad/board/item.hpp"
 #include "kicad/board/layers.hpp"
-#include "kicad/board/model_3d.hpp"
+#include "kicad/board/model3d.hpp"
 #include "kicad/board/nets.hpp"
 #include "kicad/board/pad.hpp"
-#include "kicad/board/reference_point.hpp"
+#include "kicad/board/referencePoint.hpp"
 #include "kicad/board/setup.hpp"
 #include "kicad/board/table.hpp"
 #include "kicad/board/target.hpp"
@@ -58,7 +58,7 @@
 #include "kicad/board/zone.hpp"
 #include "kicad/common.hpp"
 #include "kicad/drawing.hpp"
-#include "kicad/embedded_files.hpp"
+#include "kicad/embeddedFiles.hpp"
 #include "kicad/unrecognized.hpp"
 
 namespace kicad {
@@ -72,118 +72,118 @@ namespace kicad {
         /// The format version the board was read from (informational: the
         /// content is held version-independently, and writing always declares
         /// board::versions::current).
-        [[nodiscard]] std::int64_t version() const noexcept { return version_; }
+        [[nodiscard]] std::int64_t version() const noexcept { return _version; }
 
-        [[nodiscard]] std::int64_t& version() noexcept { return version_; }
+        [[nodiscard]] std::int64_t& version() noexcept { return _version; }
 
-        void set_version(std::int64_t value) noexcept { version_ = value; }
+        void setVersion(std::int64_t value) noexcept { _version = value; }
 
-        [[nodiscard]] const std::optional<std::string>& generator() const noexcept { return generator_; }
+        [[nodiscard]] const std::optional<std::string>& generator() const noexcept { return _generator; }
 
-        [[nodiscard]] std::optional<std::string>& generator() noexcept { return generator_; }
+        [[nodiscard]] std::optional<std::string>& generator() noexcept { return _generator; }
 
-        void set_generator(std::optional<std::string> value) { generator_ = std::move(value); }
+        void setGenerator(std::optional<std::string> value) { _generator = std::move(value); }
 
-        [[nodiscard]] const std::optional<std::string>& generator_version() const noexcept { return generator_version_; }
+        [[nodiscard]] const std::optional<std::string>& generatorVersion() const noexcept { return _generatorVersion; }
 
-        [[nodiscard]] std::optional<std::string>& generator_version() noexcept { return generator_version_; }
+        [[nodiscard]] std::optional<std::string>& generatorVersion() noexcept { return _generatorVersion; }
 
-        void set_generator_version(std::optional<std::string> value) { generator_version_ = std::move(value); }
+        void setGeneratorVersion(std::optional<std::string> value) { _generatorVersion = std::move(value); }
 
-        [[nodiscard]] const std::optional<board::GeneralSettings>& general() const noexcept { return general_; }
+        [[nodiscard]] const std::optional<board::GeneralSettings>& general() const noexcept { return _general; }
 
-        [[nodiscard]] std::optional<board::GeneralSettings>& general() noexcept { return general_; }
+        [[nodiscard]] std::optional<board::GeneralSettings>& general() noexcept { return _general; }
 
-        void set_general(std::optional<board::GeneralSettings> value) { general_ = std::move(value); }
+        void setGeneral(std::optional<board::GeneralSettings> value) { _general = std::move(value); }
 
-        [[nodiscard]] const std::optional<Paper>& paper() const noexcept { return paper_; }
+        [[nodiscard]] const std::optional<Paper>& paper() const noexcept { return _paper; }
 
-        [[nodiscard]] std::optional<Paper>& paper() noexcept { return paper_; }
+        [[nodiscard]] std::optional<Paper>& paper() noexcept { return _paper; }
 
-        void set_paper(std::optional<Paper> value) { paper_ = std::move(value); }
+        void setPaper(std::optional<Paper> value) { _paper = std::move(value); }
 
-        [[nodiscard]] const std::optional<TitleBlock>& title_block() const noexcept { return title_block_; }
+        [[nodiscard]] const std::optional<TitleBlock>& titleBlock() const noexcept { return _titleBlock; }
 
-        [[nodiscard]] std::optional<TitleBlock>& title_block() noexcept { return title_block_; }
+        [[nodiscard]] std::optional<TitleBlock>& titleBlock() noexcept { return _titleBlock; }
 
-        void set_title_block(std::optional<TitleBlock> value) { title_block_ = std::move(value); }
+        void setTitleBlock(std::optional<TitleBlock> value) { _titleBlock = std::move(value); }
 
-        [[nodiscard]] const std::optional<std::vector<board::LayerDefinition>>& layers() const noexcept { return layers_; }
+        [[nodiscard]] const std::optional<std::vector<board::LayerDefinition>>& layers() const noexcept { return _layers; }
 
-        [[nodiscard]] std::optional<std::vector<board::LayerDefinition>>& layers() noexcept { return layers_; }
+        [[nodiscard]] std::optional<std::vector<board::LayerDefinition>>& layers() noexcept { return _layers; }
 
-        void set_layers(std::optional<std::vector<board::LayerDefinition>> value) { layers_ = std::move(value); }
+        void setLayers(std::optional<std::vector<board::LayerDefinition>> value) { _layers = std::move(value); }
 
-        [[nodiscard]] const std::optional<board::Setup>& setup() const noexcept { return setup_; }
+        [[nodiscard]] const std::optional<board::Setup>& setup() const noexcept { return _setup; }
 
-        [[nodiscard]] std::optional<board::Setup>& setup() noexcept { return setup_; }
+        [[nodiscard]] std::optional<board::Setup>& setup() noexcept { return _setup; }
 
-        void set_setup(std::optional<board::Setup> value) { setup_ = std::move(value); }
+        void setSetup(std::optional<board::Setup> value) { _setup = std::move(value); }
 
-        [[nodiscard]] const std::vector<board::Property>& properties() const noexcept { return properties_; }
+        [[nodiscard]] const std::vector<board::Property>& properties() const noexcept { return _properties; }
 
-        [[nodiscard]] std::vector<board::Property>& properties() noexcept { return properties_; }
+        [[nodiscard]] std::vector<board::Property>& properties() noexcept { return _properties; }
 
-        void set_properties(std::vector<board::Property> value) { properties_ = std::move(value); }
+        void setProperties(std::vector<board::Property> value) { _properties = std::move(value); }
 
         /// Codes must be unique.
-        [[nodiscard]] const std::vector<board::NetDefinition>& nets() const noexcept { return nets_; }
+        [[nodiscard]] const std::vector<board::NetDefinition>& nets() const noexcept { return _nets; }
 
-        [[nodiscard]] std::vector<board::NetDefinition>& nets() noexcept { return nets_; }
+        [[nodiscard]] std::vector<board::NetDefinition>& nets() noexcept { return _nets; }
 
-        void set_nets(std::vector<board::NetDefinition> value) { nets_ = std::move(value); }
+        void setNets(std::vector<board::NetDefinition> value) { _nets = std::move(value); }
 
-        [[nodiscard]] const std::vector<board::Item>& items() const noexcept { return items_; }
+        [[nodiscard]] const std::vector<board::Item>& items() const noexcept { return _items; }
 
-        [[nodiscard]] std::vector<board::Item>& items() noexcept { return items_; }
+        [[nodiscard]] std::vector<board::Item>& items() noexcept { return _items; }
 
-        void set_items(std::vector<board::Item> value) { items_ = std::move(value); }
+        void setItems(std::vector<board::Item> value) { _items = std::move(value); }
 
-        [[nodiscard]] const std::optional<bool>& embedded_fonts() const noexcept { return embedded_fonts_; }
+        [[nodiscard]] const std::optional<bool>& embeddedFonts() const noexcept { return _embeddedFonts; }
 
-        [[nodiscard]] std::optional<bool>& embedded_fonts() noexcept { return embedded_fonts_; }
+        [[nodiscard]] std::optional<bool>& embeddedFonts() noexcept { return _embeddedFonts; }
 
-        void set_embedded_fonts(std::optional<bool> value) { embedded_fonts_ = std::move(value); }
+        void setEmbeddedFonts(std::optional<bool> value) { _embeddedFonts = std::move(value); }
 
-        [[nodiscard]] const std::optional<std::vector<EmbeddedFileEntry>>& embedded_files() const noexcept { return embedded_files_; }
+        [[nodiscard]] const std::optional<std::vector<EmbeddedFileEntry>>& embeddedFiles() const noexcept { return _embeddedFiles; }
 
-        [[nodiscard]] std::optional<std::vector<EmbeddedFileEntry>>& embedded_files() noexcept { return embedded_files_; }
+        [[nodiscard]] std::optional<std::vector<EmbeddedFileEntry>>& embeddedFiles() noexcept { return _embeddedFiles; }
 
-        void set_embedded_files(std::optional<std::vector<EmbeddedFileEntry>> value) { embedded_files_ = std::move(value); }
+        void setEmbeddedFiles(std::optional<std::vector<EmbeddedFileEntry>> value) { _embeddedFiles = std::move(value); }
 
         /// Comments outside the `kicad_pcb` list.
-        [[nodiscard]] const std::vector<Comment>& leading_comments() const noexcept { return leading_comments_; }
+        [[nodiscard]] const std::vector<Comment>& leadingComments() const noexcept { return _leadingComments; }
 
-        [[nodiscard]] std::vector<Comment>& leading_comments() noexcept { return leading_comments_; }
+        [[nodiscard]] std::vector<Comment>& leadingComments() noexcept { return _leadingComments; }
 
-        void set_leading_comments(std::vector<Comment> value) { leading_comments_ = std::move(value); }
+        void setLeadingComments(std::vector<Comment> value) { _leadingComments = std::move(value); }
 
-        [[nodiscard]] const std::vector<Comment>& trailing_comments() const noexcept { return trailing_comments_; }
+        [[nodiscard]] const std::vector<Comment>& trailingComments() const noexcept { return _trailingComments; }
 
-        [[nodiscard]] std::vector<Comment>& trailing_comments() noexcept { return trailing_comments_; }
+        [[nodiscard]] std::vector<Comment>& trailingComments() noexcept { return _trailingComments; }
 
-        void set_trailing_comments(std::vector<Comment> value) { trailing_comments_ = std::move(value); }
+        void setTrailingComments(std::vector<Comment> value) { _trailingComments = std::move(value); }
 
         friend bool operator==(const Board&, const Board&) = default;
 
     private:
         explicit Board(detail::Blank) {}
 
-        std::int64_t version_ = board::versions::current;
-        std::optional<std::string> generator_;
-        std::optional<std::string> generator_version_;
-        std::optional<board::GeneralSettings> general_;
-        std::optional<Paper> paper_;
-        std::optional<TitleBlock> title_block_;
-        std::optional<std::vector<board::LayerDefinition>> layers_;
-        std::optional<board::Setup> setup_;
-        std::vector<board::Property> properties_;
-        std::vector<board::NetDefinition> nets_;
-        std::vector<board::Item> items_;
-        std::optional<bool> embedded_fonts_;
-        std::optional<std::vector<EmbeddedFileEntry>> embedded_files_;
-        std::vector<Comment> leading_comments_;
-        std::vector<Comment> trailing_comments_;
+        std::int64_t _version = board::versions::current;
+        std::optional<std::string> _generator;
+        std::optional<std::string> _generatorVersion;
+        std::optional<board::GeneralSettings> _general;
+        std::optional<Paper> _paper;
+        std::optional<TitleBlock> _titleBlock;
+        std::optional<std::vector<board::LayerDefinition>> _layers;
+        std::optional<board::Setup> _setup;
+        std::vector<board::Property> _properties;
+        std::vector<board::NetDefinition> _nets;
+        std::vector<board::Item> _items;
+        std::optional<bool> _embeddedFonts;
+        std::optional<std::vector<EmbeddedFileEntry>> _embeddedFiles;
+        std::vector<Comment> _leadingComments;
+        std::vector<Comment> _trailingComments;
 
         friend struct detail::DocumentAccess;
     };

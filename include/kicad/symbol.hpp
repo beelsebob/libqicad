@@ -11,7 +11,7 @@
 
 #include "kicad/common.hpp"
 #include "kicad/drawing.hpp"
-#include "kicad/embedded_files.hpp"
+#include "kicad/embeddedFiles.hpp"
 #include "kicad/schematic/symbol.hpp"
 #include "kicad/unrecognized.hpp"
 
@@ -27,134 +27,134 @@ namespace kicad {
     public:
         Symbol() = default;
 
-        [[nodiscard]] const std::string& lib_id() const noexcept { return lib_id_; }
+        [[nodiscard]] const std::string& libId() const noexcept { return _libId; }
 
-        [[nodiscard]] std::string& lib_id() noexcept { return lib_id_; }
+        [[nodiscard]] std::string& libId() noexcept { return _libId; }
 
-        void set_lib_id(std::string value) { lib_id_ = std::move(value); }
+        void setLibId(std::string value) { _libId = std::move(value); }
 
-        [[nodiscard]] const std::optional<std::string>& extends() const noexcept { return extends_; }
+        [[nodiscard]] const std::optional<std::string>& extends() const noexcept { return _extends; }
 
-        [[nodiscard]] std::optional<std::string>& extends() noexcept { return extends_; }
+        [[nodiscard]] std::optional<std::string>& extends() noexcept { return _extends; }
 
-        void set_extends(std::optional<std::string> value) { extends_ = std::move(value); }
+        void setExtends(std::optional<std::string> value) { _extends = std::move(value); }
 
         /// `(power)` or `(power global)` -> Global, `(power local)` -> Local.
-        [[nodiscard]] const std::optional<schematic::PowerKind>& power() const noexcept { return power_; }
+        [[nodiscard]] const std::optional<schematic::PowerKind>& power() const noexcept { return _power; }
 
-        [[nodiscard]] std::optional<schematic::PowerKind>& power() noexcept { return power_; }
+        [[nodiscard]] std::optional<schematic::PowerKind>& power() noexcept { return _power; }
 
-        void set_power(std::optional<schematic::PowerKind> value) { power_ = std::move(value); }
+        void setPower(std::optional<schematic::PowerKind> value) { _power = std::move(value); }
 
-        [[nodiscard]] const std::optional<schematic::PinNames>& pin_names() const noexcept { return pin_names_; }
+        [[nodiscard]] const std::optional<schematic::PinNames>& pinNames() const noexcept { return _pinNames; }
 
-        [[nodiscard]] std::optional<schematic::PinNames>& pin_names() noexcept { return pin_names_; }
+        [[nodiscard]] std::optional<schematic::PinNames>& pinNames() noexcept { return _pinNames; }
 
-        void set_pin_names(std::optional<schematic::PinNames> value) { pin_names_ = std::move(value); }
+        void setPinNames(std::optional<schematic::PinNames> value) { _pinNames = std::move(value); }
 
-        [[nodiscard]] const std::optional<schematic::PinNumbers>& pin_numbers() const noexcept { return pin_numbers_; }
+        [[nodiscard]] const std::optional<schematic::PinNumbers>& pinNumbers() const noexcept { return _pinNumbers; }
 
-        [[nodiscard]] std::optional<schematic::PinNumbers>& pin_numbers() noexcept { return pin_numbers_; }
+        [[nodiscard]] std::optional<schematic::PinNumbers>& pinNumbers() noexcept { return _pinNumbers; }
 
-        void set_pin_numbers(std::optional<schematic::PinNumbers> value) { pin_numbers_ = std::move(value); }
+        void setPinNumbers(std::optional<schematic::PinNumbers> value) { _pinNumbers = std::move(value); }
 
-        [[nodiscard]] const std::optional<schematic::BodyStyles>& body_styles() const noexcept { return body_styles_; }
+        [[nodiscard]] const std::optional<schematic::BodyStyles>& bodyStyles() const noexcept { return _bodyStyles; }
 
-        [[nodiscard]] std::optional<schematic::BodyStyles>& body_styles() noexcept { return body_styles_; }
+        [[nodiscard]] std::optional<schematic::BodyStyles>& bodyStyles() noexcept { return _bodyStyles; }
 
-        void set_body_styles(std::optional<schematic::BodyStyles> value) { body_styles_ = std::move(value); }
+        void setBodyStyles(std::optional<schematic::BodyStyles> value) { _bodyStyles = std::move(value); }
 
-        [[nodiscard]] const std::optional<bool>& exclude_from_sim() const noexcept { return exclude_from_sim_; }
+        [[nodiscard]] const std::optional<bool>& excludeFromSim() const noexcept { return _excludeFromSim; }
 
-        [[nodiscard]] std::optional<bool>& exclude_from_sim() noexcept { return exclude_from_sim_; }
+        [[nodiscard]] std::optional<bool>& excludeFromSim() noexcept { return _excludeFromSim; }
 
-        void set_exclude_from_sim(std::optional<bool> value) { exclude_from_sim_ = std::move(value); }
+        void setExcludeFromSim(std::optional<bool> value) { _excludeFromSim = std::move(value); }
 
-        [[nodiscard]] const std::optional<bool>& in_bom() const noexcept { return in_bom_; }
+        [[nodiscard]] const std::optional<bool>& inBom() const noexcept { return _inBom; }
 
-        [[nodiscard]] std::optional<bool>& in_bom() noexcept { return in_bom_; }
+        [[nodiscard]] std::optional<bool>& inBom() noexcept { return _inBom; }
 
-        void set_in_bom(std::optional<bool> value) { in_bom_ = std::move(value); }
+        void setInBom(std::optional<bool> value) { _inBom = std::move(value); }
 
-        [[nodiscard]] const std::optional<bool>& on_board() const noexcept { return on_board_; }
+        [[nodiscard]] const std::optional<bool>& onBoard() const noexcept { return _onBoard; }
 
-        [[nodiscard]] std::optional<bool>& on_board() noexcept { return on_board_; }
+        [[nodiscard]] std::optional<bool>& onBoard() noexcept { return _onBoard; }
 
-        void set_on_board(std::optional<bool> value) { on_board_ = std::move(value); }
+        void setOnBoard(std::optional<bool> value) { _onBoard = std::move(value); }
 
-        [[nodiscard]] const std::optional<bool>& in_pos_files() const noexcept { return in_pos_files_; }
+        [[nodiscard]] const std::optional<bool>& inPosFiles() const noexcept { return _inPosFiles; }
 
-        [[nodiscard]] std::optional<bool>& in_pos_files() noexcept { return in_pos_files_; }
+        [[nodiscard]] std::optional<bool>& inPosFiles() noexcept { return _inPosFiles; }
 
-        void set_in_pos_files(std::optional<bool> value) { in_pos_files_ = std::move(value); }
+        void setInPosFiles(std::optional<bool> value) { _inPosFiles = std::move(value); }
 
-        [[nodiscard]] const std::optional<bool>& duplicate_pin_numbers_are_jumpers() const noexcept { return duplicate_pin_numbers_are_jumpers_; }
+        [[nodiscard]] const std::optional<bool>& duplicatePinNumbersAreJumpers() const noexcept { return _duplicatePinNumbersAreJumpers; }
 
-        [[nodiscard]] std::optional<bool>& duplicate_pin_numbers_are_jumpers() noexcept { return duplicate_pin_numbers_are_jumpers_; }
+        [[nodiscard]] std::optional<bool>& duplicatePinNumbersAreJumpers() noexcept { return _duplicatePinNumbersAreJumpers; }
 
-        void set_duplicate_pin_numbers_are_jumpers(std::optional<bool> value) { duplicate_pin_numbers_are_jumpers_ = std::move(value); }
+        void setDuplicatePinNumbersAreJumpers(std::optional<bool> value) { _duplicatePinNumbersAreJumpers = std::move(value); }
 
         /// Properties, bodies and other children in document order.
-        [[nodiscard]] const std::vector<schematic::SymbolItem>& items() const noexcept { return items_; }
+        [[nodiscard]] const std::vector<schematic::SymbolItem>& items() const noexcept { return _items; }
 
-        [[nodiscard]] std::vector<schematic::SymbolItem>& items() noexcept { return items_; }
+        [[nodiscard]] std::vector<schematic::SymbolItem>& items() noexcept { return _items; }
 
-        void set_items(std::vector<schematic::SymbolItem> value) { items_ = std::move(value); }
+        void setItems(std::vector<schematic::SymbolItem> value) { _items = std::move(value); }
 
         /// `(jumper_pin_groups ("1" "2") ...)`: pins that may share a number as
         /// jumpers, one list of pin numbers per group.
-        [[nodiscard]] const std::optional<std::vector<StringList>>& jumper_pin_groups() const noexcept { return jumper_pin_groups_; }
+        [[nodiscard]] const std::optional<std::vector<StringList>>& jumperPinGroups() const noexcept { return _jumperPinGroups; }
 
-        [[nodiscard]] std::optional<std::vector<StringList>>& jumper_pin_groups() noexcept { return jumper_pin_groups_; }
+        [[nodiscard]] std::optional<std::vector<StringList>>& jumperPinGroups() noexcept { return _jumperPinGroups; }
 
-        void set_jumper_pin_groups(std::optional<std::vector<StringList>> value) { jumper_pin_groups_ = std::move(value); }
+        void setJumperPinGroups(std::optional<std::vector<StringList>> value) { _jumperPinGroups = std::move(value); }
 
-        [[nodiscard]] const std::optional<schematic::AssociatedFootprints>& associated_footprints() const noexcept { return associated_footprints_; }
+        [[nodiscard]] const std::optional<schematic::AssociatedFootprints>& associatedFootprints() const noexcept { return _associatedFootprints; }
 
-        [[nodiscard]] std::optional<schematic::AssociatedFootprints>& associated_footprints() noexcept { return associated_footprints_; }
+        [[nodiscard]] std::optional<schematic::AssociatedFootprints>& associatedFootprints() noexcept { return _associatedFootprints; }
 
-        void set_associated_footprints(std::optional<schematic::AssociatedFootprints> value) { associated_footprints_ = std::move(value); }
+        void setAssociatedFootprints(std::optional<schematic::AssociatedFootprints> value) { _associatedFootprints = std::move(value); }
 
-        [[nodiscard]] const std::optional<schematic::SymbolPinMaps>& pin_maps() const noexcept { return pin_maps_; }
+        [[nodiscard]] const std::optional<schematic::SymbolPinMaps>& pinMaps() const noexcept { return _pinMaps; }
 
-        [[nodiscard]] std::optional<schematic::SymbolPinMaps>& pin_maps() noexcept { return pin_maps_; }
+        [[nodiscard]] std::optional<schematic::SymbolPinMaps>& pinMaps() noexcept { return _pinMaps; }
 
-        void set_pin_maps(std::optional<schematic::SymbolPinMaps> value) { pin_maps_ = std::move(value); }
+        void setPinMaps(std::optional<schematic::SymbolPinMaps> value) { _pinMaps = std::move(value); }
 
-        [[nodiscard]] const std::optional<bool>& embedded_fonts() const noexcept { return embedded_fonts_; }
+        [[nodiscard]] const std::optional<bool>& embeddedFonts() const noexcept { return _embeddedFonts; }
 
-        [[nodiscard]] std::optional<bool>& embedded_fonts() noexcept { return embedded_fonts_; }
+        [[nodiscard]] std::optional<bool>& embeddedFonts() noexcept { return _embeddedFonts; }
 
-        void set_embedded_fonts(std::optional<bool> value) { embedded_fonts_ = std::move(value); }
+        void setEmbeddedFonts(std::optional<bool> value) { _embeddedFonts = std::move(value); }
 
-        [[nodiscard]] const std::optional<std::vector<EmbeddedFileEntry>>& embedded_files() const noexcept { return embedded_files_; }
+        [[nodiscard]] const std::optional<std::vector<EmbeddedFileEntry>>& embeddedFiles() const noexcept { return _embeddedFiles; }
 
-        [[nodiscard]] std::optional<std::vector<EmbeddedFileEntry>>& embedded_files() noexcept { return embedded_files_; }
+        [[nodiscard]] std::optional<std::vector<EmbeddedFileEntry>>& embeddedFiles() noexcept { return _embeddedFiles; }
 
-        void set_embedded_files(std::optional<std::vector<EmbeddedFileEntry>> value) { embedded_files_ = std::move(value); }
+        void setEmbeddedFiles(std::optional<std::vector<EmbeddedFileEntry>> value) { _embeddedFiles = std::move(value); }
 
         friend bool operator==(const Symbol&, const Symbol&) = default;
 
     private:
         explicit Symbol(detail::Blank) {}
 
-        std::string lib_id_;
-        std::optional<std::string> extends_;
-        std::optional<schematic::PowerKind> power_;
-        std::optional<schematic::PinNames> pin_names_;
-        std::optional<schematic::PinNumbers> pin_numbers_;
-        std::optional<schematic::BodyStyles> body_styles_;
-        std::optional<bool> exclude_from_sim_;
-        std::optional<bool> in_bom_;
-        std::optional<bool> on_board_;
-        std::optional<bool> in_pos_files_;
-        std::optional<bool> duplicate_pin_numbers_are_jumpers_;
-        std::vector<schematic::SymbolItem> items_;
-        std::optional<std::vector<StringList>> jumper_pin_groups_;
-        std::optional<schematic::AssociatedFootprints> associated_footprints_;
-        std::optional<schematic::SymbolPinMaps> pin_maps_;
-        std::optional<bool> embedded_fonts_;
-        std::optional<std::vector<EmbeddedFileEntry>> embedded_files_;
+        std::string _libId;
+        std::optional<std::string> _extends;
+        std::optional<schematic::PowerKind> _power;
+        std::optional<schematic::PinNames> _pinNames;
+        std::optional<schematic::PinNumbers> _pinNumbers;
+        std::optional<schematic::BodyStyles> _bodyStyles;
+        std::optional<bool> _excludeFromSim;
+        std::optional<bool> _inBom;
+        std::optional<bool> _onBoard;
+        std::optional<bool> _inPosFiles;
+        std::optional<bool> _duplicatePinNumbersAreJumpers;
+        std::vector<schematic::SymbolItem> _items;
+        std::optional<std::vector<StringList>> _jumperPinGroups;
+        std::optional<schematic::AssociatedFootprints> _associatedFootprints;
+        std::optional<schematic::SymbolPinMaps> _pinMaps;
+        std::optional<bool> _embeddedFonts;
+        std::optional<std::vector<EmbeddedFileEntry>> _embeddedFiles;
 
         friend struct detail::DocumentAccess;
     };
@@ -165,7 +165,7 @@ namespace kicad::schematic {
 
     /// The (unit, style) a body name encodes as `LIBRARY-ID_UNIT_STYLE`, or
     /// std::nullopt for a name that does not follow the convention.
-    [[nodiscard]] std::optional<std::pair<std::int64_t, std::int64_t>> body_unit_and_style(const Symbol& symbol, const SymbolBody& body);
+    [[nodiscard]] std::optional<std::pair<std::int64_t, std::int64_t>> bodyUnitAndStyle(const Symbol& symbol, const SymbolBody& body);
 
     /// A child of `lib_symbols`: a definition, or kept verbatim.
     using LibraryEntry = std::variant<Symbol, Comment, Unrecognized>;

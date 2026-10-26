@@ -24,7 +24,7 @@ namespace kicad::board {
         std::string name;  ///< Canonical name: the stable identity.
         LayerType type = LayerType::Signal;
         bool hidden = false;
-        std::optional<std::string> display_name;
+        std::optional<std::string> displayName;
 
         friend bool operator==(const LayerDefinition&, const LayerDefinition&) = default;
     };

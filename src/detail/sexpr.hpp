@@ -61,7 +61,7 @@ namespace kicad::sexpr {
         Position position{};
 
         List() = default;
-        explicit List(std::string head_);
+        explicit List(std::string _head);
 
         // Builders for writing.
         List& add(Node node);
@@ -84,11 +84,11 @@ namespace kicad::sexpr {
 
         Node(Comment comment) : value(std::move(comment)) {}  // NOLINT(google-explicit-constructor)
 
-        [[nodiscard]] bool is_atom() const noexcept { return std::holds_alternative<Atom>(value); }
+        [[nodiscard]] bool isAtom() const noexcept { return std::holds_alternative<Atom>(value); }
 
-        [[nodiscard]] bool is_list() const noexcept { return std::holds_alternative<List>(value); }
+        [[nodiscard]] bool isList() const noexcept { return std::holds_alternative<List>(value); }
 
-        [[nodiscard]] bool is_comment() const noexcept { return std::holds_alternative<Comment>(value); }
+        [[nodiscard]] bool isComment() const noexcept { return std::holds_alternative<Comment>(value); }
 
         [[nodiscard]] const Atom& atom() const { return std::get<Atom>(value); }
 
@@ -102,7 +102,7 @@ namespace kicad::sexpr {
     };
 
     // Defined here, where Node is complete.
-    inline List::List(std::string head_) : head(std::move(head_)) {}
+    inline List::List(std::string _head) : head(std::move(_head)) {}
 
     inline bool operator==(const List& a, const List& b) {
         return a.head == b.head && a.args == b.args;
@@ -114,13 +114,13 @@ namespace kicad::sexpr {
         /// A backslash that does not begin one of the listed escapes (including
         /// `\x` without a hexadecimal digit) is kept as data, and the character
         /// after it is read normally.  Otherwise such a sequence is an error.
-        bool keep_unknown_escapes = false;
+        bool keepUnknownEscapes = false;
         /// An octal escape above \377 keeps its low eight bits.  Otherwise it is
         /// an error.
-        bool wrap_octal_escapes = false;
+        bool wrapOctalEscapes = false;
         /// A list may begin with `(`, `)` or a quoted string instead of a head
         /// atom; it is read with an empty `head`.  Otherwise that is an error.
-        bool allow_headless_lists = false;
+        bool allowHeadlessLists = false;
     };
 
     /// Parse a whole document: the top-level nodes (lists and comments).
@@ -132,22 +132,22 @@ namespace kicad::sexpr {
     /// True if `text` is a number per the format grammar: optional sign, digits
     /// with an optional decimal point (at least one digit overall), optional
     /// exponent.
-    [[nodiscard]] bool is_number(std::string_view text) noexcept;
+    [[nodiscard]] bool isNumber(std::string_view text) noexcept;
     /// True if `text` is an integer: optional sign and one or more digits.
     [[nodiscard]] bool is_integer(std::string_view text) noexcept;
     /// Shortest decimal (never exponent) form that reads back as `value`.
-    [[nodiscard]] std::string format_number(double value);
+    [[nodiscard]] std::string formatNumber(double value);
 
     /// The layout is structurally readable: a list that contains child lists (or
     /// comments) puts each child list on its own indented line, with the atoms
     /// before its first child list on the head line.  A leaf list (atoms only)
-    /// stays on one line when that fits in `line_width` columns or it has a
+    /// stays on one line when that fits in `lineWidth` columns or it has a
     /// single atom; otherwise each atom is on its own line.
     struct WriteStyle {
         /// Spaces per nesting level; -1 writes each top-level node on one line.
         int indent = 2;
         /// The widest line a leaf list may take up before it is broken.
-        std::size_t line_width = 100;
+        std::size_t lineWidth = 100;
     };
 
     /// Serialize nodes.  Fails if an unquoted atom is not a valid atom, a

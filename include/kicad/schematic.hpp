@@ -8,7 +8,7 @@
 //
 // Schematics are always written in the current format (schematic::versions::current)
 // and older files are converted while they are read.  A conversion that cannot
-// be carried out would be recorded in `Schematic::upgrade_blockers`, making
+// be carried out would be recorded in `Schematic::upgradeBlockers`, making
 // writing fail with ErrorCode::ConversionRefused; every conversion the
 // specification currently requires is implemented, so the list stays empty.
 #pragma once
@@ -21,18 +21,18 @@
 
 #include "kicad/common.hpp"
 #include "kicad/drawing.hpp"
-#include "kicad/embedded_files.hpp"
+#include "kicad/embeddedFiles.hpp"
 #include "kicad/schematic/connectivity.hpp"
-#include "kicad/schematic/footprint_association.hpp"
+#include "kicad/schematic/footprintAssociation.hpp"
 #include "kicad/schematic/graphic.hpp"
 #include "kicad/schematic/image.hpp"
 #include "kicad/schematic/instances.hpp"
 #include "kicad/schematic/item.hpp"
-#include "kicad/schematic/lib_pin.hpp"
+#include "kicad/schematic/libPin.hpp"
 #include "kicad/schematic/property.hpp"
-#include "kicad/schematic/rule_area.hpp"
+#include "kicad/schematic/ruleArea.hpp"
 #include "kicad/schematic/sheet.hpp"
-#include "kicad/schematic/symbol_instance.hpp"
+#include "kicad/schematic/symbolInstance.hpp"
 #include "kicad/schematic/table.hpp"
 #include "kicad/schematic/text.hpp"
 #include "kicad/schematic/versions.hpp"
@@ -50,130 +50,130 @@ namespace kicad {
 
         /// The format version the schematic was read from (informational:
         /// writing always declares schematic::versions::current).
-        [[nodiscard]] std::int64_t version() const noexcept { return version_; }
+        [[nodiscard]] std::int64_t version() const noexcept { return _version; }
 
-        [[nodiscard]] std::int64_t& version() noexcept { return version_; }
+        [[nodiscard]] std::int64_t& version() noexcept { return _version; }
 
-        void set_version(std::int64_t value) noexcept { version_ = value; }
+        void setVersion(std::int64_t value) noexcept { _version = value; }
 
-        [[nodiscard]] const std::optional<std::string>& generator() const noexcept { return generator_; }
+        [[nodiscard]] const std::optional<std::string>& generator() const noexcept { return _generator; }
 
-        [[nodiscard]] std::optional<std::string>& generator() noexcept { return generator_; }
+        [[nodiscard]] std::optional<std::string>& generator() noexcept { return _generator; }
 
-        void set_generator(std::optional<std::string> value) { generator_ = std::move(value); }
+        void setGenerator(std::optional<std::string> value) { _generator = std::move(value); }
 
-        [[nodiscard]] const std::optional<std::string>& generator_version() const noexcept { return generator_version_; }
+        [[nodiscard]] const std::optional<std::string>& generatorVersion() const noexcept { return _generatorVersion; }
 
-        [[nodiscard]] std::optional<std::string>& generator_version() noexcept { return generator_version_; }
+        [[nodiscard]] std::optional<std::string>& generatorVersion() noexcept { return _generatorVersion; }
 
-        void set_generator_version(std::optional<std::string> value) { generator_version_ = std::move(value); }
+        void setGeneratorVersion(std::optional<std::string> value) { _generatorVersion = std::move(value); }
 
         /// Root sheet UUID; required in current files.
-        [[nodiscard]] const std::optional<Uuid>& uuid() const noexcept { return uuid_; }
+        [[nodiscard]] const std::optional<Uuid>& uuid() const noexcept { return _uuid; }
 
-        [[nodiscard]] std::optional<Uuid>& uuid() noexcept { return uuid_; }
+        [[nodiscard]] std::optional<Uuid>& uuid() noexcept { return _uuid; }
 
-        void set_uuid(std::optional<Uuid> value) { uuid_ = std::move(value); }
+        void setUuid(std::optional<Uuid> value) { _uuid = std::move(value); }
 
-        [[nodiscard]] const std::optional<Paper>& paper() const noexcept { return paper_; }
+        [[nodiscard]] const std::optional<Paper>& paper() const noexcept { return _paper; }
 
-        [[nodiscard]] std::optional<Paper>& paper() noexcept { return paper_; }
+        [[nodiscard]] std::optional<Paper>& paper() noexcept { return _paper; }
 
-        void set_paper(std::optional<Paper> value) { paper_ = std::move(value); }
+        void setPaper(std::optional<Paper> value) { _paper = std::move(value); }
 
-        [[nodiscard]] const std::optional<TitleBlock>& title_block() const noexcept { return title_block_; }
+        [[nodiscard]] const std::optional<TitleBlock>& titleBlock() const noexcept { return _titleBlock; }
 
-        [[nodiscard]] std::optional<TitleBlock>& title_block() noexcept { return title_block_; }
+        [[nodiscard]] std::optional<TitleBlock>& titleBlock() noexcept { return _titleBlock; }
 
-        void set_title_block(std::optional<TitleBlock> value) { title_block_ = std::move(value); }
+        void setTitleBlock(std::optional<TitleBlock> value) { _titleBlock = std::move(value); }
 
         /// Ids must be unique.
-        [[nodiscard]] const std::optional<std::vector<schematic::LibraryEntry>>& lib_symbols() const noexcept { return lib_symbols_; }
+        [[nodiscard]] const std::optional<std::vector<schematic::LibraryEntry>>& libSymbols() const noexcept { return _libSymbols; }
 
-        [[nodiscard]] std::optional<std::vector<schematic::LibraryEntry>>& lib_symbols() noexcept { return lib_symbols_; }
+        [[nodiscard]] std::optional<std::vector<schematic::LibraryEntry>>& libSymbols() noexcept { return _libSymbols; }
 
-        void set_lib_symbols(std::optional<std::vector<schematic::LibraryEntry>> value) { lib_symbols_ = std::move(value); }
+        void setLibSymbols(std::optional<std::vector<schematic::LibraryEntry>> value) { _libSymbols = std::move(value); }
 
-        [[nodiscard]] const std::vector<schematic::Item>& items() const noexcept { return items_; }
+        [[nodiscard]] const std::vector<schematic::Item>& items() const noexcept { return _items; }
 
-        [[nodiscard]] std::vector<schematic::Item>& items() noexcept { return items_; }
+        [[nodiscard]] std::vector<schematic::Item>& items() noexcept { return _items; }
 
-        void set_items(std::vector<schematic::Item> value) { items_ = std::move(value); }
+        void setItems(std::vector<schematic::Item> value) { _items = std::move(value); }
 
         /// Root sheet instances.  In files before 20221110 these held the whole
         /// hierarchy: entries naming a sheet in this file are moved to that
         /// sheet's `instances` on read (paths before 20221002 are first prefixed
         /// with the root UUID).
-        [[nodiscard]] const std::optional<std::vector<schematic::SheetInstance>>& sheet_instances() const noexcept { return sheet_instances_; }
+        [[nodiscard]] const std::optional<std::vector<schematic::SheetInstance>>& sheetInstances() const noexcept { return _sheetInstances; }
 
-        [[nodiscard]] std::optional<std::vector<schematic::SheetInstance>>& sheet_instances() noexcept { return sheet_instances_; }
+        [[nodiscard]] std::optional<std::vector<schematic::SheetInstance>>& sheetInstances() noexcept { return _sheetInstances; }
 
-        void set_sheet_instances(std::optional<std::vector<schematic::SheetInstance>> value) { sheet_instances_ = std::move(value); }
+        void setSheetInstances(std::optional<std::vector<schematic::SheetInstance>> value) { _sheetInstances = std::move(value); }
 
         /// Legacy root annotation store.  In files older than the current format
         /// each entry naming a placed symbol in this file is moved to that
-        /// symbol's `instances` on read (under ReadOptions::project_name), with
+        /// symbol's `instances` on read (under ReadOptions::projectName), with
         /// its value and footprint moved to the symbol's fields; entries naming
         /// symbols in other files remain here.
-        [[nodiscard]] const std::optional<std::vector<schematic::LegacySymbolSheetInstance>>& symbol_instances() const noexcept { return symbol_instances_; }
+        [[nodiscard]] const std::optional<std::vector<schematic::LegacySymbolSheetInstance>>& symbolInstances() const noexcept { return _symbolInstances; }
 
-        [[nodiscard]] std::optional<std::vector<schematic::LegacySymbolSheetInstance>>& symbol_instances() noexcept { return symbol_instances_; }
+        [[nodiscard]] std::optional<std::vector<schematic::LegacySymbolSheetInstance>>& symbolInstances() noexcept { return _symbolInstances; }
 
-        void set_symbol_instances(std::optional<std::vector<schematic::LegacySymbolSheetInstance>> value) { symbol_instances_ = std::move(value); }
+        void setSymbolInstances(std::optional<std::vector<schematic::LegacySymbolSheetInstance>> value) { _symbolInstances = std::move(value); }
 
-        [[nodiscard]] const std::optional<bool>& embedded_fonts() const noexcept { return embedded_fonts_; }
+        [[nodiscard]] const std::optional<bool>& embeddedFonts() const noexcept { return _embeddedFonts; }
 
-        [[nodiscard]] std::optional<bool>& embedded_fonts() noexcept { return embedded_fonts_; }
+        [[nodiscard]] std::optional<bool>& embeddedFonts() noexcept { return _embeddedFonts; }
 
-        void set_embedded_fonts(std::optional<bool> value) { embedded_fonts_ = std::move(value); }
+        void setEmbeddedFonts(std::optional<bool> value) { _embeddedFonts = std::move(value); }
 
-        [[nodiscard]] const std::optional<std::vector<EmbeddedFileEntry>>& embedded_files() const noexcept { return embedded_files_; }
+        [[nodiscard]] const std::optional<std::vector<EmbeddedFileEntry>>& embeddedFiles() const noexcept { return _embeddedFiles; }
 
-        [[nodiscard]] std::optional<std::vector<EmbeddedFileEntry>>& embedded_files() noexcept { return embedded_files_; }
+        [[nodiscard]] std::optional<std::vector<EmbeddedFileEntry>>& embeddedFiles() noexcept { return _embeddedFiles; }
 
-        void set_embedded_files(std::optional<std::vector<EmbeddedFileEntry>> value) { embedded_files_ = std::move(value); }
+        void setEmbeddedFiles(std::optional<std::vector<EmbeddedFileEntry>> value) { _embeddedFiles = std::move(value); }
 
         /// Conversions an older file needs that cannot be carried out.  While
         /// non-empty the schematic cannot be written; an application that has
         /// resolved them itself may clear the list.
-        [[nodiscard]] const std::vector<Error>& upgrade_blockers() const noexcept { return upgrade_blockers_; }
+        [[nodiscard]] const std::vector<Error>& upgradeBlockers() const noexcept { return _upgradeBlockers; }
 
-        [[nodiscard]] std::vector<Error>& upgrade_blockers() noexcept { return upgrade_blockers_; }
+        [[nodiscard]] std::vector<Error>& upgradeBlockers() noexcept { return _upgradeBlockers; }
 
-        void set_upgrade_blockers(std::vector<Error> value) { upgrade_blockers_ = std::move(value); }
+        void setUpgradeBlockers(std::vector<Error> value) { _upgradeBlockers = std::move(value); }
 
-        [[nodiscard]] const std::vector<Comment>& leading_comments() const noexcept { return leading_comments_; }
+        [[nodiscard]] const std::vector<Comment>& leadingComments() const noexcept { return _leadingComments; }
 
-        [[nodiscard]] std::vector<Comment>& leading_comments() noexcept { return leading_comments_; }
+        [[nodiscard]] std::vector<Comment>& leadingComments() noexcept { return _leadingComments; }
 
-        void set_leading_comments(std::vector<Comment> value) { leading_comments_ = std::move(value); }
+        void setLeadingComments(std::vector<Comment> value) { _leadingComments = std::move(value); }
 
-        [[nodiscard]] const std::vector<Comment>& trailing_comments() const noexcept { return trailing_comments_; }
+        [[nodiscard]] const std::vector<Comment>& trailingComments() const noexcept { return _trailingComments; }
 
-        [[nodiscard]] std::vector<Comment>& trailing_comments() noexcept { return trailing_comments_; }
+        [[nodiscard]] std::vector<Comment>& trailingComments() noexcept { return _trailingComments; }
 
-        void set_trailing_comments(std::vector<Comment> value) { trailing_comments_ = std::move(value); }
+        void setTrailingComments(std::vector<Comment> value) { _trailingComments = std::move(value); }
 
         friend bool operator==(const Schematic&, const Schematic&) = default;
 
     private:
         explicit Schematic(detail::Blank) {}
 
-        std::int64_t version_ = schematic::versions::current;
-        std::optional<std::string> generator_;
-        std::optional<std::string> generator_version_;
-        std::optional<Uuid> uuid_;
-        std::optional<Paper> paper_;
-        std::optional<TitleBlock> title_block_;
-        std::optional<std::vector<schematic::LibraryEntry>> lib_symbols_;
-        std::vector<schematic::Item> items_;
-        std::optional<std::vector<schematic::SheetInstance>> sheet_instances_;
-        std::optional<std::vector<schematic::LegacySymbolSheetInstance>> symbol_instances_;
-        std::optional<bool> embedded_fonts_;
-        std::optional<std::vector<EmbeddedFileEntry>> embedded_files_;
-        std::vector<Error> upgrade_blockers_;
-        std::vector<Comment> leading_comments_;
-        std::vector<Comment> trailing_comments_;
+        std::int64_t _version = schematic::versions::current;
+        std::optional<std::string> _generator;
+        std::optional<std::string> _generatorVersion;
+        std::optional<Uuid> _uuid;
+        std::optional<Paper> _paper;
+        std::optional<TitleBlock> _titleBlock;
+        std::optional<std::vector<schematic::LibraryEntry>> _libSymbols;
+        std::vector<schematic::Item> _items;
+        std::optional<std::vector<schematic::SheetInstance>> _sheetInstances;
+        std::optional<std::vector<schematic::LegacySymbolSheetInstance>> _symbolInstances;
+        std::optional<bool> _embeddedFonts;
+        std::optional<std::vector<EmbeddedFileEntry>> _embeddedFiles;
+        std::vector<Error> _upgradeBlockers;
+        std::vector<Comment> _leadingComments;
+        std::vector<Comment> _trailingComments;
 
         friend struct detail::DocumentAccess;
     };

@@ -9,7 +9,7 @@
 
 #include "detail/reader.hpp"
 #include "detail/sexpr.hpp"
-#include "detail/sexpr_bind.hpp"
+#include "detail/sexprBind.hpp"
 #include "kicad/board.hpp"
 
 namespace kicad::detail::pcb {
@@ -41,23 +41,23 @@ namespace kicad::detail::pcb {
 
     /// Lexical options for board and footprint text: lists without a head are
     /// accepted (and then refused everywhere but in `jumper_pad_groups`).
-    inline constexpr sexpr::ParseOptions parse_options{.allow_headless_lists = true};
+    inline constexpr sexpr::ParseOptions parseOptions{.allowHeadlessLists = true};
 
     /// Bind a `(kicad_pcb ...)` tree.  Returns std::nullopt only after reporting.
-    std::optional<Board> bind_board(Ctx& ctx, const sexpr::List& root);
+    std::optional<Board> bindBoard(Ctx& ctx, const sexpr::List& root);
 
     /// Bind a footprint-library file's `(footprint ...)` (or legacy `module`)
     /// tree.  Returns std::nullopt only after reporting.
-    std::optional<Footprint> bind_footprint_file(Ctx& ctx, const sexpr::List& root);
+    std::optional<Footprint> bindFootprintFile(Ctx& ctx, const sexpr::List& root);
 
     /// Encode a board as a `(kicad_pcb ...)` tree declaring `version`.  Fails
     /// only for values that cannot be written at all (non-finite numbers,
     /// enumerators without a spelling, footprints left in legacy form).
-    Result<sexpr::List> encode_board(const Board& board, std::int64_t version);
+    Result<sexpr::List> encodeBoard(const Board& board, std::int64_t version);
 
     /// Encode a footprint-library file's root list declaring `version`.  Without
-    /// `board_instance_data`, the members describing a placed footprint are
+    /// `boardInstanceData`, the members describing a placed footprint are
     /// omitted.  Fails only for values that cannot be written at all.
-    Result<sexpr::List> encode_footprint_file(const Footprint& footprint, std::int64_t version, bool board_instance_data);
+    Result<sexpr::List> encodeFootprintFile(const Footprint& footprint, std::int64_t version, bool boardInstanceData);
 
 }  // namespace kicad::detail::pcb

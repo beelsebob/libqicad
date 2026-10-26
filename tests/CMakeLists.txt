@@ -1,23 +1,23 @@
 add_executable(kicad_rw_tests
-    test_main.cpp
-    test_project.cpp
-    test_local_state.cpp
-    test_validation.cpp
-    test_files.cpp
-    test_sexpr.cpp
-    test_board.cpp
-    test_footprint.cpp
-    test_footprint_library.cpp
-    test_library_table.cpp
-    test_schematic.cpp
-    test_symbol_library.cpp
-    test_symbol_library_directory.cpp
-    test_custom_rules.cpp
-    test_worksheet.cpp
-    test_jobset.cpp
-    test_database_library.cpp
-    test_design_block.cpp
-    test_layout.cpp)
+    testMain.cpp
+    testProject.cpp
+    testLocalState.cpp
+    testValidation.cpp
+    testFiles.cpp
+    testSexpr.cpp
+    testBoard.cpp
+    testFootprint.cpp
+    testFootprintLibrary.cpp
+    testLibraryTable.cpp
+    testSchematic.cpp
+    testSymbolLibrary.cpp
+    testSymbolLibraryDirectory.cpp
+    testCustomRules.cpp
+    testWorksheet.cpp
+    testJobset.cpp
+    testDatabaseLibrary.cpp
+    testDesignBlock.cpp
+    testLayout.cpp)
 
 target_link_libraries(kicad_rw_tests PRIVATE kicad_rw::kicad_rw)
 # The S-expression layer is internal; its unit tests reach it directly.

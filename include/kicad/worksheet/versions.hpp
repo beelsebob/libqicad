@@ -7,10 +7,10 @@ namespace kicad::worksheet {
 
     /// Format versions of the worksheet file.
     namespace versions {
-        inline constexpr std::int64_t first_versioned = 20210606;  ///< `kicad_wks`; percent substitutions before this
-        inline constexpr std::int64_t font_face = 20220228;        ///< Named font faces
-        inline constexpr std::int64_t base64_bitmaps = 20230607;   ///< `(data BASE64...)` bitmaps; `pngdata` before this
-        inline constexpr std::int64_t current = 20231118;          ///< `generator_version`; the version written
+        inline constexpr std::int64_t firstVersioned = 20210606;  ///< `kicad_wks`; percent substitutions before this
+        inline constexpr std::int64_t fontFace = 20220228;        ///< Named font faces
+        inline constexpr std::int64_t base64Bitmaps = 20230607;   ///< `(data BASE64...)` bitmaps; `pngdata` before this
+        inline constexpr std::int64_t current = 20231118;         ///< `generator_version`; the version written
     }  // namespace versions
 
     /// The root record a worksheet was read from.  Writing always uses KicadWks.

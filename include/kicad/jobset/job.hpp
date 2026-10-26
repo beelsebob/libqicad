@@ -12,17 +12,17 @@ namespace kicad::jobset {
 
     /// The job type strings registered by the documented KiCad build, in the
     /// order the specification lists them.
-    [[nodiscard]] std::span<const std::string_view> registered_job_types() noexcept;
+    [[nodiscard]] std::span<const std::string_view> registeredJobTypes() noexcept;
 
-    /// Whether `type` is one of registered_job_types() (exact, case-sensitive).
+    /// Whether `type` is one of registeredJobTypes() (exact, case-sensitive).
     /// Registration identifies a job KiCad offers; it does not define the job's
     /// settings, so it is not enough to execute it.  No meaning may be inferred
     /// from a prefix such as `pcb_` or `sch_`.
-    [[nodiscard]] bool is_registered_job_type(std::string_view type) noexcept;
+    [[nodiscard]] bool isRegisteredJobType(std::string_view type) noexcept;
 
     /// Whether `type` is registered as deprecated (the HPGL exports), which
     /// remain compatible input.
-    [[nodiscard]] bool is_deprecated_job_type(std::string_view type) noexcept;
+    [[nodiscard]] bool isDeprecatedJobType(std::string_view type) noexcept;
 
     /// One `jobs[]` record.
     struct Job {
@@ -37,14 +37,14 @@ namespace kicad::jobset {
         Json settings = Json::object();
         Json extra = Json::object();
 
-        /// Whether the type is one of registered_job_types().
-        [[nodiscard]] bool is_registered() const noexcept { return is_registered_job_type(type); }
+        /// Whether the type is one of registeredJobTypes().
+        [[nodiscard]] bool isRegistered() const noexcept { return isRegisteredJobType(type); }
 
         friend bool operator==(const Job&, const Job&) = default;
     };
 
     /// A new job of `type` with a fresh canonical id, no description, and
     /// settings holding only an empty `description`.
-    [[nodiscard]] Job make_job(std::string type);
+    [[nodiscard]] Job makeJob(std::string type);
 
 }  // namespace kicad::jobset

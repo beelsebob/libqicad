@@ -65,9 +65,9 @@ namespace kicad::board {
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
         std::optional<bool> free;
-        std::optional<bool> remove_unused_layers;
-        std::optional<bool> keep_end_layers;
-        std::optional<bool> start_end_only;
+        std::optional<bool> removeUnusedLayers;
+        std::optional<bool> keepEndLayers;
+        std::optional<bool> startEndOnly;
         Extra extra;  ///< Padstack, protection and other members.
 
         friend bool operator==(const Via&, const Via&) = default;

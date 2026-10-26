@@ -100,14 +100,14 @@ namespace kicad::board {
         std::optional<Uuid> uuid;
         std::optional<ZoneHatch> hatch;
         std::optional<std::int64_t> priority;
-        std::optional<ZoneConnectPads> connect_pads;
-        std::optional<double> min_thickness;
+        std::optional<ZoneConnectPads> connectPads;
+        std::optional<double> minThickness;
         std::optional<ZoneFill> fill;
         std::optional<ZoneKeepout> keepout;
         std::optional<bool> locked;
         std::vector<ZonePolygon> polygons;
         /// Cached fill results.  Clear these when changing the outline.
-        std::vector<FilledPolygon> filled_polygons;
+        std::vector<FilledPolygon> filledPolygons;
         Extra extra;  ///< e.g. `fill_segments` and other cache forms.
 
         friend bool operator==(const Zone&, const Zone&) = default;

@@ -35,33 +35,33 @@ endif()
 # --- library ------------------------------------------------------------------
 
 add_library(kicad_rw
-    src/board_reader.cpp
-    src/board_writer.cpp
-    src/custom_rules_diagnostics.cpp
-    src/custom_rules_reader.cpp
-    src/custom_rules_writer.cpp
-    src/database_library.cpp
-    src/design_block.cpp
-    src/drc_expression.cpp
-    src/footprint_library.cpp
-    src/library_table.cpp
+    src/boardReader.cpp
+    src/boardWriter.cpp
+    src/customRulesDiagnostics.cpp
+    src/customRulesReader.cpp
+    src/customRulesWriter.cpp
+    src/databaseLibrary.cpp
+    src/designBlock.cpp
+    src/drcExpression.cpp
+    src/footprintLibrary.cpp
+    src/libraryTable.cpp
     src/detail/files.cpp
-    src/detail/image_resolution.cpp
+    src/detail/imageResolution.cpp
     src/detail/layout.cpp
     src/detail/reader.cpp
     src/detail/unicode.cpp
     src/detail/writer.cpp
     src/io.cpp
     src/jobset.cpp
-    src/local_state_reader.cpp
-    src/local_state_writer.cpp
-    src/project_reader.cpp
-    src/project_writer.cpp
-    src/schematic_reader.cpp
-    src/schematic_writer.cpp
+    src/localStateReader.cpp
+    src/localStateWriter.cpp
+    src/projectReader.cpp
+    src/projectWriter.cpp
+    src/schematicReader.cpp
+    src/schematicWriter.cpp
     src/sexpr.cpp
     src/unrecognized.cpp
-    src/symbol_library_directory.cpp
+    src/symbolLibraryDirectory.cpp
     src/uuid.cpp
     src/worksheet.cpp)
 add_library(kicad_rw::kicad_rw ALIAS kicad_rw)
@@ -130,11 +130,11 @@ install(FILES
 # --- tool and tests -----------------------------------------------------------
 
 if(KICAD_RW_BUILD_TOOLS)
-    add_executable(kicad_rw_tool tools/kicad_rw_tool.cpp)
+    add_executable(kicad_rw_tool tools/kicadRwTool.cpp)
     target_link_libraries(kicad_rw_tool PRIVATE kicad_rw::kicad_rw)
     kicad_rw_set_warnings(kicad_rw_tool)
 
-    add_executable(kicad_show tools/kicad_show.cpp)
+    add_executable(kicad_show tools/kicadShow.cpp)
     target_link_libraries(kicad_show PRIVATE kicad_rw::kicad_rw)
     kicad_rw_set_warnings(kicad_show)
     install(TARGETS kicad_show kicad_rw_tool RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

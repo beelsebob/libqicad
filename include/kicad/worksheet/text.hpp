@@ -8,22 +8,22 @@
 
 #include "kicad/drawing.hpp"
 #include "kicad/worksheet/coordinate.hpp"
-#include "kicad/worksheet/item_base.hpp"
+#include "kicad/worksheet/itemBase.hpp"
 
 namespace kicad::worksheet {
 
     /// `(font ...)` of a text item.  Absent members fall back to the setup.
     struct Font {
-        std::optional<std::string> face;   ///< `(face TEXT)`
-        std::optional<Size> size;          ///< `(size WIDTH HEIGHT)`; else setup text size
-        std::optional<double> line_width;  ///< `(linewidth W)`; else setup text line width
-        bool bold = false;                 ///< bare `bold` flag
-        bool italic = false;               ///< bare `italic` flag
-        std::optional<Color> color;        ///< `(color R G B A)`: 0..255 and opacity 0..1
+        std::optional<std::string> face;  ///< `(face TEXT)`
+        std::optional<Size> size;         ///< `(size WIDTH HEIGHT)`; else setup text size
+        std::optional<double> lineWidth;  ///< `(linewidth W)`; else setup text line width
+        bool bold = false;                ///< bare `bold` flag
+        bool italic = false;              ///< bare `italic` flag
+        std::optional<Color> color;       ///< `(color R G B A)`: 0..255 and opacity 0..1
         Extra extra;
 
         /// True when nothing is set (no `font` list is written).
-        [[nodiscard]] bool empty() const noexcept { return !face && !size && !line_width && !bold && !italic && !color && extra.empty(); }
+        [[nodiscard]] bool empty() const noexcept { return !face && !size && !lineWidth && !bold && !italic && !color && extra.empty(); }
 
         friend bool operator==(const Font&, const Font&) = default;
     };
@@ -43,11 +43,11 @@ namespace kicad::worksheet {
         /// `(rotate ANGLE)`: clockwise on the displayed page.
         std::optional<double> rotation;
         /// `(maxlen D)`, `(maxheight D)`: nonzero limits the text is shrunk to fit.
-        std::optional<double> max_length;
-        std::optional<double> max_height;
+        std::optional<double> maxLength;
+        std::optional<double> maxHeight;
         /// `(incrlabel N)`: added to the final number or letter of each repeat;
         /// absent means 1.
-        std::optional<std::int64_t> increment_label;
+        std::optional<std::int64_t> incrementLabel;
 
         friend bool operator==(const Text&, const Text&) = default;
     };
@@ -63,6 +63,6 @@ namespace kicad::worksheet {
     /// sequence is consumed: `%` with the character after it (`%C` with the
     /// character after that too, so `%C9` and `%Cx` are dropped), or a final lone
     /// `%`.
-    [[nodiscard]] std::string convert_legacy_text(std::string_view text);
+    [[nodiscard]] std::string convertLegacyText(std::string_view text);
 
 }  // namespace kicad::worksheet

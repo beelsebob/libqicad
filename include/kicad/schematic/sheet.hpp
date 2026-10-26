@@ -30,23 +30,23 @@ namespace kicad::schematic {
     struct Sheet {
         Placement at;
         Size size;
-        std::optional<bool> exclude_from_sim;
-        std::optional<bool> in_bom;
-        std::optional<bool> on_board;
+        std::optional<bool> excludeFromSim;
+        std::optional<bool> inBom;
+        std::optional<bool> onBoard;
         std::optional<bool> dnp;
-        std::optional<bool> fields_autoplaced;
+        std::optional<bool> fieldsAutoplaced;
         std::optional<Stroke> stroke;
         std::optional<Fill> fill;
         std::optional<Uuid> uuid;
         std::vector<Property> properties;
         std::vector<SheetPin> pins;
         std::optional<std::vector<InstanceProject<SheetInstance>>> instances;
-        CustomProperties custom_properties;
+        CustomProperties customProperties;
         Extra extra;
 
         /// The `Sheetname` and `Sheetfile` property values, if present.
-        [[nodiscard]] std::optional<std::string> sheet_name() const;
-        [[nodiscard]] std::optional<std::string> sheet_file() const;
+        [[nodiscard]] std::optional<std::string> sheetName() const;
+        [[nodiscard]] std::optional<std::string> sheetFile() const;
 
         friend bool operator==(const Sheet&, const Sheet&) = default;
     };

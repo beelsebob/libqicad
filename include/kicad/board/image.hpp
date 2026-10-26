@@ -12,7 +12,7 @@ namespace kicad::board {
 
     /// `(image (at X Y) (layer L) [(scale S)] [(locked B)] (data CHUNK...)
     /// (uuid U))`.  The scale is held with the written format's meaning: for a
-    /// file from board::versions::image_scale on it is converted on read to
+    /// file from board::versions::imageScale on it is converted on read to
     /// keep the displayed size (see the specification's PPI correction).
     struct Image {
         std::optional<Point> at;
@@ -23,9 +23,9 @@ namespace kicad::board {
         std::optional<StringList> data;
         /// The chunks are delimited by `|` atoms, `(data | CHUNK... |)`, as in
         /// embedded files.
-        bool data_delimited = false;
+        bool dataDelimited = false;
         std::optional<Uuid> uuid;
-        CustomProperties custom_properties;
+        CustomProperties customProperties;
         Extra extra;
 
         friend bool operator==(const Image&, const Image&) = default;

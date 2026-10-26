@@ -18,12 +18,12 @@ namespace kicad::schematic {
     struct Variant {
         std::string name;
         std::optional<bool> dnp;
-        std::optional<bool> exclude_from_sim;
-        std::optional<bool> in_bom;
-        std::optional<bool> on_board;
-        std::optional<bool> in_pos_files;
+        std::optional<bool> excludeFromSim;
+        std::optional<bool> inBom;
+        std::optional<bool> onBoard;
+        std::optional<bool> inPosFiles;
         std::vector<VariantField> fields;
-        std::optional<std::string> symbol_override;  ///< Symbols only.
+        std::optional<std::string> symbolOverride;  ///< Symbols only.
         Extra extra;
 
         friend bool operator==(const Variant&, const Variant&) = default;

@@ -25,7 +25,7 @@ namespace kicad::detail {
         return w.take();
     }
 
-    Json begin_object(WriteContext& ctx, const std::string& path, const Json& extra) {
+    Json beginObject(WriteContext& ctx, const std::string& path, const Json& extra) {
         if (extra.is_null()) {
             return Json::object();
         }
@@ -38,39 +38,39 @@ namespace kicad::detail {
 
     namespace {
 
-        std::optional<Error> check_value(const Json& value, const std::string& path) {
+        std::optional<Error> checkValue(const Json& value, const std::string& path) {
             switch (value.type()) {
                 case Json::value_t::number_float:
                     if (!std::isfinite(value.get<double>())) {
-                        return Error{ErrorCode::OutOfRange, display_path(path) + ": number is not finite and cannot be written as JSON"};
+                        return Error{ErrorCode::OutOfRange, displayPath(path) + ": number is not finite and cannot be written as JSON"};
                     }
                     break;
                 case Json::value_t::string:
-                    if (!is_valid_utf8(value.get_ref<const std::string&>())) {
-                        return Error{ErrorCode::InvalidEncoding, display_path(path) + ": string is not valid UTF-8"};
+                    if (!isValidUtf8(value.get_ref<const std::string&>())) {
+                        return Error{ErrorCode::InvalidEncoding, displayPath(path) + ": string is not valid UTF-8"};
                     }
                     break;
                 case Json::value_t::object:
                     for (const auto& [key, item] : value.items()) {
-                        if (!is_valid_utf8(key)) {
-                            return Error{ErrorCode::InvalidEncoding, display_path(path) + ": a member name is not valid UTF-8"};
+                        if (!isValidUtf8(key)) {
+                            return Error{ErrorCode::InvalidEncoding, displayPath(path) + ": a member name is not valid UTF-8"};
                         }
-                        if (auto error = check_value(item, child_path(path, key))) {
+                        if (auto error = checkValue(item, childPath(path, key))) {
                             return error;
                         }
                     }
                     break;
                 case Json::value_t::array:
                     for (std::size_t i = 0; i < value.size(); ++i) {
-                        if (auto error = check_value(value[i], index_path(path, i))) {
+                        if (auto error = checkValue(value[i], indexPath(path, i))) {
                             return error;
                         }
                     }
                     break;
                 case Json::value_t::binary:
-                    return Error{ErrorCode::TypeMismatch, display_path(path) + ": binary values cannot be written as JSON"};
+                    return Error{ErrorCode::TypeMismatch, displayPath(path) + ": binary values cannot be written as JSON"};
                 case Json::value_t::discarded:
-                    return Error{ErrorCode::TypeMismatch, display_path(path) + ": discarded value cannot be written"};
+                    return Error{ErrorCode::TypeMismatch, displayPath(path) + ": discarded value cannot be written"};
                 default:
                     break;
             }
@@ -79,11 +79,11 @@ namespace kicad::detail {
 
     }  // namespace
 
-    std::optional<Error> check_representable(const Json& document) {
-        return check_value(document, "");
+    std::optional<Error> checkRepresentable(const Json& document) {
+        return checkValue(document, "");
     }
 
-    Result<std::string> dump_document(const Json& document, int indent) {
+    Result<std::string> dumpDocument(const Json& document, int indent) {
         try {
             std::string text = document.dump(indent, ' ', /*ensure_ascii=*/false, Json::error_handler_t::strict);
             text.push_back('\n');
@@ -93,27 +93,27 @@ namespace kicad::detail {
         }
     }
 
-    std::optional<Error> check_write_options(const WriteOptions& options) {
+    std::optional<Error> checkWriteOptions(const WriteOptions& options) {
         if (options.indent < -1 || options.indent > 16) {
             return Error{ErrorCode::InvalidArgument, "WriteOptions::indent must be -1 (compact) or in the range 0..16, got " + std::to_string(options.indent)};
         }
         return std::nullopt;
     }
 
-    std::optional<Error> check_version(const std::optional<Meta>& meta, std::int64_t supported, const std::string& path, bool allow_downgrade) {
-        if (!meta || !meta->version || allow_downgrade) {
+    std::optional<Error> checkVersion(const std::optional<Meta>& meta, std::int64_t supported, const std::string& path, bool allowDowngrade) {
+        if (!meta || !meta->version || allowDowngrade) {
             return std::nullopt;
         }
         if (*meta->version > supported) {
             return Error{
-                ErrorCode::UnsupportedVersion, display_path(path) + ": schema version " + std::to_string(*meta->version) +
+                ErrorCode::UnsupportedVersion, displayPath(path) + ": schema version " + std::to_string(*meta->version) +
                                                    " is newer than the newest supported version " + std::to_string(supported) +
                                                    "; writing would discard information"};
         }
         return std::nullopt;
     }
 
-    void stamp_root_version(Json& document, std::int64_t current, bool allow_downgrade) {
+    void stampRootVersion(Json& document, std::int64_t current, bool allowDowngrade) {
         Json& meta = document["meta"];
         if (meta.is_null()) {
             meta = Json::object();
@@ -124,7 +124,7 @@ namespace kicad::detail {
         Json& version = meta["version"];
         if (version.is_null()) {
             version = current;
-        } else if (allow_downgrade && version.is_number_integer() && version > Json(current)) {
+        } else if (allowDowngrade && version.is_number_integer() && version > Json(current)) {
             version = current;
         }
     }

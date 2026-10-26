@@ -10,10 +10,10 @@
 
 #include "kicad/common.hpp"
 #include "kicad/drawing.hpp"
-#include "kicad/embedded_files.hpp"
-#include "kicad/schematic/footprint_association.hpp"
+#include "kicad/embeddedFiles.hpp"
+#include "kicad/schematic/footprintAssociation.hpp"
 #include "kicad/schematic/graphic.hpp"
-#include "kicad/schematic/lib_pin.hpp"
+#include "kicad/schematic/libPin.hpp"
 #include "kicad/schematic/property.hpp"
 #include "kicad/schematic/text.hpp"
 #include "kicad/unrecognized.hpp"
@@ -25,14 +25,14 @@ namespace kicad::schematic {
 
     /// A nested `(symbol BODY-NAME ...)` body.  The name encodes the unit and
     /// body style as `LIBRARY-ID_UNIT_STYLE`, where LIBRARY-ID is the complete
-    /// cached ID (library prefix included); see body_unit_and_style().  Unit 0 is
+    /// cached ID (library prefix included); see bodyUnitAndStyle().  Unit 0 is
     /// common to all units; style 1 is normal, style 2 the De Morgan alternate
     /// when `body_styles` declares it, and later styles the declared names.
     struct SymbolBody {
         std::string name;
         /// `(unit_name NAME)`: the unit's display name (typed in symbol
         /// libraries; kept in `items` in a schematic's cache).
-        std::optional<std::string> unit_name;
+        std::optional<std::string> unitName;
         std::vector<SymbolBodyItem> items;
 
         friend bool operator==(const SymbolBody&, const SymbolBody&) = default;

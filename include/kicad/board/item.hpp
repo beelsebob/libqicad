@@ -4,11 +4,11 @@
 #include <variant>
 
 #include "kicad/board/dimension.hpp"
-#include "kicad/board/footprint_instance.hpp"
+#include "kicad/board/footprintInstance.hpp"
 #include "kicad/board/generated.hpp"
 #include "kicad/board/graphic.hpp"
 #include "kicad/board/image.hpp"
-#include "kicad/board/reference_point.hpp"
+#include "kicad/board/referencePoint.hpp"
 #include "kicad/board/table.hpp"
 #include "kicad/board/target.hpp"
 #include "kicad/board/text.hpp"
