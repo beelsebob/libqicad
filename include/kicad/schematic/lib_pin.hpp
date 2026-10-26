@@ -7,7 +7,7 @@
 
 #include "kicad/drawing.hpp"
 
-namespace kicad {
+namespace kicad::schematic {
 
     enum class PinElectricalType {
         Input,
@@ -71,4 +71,4 @@ namespace kicad {
         friend bool operator==(const LibPin&, const LibPin&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::schematic

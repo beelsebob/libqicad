@@ -15,14 +15,14 @@ namespace kicad {
     ///
     /// `footprint.version` holds the version the file declared, if any
     /// (informational: the content is held version-independently, and writing
-    /// always declares fp_versions::current).  In a board, a footprint's own
+    /// always declares board::footprint_versions::current).  In a board, a footprint's own
     /// version is kept as read but not written: the board version governs it.  Members that belong to a placed
     /// footprint or a particular copy (`transform`, `placed`, `path`,
     /// `sheetname`, `sheetfile`, UUIDs, a `library:` prefix on the name, and
     /// `net`, `pinfunction` and `pintype` assignments) are read and kept, but
     /// are not written unless WriteOptions::keep_board_instance_data is set.
     struct FootprintFile {
-        Footprint footprint;
+        board::Footprint footprint;
         /// Comments outside the `footprint` list.
         std::vector<sexpr::Comment> leading_comments;
         std::vector<sexpr::Comment> trailing_comments;

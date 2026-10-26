@@ -9,7 +9,7 @@
 #include "kicad/common.hpp"
 #include "kicad/drawing.hpp"
 
-namespace kicad {
+namespace kicad::board {
 
     /// `segment`: a straight track.
     struct Segment {
@@ -73,4 +73,4 @@ namespace kicad {
         friend bool operator==(const Via&, const Via&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::board

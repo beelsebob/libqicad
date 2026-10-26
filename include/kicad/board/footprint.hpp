@@ -19,7 +19,7 @@
 #include "kicad/drawing.hpp"
 #include "kicad/sexpr.hpp"
 
-namespace kicad {
+namespace kicad::board {
 
     /// `(transform (translate X Y) (rotate DEGREES) (scale SX SY))`.  Child
     /// geometry is in the footprint's own coordinate system.
@@ -95,4 +95,4 @@ namespace kicad {
         friend bool operator==(const Footprint&, const Footprint&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::board

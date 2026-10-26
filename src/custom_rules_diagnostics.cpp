@@ -19,10 +19,10 @@ namespace kicad {
                 std::size_t index = 0;
                 for (const auto& item : rules.items) {
                     const std::string path = "rule[" + std::to_string(index) + "]";
-                    if (const auto* rule = std::get_if<DrcRule>(&item)) {
+                    if (const auto* rule = std::get_if<custom_rules::Rule>(&item)) {
                         this->rule(*rule, path);
                         ++index;
-                    } else if (const auto* unexpanded = std::get_if<DrcUnexpandedRule>(&item)) {
+                    } else if (const auto* unexpanded = std::get_if<custom_rules::UnexpandedRule>(&item)) {
                         std::string names;
                         for (const auto& v : unexpanded->variables) {
                             names += (names.empty() ? "${" : ", ${") + v + "}";
@@ -40,14 +40,14 @@ namespace kicad {
             void add(const std::string& path, const std::string& detail) { out_.push_back(Error{ErrorCode::InvalidValue, path + ": " + detail}); }
 
             void expression(const std::string& path, const std::string& text) {
-                if (const auto info = check_drc_expression(text)) {
+                if (const auto info = custom_rules::check_expression(text)) {
                     for (const auto& w : info->warnings) {
                         add(path, w);
                     }
                 }
             }
 
-            void rule(const DrcRule& rule, const std::string& path) {
+            void rule(const custom_rules::Rule& rule, const std::string& path) {
                 if (rule.condition) {
                     expression(path + "/condition", *rule.condition);
                 }
@@ -56,8 +56,8 @@ namespace kicad {
                 }
             }
 
-            void constraint(const DrcConstraint& c, const std::string& path) {
-                if (c.type == DrcConstraintType::Assertion) {
+            void constraint(const custom_rules::Constraint& c, const std::string& path) {
+                if (c.type == custom_rules::ConstraintType::Assertion) {
                     const std::string text = c.expression.value_or("");
                     if (text.find_first_not_of(" \t\r\n\f\v") == std::string::npos) {
                         add(path, "the assertion is empty; write a Boolean expression");
@@ -66,10 +66,10 @@ namespace kicad {
                     }
                     return;
                 }
-                if (!is_numeric(c.type)) {
+                if (!custom_rules::is_numeric(c.type)) {
                     return;
                 }
-                const auto intended = intended_value_clauses(c.type);
+                const auto intended = custom_rules::intended_value_clauses(c.type);
                 const std::array<std::tuple<const char*, const std::optional<std::string>*, bool>, 3> values = {
                     {{"min", &c.min, intended.min}, {"opt", &c.opt, intended.opt}, {"max", &c.max, intended.max}}};
                 for (const auto& [name, value, used] : values) {
@@ -80,8 +80,8 @@ namespace kicad {
                     if (!used) {
                         add(vpath, "(" + std::string(name) + " ...) is not used by " + std::string(to_string(c.type)));
                     }
-                    if (const auto info = analyze_drc_value(**value)) {
-                        for (const auto& d : drc_value_diagnostics(c.type, *info)) {
+                    if (const auto info = custom_rules::analyze_value(**value)) {
+                        for (const auto& d : custom_rules::value_diagnostics(c.type, *info)) {
                             add(vpath, d);
                         }
                     }

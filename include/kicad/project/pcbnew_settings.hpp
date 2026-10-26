@@ -7,7 +7,7 @@
 
 #include "kicad/common.hpp"
 
-namespace kicad {
+namespace kicad::project {
 
     struct FindByProperties {
         std::optional<StringList> recent_queries;
@@ -38,4 +38,4 @@ namespace kicad {
         friend bool operator==(const PcbnewSettings&, const PcbnewSettings&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::project

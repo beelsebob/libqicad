@@ -3,10 +3,10 @@
 
 #include <cstdint>
 
-namespace kicad {
+namespace kicad::schematic {
 
     /// Format versions that change how a schematic is read.
-    namespace sch_versions {
+    namespace versions {
         /// Newest format this library reads, and the format it writes.
         inline constexpr std::int64_t current = 20261015;
         /// The first S-expression schematic format.
@@ -32,6 +32,6 @@ namespace kicad {
         inline constexpr std::int64_t table_cell_uuids = 20250425;          ///< Table-cell UUIDs introduced
         inline constexpr std::int64_t variant_bom_semantics = 20260306;     ///< Variant `in_bom` inverted before this
         inline constexpr std::int64_t image_scale = 20260623;               ///< Image-scale correction
-    }  // namespace sch_versions
+    }  // namespace versions
 
-}  // namespace kicad
+}  // namespace kicad::schematic

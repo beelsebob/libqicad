@@ -11,7 +11,7 @@
 
 #include "kicad/common.hpp"
 
-namespace kicad {
+namespace kicad::project {
 
     /// `board.layer_presets[]`
     struct LayerPreset {
@@ -61,4 +61,4 @@ namespace kicad {
         friend bool operator==(const LayerPair&, const LayerPair&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::project

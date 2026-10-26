@@ -52,74 +52,74 @@ namespace kicad {
 
     // --- kinds, backends, nicknames -------------------------------------------------
 
-    std::string_view root_record(LibraryTableKind kind) noexcept {
-        return kind == LibraryTableKind::Footprint ? "fp_lib_table" : "sym_lib_table";
+    std::string_view library_table::root_record(library_table::Kind kind) noexcept {
+        return kind == library_table::Kind::Footprint ? "fp_lib_table" : "sym_lib_table";
     }
 
-    std::string_view library_table_file_name(LibraryTableKind kind) noexcept {
-        return kind == LibraryTableKind::Footprint ? "fp-lib-table" : "sym-lib-table";
+    std::string_view library_table::file_name(library_table::Kind kind) noexcept {
+        return kind == library_table::Kind::Footprint ? "fp-lib-table" : "sym-lib-table";
     }
 
-    std::optional<LibraryTableKind> library_table_kind_of(const std::filesystem::path& path) {
+    std::optional<library_table::Kind> library_table::kind_of(const std::filesystem::path& path) {
         const auto name = path.filename();
-        for (const auto kind : {LibraryTableKind::Footprint, LibraryTableKind::Symbol}) {
-            if (name == library_table_file_name(kind)) {
+        for (const auto kind : {library_table::Kind::Footprint, library_table::Kind::Symbol}) {
+            if (name == library_table::file_name(kind)) {
                 return kind;
             }
         }
         return std::nullopt;
     }
 
-    LibraryBackend library_backend(LibraryTableKind kind, std::string_view type) noexcept {
+    library_table::Backend library_table::backend(library_table::Kind kind, std::string_view type) noexcept {
         const auto matches = [&](std::string_view name) {
-            return kind == LibraryTableKind::Footprint ? equals_ascii_case_insensitive(type, name) : type == name;
+            return kind == library_table::Kind::Footprint ? equals_ascii_case_insensitive(type, name) : type == name;
         };
         if (matches("KiCad")) {
-            return LibraryBackend::KiCad;
+            return library_table::Backend::KiCad;
         }
         if (matches("Table")) {
-            return LibraryBackend::Table;
+            return library_table::Backend::Table;
         }
-        return LibraryBackend::Other;
+        return library_table::Backend::Other;
     }
 
-    std::string canonical_library_type(LibraryTableKind kind, std::string_view type) {
-        switch (library_backend(kind, type)) {
-            case LibraryBackend::KiCad:
+    std::string library_table::canonical_type(library_table::Kind kind, std::string_view type) {
+        switch (library_table::backend(kind, type)) {
+            case library_table::Backend::KiCad:
                 return "KiCad";
-            case LibraryBackend::Table:
+            case library_table::Backend::Table:
                 return "Table";
-            case LibraryBackend::Other:
+            case library_table::Backend::Other:
                 break;
         }
         return std::string(type);
     }
 
-    bool is_canonical_library_nickname(std::string_view nickname) noexcept {
+    bool library_table::is_canonical_nickname(std::string_view nickname) noexcept {
         return !nickname.empty() && nickname.find(':') == std::string_view::npos;
     }
 
-    LibraryTable LibraryTable::make_new(LibraryTableKind kind) {
-        return LibraryTable{.kind = kind, .version = lib_table_versions::current, .rows = {}};
+    LibraryTable LibraryTable::make_new(library_table::Kind kind) {
+        return LibraryTable{.kind = kind, .version = library_table::versions::current, .rows = {}};
     }
 
-    const LibraryTableRow* LibraryTable::find(std::string_view nickname) const {
-        const auto it = std::ranges::find_if(rows.rbegin(), rows.rend(), [&](const LibraryTableRow& row) { return row.name == nickname; });
+    const library_table::Row* LibraryTable::find(std::string_view nickname) const {
+        const auto it = std::ranges::find_if(rows.rbegin(), rows.rend(), [&](const library_table::Row& row) { return row.name == nickname; });
         return it == rows.rend() ? nullptr : &*it;
     }
 
-    LibraryTableRow* LibraryTable::find(std::string_view nickname) {
-        return const_cast<LibraryTableRow*>(std::as_const(*this).find(nickname));
+    library_table::Row* LibraryTable::find(std::string_view nickname) {
+        return const_cast<library_table::Row*>(std::as_const(*this).find(nickname));
     }
 
-    const ResolvedLibrary* ResolvedLibraries::find(std::string_view nickname) const {
-        const auto it = std::ranges::find_if(libraries, [&](const ResolvedLibrary& library) { return library.nickname() == nickname; });
+    const library_table::ResolvedLibrary* library_table::ResolvedLibraries::find(std::string_view nickname) const {
+        const auto it = std::ranges::find_if(libraries, [&](const library_table::ResolvedLibrary& library) { return library.nickname() == nickname; });
         return it == libraries.end() ? nullptr : &*it;
     }
 
     // --- options strings ----------------------------------------------------------------
 
-    std::map<std::string, std::string> parse_library_options(std::string_view text) {
+    std::map<std::string, std::string> library_table::parse_options(std::string_view text) {
         std::map<std::string, std::string> options;
         std::string segment;
         const auto finish_segment = [&] {
@@ -148,7 +148,7 @@ namespace kicad {
         return options;
     }
 
-    Result<std::string> format_library_options(const std::map<std::string, std::string>& options) {
+    Result<std::string> library_table::format_options(const std::map<std::string, std::string>& options) {
         const auto escape = [](std::string_view s) {
             std::string out;
             for (const char c : s) {
@@ -186,8 +186,8 @@ namespace kicad {
 
     // --- variables ------------------------------------------------------------------------
 
-    ExpandedLibraryUri expand_library_uri(std::string_view uri, const std::map<std::string, std::string>& variables, bool use_environment) {
-        ExpandedLibraryUri out;
+    library_table::ExpandedUri library_table::expand_uri(std::string_view uri, const std::map<std::string, std::string>& variables, bool use_environment) {
+        library_table::ExpandedUri out;
         std::size_t i = 0;
         while (i < uri.size()) {
             if (uri[i] == '$' && i + 1 < uri.size() && (uri[i + 1] == '{' || uri[i + 1] == '(')) {
@@ -376,13 +376,13 @@ namespace kicad {
 
         class TableParser {
         public:
-            TableParser(std::string_view text, LibraryTableKind kind) : lexer_(text), kind_(kind) {}
+            TableParser(std::string_view text, library_table::Kind kind) : lexer_(text), kind_(kind) {}
 
             /// The table, with each row's position.
             Result<std::pair<LibraryTable, std::vector<Position>>> run() {
                 LibraryTable table{.kind = kind_, .version = std::nullopt, .rows = {}};
                 std::vector<Position> positions;
-                auto open = expect_open("the table must begin with (" + std::string(root_record(kind_)));
+                auto open = expect_open("the table must begin with (" + std::string(library_table::root_record(kind_)));
                 if (!open) {
                     return std::unexpected(open.error());
                 }
@@ -390,15 +390,16 @@ namespace kicad {
                 if (!root) {
                     return std::unexpected(root.error());
                 }
-                if (root->text != root_record(kind_)) {
-                    const auto other = kind_ == LibraryTableKind::Footprint ? LibraryTableKind::Symbol : LibraryTableKind::Footprint;
-                    if (root->text == root_record(other)) {
+                if (root->text != library_table::root_record(kind_)) {
+                    const auto other = kind_ == library_table::Kind::Footprint ? library_table::Kind::Symbol : library_table::Kind::Footprint;
+                    if (root->text == library_table::root_record(other)) {
                         return std::unexpected(Error{
                             ErrorCode::InvalidValue, location(root->position) + ": this is a " + kind_name(other) + " library table (" + root->text +
-                                                         "), not a " + kind_name(kind_) + " library table (" + std::string(root_record(kind_)) + ")"});
+                                                         "), not a " + kind_name(kind_) + " library table (" + std::string(library_table::root_record(kind_)) +
+                                                         ")"});
                     }
-                    return std::unexpected(
-                        syntax_error(root->position, "the root record must be " + std::string(root_record(kind_)) + ", not " + quoted_name(root->text)));
+                    return std::unexpected(syntax_error(
+                        root->position, "the root record must be " + std::string(library_table::root_record(kind_)) + ", not " + quoted_name(root->text)));
                 }
                 bool version_seen = false;
                 while (true) {
@@ -449,7 +450,7 @@ namespace kicad {
             }
 
         private:
-            static std::string kind_name(LibraryTableKind kind) { return kind == LibraryTableKind::Footprint ? "footprint" : "symbol"; }
+            static std::string kind_name(library_table::Kind kind) { return kind == library_table::Kind::Footprint ? "footprint" : "symbol"; }
 
             static Error unexpected(const Token& token, std::string_view wanted) {
                 std::string found;
@@ -519,8 +520,8 @@ namespace kicad {
                 return std::move(token->text);
             }
 
-            Result<LibraryTableRow> parse_row(Position start) {
-                LibraryTableRow row;
+            Result<library_table::Row> parse_row(Position start) {
+                library_table::Row row;
                 bool empty = true;
                 while (true) {
                     auto token = lexer_.next();
@@ -573,11 +574,11 @@ namespace kicad {
             }
 
             Lexer lexer_;
-            LibraryTableKind kind_;
+            library_table::Kind kind_;
         };
 
         std::string row_label(const LibraryTable& table, std::size_t index) {
-            std::string label = std::string(root_record(table.kind)) + "/lib[" + std::to_string(index) + "]";
+            std::string label = std::string(library_table::root_record(table.kind)) + "/lib[" + std::to_string(index) + "]";
             if (table.rows[index].name) {
                 label += " (" + quoted_name(*table.rows[index].name) + ")";
             }
@@ -610,7 +611,7 @@ namespace kicad {
 
     }  // namespace
 
-    Result<ReadResult<LibraryTable>> parse_library_table(std::string_view text, LibraryTableKind kind, const ReadOptions& options) {
+    Result<ReadResult<LibraryTable>> parse_library_table(std::string_view text, library_table::Kind kind, const ReadOptions& options) {
         if (text.starts_with("\xEF\xBB\xBF")) {
             text.remove_prefix(3);  // UTF-8 byte-order mark
         }
@@ -629,7 +630,7 @@ namespace kicad {
         return ReadResult<LibraryTable>{std::move(table), std::move(problems)};
     }
 
-    Result<LibraryTable> parse_library_table(std::string_view text, LibraryTableKind kind) {
+    Result<LibraryTable> parse_library_table(std::string_view text, library_table::Kind kind) {
         auto result = parse_library_table(text, kind, ReadOptions{});
         if (!result) {
             return std::unexpected(std::move(result.error()));
@@ -637,7 +638,7 @@ namespace kicad {
         return std::move(result->value);
     }
 
-    Result<ReadResult<LibraryTable>> read_library_table(const std::filesystem::path& path, LibraryTableKind kind, const ReadOptions& options) {
+    Result<ReadResult<LibraryTable>> read_library_table(const std::filesystem::path& path, library_table::Kind kind, const ReadOptions& options) {
         auto text = detail::read_file(path);
         if (!text) {
             return std::unexpected(text.error());
@@ -649,7 +650,7 @@ namespace kicad {
         return result;
     }
 
-    Result<LibraryTable> read_library_table(const std::filesystem::path& path, LibraryTableKind kind) {
+    Result<LibraryTable> read_library_table(const std::filesystem::path& path, library_table::Kind kind) {
         auto result = read_library_table(path, kind, ReadOptions{});
         if (!result) {
             return std::unexpected(std::move(result.error()));
@@ -687,10 +688,10 @@ namespace kicad {
         }
 
         std::optional<Error> version_problem(const LibraryTable& table, bool allow_downgrade) {
-            if (table.version && *table.version > lib_table_versions::current && !allow_downgrade) {
+            if (table.version && *table.version > library_table::versions::current && !allow_downgrade) {
                 return Error{
-                    ErrorCode::UnsupportedVersion, std::string(root_record(table.kind)) + "/version: version " + std::to_string(*table.version) +
-                                                       " is newer than the newest supported version " + std::to_string(lib_table_versions::current) +
+                    ErrorCode::UnsupportedVersion, std::string(library_table::root_record(table.kind)) + "/version: version " + std::to_string(*table.version) +
+                                                       " is newer than the newest supported version " + std::to_string(library_table::versions::current) +
                                                        "; writing would discard information"};
             }
             return std::nullopt;
@@ -700,7 +701,7 @@ namespace kicad {
             auto problems = row_problems(table, [&](std::size_t i) { return row_label(table, i); });
             for (std::size_t i = 0; i < table.rows.size(); ++i) {
                 const auto& name = table.rows[i].name;
-                if (name && !is_canonical_library_nickname(*name)) {
+                if (name && !library_table::is_canonical_nickname(*name)) {
                     problems.push_back(Error{
                         ErrorCode::InvalidValue, row_label(table, i) + ": a library nickname must be nonempty and must not "
                                                                        "contain ':'"});
@@ -738,8 +739,8 @@ namespace kicad {
                 return std::unexpected(std::move(problems.front()));
             }
         }
-        std::string text = "(" + std::string(root_record(table.kind)) + "\n";
-        text += "  (version " + std::to_string(lib_table_versions::current) + ")\n";
+        std::string text = "(" + std::string(library_table::root_record(table.kind)) + "\n";
+        text += "  (version " + std::to_string(library_table::versions::current) + ")\n";
         // One row member per line, so that an edit to a row changes only its line.
         for (const auto& row : table.rows) {
             text += "  (lib\n";
@@ -747,7 +748,7 @@ namespace kicad {
                 text += "    (name " + quote(*row.name) + ")\n";
             }
             if (row.type) {
-                text += "    (type " + quote(canonical_library_type(table.kind, *row.type)) + ")\n";
+                text += "    (type " + quote(library_table::canonical_type(table.kind, *row.type)) + ")\n";
             }
             if (row.uri) {
                 std::string uri = *row.uri;
@@ -777,7 +778,7 @@ namespace kicad {
             const auto existing = read_library_table(p, table.kind, ReadOptions{.validation = Validation::Lenient});
             return existing ? existing->value.version : std::nullopt;
         };
-        if (auto error = detail::existing_version_problem(path, "library table", "format", lib_table_versions::current, options.allow_version_downgrade,
+        if (auto error = detail::existing_version_problem(path, "library table", "format", library_table::versions::current, options.allow_version_downgrade,
                                                           existing_version)) {
             return std::unexpected(*error);
         }
@@ -807,20 +808,20 @@ namespace kicad {
 
         /// The libraries of one scope, in first-appearance order.
         struct ScopeLibraries {
-            std::vector<ResolvedLibrary> libraries;
+            std::vector<library_table::ResolvedLibrary> libraries;
             std::map<std::string, std::size_t, std::less<>> index;
         };
 
         class Resolver {
         public:
-            Resolver(LibraryTableKind kind, const LibraryTableResolveOptions& options, std::map<std::string, std::string> variables)
+            Resolver(library_table::Kind kind, const library_table::ResolveOptions& options, std::map<std::string, std::string> variables)
                 : kind_(kind), options_(options), variables_(std::move(variables)) {}
 
             std::vector<Error> take_diagnostics() { return std::move(diagnostics_); }
 
             /// Add the libraries of the table at `path`, and of the tables it
             /// includes, to `out`.
-            std::optional<Error> load(const fs::path& path, LibraryTableScope scope, bool hidden, ScopeLibraries& out) {
+            std::optional<Error> load(const fs::path& path, library_table::Scope scope, bool hidden, ScopeLibraries& out) {
                 std::error_code ec;
                 fs::path identity = fs::weakly_canonical(path, ec);
                 if (ec) {
@@ -855,15 +856,15 @@ namespace kicad {
                 return std::nullopt;
             }
 
-            std::optional<Error> add_rows(const fs::path& path, const LibraryTable& table, LibraryTableScope scope, bool hidden, ScopeLibraries& out) {
+            std::optional<Error> add_rows(const fs::path& path, const LibraryTable& table, library_table::Scope scope, bool hidden, ScopeLibraries& out) {
                 for (const auto& row : table.rows) {
                     // A row without these was reported when the table was read.
                     if (!row.name || !row.type || !row.uri) {
                         continue;
                     }
-                    auto uri = expand_library_uri(*row.uri, variables_, options_.use_environment);
-                    const auto backend = library_backend(kind_, *row.type);
-                    if (backend == LibraryBackend::Table) {
+                    auto uri = library_table::expand_uri(*row.uri, variables_, options_.use_environment);
+                    const auto backend = library_table::backend(kind_, *row.type);
+                    if (backend == library_table::Backend::Table) {
                         if (row.disabled) {
                             continue;
                         }
@@ -884,19 +885,19 @@ namespace kicad {
                         }
                         continue;
                     }
-                    ResolvedLibrary library{
+                    library_table::ResolvedLibrary library{
                         .row = row,
                         .uri = std::move(uri),
                         .scope = scope,
                         .table = path,
                         .hidden = hidden || row.hidden,
-                        .availability = LibraryAvailability::Available};
+                        .availability = library_table::Availability::Available};
                     if (row.disabled) {
-                        library.availability = LibraryAvailability::Disabled;
-                    } else if (backend != LibraryBackend::KiCad) {
-                        library.availability = LibraryAvailability::UnsupportedType;
+                        library.availability = library_table::Availability::Disabled;
+                    } else if (backend != library_table::Backend::KiCad) {
+                        library.availability = library_table::Availability::UnsupportedType;
                     } else if (!library.uri.unresolved.empty()) {
-                        library.availability = LibraryAvailability::UnresolvedVariable;
+                        library.availability = library_table::Availability::UnresolvedVariable;
                     }
                     if (const auto it = out.index.find(*row.name); it != out.index.end()) {
                         auto& earlier = out.libraries[it->second];
@@ -914,8 +915,8 @@ namespace kicad {
                 return std::nullopt;
             }
 
-            LibraryTableKind kind_;
-            const LibraryTableResolveOptions& options_;
+            library_table::Kind kind_;
+            const library_table::ResolveOptions& options_;
             std::map<std::string, std::string> variables_;
             std::vector<fs::path> stack_;
             std::vector<Error> diagnostics_;
@@ -923,9 +924,10 @@ namespace kicad {
 
     }  // namespace
 
-    Result<ReadResult<ResolvedLibraries>> resolve_library_tables(LibraryTableKind kind, const std::optional<std::filesystem::path>& global_table,
-                                                                 const std::optional<std::filesystem::path>& project_table,
-                                                                 const LibraryTableResolveOptions& options) {
+    Result<ReadResult<library_table::ResolvedLibraries>> resolve_library_tables(library_table::Kind kind,
+                                                                                const std::optional<std::filesystem::path>& global_table,
+                                                                                const std::optional<std::filesystem::path>& project_table,
+                                                                                const library_table::ResolveOptions& options) {
         auto variables = options.variables;
         if (project_table && !variables.contains("KIPRJMOD")) {
             std::error_code ec;
@@ -936,17 +938,17 @@ namespace kicad {
         ScopeLibraries global;
         ScopeLibraries project;
         if (global_table) {
-            if (auto error = resolver.load(*global_table, LibraryTableScope::Global, false, global)) {
+            if (auto error = resolver.load(*global_table, library_table::Scope::Global, false, global)) {
                 return std::unexpected(*error);
             }
         }
         if (project_table) {
-            if (auto error = resolver.load(*project_table, LibraryTableScope::Project, false, project)) {
+            if (auto error = resolver.load(*project_table, library_table::Scope::Project, false, project)) {
                 return std::unexpected(*error);
             }
         }
         // A project library masks the global one with its nickname, in place.
-        ResolvedLibraries result{std::move(global.libraries)};
+        library_table::ResolvedLibraries result{std::move(global.libraries)};
         for (auto& library : project.libraries) {
             if (const auto it = global.index.find(library.nickname()); it != global.index.end()) {
                 result.libraries[it->second] = std::move(library);
@@ -954,7 +956,7 @@ namespace kicad {
                 result.libraries.push_back(std::move(library));
             }
         }
-        return ReadResult<ResolvedLibraries>{std::move(result), resolver.take_diagnostics()};
+        return ReadResult<library_table::ResolvedLibraries>{std::move(result), resolver.take_diagnostics()};
     }
 
 }  // namespace kicad

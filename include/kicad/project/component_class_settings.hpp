@@ -9,7 +9,7 @@
 
 #include "kicad/common.hpp"
 
-namespace kicad {
+namespace kicad::project {
 
     enum class ConditionsOperator {
         All,  ///< "ALL"
@@ -70,4 +70,4 @@ namespace kicad {
         friend bool operator==(const ComponentClassSettings&, const ComponentClassSettings&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::project

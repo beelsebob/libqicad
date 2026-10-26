@@ -9,7 +9,7 @@
 
 #include "kicad/common.hpp"
 
-namespace kicad {
+namespace kicad::project {
 
     /// Impedance profile type.  As with PinConflict, other values are retained.
     enum class TuningProfileType : std::int64_t {
@@ -67,4 +67,4 @@ namespace kicad {
         friend bool operator==(const TuningProfiles&, const TuningProfiles&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::project

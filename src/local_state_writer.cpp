@@ -10,20 +10,20 @@
 // See project_writer.cpp for why encoders live in kicad::detail.
 namespace kicad::detail {
 
-    static Json encode(WriteContext& ctx, const std::string& path, const LayerSet& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const LayerOpacity& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const PcbSelectionFilter& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const SchematicSelectionFilter& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const LocalBoardState& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const LocalSchematicState& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const WindowState& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const FileState& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const LocalProjectState& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const GitSettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const local_state::LayerSet& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const local_state::LayerOpacity& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const local_state::PcbSelectionFilter& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const local_state::SchematicSelectionFilter& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const local_state::BoardState& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const local_state::SchematicState& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const local_state::WindowState& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const local_state::FileState& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const local_state::ProjectState& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const local_state::GitSettings& v);
 
     // 32 lowercase hexadecimal digits, most significant first, with an
     // underscore every eight digits counting from the right.
-    static Json encode(WriteContext&, const std::string&, const LayerSet& v) {
+    static Json encode(WriteContext&, const std::string&, const local_state::LayerSet& v) {
         static constexpr std::string_view digits = "0123456789abcdef";
         std::string out;
         for (std::size_t digit = v.size() / 4; digit-- > 0;) {
@@ -39,7 +39,7 @@ namespace kicad::detail {
         return out;
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const LayerOpacity& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const local_state::LayerOpacity& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("tracks", v.tracks);
         w.optional("vias", v.vias);
@@ -50,7 +50,7 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const PcbSelectionFilter& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const local_state::PcbSelectionFilter& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("lockedItems", v.locked_items);
         w.optional("footprints", v.footprints);
@@ -67,7 +67,7 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const SchematicSelectionFilter& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const local_state::SchematicSelectionFilter& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("lockedItems", v.locked_items);
         w.optional("symbols", v.symbols);
@@ -82,7 +82,7 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const LocalBoardState& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const local_state::BoardState& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("visible_layers", v.visible_layers);
         w.optional("visible_items", v.visible_items);
@@ -100,14 +100,14 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const LocalSchematicState& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const local_state::SchematicState& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("selection_filter", v.selection_filter);
         w.optional("hierarchy_collapsed", v.hierarchy_collapsed);
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const WindowState& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const local_state::WindowState& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("size_x", v.size_x);
         w.optional("size_y", v.size_y);
@@ -118,7 +118,7 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const FileState& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const local_state::FileState& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("name", v.name);
         w.optional("open", v.open);
@@ -126,13 +126,13 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const LocalProjectState& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const local_state::ProjectState& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("files", v.files);
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const GitSettings& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const local_state::GitSettings& v) {
         if (v.preferences.contains("integration_disabled")) {
             ctx.fail(ErrorCode::InvalidValue, child_path(path, "integration_disabled"), "integration_disabled is a boolean member, not a preference string");
         }
@@ -159,7 +159,7 @@ namespace kicad::detail {
     }
 
     static Result<Json> build_document(const LocalState& state, bool allow_downgrade, bool omit_git) {
-        if (auto error = check_version(state.meta, versions::local_state, "/meta/version", allow_downgrade)) {
+        if (auto error = check_version(state.meta, local_state::versions::current, "/meta/version", allow_downgrade)) {
             return std::unexpected(*error);
         }
         WriteContext ctx;
@@ -167,7 +167,7 @@ namespace kicad::detail {
         if (ctx.failed()) {
             return std::unexpected(*ctx.error());
         }
-        stamp_root_version(document, versions::local_state, allow_downgrade);
+        stamp_root_version(document, local_state::versions::current, allow_downgrade);
         return document;
     }
 

@@ -3,12 +3,12 @@
 
 #include <cstdint>
 
-namespace kicad {
+namespace kicad::library_table {
 
     /// The version written by this library.  The version is metadata: reading
     /// does not depend on it.
-    namespace lib_table_versions {
+    namespace versions {
         inline constexpr std::int64_t current = 7;
-    }  // namespace lib_table_versions
+    }  // namespace versions
 
-}  // namespace kicad
+}  // namespace kicad::library_table

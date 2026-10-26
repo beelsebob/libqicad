@@ -6,13 +6,13 @@
 #include "kicad/common.hpp"
 #include "kicad/drawing.hpp"
 
-namespace kicad {
+namespace kicad::schematic {
 
     /// `(image (at X Y) [(scale S)] (uuid U) (data BASE64-CHUNK ...) ...)`.
     /// For files before 20260623 the scale is converted on read to keep the
     /// displayed size, from the horizontal resolution libpng or libjpeg reports;
     /// an image neither can read keeps its stored scale.
-    struct SchImage {
+    struct Image {
         Placement at;
         std::optional<double> scale;
         std::optional<Uuid> uuid;
@@ -21,7 +21,7 @@ namespace kicad {
         CustomProperties custom_properties;
         Extra extra;
 
-        friend bool operator==(const SchImage&, const SchImage&) = default;
+        friend bool operator==(const Image&, const Image&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::schematic

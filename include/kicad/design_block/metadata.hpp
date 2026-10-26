@@ -8,19 +8,19 @@
 
 #include "kicad/common.hpp"
 
-namespace kicad {
+namespace kicad::design_block {
 
     /// One entry of the metadata `fields` mapping.
-    struct DesignBlockField {
+    struct Field {
         std::string name;
         std::string value;
 
-        friend bool operator==(const DesignBlockField&, const DesignBlockField&) = default;
+        friend bool operator==(const Field&, const Field&) = default;
     };
 
     /// The contents of `NAME.json`.  A missing file reads as the defaults: empty
     /// description, keywords and fields.
-    struct DesignBlockMetadata {
+    struct Metadata {
         /// Shown in the design-block chooser.
         std::string description;
         /// Search keywords.
@@ -28,7 +28,7 @@ namespace kicad {
         /// The `fields` mapping, in file order (which is meaningful, and kept).
         /// Names are unique.  These are chooser and placement metadata, not
         /// schematic symbol fields or board properties.
-        std::vector<DesignBlockField> fields;
+        std::vector<Field> fields;
         /// Members this library does not interpret, kept in file order and written
         /// back after the known members.  Lenient reading also keeps a wrongly
         /// typed known member here, verbatim; it is written in place of the typed
@@ -39,7 +39,7 @@ namespace kicad {
         /// The value of the field named exactly `name`, or nullptr.
         [[nodiscard]] const std::string* field(std::string_view name) const;
 
-        friend bool operator==(const DesignBlockMetadata&, const DesignBlockMetadata&) = default;
+        friend bool operator==(const Metadata&, const Metadata&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::design_block

@@ -82,9 +82,9 @@ namespace kicad {
 
     // --- .kicad_pcb -------------------------------------------------------------
     //
-    // Reading accepts format versions up to pcb_versions::newest_readable and
+    // Reading accepts format versions up to board::versions::newest_readable and
     // converts older boards.  A newer version fails strictly and is read with a
-    // diagnostic in lenient mode.  Writing always declares pcb_versions::current,
+    // diagnostic in lenient mode.  Writing always declares board::versions::current,
     // with `at` footprint placement; a board (or footprint) read from a newer
     // version is refused unless options allow the downgrade, and a footprint
     // whose placement cannot be expressed that way (a non-unit scale, or content
@@ -119,11 +119,11 @@ namespace kicad {
     // --- .kicad_mod -------------------------------------------------------------
     //
     // One footprint-library item.  Reading accepts versions up to
-    // fp_versions::newest_readable (a newer one fails strictly and is read with a
+    // board::footprint_versions::newest_readable (a newer one fails strictly and is read with a
     // diagnostic in lenient mode); a missing version is the unversioned legacy
     // baseline.  Content is converted as in a board, selected by the declared
     // version; the legacy `module` root is accepted at any version.  Writing
-    // always declares fp_versions::current and, unless
+    // always declares board::footprint_versions::current and, unless
     // WriteOptions::keep_board_instance_data is set, omits the members that
     // belong to a placed footprint or a particular copy (see FootprintFile).
 
@@ -163,7 +163,7 @@ namespace kicad {
     [[nodiscard]] Result<void> create_footprint_library(const std::filesystem::path& directory);
 
     /// The members of a library directory, sorted by name, without reading them.
-    [[nodiscard]] Result<std::vector<FootprintLibraryMember>> list_footprint_library(const std::filesystem::path& directory);
+    [[nodiscard]] Result<std::vector<footprint_library::Member>> list_footprint_library(const std::filesystem::path& directory);
 
     /// Read every member.  Strictly, the first member that cannot be read fails
     /// the whole read, with an error naming it.  In lenient mode reading is
@@ -207,10 +207,10 @@ namespace kicad {
 
     // --- .kicad_sch -------------------------------------------------------------
     //
-    // As for boards: versions up to sch_versions::current are read (older ones
+    // As for boards: versions up to schematic::versions::current are read (older ones
     // converted where the specification defines a conversion), a newer version
     // fails strictly and is read with a diagnostic in lenient mode, and writing
-    // always declares sch_versions::current.
+    // always declares schematic::versions::current.
 
     [[nodiscard]] Result<Schematic> parse_schematic(std::string_view text);
     [[nodiscard]] Result<ReadResult<Schematic>> parse_schematic(std::string_view text, const ReadOptions& options);
@@ -231,11 +231,11 @@ namespace kicad {
 
     // --- .kicad_sym -------------------------------------------------------------
     //
-    // Versions up to sym_versions::current are read, older ones converted where
+    // Versions up to symbol_library::versions::current are read, older ones converted where
     // the specification defines a conversion (conversions it requires but does
     // not define are recorded in SymbolLibrary::upgrade_blockers, which make
     // writing fail).  A newer version fails strictly and is read with a
-    // diagnostic in lenient mode.  Writing always declares sym_versions::current.
+    // diagnostic in lenient mode.  Writing always declares symbol_library::versions::current.
 
     [[nodiscard]] Result<SymbolLibrary> parse_symbol_library(std::string_view text);
     [[nodiscard]] Result<ReadResult<SymbolLibrary>> parse_symbol_library(std::string_view text, const ReadOptions& options);
@@ -278,7 +278,7 @@ namespace kicad {
 
     /// The member files of a library directory, sorted by file name, without
     /// reading them.
-    [[nodiscard]] Result<std::vector<SymbolLibraryMemberFile>> list_symbol_library_directory(const std::filesystem::path& directory);
+    [[nodiscard]] Result<std::vector<symbol_library_directory::MemberFile>> list_symbol_library_directory(const std::filesystem::path& directory);
 
     /// Read every member and check the library as a whole.  Strictly, the first
     /// member that cannot be read fails the whole read, with an error naming it.
@@ -293,7 +293,7 @@ namespace kicad {
     /// Save a library into an existing directory.  Each member is written
     /// atomically as a complete document under its file name, except one that
     /// is unchanged since it was read from that very file
-    /// (SymbolLibraryMember::unchanged_in), whose file is left as it is; the
+    /// (symbol_library_directory::Member::unchanged_in), whose file is left as it is; the
     /// files of `library.removed_members` are then deleted.  Nothing else is changed: the
     /// files of `library.failures` are left as they are, and so are member files
     /// the model does not know about and non-member files.  Member file names
@@ -364,18 +364,18 @@ namespace kicad {
     // `KiCad` and `Table` in their canonical spelling (other types as spelled);
     // backslashes in URIs written as forward slashes; rows in model order.
     // Strict writing refuses what strict reading refuses and a nickname that is
-    // not canonical (is_canonical_library_nickname); lenient writing omits a
+    // not canonical (library_table::is_canonical_nickname); lenient writing omits a
     // missing property.  A table read from (or a file declaring) a version newer
-    // than lib_table_versions::current is refused unless options allow the
+    // than library_table::versions::current is refused unless options allow the
     // downgrade.  WriteOptions::indent does not apply.
 
-    [[nodiscard]] Result<LibraryTable> parse_library_table(std::string_view text, LibraryTableKind kind);
-    [[nodiscard]] Result<ReadResult<LibraryTable>> parse_library_table(std::string_view text, LibraryTableKind kind, const ReadOptions& options);
+    [[nodiscard]] Result<LibraryTable> parse_library_table(std::string_view text, library_table::Kind kind);
+    [[nodiscard]] Result<ReadResult<LibraryTable>> parse_library_table(std::string_view text, library_table::Kind kind, const ReadOptions& options);
 
     /// Read a library table file.  Any file name is accepted (a nested table
-    /// may have any name); see library_table_kind_of for the conventional ones.
-    [[nodiscard]] Result<LibraryTable> read_library_table(const std::filesystem::path& path, LibraryTableKind kind);
-    [[nodiscard]] Result<ReadResult<LibraryTable>> read_library_table(const std::filesystem::path& path, LibraryTableKind kind, const ReadOptions& options);
+    /// may have any name); see library_table::kind_of for the conventional ones.
+    [[nodiscard]] Result<LibraryTable> read_library_table(const std::filesystem::path& path, library_table::Kind kind);
+    [[nodiscard]] Result<ReadResult<LibraryTable>> read_library_table(const std::filesystem::path& path, library_table::Kind kind, const ReadOptions& options);
 
     [[nodiscard]] Result<std::string> serialize_library_table(const LibraryTable& table, const WriteOptions& options = {});
 
@@ -397,20 +397,21 @@ namespace kicad {
     /// a hidden one marks them hidden; its own nickname names no library.  Within one scope a nickname appearing again
     /// keeps its first position.  Diagnostics, and errors from a nested table,
     /// name the table file concerned.
-    [[nodiscard]] Result<ReadResult<ResolvedLibraries>> resolve_library_tables(LibraryTableKind kind, const std::optional<std::filesystem::path>& global_table,
-                                                                               const std::optional<std::filesystem::path>& project_table,
-                                                                               const LibraryTableResolveOptions& options = {});
+    [[nodiscard]] Result<ReadResult<library_table::ResolvedLibraries>> resolve_library_tables(library_table::Kind kind,
+                                                                                              const std::optional<std::filesystem::path>& global_table,
+                                                                                              const std::optional<std::filesystem::path>& project_table,
+                                                                                              const library_table::ResolveOptions& options = {});
 
     // --- .kicad_dru -------------------------------------------------------------
     //
     // Any declared version is read, and every clause is validated against the
-    // vocabulary of dru_versions::current.  Writing always declares that version;
+    // vocabulary of custom_rules::versions::current.  Writing always declares that version;
     // a document read from a newer version is refused unless options allow the
     // downgrade.  In lenient mode an unknown top-level form, and a rule whose
     // name, condition, layer or severity is invalid, are kept verbatim as items;
     // an invalid or unknown clause inside an otherwise valid rule is kept in the
     // rule's `extra`.  Kept material makes strict writing fail.  A rule that uses
-    // project text variables is kept unvalidated (DrcUnexpandedRule) unless
+    // project text variables is kept unvalidated (custom_rules::UnexpandedRule) unless
     // ReadOptions::text_variables expands them; error locations then refer to the
     // expanded text.
 
@@ -441,7 +442,7 @@ namespace kicad {
     // --- .kicad_wks -------------------------------------------------------------
     //
     // See worksheet.hpp.  The roots `kicad_wks`, `drawing_sheet` and (as version
-    // 0) `page_layout` are read; versions up to wks_versions::current are read and
+    // 0) `page_layout` are read; versions up to worksheet::versions::current are read and
     // older ones converted.  A newer version, a missing or misplaced version (in
     // the versioned roots), an unknown root child or item member, a malformed
     // number, a quoted or unknown keyword (anchor, page option, justification,
@@ -453,7 +454,7 @@ namespace kicad {
     // accepted in both modes and the last value wins.
     //
     // Writing produces the canonical form: `kicad_wks` with version
-    // wks_versions::current, generator "kicad_rw" with this library's version,
+    // worksheet::versions::current, generator "kicad_rw" with this library's version,
     // one setup with all seven members, then the items in order, every text value
     // quoted and bitmaps' image bytes, unchanged, as quoted base64 `(data ...)`
     // chunks.  Strict writing
@@ -487,7 +488,7 @@ namespace kicad {
     // --- .kicad_jobset ----------------------------------------------------------
     //
     // See jobset.hpp.  The text must be plain JSON (no comments).  `meta.version`
-    // must be a positive integer; a version newer than jobset_versions::current
+    // must be a positive integer; a version newer than jobset::versions::current
     // fails strictly and is read with a diagnostic in lenient mode.  Strict
     // reading also refuses a missing meta, jobs or outputs member, a job without
     // an id, type or object settings, an output without a type or object
@@ -497,11 +498,11 @@ namespace kicad {
     // (DuplicateEntry).  It accepts a missing `only` (empty), output path and
     // archive format ("zip"), non-canonical and empty ids and types, and `only`
     // entries naming no job.  Job settings are never inspected.  Lenient reading
-    // keeps an uninterpretable job or output record verbatim (KeptJobsetRecord),
+    // keeps an uninterpretable job or output record verbatim (jobset::KeptRecord),
     // with a diagnostic.  An output without an id (older development files) is
     // given a fresh one in both modes.
     //
-    // Writing produces meta.version jobset_versions::current, every job and
+    // Writing produces meta.version jobset::versions::current, every job and
     // output in model order with id, type, description (empty when none) and
     // settings, and each output's `only`; job settings and kept records are
     // written verbatim.  Strict writing refuses what strict reading refuses, a job
@@ -546,7 +547,7 @@ namespace kicad {
     // ordinary fields.  A newer version is read and marked (is_newer_version(),
     // and a diagnostic in lenient mode).
     //
-    // Writing produces meta.version database_library_versions::current, every
+    // Writing produces meta.version database_library::versions::current, every
     // table's required members and its properties and fields, and only the
     // defaulted scalars that are present; tables and fields keep their order, and
     // no comments are written.  Strict writing refuses what strict reading
@@ -597,14 +598,14 @@ namespace kicad {
     // regular file at a payload or metadata name, a block with neither payload,
     // unreadable metadata, and any payload it is asked to read that cannot be
     // read.  Best-effort (lenient) reading records each of those in
-    // DesignBlockItem::problems instead and keeps what could be read; the
+    // design_block_library::Item::problems instead and keeps what could be read; the
     // diagnostics hold those of the parts that were read, each naming its file.
 
-    [[nodiscard]] Result<DesignBlockMetadata> parse_design_block_metadata(std::string_view text);
-    [[nodiscard]] Result<ReadResult<DesignBlockMetadata>> parse_design_block_metadata(std::string_view text, const ReadOptions& options);
-    [[nodiscard]] Result<std::string> serialize_design_block_metadata(const DesignBlockMetadata& metadata, const WriteOptions& options = {});
+    [[nodiscard]] Result<design_block::Metadata> parse_design_block_metadata(std::string_view text);
+    [[nodiscard]] Result<ReadResult<design_block::Metadata>> parse_design_block_metadata(std::string_view text, const ReadOptions& options);
+    [[nodiscard]] Result<std::string> serialize_design_block_metadata(const design_block::Metadata& metadata, const WriteOptions& options = {});
     /// Every problem strict writing would report for this metadata.
-    [[nodiscard]] std::vector<Error> validate_design_block_metadata(const DesignBlockMetadata& metadata);
+    [[nodiscard]] std::vector<Error> validate_design_block_metadata(const design_block::Metadata& metadata);
 
     /// Every problem strict writing would report for this block: its metadata,
     /// its payloads, and a block with neither payload.
@@ -613,9 +614,9 @@ namespace kicad {
     /// Read the block directory `block_directory`, whose name must end in
     /// ".kicad_block" (ErrorCode::InvalidFileName otherwise).  The block name
     /// comes from the directory name.
-    [[nodiscard]] Result<DesignBlockItem> read_design_block(const std::filesystem::path& block_directory);
-    [[nodiscard]] Result<ReadResult<DesignBlockItem>> read_design_block(const std::filesystem::path& block_directory, const ReadOptions& options,
-                                                                        DesignBlockParts parts = {});
+    [[nodiscard]] Result<design_block_library::Item> read_design_block(const std::filesystem::path& block_directory);
+    [[nodiscard]] Result<ReadResult<design_block_library::Item>> read_design_block(const std::filesystem::path& block_directory, const ReadOptions& options,
+                                                                                   design_block::Parts parts = {});
 
     /// Create an empty library directory (and any missing parents).  The name
     /// must end in ".kicad_blocks".  An existing directory is accepted as it is.
@@ -623,7 +624,7 @@ namespace kicad {
 
     /// The blocks of a library directory, sorted by name, without reading them.
     /// Blocks with invalid names are listed too.
-    [[nodiscard]] Result<std::vector<DesignBlockMember>> list_design_block_library(const std::filesystem::path& directory);
+    [[nodiscard]] Result<std::vector<design_block_library::Member>> list_design_block_library(const std::filesystem::path& directory);
 
     /// Read every block.  Strictly, the first block that cannot be read fails the
     /// whole read, with an error naming it.  In lenient mode reading is
@@ -634,14 +635,14 @@ namespace kicad {
     /// DesignBlockLibrary::portability_warnings.
     [[nodiscard]] Result<DesignBlockLibrary> read_design_block_library(const std::filesystem::path& directory);
     [[nodiscard]] Result<ReadResult<DesignBlockLibrary>> read_design_block_library(const std::filesystem::path& directory, const ReadOptions& options,
-                                                                                   DesignBlockParts parts = {});
+                                                                                   design_block::Parts parts = {});
 
     /// Read the block named exactly `name`.  A missing block is an
     /// ErrorCode::IoError; a name that cannot denote a child directory (empty or
     /// containing a path separator or NUL) is an ErrorCode::InvalidArgument.
-    [[nodiscard]] Result<DesignBlockItem> read_design_block_library_item(const std::filesystem::path& directory, std::string_view name);
-    [[nodiscard]] Result<ReadResult<DesignBlockItem>> read_design_block_library_item(const std::filesystem::path& directory, std::string_view name,
-                                                                                     const ReadOptions& options, DesignBlockParts parts = {});
+    [[nodiscard]] Result<design_block_library::Item> read_design_block_library_item(const std::filesystem::path& directory, std::string_view name);
+    [[nodiscard]] Result<ReadResult<design_block_library::Item>> read_design_block_library_item(const std::filesystem::path& directory, std::string_view name,
+                                                                                                const ReadOptions& options, design_block::Parts parts = {});
 
     /// Write a block as `directory/name.kicad_block`, canonically: each present
     /// payload as `name.kicad_sch` / `name.kicad_pcb` and always `name.json`.  The

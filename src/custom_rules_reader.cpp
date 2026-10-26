@@ -22,29 +22,29 @@ namespace kicad {
 
     namespace {
 
-        using Type = DrcConstraintType;
+        using Type = custom_rules::ConstraintType;
 
         struct TypeInfo {
             Type type;
             std::string_view spelling;
-            DrcValueClauses intended;  ///< All false: not a numeric constraint.
-            DrcQuantityKind kind;
-            DrcArity arity;
+            custom_rules::ValueClauses intended;  ///< All false: not a numeric constraint.
+            custom_rules::QuantityKind kind;
+            custom_rules::Arity arity;
         };
 
-        constexpr DrcValueClauses MIN{true, false, false};
-        constexpr DrcValueClauses OPT{false, true, false};
-        constexpr DrcValueClauses MAX{false, false, true};
-        constexpr DrcValueClauses MIN_MAX{true, false, true};
-        constexpr DrcValueClauses ALL{true, true, true};
-        constexpr DrcValueClauses NONE{};
+        constexpr custom_rules::ValueClauses MIN{true, false, false};
+        constexpr custom_rules::ValueClauses OPT{false, true, false};
+        constexpr custom_rules::ValueClauses MAX{false, false, true};
+        constexpr custom_rules::ValueClauses MIN_MAX{true, false, true};
+        constexpr custom_rules::ValueClauses ALL{true, true, true};
+        constexpr custom_rules::ValueClauses NONE{};
 
-        constexpr auto LEN = DrcQuantityKind::Length;
-        constexpr auto LT = DrcQuantityKind::LengthOrTime;
-        constexpr auto U = DrcQuantityKind::Unitless;
-        constexpr auto PAIR = DrcArity::Pair;
-        constexpr auto ONE = DrcArity::SingleItem;
-        constexpr auto ONE_AB = DrcArity::SingleItemAllowingAB;
+        constexpr auto LEN = custom_rules::QuantityKind::Length;
+        constexpr auto LT = custom_rules::QuantityKind::LengthOrTime;
+        constexpr auto U = custom_rules::QuantityKind::Unitless;
+        constexpr auto PAIR = custom_rules::Arity::Pair;
+        constexpr auto ONE = custom_rules::Arity::SingleItem;
+        constexpr auto ONE_AB = custom_rules::Arity::SingleItemAllowingAB;
 
         constexpr std::array<TypeInfo, 40> type_table = {{
             {Type::AnnularWidth, "annular_width", MIN_MAX, LEN, ONE},
@@ -69,7 +69,7 @@ namespace kicad {
             {Type::SolderMaskExpansion, "solder_mask_expansion", OPT, LEN, ONE},
             {Type::SolderMaskSliver, "solder_mask_sliver", MIN, LEN, PAIR},
             {Type::SolderPasteAbsMargin, "solder_paste_abs_margin", OPT, LEN, ONE},
-            {Type::SolderPasteRelMargin, "solder_paste_rel_margin", OPT, DrcQuantityKind::General, ONE},
+            {Type::SolderPasteRelMargin, "solder_paste_rel_margin", OPT, custom_rules::QuantityKind::General, ONE},
             {Type::TextHeight, "text_height", MIN_MAX, LEN, ONE},
             {Type::TextThickness, "text_thickness", MIN_MAX, LEN, ONE},
             {Type::ThermalReliefGap, "thermal_relief_gap", MIN, LEN, PAIR},
@@ -104,32 +104,32 @@ namespace kicad {
             {"hole", Type::HoleSize},
         }};
 
-        constexpr std::array<std::pair<std::string_view, DrcZoneConnection>, 3> zone_connections = {{
-            {"solid", DrcZoneConnection::Solid},
-            {"thermal_reliefs", DrcZoneConnection::ThermalReliefs},
-            {"none", DrcZoneConnection::None},
+        constexpr std::array<std::pair<std::string_view, custom_rules::ZoneConnection>, 3> zone_connections = {{
+            {"solid", custom_rules::ZoneConnection::Solid},
+            {"thermal_reliefs", custom_rules::ZoneConnection::ThermalReliefs},
+            {"none", custom_rules::ZoneConnection::None},
         }};
 
-        constexpr std::array<std::pair<std::string_view, DrcItemKind>, 12> item_kinds = {{
-            {"track", DrcItemKind::Track},
-            {"via", DrcItemKind::Via},
-            {"through_via", DrcItemKind::ThroughVia},
-            {"blind_via", DrcItemKind::BlindVia},
-            {"buried_via", DrcItemKind::BuriedVia},
-            {"micro_via", DrcItemKind::MicroVia},
-            {"pad", DrcItemKind::Pad},
-            {"zone", DrcItemKind::Zone},
-            {"text", DrcItemKind::Text},
-            {"graphic", DrcItemKind::Graphic},
-            {"hole", DrcItemKind::Hole},
-            {"footprint", DrcItemKind::Footprint},
+        constexpr std::array<std::pair<std::string_view, custom_rules::ItemKind>, 12> item_kinds = {{
+            {"track", custom_rules::ItemKind::Track},
+            {"via", custom_rules::ItemKind::Via},
+            {"through_via", custom_rules::ItemKind::ThroughVia},
+            {"blind_via", custom_rules::ItemKind::BlindVia},
+            {"buried_via", custom_rules::ItemKind::BuriedVia},
+            {"micro_via", custom_rules::ItemKind::MicroVia},
+            {"pad", custom_rules::ItemKind::Pad},
+            {"zone", custom_rules::ItemKind::Zone},
+            {"text", custom_rules::ItemKind::Text},
+            {"graphic", custom_rules::ItemKind::Graphic},
+            {"hole", custom_rules::ItemKind::Hole},
+            {"footprint", custom_rules::ItemKind::Footprint},
         }};
 
-        constexpr std::array<std::pair<std::string_view, DrcSeverity>, 4> severities = {{
-            {"error", DrcSeverity::Error},
-            {"warning", DrcSeverity::Warning},
-            {"ignore", DrcSeverity::Ignore},
-            {"exclusion", DrcSeverity::Exclusion},
+        constexpr std::array<std::pair<std::string_view, custom_rules::Severity>, 4> severities = {{
+            {"error", custom_rules::Severity::Error},
+            {"warning", custom_rules::Severity::Warning},
+            {"ignore", custom_rules::Severity::Ignore},
+            {"exclusion", custom_rules::Severity::Exclusion},
         }};
 
         template <class E, std::size_t N>
@@ -144,11 +144,11 @@ namespace kicad {
 
     }  // namespace
 
-    std::string_view to_string(DrcConstraintType type) noexcept {
+    std::string_view custom_rules::to_string(custom_rules::ConstraintType type) noexcept {
         return info(type).spelling;
     }
 
-    std::optional<DrcConstraintType> drc_constraint_type(std::string_view spelling) noexcept {
+    std::optional<custom_rules::ConstraintType> custom_rules::constraint_type(std::string_view spelling) noexcept {
         for (const auto& entry : type_table) {
             if (entry.spelling == spelling) {
                 return entry.type;
@@ -162,38 +162,38 @@ namespace kicad {
         return std::nullopt;
     }
 
-    bool is_numeric(DrcConstraintType type) noexcept {
+    bool custom_rules::is_numeric(custom_rules::ConstraintType type) noexcept {
         return info(type).intended != NONE;
     }
 
-    DrcValueClauses intended_value_clauses(DrcConstraintType type) noexcept {
+    custom_rules::ValueClauses custom_rules::intended_value_clauses(custom_rules::ConstraintType type) noexcept {
         return info(type).intended;
     }
 
-    DrcQuantityKind quantity_kind(DrcConstraintType type) noexcept {
+    custom_rules::QuantityKind custom_rules::quantity_kind(custom_rules::ConstraintType type) noexcept {
         return info(type).kind;
     }
 
-    DrcArity drc_arity(DrcConstraintType type) noexcept {
+    custom_rules::Arity custom_rules::arity(custom_rules::ConstraintType type) noexcept {
         return info(type).arity;
     }
 
-    std::string_view to_string(DrcZoneConnection value) noexcept {
+    std::string_view custom_rules::to_string(custom_rules::ZoneConnection value) noexcept {
         return spelling_of(zone_connections, value);
     }
 
-    std::string_view to_string(DrcItemKind value) noexcept {
+    std::string_view custom_rules::to_string(custom_rules::ItemKind value) noexcept {
         return spelling_of(item_kinds, value);
     }
 
-    std::string_view to_string(DrcSeverity value) noexcept {
+    std::string_view custom_rules::to_string(custom_rules::Severity value) noexcept {
         return spelling_of(severities, value);
     }
 
-    std::vector<const DrcRule*> CustomRules::rules() const {
-        std::vector<const DrcRule*> out;
+    std::vector<const custom_rules::Rule*> CustomRules::rules() const {
+        std::vector<const custom_rules::Rule*> out;
         for (const auto& item : items) {
-            if (const auto* rule = std::get_if<DrcRule>(&item)) {
+            if (const auto* rule = std::get_if<custom_rules::Rule>(&item)) {
                 out.push_back(rule);
             }
         }
@@ -271,7 +271,7 @@ namespace kicad {
                                 version_misplaced_reported = true;
                             }
                             if (auto variables = text_variables(list); !variables.empty()) {
-                                out.items.emplace_back(DrcUnexpandedRule{list, std::move(variables)});
+                                out.items.emplace_back(custom_rules::UnexpandedRule{list, std::move(variables)});
                             } else if (auto rule = this->rule(list, path)) {
                                 out.items.emplace_back(std::move(*rule));
                             } else {
@@ -345,15 +345,15 @@ namespace kicad {
                     return args[0]->atom().value;
                 }
 
-                std::optional<DrcRule> rule(const List& l, const std::string& path) {
-                    DrcRule out;
+                std::optional<custom_rules::Rule> rule(const List& l, const std::string& path) {
+                    custom_rules::Rule out;
                     bool ok = true;  // false: the rule cannot be typed and is kept verbatim
                     if (l.args.empty() || !l.args[0].is_atom()) {
                         report(ErrorCode::MissingRequiredField, where(path, l.position), "the rule has no name");
                         return std::nullopt;
                     }
                     out.name = l.args[0].atom().value;
-                    std::optional<DrcExpressionInfo> condition_info;
+                    std::optional<custom_rules::ExpressionInfo> condition_info;
                     sexpr::Position condition_position;
                     std::vector<const Node*> constraint_nodes;
                     std::vector<sexpr::Comment> pending;  // comments awaiting the next clause
@@ -383,7 +383,7 @@ namespace kicad {
                                 ok = false;
                                 continue;
                             }
-                            auto checked = check_drc_expression(*text);
+                            auto checked = custom_rules::check_expression(*text);
                             if (!checked) {
                                 report(ErrorCode::InvalidValue, where(clause_path, clause.position),
                                        "invalid condition \"" + *text + "\": " + checked.error().message);
@@ -419,7 +419,7 @@ namespace kicad {
                         } else if (clause.head == "constraint") {
                             const std::string constraint_path = path + "/constraint[" + std::to_string(constraint_nodes.size()) + "]";
                             auto c = constraint(clause, constraint_path);
-                            if (c && std::ranges::any_of(out.constraints, [&](const DrcConstraint& e) { return e.type == c->type; })) {
+                            if (c && std::ranges::any_of(out.constraints, [&](const custom_rules::Constraint& e) { return e.type == c->type; })) {
                                 report(ErrorCode::DuplicateEntry, where(constraint_path, clause.position),
                                        "the rule already has a " + std::string(to_string(c->type)) + " constraint");
                                 c.reset();
@@ -451,9 +451,9 @@ namespace kicad {
                     if (condition_info && (condition_info->refers_to_b || condition_info->refers_to_ab)) {
                         for (std::size_t i = 0; i < out.constraints.size();) {
                             const Type type = out.constraints[i].type;
-                            const DrcArity arity = info(type).arity;
+                            const custom_rules::Arity arity = info(type).arity;
                             const bool names_b = condition_info->refers_to_b;
-                            if (arity == DrcArity::Pair || (!names_b && arity == DrcArity::SingleItemAllowingAB)) {
+                            if (arity == custom_rules::Arity::Pair || (!names_b && arity == custom_rules::Arity::SingleItemAllowingAB)) {
                                 ++i;
                                 continue;
                             }
@@ -471,7 +471,7 @@ namespace kicad {
                     return out;
                 }
 
-                std::optional<DrcLayerSelector> layer(const List& l, const std::string& path, Extra& comments) {
+                std::optional<custom_rules::LayerSelector> layer(const List& l, const std::string& path, Extra& comments) {
                     const auto args = arguments(l, 0, comments);
                     if (args.size() != 1 || !args[0]->is_atom()) {
                         report(ErrorCode::InvalidDimensions, where(path, l.position), "(layer ...) takes one layer: outer, inner or a layer name");
@@ -479,20 +479,20 @@ namespace kicad {
                     }
                     const Atom& a = args[0]->atom();
                     if (!a.quoted && a.value == "outer") {
-                        return DrcLayerSelector{DrcLayerKind::Outer, {}};
+                        return custom_rules::LayerSelector{custom_rules::LayerKind::Outer, {}};
                     }
                     if (!a.quoted && a.value == "inner") {
-                        return DrcLayerSelector{DrcLayerKind::Inner, {}};
+                        return custom_rules::LayerSelector{custom_rules::LayerKind::Inner, {}};
                     }
                     if (a.value.empty()) {
                         report(ErrorCode::InvalidValue, where(path, a.position), "the layer name is empty");
                         return std::nullopt;
                     }
-                    return DrcLayerSelector{DrcLayerKind::Named, a.value};
+                    return custom_rules::LayerSelector{custom_rules::LayerKind::Named, a.value};
                 }
 
-                std::optional<DrcConstraint> constraint(const List& l, const std::string& path) {
-                    DrcConstraint out;
+                std::optional<custom_rules::Constraint> constraint(const List& l, const std::string& path) {
+                    custom_rules::Constraint out;
                     if (l.args.empty() || !l.args[0].is_atom()) {
                         report(ErrorCode::MissingRequiredField, where(path, l.position), "the constraint has no type");
                         return std::nullopt;
@@ -503,7 +503,7 @@ namespace kicad {
                                "expected an unquoted keyword, found the string \"" + type_atom.value + "\"");
                         return std::nullopt;
                     }
-                    const auto type = drc_constraint_type(type_atom.value);
+                    const auto type = custom_rules::constraint_type(type_atom.value);
                     if (!type) {
                         report(ErrorCode::InvalidValue, where(path, type_atom.position), "unknown constraint type \"" + type_atom.value + "\"");
                         return std::nullopt;
@@ -563,7 +563,7 @@ namespace kicad {
                     return out;
                 }
 
-                bool numeric(const std::vector<const Node*>& args, const std::string& path, DrcConstraint& out) {
+                bool numeric(const std::vector<const Node*>& args, const std::string& path, custom_rules::Constraint& out) {
                     for (const Node* a : args) {
                         if (!a->is_list()) {
                             report(ErrorCode::InvalidValue, where(path, a->position()), "expected (min ...), (opt ...) or (max ...), found " + describe(*a));
@@ -720,7 +720,7 @@ namespace kicad {
                 }
 
                 bool check_value(const std::string& text, const List& l, const std::string& path, Type type) {
-                    const auto value = check_drc_value(type, text);
+                    const auto value = custom_rules::check_value(type, text);
                     if (!value) {
                         report(ErrorCode::InvalidValue, where(path, l.position), "invalid value \"" + text + "\": " + value.error().message);
                         return false;
@@ -728,7 +728,7 @@ namespace kicad {
                     return true;
                 }
 
-                bool resolved_spokes(const List& l, const std::vector<const Node*>& args, const std::string& path, DrcConstraint& out) {
+                bool resolved_spokes(const List& l, const std::vector<const Node*>& args, const std::string& path, custom_rules::Constraint& out) {
                     if (args.size() != 1) {
                         report(ErrorCode::InvalidDimensions, where(path, l.position),
                                "min_resolved_spokes takes one number, found " + std::to_string(args.size()) + " values");
@@ -754,13 +754,13 @@ namespace kicad {
                     return true;
                 }
 
-                bool assertion(const List& l, const std::vector<const Node*>& args, const std::string& path, DrcConstraint& out) {
+                bool assertion(const List& l, const std::vector<const Node*>& args, const std::string& path, custom_rules::Constraint& out) {
                     if (args.size() != 1 || !args[0]->is_atom()) {
                         report(ErrorCode::InvalidDimensions, where(path, l.position), "assertion takes one quoted expression");
                         return false;
                     }
                     const std::string& text = args[0]->atom().value;
-                    const auto checked = check_drc_expression(text);
+                    const auto checked = custom_rules::check_expression(text);
                     if (!checked) {
                         report(ErrorCode::InvalidValue, where(path, args[0]->position()), "invalid assertion \"" + text + "\": " + checked.error().message);
                         return false;
@@ -773,7 +773,7 @@ namespace kicad {
                     return true;
                 }
 
-                bool return_path(const std::vector<const Node*>& args, const std::string& path, DrcConstraint& out) {
+                bool return_path(const std::vector<const Node*>& args, const std::string& path, custom_rules::Constraint& out) {
                     for (const Node* a : args) {
                         if (!a->is_list()) {
                             report(ErrorCode::InvalidValue, where(path, a->position()), "expected (layer ...) or (net ...), found " + describe(*a));

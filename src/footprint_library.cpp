@@ -64,7 +64,7 @@ namespace kicad {
         }
 
         /// The member named exactly `name`.
-        Result<FootprintLibraryMember> resolve_member(const fs::path& directory, std::string_view name) {
+        Result<footprint_library::Member> resolve_member(const fs::path& directory, std::string_view name) {
             if (auto error = check_lookup_name(name)) {
                 return std::unexpected(*error);
             }
@@ -72,7 +72,7 @@ namespace kicad {
             if (!members) {
                 return std::unexpected(members.error());
             }
-            if (const auto it = std::ranges::find(*members, name, &FootprintLibraryMember::name); it != members->end()) {
+            if (const auto it = std::ranges::find(*members, name, &footprint_library::Member::name); it != members->end()) {
                 return std::move(*it);
             }
             return std::unexpected(Error{ErrorCode::IoError, quoted(directory) + ": the library has no item " + quoted_name(name)});
@@ -111,13 +111,13 @@ namespace kicad {
         }
     }
 
-    const FootprintLibraryItem* FootprintLibrary::find(std::string_view name) const {
-        const auto it = std::ranges::find(items, name, &FootprintLibraryItem::name);
+    const footprint_library::Item* FootprintLibrary::find(std::string_view name) const {
+        const auto it = std::ranges::find(items, name, &footprint_library::Item::name);
         return it == items.end() ? nullptr : &*it;
     }
 
-    FootprintLibraryItem* FootprintLibrary::find(std::string_view name) {
-        const auto it = std::ranges::find(items, name, &FootprintLibraryItem::name);
+    footprint_library::Item* FootprintLibrary::find(std::string_view name) {
+        const auto it = std::ranges::find(items, name, &footprint_library::Item::name);
         return it == items.end() ? nullptr : &*it;
     }
 
@@ -136,21 +136,21 @@ namespace kicad {
         return {};
     }
 
-    Result<std::vector<FootprintLibraryMember>> list_footprint_library(const fs::path& directory) {
+    Result<std::vector<footprint_library::Member>> list_footprint_library(const fs::path& directory) {
         if (auto error = check_directory(directory)) {
             return std::unexpected(*error);
         }
-        std::vector<FootprintLibraryMember> members;
+        std::vector<footprint_library::Member> members;
         std::error_code ec;
         for (fs::directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec)) {
             if (auto name = member_name(*it)) {
-                members.push_back(FootprintLibraryMember{std::move(*name), it->path()});
+                members.push_back(footprint_library::Member{std::move(*name), it->path()});
             }
         }
         if (ec) {
             return std::unexpected(Error{ErrorCode::IoError, quoted(directory) + ": cannot list directory (" + ec.message() + ")"});
         }
-        std::ranges::sort(members, {}, &FootprintLibraryMember::name);
+        std::ranges::sort(members, {}, &footprint_library::Member::name);
         return members;
     }
 
@@ -166,14 +166,14 @@ namespace kicad {
                 if (options.validation == Validation::Strict) {
                     return std::unexpected(read.error());
                 }
-                result.value.failures.push_back(FootprintLibraryFailure{std::move(member.name), std::move(member.path), read.error()});
+                result.value.failures.push_back(footprint_library::Failure{std::move(member.name), std::move(member.path), read.error()});
                 continue;
             }
             for (auto& diagnostic : read->diagnostics) {
                 diagnostic.message = quoted(member.path) + ": " + diagnostic.message;
                 result.diagnostics.push_back(std::move(diagnostic));
             }
-            result.value.items.push_back(FootprintLibraryItem{std::move(member.name), std::move(member.path), std::move(read->value)});
+            result.value.items.push_back(footprint_library::Item{std::move(member.name), std::move(member.path), std::move(read->value)});
         }
         if (options.validation == Validation::Lenient) {
             // A portability warning only: the names remain distinct items.

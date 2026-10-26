@@ -22,12 +22,12 @@ namespace kicad {
         /// Hexadecimal layer bitset: underscores are grouping separators and are
         /// ignored; the rightmost digit holds layers 0-3, least-significant bit first.
         struct LayerSetParser {
-            std::optional<LayerSet> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
+            std::optional<local_state::LayerSet> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
                 const auto text = StringParser{}(ctx, value, path);
                 if (!text) {
                     return std::nullopt;
                 }
-                LayerSet bits;
+                local_state::LayerSet bits;
                 std::size_t digit = 0;  // counted from the right
                 bool any_digit = false;
                 for (auto it = text->rbegin(); it != text->rend(); ++it) {
@@ -86,7 +86,7 @@ namespace kicad {
             }
         };
 
-        const auto layer_opacity = object_of<LayerOpacity>([](ObjectReader& r, LayerOpacity& v) {
+        const auto layer_opacity = object_of<local_state::LayerOpacity>([](ObjectReader& r, local_state::LayerOpacity& v) {
             r.optional("tracks", v.tracks, any_real);
             r.optional("vias", v.vias, any_real);
             r.optional("pads", v.pads, any_real);
@@ -95,7 +95,7 @@ namespace kicad {
             r.optional("shapes", v.shapes, any_real);
         });
 
-        const auto pcb_selection_filter = object_of<PcbSelectionFilter>([](ObjectReader& r, PcbSelectionFilter& v) {
+        const auto pcb_selection_filter = object_of<local_state::PcbSelectionFilter>([](ObjectReader& r, local_state::PcbSelectionFilter& v) {
             r.optional("lockedItems", v.locked_items, boolean);
             r.optional("footprints", v.footprints, boolean);
             r.optional("text", v.text, boolean);
@@ -110,7 +110,7 @@ namespace kicad {
             r.optional("otherItems", v.other_items, boolean);
         });
 
-        const auto schematic_selection_filter = object_of<SchematicSelectionFilter>([](ObjectReader& r, SchematicSelectionFilter& v) {
+        const auto schematic_selection_filter = object_of<local_state::SchematicSelectionFilter>([](ObjectReader& r, local_state::SchematicSelectionFilter& v) {
             r.optional("lockedItems", v.locked_items, boolean);
             r.optional("symbols", v.symbols, boolean);
             r.optional("text", v.text, boolean);
@@ -123,7 +123,7 @@ namespace kicad {
             r.optional("otherItems", v.other_items, boolean);
         });
 
-        const auto local_board_state = object_of<LocalBoardState>([](ObjectReader& r, LocalBoardState& v) {
+        const auto board_state = object_of<local_state::BoardState>([](ObjectReader& r, local_state::BoardState& v) {
             r.optional("visible_layers", v.visible_layers, LayerSetParser{});
             r.optional("visible_items", v.visible_items, VisibleItemsParser{});
             r.optional("active_layer", v.active_layer, any_integer);
@@ -139,12 +139,12 @@ namespace kicad {
             r.optional("selection_filter", v.selection_filter, pcb_selection_filter);
         });
 
-        const auto local_schematic_state = object_of<LocalSchematicState>([](ObjectReader& r, LocalSchematicState& v) {
+        const auto schematic_state = object_of<local_state::SchematicState>([](ObjectReader& r, local_state::SchematicState& v) {
             r.optional("selection_filter", v.selection_filter, schematic_selection_filter);
             r.optional("hierarchy_collapsed", v.hierarchy_collapsed, string_list);
         });
 
-        const auto window_state = object_of<WindowState>([](ObjectReader& r, WindowState& v) {
+        const auto window_state = object_of<local_state::WindowState>([](ObjectReader& r, local_state::WindowState& v) {
             r.optional("size_x", v.size_x, any_integer);
             r.optional("size_y", v.size_y, any_integer);
             r.optional("pos_x", v.pos_x, any_integer);
@@ -153,24 +153,24 @@ namespace kicad {
             r.optional("maximized", v.maximized, boolean);
         });
 
-        const auto file_state = object_of<FileState>([](ObjectReader& r, FileState& v) {
+        const auto file_state = object_of<local_state::FileState>([](ObjectReader& r, local_state::FileState& v) {
             r.optional("name", v.name, any_string);
             r.optional("open", v.open, boolean);
             r.optional("window", v.window, window_state);
         });
 
         const auto local_project_state =
-            object_of<LocalProjectState>([](ObjectReader& r, LocalProjectState& v) { r.optional("files", v.files, array_of(file_state)); });
+            object_of<local_state::ProjectState>([](ObjectReader& r, local_state::ProjectState& v) { r.optional("files", v.files, array_of(file_state)); });
 
-        const auto git_settings = object_of<GitSettings>([](ObjectReader& r, GitSettings& v) {
+        const auto git_settings = object_of<local_state::GitSettings>([](ObjectReader& r, local_state::GitSettings& v) {
             r.optional("integration_disabled", v.integration_disabled, boolean);
             r.remaining(v.preferences, any_string);
         });
 
-        const auto local_state = object_of<LocalState>([](ObjectReader& r, LocalState& v) {
+        const auto local_state_document = object_of<LocalState>([](ObjectReader& r, LocalState& v) {
             r.optional("meta", v.meta, MetaParser{});
-            r.optional("board", v.board, local_board_state);
-            r.optional("schematic", v.schematic, local_schematic_state);
+            r.optional("board", v.board, board_state);
+            r.optional("schematic", v.schematic, schematic_state);
             r.optional("project", v.project, local_project_state);
             r.optional("open_jobsets", v.open_jobsets, string_list);
             r.optional("net_inspector_panel", v.net_inspector_panel, AnyObjectParser{});
@@ -184,7 +184,7 @@ namespace kicad {
             return std::unexpected(Error{ErrorCode::TypeMismatch, display_path("") + ": expected an object, found " + describe(document)});
         }
         ParseContext ctx(options.validation);
-        auto parsed = local_state(ctx, document, "");
+        auto parsed = local_state_document(ctx, document, "");
         if (ctx.failed()) {
             return std::unexpected(*ctx.fatal());
         }

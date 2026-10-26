@@ -11,9 +11,9 @@
 #include "kicad/drawing.hpp"
 #include "kicad/sexpr.hpp"
 
-namespace kicad {
+namespace kicad::custom_rules {
 
-    enum class DrcConstraintType {
+    enum class ConstraintType {
         // Numeric constraints: (constraint TYPE [(min V)] [(opt V)] [(max V)]).
         AnnularWidth,
         Clearance,
@@ -59,51 +59,51 @@ namespace kicad {
     };
 
     /// The current spelling of a constraint type (e.g. "physical_clearance").
-    [[nodiscard]] std::string_view to_string(DrcConstraintType type) noexcept;
+    [[nodiscard]] std::string_view to_string(ConstraintType type) noexcept;
     /// The constraint type a spelling names, including the deprecated spellings.
-    [[nodiscard]] std::optional<DrcConstraintType> drc_constraint_type(std::string_view spelling) noexcept;
+    [[nodiscard]] std::optional<ConstraintType> constraint_type(std::string_view spelling) noexcept;
 
     /// True for the constraint types that take `min`/`opt`/`max` value clauses.
-    [[nodiscard]] bool is_numeric(DrcConstraintType type) noexcept;
+    [[nodiscard]] bool is_numeric(ConstraintType type) noexcept;
 
     /// The value clauses KiCad uses for a numeric constraint type.  Every
     /// numeric type accepts all three syntactically; the others are ineffective.
-    struct DrcValueClauses {
+    struct ValueClauses {
         bool min = false;
         bool opt = false;
         bool max = false;
 
-        friend bool operator==(const DrcValueClauses&, const DrcValueClauses&) = default;
+        friend bool operator==(const ValueClauses&, const ValueClauses&) = default;
     };
 
-    [[nodiscard]] DrcValueClauses intended_value_clauses(DrcConstraintType type) noexcept;
+    [[nodiscard]] ValueClauses intended_value_clauses(ConstraintType type) noexcept;
 
     /// How a numeric constraint type's values are evaluated.
-    enum class DrcQuantityKind {
+    enum class QuantityKind {
         Length,        ///< A length: values need mm, mil or in.
         LengthOrTime,  ///< length, net_chain_length, stub_length, skew: a length, or a time in fs or ps.
         Unitless,      ///< Counts, ratios and angles in degrees: values may not use any unit.
         General,       ///< solder_paste_rel_margin: the general evaluator; a length or a plain number.
     };
-    [[nodiscard]] DrcQuantityKind quantity_kind(DrcConstraintType type) noexcept;
+    [[nodiscard]] QuantityKind quantity_kind(ConstraintType type) noexcept;
 
     /// Which items a constraint type tests, and so which objects its rule's
     /// condition may name.
-    enum class DrcArity {
+    enum class Arity {
         Pair,                  ///< Pair-capable: the condition may name B and AB.
         SingleItem,            ///< One item: the condition may name neither B nor AB.
         SingleItemAllowingAB,  ///< length, net_chain_length, skew: AB allowed, B not.
     };
-    [[nodiscard]] DrcArity drc_arity(DrcConstraintType type) noexcept;
+    [[nodiscard]] Arity arity(ConstraintType type) noexcept;
 
-    enum class DrcZoneConnection {
+    enum class ZoneConnection {
         Solid,
         ThermalReliefs,
         None
     };
-    [[nodiscard]] std::string_view to_string(DrcZoneConnection value) noexcept;
+    [[nodiscard]] std::string_view to_string(ZoneConnection value) noexcept;
 
-    enum class DrcItemKind {
+    enum class ItemKind {
         Track,
         Via,  ///< All via kinds.
         ThroughVia,
@@ -117,7 +117,7 @@ namespace kicad {
         Hole,
         Footprint,
     };
-    [[nodiscard]] std::string_view to_string(DrcItemKind value) noexcept;
+    [[nodiscard]] std::string_view to_string(ItemKind value) noexcept;
 
     /// One `(constraint TYPE ...)` clause.  Members used by type:
     ///   numeric types: min, opt, max (value-expression text, e.g. "0.2mm" or
@@ -129,23 +129,23 @@ namespace kicad {
     /// Members not used by the type must be empty.  `extra` holds comments
     /// inside the constraint and, for ReturnPath, nested option lists without a
     /// documented meaning (kept for round trips; strict writing refuses them).
-    struct DrcConstraint {
+    struct Constraint {
         /// Comments on the lines just before the constraint, inside its rule.
         std::vector<sexpr::Comment> leading_comments;
-        DrcConstraintType type = DrcConstraintType::Clearance;
+        ConstraintType type = ConstraintType::Clearance;
         std::optional<std::string> min;
         std::optional<std::string> opt;
         std::optional<std::string> max;
         bool within_diff_pairs = false;
         std::optional<std::int64_t> resolved_spokes;
-        std::optional<DrcZoneConnection> zone_connection;
-        std::vector<DrcItemKind> disallow;
+        std::optional<ZoneConnection> zone_connection;
+        std::vector<ItemKind> disallow;
         std::optional<std::string> expression;
         std::optional<std::string> layer;
         std::optional<std::string> net;
         Extra extra;
 
-        friend bool operator==(const DrcConstraint&, const DrcConstraint&) = default;
+        friend bool operator==(const Constraint&, const Constraint&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::custom_rules

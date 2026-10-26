@@ -12,21 +12,21 @@
 #include "kicad/library_table/row.hpp"
 #include "kicad/library_table/variables.hpp"
 
-namespace kicad {
+namespace kicad::library_table {
 
-    enum class LibraryTableScope {
+    enum class Scope {
         Global,
         Project,
     };
 
-    enum class LibraryAvailability {
+    enum class Availability {
         Available,           ///< a KiCad row whose URI is fully expanded (not checked to exist)
         Disabled,            ///< the row is disabled
         UnsupportedType,     ///< a backend this library does not implement; the row is kept as is
         UnresolvedVariable,  ///< the URI names a variable without a value
     };
 
-    struct LibraryTableResolveOptions {
+    struct ResolveOptions {
         /// Strict: a nested table that cannot be read, a nested-table cycle, an
         /// unresolved variable in a nested-table URI and a nickname defined twice
         /// in one scope fail the resolution.  Lenient: each is a diagnostic; the
@@ -44,16 +44,16 @@ namespace kicad {
     /// One library after resolution.
     struct ResolvedLibrary {
         /// The row as written in its table (its `name` is the nickname).
-        LibraryTableRow row;
+        Row row;
         /// The row's URI with variables expanded (relative paths are not made
         /// absolute: their meaning depends on the opening process).
-        ExpandedLibraryUri uri;
-        LibraryTableScope scope = LibraryTableScope::Global;
+        ExpandedUri uri;
+        Scope scope = Scope::Global;
         /// The table file that holds the row.
         std::filesystem::path table;
         /// The row is hidden, or was reached through a hidden nested table.
         bool hidden = false;
-        LibraryAvailability availability = LibraryAvailability::Available;
+        Availability availability = Availability::Available;
 
         [[nodiscard]] const std::string& nickname() const { return *row.name; }
 
@@ -72,4 +72,4 @@ namespace kicad {
         friend bool operator==(const ResolvedLibraries&, const ResolvedLibraries&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::library_table

@@ -33,15 +33,15 @@ namespace kicad {
     struct DatabaseLibrary {
         /// `meta.version` as read (required: strict reading refuses a descriptor
         /// without one); the writer always emits the current version.
-        std::int64_t version = database_library_versions::current;
+        std::int64_t version = database_library::versions::current;
         /// `meta.filename`: advisory only, kept as read and never updated.
         std::optional<std::string> filename;
         Json meta_extra = Json::object();        ///< Unknown members of `meta`.
         std::optional<std::string> name;         ///< Display name; default "".  Not the library-table nickname.
         std::optional<std::string> description;  ///< Default "".
-        DatabaseSource source;
-        std::vector<DatabaseTableMapping> libraries;
-        DatabaseCache cache;
+        database_library::Source source;
+        std::vector<database_library::TableMapping> libraries;
+        database_library::Cache cache;
         /// Whether a row key alone identifies a symbol across every mapping, so
         /// that keys are not prefixed by the sub-library name.  Default false.
         std::optional<bool> globally_unique_keys;
@@ -53,10 +53,10 @@ namespace kicad {
         /// Whether the descriptor declares a schema newer than this library
         /// understands.  Its material is kept, but it is not rewritten as the
         /// current version unless that is allowed and provably lossless.
-        [[nodiscard]] bool is_newer_version() const noexcept { return version > database_library_versions::current; }
+        [[nodiscard]] bool is_newer_version() const noexcept { return version > database_library::versions::current; }
 
         /// The first table mapping with this sub-library name, or nullptr.
-        [[nodiscard]] const DatabaseTableMapping* find_table(std::string_view name) const noexcept;
+        [[nodiscard]] const database_library::TableMapping* find_table(std::string_view name) const noexcept;
 
         friend bool operator==(const DatabaseLibrary&, const DatabaseLibrary&) = default;
     };
@@ -64,7 +64,7 @@ namespace kicad {
     /// The name, within the descriptor's library-table nickname, of the symbol
     /// for the row with `key` in `table`: the sub-library name, `/` and the
     /// sanitized key, or the sanitized key alone when keys are globally unique.
-    [[nodiscard]] std::string database_symbol_name(const DatabaseLibrary& library, const DatabaseTableMapping& table, std::string_view key);
+    [[nodiscard]] std::string database_symbol_name(const DatabaseLibrary& library, const database_library::TableMapping& table, std::string_view key);
 
     /// What must hold before a database is connected or symbols produced, beyond
     /// what reading and writing check: every table has a nonempty name, table,

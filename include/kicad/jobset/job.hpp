@@ -8,7 +8,7 @@
 
 #include "kicad/common.hpp"
 
-namespace kicad {
+namespace kicad::jobset {
 
     /// The job type strings registered by the documented KiCad build, in the
     /// order the specification lists them.
@@ -47,4 +47,4 @@ namespace kicad {
     /// settings holding only an empty `description`.
     [[nodiscard]] Job make_job(std::string type);
 
-}  // namespace kicad
+}  // namespace kicad::jobset

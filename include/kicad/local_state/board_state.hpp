@@ -9,7 +9,7 @@
 
 #include "kicad/common.hpp"
 
-namespace kicad {
+namespace kicad::local_state {
 
     /// A layer bitset: bit N is layer ID N.
     using LayerSet = std::bitset<128>;
@@ -47,7 +47,7 @@ namespace kicad {
     };
 
     /// `board` view state.
-    struct LocalBoardState {
+    struct BoardState {
         /// Visible layers.  Read from hexadecimal (either case, underscores
         /// ignored, at most 128 bits); written as 32 lowercase digits in groups
         /// of eight, e.g. "00000000_00000000_00000008_82002663".
@@ -67,7 +67,7 @@ namespace kicad {
         std::optional<PcbSelectionFilter> selection_filter;
         Json extra = Json::object();
 
-        friend bool operator==(const LocalBoardState&, const LocalBoardState&) = default;
+        friend bool operator==(const BoardState&, const BoardState&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::local_state

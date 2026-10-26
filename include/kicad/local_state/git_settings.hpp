@@ -6,7 +6,7 @@
 
 #include "kicad/common.hpp"
 
-namespace kicad {
+namespace kicad::local_state {
 
     /// `git`: Git integration preferences.  May contain sensitive local
     /// configuration; see WriteOptions::omit_git_settings.
@@ -19,4 +19,4 @@ namespace kicad {
         friend bool operator==(const GitSettings&, const GitSettings&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::local_state

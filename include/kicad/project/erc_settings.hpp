@@ -11,7 +11,7 @@
 
 #include "kicad/common.hpp"
 
-namespace kicad {
+namespace kicad::project {
 
     /// Pin electrical types in `erc.pin_map` row/column order.
     enum class PinType : std::size_t {
@@ -59,4 +59,4 @@ namespace kicad {
         friend bool operator==(const ErcSettings&, const ErcSettings&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::project

@@ -6,7 +6,7 @@
 
 #include "kicad/drawing.hpp"
 
-namespace kicad {
+namespace kicad::board {
 
     /// `(xyz X Y Z)`: a model-space vector.
     struct Vector3 {
@@ -32,4 +32,4 @@ namespace kicad {
         friend bool operator==(const Model3D&, const Model3D&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::board

@@ -15,10 +15,10 @@
 #pragma once
 
 #include <cstdint>
-#include <variant>
 #include <vector>
 
 #include "kicad/common.hpp"
+#include "kicad/jobset/entries.hpp"
 #include "kicad/jobset/job.hpp"
 #include "kicad/jobset/kept_record.hpp"
 #include "kicad/jobset/output.hpp"
@@ -26,17 +26,14 @@
 
 namespace kicad {
 
-    using JobsetJobEntry = std::variant<Job, KeptJobsetRecord>;
-    using JobsetOutputEntry = std::variant<JobsetOutput, KeptJobsetRecord>;
-
     /// A `.kicad_jobset` document.
     struct Jobset {
-        /// `meta.version`: the schema version read (or jobset_versions::current).
-        std::int64_t version = jobset_versions::current;
+        /// `meta.version`: the schema version read (or jobset::versions::current).
+        std::int64_t version = jobset::versions::current;
         /// Unknown members of `meta`.
         Json meta_extra = Json::object();
-        std::vector<JobsetJobEntry> jobs;
-        std::vector<JobsetOutputEntry> outputs;
+        std::vector<jobset::JobEntry> jobs;
+        std::vector<jobset::OutputEntry> outputs;
         Json extra = Json::object();
 
         /// A new, empty jobset at the current schema version.
@@ -44,7 +41,7 @@ namespace kicad {
 
         /// The interpreted job with this id (the first, if lenient reading kept
         /// duplicates), or nullptr.
-        [[nodiscard]] const Job* find_job(const Uuid& id) const noexcept;
+        [[nodiscard]] const jobset::Job* find_job(const Uuid& id) const noexcept;
 
         friend bool operator==(const Jobset&, const Jobset&) = default;
     };
@@ -53,6 +50,6 @@ namespace kicad {
     /// in jobs order when `only` is empty, otherwise each listed id that names a
     /// job, in `only` order and repeated as often as it is listed.  Kept records
     /// are never selected.
-    [[nodiscard]] std::vector<const Job*> selected_jobs(const Jobset& jobset, const JobsetOutput& output);
+    [[nodiscard]] std::vector<const jobset::Job*> selected_jobs(const Jobset& jobset, const jobset::Output& output);
 
 }  // namespace kicad

@@ -34,7 +34,7 @@ namespace kicad::detail::dru {
                 for (const auto& c : rules.leading_comments) {
                     out.emplace_back(c);
                 }
-                out.emplace_back(List("version").integer(dru_versions::current));
+                out.emplace_back(List("version").integer(custom_rules::versions::current));
                 std::size_t index = 0;
                 for (const auto& item : rules.items) {
                     if (const auto* node = std::get_if<Node>(&item)) {
@@ -44,7 +44,7 @@ namespace kicad::detail::dru {
                         }
                         continue;
                     }
-                    if (const auto* unexpanded = std::get_if<DrcUnexpandedRule>(&item)) {
+                    if (const auto* unexpanded = std::get_if<custom_rules::UnexpandedRule>(&item)) {
                         if (unexpanded->rule.head != "rule") {
                             return std::unexpected(Error{
                                 ErrorCode::InvalidValue, "rule[" + std::to_string(index) +
@@ -55,7 +55,7 @@ namespace kicad::detail::dru {
                         ++index;
                         continue;
                     }
-                    auto rule = this->rule(std::get<DrcRule>(item), "rule[" + std::to_string(index++) + "]");
+                    auto rule = this->rule(std::get<custom_rules::Rule>(item), "rule[" + std::to_string(index++) + "]");
                     if (!rule) {
                         return std::unexpected(rule.error());
                     }
@@ -67,19 +67,19 @@ namespace kicad::detail::dru {
         private:
             void violation(const std::string& path, const std::string& detail) { violations_.push_back(Error{ErrorCode::InvalidValue, path + ": " + detail}); }
 
-            Result<List> rule(const DrcRule& rule, const std::string& path) {
+            Result<List> rule(const custom_rules::Rule& rule, const std::string& path) {
                 List out("rule");
                 out.string(rule.name);
                 if (rule.layer) {
                     List layer("layer");
                     switch (rule.layer->kind) {
-                        case DrcLayerKind::Outer:
+                        case custom_rules::LayerKind::Outer:
                             layer.symbol("outer");
                             break;
-                        case DrcLayerKind::Inner:
+                        case custom_rules::LayerKind::Inner:
                             layer.symbol("inner");
                             break;
-                        case DrcLayerKind::Named:
+                        case custom_rules::LayerKind::Named:
                             layer.string(rule.layer->name);
                             break;
                     }
@@ -107,7 +107,7 @@ namespace kicad::detail::dru {
                 return out;
             }
 
-            Result<List> constraint(const DrcConstraint& c, const std::string& path) {
+            Result<List> constraint(const custom_rules::Constraint& c, const std::string& path) {
                 const std::string type(to_string(c.type));
                 if (type.empty()) {
                     return std::unexpected(Error{ErrorCode::InvalidValue, path + ": the constraint type has no spelling"});
@@ -115,14 +115,14 @@ namespace kicad::detail::dru {
                 const std::string tpath = path + " " + type;
                 List out("constraint");
                 out.symbol(type);
-                const bool numeric = is_numeric(c.type);
+                const bool numeric = custom_rules::is_numeric(c.type);
                 unused(tpath, "min, opt and max", !numeric && (c.min || c.opt || c.max));
-                unused(tpath, "within_diff_pairs", c.type != DrcConstraintType::Skew && c.within_diff_pairs);
-                unused(tpath, "resolved_spokes", c.type != DrcConstraintType::MinResolvedSpokes && c.resolved_spokes);
-                unused(tpath, "zone_connection", c.type != DrcConstraintType::ZoneConnection && c.zone_connection);
-                unused(tpath, "disallow", c.type != DrcConstraintType::Disallow && !c.disallow.empty());
-                unused(tpath, "expression", c.type != DrcConstraintType::Assertion && c.expression);
-                unused(tpath, "layer and net", c.type != DrcConstraintType::ReturnPath && (c.layer || c.net));
+                unused(tpath, "within_diff_pairs", c.type != custom_rules::ConstraintType::Skew && c.within_diff_pairs);
+                unused(tpath, "resolved_spokes", c.type != custom_rules::ConstraintType::MinResolvedSpokes && c.resolved_spokes);
+                unused(tpath, "zone_connection", c.type != custom_rules::ConstraintType::ZoneConnection && c.zone_connection);
+                unused(tpath, "disallow", c.type != custom_rules::ConstraintType::Disallow && !c.disallow.empty());
+                unused(tpath, "expression", c.type != custom_rules::ConstraintType::Assertion && c.expression);
+                unused(tpath, "layer and net", c.type != custom_rules::ConstraintType::ReturnPath && (c.layer || c.net));
 
                 if (numeric) {
                     const std::array<std::pair<const char*, const std::optional<std::string>*>, 3> values = {
@@ -134,10 +134,11 @@ namespace kicad::detail::dru {
                         // A portable writer gives every operand of a general-evaluator
                         // value an explicit unit (solder_paste_rel_margin included),
                         // and does not rely on the `-1` loophole.
-                        const auto kind = quantity_kind(c.type);
-                        const auto info = analyze_drc_value(**value);
-                        if (info && kind != DrcQuantityKind::Unitless && (info->infers_units || (info->numeric && info->dimension == DrcDimension::None))) {
-                            violation(tpath + "/" + name, c.type == DrcConstraintType::SolderPasteRelMargin
+                        const auto kind = custom_rules::quantity_kind(c.type);
+                        const auto info = custom_rules::analyze_value(**value);
+                        if (info && kind != custom_rules::QuantityKind::Unitless &&
+                            (info->infers_units || (info->numeric && info->dimension == custom_rules::Dimension::None))) {
+                            violation(tpath + "/" + name, c.type == custom_rules::ConstraintType::SolderPasteRelMargin
                                                               ? "\"" + **value +
                                                                     "\": a relative paste margin cannot be written portably (no "
                                                                     "unit means a relative ratio); write leniently to keep it "
@@ -153,7 +154,7 @@ namespace kicad::detail::dru {
                     }
                 }
                 switch (c.type) {
-                    case DrcConstraintType::MinResolvedSpokes:
+                    case custom_rules::ConstraintType::MinResolvedSpokes:
                         if (!c.resolved_spokes) {
                             return std::unexpected(Error{ErrorCode::MissingRequiredField, tpath + ": the spoke count is missing"});
                         }
@@ -162,24 +163,24 @@ namespace kicad::detail::dru {
                         }
                         out.integer(*c.resolved_spokes);
                         break;
-                    case DrcConstraintType::ZoneConnection:
+                    case custom_rules::ConstraintType::ZoneConnection:
                         if (!c.zone_connection) {
                             return std::unexpected(Error{ErrorCode::MissingRequiredField, tpath + ": the connection style is missing"});
                         }
                         out.symbol(std::string(to_string(*c.zone_connection)));
                         break;
-                    case DrcConstraintType::Disallow:
+                    case custom_rules::ConstraintType::Disallow:
                         for (const auto kind : c.disallow) {
                             out.symbol(std::string(to_string(kind)));
                         }
                         break;
-                    case DrcConstraintType::Assertion:
+                    case custom_rules::ConstraintType::Assertion:
                         if (!c.expression) {
                             return std::unexpected(Error{ErrorCode::MissingRequiredField, tpath + ": the expression is missing"});
                         }
                         out.string(*c.expression);
                         break;
-                    case DrcConstraintType::ReturnPath:
+                    case custom_rules::ConstraintType::ReturnPath:
                         if (c.layer) {
                             out.add(List("layer").string(*c.layer));
                         } else {

@@ -39,16 +39,16 @@ namespace kicad {
         using sx::Members;
         using sx::where;
 
-        constexpr std::array<std::pair<std::string_view, WorksheetAnchor>, 4> anchors = {{
-            {"rbcorner", WorksheetAnchor::RightBottom},
-            {"rtcorner", WorksheetAnchor::RightTop},
-            {"lbcorner", WorksheetAnchor::LeftBottom},
-            {"ltcorner", WorksheetAnchor::LeftTop},
+        constexpr std::array<std::pair<std::string_view, worksheet::Anchor>, 4> anchors = {{
+            {"rbcorner", worksheet::Anchor::RightBottom},
+            {"rtcorner", worksheet::Anchor::RightTop},
+            {"lbcorner", worksheet::Anchor::LeftBottom},
+            {"ltcorner", worksheet::Anchor::LeftTop},
         }};
 
-        constexpr std::array<std::pair<std::string_view, WorksheetPages>, 2> page_options = {{
-            {"page1only", WorksheetPages::FirstOnly},
-            {"notonpage1", WorksheetPages::AllButFirst},
+        constexpr std::array<std::pair<std::string_view, worksheet::Pages>, 2> page_options = {{
+            {"page1only", worksheet::Pages::FirstOnly},
+            {"notonpage1", worksheet::Pages::AllButFirst},
         }};
 
         template <class E, std::size_t N>
@@ -63,11 +63,11 @@ namespace kicad {
 
     }  // namespace
 
-    std::string_view to_string(WorksheetAnchor anchor) noexcept {
+    std::string_view worksheet::to_string(worksheet::Anchor anchor) noexcept {
         return spelling_of(anchors, anchor);
     }
 
-    std::string_view to_string(WorksheetPages pages) noexcept {
+    std::string_view worksheet::to_string(worksheet::Pages pages) noexcept {
         return spelling_of(page_options, pages);
     }
 
@@ -75,8 +75,8 @@ namespace kicad {
         return Worksheet{};
     }
 
-    Point resolve_worksheet_coordinate(const WorksheetCoordinate& coordinate, const WorksheetSetup& setup, const Size& page, std::int64_t copy,
-                                       double increment_x, double increment_y) {
+    Point worksheet::resolve_coordinate(const worksheet::Coordinate& coordinate, const worksheet::Setup& setup, const Size& page, std::int64_t copy,
+                                        double increment_x, double increment_y) {
         const double x = coordinate.x + static_cast<double>(copy) * increment_x;
         const double y = coordinate.y + static_cast<double>(copy) * increment_y;
         const double left = setup.left_margin;
@@ -84,13 +84,13 @@ namespace kicad {
         const double right = page.width - setup.right_margin;
         const double bottom = page.height - setup.bottom_margin;
         switch (coordinate.anchor) {
-            case WorksheetAnchor::LeftTop:
+            case worksheet::Anchor::LeftTop:
                 return {left + x, top + y};
-            case WorksheetAnchor::RightTop:
+            case worksheet::Anchor::RightTop:
                 return {right - x, top + y};
-            case WorksheetAnchor::LeftBottom:
+            case worksheet::Anchor::LeftBottom:
                 return {left + x, bottom - y};
-            case WorksheetAnchor::RightBottom:
+            case worksheet::Anchor::RightBottom:
                 break;
         }
         return {right - x, bottom - y};
@@ -209,7 +209,7 @@ namespace kicad {
 
     }  // namespace
 
-    std::string convert_legacy_worksheet_text(std::string_view text) {
+    std::string worksheet::convert_legacy_text(std::string_view text) {
         return convert_percents(convert_overbars(text));
     }
 
@@ -256,11 +256,11 @@ namespace kicad {
                 }
                 Worksheet out;
                 if (found->head == "kicad_wks") {
-                    out.root = WorksheetRoot::KicadWks;
+                    out.root = worksheet::Root::KicadWks;
                 } else if (found->head == "drawing_sheet") {
-                    out.root = WorksheetRoot::DrawingSheet;
+                    out.root = worksheet::Root::DrawingSheet;
                 } else if (found->head == "page_layout") {
-                    out.root = WorksheetRoot::PageLayout;
+                    out.root = worksheet::Root::PageLayout;
                 } else {
                     return std::unexpected(Error{
                         ErrorCode::InvalidValue,
@@ -281,8 +281,8 @@ namespace kicad {
             /// The declared version: the first child must be a version record, and
             /// of several the last one wins.
             void bind_version(const List& root, Worksheet& out) {
-                const bool versioned = out.root != WorksheetRoot::PageLayout;
-                out.version = versioned ? wks_versions::current : 0;
+                const bool versioned = out.root != worksheet::Root::PageLayout;
+                out.version = versioned ? worksheet::versions::current : 0;
                 bool found = false;
                 for (std::size_t i = 0; i < root.args.size() && !pc_.failed(); ++i) {
                     const Node& node = root.args[i];
@@ -302,10 +302,10 @@ namespace kicad {
                 if (!found && versioned) {
                     pc_.report(ErrorCode::MissingRequiredField, where(root_, root.position), "(" + root_ + " ...) requires a (version ...) record");
                 }
-                if (out.version > wks_versions::current) {
+                if (out.version > worksheet::versions::current) {
                     pc_.report(ErrorCode::UnsupportedVersion, root_ + "/version",
                                "format version " + std::to_string(out.version) + " is newer than the newest supported version " +
-                                   std::to_string(wks_versions::current));
+                                   std::to_string(worksheet::versions::current));
                 }
                 c_.version = out.version;
             }
@@ -338,11 +338,11 @@ namespace kicad {
                         continue;
                     }
                     const std::string path = root_ + "/" + l.head + "[" + std::to_string(item_index) + "]";
-                    std::optional<WorksheetItem> item;
+                    std::optional<worksheet::Item> item;
                     if (l.head == "line") {
-                        item = segment<WorksheetLine>(l, path);
+                        item = segment<worksheet::Line>(l, path);
                     } else if (l.head == "rect") {
-                        item = segment<WorksheetRect>(l, path);
+                        item = segment<worksheet::Rect>(l, path);
                     } else if (l.head == "polygon") {
                         item = polygon(l, path);
                     } else if (l.head == "bitmap") {
@@ -422,7 +422,7 @@ namespace kicad {
                 });
             }
 
-            std::optional<WorksheetCoordinate> coordinate(const List& l, const std::string& path) {
+            std::optional<worksheet::Coordinate> coordinate(const List& l, const std::string& path) {
                 if (!sx::arity(c_, l, path, 2, 3)) {
                     return std::nullopt;
                 }
@@ -431,7 +431,7 @@ namespace kicad {
                 if (!x || !y) {
                     return std::nullopt;
                 }
-                WorksheetCoordinate out{*x, *y, WorksheetAnchor::RightBottom};
+                worksheet::Coordinate out{*x, *y, worksheet::Anchor::RightBottom};
                 if (l.args.size() == 3) {
                     const auto anchor = keyword(l.args[2], path, anchors, "anchor");
                     if (!anchor) {
@@ -442,7 +442,7 @@ namespace kicad {
                 return out;
             }
 
-            void coordinate_member(Members& m, std::string head, std::optional<WorksheetCoordinate>& out) {
+            void coordinate_member(Members& m, std::string head, std::optional<worksheet::Coordinate>& out) {
                 m.on(std::move(head), [this, &out](const List& l, const std::string& path) {
                     const auto v = coordinate(l, path);
                     if (v) {
@@ -472,7 +472,7 @@ namespace kicad {
                 return std::nullopt;
             }
 
-            void common(Members& m, WorksheetItemBase& item) {
+            void common(Members& m, worksheet::ItemBase& item) {
                 m.allow_repeats();
                 string(m, "name", item.name);
                 string(m, "comment", item.comment);
@@ -540,7 +540,7 @@ namespace kicad {
             }
 
             /// A `(font ...)` record, applied on top of `f`.
-            void font(const List& l, const std::string& path, WorksheetFont& f) {
+            void font(const List& l, const std::string& path, worksheet::Font& f) {
                 Members m(c_, l, path);
                 m.allow_repeats();
                 string(m, "face", f.face);
@@ -560,7 +560,7 @@ namespace kicad {
 
             /// A `(justify ...)` record, applied in order on top of the text's
             /// alignment: `center` centres both axes.
-            bool justify(const List& l, const std::string& path, WorksheetText& t) {
+            bool justify(const List& l, const std::string& path, worksheet::Text& t) {
                 if (!sx::arity(c_, l, path, 0, l.args.size())) {
                     return false;
                 }
@@ -596,14 +596,14 @@ namespace kicad {
                 return true;
             }
 
-            std::optional<WorksheetText> text(const List& l, const std::string& path) {
+            std::optional<worksheet::Text> text(const List& l, const std::string& path) {
                 if (!sx::positional(c_, l, path, 0, "the text")) {
                     return std::nullopt;
                 }
-                WorksheetText t;
+                worksheet::Text t;
                 t.text = l.args[0].atom().value;
-                if (c_.version < wks_versions::first_versioned) {
-                    t.text = convert_legacy_worksheet_text(t.text);
+                if (c_.version < worksheet::versions::first_versioned) {
+                    t.text = worksheet::convert_legacy_text(t.text);
                 }
                 Members m(c_, l, path);
                 common(m, t);
@@ -624,8 +624,8 @@ namespace kicad {
                 return t;
             }
 
-            std::optional<WorksheetPolygon> polygon(const List& l, const std::string& path) {
-                WorksheetPolygon p;
+            std::optional<worksheet::Polygon> polygon(const List& l, const std::string& path) {
+                worksheet::Polygon p;
                 Members m(c_, l, path);
                 common(m, p);
                 coordinate_member(m, "pos", p.pos);
@@ -662,7 +662,7 @@ namespace kicad {
 
             /// Store image bytes that decode completely; others are reported (and,
             /// leniently, still kept).  A later image replaces an earlier one.
-            bool set_image(WorksheetBitmap& b, std::vector<std::uint8_t> bytes, const List& l, const std::string& path) {
+            bool set_image(worksheet::Bitmap& b, std::vector<std::uint8_t> bytes, const List& l, const std::string& path) {
                 if (!detail::decode_image(bytes)) {
                     pc_.report(ErrorCode::InvalidValue, where(path, l.position),
                                bytes.empty() ? std::string("the image data is empty")
@@ -675,8 +675,8 @@ namespace kicad {
                 return true;
             }
 
-            std::optional<WorksheetBitmap> bitmap(const List& l, const std::string& path) {
-                WorksheetBitmap b;
+            std::optional<worksheet::Bitmap> bitmap(const List& l, const std::string& path) {
+                worksheet::Bitmap b;
                 Members m(c_, l, path);
                 common(m, b);
                 coordinate_member(m, "pos", b.pos);
@@ -759,7 +759,7 @@ namespace kicad {
             }
 
             /// A `(setup ...)` record, applied on top of `s`.
-            void setup(const List& l, const std::string& path, WorksheetSetup& s) {
+            void setup(const List& l, const std::string& path, worksheet::Setup& s) {
                 Members m(c_, l, path);
                 m.allow_repeats();
                 size(m, "textsize", s.text_size);
@@ -847,7 +847,7 @@ namespace kicad {
 
             Result<std::vector<Node>> document(const Worksheet& w) {
                 List root("kicad_wks");
-                root.add(List("version").integer(wks_versions::current));
+                root.add(List("version").integer(worksheet::versions::current));
                 // A writer identifies itself, whoever produced the file read.
                 root.add(string_form("generator", "kicad_rw"));
                 root.add(string_form("generator_version", KICAD_RW_VERSION));
@@ -862,13 +862,13 @@ namespace kicad {
                                 root.add(v);
                             } else {
                                 const std::string path = "kicad_wks/item[" + std::to_string(index) + "]";
-                                if constexpr (std::is_same_v<T, WorksheetLine>) {
+                                if constexpr (std::is_same_v<T, worksheet::Line>) {
                                     root.add(segment("line", v, path));
-                                } else if constexpr (std::is_same_v<T, WorksheetRect>) {
+                                } else if constexpr (std::is_same_v<T, worksheet::Rect>) {
                                     root.add(segment("rect", v, path));
-                                } else if constexpr (std::is_same_v<T, WorksheetPolygon>) {
+                                } else if constexpr (std::is_same_v<T, worksheet::Polygon>) {
                                     root.add(polygon(v, path));
-                                } else if constexpr (std::is_same_v<T, WorksheetBitmap>) {
+                                } else if constexpr (std::is_same_v<T, worksheet::Bitmap>) {
                                     root.add(bitmap(v, path));
                                 } else {
                                     root.add(text(v, path));
@@ -904,17 +904,17 @@ namespace kicad {
                 }
             }
 
-            List coordinate(std::string head, const WorksheetCoordinate& c) {
+            List coordinate(std::string head, const worksheet::Coordinate& c) {
                 List l(std::move(head));
                 num(l, c.x);
                 num(l, c.y);
-                if (c.anchor != WorksheetAnchor::RightBottom) {
+                if (c.anchor != worksheet::Anchor::RightBottom) {
                     l.symbol(std::string(to_string(c.anchor)));
                 }
                 return l;
             }
 
-            void required(List& l, std::string head, const std::optional<WorksheetCoordinate>& c, const std::string& path) {
+            void required(List& l, std::string head, const std::optional<worksheet::Coordinate>& c, const std::string& path) {
                 if (c) {
                     l.add(coordinate(head, *c));
                 } else {
@@ -923,7 +923,7 @@ namespace kicad {
             }
 
             /// The shared members after the item-specific ones.
-            void tail(List& l, const WorksheetItemBase& b, const std::optional<std::int64_t>& increment_label, const std::string& path) {
+            void tail(List& l, const worksheet::ItemBase& b, const std::optional<std::int64_t>& increment_label, const std::string& path) {
                 opt_integer(l, "repeat", b.repeat);
                 opt_number(l, "incrx", b.increment_x);
                 opt_number(l, "incry", b.increment_y);
@@ -937,7 +937,7 @@ namespace kicad {
                 extras(l, b.extra, path);
             }
 
-            List setup(const WorksheetSetup& s) {
+            List setup(const worksheet::Setup& s) {
                 List l("setup");
                 List size("textsize");
                 num(size, s.text_size.width);
@@ -964,7 +964,7 @@ namespace kicad {
                 return l;
             }
 
-            List font(const WorksheetFont& f, const std::string& path) {
+            List font(const worksheet::Font& f, const std::string& path) {
                 List l("font");
                 opt_string(l, "face", f.face);
                 if (f.size) {
@@ -987,7 +987,7 @@ namespace kicad {
                 return l;
             }
 
-            List text(const WorksheetText& t, const std::string& path) {
+            List text(const worksheet::Text& t, const std::string& path) {
                 List l("tbtext");
                 l.string(t.text);
                 l.add(string_form("name", t.name));
@@ -1017,7 +1017,7 @@ namespace kicad {
                 return l;
             }
 
-            List polygon(const WorksheetPolygon& p, const std::string& path) {
+            List polygon(const worksheet::Polygon& p, const std::string& path) {
                 List l("polygon");
                 l.add(string_form("name", p.name));
                 required(l, "pos", p.pos, path);
@@ -1037,7 +1037,7 @@ namespace kicad {
                 return l;
             }
 
-            List bitmap(const WorksheetBitmap& b, const std::string& path) {
+            List bitmap(const worksheet::Bitmap& b, const std::string& path) {
                 List l("bitmap");
                 l.add(string_form("name", b.name));
                 required(l, "pos", b.pos, path);
@@ -1066,10 +1066,10 @@ namespace kicad {
         };
 
         std::optional<Error> version_problem(std::int64_t version, bool allow_downgrade) {
-            if (version > wks_versions::current && !allow_downgrade) {
+            if (version > worksheet::versions::current && !allow_downgrade) {
                 return Error{
                     ErrorCode::UnsupportedVersion, "kicad_wks/version: format version " + std::to_string(version) +
-                                                       " is newer than the newest supported version " + std::to_string(wks_versions::current) +
+                                                       " is newer than the newest supported version " + std::to_string(worksheet::versions::current) +
                                                        "; writing would discard information"};
             }
             return std::nullopt;
@@ -1120,8 +1120,8 @@ namespace kicad {
             const auto existing = read_worksheet(p, ReadOptions{.validation = Validation::Lenient});
             return existing ? std::optional(existing->value.version) : std::nullopt;
         };
-        if (auto error =
-                detail::existing_version_problem(path, "worksheet", "format", wks_versions::current, options.allow_version_downgrade, existing_version)) {
+        if (auto error = detail::existing_version_problem(path, "worksheet", "format", worksheet::versions::current, options.allow_version_downgrade,
+                                                          existing_version)) {
             return std::unexpected(*error);
         }
         // An ordinary save keeps the existing file's layout.

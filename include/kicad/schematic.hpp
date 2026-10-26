@@ -6,7 +6,7 @@
 // `LibSymbolBody::items` keep their children in document order; other typed
 // objects keep unrecognised members in `extra`.
 //
-// Schematics are always written in the current format (sch_versions::current)
+// Schematics are always written in the current format (schematic::versions::current)
 // and older files are converted while they are read.  A conversion that cannot
 // be carried out would be recorded in `Schematic::upgrade_blockers`, making
 // writing fail with ErrorCode::ConversionRefused; every conversion the
@@ -16,7 +16,6 @@
 #include <cstdint>
 #include <optional>
 #include <string>
-#include <variant>
 #include <vector>
 
 #include "kicad/common.hpp"
@@ -27,6 +26,7 @@
 #include "kicad/schematic/graphic.hpp"
 #include "kicad/schematic/image.hpp"
 #include "kicad/schematic/instances.hpp"
+#include "kicad/schematic/item.hpp"
 #include "kicad/schematic/lib_pin.hpp"
 #include "kicad/schematic/lib_symbol.hpp"
 #include "kicad/schematic/property.hpp"
@@ -40,36 +40,31 @@
 
 namespace kicad {
 
-    /// A top-level object: typed, or kept verbatim (comments and any form this
-    /// library does not type).
-    using SchItem = std::variant<SchSymbol, SchWire, SchGraphic, SchJunction, SchNoConnect, SchBusEntry, SchText, SchTextBox, SchTable, SchImage, SchRuleArea,
-                                 SchSheet, Group, BusAlias, NetChain, sexpr::Node>;
-
     /// A `.kicad_sch` document.
     struct Schematic {
         /// The format version the schematic was read from (informational:
-        /// writing always declares sch_versions::current).
-        std::int64_t version = sch_versions::current;
+        /// writing always declares schematic::versions::current).
+        std::int64_t version = schematic::versions::current;
         std::optional<std::string> generator;
         std::optional<std::string> generator_version;
         std::optional<Uuid> uuid;  ///< Root sheet UUID; required in current files.
         std::optional<Paper> paper;
         std::optional<TitleBlock> title_block;
-        std::optional<std::vector<LibraryEntry>> lib_symbols;  ///< Ids must be unique.
-        std::vector<SchItem> items;
+        std::optional<std::vector<schematic::LibraryEntry>> lib_symbols;  ///< Ids must be unique.
+        std::vector<schematic::Item> items;
         /// Root sheet instances.  In files before 20221110 these held the whole
         /// hierarchy: entries naming a sheet in this file are moved to that
         /// sheet's `instances` on read (paths before 20221002 are first prefixed
         /// with the root UUID).
-        std::optional<std::vector<SheetInstance>> sheet_instances;
+        std::optional<std::vector<schematic::SheetInstance>> sheet_instances;
         /// Legacy root annotation store.  In files older than the current format
         /// each entry naming a placed symbol in this file is moved to that
         /// symbol's `instances` on read (under ReadOptions::project_name), with
         /// its value and footprint moved to the symbol's fields; entries naming
         /// symbols in other files remain here.
-        std::optional<std::vector<LegacySymbolInstance>> symbol_instances;
+        std::optional<std::vector<schematic::LegacySymbolInstance>> symbol_instances;
         std::optional<bool> embedded_fonts;
-        std::optional<std::vector<EmbeddedFileEntry>> embedded_files;
+        std::optional<std::vector<schematic::EmbeddedFileEntry>> embedded_files;
         /// Conversions an older file needs that cannot be carried out.  While
         /// non-empty the schematic cannot be written; an application that has
         /// resolved them itself may clear the list.

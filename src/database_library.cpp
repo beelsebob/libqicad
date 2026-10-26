@@ -33,7 +33,7 @@ namespace kicad {
 
         /// Every table whose nonempty name repeats an earlier table's, as the JSON
         /// Pointer of its name and a message naming the earlier table.
-        std::vector<std::pair<std::string, std::string>> duplicate_names(const std::vector<DatabaseTableMapping>& tables) {
+        std::vector<std::pair<std::string, std::string>> duplicate_names(const std::vector<database_library::TableMapping>& tables) {
             std::vector<std::pair<std::string, std::string>> duplicates;
             std::map<std::string_view, std::size_t> seen;
             for (std::size_t i = 0; i < tables.size(); ++i) {
@@ -54,7 +54,7 @@ namespace kicad {
 
     // --- model ---------------------------------------------------------------------
 
-    Result<std::string> DatabaseSource::resolved_connection_string(const std::filesystem::path& descriptor_path) const {
+    Result<std::string> database_library::Source::resolved_connection_string(const std::filesystem::path& descriptor_path) const {
         if (!descriptor_path.is_absolute()) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, quoted(descriptor_path) + ": the descriptor path must be absolute to resolve ${CWD}"});
         }
@@ -77,11 +77,11 @@ namespace kicad {
         return out;
     }
 
-    bool DatabaseTableMapping::applies(const DatabaseFieldMapping& field) const noexcept {
+    bool database_library::TableMapping::applies(const database_library::FieldMapping& field) const noexcept {
         return !(field.name == "Footprint" && field.column == footprints);
     }
 
-    const DatabaseTableMapping* DatabaseLibrary::find_table(std::string_view table_name) const noexcept {
+    const database_library::TableMapping* DatabaseLibrary::find_table(std::string_view table_name) const noexcept {
         for (const auto& table : libraries) {
             if (table.name == table_name) {
                 return &table;
@@ -90,7 +90,7 @@ namespace kicad {
         return nullptr;
     }
 
-    std::vector<std::string> split_database_list(std::string_view value) {
+    std::vector<std::string> database_library::split_list(std::string_view value) {
         std::vector<std::string> items;
         std::size_t start = 0;
         while (start <= value.size()) {
@@ -103,7 +103,7 @@ namespace kicad {
         return items;
     }
 
-    std::string sanitize_database_key(std::string_view key) {
+    std::string database_library::sanitize_key(std::string_view key) {
         std::string out(key);
         for (char& ch : out) {
             switch (ch) {
@@ -124,11 +124,11 @@ namespace kicad {
         return out;
     }
 
-    std::string database_symbol_name(const DatabaseLibrary& library, const DatabaseTableMapping& table, std::string_view key) {
+    std::string database_symbol_name(const DatabaseLibrary& library, const database_library::TableMapping& table, std::string_view key) {
         if (library.globally_unique_keys.value_or(false)) {
-            return sanitize_database_key(key);
+            return database_library::sanitize_key(key);
         }
-        return table.name + "/" + sanitize_database_key(key);
+        return table.name + "/" + database_library::sanitize_key(key);
     }
 
     std::vector<Error> database_mapping_problems(const DatabaseLibrary& library) {
@@ -178,7 +178,7 @@ namespace kicad {
             }
         }
 
-        const auto source_record = object_of<DatabaseSource>([](ObjectReader& r, DatabaseSource& v) {
+        const auto source_record = object_of<database_library::Source>([](ObjectReader& r, database_library::Source& v) {
             r.optional("type", v.type, any_string);
             r.optional("dsn", v.dsn, any_string);
             r.optional("username", v.username, any_string);
@@ -187,12 +187,12 @@ namespace kicad {
             r.optional("timeout_seconds", v.timeout_seconds, integer);
         });
 
-        const auto cache_record = object_of<DatabaseCache>([](ObjectReader& r, DatabaseCache& v) {
+        const auto cache_record = object_of<database_library::Cache>([](ObjectReader& r, database_library::Cache& v) {
             r.optional("max_size", v.max_size, integer);
             r.optional("max_age", v.max_age, integer);
         });
 
-        const auto properties_record = object_of<DatabaseProperties>([](ObjectReader& r, DatabaseProperties& v) {
+        const auto properties_record = object_of<database_library::Properties>([](ObjectReader& r, database_library::Properties& v) {
             r.optional("description", v.description, any_string);
             r.optional("footprint_filters", v.footprint_filters, any_string);
             r.optional("keywords", v.keywords, any_string);
@@ -201,7 +201,7 @@ namespace kicad {
             r.optional("exclude_from_board", v.exclude_from_board, any_string);
         });
 
-        const auto field_record = object_of<DatabaseFieldMapping>([](ObjectReader& r, DatabaseFieldMapping& v) {
+        const auto field_record = object_of<database_library::FieldMapping>([](ObjectReader& r, database_library::FieldMapping& v) {
             read_member(r, "column", v.column, any_string);
             read_member(r, "name", v.name, any_string);
             r.optional("visible_on_add", v.visible_on_add, boolean);
@@ -210,7 +210,7 @@ namespace kicad {
             r.optional("inherit_properties", v.inherit_properties, boolean);
         });
 
-        const auto table_record = object_of<DatabaseTableMapping>([](ObjectReader& r, DatabaseTableMapping& v) {
+        const auto table_record = object_of<database_library::TableMapping>([](ObjectReader& r, database_library::TableMapping& v) {
             read_member(r, "name", v.name, any_string);
             read_member(r, "table", v.table, any_string);
             read_member(r, "key", v.key, any_string);
@@ -235,7 +235,7 @@ namespace kicad {
             if (ctx.lenient() && out.is_newer_version()) {
                 ctx.report(ErrorCode::UnsupportedVersion, "/meta/version",
                            "schema version " + std::to_string(out.version) + " is newer than the newest supported version " +
-                               std::to_string(database_library_versions::current));
+                               std::to_string(database_library::versions::current));
             }
             out.meta_extra = m.finish();
             out.meta_extra.erase("version");
@@ -245,7 +245,7 @@ namespace kicad {
         /// ordinary field mappings.  Each record's column is transferred to the
         /// table's properties in fields order, so the last one wins, even over a
         /// property already present.  The records remain ordinary field mappings.
-        void upgrade_legacy_fields(DatabaseTableMapping& table) {
+        void upgrade_legacy_fields(database_library::TableMapping& table) {
             for (const auto& field : table.fields) {
                 if (field.name == legacy_description_field) {
                     table.properties.description = field.column;
@@ -284,7 +284,7 @@ namespace kicad {
         if (ctx.failed()) {
             return std::unexpected(*ctx.fatal());
         }
-        if (out.version == database_library_versions::legacy) {
+        if (out.version == database_library::versions::legacy) {
             for (auto& table : out.libraries) {
                 upgrade_legacy_fields(table);
             }
@@ -359,7 +359,7 @@ namespace kicad {
             w.required(key, value);
         }
 
-        Json encode_source(WriteContext& ctx, const DatabaseSource& v, bool omit_password) {
+        Json encode_source(WriteContext& ctx, const database_library::Source& v, bool omit_password) {
             ObjectWriter w(ctx, "/source", v.extra);
             w.optional("type", v.type);
             w.optional("dsn", v.dsn);
@@ -374,14 +374,14 @@ namespace kicad {
             return out;
         }
 
-        Json encode_cache(WriteContext& ctx, const DatabaseCache& v) {
+        Json encode_cache(WriteContext& ctx, const database_library::Cache& v) {
             ObjectWriter w(ctx, "/cache", v.extra);
             w.optional("max_size", v.max_size);
             w.optional("max_age", v.max_age);
             return w.take();
         }
 
-        Json encode_properties(WriteContext& ctx, const std::string& path, const DatabaseProperties& v) {
+        Json encode_properties(WriteContext& ctx, const std::string& path, const database_library::Properties& v) {
             ObjectWriter w(ctx, path, v.extra);
             w.optional("description", v.description);
             w.optional("footprint_filters", v.footprint_filters);
@@ -392,7 +392,7 @@ namespace kicad {
             return w.take();
         }
 
-        Json encode_field(WriteContext& ctx, const std::string& path, const DatabaseFieldMapping& v) {
+        Json encode_field(WriteContext& ctx, const std::string& path, const database_library::FieldMapping& v) {
             ObjectWriter w(ctx, path, v.extra);
             write_member(w, v.extra, "column", v.column.empty(), v.column);
             write_member(w, v.extra, "name", v.name.empty(), v.name);
@@ -403,7 +403,7 @@ namespace kicad {
             return w.take();
         }
 
-        Json encode_table(WriteContext& ctx, const std::string& path, const DatabaseTableMapping& v) {
+        Json encode_table(WriteContext& ctx, const std::string& path, const database_library::TableMapping& v) {
             ObjectWriter w(ctx, path, v.extra);
             write_member(w, v.extra, "name", v.name.empty(), v.name);
             write_member(w, v.extra, "table", v.table.empty(), v.table);
@@ -411,7 +411,8 @@ namespace kicad {
             write_member(w, v.extra, "symbols", v.symbols.empty(), v.symbols);
             write_member(w, v.extra, "footprints", v.footprints.empty(), v.footprints);
             w.optional("pins", v.pins);
-            write_member(w, v.extra, "properties", v.properties == DatabaseProperties{}, encode_properties(ctx, child_path(path, "properties"), v.properties));
+            write_member(w, v.extra, "properties", v.properties == database_library::Properties{},
+                         encode_properties(ctx, child_path(path, "properties"), v.properties));
             Json fields = Json::array();
             const std::string fields_path = child_path(path, "fields");
             for (std::size_t i = 0; i < v.fields.size(); ++i) {
@@ -424,7 +425,7 @@ namespace kicad {
         Result<Json> encode_database_library(const DatabaseLibrary& library, bool omit_password) {
             WriteContext ctx;
             ObjectWriter meta(ctx, "/meta", library.meta_extra);
-            meta.required("version", database_library_versions::current);
+            meta.required("version", database_library::versions::current);
             meta.optional("filename", library.filename);
             Json libraries = Json::array();
             for (std::size_t i = 0; i < library.libraries.size(); ++i) {
@@ -434,9 +435,9 @@ namespace kicad {
             root.required("meta", meta.take());
             root.optional("name", library.name);
             root.optional("description", library.description);
-            write_member(root, library.extra, "source", library.source == DatabaseSource{}, encode_source(ctx, library.source, omit_password));
+            write_member(root, library.extra, "source", library.source == database_library::Source{}, encode_source(ctx, library.source, omit_password));
             write_member(root, library.extra, "libraries", library.libraries.empty(), libraries);
-            write_member(root, library.extra, "cache", library.cache == DatabaseCache{}, encode_cache(ctx, library.cache));
+            write_member(root, library.extra, "cache", library.cache == database_library::Cache{}, encode_cache(ctx, library.cache));
             root.optional("globally_unique_keys", library.globally_unique_keys);
             if (ctx.failed()) {
                 return std::unexpected(*ctx.error());
@@ -474,14 +475,14 @@ namespace kicad {
                 return std::nullopt;
             }
             const std::string declared = "/meta/version: schema version " + std::to_string(library.version) + " is newer than the newest supported version " +
-                                         std::to_string(database_library_versions::current);
+                                         std::to_string(database_library::versions::current);
             if (!allow_downgrade) {
                 return Error{ErrorCode::UnsupportedVersion, declared + "; writing would discard information"};
             }
             if (has_extension_material(library)) {
                 return Error{
                     ErrorCode::ConversionRefused, declared + ", and it holds members this library does not interpret, so rewriting it as version " +
-                                                      std::to_string(database_library_versions::current) + " cannot be shown to be lossless"};
+                                                      std::to_string(database_library::versions::current) + " cannot be shown to be lossless"};
             }
             return std::nullopt;
         }
@@ -554,7 +555,7 @@ namespace kicad {
             const auto existing = read_database_library(p, ReadOptions{.validation = Validation::Lenient});
             return existing ? std::optional(existing->value.version) : std::nullopt;
         };
-        if (auto error = detail::existing_version_problem(path, "database library", "schema", database_library_versions::current,
+        if (auto error = detail::existing_version_problem(path, "database library", "schema", database_library::versions::current,
                                                           options.allow_version_downgrade, existing_version)) {
             return std::unexpected(*error);
         }

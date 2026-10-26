@@ -10,10 +10,10 @@
 #include "kicad/common.hpp"
 #include "kicad/custom_rules/constraint.hpp"
 
-namespace kicad {
+namespace kicad::custom_rules {
 
     /// What a valid condition or assertion expression refers to.
-    struct DrcExpressionInfo {
+    struct ExpressionInfo {
         /// The expression names `B` (including `B.Parent`).
         bool refers_to_b = false;
         /// The expression names the pair object `AB`.
@@ -27,7 +27,7 @@ namespace kicad {
         /// comparisons or arithmetic with unlike units.
         std::vector<std::string> warnings;
 
-        friend bool operator==(const DrcExpressionInfo&, const DrcExpressionInfo&) = default;
+        friend bool operator==(const ExpressionInfo&, const ExpressionInfo&) = default;
     };
 
     /// Check the syntax of a condition or assertion expression (the text of the
@@ -39,9 +39,9 @@ namespace kicad {
     /// in any other string it is literal text.  Function arguments are not checked, as KiCad does not check
     /// them statically; mismatches are listed in `warnings`.  An empty or blank
     /// expression is valid (unconditional).
-    [[nodiscard]] Result<DrcExpressionInfo> check_drc_expression(std::string_view expression);
+    [[nodiscard]] Result<ExpressionInfo> check_expression(std::string_view expression);
 
-    enum class DrcDimension {
+    enum class Dimension {
         None,    ///< A plain number.
         Length,  ///< Millimetres (mm, mil, in).
         Time,    ///< Picoseconds (fs, ps).
@@ -49,14 +49,14 @@ namespace kicad {
     };
 
     /// What a constraint value expression computes.
-    struct DrcValueInfo {
+    struct ValueInfo {
         /// The result is numeric.  Strings, comparisons, Booleans, properties,
         /// functions, `null` and text variables are accepted but not numeric.
         bool numeric = false;
         /// The dimension of a numeric result; std::nullopt when it is not one of
         /// the four (e.g. a length squared) or cannot be told (unlike units were
         /// combined).
-        std::optional<DrcDimension> dimension;
+        std::optional<Dimension> dimension;
         /// The value in the dimension's unit; std::nullopt when it cannot be
         /// determined (not numeric, units inferred for a bare number, or the
         /// dimension is unknown).
@@ -72,30 +72,30 @@ namespace kicad {
         /// The whole expression is one unscaled number such as `0`, `1.5`, `(1)`
         /// or `+1`.  Unary minus adds an operand, so `-1` is not a lone number.
         bool lone_number = false;
-        /// As DrcExpressionInfo::has_text_variables.
+        /// As ExpressionInfo::has_text_variables.
         bool has_text_variables = false;
-        /// As DrcExpressionInfo::warnings.
+        /// As ExpressionInfo::warnings.
         std::vector<std::string> warnings;
 
-        friend bool operator==(const DrcValueInfo&, const DrcValueInfo&) = default;
+        friend bool operator==(const ValueInfo&, const ValueInfo&) = default;
     };
 
     /// Analyse a value expression such as "0.2mm", "5mil", "1.5mm + 2mm" or
     /// "(1mm + 2mm) * 2": numbers start with a digit and have no exponent; units
     /// are mm, mil, in, deg, fs and ps (lower case).  Fails only on syntax errors
     /// and unknown names.
-    [[nodiscard]] Result<DrcValueInfo> analyze_drc_value(std::string_view expression);
+    [[nodiscard]] Result<ValueInfo> analyze_value(std::string_view expression);
 
     /// Check a value expression for a numeric constraint type as KiCad's reader
     /// does: unitless types refuse every unit, only length, net_chain_length,
     /// stub_length and skew accept time units, and the other types refuse a lone
     /// unscaled number ("missing units").  No final dimension is enforced.
-    [[nodiscard]] Result<DrcValueInfo> check_drc_value(DrcConstraintType type, std::string_view expression);
+    [[nodiscard]] Result<ValueInfo> check_value(ConstraintType type, std::string_view expression);
 
     /// Semantic findings for a value KiCad accepts: a non-numeric result, an
     /// inferred unit, a value without a unit (any general-evaluator type), a
     /// value with the wrong dimension for a length or time constraint, and the
     /// expression's own warnings.
-    [[nodiscard]] std::vector<std::string> drc_value_diagnostics(DrcConstraintType type, const DrcValueInfo& info);
+    [[nodiscard]] std::vector<std::string> value_diagnostics(ConstraintType type, const ValueInfo& info);
 
-}  // namespace kicad
+}  // namespace kicad::custom_rules

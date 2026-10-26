@@ -3,11 +3,11 @@
 
 #include <cstdint>
 
-namespace kicad {
+namespace kicad::jobset {
 
     /// The schema version written by this library.
-    namespace jobset_versions {
+    namespace versions {
         inline constexpr std::int64_t current = 1;
-    }  // namespace jobset_versions
+    }  // namespace versions
 
-}  // namespace kicad
+}  // namespace kicad::jobset

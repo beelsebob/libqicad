@@ -149,7 +149,7 @@ TEST_CASE("layout: new and removed children") {
     REQUIRE_OK(board);
 
     // A new net goes beside the other nets, indented like them.
-    board->nets.push_back(kicad::NetDefinition{3, "/SIG"});
+    board->nets.push_back(kicad::board::NetDefinition{3, "/SIG"});
     REQUIRE_OK(kicad::write_board(path, *board));
     std::string after = read_file(path);
     CHECK_EQ(changed_lines(before, after), std::size_t{1});
@@ -162,7 +162,8 @@ TEST_CASE("layout: new and removed children") {
     CHECK(read_file(path) == before);
 
     // Removing a whole footprint removes only its lines.
-    const auto footprint = std::ranges::find_if(board->items, [](const kicad::BoardItem& item) { return std::holds_alternative<kicad::Footprint>(item); });
+    const auto footprint =
+        std::ranges::find_if(board->items, [](const kicad::board::Item& item) { return std::holds_alternative<kicad::board::Footprint>(item); });
     REQUIRE(footprint != board->items.end());
     board->items.erase(footprint);
     REQUIRE_OK(kicad::write_board(path, *board));
@@ -195,7 +196,7 @@ TEST_CASE("layout: newline convention and final newline are kept") {
     const fs::path path = saved_board(dir, to_crlf(read_file(data / "full.kicad_pcb")));
     auto board = kicad::read_board(path);
     REQUIRE_OK(board);
-    board->nets.push_back(kicad::NetDefinition{3, "/SIG"});
+    board->nets.push_back(kicad::board::NetDefinition{3, "/SIG"});
     board->title_block->title = "CRLF";
     REQUIRE_OK(kicad::write_board(path, *board));
     const std::string after = read_file(path);
@@ -284,7 +285,7 @@ TEST_CASE("layout: new JSON members follow the file's indentation") {
     REQUIRE_OK(jobset);
     REQUIRE_OK(kicad::write_jobset(path, *jobset));
     const std::string before = read_file(path);
-    std::get<kicad::Job>(jobset->jobs[0]).description = "Changed";
+    std::get<kicad::jobset::Job>(jobset->jobs[0]).description = "Changed";
     REQUIRE_OK(kicad::write_jobset(path, *jobset));
     CHECK_EQ(changed_lines(before, read_file(path)), std::size_t{2});
     CHECK(read_file(path).find("      \"description\": \"Changed\",\n") != std::string::npos);
@@ -297,8 +298,8 @@ TEST_CASE("layout: a reordering in the model is honoured") {
     REQUIRE_OK(board);
     // Move the first via before the first segment: the order of different
     // kinds of item is the board's own, not the file's.
-    const auto segment = std::ranges::find_if(board->items, [](const kicad::BoardItem& item) { return std::holds_alternative<kicad::Segment>(item); });
-    const auto via = std::ranges::find_if(board->items, [](const kicad::BoardItem& item) { return std::holds_alternative<kicad::Via>(item); });
+    const auto segment = std::ranges::find_if(board->items, [](const kicad::board::Item& item) { return std::holds_alternative<kicad::board::Segment>(item); });
+    const auto via = std::ranges::find_if(board->items, [](const kicad::board::Item& item) { return std::holds_alternative<kicad::board::Via>(item); });
     REQUIRE(segment != board->items.end());
     REQUIRE(via != board->items.end());
     REQUIRE(segment < via);
@@ -411,7 +412,7 @@ namespace {
 
 TEST_CASE("layout: new files put each semantically distinct item on its own line") {
     TempDir dir;
-    using kicad::LibraryTableKind;
+    using kicad::library_table::Kind;
     CHECK(one_list_per_line(written_fresh(
         dir, "full.kicad_pcb", [](const fs::path& p) { return kicad::read_board(p); },
         [](const fs::path& p, const auto& m) { return kicad::write_board(p, m); })));
@@ -431,10 +432,10 @@ TEST_CASE("layout: new files put each semantically distinct item on its own line
         dir, "full.kicad_wks", [](const fs::path& p) { return kicad::read_worksheet(p); },
         [](const fs::path& p, const auto& m) { return kicad::write_worksheet(p, m); })));
     CHECK(one_list_per_line(written_fresh(
-        dir, "fp-lib-table", [](const fs::path& p) { return kicad::read_library_table(p, LibraryTableKind::Footprint); },
+        dir, "fp-lib-table", [](const fs::path& p) { return kicad::read_library_table(p, Kind::Footprint); },
         [](const fs::path& p, const auto& m) { return kicad::write_library_table(p, m); })));
     CHECK(one_list_per_line(written_fresh(
-        dir, "sym-lib-table", [](const fs::path& p) { return kicad::read_library_table(p, LibraryTableKind::Symbol); },
+        dir, "sym-lib-table", [](const fs::path& p) { return kicad::read_library_table(p, Kind::Symbol); },
         [](const fs::path& p, const auto& m) { return kicad::write_library_table(p, m); })));
 
     CHECK(one_member_per_line(written_fresh(
@@ -459,9 +460,9 @@ TEST_CASE("layout: a new item is laid out like its siblings") {
     REQUIRE_OK(board);
     // A moved copy of an existing via takes the layout of the vias beside
     // it (here one line, with the uuid on a second), not the canonical one.
-    const auto via = std::ranges::find_if(board->items, [](const kicad::BoardItem& item) { return std::holds_alternative<kicad::Via>(item); });
+    const auto via = std::ranges::find_if(board->items, [](const kicad::board::Item& item) { return std::holds_alternative<kicad::board::Via>(item); });
     REQUIRE(via != board->items.end());
-    auto copy = std::get<kicad::Via>(*via);
+    auto copy = std::get<kicad::board::Via>(*via);
     copy.at = {42, 43};
     copy.uuid = kicad::Uuid("0b6b1f9a-9999-4c1e-8b7a-000000000001");
     board->items.insert(via + 1, copy);
@@ -485,11 +486,11 @@ TEST_CASE("layout: a new item of a new kind is readable and takes the file's ind
     write_file(path, text);
     auto board = kicad::read_board(path);
     REQUIRE_OK(board);
-    kicad::Via via;
+    kicad::board::Via via;
     via.at = {10, 0};
     via.size = 0.3;
     via.drill = 0.1;
-    via.layers = kicad::ViaLayers{"F.Cu", "B.Cu"};
+    via.layers = kicad::board::ViaLayers{"F.Cu", "B.Cu"};
     via.uuid = kicad::Uuid("0b6b1f9a-9999-4c1e-8b7a-000000000002");
     board->items.emplace_back(via);
     REQUIRE_OK(kicad::write_board(path, *board));

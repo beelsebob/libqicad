@@ -24,7 +24,7 @@ namespace kicad::detail::pcb {
         /// Board forms on top of the shared list builders.
         class Encoder : public sx::Encoder {
         public:
-            List net(const NetRef& n) {
+            List net(const board::NetRef& n) {
                 if (n.code) {
                     fail(ErrorCode::ConversionRefused, "net code " + std::to_string(*n.code) +
                                                            " is an unresolved legacy reference with no current representation (written as (net " +
@@ -33,7 +33,7 @@ namespace kicad::detail::pcb {
                 return string_form("net", n.name);
             }
 
-            List reference_point(const ReferencePoint& p) {
+            List reference_point(const board::ReferencePoint& p) {
                 List l("point");
                 l.add(point_form("at", p.at));
                 opt_number(l, "size", p.size);
@@ -44,7 +44,7 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
-            List fill(const Fill& f) {
+            List fill(const board::Fill& f) {
                 List l("fill");
                 if (f.type) {
                     static constexpr std::array<std::string_view, 5> names = {"yes", "no", "hatch", "reverse_hatch", "cross_hatch"};
@@ -54,7 +54,7 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
-            void text_attributes(List& l, const TextAttributes& t) {
+            void text_attributes(List& l, const board::TextAttributes& t) {
                 if (t.at) {
                     l.add(placement(*t.at));
                 }
@@ -68,7 +68,7 @@ namespace kicad::detail::pcb {
                 }
             }
 
-            List graphic(const Graphic& g, std::string_view prefix) {
+            List graphic(const board::Graphic& g, std::string_view prefix) {
                 static constexpr std::array<std::string_view, 8> kinds = {"line", "rect", "circle", "arc", "poly", "curve", "ellipse", "ellipse_arc"};
                 List l(std::string(prefix) + pick(kinds, g.shape));
                 opt_point(l, "start", g.start);
@@ -100,7 +100,7 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
-            List pad(const Pad& p) {
+            List pad(const board::Pad& p) {
                 static constexpr std::array<std::string_view, 4> types = {"thru_hole", "smd", "connect", "np_thru_hole"};
                 static constexpr std::array<std::string_view, 6> shapes = {"circle", "rect", "oval", "trapezoid", "roundrect", "custom"};
                 List l("pad");
@@ -158,7 +158,7 @@ namespace kicad::detail::pcb {
                 opt_number(l, "die_delay", p.die_delay);
                 if (p.legacy_die_delay_length) {
                     fail(ErrorCode::ConversionRefused, "pad \"" + p.number + "\" has a die_delay length from a file before format " +
-                                                           std::to_string(pcb_versions::die_delay_time) +
+                                                           std::to_string(board::versions::die_delay_time) +
                                                            ", which has no current representation (the current die_delay is a time)");
                 }
                 opt_number(l, "solder_mask_margin", p.solder_mask_margin);
@@ -172,7 +172,7 @@ namespace kicad::detail::pcb {
                 opt_number(l, "thermal_bridge_width", p.thermal_bridge_width);
                 opt_number(l, "thermal_bridge_angle", p.thermal_bridge_angle);
                 opt_number(l, "thermal_gap", p.thermal_gap);
-                const auto span = [&](std::string head, const std::optional<LayerSpanDrill>& d) {
+                const auto span = [&](std::string head, const std::optional<board::LayerSpanDrill>& d) {
                     if (!d) {
                         return;
                     }
@@ -189,7 +189,7 @@ namespace kicad::detail::pcb {
                 };
                 span("backdrill", p.backdrill);
                 span("tertiary_drill", p.tertiary_drill);
-                const auto machining = [&](std::string head, const std::optional<PostMachining>& m) {
+                const auto machining = [&](std::string head, const std::optional<board::PostMachining>& m) {
                     if (!m) {
                         return;
                     }
@@ -225,7 +225,7 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
-            List zone(const Zone& z) {
+            List zone(const board::Zone& z) {
                 List l("zone");
                 if (z.net) {
                     l.add(net(*z.net));
@@ -260,10 +260,10 @@ namespace kicad::detail::pcb {
                 opt_number(l, "min_thickness", z.min_thickness);
                 if (z.keepout) {
                     List k("keepout");
-                    const auto rule = [&k](std::string name, const std::optional<KeepoutRule>& r) {
+                    const auto rule = [&k](std::string name, const std::optional<board::KeepoutRule>& r) {
                         if (r) {
                             List entry(std::move(name));
-                            entry.symbol(*r == KeepoutRule::Allowed ? "allowed" : "not_allowed");
+                            entry.symbol(*r == board::KeepoutRule::Allowed ? "allowed" : "not_allowed");
                             k.add(std::move(entry));
                         }
                     };
@@ -320,7 +320,7 @@ namespace kicad::detail::pcb {
                 extra(l, t.extra);
             }
 
-            List segment(const Segment& s) {
+            List segment(const board::Segment& s) {
                 List l("segment");
                 l.add(point_form("start", s.start));
                 l.add(point_form("end", s.end));
@@ -328,7 +328,7 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
-            List track_arc(const TrackArc& a) {
+            List track_arc(const board::TrackArc& a) {
                 List l("arc");
                 l.add(point_form("start", a.start));
                 l.add(point_form("mid", a.mid));
@@ -337,7 +337,7 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
-            List via(const Via& v) {
+            List via(const board::Via& v) {
                 List l("via");
                 static constexpr std::array<std::string_view, 4> types = {"", "blind", "buried", "micro"};
                 if (auto type = pick(types, v.type); !type.empty()) {
@@ -369,7 +369,7 @@ namespace kicad::detail::pcb {
             /// written format's `at` placement: text angles become absolute and zone
             /// outlines board coordinates.  Records a failure when that is not
             /// possible.
-            Footprint legacy_frame(Footprint f) {
+            board::Footprint legacy_frame(board::Footprint f) {
                 const std::string what = "footprint \"" + f.lib_id + "\"";
                 // Text boxes kept in the legacy frame of the placement they were read
                 // with stay valid only under that same placement.
@@ -383,7 +383,7 @@ namespace kicad::detail::pcb {
                 if (!f.transform) {
                     return f;
                 }
-                const FootprintTransform t = *f.transform;
+                const board::FootprintTransform t = *f.transform;
                 if (t.scale != Point{1.0, 1.0}) {
                     fail(ErrorCode::ConversionRefused, what + " has a non-unit transform scale, which (at X Y [ANGLE]) placement cannot express");
                     return f;
@@ -431,20 +431,20 @@ namespace kicad::detail::pcb {
                         }
                     }
                 };
-                const auto absolute = [&](TextAttributes& a) {
+                const auto absolute = [&](board::TextAttributes& a) {
                     if (a.at && t.rotate != 0.0) {
                         const double angle = a.at->angle.value_or(0.0) + t.rotate;
                         a.at->angle = angle == 0.0 ? std::optional<double>{} : std::optional<double>{angle};
                     }
                 };
                 for (auto& item : f.items) {
-                    if (auto* text = std::get_if<FootprintText>(&item)) {
+                    if (auto* text = std::get_if<board::FootprintText>(&item)) {
                         absolute(text->attributes);
-                    } else if (auto* property = std::get_if<FootprintProperty>(&item)) {
+                    } else if (auto* property = std::get_if<board::FootprintProperty>(&item)) {
                         absolute(property->attributes);
-                    } else if (auto* zone = std::get_if<Zone>(&item)) {
-                        const bool all_mappable = std::ranges::all_of(zone->polygons, [&](const ZonePolygon& p) { return mappable(p.pts); }) &&
-                                                  std::ranges::all_of(zone->filled_polygons, [&](const FilledPolygon& p) { return mappable(p.pts); });
+                    } else if (auto* zone = std::get_if<board::Zone>(&item)) {
+                        const bool all_mappable = std::ranges::all_of(zone->polygons, [&](const board::ZonePolygon& p) { return mappable(p.pts); }) &&
+                                                  std::ranges::all_of(zone->filled_polygons, [&](const board::FilledPolygon& p) { return mappable(p.pts); });
                         if (!all_mappable) {
                             if (!kept_frame) {
                                 fail(ErrorCode::ConversionRefused, what +
@@ -459,7 +459,7 @@ namespace kicad::detail::pcb {
                         for (auto& poly : zone->filled_polygons) {
                             to_board(poly.pts);
                         }
-                    } else if (auto* point = std::get_if<ReferencePoint>(&item)) {
+                    } else if (auto* point = std::get_if<board::ReferencePoint>(&item)) {
                         const Point turned = rotate(point->at, Point{}, t.rotate);
                         point->at = Point{turned.x + t.translate.x, turned.y + t.translate.y};
                     } else if (const auto* node = std::get_if<sexpr::Node>(&item);
@@ -472,8 +472,8 @@ namespace kicad::detail::pcb {
 
             /// `standalone`: a footprint file's root, which declares its own version
             /// (in a board, the board version governs and none is written).
-            List footprint(const Footprint& source, bool standalone) {
-                const Footprint f = legacy_frame(source);
+            List footprint(const board::Footprint& source, bool standalone) {
+                const board::Footprint f = legacy_frame(source);
                 if (const auto colon = f.lib_id.find(':'); colon != std::string::npos && f.lib_id.find(':', colon + 1) != std::string::npos) {
                     fail(ErrorCode::InvalidValue, "footprint \"" + f.lib_id +
                                                       "\": the first colon separates the library from the item name, "
@@ -558,14 +558,14 @@ namespace kicad::detail::pcb {
                     std::visit(
                         [&](const auto& v) {
                             using T = std::decay_t<decltype(v)>;
-                            if constexpr (std::is_same_v<T, FootprintProperty>) {
+                            if constexpr (std::is_same_v<T, board::FootprintProperty>) {
                                 List p("property");
                                 p.string(v.name);
                                 p.string(v.value);
                                 text_attributes(p, v.attributes);
                                 extra(p, v.extra);
                                 l.add(std::move(p));
-                            } else if constexpr (std::is_same_v<T, FootprintText>) {
+                            } else if constexpr (std::is_same_v<T, board::FootprintText>) {
                                 static constexpr std::array<std::string_view, 3> roles = {"reference", "value", "user"};
                                 List t("fp_text");
                                 t.symbol(pick(roles, v.role));
@@ -573,19 +573,19 @@ namespace kicad::detail::pcb {
                                 text_attributes(t, v.attributes);
                                 extra(t, v.extra);
                                 l.add(std::move(t));
-                            } else if constexpr (std::is_same_v<T, Graphic>) {
+                            } else if constexpr (std::is_same_v<T, board::Graphic>) {
                                 l.add(graphic(v, "fp_"));
-                            } else if constexpr (std::is_same_v<T, Pad>) {
+                            } else if constexpr (std::is_same_v<T, board::Pad>) {
                                 l.add(pad(v));
-                            } else if constexpr (std::is_same_v<T, Zone>) {
+                            } else if constexpr (std::is_same_v<T, board::Zone>) {
                                 l.add(zone(v));
                             } else if constexpr (std::is_same_v<T, Group>) {
                                 l.add(group(v));
-                            } else if constexpr (std::is_same_v<T, Model3D>) {
+                            } else if constexpr (std::is_same_v<T, board::Model3D>) {
                                 l.add(model(v));
-                            } else if constexpr (std::is_same_v<T, FootprintVariant>) {
+                            } else if constexpr (std::is_same_v<T, board::FootprintVariant>) {
                                 l.add(variant(v));
-                            } else if constexpr (std::is_same_v<T, ReferencePoint>) {
+                            } else if constexpr (std::is_same_v<T, board::ReferencePoint>) {
                                 l.add(reference_point(v));
                             } else {
                                 l.add(v);
@@ -603,7 +603,7 @@ namespace kicad::detail::pcb {
                 }
             }
 
-            List vector3(std::string head, const Vector3& v) {
+            List vector3(std::string head, const board::Vector3& v) {
                 List xyz("xyz");
                 num(xyz, v.x);
                 num(xyz, v.y);
@@ -613,7 +613,7 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
-            List model(const Model3D& m) {
+            List model(const board::Model3D& m) {
                 List l("model");
                 l.string(m.path);
                 opt_bool(l, "hide", m.hide);
@@ -631,7 +631,7 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
-            static List variant(const FootprintVariant& v) {
+            static List variant(const board::FootprintVariant& v) {
                 List l("variant");
                 l.add(string_form("name", v.name));
                 opt_bool(l, "dnp", v.dnp);
@@ -655,7 +655,7 @@ namespace kicad::detail::pcb {
             const auto refuse = [](const std::string& what, std::int64_t milestone) {
                 return Error{
                     ErrorCode::ConversionRefused,
-                    what + " belongs to format " + std::to_string(milestone) + " and cannot be written in format " + std::to_string(pcb_versions::current)};
+                    what + " belongs to format " + std::to_string(milestone) + " and cannot be written in format " + std::to_string(board::versions::current)};
             };
             const auto child_with = [&l](std::string_view head, std::string_view value) {
                 return std::ranges::any_of(l.args, [&](const Node& n) {
@@ -666,57 +666,57 @@ namespace kicad::detail::pcb {
             const std::string& h = l.head;
             const std::string form = "(" + h + " ...)";
             if (h == "custom_property") {
-                return refuse(form, pcb_versions::custom_properties);
+                return refuse(form, board::versions::custom_properties);
             }
             if ((h == "start_shape" || h == "end_shape") && (parent.starts_with("gr_") || parent.starts_with("fp_"))) {
-                return refuse("a graphic line ending " + form, pcb_versions::line_endings);
+                return refuse("a graphic line ending " + form, board::versions::line_endings);
             }
             if (h == "sim_electrical_type" && parent == "pad") {
-                return refuse("pad " + form, pcb_versions::pad_simulation);
+                return refuse("pad " + form, board::versions::pad_simulation);
             }
             if (h == "knockout" && parent == "table_cell") {
-                return refuse("table-cell " + form, pcb_versions::cell_knockout);
+                return refuse("table-cell " + form, board::versions::cell_knockout);
             }
             if (in_setup && (h == "dielectric_model" || h == "spec_frequency")) {
-                return refuse("stackup " + form, pcb_versions::dielectric_models);
+                return refuse("stackup " + form, board::versions::dielectric_models);
             }
             if (h == "generated" && child_with("type", "via_stitch")) {
-                return refuse("a via_stitch generator", pcb_versions::via_stitching);
+                return refuse("a via_stitch generator", board::versions::via_stitching);
             }
             if (h == "generated" && child_with("type", "via_stack")) {
-                return refuse("a via_stack generator", pcb_versions::via_stacks);
+                return refuse("a via_stack generator", board::versions::via_stacks);
             }
             if (h == "link" && parent == "placement") {
-                return refuse("a placement-rule area " + form, pcb_versions::placement_links);
+                return refuse("a placement-rule area " + form, board::versions::placement_links);
             }
             if (h == "model" && !l.args.empty() && l.args[0].is_list() && l.args[0].list().head == "type") {
-                return refuse("a typed 3D body", pcb_versions::extruded_bodies);
+                return refuse("a typed 3D body", board::versions::extruded_bodies);
             }
             if (h.ends_with("_ellipse") || h.ends_with("_ellipse_arc")) {
-                return refuse("an ellipse " + form, pcb_versions::ellipses);
+                return refuse("an ellipse " + form, board::versions::ellipses);
             }
             if (h == "fill" && parent == "zone" && child_with("mode", "thieving")) {
-                return refuse("copper thieving fill", pcb_versions::copper_thieving);
+                return refuse("copper thieving fill", board::versions::copper_thieving);
             }
             if (h == "net_chains") {
-                return refuse(form, pcb_versions::net_chains);
+                return refuse(form, board::versions::net_chains);
             }
             if (h == "constraint") {
-                return refuse(form, pcb_versions::constraints);
+                return refuse(form, board::versions::constraints);
             }
             if (h == "grid_item") {
-                return refuse(form, pcb_versions::grid_items);
+                return refuse(form, board::versions::grid_items);
             }
             if (h == "drill_chart" || h == "drill_map") {
-                return refuse(form, pcb_versions::drill_charts);
+                return refuse(form, board::versions::drill_charts);
             }
             if (h == "height" && parent == "footprint") {
-                return refuse("footprint " + form, pcb_versions::footprint_height);
+                return refuse("footprint " + form, board::versions::footprint_height);
             }
             if ((h == "attr" && parent == "footprint" &&
                  std::ranges::any_of(l.args, [](const Node& n) { return n.is_atom() && n.atom().value == "exclude_from_sim"; })) ||
                 (h == "exclude_from_sim" && parent == "variant")) {
-                return refuse("exclude_from_sim", pcb_versions::exclude_from_sim);
+                return refuse("exclude_from_sim", board::versions::exclude_from_sim);
             }
             for (const auto& a : l.args) {
                 if (a.is_list()) {
@@ -741,8 +741,8 @@ namespace kicad::detail::pcb {
                 } else if (a.is_atom() && !a.atom().quoted && a.atom().value != "|" && a.atom().value.find('|') != std::string::npos) {
                     return Error{
                         ErrorCode::ConversionRefused, "(" + l.head + " ...): the unquoted atom " + a.atom().value + " (from content before format " +
-                                                          std::to_string(pcb_versions::bar_delimits_atoms) + ") would be split at '|' in format " +
-                                                          std::to_string(pcb_versions::current) + ", and quoting it would change its kind"};
+                                                          std::to_string(board::versions::bar_delimits_atoms) + ") would be split at '|' in format " +
+                                                          std::to_string(board::versions::current) + ", and quoting it would change its kind"};
                 }
             }
             return std::nullopt;
@@ -764,7 +764,7 @@ namespace kicad::detail::pcb {
         /// UUIDs, or a `library:` prefix on the name.  A group keeps its own UUID and
         /// those of its members, so that it stays meaningful.  UUIDs inside forms
         /// kept verbatim are not touched.
-        Footprint without_board_instance_data(Footprint f) {
+        board::Footprint without_board_instance_data(board::Footprint f) {
             if (const auto colon = f.lib_id.find(':'); colon != std::string::npos) {
                 f.lib_id.erase(0, colon + 1);
             }
@@ -786,20 +786,20 @@ namespace kicad::detail::pcb {
                 }
             };
             for (auto& item : f.items) {
-                if (auto* pad = std::get_if<Pad>(&item)) {
+                if (auto* pad = std::get_if<board::Pad>(&item)) {
                     pad->net.reset();
                     pad->pinfunction.reset();
                     pad->pintype.reset();
                     strip(pad->uuid);
-                } else if (auto* graphic = std::get_if<Graphic>(&item)) {
+                } else if (auto* graphic = std::get_if<board::Graphic>(&item)) {
                     graphic->net.reset();
                     strip(graphic->uuid);
-                } else if (auto* zone = std::get_if<Zone>(&item)) {
+                } else if (auto* zone = std::get_if<board::Zone>(&item)) {
                     zone->net.reset();
                     strip(zone->uuid);
-                } else if (auto* property = std::get_if<FootprintProperty>(&item)) {
+                } else if (auto* property = std::get_if<board::FootprintProperty>(&item)) {
                     strip(property->attributes.uuid);
-                } else if (auto* text = std::get_if<FootprintText>(&item)) {
+                } else if (auto* text = std::get_if<board::FootprintText>(&item)) {
                     strip(text->attributes.uuid);
                 }
             }
@@ -808,7 +808,7 @@ namespace kicad::detail::pcb {
 
     }  // namespace
 
-    Result<sexpr::List> encode_footprint_file(const Footprint& footprint, std::int64_t version, bool board_instance_data) {
+    Result<sexpr::List> encode_footprint_file(const board::Footprint& footprint, std::int64_t version, bool board_instance_data) {
         if (const auto colon = footprint.lib_id.find(':'); colon != std::string::npos && footprint.lib_id.find(':', colon + 1) != std::string::npos) {
             return std::unexpected(Error{
                 ErrorCode::InvalidValue, "footprint \"" + footprint.lib_id +
@@ -821,7 +821,7 @@ namespace kicad::detail::pcb {
                                                   "\" holds text boxes in the legacy frame of its placement, so it cannot be "
                                                   "written into a library without that placement"});
         }
-        Footprint f = board_instance_data ? footprint : without_board_instance_data(footprint);
+        board::Footprint f = board_instance_data ? footprint : without_board_instance_data(footprint);
         f.version = version;
         if (!f.generator) {
             f.generator = "kicad_rw";
@@ -892,21 +892,21 @@ namespace kicad::detail::pcb {
             std::visit(
                 [&](const auto& v) {
                     using T = std::decay_t<decltype(v)>;
-                    if constexpr (std::is_same_v<T, Footprint>) {
+                    if constexpr (std::is_same_v<T, board::Footprint>) {
                         root.add(e.footprint(v, /*standalone=*/false));
-                    } else if constexpr (std::is_same_v<T, Graphic>) {
+                    } else if constexpr (std::is_same_v<T, board::Graphic>) {
                         root.add(e.graphic(v, "gr_"));
-                    } else if constexpr (std::is_same_v<T, Segment>) {
+                    } else if constexpr (std::is_same_v<T, board::Segment>) {
                         root.add(e.segment(v));
-                    } else if constexpr (std::is_same_v<T, TrackArc>) {
+                    } else if constexpr (std::is_same_v<T, board::TrackArc>) {
                         root.add(e.track_arc(v));
-                    } else if constexpr (std::is_same_v<T, Via>) {
+                    } else if constexpr (std::is_same_v<T, board::Via>) {
                         root.add(e.via(v));
-                    } else if constexpr (std::is_same_v<T, Zone>) {
+                    } else if constexpr (std::is_same_v<T, board::Zone>) {
                         root.add(e.zone(v));
                     } else if constexpr (std::is_same_v<T, Group>) {
                         root.add(Encoder::group(v));
-                    } else if constexpr (std::is_same_v<T, ReferencePoint>) {
+                    } else if constexpr (std::is_same_v<T, board::ReferencePoint>) {
                         root.add(e.reference_point(v));
                     } else {
                         root.add(v);

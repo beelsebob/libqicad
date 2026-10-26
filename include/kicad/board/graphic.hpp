@@ -10,7 +10,7 @@
 #include "kicad/common.hpp"
 #include "kicad/drawing.hpp"
 
-namespace kicad {
+namespace kicad::board {
 
     enum class FillType {
         Yes,  ///< Solid (also the compatibility boolean `yes`).
@@ -69,4 +69,4 @@ namespace kicad {
         friend bool operator==(const Graphic&, const Graphic&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::board

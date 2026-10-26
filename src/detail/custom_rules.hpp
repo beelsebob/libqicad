@@ -27,7 +27,7 @@ namespace kicad::detail::dru {
     /// except on comment lines.
     std::string expand_text_variables(ParseContext& pc, std::string_view text, const std::map<std::string, std::string>& variables);
 
-    /// Encode a document declaring dru_versions::current.  Values that cannot be
+    /// Encode a document declaring custom_rules::versions::current.  Values that cannot be
     /// written fail; `violations` receives writer-policy problems (a negative
     /// spoke count, a return path without a layer or with undocumented options,
     /// a general-evaluator value with a number lacking a unit, members the

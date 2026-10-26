@@ -10,7 +10,7 @@
 #include "kicad/drawing.hpp"
 #include "kicad/sexpr.hpp"
 
-namespace kicad {
+namespace kicad::schematic {
 
     enum class EmbeddedFileType {
         Datasheet,
@@ -38,4 +38,4 @@ namespace kicad {
     /// (one without a name or of an unknown type, and comments).
     using EmbeddedFileEntry = std::variant<EmbeddedFile, sexpr::Node>;
 
-}  // namespace kicad
+}  // namespace kicad::schematic

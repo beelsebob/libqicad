@@ -20,7 +20,7 @@
 
 namespace kicad {
 
-    std::optional<std::string> SchSheet::sheet_name() const {
+    std::optional<std::string> schematic::Sheet::sheet_name() const {
         for (const auto& p : properties) {
             if (p.name == "Sheetname") {
                 return p.value;
@@ -29,7 +29,7 @@ namespace kicad {
         return std::nullopt;
     }
 
-    std::optional<std::string> SchSheet::sheet_file() const {
+    std::optional<std::string> schematic::Sheet::sheet_file() const {
         for (const auto& p : properties) {
             if (p.name == "Sheetfile") {
                 return p.value;
@@ -38,7 +38,8 @@ namespace kicad {
         return std::nullopt;
     }
 
-    std::optional<std::pair<std::int64_t, std::int64_t>> body_unit_and_style(const LibSymbol& symbol, const LibSymbolBody& body) {
+    std::optional<std::pair<std::int64_t, std::int64_t>> schematic::body_unit_and_style(const schematic::LibSymbol& symbol,
+                                                                                        const schematic::LibSymbolBody& body) {
         // LIBRARY-ID_UNIT_STYLE with decimal UNIT and STYLE.
         const std::string prefix = symbol.lib_id + "_";
         if (!body.name.starts_with(prefix)) {
@@ -86,7 +87,7 @@ namespace kicad::detail::sch {
 
         /// Before 20250318 a literal `~` meant an empty property or pin string.
         std::string untilde(const Ctx& c, std::string text) {
-            const std::int64_t literal = c.library ? sym_versions::literal_tilde : sch_versions::literal_tilde;
+            const std::int64_t literal = c.library ? symbol_library::versions::literal_tilde : schematic::versions::literal_tilde;
             if (c.version < literal && text == "~") {
                 return {};
             }
@@ -134,7 +135,7 @@ namespace kicad::detail::sch {
         /// fields; in symbol libraries library text, pin names and numbers, and the
         /// Value field (not text boxes, alternate names or other fields).
         std::string overbar_text(const Ctx& c, std::string text) {
-            const std::int64_t modern = c.library ? sym_versions::overbar_text : sch_versions::overbar_text;
+            const std::int64_t modern = c.library ? symbol_library::versions::overbar_text : schematic::versions::overbar_text;
             return c.version < modern ? convert_overbar(text, c.library) : text;
         }
 
@@ -169,14 +170,14 @@ namespace kicad::detail::sch {
 
         /// Set a placed symbol's field, adding a hidden one at the symbol's position
         /// when the symbol has no field of that name.
-        void set_field(SchSymbol& s, std::string_view name, std::string value) {
+        void set_field(schematic::Symbol& s, std::string_view name, std::string value) {
             for (auto& p : s.properties) {
                 if (p.name == name) {
                     p.value = std::move(value);
                     return;
                 }
             }
-            SchProperty p;
+            schematic::Property p;
             p.name = std::string(name);
             p.value = std::move(value);
             p.at = Placement{s.at.x, s.at.y, 0.0};
@@ -199,21 +200,21 @@ namespace kicad::detail::sch {
             m.invalidate();
         }
 
-        std::optional<SchFill> sch_fill(Ctx& c, const List& l, const std::string& path) {
-            SchFill f;
+        std::optional<schematic::Fill> sch_fill(Ctx& c, const List& l, const std::string& path) {
+            schematic::Fill f;
             Members m(c, l, path);
             m.on("type", [&](const List& t, const std::string& at) {
                 if (!arity(c, t, at, 1, 1)) {
                     return false;
                 }
-                f.type = keyword<SchFillType>(c, t.args[0], at,
-                                              {{"none", SchFillType::None},
-                                               {"outline", SchFillType::Outline},
-                                               {"background", SchFillType::Background},
-                                               {"color", SchFillType::Color},
-                                               {"hatch", SchFillType::Hatch},
-                                               {"reverse_hatch", SchFillType::ReverseHatch},
-                                               {"cross_hatch", SchFillType::CrossHatch}});
+                f.type = keyword<schematic::FillType>(c, t.args[0], at,
+                                                      {{"none", schematic::FillType::None},
+                                                       {"outline", schematic::FillType::Outline},
+                                                       {"background", schematic::FillType::Background},
+                                                       {"color", schematic::FillType::Color},
+                                                       {"hatch", schematic::FillType::Hatch},
+                                                       {"reverse_hatch", schematic::FillType::ReverseHatch},
+                                                       {"cross_hatch", schematic::FillType::CrossHatch}});
                 return f.type.has_value();
             });
             m.on("color", [&](const List& t, const std::string& at) {
@@ -271,7 +272,7 @@ namespace kicad::detail::sch {
             });
         }
 
-        void fill_member(Ctx& c, Members& m, std::optional<SchFill>& out) {
+        void fill_member(Ctx& c, Members& m, std::optional<schematic::Fill>& out) {
             m.on("fill", [&c, &out](const List& s, const std::string& at) {
                 out = sch_fill(c, s, at);
                 return out.has_value();
@@ -288,7 +289,7 @@ namespace kicad::detail::sch {
             });
         }
 
-        void margins_member(Ctx& c, Members& m, std::optional<Margins>& out) {
+        void margins_member(Ctx& c, Members& m, std::optional<schematic::Margins>& out) {
             m.on("margins", [&c, &out](const List& v, const std::string& at) {
                 if (!arity(c, v, at, 4, 4)) {
                     return false;
@@ -301,7 +302,7 @@ namespace kicad::detail::sch {
                     }
                     values[i] = *n;
                 }
-                out = Margins{values[0], values[1], values[2], values[3]};
+                out = schematic::Margins{values[0], values[1], values[2], values[3]};
                 return true;
             });
         }
@@ -315,8 +316,8 @@ namespace kicad::detail::sch {
             m.boolean("dnp", t.dnp, /*legacy=*/false);
         }
 
-        std::optional<SchProperty> property(Ctx& c, const List& l, const std::string& path) {
-            SchProperty p;
+        std::optional<schematic::Property> property(Ctx& c, const List& l, const std::string& path) {
+            schematic::Property p;
             std::size_t first = 0;
             if (!l.args.empty() && l.args[0].is_atom() && !l.args[0].atom().quoted && l.args[0].atom().value == "private") {
                 p.is_private = true;
@@ -346,7 +347,7 @@ namespace kicad::detail::sch {
             return p;
         }
 
-        void property_members(Ctx& c, Members& m, std::vector<SchProperty>& out) {
+        void property_members(Ctx& c, Members& m, std::vector<schematic::Property>& out) {
             m.on(
                 "property",
                 [&c, &out](const List& l, const std::string& at) {
@@ -361,35 +362,35 @@ namespace kicad::detail::sch {
 
         // --- graphics ------------------------------------------------------------------
 
-        std::optional<SchShape> shape_of(std::string_view head) {
+        std::optional<schematic::Shape> shape_of(std::string_view head) {
             if (head == "polyline")
-                return SchShape::Polyline;
+                return schematic::Shape::Polyline;
             if (head == "arc")
-                return SchShape::Arc;
+                return schematic::Shape::Arc;
             if (head == "circle")
-                return SchShape::Circle;
+                return schematic::Shape::Circle;
             if (head == "rectangle")
-                return SchShape::Rectangle;
+                return schematic::Shape::Rectangle;
             if (head == "bezier")
-                return SchShape::Bezier;
+                return schematic::Shape::Bezier;
             if (head == "ellipse")
-                return SchShape::Ellipse;
+                return schematic::Shape::Ellipse;
             if (head == "ellipse_arc")
-                return SchShape::EllipseArc;
+                return schematic::Shape::EllipseArc;
             return std::nullopt;
         }
 
-        std::optional<LineEnding> line_ending(Ctx& c, const List& l, const std::string& path) {
+        std::optional<schematic::LineEnding> line_ending(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "a line-ending style")) {
                 return std::nullopt;
             }
-            LineEnding e;
-            const auto style = keyword<LineEndingStyle>(c, l.args[0], path,
-                                                        {{"arrow", LineEndingStyle::Arrow},
-                                                         {"circle", LineEndingStyle::Circle},
-                                                         {"square", LineEndingStyle::Square},
-                                                         {"arrow_open", LineEndingStyle::ArrowOpen},
-                                                         {"none", LineEndingStyle::None}});
+            schematic::LineEnding e;
+            const auto style = keyword<schematic::LineEndingStyle>(c, l.args[0], path,
+                                                                   {{"arrow", schematic::LineEndingStyle::Arrow},
+                                                                    {"circle", schematic::LineEndingStyle::Circle},
+                                                                    {"square", schematic::LineEndingStyle::Square},
+                                                                    {"arrow_open", schematic::LineEndingStyle::ArrowOpen},
+                                                                    {"none", schematic::LineEndingStyle::None}});
             if (!style) {
                 return std::nullopt;
             }
@@ -409,8 +410,8 @@ namespace kicad::detail::sch {
             return static_cast<std::size_t>(std::ranges::count_if(pts, [](const PathElement& e) { return std::holds_alternative<Point>(e); }));
         }
 
-        std::optional<SchGraphic> graphic(Ctx& c, const List& l, const std::string& path, SchShape shape, Context where_) {
-            SchGraphic g;
+        std::optional<schematic::Graphic> graphic(Ctx& c, const List& l, const std::string& path, schematic::Shape shape, Context where_) {
+            schematic::Graphic g;
             g.shape = shape;
             g.is_private = leading_private(c, l);
             Members m(c, l, path);
@@ -449,38 +450,38 @@ namespace kicad::detail::sch {
             custom_properties(c, m, g.custom_properties);
             m.run(g.is_private ? 1 : 0, g.extra);
             switch (shape) {
-                case SchShape::Polyline:
+                case schematic::Shape::Polyline:
                     m.require("pts");
                     if (g.pts && xy_count(*g.pts) < 2) {
                         c.pc.report(ErrorCode::InvalidDimensions, where(path, l.position), "a polyline needs two or more points");
                         m.invalidate();
                     }
                     break;
-                case SchShape::Bezier:
+                case schematic::Shape::Bezier:
                     m.require("pts");
                     if (g.pts && xy_count(*g.pts) != 4) {
                         c.pc.report(ErrorCode::InvalidDimensions, where(path, l.position), "a bezier has exactly four points (start, two controls, end)");
                         m.invalidate();
                     }
                     break;
-                case SchShape::Arc:
+                case schematic::Shape::Arc:
                     m.require("start");
                     m.require("mid");
                     m.require("end");
                     break;
-                case SchShape::Circle:
+                case schematic::Shape::Circle:
                     m.require("center");
                     m.require("radius");
                     break;
-                case SchShape::Rectangle:
+                case schematic::Shape::Rectangle:
                     m.require("start");
                     m.require("end");
                     break;
-                case SchShape::EllipseArc:
+                case schematic::Shape::EllipseArc:
                     m.require("start_angle");
                     m.require("end_angle");
                     [[fallthrough]];
-                case SchShape::Ellipse:
+                case schematic::Shape::Ellipse:
                     m.require("center");
                     m.require("major_radius");
                     m.require("minor_radius");
@@ -488,7 +489,7 @@ namespace kicad::detail::sch {
                     break;
             }
             if (where_ == Context::Sheet) {
-                settle_uuid(c, m, g.uuid, sch_versions::item_uuids, l, path);
+                settle_uuid(c, m, g.uuid, schematic::versions::item_uuids, l, path);
             }
             if (!m.valid()) {
                 return std::nullopt;
@@ -498,8 +499,8 @@ namespace kicad::detail::sch {
 
         // --- connectivity --------------------------------------------------------------
 
-        std::optional<SchWire> wire(Ctx& c, const List& l, const std::string& path) {
-            SchWire w;
+        std::optional<schematic::Wire> wire(Ctx& c, const List& l, const std::string& path) {
+            schematic::Wire w;
             w.bus = l.head == "bus";
             Members m(c, l, path);
             m.on("pts", [&](const List& p, const std::string& at) {
@@ -521,15 +522,15 @@ namespace kicad::detail::sch {
             custom_properties(c, m, w.custom_properties);
             m.run(0, w.extra);
             m.require("pts");
-            settle_uuid(c, m, w.uuid, sch_versions::item_uuids, l, path);
+            settle_uuid(c, m, w.uuid, schematic::versions::item_uuids, l, path);
             if (!m.valid()) {
                 return std::nullopt;
             }
             return w;
         }
 
-        std::optional<SchJunction> junction(Ctx& c, const List& l, const std::string& path) {
-            SchJunction j;
+        std::optional<schematic::Junction> junction(Ctx& c, const List& l, const std::string& path) {
+            schematic::Junction j;
             Members m(c, l, path);
             at_member(c, m, j.at, any_angle);
             m.number("diameter", j.diameter);
@@ -542,15 +543,15 @@ namespace kicad::detail::sch {
             custom_properties(c, m, j.custom_properties);
             m.run(0, j.extra);
             m.require("at");
-            settle_uuid(c, m, j.uuid, sch_versions::junction_uuid, l, path);
+            settle_uuid(c, m, j.uuid, schematic::versions::junction_uuid, l, path);
             if (!m.valid()) {
                 return std::nullopt;
             }
             return j;
         }
 
-        std::optional<SchNoConnect> no_connect(Ctx& c, const List& l, const std::string& path) {
-            SchNoConnect n;
+        std::optional<schematic::NoConnect> no_connect(Ctx& c, const List& l, const std::string& path) {
+            schematic::NoConnect n;
             Members m(c, l, path);
             at_member(c, m, n.at, any_angle);
             m.uuid(n.uuid);
@@ -558,15 +559,15 @@ namespace kicad::detail::sch {
             custom_properties(c, m, n.custom_properties);
             m.run(0, n.extra);
             m.require("at");
-            settle_uuid(c, m, n.uuid, sch_versions::item_uuids, l, path);
+            settle_uuid(c, m, n.uuid, schematic::versions::item_uuids, l, path);
             if (!m.valid()) {
                 return std::nullopt;
             }
             return n;
         }
 
-        std::optional<SchBusEntry> bus_entry(Ctx& c, const List& l, const std::string& path) {
-            SchBusEntry b;
+        std::optional<schematic::BusEntry> bus_entry(Ctx& c, const List& l, const std::string& path) {
+            schematic::BusEntry b;
             Members m(c, l, path);
             at_member(c, m, b.at, any_angle);
             m.on("size", [&](const List& v, const std::string& at) {
@@ -579,58 +580,59 @@ namespace kicad::detail::sch {
             custom_properties(c, m, b.custom_properties);
             m.run(0, b.extra);
             m.require("at");
-            settle_uuid(c, m, b.uuid, sch_versions::item_uuids, l, path);
+            settle_uuid(c, m, b.uuid, schematic::versions::item_uuids, l, path);
             if (!m.valid()) {
                 return std::nullopt;
             }
             return b;
         }
 
-        std::optional<SchTextKind> text_kind(std::string_view head) {
+        std::optional<schematic::TextKind> text_kind(std::string_view head) {
             if (head == "text")
-                return SchTextKind::Text;
+                return schematic::TextKind::Text;
             if (head == "label")
-                return SchTextKind::Label;
+                return schematic::TextKind::Label;
             if (head == "global_label")
-                return SchTextKind::GlobalLabel;
+                return schematic::TextKind::GlobalLabel;
             if (head == "hierarchical_label")
-                return SchTextKind::HierarchicalLabel;
+                return schematic::TextKind::HierarchicalLabel;
             if (head == "directive_label")
-                return SchTextKind::DirectiveLabel;
+                return schematic::TextKind::DirectiveLabel;
             return std::nullopt;
         }
 
-        std::optional<LabelShape> label_shape(Ctx& c, const Node& n, const std::string& path, bool extended) {
+        std::optional<schematic::LabelShape> label_shape(Ctx& c, const Node& n, const std::string& path, bool extended) {
             if (extended) {
-                return keyword<LabelShape>(c, n, path,
-                                           {{"input", LabelShape::Input},
-                                            {"output", LabelShape::Output},
-                                            {"bidirectional", LabelShape::Bidirectional},
-                                            {"tri_state", LabelShape::TriState},
-                                            {"passive", LabelShape::Passive},
-                                            {"dot", LabelShape::Dot},
-                                            {"round", LabelShape::Round},
-                                            {"diamond", LabelShape::Diamond},
-                                            {"rectangle", LabelShape::Rectangle}});
+                return keyword<schematic::LabelShape>(c, n, path,
+                                                      {{"input", schematic::LabelShape::Input},
+                                                       {"output", schematic::LabelShape::Output},
+                                                       {"bidirectional", schematic::LabelShape::Bidirectional},
+                                                       {"tri_state", schematic::LabelShape::TriState},
+                                                       {"passive", schematic::LabelShape::Passive},
+                                                       {"dot", schematic::LabelShape::Dot},
+                                                       {"round", schematic::LabelShape::Round},
+                                                       {"diamond", schematic::LabelShape::Diamond},
+                                                       {"rectangle", schematic::LabelShape::Rectangle}});
             }
-            return keyword<LabelShape>(c, n, path,
-                                       {{"input", LabelShape::Input},
-                                        {"output", LabelShape::Output},
-                                        {"bidirectional", LabelShape::Bidirectional},
-                                        {"tri_state", LabelShape::TriState},
-                                        {"passive", LabelShape::Passive}});
+            return keyword<schematic::LabelShape>(c, n, path,
+                                                  {{"input", schematic::LabelShape::Input},
+                                                   {"output", schematic::LabelShape::Output},
+                                                   {"bidirectional", schematic::LabelShape::Bidirectional},
+                                                   {"tri_state", schematic::LabelShape::TriState},
+                                                   {"passive", schematic::LabelShape::Passive}});
         }
 
-        std::optional<SchText> text(Ctx& c, const List& l, const std::string& path, SchTextKind kind, Context where_) {
+        std::optional<schematic::Text> text(Ctx& c, const List& l, const std::string& path, schematic::TextKind kind, Context where_) {
             const std::size_t first = leading_private(c, l) ? 1 : 0;
             if (!positional(c, l, path, first, "the text")) {
                 return std::nullopt;
             }
-            SchText t;
+            schematic::Text t;
             t.kind = kind;
             t.is_private = first == 1;
             t.text = overbar_text(c, l.args[first].atom().value);
-            const bool shaped = kind == SchTextKind::GlobalLabel || kind == SchTextKind::HierarchicalLabel || kind == SchTextKind::DirectiveLabel;
+            const bool shaped =
+                kind == schematic::TextKind::GlobalLabel || kind == schematic::TextKind::HierarchicalLabel || kind == schematic::TextKind::DirectiveLabel;
             Members m(c, l, path);
             m.boolean("exclude_from_sim", t.exclude_from_sim, /*legacy=*/false);
             at_member(c, m, t.at, with_angle);
@@ -643,7 +645,7 @@ namespace kicad::detail::sch {
                     return t.shape.has_value();
                 });
             }
-            if (kind == SchTextKind::DirectiveLabel) {
+            if (kind == schematic::TextKind::DirectiveLabel) {
                 m.number("length", t.length);
             }
             m.boolean("fields_autoplaced", t.fields_autoplaced, /*legacy=*/true);
@@ -662,7 +664,7 @@ namespace kicad::detail::sch {
                 m.require("shape");
             }
             if (where_ == Context::Sheet) {
-                settle_uuid(c, m, t.uuid, sch_versions::item_uuids, l, path);
+                settle_uuid(c, m, t.uuid, schematic::versions::item_uuids, l, path);
             }
             if (!m.valid()) {
                 return std::nullopt;
@@ -682,7 +684,7 @@ namespace kicad::detail::sch {
             fill_member(c, m, b.fill);
             effects_member(c, m, b.effects);
             m.uuid(b.uuid);
-            if (c.version < (c.library ? sym_versions::text_box_at_size : sch_versions::text_box_at_size)) {
+            if (c.version < (c.library ? symbol_library::versions::text_box_at_size : schematic::versions::text_box_at_size)) {
                 m.on("start", [&c, &legacy_start](const List& v, const std::string& at) {
                     legacy_start = point(c, v, at);
                     return legacy_start.has_value();
@@ -707,12 +709,12 @@ namespace kicad::detail::sch {
             return m.valid();
         }
 
-        std::optional<SchTextBox> text_box(Ctx& c, const List& l, const std::string& path, Context where_) {
+        std::optional<schematic::TextBox> text_box(Ctx& c, const List& l, const std::string& path, Context where_) {
             const std::size_t first = leading_private(c, l) ? 1 : 0;
             if (!positional(c, l, path, first, "the text")) {
                 return std::nullopt;
             }
-            SchTextBox b;
+            schematic::TextBox b;
             b.is_private = first == 1;
             b.text = l.args[first].atom().value;
             Members m(c, l, path);
@@ -725,7 +727,7 @@ namespace kicad::detail::sch {
             m.run(first + 1, b.extra);
             settle_box_geometry(c, m, b, start, end);
             if (where_ == Context::Sheet) {
-                settle_uuid(c, m, b.uuid, sch_versions::item_uuids, l, path);
+                settle_uuid(c, m, b.uuid, schematic::versions::item_uuids, l, path);
             }
             if (!m.valid()) {
                 return std::nullopt;
@@ -733,11 +735,11 @@ namespace kicad::detail::sch {
             return b;
         }
 
-        std::optional<SchTableCell> table_cell(Ctx& c, const List& l, const std::string& path) {
+        std::optional<schematic::TableCell> table_cell(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "the text")) {
                 return std::nullopt;
             }
-            SchTableCell cell;
+            schematic::TableCell cell;
             cell.text = l.args[0].atom().value;
             Members m(c, l, path);
             std::optional<Point> start;
@@ -752,24 +754,24 @@ namespace kicad::detail::sch {
                 if (!cols || !rows) {
                     return false;
                 }
-                cell.span = CellSpan{*cols, *rows};
+                cell.span = schematic::CellSpan{*cols, *rows};
                 return true;
             });
             m.run(1, cell.extra);
             settle_box_geometry(c, m, cell, start, end);
-            settle_uuid(c, m, cell.uuid, sch_versions::table_cell_uuids, l, path);
+            settle_uuid(c, m, cell.uuid, schematic::versions::table_cell_uuids, l, path);
             if (!m.valid()) {
                 return std::nullopt;
             }
             return cell;
         }
 
-        std::optional<SchTable> table(Ctx& c, const List& l, const std::string& path) {
-            SchTable t;
+        std::optional<schematic::Table> table(Ctx& c, const List& l, const std::string& path) {
+            schematic::Table t;
             Members m(c, l, path);
             m.integer("column_count", t.column_count);
             m.on("border", [&](const List& v, const std::string& at) {
-                TableBorder b;
+                schematic::TableBorder b;
                 Members bm(c, v, at);
                 bm.boolean("external", b.external, /*legacy=*/false);
                 bm.boolean("header", b.header, /*legacy=*/false);
@@ -782,7 +784,7 @@ namespace kicad::detail::sch {
                 return true;
             });
             m.on("separators", [&](const List& v, const std::string& at) {
-                TableSeparators s;
+                schematic::TableSeparators s;
                 Members sm(c, v, at);
                 sm.boolean("rows", s.rows, /*legacy=*/false);
                 sm.boolean("cols", s.cols, /*legacy=*/false);
@@ -830,7 +832,7 @@ namespace kicad::detail::sch {
             custom_properties(c, m, t.custom_properties);
             m.run(0, t.extra);
             m.require("cells");
-            settle_uuid(c, m, t.uuid, sch_versions::item_uuids, l, path);
+            settle_uuid(c, m, t.uuid, schematic::versions::item_uuids, l, path);
             if (!m.valid()) {
                 return std::nullopt;
             }
@@ -864,14 +866,14 @@ namespace kicad::detail::sch {
             // P is the corrected PPI; Pold the historical one, which truncated the
             // decoder's value to an integer before converting and rounding.
             const auto [ppi, old_ppi] = detail::image_ppi(resolution);
-            if (version <= sch_versions::image_fixed_ppi) {
+            if (version <= schematic::versions::image_fixed_ppi) {
                 return static_cast<double>(ppi) / 300.0;
             }
             return static_cast<double>(ppi) / static_cast<double>(old_ppi);
         }
 
-        std::optional<SchImage> image(Ctx& c, const List& l, const std::string& path) {
-            SchImage img;
+        std::optional<schematic::Image> image(Ctx& c, const List& l, const std::string& path) {
+            schematic::Image img;
             Members m(c, l, path);
             at_member(c, m, img.at, without_angle);
             m.number("scale", img.scale);
@@ -893,11 +895,11 @@ namespace kicad::detail::sch {
             m.run(0, img.extra);
             m.require("at");
             m.require("data");
-            settle_uuid(c, m, img.uuid, sch_versions::item_uuids, l, path);
+            settle_uuid(c, m, img.uuid, schematic::versions::item_uuids, l, path);
             if (!m.valid()) {
                 return std::nullopt;
             }
-            if (c.version < sch_versions::image_scale) {
+            if (c.version < schematic::versions::image_scale) {
                 // A missing scale is 1, and a converted scale of exactly 1 is omitted.
                 if (const auto factor = image_scale_factor(c.version, img.data)) {
                     const double converted = img.scale.value_or(1.0) * *factor;
@@ -907,13 +909,13 @@ namespace kicad::detail::sch {
             return img;
         }
 
-        std::optional<SchRuleArea> rule_area(Ctx& c, const List& l, const std::string& path) {
-            SchRuleArea r;
+        std::optional<schematic::RuleArea> rule_area(Ctx& c, const List& l, const std::string& path) {
+            schematic::RuleArea r;
             Members m(c, l, path);
             assembly_flags(m, r);
             m.boolean("locked", r.locked, /*legacy=*/true);
             m.on("polyline", [&](const List& v, const std::string& at) {
-                auto g = graphic(c, v, at, SchShape::Polyline, Context::Library);
+                auto g = graphic(c, v, at, schematic::Shape::Polyline, Context::Library);
                 if (g) {
                     r.boundary = std::move(*g);
                 }
@@ -928,13 +930,13 @@ namespace kicad::detail::sch {
             return r;
         }
 
-        std::optional<BusAlias> bus_alias(Ctx& c, const List& l, const std::string& path) {
+        std::optional<schematic::BusAlias> bus_alias(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "an alias name")) {
                 return std::nullopt;
             }
             // Bus aliases kept the old overbar notation until 20210621.
-            const bool old_overbar = c.version < sch_versions::overbar_bus_alias;
-            BusAlias b;
+            const bool old_overbar = c.version < schematic::versions::overbar_bus_alias;
+            schematic::BusAlias b;
             b.name = l.args[0].atom().value;
             if (old_overbar) {
                 b.name = convert_overbar(b.name, /*library=*/false);
@@ -960,19 +962,19 @@ namespace kicad::detail::sch {
             return b;
         }
 
-        std::optional<NetChain> net_chain(Ctx& c, const List& l, const std::string& path) {
+        std::optional<schematic::NetChain> net_chain(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "a chain name")) {
                 return std::nullopt;
             }
-            NetChain n;
+            schematic::NetChain n;
             n.name = l.args[0].atom().value;
             Members m(c, l, path);
-            const auto end = [&](std::string name, std::optional<NetChainEnd>& out) {
+            const auto end = [&](std::string name, std::optional<schematic::NetChainEnd>& out) {
                 m.on(std::move(name), [&c, &out](const List& v, const std::string& at) {
                     if (!arity(c, v, at, 2, 2)) {
                         return false;
                     }
-                    out = NetChainEnd{v.args[0].atom().value, v.args[1].atom().value};
+                    out = schematic::NetChainEnd{v.args[0].atom().value, v.args[1].atom().value};
                     return true;
                 });
             };
@@ -1010,7 +1012,7 @@ namespace kicad::detail::sch {
             m.on(
                 "variant",
                 [&c, &extra](const List& v, const std::string& at) {
-                    if (c.version >= sch_versions::variant_bom_semantics) {
+                    if (c.version >= schematic::versions::variant_bom_semantics) {
                         extra.push_back(Node(v));
                         return true;
                     }
@@ -1031,11 +1033,11 @@ namespace kicad::detail::sch {
                 /*repeatable=*/true);
         }
 
-        std::optional<SymbolInstance> symbol_instance(Ctx& c, const List& l, const std::string& path) {
+        std::optional<schematic::SymbolInstance> symbol_instance(Ctx& c, const List& l, const std::string& path) {
             if (!valid_instance_path(c, l, path)) {
                 return std::nullopt;
             }
-            SymbolInstance s;
+            schematic::SymbolInstance s;
             s.path = l.args[0].atom().value;
             Members m(c, l, path);
             m.string("reference", s.reference);
@@ -1048,11 +1050,11 @@ namespace kicad::detail::sch {
             return s;
         }
 
-        std::optional<SheetInstance> sheet_instance(Ctx& c, const List& l, const std::string& path) {
+        std::optional<schematic::SheetInstance> sheet_instance(Ctx& c, const List& l, const std::string& path) {
             if (!valid_instance_path(c, l, path)) {
                 return std::nullopt;
             }
-            SheetInstance s;
+            schematic::SheetInstance s;
             s.path = l.args[0].atom().value;
             Members m(c, l, path);
             m.string("page", s.page);
@@ -1065,8 +1067,8 @@ namespace kicad::detail::sch {
         }
 
         template <class Path, class Parse>
-        std::optional<std::vector<InstanceProject<Path>>> instances(Ctx& c, const List& l, const std::string& path, Parse parse_path) {
-            std::vector<InstanceProject<Path>> out;
+        std::optional<std::vector<schematic::InstanceProject<Path>>> instances(Ctx& c, const List& l, const std::string& path, Parse parse_path) {
+            std::vector<schematic::InstanceProject<Path>> out;
             std::size_t index = 0;
             for (const auto& n : l.args) {
                 if (!n.is_list() || n.list().head != "project") {
@@ -1078,7 +1080,7 @@ namespace kicad::detail::sch {
                 if (!positional(c, p, at, 0, "a project name")) {
                     return std::nullopt;
                 }
-                InstanceProject<Path> project;
+                schematic::InstanceProject<Path> project;
                 project.name = p.args[0].atom().value;
                 Members m(c, p, at);
                 m.on(
@@ -1128,7 +1130,7 @@ namespace kicad::detail::sch {
 
         /// Before 20221126 a symbol's instance entries also carried `value` and
         /// `footprint`: they move to the symbol's Value and Footprint fields.
-        void move_instance_fields(Ctx& c, SchSymbol& s, const std::string& path) {
+        void move_instance_fields(Ctx& c, schematic::Symbol& s, const std::string& path) {
             for (auto& project : *s.instances) {
                 for (auto& entry : project.paths) {
                     Extra kept;
@@ -1151,11 +1153,11 @@ namespace kicad::detail::sch {
             }
         }
 
-        std::optional<SchSymbolPin> symbol_pin(Ctx& c, const List& l, const std::string& path) {
+        std::optional<schematic::SymbolPin> symbol_pin(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "a pin number")) {
                 return std::nullopt;
             }
-            SchSymbolPin pin;
+            schematic::SymbolPin pin;
             pin.number = l.args[0].atom().value;
             Members m(c, l, path);
             m.uuid(pin.uuid);
@@ -1167,20 +1169,20 @@ namespace kicad::detail::sch {
                             "a placed pin is exactly (pin NUMBER (uuid U) [(alternate NAME)]); found " + describe(unexpected.front()));
                 m.invalidate();
             }
-            if (c.version == sch_versions::untrusted_pin_uuids) {
+            if (c.version == schematic::versions::untrusted_pin_uuids) {
                 // This version duplicated the parent symbol's UUID into its pins: the
                 // placed pin gets a fresh identity of its own (not a library-pin UUID).
                 pin.uuid = new_uuid();
             }
-            settle_uuid(c, m, pin.uuid, sch_versions::item_uuids, l, path);
+            settle_uuid(c, m, pin.uuid, schematic::versions::item_uuids, l, path);
             if (!m.valid()) {
                 return std::nullopt;
             }
             return pin;
         }
 
-        std::optional<SchSymbol> symbol(Ctx& c, const List& l, const std::string& path) {
-            SchSymbol s;
+        std::optional<schematic::Symbol> symbol(Ctx& c, const List& l, const std::string& path) {
+            schematic::Symbol s;
             Members m(c, l, path);
             m.string("lib_name", s.lib_name);
             m.on("lib_id", [&](const List& v, const std::string& at) {
@@ -1197,7 +1199,7 @@ namespace kicad::detail::sch {
                 if (!arity(c, v, at, 1, 2)) {
                     return false;
                 }
-                Mirror mirror;
+                schematic::Mirror mirror;
                 for (const auto& a : v.args) {
                     const auto axis = keyword<char>(c, a, at, {{"x", 'x'}, {"y", 'y'}});
                     if (!axis) {
@@ -1229,11 +1231,11 @@ namespace kicad::detail::sch {
                 },
                 /*repeatable=*/true);
             m.on("instances", [&](const List& v, const std::string& at) {
-                s.instances = instances<SymbolInstance>(c, v, at, symbol_instance);
+                s.instances = instances<schematic::SymbolInstance>(c, v, at, symbol_instance);
                 return s.instances.has_value();
             });
             std::optional<DefaultInstance> default_inst;
-            if (c.version < sch_versions::current) {
+            if (c.version < schematic::versions::current) {
                 m.on("default_instance", [&](const List& v, const std::string& at) {
                     default_inst = default_instance(c, v, at);
                     return default_inst.has_value();
@@ -1258,10 +1260,10 @@ namespace kicad::detail::sch {
                     set_field(s, "Footprint", untilde(c, *default_inst->footprint));
                 }
             }
-            if (c.version < sch_versions::instance_value_footprint && s.instances) {
+            if (c.version < schematic::versions::instance_value_footprint && s.instances) {
                 move_instance_fields(c, s, path);
             }
-            if (c.version >= sch_versions::current) {
+            if (c.version >= schematic::versions::current) {
                 // Required in current writer output.
                 static constexpr std::array<std::string_view, 7> required = {"unit",         "body_style", "exclude_from_sim", "in_bom", "on_board",
                                                                              "in_pos_files", "dnp"};
@@ -1269,18 +1271,18 @@ namespace kicad::detail::sch {
                     m.require(member);
                 }
             }
-            settle_uuid(c, m, s.uuid, sch_versions::item_uuids, l, path);
+            settle_uuid(c, m, s.uuid, schematic::versions::item_uuids, l, path);
             if (!m.valid()) {
                 return std::nullopt;
             }
             return s;
         }
 
-        std::optional<SchSheetPin> sheet_pin(Ctx& c, const List& l, const std::string& path) {
+        std::optional<schematic::SheetPin> sheet_pin(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "the pin text") || !positional(c, l, path, 1, "a pin shape")) {
                 return std::nullopt;
             }
-            SchSheetPin pin;
+            schematic::SheetPin pin;
             pin.text = overbar_text(c, l.args[0].atom().value);
             const auto shape = label_shape(c, l.args[1], path, /*extended=*/false);
             if (!shape) {
@@ -1293,15 +1295,15 @@ namespace kicad::detail::sch {
             effects_member(c, m, pin.effects);
             m.run(2, pin.extra);
             m.require("at");
-            settle_uuid(c, m, pin.uuid, sch_versions::item_uuids, l, path);
+            settle_uuid(c, m, pin.uuid, schematic::versions::item_uuids, l, path);
             if (!m.valid()) {
                 return std::nullopt;
             }
             return pin;
         }
 
-        std::optional<SchSheet> sheet(Ctx& c, const List& l, const std::string& path) {
-            SchSheet s;
+        std::optional<schematic::Sheet> sheet(Ctx& c, const List& l, const std::string& path) {
+            schematic::Sheet s;
             Members m(c, l, path);
             at_member(c, m, s.at, without_angle);
             size_member(c, m, s.size);
@@ -1322,15 +1324,15 @@ namespace kicad::detail::sch {
                 },
                 /*repeatable=*/true);
             m.on("instances", [&](const List& v, const std::string& at) {
-                s.instances = instances<SheetInstance>(c, v, at, sheet_instance);
+                s.instances = instances<schematic::SheetInstance>(c, v, at, sheet_instance);
                 return s.instances.has_value();
             });
             custom_properties(c, m, s.custom_properties);
             m.run(0, s.extra);
             m.require("at");
             m.require("size");
-            settle_uuid(c, m, s.uuid, sch_versions::item_uuids, l, path);
-            if (c.version == sch_versions::oldest) {
+            settle_uuid(c, m, s.uuid, schematic::versions::item_uuids, l, path);
+            if (c.version == schematic::versions::oldest) {
                 // The first format wrote incorrect field ids: its first two fields
                 // are the sheet name and file.
                 if (!s.properties.empty()) {
@@ -1348,41 +1350,41 @@ namespace kicad::detail::sch {
 
         // --- library symbols -----------------------------------------------------------
 
-        std::optional<PinElectricalType> pin_type(Ctx& c, const Node& n, const std::string& path) {
-            return keyword<PinElectricalType>(c, n, path,
-                                              {{"input", PinElectricalType::Input},
-                                               {"output", PinElectricalType::Output},
-                                               {"bidirectional", PinElectricalType::Bidirectional},
-                                               {"tri_state", PinElectricalType::TriState},
-                                               {"passive", PinElectricalType::Passive},
-                                               {"unspecified", PinElectricalType::Unspecified},
-                                               {"power_in", PinElectricalType::PowerIn},
-                                               {"power_out", PinElectricalType::PowerOut},
-                                               {"open_collector", PinElectricalType::OpenCollector},
-                                               {"open_emitter", PinElectricalType::OpenEmitter},
-                                               {"free", PinElectricalType::Free},
-                                               {"no_connect", PinElectricalType::NoConnect},
-                                               {"unconnected", PinElectricalType::NoConnect}});  // legacy spelling
+        std::optional<schematic::PinElectricalType> pin_type(Ctx& c, const Node& n, const std::string& path) {
+            return keyword<schematic::PinElectricalType>(c, n, path,
+                                                         {{"input", schematic::PinElectricalType::Input},
+                                                          {"output", schematic::PinElectricalType::Output},
+                                                          {"bidirectional", schematic::PinElectricalType::Bidirectional},
+                                                          {"tri_state", schematic::PinElectricalType::TriState},
+                                                          {"passive", schematic::PinElectricalType::Passive},
+                                                          {"unspecified", schematic::PinElectricalType::Unspecified},
+                                                          {"power_in", schematic::PinElectricalType::PowerIn},
+                                                          {"power_out", schematic::PinElectricalType::PowerOut},
+                                                          {"open_collector", schematic::PinElectricalType::OpenCollector},
+                                                          {"open_emitter", schematic::PinElectricalType::OpenEmitter},
+                                                          {"free", schematic::PinElectricalType::Free},
+                                                          {"no_connect", schematic::PinElectricalType::NoConnect},
+                                                          {"unconnected", schematic::PinElectricalType::NoConnect}});  // legacy spelling
         }
 
-        std::optional<PinGraphicStyle> pin_style(Ctx& c, const Node& n, const std::string& path) {
-            return keyword<PinGraphicStyle>(c, n, path,
-                                            {{"line", PinGraphicStyle::Line},
-                                             {"inverted", PinGraphicStyle::Inverted},
-                                             {"clock", PinGraphicStyle::Clock},
-                                             {"inverted_clock", PinGraphicStyle::InvertedClock},
-                                             {"input_low", PinGraphicStyle::InputLow},
-                                             {"clock_low", PinGraphicStyle::ClockLow},
-                                             {"output_low", PinGraphicStyle::OutputLow},
-                                             {"edge_clock_high", PinGraphicStyle::EdgeClockHigh},
-                                             {"non_logic", PinGraphicStyle::NonLogic}});
+        std::optional<schematic::PinGraphicStyle> pin_style(Ctx& c, const Node& n, const std::string& path) {
+            return keyword<schematic::PinGraphicStyle>(c, n, path,
+                                                       {{"line", schematic::PinGraphicStyle::Line},
+                                                        {"inverted", schematic::PinGraphicStyle::Inverted},
+                                                        {"clock", schematic::PinGraphicStyle::Clock},
+                                                        {"inverted_clock", schematic::PinGraphicStyle::InvertedClock},
+                                                        {"input_low", schematic::PinGraphicStyle::InputLow},
+                                                        {"clock_low", schematic::PinGraphicStyle::ClockLow},
+                                                        {"output_low", schematic::PinGraphicStyle::OutputLow},
+                                                        {"edge_clock_high", schematic::PinGraphicStyle::EdgeClockHigh},
+                                                        {"non_logic", schematic::PinGraphicStyle::NonLogic}});
         }
 
-        std::optional<PinText> pin_text(Ctx& c, const List& l, const std::string& path) {
+        std::optional<schematic::PinText> pin_text(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "the text")) {
                 return std::nullopt;
             }
-            PinText t;
+            schematic::PinText t;
             t.text = overbar_text(c, untilde(c, l.args[0].atom().value));
             Members m(c, l, path);
             effects_member(c, m, t.effects);
@@ -1396,7 +1398,7 @@ namespace kicad::detail::sch {
         /// Bare `hide` is the historical form in pin_names, pin_numbers and library
         /// pins before 20241004.
         bool legacy_hide(const Ctx& c) {
-            return c.version < (c.library ? sym_versions::normalized_hide : sch_versions::normalized_hide);
+            return c.version < (c.library ? symbol_library::versions::normalized_hide : schematic::versions::normalized_hide);
         }
 
         /// Pin numbers are opaque when read, but an older `[...]` number the current
@@ -1405,10 +1407,10 @@ namespace kicad::detail::sch {
         /// one-item stacked list with `[`, `]`, `,`, `-` and `\` escaped; before
         /// 20260622 a backslash in it was literal, and is escaped.
         std::string upgrade_pin_number(const Ctx& c, std::string number) {
-            if (c.version >= sym_versions::stacked_pin_escapes || number.size() < 2 || !number.starts_with('[') || !number.ends_with(']')) {
+            if (c.version >= symbol_library::versions::stacked_pin_escapes || number.size() < 2 || !number.starts_with('[') || !number.ends_with(']')) {
                 return number;
             }
-            const bool literal = c.version < sym_versions::stacked_pins;
+            const bool literal = c.version < symbol_library::versions::stacked_pins;
             std::string out;
             out.reserve(number.size() + 4);
             if (literal) {
@@ -1426,11 +1428,11 @@ namespace kicad::detail::sch {
             return out;
         }
 
-        std::optional<LibPin> lib_pin(Ctx& c, const List& l, const std::string& path) {
+        std::optional<schematic::LibPin> lib_pin(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "an electrical type") || !positional(c, l, path, 1, "a graphical style")) {
                 return std::nullopt;
             }
-            LibPin pin;
+            schematic::LibPin pin;
             const auto type = pin_type(c, l.args[0], path);
             const auto style = pin_style(c, l.args[1], path);
             if (!type || !style) {
@@ -1464,7 +1466,7 @@ namespace kicad::detail::sch {
                     if (!at_type || !at_style) {
                         return false;
                     }
-                    pin.alternates.push_back(PinAlternate{v.args[0].atom().value, *at_type, *at_style});
+                    pin.alternates.push_back(schematic::PinAlternate{v.args[0].atom().value, *at_type, *at_style});
                     return true;
                 },
                 /*repeatable=*/true);
@@ -1496,7 +1498,7 @@ namespace kicad::detail::sch {
         /// version.
         bool legacy_arc(const Ctx& c, const List& l) {
             // A library is selected by its version; a schematic's cache by the form.
-            if (l.head != "arc" || (c.library && c.version >= sym_versions::modern_arcs)) {
+            if (l.head != "arc" || (c.library && c.version >= symbol_library::versions::modern_arcs)) {
                 return false;
             }
             const auto ri = child_index(l, "radius");
@@ -1604,7 +1606,7 @@ namespace kicad::detail::sch {
 
         /// A library-symbol shape, in a library or a schematic's cache: one without
         /// a stroke has the default stroke (0.1524 mm, type default).
-        std::optional<SchGraphic> library_shape(Ctx& c, const List& l, const std::string& path, SchShape shape) {
+        std::optional<schematic::Graphic> library_shape(Ctx& c, const List& l, const std::string& path, schematic::Shape shape) {
             auto g = graphic(c, l, path, shape, Context::Library);
             if (g && !g->stroke) {
                 g->stroke = Stroke{.width = default_shape_stroke_width, .type = StrokeType::Default, .color = {}, .extra = {}};
@@ -1625,16 +1627,16 @@ namespace kicad::detail::sch {
                         if (legacy_arc(c, v)) {
                             const auto upgraded = upgrade_legacy_arc(v);
                             if (!upgraded) {
-                                block_upgrade(
-                                    c, at, v.position,
-                                    "a legacy arc (before format " + std::to_string(sym_versions::modern_arcs) + ") whose centre and endpoints define no arc");
+                                block_upgrade(c, at, v.position,
+                                              "a legacy arc (before format " + std::to_string(symbol_library::versions::modern_arcs) +
+                                                  ") whose centre and endpoints define no arc");
                                 items.emplace_back(Node(v));
                                 return true;
                             }
-                            bind_item<Item, SchGraphic>(c, items, Node(v), [&] { return library_shape(c, *upgraded, at, SchShape::Arc); });
+                            bind_item<Item, schematic::Graphic>(c, items, Node(v), [&] { return library_shape(c, *upgraded, at, schematic::Shape::Arc); });
                             return true;
                         }
-                        bind_item<Item, SchGraphic>(c, items, Node(v), [&] { return library_shape(c, v, at, *shape_of(v.head)); });
+                        bind_item<Item, schematic::Graphic>(c, items, Node(v), [&] { return library_shape(c, v, at, *shape_of(v.head)); });
                         return true;
                     },
                     true);
@@ -1649,31 +1651,31 @@ namespace kicad::detail::sch {
                         items.emplace_back(Node(v));
                         return true;
                     }
-                    bind_item<Item, SchText>(c, items, Node(v), [&] { return text(c, v, at, SchTextKind::Text, Context::Library); });
+                    bind_item<Item, schematic::Text>(c, items, Node(v), [&] { return text(c, v, at, schematic::TextKind::Text, Context::Library); });
                     return true;
                 },
                 true);
             m.on(
                 "text_box",
                 [&c, &items](const List& v, const std::string& at) {
-                    bind_item<Item, SchTextBox>(c, items, Node(v), [&] { return text_box(c, v, at, Context::Library); });
+                    bind_item<Item, schematic::TextBox>(c, items, Node(v), [&] { return text_box(c, v, at, Context::Library); });
                     return true;
                 },
                 true);
             m.on(
                 "pin",
                 [&c, &items](const List& v, const std::string& at) {
-                    bind_item<Item, LibPin>(c, items, Node(v), [&] { return lib_pin(c, v, at); });
+                    bind_item<Item, schematic::LibPin>(c, items, Node(v), [&] { return lib_pin(c, v, at); });
                     return true;
                 },
                 true);
         }
 
-        std::optional<LibSymbolBody> body(Ctx& c, const List& l, const std::string& path) {
+        std::optional<schematic::LibSymbolBody> body(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "a body name")) {
                 return std::nullopt;
             }
-            LibSymbolBody b;
+            schematic::LibSymbolBody b;
             b.name = symbol_name(c, l.args[0].atom().value);
             Members m(c, l, path);
             if (c.library) {
@@ -1731,8 +1733,8 @@ namespace kicad::detail::sch {
             return out;
         }
 
-        std::optional<AssociatedFootprints> associated_footprints(Ctx& c, const List& l, const std::string& path) {
-            AssociatedFootprints out;
+        std::optional<schematic::AssociatedFootprints> associated_footprints(Ctx& c, const List& l, const std::string& path) {
+            schematic::AssociatedFootprints out;
             Members m(c, l, path);
             m.on(
                 "footprint",
@@ -1740,7 +1742,7 @@ namespace kicad::detail::sch {
                     if (!positional(c, v, at, 0, "a footprint library identifier")) {
                         return false;
                     }
-                    AssociatedFootprint f;
+                    schematic::AssociatedFootprint f;
                     f.footprint = v.args[0].atom().value;
                     Members fm(c, v, at);
                     fm.string("map", f.map);
@@ -1759,8 +1761,8 @@ namespace kicad::detail::sch {
             return out;
         }
 
-        std::optional<SymbolPinMaps> pin_maps(Ctx& c, const List& l, const std::string& path) {
-            SymbolPinMaps out;
+        std::optional<schematic::SymbolPinMaps> pin_maps(Ctx& c, const List& l, const std::string& path) {
+            schematic::SymbolPinMaps out;
             Members m(c, l, path);
             m.on(
                 "pin_map",
@@ -1768,7 +1770,7 @@ namespace kicad::detail::sch {
                     if (!positional(c, v, at, 0, "a pin map name")) {
                         return false;
                     }
-                    SymbolPinMap map;
+                    schematic::SymbolPinMap map;
                     map.name = v.args[0].atom().value;
                     Members mm(c, v, at);
                     mm.on(
@@ -1777,7 +1779,7 @@ namespace kicad::detail::sch {
                             if (!arity(c, e, eat, 2, 2)) {
                                 return false;
                             }
-                            map.entries.push_back(SymbolPinMapEntry{e.args[0].atom().value, e.args[1].atom().value});
+                            map.entries.push_back(schematic::SymbolPinMapEntry{e.args[0].atom().value, e.args[1].atom().value});
                             return true;
                         },
                         /*repeatable=*/true);
@@ -1787,7 +1789,7 @@ namespace kicad::detail::sch {
                     }
                     // Map names are unique: a later list of the same name replaces
                     // the earlier one's contents, in the earlier one's place.
-                    const auto earlier = std::ranges::find(out.maps, map.name, &SymbolPinMap::name);
+                    const auto earlier = std::ranges::find(out.maps, map.name, &schematic::SymbolPinMap::name);
                     if (earlier != out.maps.end()) {
                         *earlier = std::move(map);
                     } else {
@@ -1803,12 +1805,12 @@ namespace kicad::detail::sch {
             return out;
         }
 
-        std::optional<std::vector<EmbeddedFileEntry>> embedded_files(Ctx& c, const List& l, const std::string& path);
+        std::optional<std::vector<schematic::EmbeddedFileEntry>> embedded_files(Ctx& c, const List& l, const std::string& path);
 
         /// The members only the symbol-library specification gives layouts for.
         /// A derived symbol's canonical members are only the associations, pin maps
         /// and embedded resources among them.
-        void library_members(Ctx& c, Members& m, LibSymbol& s, bool derived) {
+        void library_members(Ctx& c, Members& m, schematic::LibSymbol& s, bool derived) {
             m.on("associated_footprints", [&](const List& v, const std::string& at) {
                 s.associated_footprints = associated_footprints(c, v, at);
                 return s.associated_footprints.has_value();
@@ -1842,11 +1844,11 @@ namespace kicad::detail::sch {
             return false;
         }
 
-        std::optional<LibSymbol> lib_symbol(Ctx& c, const List& l, const std::string& path) {
+        std::optional<schematic::LibSymbol> lib_symbol(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "a library identifier")) {
                 return std::nullopt;
             }
-            LibSymbol s;
+            schematic::LibSymbol s;
             s.lib_id = symbol_name(c, l.args[0].atom().value);
             // A library reads a qualified `Lib:Part` as its local name `Part`; `Lib:`
             // is an external lookup nickname.  Bodies named after the qualified name
@@ -1874,7 +1876,7 @@ namespace kicad::detail::sch {
             m.on(
                 "property",
                 [&c, &s](const List& v, const std::string& at) {
-                    bind_item<LibSymbolItem, SchProperty>(c, s.items, Node(v), [&] { return property(c, v, at); });
+                    bind_item<schematic::LibSymbolItem, schematic::Property>(c, s.items, Node(v), [&] { return property(c, v, at); });
                     return true;
                 },
                 true);
@@ -1884,7 +1886,7 @@ namespace kicad::detail::sch {
             m.boolean("in_bom", s.in_bom, /*legacy=*/false);
             m.boolean("on_board", s.on_board, /*legacy=*/false);
             m.boolean("in_pos_files", s.in_pos_files, /*legacy=*/false);
-            std::vector<LibBodyItem> root_items;
+            std::vector<schematic::LibBodyItem> root_items;
             if (c.library) {
                 library_members(c, m, s, derived);
             }
@@ -1896,14 +1898,15 @@ namespace kicad::detail::sch {
                         return false;
                     }
                     if (v.args.empty()) {
-                        s.power = PowerKind::Global;  // (power) with no value means global
+                        s.power = schematic::PowerKind::Global;  // (power) with no value means global
                         return true;
                     }
-                    s.power = keyword<PowerKind>(c, v.args[0], at, {{"global", PowerKind::Global}, {"local", PowerKind::Local}});
+                    s.power =
+                        keyword<schematic::PowerKind>(c, v.args[0], at, {{"global", schematic::PowerKind::Global}, {"local", schematic::PowerKind::Local}});
                     return s.power.has_value();
                 });
                 m.on("pin_names", [&](const List& v, const std::string& at) {
-                    PinNames pn;
+                    schematic::PinNames pn;
                     Members pm(c, v, at);
                     pm.number("offset", pn.offset);
                     pm.boolean("hide", pn.hide, legacy_hide(c));
@@ -1915,7 +1918,7 @@ namespace kicad::detail::sch {
                     return true;
                 });
                 m.on("pin_numbers", [&](const List& v, const std::string& at) {
-                    PinNumbers pn;
+                    schematic::PinNumbers pn;
                     Members pm(c, v, at);
                     pm.boolean("hide", pn.hide, legacy_hide(c));
                     pm.run(0, pn.extra);
@@ -1929,7 +1932,7 @@ namespace kicad::detail::sch {
                     if (!arity(c, v, at, 0, v.args.size())) {
                         return false;
                     }
-                    BodyStyles styles;
+                    schematic::BodyStyles styles;
                     std::size_t first = 0;
                     if (!v.args.empty() && !v.args[0].atom().quoted && v.args[0].atom().value == "demorgan") {
                         styles.demorgan = true;
@@ -1946,7 +1949,7 @@ namespace kicad::detail::sch {
                 m.on(
                     "symbol",
                     [&c, &s](const List& v, const std::string& at) {
-                        bind_item<LibSymbolItem, LibSymbolBody>(c, s.items, Node(v), [&] { return body(c, v, at); });
+                        bind_item<schematic::LibSymbolItem, schematic::LibSymbolBody>(c, s.items, Node(v), [&] { return body(c, v, at); });
                         return true;
                     },
                     true);
@@ -1960,10 +1963,10 @@ namespace kicad::detail::sch {
             }
             if (!qualified.empty()) {
                 for (auto& item : s.items) {
-                    if (auto* b = std::get_if<LibSymbolBody>(&item); b && b->name.starts_with(qualified + "_")) {
-                        LibSymbolBody renamed = *b;
+                    if (auto* b = std::get_if<schematic::LibSymbolBody>(&item); b && b->name.starts_with(qualified + "_")) {
+                        schematic::LibSymbolBody renamed = *b;
                         renamed.name = s.lib_id + b->name.substr(qualified.size());
-                        if (body_unit_and_style(s, renamed)) {
+                        if (schematic::body_unit_and_style(s, renamed)) {
                             b->name = std::move(renamed.name);
                         }
                     }
@@ -1974,34 +1977,34 @@ namespace kicad::detail::sch {
             // others when missing).
             if (!root_items.empty()) {
                 const std::string name = s.lib_id + "_1_1";
-                auto it = std::ranges::find_if(s.items, [&](const LibSymbolItem& item) {
-                    const auto* b = std::get_if<LibSymbolBody>(&item);
+                auto it = std::ranges::find_if(s.items, [&](const schematic::LibSymbolItem& item) {
+                    const auto* b = std::get_if<schematic::LibSymbolBody>(&item);
                     return b != nullptr && b->name == name;
                 });
                 if (it == s.items.end()) {
-                    s.items.emplace_back(LibSymbolBody{name, std::nullopt, {}});
+                    s.items.emplace_back(schematic::LibSymbolBody{name, std::nullopt, {}});
                     it = std::prev(s.items.end());
                 }
-                auto& unit = std::get<LibSymbolBody>(*it);
+                auto& unit = std::get<schematic::LibSymbolBody>(*it);
                 unit.items.insert(unit.items.end(), std::make_move_iterator(root_items.begin()), std::make_move_iterator(root_items.end()));
             }
             // Before 20250827 body styles were not reliably declared: an actual
             // alternate (style 2) body declares the De Morgan style.
-            if (c.library && c.version < sym_versions::explicit_body_styles && !s.body_styles &&
+            if (c.library && c.version < symbol_library::versions::explicit_body_styles && !s.body_styles &&
                 std::ranges::any_of(
                     s.items,
-                    [&s](const LibSymbolItem& item) {
-                        const auto* b = std::get_if<LibSymbolBody>(&item);
-                        const auto unit_style = b ? body_unit_and_style(s, *b) : std::nullopt;
+                    [&s](const schematic::LibSymbolItem& item) {
+                        const auto* b = std::get_if<schematic::LibSymbolBody>(&item);
+                        const auto unit_style = b ? schematic::body_unit_and_style(s, *b) : std::nullopt;
                         return unit_style && unit_style->second == 2;
                     })) {
-                s.body_styles = BodyStyles{.demorgan = true, .names = {}};
+                s.body_styles = schematic::BodyStyles{.demorgan = true, .names = {}};
             }
             return s;
         }
 
-        std::optional<std::vector<LibraryEntry>> lib_symbols(Ctx& c, const List& l, const std::string& path) {
-            std::vector<LibraryEntry> out;
+        std::optional<std::vector<schematic::LibraryEntry>> lib_symbols(Ctx& c, const List& l, const std::string& path) {
+            std::vector<schematic::LibraryEntry> out;
             std::set<std::string> ids;
             std::size_t index = 0;
             for (const auto& n : l.args) {
@@ -2030,11 +2033,11 @@ namespace kicad::detail::sch {
             return out;
         }
 
-        std::optional<LegacySymbolInstance> legacy_symbol_instance(Ctx& c, const List& l, const std::string& path) {
+        std::optional<schematic::LegacySymbolInstance> legacy_symbol_instance(Ctx& c, const List& l, const std::string& path) {
             if (!valid_instance_path(c, l, path)) {
                 return std::nullopt;
             }
-            LegacySymbolInstance s;
+            schematic::LegacySymbolInstance s;
             s.path = l.args[0].atom().value;
             Members m(c, l, path);
             m.string("reference", s.reference);
@@ -2068,17 +2071,17 @@ namespace kicad::detail::sch {
 
         // --- embedded files ------------------------------------------------------------
 
-        std::optional<EmbeddedFileType> embedded_file_type(std::string_view text) {
+        std::optional<schematic::EmbeddedFileType> embedded_file_type(std::string_view text) {
             if (text == "datasheet")
-                return EmbeddedFileType::Datasheet;
+                return schematic::EmbeddedFileType::Datasheet;
             if (text == "font")
-                return EmbeddedFileType::Font;
+                return schematic::EmbeddedFileType::Font;
             if (text == "model")
-                return EmbeddedFileType::Model;
+                return schematic::EmbeddedFileType::Model;
             if (text == "worksheet")
-                return EmbeddedFileType::Worksheet;
+                return schematic::EmbeddedFileType::Worksheet;
             if (text == "other")
-                return EmbeddedFileType::Other;
+                return schematic::EmbeddedFileType::Other;
             return std::nullopt;
         }
 
@@ -2135,8 +2138,8 @@ namespace kicad::detail::sch {
             return chunks;
         }
 
-        std::optional<EmbeddedFile> embedded_file(Ctx& c, const List& l, const std::string& path) {
-            EmbeddedFile f;
+        std::optional<schematic::EmbeddedFile> embedded_file(Ctx& c, const List& l, const std::string& path) {
+            schematic::EmbeddedFile f;
             Members m(c, l, path);
             m.on("name", [&](const List& v, const std::string& at) {
                 auto name = single_string(c, v, at);
@@ -2161,8 +2164,8 @@ namespace kicad::detail::sch {
             return f;
         }
 
-        std::optional<std::vector<EmbeddedFileEntry>> embedded_files(Ctx& c, const List& l, const std::string& path) {
-            std::vector<EmbeddedFileEntry> out;
+        std::optional<std::vector<schematic::EmbeddedFileEntry>> embedded_files(Ctx& c, const List& l, const std::string& path) {
+            std::vector<schematic::EmbeddedFileEntry> out;
             std::size_t index = 0;
             for (const auto& n : l.args) {
                 if (c.pc.failed()) {
@@ -2172,8 +2175,8 @@ namespace kicad::detail::sch {
                     out.emplace_back(n);  // unsupported records and comments, verbatim
                     continue;
                 }
-                bind_item<EmbeddedFileEntry, EmbeddedFile>(c, out, n,
-                                                           [&] { return embedded_file(c, n.list(), path + "/file[" + std::to_string(index++) + "]"); });
+                bind_item<schematic::EmbeddedFileEntry, schematic::EmbeddedFile>(
+                    c, out, n, [&] { return embedded_file(c, n.list(), path + "/file[" + std::to_string(index++) + "]"); });
             }
             return out;
         }
@@ -2187,7 +2190,7 @@ namespace kicad::detail::sch {
                 if (!n.is_list()) {
                     outside.args.push_back(n);
                 } else if (n.list().head != "embedded_files") {
-                    check_bars(c, n.list(), path, sch_versions::bar_delimits_atoms);
+                    check_bars(c, n.list(), path, schematic::versions::bar_delimits_atoms);
                 } else {
                     List files(n.list().head);
                     for (const auto& f : n.list().args) {
@@ -2210,7 +2213,7 @@ namespace kicad::detail::sch {
                     return;
                 }
             }
-            check_bars(c, outside, path, sch_versions::bar_delimits_atoms);
+            check_bars(c, outside, path, schematic::versions::bar_delimits_atoms);
         }
 
         // --- upgrading older schematics ------------------------------------------------
@@ -2237,11 +2240,11 @@ namespace kicad::detail::sch {
         /// The entry for `path` in project `name` of an `instances` list, created
         /// (with project and list) when missing.
         template <class Path>
-        Path& instance_entry(std::optional<std::vector<InstanceProject<Path>>>& instances, const std::string& name, const std::string& path) {
+        Path& instance_entry(std::optional<std::vector<schematic::InstanceProject<Path>>>& instances, const std::string& name, const std::string& path) {
             auto& projects = instances ? *instances : instances.emplace();
             auto project = std::ranges::find_if(projects, [&](const auto& p) { return p.name == name; });
             if (project == projects.end()) {
-                projects.push_back(InstanceProject<Path>{name, {}, {}});
+                projects.push_back(schematic::InstanceProject<Path>{name, {}, {}});
                 project = std::prev(projects.end());
             }
             auto entry = std::ranges::find_if(project->paths, [&](const Path& e) { return e.path == path; });
@@ -2257,13 +2260,13 @@ namespace kicad::detail::sch {
         /// Move historical root instance stores to the sheets and symbols they name.
         /// Entries for objects in other files of the hierarchy stay at the root.
         void upgrade_instances(Ctx& c, Schematic& s) {
-            if (s.sheet_instances && c.version < sch_versions::per_sheet_instances) {
-                std::vector<SheetInstance> kept;
+            if (s.sheet_instances && c.version < schematic::versions::per_sheet_instances) {
+                std::vector<schematic::SheetInstance> kept;
                 for (auto& entry : *s.sheet_instances) {
-                    if (c.version < sch_versions::per_symbol_instances && s.uuid) {
+                    if (c.version < schematic::versions::per_symbol_instances && s.uuid) {
                         entry.path = "/" + s.uuid->str() + (entry.path == "/" ? "" : entry.path);
                     }
-                    auto* sheet = item_with_uuid<SchSheet>(s, final_uuid(entry.path));
+                    auto* sheet = item_with_uuid<schematic::Sheet>(s, final_uuid(entry.path));
                     if (!sheet) {
                         kept.push_back(std::move(entry));
                         continue;
@@ -2276,10 +2279,10 @@ namespace kicad::detail::sch {
                 }
                 s.sheet_instances = kept.empty() ? std::nullopt : std::optional(std::move(kept));
             }
-            if (s.symbol_instances && c.version < sch_versions::current) {
-                std::vector<LegacySymbolInstance> kept;
+            if (s.symbol_instances && c.version < schematic::versions::current) {
+                std::vector<schematic::LegacySymbolInstance> kept;
                 for (auto& entry : *s.symbol_instances) {
-                    auto* symbol = item_with_uuid<SchSymbol>(s, final_uuid(entry.path));
+                    auto* symbol = item_with_uuid<schematic::Symbol>(s, final_uuid(entry.path));
                     if (!symbol) {
                         kept.push_back(std::move(entry));
                         continue;
@@ -2310,16 +2313,16 @@ namespace kicad::detail::sch {
                 }
                 List& l = std::get<List>(child.value);
                 if (l.head == "page") {
-                    if (c.version < sch_versions::paper_spelling) {
+                    if (c.version < schematic::versions::paper_spelling) {
                         l.head = "paper";
                     } else {
-                        c.pc.report(
-                            ErrorCode::InvalidValue, where(path + "/page", l.position),
-                            "(page ...) is the spelling before format " + std::to_string(sch_versions::paper_spelling) + "; this schematic uses (paper ...)");
+                        c.pc.report(ErrorCode::InvalidValue, where(path + "/page", l.position),
+                                    "(page ...) is the spelling before format " + std::to_string(schematic::versions::paper_spelling) +
+                                        "; this schematic uses (paper ...)");
                     }
-                } else if (l.head == "paper" && c.version < sch_versions::paper_spelling) {
+                } else if (l.head == "paper" && c.version < schematic::versions::paper_spelling) {
                     c.pc.report(ErrorCode::InvalidValue, where(path + "/paper", l.position),
-                                "(paper ...) begins at format " + std::to_string(sch_versions::paper_spelling) + "; a schematic of format " +
+                                "(paper ...) begins at format " + std::to_string(schematic::versions::paper_spelling) + "; a schematic of format " +
                                     std::to_string(c.version) + " uses (page ...)");
                 }
             }
@@ -2347,7 +2350,7 @@ namespace kicad::detail::sch {
                 }
                 check_library_bars(c, child, path + "/" + child.head, l.head == "embedded_files" && child.head == "file");
             }
-            check_bars(c, atoms, path, sym_versions::bar_delimits_atoms);
+            check_bars(c, atoms, path, symbol_library::versions::bar_delimits_atoms);
         }
 
         /// Before 20260826 a bold stroke font's `thickness` was its rendered width;
@@ -2435,15 +2438,16 @@ namespace kicad::detail::sch {
             c.pc.report(ErrorCode::MissingRequiredField, where(path, root.position), "(kicad_sch ...) requires a (version ...) member");
             return std::nullopt;
         }
-        if (*version > sch_versions::current) {
-            c.pc.report(ErrorCode::UnsupportedVersion, where(path + "/version", root.position),
-                        "format version " + std::to_string(*version) + " is newer than the newest supported version " + std::to_string(sch_versions::current));
+        if (*version > schematic::versions::current) {
+            c.pc.report(
+                ErrorCode::UnsupportedVersion, where(path + "/version", root.position),
+                "format version " + std::to_string(*version) + " is newer than the newest supported version " + std::to_string(schematic::versions::current));
             if (c.pc.failed()) {
                 return std::nullopt;
             }
         }
         c.version = *version;
-        if (c.version >= sch_versions::bar_delimits_atoms) {
+        if (c.version >= schematic::versions::bar_delimits_atoms) {
             check_schematic_bars(c, root, path);
             if (c.pc.failed()) {
                 return std::nullopt;
@@ -2524,14 +2528,14 @@ namespace kicad::detail::sch {
             }
             if (l.head == "sheet_instances") {
                 if (once("sheet_instances")) {
-                    s.sheet_instances = path_list<SheetInstance>(c, l, at, sheet_instance);
+                    s.sheet_instances = path_list<schematic::SheetInstance>(c, l, at, sheet_instance);
                     keep_if_failed(s.sheet_instances.has_value());
                 }
                 continue;
             }
             if (l.head == "symbol_instances") {
                 if (once("symbol_instances")) {
-                    s.symbol_instances = path_list<LegacySymbolInstance>(c, l, at, legacy_symbol_instance);
+                    s.symbol_instances = path_list<schematic::LegacySymbolInstance>(c, l, at, legacy_symbol_instance);
                     keep_if_failed(s.symbol_instances.has_value());
                 }
                 continue;
@@ -2551,35 +2555,35 @@ namespace kicad::detail::sch {
                 continue;
             }
             if (l.head == "symbol") {
-                bind_item<SchItem, SchSymbol>(c, s.items, n, [&] { return symbol(c, l, at); });
+                bind_item<schematic::Item, schematic::Symbol>(c, s.items, n, [&] { return symbol(c, l, at); });
             } else if (l.head == "wire" || l.head == "bus") {
-                bind_item<SchItem, SchWire>(c, s.items, n, [&] { return wire(c, l, at); });
+                bind_item<schematic::Item, schematic::Wire>(c, s.items, n, [&] { return wire(c, l, at); });
             } else if (const auto shape = shape_of(l.head)) {
-                bind_item<SchItem, SchGraphic>(c, s.items, n, [&] { return graphic(c, l, at, *shape, Context::Sheet); });
+                bind_item<schematic::Item, schematic::Graphic>(c, s.items, n, [&] { return graphic(c, l, at, *shape, Context::Sheet); });
             } else if (l.head == "junction") {
-                bind_item<SchItem, SchJunction>(c, s.items, n, [&] { return junction(c, l, at); });
+                bind_item<schematic::Item, schematic::Junction>(c, s.items, n, [&] { return junction(c, l, at); });
             } else if (l.head == "no_connect") {
-                bind_item<SchItem, SchNoConnect>(c, s.items, n, [&] { return no_connect(c, l, at); });
+                bind_item<schematic::Item, schematic::NoConnect>(c, s.items, n, [&] { return no_connect(c, l, at); });
             } else if (l.head == "bus_entry") {
-                bind_item<SchItem, SchBusEntry>(c, s.items, n, [&] { return bus_entry(c, l, at); });
+                bind_item<schematic::Item, schematic::BusEntry>(c, s.items, n, [&] { return bus_entry(c, l, at); });
             } else if (const auto kind = text_kind(l.head)) {
-                bind_item<SchItem, SchText>(c, s.items, n, [&] { return text(c, l, at, *kind, Context::Sheet); });
+                bind_item<schematic::Item, schematic::Text>(c, s.items, n, [&] { return text(c, l, at, *kind, Context::Sheet); });
             } else if (l.head == "text_box") {
-                bind_item<SchItem, SchTextBox>(c, s.items, n, [&] { return text_box(c, l, at, Context::Sheet); });
+                bind_item<schematic::Item, schematic::TextBox>(c, s.items, n, [&] { return text_box(c, l, at, Context::Sheet); });
             } else if (l.head == "table") {
-                bind_item<SchItem, SchTable>(c, s.items, n, [&] { return table(c, l, at); });
+                bind_item<schematic::Item, schematic::Table>(c, s.items, n, [&] { return table(c, l, at); });
             } else if (l.head == "image") {
-                bind_item<SchItem, SchImage>(c, s.items, n, [&] { return image(c, l, at); });
+                bind_item<schematic::Item, schematic::Image>(c, s.items, n, [&] { return image(c, l, at); });
             } else if (l.head == "rule_area") {
-                bind_item<SchItem, SchRuleArea>(c, s.items, n, [&] { return rule_area(c, l, at); });
+                bind_item<schematic::Item, schematic::RuleArea>(c, s.items, n, [&] { return rule_area(c, l, at); });
             } else if (l.head == "sheet") {
-                bind_item<SchItem, SchSheet>(c, s.items, n, [&] { return sheet(c, l, at); });
+                bind_item<schematic::Item, schematic::Sheet>(c, s.items, n, [&] { return sheet(c, l, at); });
             } else if (l.head == "group") {
-                bind_item<SchItem, Group>(c, s.items, n, [&]() -> std::optional<Group> {
+                bind_item<schematic::Item, Group>(c, s.items, n, [&]() -> std::optional<Group> {
                     auto g = group(c, l, at);
                     if (g && !g->uuid) {
                         Members m(c, l, at);
-                        settle_uuid(c, m, g->uuid, sch_versions::item_uuids, l, at);
+                        settle_uuid(c, m, g->uuid, schematic::versions::item_uuids, l, at);
                         if (!m.valid()) {
                             return std::nullopt;
                         }
@@ -2587,9 +2591,9 @@ namespace kicad::detail::sch {
                     return g;
                 });
             } else if (l.head == "bus_alias") {
-                bind_item<SchItem, BusAlias>(c, s.items, n, [&] { return bus_alias(c, l, at); });
+                bind_item<schematic::Item, schematic::BusAlias>(c, s.items, n, [&] { return bus_alias(c, l, at); });
             } else if (l.head == "net_chain") {
-                bind_item<SchItem, NetChain>(c, s.items, n, [&] { return net_chain(c, l, at); });
+                bind_item<schematic::Item, schematic::NetChain>(c, s.items, n, [&] { return net_chain(c, l, at); });
             } else {
                 s.items.emplace_back(n);  // forms this library does not type
             }
@@ -2599,7 +2603,7 @@ namespace kicad::detail::sch {
         }
         // The root UUID: allocated for files that predate it.
         if (!s.uuid) {
-            if (c.version < sch_versions::root_uuid) {
+            if (c.version < schematic::versions::root_uuid) {
                 s.uuid = new_uuid();
             } else {
                 c.pc.report(ErrorCode::MissingRequiredField, where(path, root.position),
@@ -2639,23 +2643,24 @@ namespace kicad::detail::sch {
             c.pc.report(ErrorCode::MissingRequiredField, where(path, root.position), "(kicad_symbol_lib ...) requires a (version ...) member");
             return std::nullopt;
         }
-        if (*version > sym_versions::current) {
+        if (*version > symbol_library::versions::current) {
             c.pc.report(ErrorCode::UnsupportedVersion, where(path + "/version", root.position),
-                        "format version " + std::to_string(*version) + " is newer than the newest supported version " + std::to_string(sym_versions::current));
+                        "format version " + std::to_string(*version) + " is newer than the newest supported version " +
+                            std::to_string(symbol_library::versions::current));
             if (c.pc.failed()) {
                 return std::nullopt;
             }
         }
         c.version = *version;
         check_headless(c, root, path, "jumper_pin_groups");
-        if (c.version >= sym_versions::bar_delimits_atoms) {
+        if (c.version >= symbol_library::versions::bar_delimits_atoms) {
             check_library_bars(c, root, path);
         }
         if (c.pc.failed()) {
             return std::nullopt;
         }
         List current = root;
-        if (c.version < sym_versions::font_base_thickness) {
+        if (c.version < symbol_library::versions::font_base_thickness) {
             upgrade_fonts(c, current, path);
             if (c.pc.failed()) {
                 return std::nullopt;
@@ -2694,7 +2699,7 @@ namespace kicad::detail::sch {
                         }
                         continue;
                     }
-                    lib.host = LegacyHost{l.args[0].atom().value, std::nullopt};
+                    lib.host = symbol_library::LegacyHost{l.args[0].atom().value, std::nullopt};
                     if (l.args.size() == 2) {
                         lib.host->version = l.args[1].atom().value;
                     }

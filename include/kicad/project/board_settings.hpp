@@ -10,7 +10,7 @@
 #include "kicad/project/board_view_settings.hpp"
 #include "kicad/project/design_settings.hpp"
 
-namespace kicad {
+namespace kicad::project {
 
     /// `board`
     struct BoardSettings {
@@ -27,4 +27,4 @@ namespace kicad {
         friend bool operator==(const BoardSettings&, const BoardSettings&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::project

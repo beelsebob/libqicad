@@ -8,7 +8,7 @@
 
 #include "kicad/common.hpp"
 
-namespace kicad {
+namespace kicad::project {
 
     /// An object whose members are all scalars (numbers or booleans), used where
     /// the specification gives value kinds but not member names.
@@ -68,4 +68,4 @@ namespace kicad {
         friend bool operator==(const BoardDefaults&, const BoardDefaults&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::project

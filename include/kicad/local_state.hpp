@@ -10,19 +10,20 @@
 #include "kicad/local_state/git_settings.hpp"
 #include "kicad/local_state/project_state.hpp"
 #include "kicad/local_state/schematic_state.hpp"
+#include "kicad/local_state/versions.hpp"
 
 namespace kicad {
 
     /// A `.kicad_prl` document.
     struct LocalState {
         std::optional<Meta> meta;
-        std::optional<LocalBoardState> board;
-        std::optional<LocalSchematicState> schematic;
-        std::optional<LocalProjectState> project;
+        std::optional<local_state::BoardState> board;
+        std::optional<local_state::SchematicState> schematic;
+        std::optional<local_state::ProjectState> project;
         std::optional<StringList> open_jobsets;
         /// UI state with no stable schema; retained verbatim (must be an object).
         std::optional<Json> net_inspector_panel;
-        std::optional<GitSettings> git;
+        std::optional<local_state::GitSettings> git;
         Json extra = Json::object();
 
         /// A new, empty local state stamped with the current schema version.

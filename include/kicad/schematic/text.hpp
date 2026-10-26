@@ -11,9 +11,9 @@
 #include "kicad/schematic/graphic.hpp"
 #include "kicad/schematic/property.hpp"
 
-namespace kicad {
+namespace kicad::schematic {
 
-    enum class SchTextKind {
+    enum class TextKind {
         Text,
         Label,
         GlobalLabel,
@@ -45,8 +45,8 @@ namespace kicad {
     /// historical bare `hide` there).  Library text carrying `uuid`, `locked`,
     /// `exclude_from_sim`, `fields_autoplaced` or fields is not valid graphic
     /// text and is kept whole, verbatim.
-    struct SchText {
-        SchTextKind kind = SchTextKind::Text;
+    struct Text {
+        TextKind kind = TextKind::Text;
         /// `(text private "TEXT" ...)`: library-internal artwork (symbol libraries).
         bool is_private = false;
         std::string text;
@@ -57,12 +57,12 @@ namespace kicad {
         std::optional<bool> fields_autoplaced;
         std::optional<Effects> effects;
         std::optional<Uuid> uuid;
-        std::vector<SchProperty> properties;  ///< Label fields.
+        std::vector<Property> properties;  ///< Label fields.
         std::optional<bool> locked;
         CustomProperties custom_properties;
         Extra extra;
 
-        friend bool operator==(const SchText&, const SchText&) = default;
+        friend bool operator==(const Text&, const Text&) = default;
     };
 
     /// `(margins LEFT TOP RIGHT BOTTOM)`
@@ -78,7 +78,7 @@ namespace kicad {
     /// `(text_box "TEXT" (exclude_from_sim ..) (at X Y A) (size W H) ...)`.
     /// Older `(start)`/`(end)` boxes are converted to `at` (angle 0) and `size`
     /// on read.
-    struct SchTextBox {
+    struct TextBox {
         /// `(text_box private "TEXT" ...)`: library-internal artwork (symbol libraries).
         bool is_private = false;
         std::string text;
@@ -87,14 +87,14 @@ namespace kicad {
         Size size;
         std::optional<Margins> margins;
         std::optional<Stroke> stroke;
-        std::optional<SchFill> fill;
+        std::optional<Fill> fill;
         std::optional<Effects> effects;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
         CustomProperties custom_properties;
         Extra extra;
 
-        friend bool operator==(const SchTextBox&, const SchTextBox&) = default;
+        friend bool operator==(const TextBox&, const TextBox&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::schematic

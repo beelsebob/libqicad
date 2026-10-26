@@ -10,7 +10,7 @@
 #include "kicad/common.hpp"
 #include "kicad/drawing.hpp"
 
-namespace kicad {
+namespace kicad::board {
 
     enum class HatchStyle {
         None,
@@ -113,4 +113,4 @@ namespace kicad {
         friend bool operator==(const Zone&, const Zone&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::board

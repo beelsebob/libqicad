@@ -11,7 +11,7 @@
 #include "kicad/common.hpp"
 #include "kicad/project/board_defaults.hpp"
 
-namespace kicad {
+namespace kicad::project {
 
     /// `board.design_settings.via_dimensions[]`
     struct ViaDimension {
@@ -111,4 +111,4 @@ namespace kicad {
         friend bool operator==(const DesignSettings&, const DesignSettings&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::project

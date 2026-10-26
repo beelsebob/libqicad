@@ -116,7 +116,7 @@ TEST_CASE("files: newer file on disk is not overwritten") {
     REQUIRE_OK(kicad::write_project(file, kicad::Project::make_new(), kicad::WriteOptions{.allow_version_downgrade = true}));
     const auto reread = kicad::read_project(file);
     REQUIRE_OK(reread);
-    CHECK_EQ(*reread->meta->version, kicad::versions::project);
+    CHECK_EQ(*reread->meta->version, kicad::project::versions::current);
 }
 
 TEST_CASE("files: every writer applies the same overwrite policy") {
@@ -127,7 +127,7 @@ TEST_CASE("files: every writer applies the same overwrite policy") {
     const auto json = kicad::write_project(project, kicad::Project::make_new());
     REQUIRE(!json);
     CHECK(json.error().message.ends_with(": refusing to overwrite a project with schema version 99; the newest supported version is " +
-                                         std::to_string(kicad::versions::project)));
+                                         std::to_string(kicad::project::versions::current)));
 
     const fs::path board = dir.path() / "newer.kicad_pcb";
     write_file(board, "(kicad_pcb (version 20990101))");
@@ -135,7 +135,7 @@ TEST_CASE("files: every writer applies the same overwrite policy") {
     REQUIRE(!sexpr);
     CHECK_EQ(sexpr.error().code, kicad::ErrorCode::UnsupportedVersion);
     CHECK(sexpr.error().message.ends_with(": refusing to overwrite a board with format version 20990101; the newest supported version is " +
-                                          std::to_string(kicad::pcb_versions::current)));
+                                          std::to_string(kicad::board::versions::current)));
 
     // A version too large for an integer is still newer.
     write_file(project, R"({"meta": {"version": 18446744073709551615}})");

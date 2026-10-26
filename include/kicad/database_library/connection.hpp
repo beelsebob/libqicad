@@ -9,12 +9,12 @@
 
 #include "kicad/common.hpp"
 
-namespace kicad {
+namespace kicad::database_library {
 
     /// `source`: the database connection.  When `connection_string` is nonempty
     /// it is used; otherwise the DSN data (`dsn`, `username`, `password`) is.
     /// Both may be stored; neither is ever derived from the other.
-    struct DatabaseSource {
+    struct Source {
         std::optional<std::string> type;      ///< Default "odbc", the only defined mechanism; any string is kept.
         std::optional<std::string> dsn;       ///< ODBC data-source name; default "".
         std::optional<std::string> username;  ///< Default "".
@@ -40,12 +40,12 @@ namespace kicad {
         /// resolves a relative one); otherwise ErrorCode::InvalidArgument.
         [[nodiscard]] Result<std::string> resolved_connection_string(const std::filesystem::path& descriptor_path) const;
 
-        friend bool operator==(const DatabaseSource&, const DatabaseSource&) = default;
+        friend bool operator==(const Source&, const Source&) = default;
     };
 
     /// `cache`: the in-memory table-cache policy (performance only).  Zero is an
     /// ordinary value; strict writing refuses negative values.
-    struct DatabaseCache {
+    struct Cache {
         std::optional<std::int64_t> max_size;  ///< Cached table result sets; default 256.
         std::optional<std::int64_t> max_age;   ///< Seconds; default 60.
         Json extra = Json::object();
@@ -54,7 +54,7 @@ namespace kicad {
 
         [[nodiscard]] std::int64_t max_age_or_default() const noexcept { return max_age.value_or(60); }
 
-        friend bool operator==(const DatabaseCache&, const DatabaseCache&) = default;
+        friend bool operator==(const Cache&, const Cache&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::database_library

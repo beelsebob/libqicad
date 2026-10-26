@@ -14,59 +14,59 @@
 // lookup.  They are given internal linkage with `static`.
 namespace kicad::detail {
 
-    static Json encode(WriteContext& ctx, const std::string& path, const LegacyEntry& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const LibrarySettings& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const CvpcbSettings& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const TopLevelSheet& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const FieldNameTemplate& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const FieldNames& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const SchematicDrawing& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const AnnotationSettings& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const SymbolComparison& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const SchematicSettings& v);
-    static Json encode(WriteContext& ctx, const std::string& path, PinConflict v);
-    static Json encode(WriteContext& ctx, const std::string& path, const ErcSettings& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const NetClass& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const NetClassPattern& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const NetSettings& v);
-    static Json encode(WriteContext& ctx, const std::string& path, ConditionsOperator v);
-    static Json encode(WriteContext& ctx, const std::string& path, const ComponentClassAssignment& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const SheetComponentClasses& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const ComponentClassSettings& v);
-    static Json encode(WriteContext& ctx, const std::string& path, TuningProfileType v);
-    static Json encode(WriteContext& ctx, const std::string& path, const TuningLayerEntry& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const TuningViaOverride& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const ImpedanceProfile& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const TuningProfiles& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const ViaDimension& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const DiffPairDimension& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const DesignRules& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const ScalarGroup& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const PadDefaults& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const BoardDefaults& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const TeardropOptions& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const TuningPatternDefaults& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const TuningPatternSettings& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const DesignSettings& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const LayerPreset& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const Viewport& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const Viewport3D& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const LayerPair& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const Ipc2581Settings& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const IdfExportSettings& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const BoardSettings& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const FindByProperties& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const PcbnewLastPaths& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const PcbnewSettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::LegacyEntry& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::LibrarySettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::CvpcbSettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TopLevelSheet& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::FieldNameTemplate& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::FieldNames& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::SchematicDrawing& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::AnnotationSettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::SymbolComparison& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::SchematicSettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, project::PinConflict v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ErcSettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::NetClass& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::NetClassPattern& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::NetSettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, project::ConditionsOperator v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ComponentClassAssignment& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::SheetComponentClasses& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ComponentClassSettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, project::TuningProfileType v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TuningLayerEntry& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TuningViaOverride& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ImpedanceProfile& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TuningProfiles& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ViaDimension& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::DiffPairDimension& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::DesignRules& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ScalarGroup& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::PadDefaults& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::BoardDefaults& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TeardropOptions& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TuningPatternDefaults& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TuningPatternSettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::DesignSettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::LayerPreset& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::Viewport& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::Viewport3D& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::LayerPair& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::Ipc2581Settings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::IdfExportSettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::BoardSettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::FindByProperties& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::PcbnewLastPaths& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::PcbnewSettings& v);
     static Json encode(WriteContext& ctx, const std::string& path, const Project& v);
 
     // --- root helpers ------------------------------------------------------------
 
-    static Json encode(WriteContext& ctx, const std::string& path, const LegacyEntry& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::LegacyEntry& v) {
         return Json::array({encode(ctx, index_path(path, 0), v.uuid), encode(ctx, index_path(path, 1), v.name)});
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const LibrarySettings& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::LibrarySettings& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("pinned_symbol_libs", v.pinned_symbol_libs);
         w.optional("pinned_footprint_libs", v.pinned_footprint_libs);
@@ -74,7 +74,7 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const CvpcbSettings& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::CvpcbSettings& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("equivalence_files", v.equivalence_files);
         return w.take();
@@ -82,7 +82,7 @@ namespace kicad::detail {
 
     // --- schematic ---------------------------------------------------------------
 
-    static Json encode(WriteContext& ctx, const std::string& path, const TopLevelSheet& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TopLevelSheet& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("uuid", v.uuid);
         w.optional("name", v.name);
@@ -90,7 +90,7 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const FieldNameTemplate& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::FieldNameTemplate& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("name", v.name);
         w.optional("visible", v.visible);
@@ -98,11 +98,11 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const FieldNames& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::FieldNames& v) {
         return std::visit([&](const auto& alternative) { return encode(ctx, path, alternative); }, v);
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const SchematicDrawing& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::SchematicDrawing& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("field_names", v.field_names);
         w.optional("intersheets_ref_show", v.intersheets_ref_show);
@@ -126,14 +126,14 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const AnnotationSettings& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::AnnotationSettings& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("sort_order", v.sort_order);
         w.optional("method", v.method);
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const SymbolComparison& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::SymbolComparison& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("missing_fields", v.missing_fields);
         w.optional("extra_fields", v.extra_fields);
@@ -150,7 +150,7 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const SchematicSettings& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::SchematicSettings& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("top_level_sheets", v.top_level_sheets);
         w.optional("drawing", v.drawing);
@@ -176,11 +176,11 @@ namespace kicad::detail {
 
     // Numeric enumerations are written as their underlying value, including
     // values outside the defined set that were retained when reading.
-    static Json encode(WriteContext&, const std::string&, PinConflict v) {
+    static Json encode(WriteContext&, const std::string&, project::PinConflict v) {
         return static_cast<std::int64_t>(v);
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const ErcSettings& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ErcSettings& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("meta", v.meta);
         w.optional("rule_severities", v.rule_severities);
@@ -191,7 +191,7 @@ namespace kicad::detail {
 
     // --- net settings ------------------------------------------------------------
 
-    static Json encode(WriteContext& ctx, const std::string& path, const NetClass& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::NetClass& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.required("name", v.name);
         w.optional("priority", v.priority);
@@ -213,16 +213,16 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const NetClassPattern& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::NetClassPattern& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("pattern", v.pattern);
         w.optional("netclass", v.netclass);
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const NetSettings& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::NetSettings& v) {
         for (const auto& name : v.null_maps) {
-            if (std::ranges::find(NetSettings::nullable_maps, name) == NetSettings::nullable_maps.end()) {
+            if (std::ranges::find(project::NetSettings::nullable_maps, name) == project::NetSettings::nullable_maps.end()) {
                 ctx.fail(ErrorCode::InvalidValue, child_path(path, name),
                          "null_maps may only name net_colors, netclass_assignments, net_chain_classes or "
                          "net_chain_netclasses");
@@ -249,18 +249,18 @@ namespace kicad::detail {
 
     // --- component classes -------------------------------------------------------
 
-    static Json encode(WriteContext& ctx, const std::string& path, ConditionsOperator v) {
+    static Json encode(WriteContext& ctx, const std::string& path, project::ConditionsOperator v) {
         switch (v) {
-            case ConditionsOperator::All:
+            case project::ConditionsOperator::All:
                 return "ALL";
-            case ConditionsOperator::Any:
+            case project::ConditionsOperator::Any:
                 return "ANY";
         }
         ctx.fail(ErrorCode::InvalidValue, path, "conditions operator enumerator has no JSON representation");
         return nullptr;
     }
 
-    static Json encode_conditions(WriteContext& ctx, const std::string& path, const std::vector<ComponentClassCondition>& conditions) {
+    static Json encode_conditions(WriteContext& ctx, const std::string& path, const std::vector<project::ComponentClassCondition>& conditions) {
         Json out = Json::object();
         for (const auto& condition : conditions) {
             const std::string key = condition.key();
@@ -285,7 +285,7 @@ namespace kicad::detail {
         return out;
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const ComponentClassAssignment& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ComponentClassAssignment& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("component_class", v.component_class);
         w.optional("conditions_operator", v.conditions_operator);
@@ -295,13 +295,13 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const SheetComponentClasses& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::SheetComponentClasses& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("enabled", v.enabled);
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const ComponentClassSettings& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ComponentClassSettings& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("meta", v.meta);
         w.optional("sheet_component_classes", v.sheet_component_classes);
@@ -311,11 +311,11 @@ namespace kicad::detail {
 
     // --- tuning profiles ---------------------------------------------------------
 
-    static Json encode(WriteContext&, const std::string&, TuningProfileType v) {
+    static Json encode(WriteContext&, const std::string&, project::TuningProfileType v) {
         return static_cast<std::int64_t>(v);
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const TuningLayerEntry& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TuningLayerEntry& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("signal_layer", v.signal_layer);
         w.optional("top_reference_layer", v.top_reference_layer);
@@ -326,7 +326,7 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const TuningViaOverride& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TuningViaOverride& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("signal_layer_from", v.signal_layer_from);
         w.optional("signal_layer_to", v.signal_layer_to);
@@ -336,7 +336,7 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const ImpedanceProfile& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ImpedanceProfile& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("profile_name", v.profile_name);
         w.optional("type", v.type);
@@ -351,7 +351,7 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const TuningProfiles& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TuningProfiles& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("meta", v.meta);
         w.optional("tuning_profiles_impedance_geometric", v.tuning_profiles_impedance_geometric);
@@ -360,14 +360,14 @@ namespace kicad::detail {
 
     // --- board -------------------------------------------------------------------
 
-    static Json encode(WriteContext& ctx, const std::string& path, const ViaDimension& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ViaDimension& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("diameter", v.diameter);
         w.optional("drill", v.drill);
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const DiffPairDimension& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::DiffPairDimension& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("width", v.width);
         w.optional("gap", v.gap);
@@ -375,7 +375,7 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const DesignRules& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::DesignRules& v) {
         for (const auto& [key, limit] : v.min_limits) {
             if (!key.starts_with("min_") || key == "min_resolved_spokes") {
                 ctx.fail(ErrorCode::InvalidValue, child_path(path, key),
@@ -395,13 +395,13 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const ScalarGroup& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ScalarGroup& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.entries(v.values);
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const PadDefaults& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::PadDefaults& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("width", v.width);
         w.optional("height", v.height);
@@ -409,7 +409,7 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static void write_text_defaults(ObjectWriter& w, std::string_view layer, const TextDefaults& t) {
+    static void write_text_defaults(ObjectWriter& w, std::string_view layer, const project::TextDefaults& t) {
         const std::string prefix = std::string(layer) + "_text_";
         w.optional(prefix + "size_h", t.size_h);
         w.optional(prefix + "size_v", t.size_v);
@@ -418,7 +418,7 @@ namespace kicad::detail {
         w.optional(prefix + "upright", t.upright);
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const BoardDefaults& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::BoardDefaults& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("board_outline_line_width", v.board_outline_line_width);
         w.optional("copper_line_width", v.copper_line_width);
@@ -441,7 +441,7 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const TeardropOptions& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TeardropOptions& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("td_onpthpad", v.td_onpthpad);
         w.optional("td_onsmdpad", v.td_onsmdpad);
@@ -460,7 +460,7 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const TuningPatternDefaults& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TuningPatternDefaults& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("spacing", v.spacing);
         w.optional("min_amplitude", v.min_amplitude);
@@ -471,7 +471,7 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const TuningPatternSettings& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::TuningPatternSettings& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("single_track_defaults", v.single_track_defaults);
         w.optional("diff_pair_defaults", v.diff_pair_defaults);
@@ -479,7 +479,7 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const DesignSettings& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::DesignSettings& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("meta", v.meta);
         w.optional("track_widths", v.track_widths);
@@ -495,7 +495,7 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const LayerPreset& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::LayerPreset& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("name", v.name);
         w.optional("activeLayer", v.active_layer);
@@ -505,7 +505,7 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const Viewport& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::Viewport& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("name", v.name);
         w.optional("x", v.x);
@@ -515,16 +515,16 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const Viewport3D& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::Viewport3D& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("name", v.name);
-        for (std::size_t i = 0; i < Viewport3D::matrix_member_names.size(); ++i) {
-            w.optional(Viewport3D::matrix_member_names[i], v.matrix[i]);
+        for (std::size_t i = 0; i < project::Viewport3D::matrix_member_names.size(); ++i) {
+            w.optional(project::Viewport3D::matrix_member_names[i], v.matrix[i]);
         }
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const LayerPair& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::LayerPair& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("topLayer", v.top_layer);
         w.optional("bottomLayer", v.bottom_layer);
@@ -533,7 +533,7 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const Ipc2581Settings& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::Ipc2581Settings& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("internal_id", v.internal_id);
         w.optional("mpn", v.mpn);
@@ -550,7 +550,7 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const IdfExportSettings& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::IdfExportSettings& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("units", v.units);
         w.optional("origin_mode", v.origin_mode);
@@ -563,7 +563,7 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const BoardSettings& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::BoardSettings& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("design_settings", v.design_settings);
         w.optional("zones_allow_external_fillets", v.zones_allow_external_fillets);
@@ -578,13 +578,13 @@ namespace kicad::detail {
 
     // --- pcbnew ------------------------------------------------------------------
 
-    static Json encode(WriteContext& ctx, const std::string& path, const FindByProperties& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::FindByProperties& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("recent_queries", v.recent_queries);
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const PcbnewLastPaths& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::PcbnewLastPaths& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("netlist", v.netlist);
         w.optional("idf", v.idf);
@@ -595,7 +595,7 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const PcbnewSettings& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::PcbnewSettings& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("page_layout_descr_file", v.page_layout_descr_file);
         w.optional("find_by_properties", v.find_by_properties);
@@ -638,17 +638,17 @@ namespace kicad::detail {
         };
         const std::optional<Meta>& design = p.board && p.board->design_settings ? p.board->design_settings->meta : none;
         return {
-            {meta_of(p.net_settings), "/net_settings/meta", versions::net_settings},
-            {design, "/board/design_settings/meta", versions::design_settings},
-            {meta_of(p.erc), "/erc/meta", versions::erc},
-            {meta_of(p.tuning_profiles), "/tuning_profiles/meta", versions::tuning_profiles},
-            {meta_of(p.component_class_settings), "/component_class_settings/meta", versions::component_class_settings},
+            {meta_of(p.net_settings), "/net_settings/meta", project::versions::net_settings},
+            {design, "/board/design_settings/meta", project::versions::design_settings},
+            {meta_of(p.erc), "/erc/meta", project::versions::erc},
+            {meta_of(p.tuning_profiles), "/tuning_profiles/meta", project::versions::tuning_profiles},
+            {meta_of(p.component_class_settings), "/component_class_settings/meta", project::versions::component_class_settings},
         };
     }
 
     /// Encode with version handling; returns the document or the first hard error.
     static Result<Json> build_document(const Project& project, bool allow_downgrade) {
-        if (auto error = check_version(project.meta, versions::project, "/meta/version", allow_downgrade)) {
+        if (auto error = check_version(project.meta, project::versions::current, "/meta/version", allow_downgrade)) {
             return std::unexpected(*error);
         }
         for (const auto& group : group_versions(project)) {
@@ -663,7 +663,7 @@ namespace kicad::detail {
             return std::unexpected(*ctx.error());
         }
 
-        stamp_root_version(document, versions::project, allow_downgrade);
+        stamp_root_version(document, project::versions::current, allow_downgrade);
         if (allow_downgrade) {
             for (const auto& group : group_versions(project)) {
                 if (group.meta && group.meta->version && *group.meta->version > group.supported) {

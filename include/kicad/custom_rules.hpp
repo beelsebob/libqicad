@@ -5,10 +5,10 @@
 //  * Rules, their constraints, layer selectors and severities are typed.
 //    Condition and assertion expressions, and constraint value expressions,
 //    are kept as text: they are validated while reading but not evaluated
-//    (see analyze_drc_value() for value expressions).
+//    (see custom_rules::analyze_value() for value expressions).
 //  * KiCad expands project text variables before it parses the file.  Given
 //    ReadOptions::text_variables, the reader does the same; otherwise a rule
-//    that uses one is kept as written, unvalidated (DrcUnexpandedRule).
+//    that uses one is kept as written, unvalidated (custom_rules::UnexpandedRule).
 //  * `CustomRules::items` keeps rules and comments in document order.  Other
 //    typed objects keep comments (and, when read leniently, clauses that
 //    could not be interpreted) in `extra`, written after the typed members.
@@ -18,7 +18,6 @@
 #pragma once
 
 #include <cstdint>
-#include <variant>
 #include <vector>
 
 #include "kicad/common.hpp"
@@ -30,22 +29,17 @@
 
 namespace kicad {
 
-    /// A rule, a rule kept unexpanded, or a node kept as it is: a comment, or
-    /// (when read leniently) a top-level form or rule that could not be
-    /// interpreted.
-    using CustomRulesItem = std::variant<DrcRule, DrcUnexpandedRule, sexpr::Node>;
-
     /// A whole `.kicad_dru` document.  Rules apply in item order: a later
     /// matching rule replaces the values supplied by an earlier one.
     struct CustomRules {
-        /// The declared version (retained; always written as dru_versions::current).
-        std::int64_t version = dru_versions::current;
+        /// The declared version (retained; always written as custom_rules::versions::current).
+        std::int64_t version = custom_rules::versions::current;
         /// Comments before the `(version ...)` list.
         std::vector<sexpr::Comment> leading_comments;
-        std::vector<CustomRulesItem> items;
+        std::vector<custom_rules::Item> items;
 
         /// The typed rules, in order.
-        [[nodiscard]] std::vector<const DrcRule*> rules() const;
+        [[nodiscard]] std::vector<const custom_rules::Rule*> rules() const;
 
         /// A document with no rules: `(version 2)`.
         [[nodiscard]] static CustomRules make_new();
@@ -55,7 +49,7 @@ namespace kicad {
 
     /// Everything a strict semantic validator may report about rules KiCad
     /// loads (an empty vector means none): ineffective value clauses, the
-    /// findings of drc_value_diagnostics() and DrcExpressionInfo::warnings, empty
+    /// findings of custom_rules::value_diagnostics() and custom_rules::ExpressionInfo::warnings, empty
     /// assertions, and rules left unvalidated because they use text variables.
     [[nodiscard]] std::vector<Error> diagnose_custom_rules(const CustomRules& rules);
 

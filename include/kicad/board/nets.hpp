@@ -6,7 +6,7 @@
 #include <optional>
 #include <string>
 
-namespace kicad {
+namespace kicad::board {
 
     /// An object's net, `(net NAME)`.  Legacy code-based references are
     /// resolved to names through the board's net table on read.
@@ -29,4 +29,4 @@ namespace kicad {
         friend bool operator==(const NetDefinition&, const NetDefinition&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::board

@@ -3,15 +3,15 @@
 
 #include <cstdint>
 
-namespace kicad {
+namespace kicad::database_library {
 
     /// The schema versions this library knows.
-    namespace database_library_versions {
+    namespace versions {
         /// Written by this library.
         inline constexpr std::int64_t current = 1;
         /// The historical schema, upgraded on reading: the columns of its
         /// `ki_description` and `ki_fp_filters` field records become table properties.
         inline constexpr std::int64_t legacy = 0;
-    }  // namespace database_library_versions
+    }  // namespace versions
 
-}  // namespace kicad
+}  // namespace kicad::database_library

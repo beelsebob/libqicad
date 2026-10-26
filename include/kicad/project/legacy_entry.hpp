@@ -6,7 +6,7 @@
 
 #include "kicad/common.hpp"
 
-namespace kicad {
+namespace kicad::project {
 
     /// Legacy project-manager entry (`sheets[]`, `boards[]`): `[uuid, name]`.
     struct LegacyEntry {
@@ -16,4 +16,4 @@ namespace kicad {
         friend bool operator==(const LegacyEntry&, const LegacyEntry&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::project

@@ -7,7 +7,7 @@
 
 #include "kicad/drawing.hpp"
 
-namespace kicad {
+namespace kicad::board {
 
     /// `(field (name STRING) (value STRING))` inside a footprint variant.
     struct VariantField {
@@ -31,4 +31,4 @@ namespace kicad {
         friend bool operator==(const FootprintVariant&, const FootprintVariant&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::board

@@ -8,7 +8,7 @@
 
 #include "kicad/drawing.hpp"
 
-namespace kicad {
+namespace kicad::schematic {
 
     /// `(footprint FOOTPRINT-LIBRARY-ID [(map MAP-NAME)])` in `associated_footprints`.
     struct AssociatedFootprint {
@@ -52,4 +52,4 @@ namespace kicad {
         friend bool operator==(const SymbolPinMaps&, const SymbolPinMaps&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::schematic

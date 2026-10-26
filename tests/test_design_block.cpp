@@ -11,8 +11,8 @@
 namespace {
 
     namespace fs = std::filesystem;
-    using kicad::DesignBlockPart;
     using kicad::ErrorCode;
+    using kicad::design_block::Part;
 
     const fs::path fixture = fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_blocks";
 
@@ -215,8 +215,8 @@ TEST_CASE("design block metadata: members, field order and unknown members") {
 TEST_CASE("design block metadata: defaults and canonical empty output") {
     const auto empty = kicad::parse_design_block_metadata("{}");
     REQUIRE_OK(empty);
-    CHECK(*empty == kicad::DesignBlockMetadata{});
-    const auto text = kicad::serialize_design_block_metadata(kicad::DesignBlockMetadata{}, {.indent = -1});
+    CHECK(*empty == kicad::design_block::Metadata{});
+    const auto text = kicad::serialize_design_block_metadata(kicad::design_block::Metadata{}, {.indent = -1});
     REQUIRE_OK(text);
     CHECK_EQ(*text, std::string("{\"description\":\"\",\"keywords\":\"\",\"fields\":{}}\n"));
     // A byte-order mark and surrounding whitespace are accepted.
@@ -269,7 +269,7 @@ TEST_CASE("design block metadata: lenient reading keeps wrongly typed members") 
 }
 
 TEST_CASE("design block metadata: writing refuses unrepresentable metadata") {
-    kicad::DesignBlockMetadata duplicates;
+    kicad::design_block::Metadata duplicates;
     duplicates.fields = {{"A", "1"}, {"B", "2"}, {"A", "3"}};
     for (const auto validation : {kicad::Validation::Strict, kicad::Validation::Lenient}) {
         const auto text = kicad::serialize_design_block_metadata(duplicates, {.validation = validation});
@@ -278,11 +278,11 @@ TEST_CASE("design block metadata: writing refuses unrepresentable metadata") {
     }
     CHECK_EQ(kicad::validate_design_block_metadata(duplicates).size(), std::size_t{1});
 
-    kicad::DesignBlockMetadata bad_extra;
+    kicad::design_block::Metadata bad_extra;
     bad_extra.extra = kicad::OrderedJson::array();
     CHECK_EQ(kicad::serialize_design_block_metadata(bad_extra).error().code, ErrorCode::TypeMismatch);
 
-    kicad::DesignBlockMetadata bad_text;
+    kicad::design_block::Metadata bad_text;
     bad_text.keywords = "\xff";
     CHECK_EQ(kicad::serialize_design_block_metadata(bad_text).error().code, ErrorCode::InvalidEncoding);
 
@@ -326,7 +326,7 @@ TEST_CASE("design block library: the fixture") {
 
     const auto* header = library->find("Header_Pins");
     REQUIRE(header != nullptr);
-    CHECK(header->block.metadata == kicad::DesignBlockMetadata{});
+    CHECK(header->block.metadata == kicad::design_block::Metadata{});
     CHECK(!header->block.schematic.has_value());
     CHECK(header->block.board.has_value());
     CHECK(!header->has_metadata);
@@ -355,7 +355,7 @@ TEST_CASE("design block: reading one block directory") {
 
 TEST_CASE("design block: reading selected payloads") {
     const auto result =
-        kicad::read_design_block(fixture / "Divider.kicad_block", kicad::ReadOptions{}, kicad::DesignBlockParts{.schematic = false, .board = true});
+        kicad::read_design_block(fixture / "Divider.kicad_block", kicad::ReadOptions{}, kicad::design_block::Parts{.schematic = false, .board = true});
     REQUIRE_OK(result);
     CHECK(result->value.has_schematic);
     CHECK(!result->value.block.schematic.has_value());
@@ -365,7 +365,7 @@ TEST_CASE("design block: reading selected payloads") {
     // A broken payload that is not asked for is not read.
     TempLibrary lib;
     lib.block("Broken", {{"Broken.kicad_sch", "(kicad_sch"}, {"Broken.kicad_pcb", board_text}});
-    const auto library = kicad::read_design_block_library(lib.path(), kicad::ReadOptions{}, kicad::DesignBlockParts{.schematic = false});
+    const auto library = kicad::read_design_block_library(lib.path(), kicad::ReadOptions{}, kicad::design_block::Parts{.schematic = false});
     REQUIRE_OK(library);
     REQUIRE(library->value.items.size() == 1);
     CHECK(library->value.items[0].has_schematic);
@@ -408,7 +408,7 @@ TEST_CASE("design block: strict and best-effort reading of bad blocks") {
     const auto* empty = library.find("Empty");
     REQUIRE(empty != nullptr);
     REQUIRE(empty->problems.size() == 1);
-    CHECK_EQ(empty->problems[0].part, DesignBlockPart::Directory);
+    CHECK_EQ(empty->problems[0].part, Part::Directory);
     CHECK_EQ(empty->problems[0].error.code, ErrorCode::MissingRequiredField);
 
     // Metadata that cannot be read leaves the defaults; the payload is kept.
@@ -422,8 +422,8 @@ TEST_CASE("design block: strict and best-effort reading of bad blocks") {
     const auto* bad_board = library.find("BadBoard");
     REQUIRE(bad_board != nullptr);
     REQUIRE(bad_board->problems.size() == 1);
-    CHECK_EQ(bad_board->problems[0].part, DesignBlockPart::Board);
-    CHECK_EQ(kicad::to_string(bad_board->problems[0].part), std::string_view("board"));
+    CHECK_EQ(bad_board->problems[0].part, Part::Board);
+    CHECK_EQ(kicad::design_block::to_string(bad_board->problems[0].part), std::string_view("board"));
     CHECK(bad_board->has_board);
     CHECK(!bad_board->block.board.has_value());
     CHECK(bad_board->block.schematic.has_value());
@@ -433,7 +433,7 @@ TEST_CASE("design block: strict and best-effort reading of bad blocks") {
     const auto unparsable = kicad::read_design_block(lib.path() / "Unparsable.kicad_block", lenient);
     REQUIRE_OK(unparsable);
     REQUIRE(unparsable->value.problems.size() == 1);
-    CHECK_EQ(unparsable->value.problems[0].part, DesignBlockPart::Metadata);
+    CHECK_EQ(unparsable->value.problems[0].part, Part::Metadata);
     CHECK_EQ(unparsable->value.problems[0].error.code, ErrorCode::InvalidJson);
     CHECK(unparsable->value.block.board.has_value());
 }
@@ -476,8 +476,8 @@ TEST_CASE("design block metadata: lenient reading of duplicate members uses the 
     CHECK_EQ(result->diagnostics.size(), std::size_t{2});
     CHECK_EQ(result->value.description, std::string("last"));
     REQUIRE(result->value.fields.size() == 2);
-    CHECK_EQ(result->value.fields[0], (kicad::DesignBlockField{"A", "3"}));
-    CHECK_EQ(result->value.fields[1], (kicad::DesignBlockField{"B", "2"}));
+    CHECK_EQ(result->value.fields[0], (kicad::design_block::Field{"A", "3"}));
+    CHECK_EQ(result->value.fields[1], (kicad::design_block::Field{"B", "2"}));
 }
 
 TEST_CASE("design block: only regular files are payloads") {
@@ -497,11 +497,11 @@ TEST_CASE("design block: only regular files are payloads") {
     REQUIRE(!strict);
     CHECK_EQ(strict.error().code, ErrorCode::IoError);
     CHECK(strict.error().message.find("Odd.kicad_sch") != std::string::npos);
-    CHECK(!kicad::read_design_block(odd, {}, kicad::DesignBlockParts{.schematic = false}).has_value());
+    CHECK(!kicad::read_design_block(odd, {}, kicad::design_block::Parts{.schematic = false}).has_value());
     const auto best_effort = kicad::read_design_block(odd, lenient);
     REQUIRE_OK(best_effort);
     REQUIRE(best_effort->value.problems.size() == 1);
-    CHECK_EQ(best_effort->value.problems[0].part, DesignBlockPart::Schematic);
+    CHECK_EQ(best_effort->value.problems[0].part, Part::Schematic);
     CHECK(!best_effort->value.has_schematic);
     CHECK(best_effort->value.block.board.has_value());
 
@@ -531,7 +531,7 @@ TEST_CASE("design block: only regular files are payloads") {
     const auto unusable = kicad::read_design_block(dangling, lenient);
     REQUIRE_OK(unusable);
     REQUIRE(unusable->value.problems.size() == 1);
-    CHECK_EQ(unusable->value.problems[0].part, DesignBlockPart::Directory);
+    CHECK_EQ(unusable->value.problems[0].part, Part::Directory);
     CHECK(!unusable->value.block.schematic && !unusable->value.block.board);
 }
 

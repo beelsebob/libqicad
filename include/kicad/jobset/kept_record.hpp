@@ -4,15 +4,15 @@
 
 #include "kicad/common.hpp"
 
-namespace kicad {
+namespace kicad::jobset {
 
     /// A job or output record that lenient reading could not interpret (a job
     /// without an id, an output of an unknown type, ...), kept verbatim so that
     /// it can be written back unchanged.  Strict writing refuses it.
-    struct KeptJobsetRecord {
+    struct KeptRecord {
         Json record;
 
-        friend bool operator==(const KeptJobsetRecord&, const KeptJobsetRecord&) = default;
+        friend bool operator==(const KeptRecord&, const KeptRecord&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::jobset

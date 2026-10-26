@@ -149,7 +149,7 @@ TEST_CASE("database library: full fixture is read") {
     // A table without optional members.
     const auto& capacitors = library->libraries[1];
     CHECK(!capacitors.pins);
-    CHECK(capacitors.properties == kicad::DatabaseProperties{});
+    CHECK(capacitors.properties == kicad::database_library::Properties{});
     CHECK(capacitors.fields.empty());
     CHECK(library->find_table("Capacitors") == &capacitors);
     CHECK(library->find_table("capacitors") == nullptr);
@@ -166,7 +166,7 @@ TEST_CASE("database library: full fixture is read") {
 TEST_CASE("database library: missing members take their defaults") {
     const auto library = strict(Json::parse(R"({"meta": {"version": 1}, "libraries": [{"fields": [{}]}]})"));
     REQUIRE_OK(library);
-    CHECK_EQ(library->version, kicad::database_library_versions::current);
+    CHECK_EQ(library->version, kicad::database_library::versions::current);
     CHECK(!library->name);
     CHECK_EQ(library->source.type_or_default(), std::string("odbc"));
     CHECK_EQ(library->source.timeout_or_default(), 2);
@@ -259,7 +259,7 @@ TEST_CASE("database library: strict reading refuses structural and type errors")
     check_refused(doc, ErrorCode::MissingRequiredField, "/meta");
     const auto relaxed = lenient(doc);
     REQUIRE(relaxed.diagnostics.size() == 1U);
-    CHECK_EQ(relaxed.value.version, kicad::database_library_versions::current);
+    CHECK_EQ(relaxed.value.version, kicad::database_library::versions::current);
 }
 
 TEST_CASE("database library: comments are accepted but never written") {
@@ -520,15 +520,15 @@ TEST_CASE("database library: the password is written unless omitted") {
 
 TEST_CASE("database library: list values are split on their separators") {
     using List = std::vector<std::string>;
-    CHECK(kicad::split_database_list("") == List{});
-    CHECK(kicad::split_database_list("Device:R") == List{"Device:R"});
-    CHECK(kicad::split_database_list("A:x;B:y\tC:z\r\nD:w") == (List{"A:x", "B:y", "C:z", "D:w"}));
-    CHECK(kicad::split_database_list(";;A:x;") == List{"A:x"});
-    CHECK(kicad::split_database_list("A:x; B:y") == (List{"A:x", " B:y"}));
+    CHECK(kicad::database_library::split_list("") == List{});
+    CHECK(kicad::database_library::split_list("Device:R") == List{"Device:R"});
+    CHECK(kicad::database_library::split_list("A:x;B:y\tC:z\r\nD:w") == (List{"A:x", "B:y", "C:z", "D:w"}));
+    CHECK(kicad::database_library::split_list(";;A:x;") == List{"A:x"});
+    CHECK(kicad::database_library::split_list("A:x; B:y") == (List{"A:x", " B:y"}));
 }
 
 TEST_CASE("database library: ${CWD} is the descriptor's directory") {
-    kicad::DatabaseSource source;
+    kicad::database_library::Source source;
     const auto empty = source.resolved_connection_string("/libs/parts.kicad_dbl");
     REQUIRE_OK(empty);
     CHECK(empty->empty());
@@ -543,9 +543,9 @@ TEST_CASE("database library: ${CWD} is the descriptor's directory") {
 }
 
 TEST_CASE("database library: symbol names") {
-    CHECK_EQ(kicad::sanitize_database_key("R-10k 0603/1%"), std::string("R-10k 0603/1%"));
-    CHECK_EQ(kicad::sanitize_database_key("a<b>c\"d\\e:f\tg\nh\ri"), std::string("a_b_c_d_e_f_g_h_i"));
-    CHECK_EQ(kicad::sanitize_database_key("Ω::µ"), std::string("Ω__µ"));
+    CHECK_EQ(kicad::database_library::sanitize_key("R-10k 0603/1%"), std::string("R-10k 0603/1%"));
+    CHECK_EQ(kicad::database_library::sanitize_key("a<b>c\"d\\e:f\tg\nh\ri"), std::string("a_b_c_d_e_f_g_h_i"));
+    CHECK_EQ(kicad::database_library::sanitize_key("Ω::µ"), std::string("Ω__µ"));
     auto library = strict(minimal());
     REQUIRE_OK(library);
     const auto& table = library->libraries[0];

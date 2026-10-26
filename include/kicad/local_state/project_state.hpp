@@ -9,7 +9,7 @@
 
 #include "kicad/common.hpp"
 
-namespace kicad {
+namespace kicad::local_state {
 
     /// `project.files[].window`
     struct WindowState {
@@ -34,11 +34,11 @@ namespace kicad {
         friend bool operator==(const FileState&, const FileState&) = default;
     };
 
-    struct LocalProjectState {
+    struct ProjectState {
         std::optional<std::vector<FileState>> files;
         Json extra = Json::object();
 
-        friend bool operator==(const LocalProjectState&, const LocalProjectState&) = default;
+        friend bool operator==(const ProjectState&, const ProjectState&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::local_state

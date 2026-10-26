@@ -4,10 +4,10 @@
 
 #include <cstdint>
 
-namespace kicad {
+namespace kicad::board {
 
     /// Format versions that change how a board is read.
-    namespace pcb_versions {
+    namespace versions {
         /// The format this library writes.
         inline constexpr std::int64_t current = 20260206;
         /// Newest format this library reads.  Forms of the later milestones are
@@ -63,19 +63,19 @@ namespace kicad {
         inline constexpr std::int64_t drill_charts = 20260901;       ///< `drill_chart`, `drill_map`
         inline constexpr std::int64_t footprint_height = 20261017;   ///< footprint `height`
         inline constexpr std::int64_t placement_links = 20261018;    ///< rule-area zone `link`
-    }  // namespace pcb_versions
+    }  // namespace versions
 
     /// Format versions of footprint-library files (`*.kicad_mod`).  Footprints
     /// and boards share one version sequence and its version-gated rules.
-    namespace fp_versions {
+    namespace footprint_versions {
         /// The format this library writes.
-        inline constexpr std::int64_t current = pcb_versions::current;
+        inline constexpr std::int64_t current = versions::current;
         /// Newest format this library reads.
-        inline constexpr std::int64_t newest_readable = pcb_versions::newest_readable;
+        inline constexpr std::int64_t newest_readable = versions::newest_readable;
         /// The effective version of a footprint file without a `version` member:
         /// the unversioned legacy baseline, before every date gate.  (Footprint
         /// files carry their own version from 20201116.)
         inline constexpr std::int64_t unversioned = 0;
-    }  // namespace fp_versions
+    }  // namespace footprint_versions
 
-}  // namespace kicad
+}  // namespace kicad::board

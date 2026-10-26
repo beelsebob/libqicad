@@ -42,7 +42,7 @@ TEST_CASE("project: full fixture parses with typed values") {
     const auto& drawing = *p.schematic->drawing;
     CHECK_EQ(*drawing.junction_size_choice, 3);
     REQUIRE(drawing.field_names);
-    REQUIRE(std::holds_alternative<std::vector<kicad::FieldNameTemplate>>(*drawing.field_names));
+    REQUIRE(std::holds_alternative<std::vector<kicad::project::FieldNameTemplate>>(*drawing.field_names));
     CHECK_EQ(*std::get<0>(*drawing.field_names)[0].name, std::string("MPN"));
     CHECK_EQ(*drawing.default_text_size, 50.0);
     CHECK_EQ(*drawing.label_size_ratio, 0.375);
@@ -55,8 +55,8 @@ TEST_CASE("project: full fixture parses with typed values") {
     CHECK_EQ(p.schematic->bus_aliases->at("DATA").size(), 3U);
 
     REQUIRE(p.erc && p.erc->pin_map);
-    CHECK(p.erc->conflict(kicad::PinType::Output, kicad::PinType::Output) == kicad::PinConflict::Error);
-    CHECK(p.erc->conflict(kicad::PinType::Input, kicad::PinType::Unspecified) == kicad::PinConflict::Warning);
+    CHECK(p.erc->conflict(kicad::project::PinType::Output, kicad::project::PinType::Output) == kicad::project::PinConflict::Error);
+    CHECK(p.erc->conflict(kicad::project::PinType::Input, kicad::project::PinType::Unspecified) == kicad::project::PinConflict::Warning);
     CHECK(p.erc->rule_severities->at("future_rule") == kicad::Severity::Ignore);
     CHECK_EQ(p.erc->erc_exclusions->size(), 3U);
 
@@ -72,13 +72,13 @@ TEST_CASE("project: full fixture parses with typed values") {
 
     REQUIRE(p.component_class_settings && p.component_class_settings->assignments);
     const auto& assignment = (*p.component_class_settings->assignments)[0];
-    CHECK(*assignment.conditions_operator == kicad::ConditionsOperator::Any);
+    CHECK(*assignment.conditions_operator == kicad::project::ConditionsOperator::Any);
     REQUIRE(assignment.conditions && assignment.conditions->size() == 3);
     bool found_suffixed = false;
     for (const auto& condition : *assignment.conditions) {
         if (condition.key() == "REFERENCE-1") {
             found_suffixed = true;
-            CHECK(condition.kind == kicad::ConditionKind::Reference);
+            CHECK(condition.kind == kicad::project::ConditionKind::Reference);
             CHECK_EQ(condition.suffix, std::string("1"));
         }
     }
@@ -86,7 +86,7 @@ TEST_CASE("project: full fixture parses with typed values") {
 
     REQUIRE(p.tuning_profiles && p.tuning_profiles->tuning_profiles_impedance_geometric);
     const auto& profile = (*p.tuning_profiles->tuning_profiles_impedance_geometric)[0];
-    CHECK(*profile.type == kicad::TuningProfileType::SingleEnded);
+    CHECK(*profile.type == kicad::project::TuningProfileType::SingleEnded);
     CHECK_EQ(*profile.frequency, 1e9);
     CHECK_EQ(*(*profile.layer_entries)[0].width, 254000);
     CHECK_EQ(*(*profile.via_overrides)[0].via_layer_to, std::string("B.Cu"));
@@ -189,15 +189,15 @@ TEST_CASE("project: writer retains an existing version and stamps a missing one"
 
     const auto empty = kicad::project_to_json(kicad::Project{});
     REQUIRE_OK(empty);
-    CHECK((*empty)["meta"]["version"] == kicad::versions::project);
+    CHECK((*empty)["meta"]["version"] == kicad::project::versions::current);
 }
 
 TEST_CASE("project: make_new emits the minimal interoperable members") {
     const auto json = kicad::project_to_json(kicad::Project::make_new());
     REQUIRE_OK(json);
-    CHECK((*json)["meta"]["version"] == kicad::versions::project);
+    CHECK((*json)["meta"]["version"] == kicad::project::versions::current);
     CHECK((*json)["text_variables"] == kicad::Json::object());
-    CHECK((*json)["net_settings"]["meta"]["version"] == kicad::versions::net_settings);
+    CHECK((*json)["net_settings"]["meta"]["version"] == kicad::project::versions::net_settings);
     CHECK_EQ(json->size(), 3U);
 }
 
@@ -232,30 +232,30 @@ TEST_CASE("project: null net_settings maps") {
 
 TEST_CASE("project: building a project from code") {
     kicad::Project project = kicad::Project::make_new();
-    kicad::NetSettings net;
-    net.meta = kicad::Meta{.version = kicad::versions::net_settings, .filename = std::nullopt, .extra = kicad::Json::object()};
-    kicad::NetClass cls;
+    kicad::project::NetSettings net;
+    net.meta = kicad::Meta{.version = kicad::project::versions::net_settings, .filename = std::nullopt, .extra = kicad::Json::object()};
+    kicad::project::NetClass cls;
     cls.name = "Default";
     cls.clearance = 0.2;
     net.classes = std::vector{cls};
     net.netclass_assignments = std::map<std::string, kicad::StringList>{};
     project.net_settings = net;
 
-    kicad::ErcSettings erc;
-    kicad::PinMap map{};
-    map[1][1] = kicad::PinConflict::Error;
+    kicad::project::ErcSettings erc;
+    kicad::project::PinMap map{};
+    map[1][1] = kicad::project::PinConflict::Error;
     erc.pin_map = map;
     project.erc = erc;
 
-    kicad::ComponentClassAssignment assignment;
-    assignment.conditions_operator = kicad::ConditionsOperator::All;
-    kicad::ComponentClassCondition first;
-    first.kind = kicad::ConditionKind::SheetName;
+    kicad::project::ComponentClassAssignment assignment;
+    assignment.conditions_operator = kicad::project::ConditionsOperator::All;
+    kicad::project::ComponentClassCondition first;
+    first.kind = kicad::project::ConditionKind::SheetName;
     first.primary = "/power/";
-    kicad::ComponentClassCondition second = first;
+    kicad::project::ComponentClassCondition second = first;
     second.suffix = "2";
     assignment.conditions = std::vector{first, second};
-    project.component_class_settings = kicad::ComponentClassSettings{};
+    project.component_class_settings = kicad::project::ComponentClassSettings{};
     project.component_class_settings->assignments = std::vector{assignment};
 
     const auto text = kicad::serialize_project(project);

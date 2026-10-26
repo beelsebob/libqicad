@@ -171,7 +171,7 @@ namespace {
     }
 
     /// Prints a block's problems.  Returns whether it had none.
-    bool report_block(const kicad::DesignBlockItem& item) {
+    bool report_block(const kicad::design_block_library::Item& item) {
         for (const auto& problem : item.problems) {
             print_error(item.path, problem.error);
         }
@@ -276,7 +276,7 @@ namespace {
             }
             return process_library(input, output, options);
         }
-        if (const auto kind = kicad::library_table_kind_of(input)) {
+        if (const auto kind = kicad::library_table::kind_of(input)) {
             return process_file<kicad::LibraryTable>(
                 input, output, options, [kind](const fs::path& p, const kicad::ReadOptions& o) { return kicad::read_library_table(p, *kind, o); },
                 [](const fs::path& p, const kicad::LibraryTable& v, const kicad::WriteOptions& o) { return kicad::write_library_table(p, v, o); });
@@ -371,7 +371,7 @@ int main(int argc, char* argv[]) {
         const fs::path input(args[0]);
         const fs::path output(args[1]);
         if (directory_name(input).extension() != directory_name(output).extension() ||
-            kicad::library_table_kind_of(input) != kicad::library_table_kind_of(output)) {
+            kicad::library_table::kind_of(input) != kicad::library_table::kind_of(output)) {
             std::cerr << "input and output must be files of the same type\n";
             return EXIT_FAILURE;
         }

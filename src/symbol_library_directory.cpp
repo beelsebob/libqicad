@@ -66,7 +66,7 @@ namespace kicad {
 
         /// Whether an entry is kept material: anything but a typed symbol or a
         /// comment.
-        bool is_kept_material(const SymbolLibraryEntry& entry) {
+        bool is_kept_material(const symbol_library::Entry& entry) {
             const auto* node = std::get_if<sexpr::Node>(&entry);
             return node && !node->is_comment();
         }
@@ -100,8 +100,8 @@ namespace kicad {
             return problems;
         }
 
-        const LibSymbol* typed_symbol(const SymbolLibraryEntry& entry) {
-            return std::get_if<LibSymbol>(&entry);
+        const schematic::LibSymbol* typed_symbol(const symbol_library::Entry& entry) {
+            return std::get_if<schematic::LibSymbol>(&entry);
         }
 
         /// The index in `library.symbols` of the typed symbol named `name`.
@@ -165,9 +165,9 @@ namespace kicad {
             // Each cycle is reported once, at its least name.
             const auto names = library.symbol_names();
             for (const auto& name : names) {
-                const LibSymbol* start = library.find(name);
+                const schematic::LibSymbol* start = library.find(name);
                 std::string chain = quoted_name(name);
-                const LibSymbol* current = start;
+                const schematic::LibSymbol* current = start;
                 bool least = true;
                 for (std::size_t steps = 0; steps < names.size() && current && current->extends; ++steps) {
                     current = library.find(*current->extends);
@@ -236,19 +236,19 @@ namespace kicad {
         return out + std::string(symbol_library_member_extension);
     }
 
-    const LibSymbol* SymbolLibraryDirectory::find(std::string_view name) const {
+    const schematic::LibSymbol* SymbolLibraryDirectory::find(std::string_view name) const {
         const auto* member = member_of(name);
         return member ? member->library.find(name) : nullptr;
     }
 
-    LibSymbol* SymbolLibraryDirectory::find(std::string_view name) {
-        return const_cast<LibSymbol*>(std::as_const(*this).find(name));
+    schematic::LibSymbol* SymbolLibraryDirectory::find(std::string_view name) {
+        return const_cast<schematic::LibSymbol*>(std::as_const(*this).find(name));
     }
 
-    const SymbolLibraryMember* SymbolLibraryDirectory::member_of(std::string_view name) const {
+    const symbol_library_directory::Member* SymbolLibraryDirectory::member_of(std::string_view name) const {
         // The greatest file name wins.  Byte order of UTF-8 is the order of the
         // Unicode scalar values, and `members` order plays no part.
-        const SymbolLibraryMember* found = nullptr;
+        const symbol_library_directory::Member* found = nullptr;
         for (const auto& member : members) {
             if ((!found || member.file_name > found->file_name) && member.library.find(name)) {
                 found = &member;
@@ -257,11 +257,11 @@ namespace kicad {
         return found;
     }
 
-    SymbolLibraryMember* SymbolLibraryDirectory::member_of(std::string_view name) {
-        return const_cast<SymbolLibraryMember*>(std::as_const(*this).member_of(name));
+    symbol_library_directory::Member* SymbolLibraryDirectory::member_of(std::string_view name) {
+        return const_cast<symbol_library_directory::Member*>(std::as_const(*this).member_of(name));
     }
 
-    bool SymbolLibraryMember::unchanged_in(const fs::path& directory) const {
+    bool symbol_library_directory::Member::unchanged_in(const fs::path& directory) const {
         std::error_code ec;
         return source && source->library == library && fs::equivalent(source->path, member_path(directory, file_name), ec) && !ec;
     }
@@ -278,7 +278,7 @@ namespace kicad {
         return {names.begin(), names.end()};
     }
 
-    Result<void> SymbolLibraryDirectory::add_symbol(LibSymbol symbol) {
+    Result<void> SymbolLibraryDirectory::add_symbol(schematic::LibSymbol symbol) {
         if (const auto* member = member_of(symbol.lib_id)) {
             return std::unexpected(
                 Error{ErrorCode::DuplicateEntry, "symbol " + quoted_name(symbol.lib_id) + " is already defined in member " + quoted_name(member->file_name)});
@@ -292,9 +292,9 @@ namespace kicad {
                 ErrorCode::DuplicateEntry,
                 "symbol " + quoted_name(symbol.lib_id) + " would be stored as " + quoted_name(file_name) + ", which is another member's file"});
         }
-        SymbolLibraryMember member{std::move(file_name), SymbolLibrary::make_new(), std::nullopt};
+        symbol_library_directory::Member member{std::move(file_name), SymbolLibrary::make_new(), std::nullopt};
         member.library.symbols.emplace_back(std::move(symbol));
-        const auto at = std::ranges::upper_bound(members, member.file_name, {}, &SymbolLibraryMember::file_name);
+        const auto at = std::ranges::upper_bound(members, member.file_name, {}, &symbol_library_directory::Member::file_name);
         members.insert(at, std::move(member));
         return {};
     }
@@ -307,7 +307,7 @@ namespace kicad {
         const std::size_t index = *entry_index(member->library, name);
         auto& entries = member->library.symbols;
         const bool other_symbols =
-            std::ranges::any_of(entries, [&](const SymbolLibraryEntry& entry) { return typed_symbol(entry) && &entry != &entries[index]; });
+            std::ranges::any_of(entries, [&](const symbol_library::Entry& entry) { return typed_symbol(entry) && &entry != &entries[index]; });
         if (!other_symbols) {
             if (std::ranges::any_of(entries, is_kept_material)) {
                 return std::unexpected(Error{
@@ -340,21 +340,21 @@ namespace kicad {
         return {};
     }
 
-    Result<std::vector<SymbolLibraryMemberFile>> list_symbol_library_directory(const fs::path& directory) {
+    Result<std::vector<symbol_library_directory::MemberFile>> list_symbol_library_directory(const fs::path& directory) {
         if (auto error = check_directory(directory)) {
             return std::unexpected(*error);
         }
-        std::vector<SymbolLibraryMemberFile> members;
+        std::vector<symbol_library_directory::MemberFile> members;
         std::error_code ec;
         for (fs::directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec)) {
             if (is_member(*it)) {
-                members.push_back(SymbolLibraryMemberFile{to_utf8(it->path().filename()), it->path()});
+                members.push_back(symbol_library_directory::MemberFile{to_utf8(it->path().filename()), it->path()});
             }
         }
         if (ec) {
             return std::unexpected(Error{ErrorCode::IoError, quoted(directory) + ": cannot list directory (" + ec.message() + ")"});
         }
-        std::ranges::sort(members, {}, &SymbolLibraryMemberFile::file_name);
+        std::ranges::sort(members, {}, &symbol_library_directory::MemberFile::file_name);
         return members;
     }
 
@@ -370,15 +370,15 @@ namespace kicad {
                 if (options.validation == Validation::Strict) {
                     return std::unexpected(read.error());
                 }
-                result.value.failures.push_back(SymbolLibraryMemberFailure{std::move(file.file_name), read.error()});
+                result.value.failures.push_back(symbol_library_directory::MemberFailure{std::move(file.file_name), read.error()});
                 continue;
             }
             for (auto& diagnostic : read->diagnostics) {
                 diagnostic.message = quoted(file.path) + ": " + diagnostic.message;
                 result.diagnostics.push_back(std::move(diagnostic));
             }
-            SymbolLibraryMember member{std::move(file.file_name), std::move(read->value), std::nullopt};
-            member.source = SymbolLibraryMemberSource{std::move(file.path), member.library};
+            symbol_library_directory::Member member{std::move(file.file_name), std::move(read->value), std::nullopt};
+            member.source = symbol_library_directory::MemberSource{std::move(file.path), member.library};
             result.value.members.push_back(std::move(member));
         }
         for (auto& problem : library_problems(result.value, /*reading=*/true)) {
@@ -414,7 +414,7 @@ namespace kicad {
         // Members unchanged since they were read from these very files are not
         // rewritten.  Everything that can fail without touching a file is
         // checked first.
-        std::vector<const SymbolLibraryMember*> to_write;
+        std::vector<const symbol_library_directory::Member*> to_write;
         for (const auto& member : library.members) {
             if (!member.unchanged_in(directory)) {
                 to_write.push_back(&member);
@@ -517,14 +517,14 @@ namespace kicad {
             return std::unexpected(std::move(problems.front()));
         }
         SymbolLibrary packed;
-        packed.version = sym_versions::oldest;
+        packed.version = symbol_library::versions::oldest;
         std::set<std::string> emitted;
-        std::map<std::string, std::vector<const SymbolLibraryEntry*>> waiting;  // parent -> derived symbols
+        std::map<std::string, std::vector<const symbol_library::Entry*>> waiting;  // parent -> derived symbols
         // Emits an entry, then whatever was waiting for it.
-        const auto emit = [&](const SymbolLibraryEntry& first) {
-            std::vector<const SymbolLibraryEntry*> pending{&first};
+        const auto emit = [&](const symbol_library::Entry& first) {
+            std::vector<const symbol_library::Entry*> pending{&first};
             while (!pending.empty()) {
-                const SymbolLibraryEntry* entry = pending.back();
+                const symbol_library::Entry* entry = pending.back();
                 pending.pop_back();
                 packed.symbols.push_back(*entry);
                 const auto* s = typed_symbol(*entry);
@@ -553,7 +553,7 @@ namespace kicad {
             }
         }
         if (library.members.empty()) {
-            packed.version = sym_versions::current;
+            packed.version = symbol_library::versions::current;
         }
         return packed;
     }
@@ -561,7 +561,7 @@ namespace kicad {
     Result<SymbolLibraryDirectory> unpack_symbol_library(const SymbolLibrary& library) {
         SymbolLibraryDirectory unpacked;
         std::map<std::string, std::string> stored_as;  // file name -> symbol name
-        std::vector<SymbolLibraryEntry> pending;       // entries before the next symbol
+        std::vector<symbol_library::Entry> pending;    // entries before the next symbol
         for (const auto& entry : library.symbols) {
             const auto* s = typed_symbol(entry);
             if (!s) {
@@ -577,7 +577,7 @@ namespace kicad {
                     ErrorCode::DuplicateEntry,
                     "symbols " + quoted_name(it->second) + " and " + quoted_name(s->lib_id) + " would both be stored as " + quoted_name(file_name)});
             }
-            SymbolLibraryMember member{std::move(file_name), SymbolLibrary{}, std::nullopt};
+            symbol_library_directory::Member member{std::move(file_name), SymbolLibrary{}, std::nullopt};
             member.library.version = library.version;
             member.library.upgrade_blockers = library.upgrade_blockers;
             member.library.symbols = std::move(pending);
@@ -586,7 +586,8 @@ namespace kicad {
             unpacked.members.push_back(std::move(member));
         }
         if (unpacked.members.empty()) {
-            const bool kept_material = std::ranges::any_of(pending, [](const SymbolLibraryEntry& entry) { return !std::get<sexpr::Node>(entry).is_comment(); });
+            const bool kept_material =
+                std::ranges::any_of(pending, [](const symbol_library::Entry& entry) { return !std::get<sexpr::Node>(entry).is_comment(); });
             if (kept_material) {
                 return std::unexpected(Error{ErrorCode::ConversionRefused, "the library holds kept material but no symbol to store it with"});
             }
@@ -596,7 +597,7 @@ namespace kicad {
         last.symbols.insert(last.symbols.end(), std::make_move_iterator(pending.begin()), std::make_move_iterator(pending.end()));
         unpacked.members.front().library.leading_comments = library.leading_comments;
         last.trailing_comments = library.trailing_comments;
-        std::ranges::sort(unpacked.members, {}, &SymbolLibraryMember::file_name);
+        std::ranges::sort(unpacked.members, {}, &symbol_library_directory::Member::file_name);
         return unpacked;
     }
 

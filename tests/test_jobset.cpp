@@ -105,28 +105,28 @@ TEST_CASE("jobset: full fixture is read") {
     REQUIRE_OK(jobset);
     CHECK_EQ(jobset->version, 1);
     REQUIRE(jobset->jobs.size() == 4U);
-    const auto& gerbers = entry<kicad::Job>(jobset->jobs, 0);
+    const auto& gerbers = entry<kicad::jobset::Job>(jobset->jobs, 0);
     CHECK_EQ(gerbers.id, kicad::Uuid("3f0c2a1e-8b7d-4c55-9a21-0d6e4f9b1c01"));
     CHECK_EQ(gerbers.type, std::string("pcb_export_gerbers"));
     CHECK_EQ(gerbers.description, std::string("Fabrication Gerbers"));
     CHECK(gerbers.settings.at("precision") == 6);
     CHECK(gerbers.is_registered());
     // An absent description is empty.
-    CHECK(entry<kicad::Job>(jobset->jobs, 2).description.empty());
+    CHECK(entry<kicad::jobset::Job>(jobset->jobs, 2).description.empty());
     // An unregistered type is kept, with its settings, but unavailable.
-    const auto& future = entry<kicad::Job>(jobset->jobs, 3);
+    const auto& future = entry<kicad::jobset::Job>(jobset->jobs, 3);
     CHECK(!future.is_registered());
     CHECK(future.settings.at("widget_mode") == Json::array({1, 2, 3}));
 
     REQUIRE(jobset->outputs.size() == 2U);
-    const auto& archive = entry<kicad::JobsetOutput>(jobset->outputs, 0);
-    CHECK(archive.type == kicad::JobsetOutputType::Archive);
+    const auto& archive = entry<kicad::jobset::Output>(jobset->outputs, 0);
+    CHECK(archive.type == kicad::jobset::OutputType::Archive);
     CHECK_EQ(archive.output_path, std::string("${PROJECTNAME}-fab.zip"));
     CHECK_EQ(archive.format, std::string("zip"));
     CHECK_EQ(archive.description, std::string("Fab package"));
     CHECK(!archive.id_allocated);
-    const auto& folder = entry<kicad::JobsetOutput>(jobset->outputs, 1);
-    CHECK(folder.type == kicad::JobsetOutputType::Folder);
+    const auto& folder = entry<kicad::jobset::Output>(jobset->outputs, 1);
+    CHECK(folder.type == kicad::jobset::OutputType::Folder);
     CHECK(folder.only.empty());
 }
 
@@ -134,17 +134,17 @@ TEST_CASE("jobset: selection follows only") {
     const auto jobset = kicad::parse_jobset(fixture("full.kicad_jobset"));
     REQUIRE_OK(jobset);
     // A nonempty only: listed jobs in only order.
-    const auto fab = kicad::selected_jobs(*jobset, entry<kicad::JobsetOutput>(jobset->outputs, 0));
+    const auto fab = kicad::selected_jobs(*jobset, entry<kicad::jobset::Output>(jobset->outputs, 0));
     REQUIRE(fab.size() == 2U);
     CHECK_EQ(fab[0]->type, std::string("pcb_export_drill"));
     CHECK_EQ(fab[1]->type, std::string("pcb_export_gerbers"));
     // An empty only: every job in jobs order.
-    const auto all = kicad::selected_jobs(*jobset, entry<kicad::JobsetOutput>(jobset->outputs, 1));
+    const auto all = kicad::selected_jobs(*jobset, entry<kicad::jobset::Output>(jobset->outputs, 1));
     REQUIRE(all.size() == 4U);
     CHECK_EQ(all[3]->type, std::string("future_export_widget"));
 
     // Unknown ids are ignored; repeated ids repeat the job.
-    kicad::JobsetOutput output = entry<kicad::JobsetOutput>(jobset->outputs, 1);
+    kicad::jobset::Output output = entry<kicad::jobset::Output>(jobset->outputs, 1);
     output.only = {
         kicad::Uuid("3f0c2a1e-8b7d-4c55-9a21-0d6e4f9b1c03"), kicad::Uuid("00000000-0000-4000-8000-000000000000"),
         kicad::Uuid("3f0c2a1e-8b7d-4c55-9a21-0d6e4f9b1c03")};
@@ -154,14 +154,14 @@ TEST_CASE("jobset: selection follows only") {
 }
 
 TEST_CASE("jobset: registered job types") {
-    CHECK_EQ(kicad::registered_job_types().size(), 40U);
-    CHECK(kicad::is_registered_job_type("special_execute"));
-    CHECK(kicad::is_registered_job_type("pcb_export_bom"));
-    CHECK(!kicad::is_registered_job_type("PCB_DRC"));
-    CHECK(!kicad::is_registered_job_type("pcb_"));
-    CHECK(kicad::is_deprecated_job_type("pcb_export_hpgl"));
-    CHECK(kicad::is_deprecated_job_type("sch_export_plot_hpgl"));
-    CHECK(!kicad::is_deprecated_job_type("pcb_export_ps"));
+    CHECK_EQ(kicad::jobset::registered_job_types().size(), 40U);
+    CHECK(kicad::jobset::is_registered_job_type("special_execute"));
+    CHECK(kicad::jobset::is_registered_job_type("pcb_export_bom"));
+    CHECK(!kicad::jobset::is_registered_job_type("PCB_DRC"));
+    CHECK(!kicad::jobset::is_registered_job_type("pcb_"));
+    CHECK(kicad::jobset::is_deprecated_job_type("pcb_export_hpgl"));
+    CHECK(kicad::jobset::is_deprecated_job_type("sch_export_plot_hpgl"));
+    CHECK(!kicad::jobset::is_deprecated_job_type("pcb_export_ps"));
 }
 
 TEST_CASE("jobset: header errors") {
@@ -246,16 +246,16 @@ TEST_CASE("jobset: optional output members") {
     doc["outputs"][0]["settings"]["format"] = "zip";
     const auto jobset = strict(doc);
     REQUIRE_OK(jobset);
-    const auto& folder = entry<kicad::JobsetOutput>(jobset->outputs, 0);
+    const auto& folder = entry<kicad::jobset::Output>(jobset->outputs, 0);
     CHECK(folder.only.empty());
     CHECK(!folder.output_path);
     CHECK(!folder.format);
     CHECK(folder.settings_extra.at("format") == "zip");
     CHECK_EQ(kicad::selected_jobs(*jobset, folder).size(), 2U);
-    const auto& zip = entry<kicad::JobsetOutput>(jobset->outputs, 1);
+    const auto& zip = entry<kicad::jobset::Output>(jobset->outputs, 1);
     CHECK(!zip.format);
     CHECK_EQ(zip.archive_format(), std::string("zip"));
-    CHECK_EQ(entry<kicad::JobsetOutput>(jobset->outputs, 2).archive_format(), std::string("tar"));
+    CHECK_EQ(entry<kicad::jobset::Output>(jobset->outputs, 2).archive_format(), std::string("tar"));
 
     // Absent members stay absent when written leniently; only and the
     // description are always written.
@@ -289,7 +289,7 @@ TEST_CASE("jobset: compatibility input") {
     doc["outputs"][0]["settings"]["mode"] = "mirror";
     const auto jobset = strict(doc);
     REQUIRE_OK(jobset);
-    const auto& output = entry<kicad::JobsetOutput>(jobset->outputs, 0);
+    const auto& output = entry<kicad::jobset::Output>(jobset->outputs, 0);
     CHECK(output.id_allocated);
     CHECK(output.id.is_canonical());
     CHECK(output.description.empty());
@@ -315,14 +315,14 @@ TEST_CASE("jobset: lenient reading keeps what it cannot interpret") {
         Json{{"id", "dddddddd-dddd-4ddd-8ddd-dddddddddddd"}, {"type", "archive"}, {"settings", Json{{"output_path", "a.zip"}, {"format", 1}}}});
     const auto read = lenient(doc);
     CHECK_EQ(read.diagnostics.size(), 5U);
-    const auto& kept_job = entry<kicad::KeptJobsetRecord>(read.value.jobs, 1);
+    const auto& kept_job = entry<kicad::jobset::KeptRecord>(read.value.jobs, 1);
     CHECK(kept_job.record == doc["jobs"][1]);
-    CHECK(entry<kicad::KeptJobsetRecord>(read.value.outputs, 1).record == doc["outputs"][1]);
-    CHECK(entry<kicad::KeptJobsetRecord>(read.value.outputs, 2).record == "not an output");
-    CHECK(entry<kicad::KeptJobsetRecord>(read.value.outputs, 3).record == doc["outputs"][3]);
-    CHECK(entry<kicad::KeptJobsetRecord>(read.value.outputs, 4).record == doc["outputs"][4]);
+    CHECK(entry<kicad::jobset::KeptRecord>(read.value.outputs, 1).record == doc["outputs"][1]);
+    CHECK(entry<kicad::jobset::KeptRecord>(read.value.outputs, 2).record == "not an output");
+    CHECK(entry<kicad::jobset::KeptRecord>(read.value.outputs, 3).record == doc["outputs"][3]);
+    CHECK(entry<kicad::jobset::KeptRecord>(read.value.outputs, 4).record == doc["outputs"][4]);
     // Kept records are never selected.
-    CHECK_EQ(kicad::selected_jobs(read.value, entry<kicad::JobsetOutput>(read.value.outputs, 0)).size(), 1U);
+    CHECK_EQ(kicad::selected_jobs(read.value, entry<kicad::jobset::Output>(read.value.outputs, 0)).size(), 1U);
 
     // Written back verbatim leniently; refused strictly.
     const auto text = kicad::serialize_jobset(read.value, kicad::WriteOptions{.validation = Validation::Lenient});
@@ -374,15 +374,15 @@ TEST_CASE("jobset: round trip is lossless") {
 
 TEST_CASE("jobset: a new jobset is written canonically") {
     kicad::Jobset jobset = kicad::Jobset::make_new();
-    kicad::Job drc = kicad::make_job("pcb_drc");
+    kicad::jobset::Job drc = kicad::jobset::make_job("pcb_drc");
     drc.settings["output_filename"] = "drc.rpt";
     const kicad::Uuid drc_id = drc.id;
     jobset.jobs.emplace_back(std::move(drc));
-    jobset.jobs.emplace_back(kicad::make_job("sch_erc"));
-    kicad::JobsetOutput archive = kicad::make_jobset_output(kicad::JobsetOutputType::Archive, "fab.zip");
+    jobset.jobs.emplace_back(kicad::jobset::make_job("sch_erc"));
+    kicad::jobset::Output archive = kicad::jobset::make_output(kicad::jobset::OutputType::Archive, "fab.zip");
     archive.only = {drc_id};
     jobset.outputs.emplace_back(std::move(archive));
-    jobset.outputs.emplace_back(kicad::make_jobset_output(kicad::JobsetOutputType::Folder, "out"));
+    jobset.outputs.emplace_back(kicad::jobset::make_output(kicad::jobset::OutputType::Folder, "out"));
 
     const auto document = kicad::jobset_to_json(jobset);
     REQUIRE_OK(document);
@@ -414,7 +414,7 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
     REQUIRE_OK(base);
 
     kicad::Jobset upper = *base;
-    std::get<kicad::Job>(upper.jobs[0]).id = kicad::Uuid("11111111-1111-4111-8111-11111111111A");
+    std::get<kicad::jobset::Job>(upper.jobs[0]).id = kicad::Uuid("11111111-1111-4111-8111-11111111111A");
     const auto refused = kicad::serialize_jobset(upper);
     REQUIRE(!refused);
     CHECK(refused.error().code == ErrorCode::InvalidValue);
@@ -422,7 +422,7 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
     CHECK(kicad::serialize_jobset(upper, kicad::WriteOptions{.validation = Validation::Lenient}).has_value());
 
     kicad::Jobset repeated = *base;
-    std::get<kicad::JobsetOutput>(repeated.outputs[0]).only = {kicad::Uuid(std::string(job_b)), kicad::Uuid(std::string(job_b))};
+    std::get<kicad::jobset::Output>(repeated.outputs[0]).only = {kicad::Uuid(std::string(job_b)), kicad::Uuid(std::string(job_b))};
     const auto twice = kicad::serialize_jobset(repeated);
     REQUIRE(!twice);
     CHECK(twice.error().code == ErrorCode::DuplicateEntry);
@@ -430,16 +430,16 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
     CHECK_EQ(kicad::validate_jobset(repeated).size(), 1U);
 
     kicad::Jobset duplicate = *base;
-    std::get<kicad::Job>(duplicate.jobs[1]).id = kicad::Uuid(std::string(job_a));
+    std::get<kicad::jobset::Job>(duplicate.jobs[1]).id = kicad::Uuid(std::string(job_a));
     const auto same = kicad::serialize_jobset(duplicate);
     REQUIRE(!same);
     CHECK(same.error().code == ErrorCode::DuplicateEntry);
 
     // Empty ids, types and output paths; a format on a folder.
     kicad::Jobset empty = *base;
-    std::get<kicad::Job>(empty.jobs[0]).id = kicad::Uuid();
-    std::get<kicad::Job>(empty.jobs[1]).type.clear();
-    auto& output = std::get<kicad::JobsetOutput>(empty.outputs[0]);
+    std::get<kicad::jobset::Job>(empty.jobs[0]).id = kicad::Uuid();
+    std::get<kicad::jobset::Job>(empty.jobs[1]).type.clear();
+    auto& output = std::get<kicad::jobset::Output>(empty.outputs[0]);
     output.output_path = "";
     output.format = "zip";
     const auto empties = kicad::validate_jobset(empty);
@@ -453,8 +453,8 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
 
     // Dangling selections and any archive format are written.
     kicad::Jobset dangling = *base;
-    auto& archive = std::get<kicad::JobsetOutput>(dangling.outputs[0]);
-    archive.type = kicad::JobsetOutputType::Archive;
+    auto& archive = std::get<kicad::jobset::Output>(dangling.outputs[0]);
+    archive.type = kicad::jobset::OutputType::Archive;
     archive.format = "7z";
     archive.only = {kicad::Uuid("00000000-0000-4000-8000-000000000000")};
     const auto written = kicad::jobset_to_json(dangling);
@@ -463,7 +463,7 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
     CHECK(((*written)["outputs"][0]["settings"]["format"] == "7z"));
 
     kicad::Jobset settings = *base;
-    std::get<kicad::Job>(settings.jobs[0]).settings = "none";
+    std::get<kicad::jobset::Job>(settings.jobs[0]).settings = "none";
     const auto bad = kicad::serialize_jobset(settings, kicad::WriteOptions{.validation = Validation::Lenient});
     REQUIRE(!bad);
     CHECK(bad.error().code == ErrorCode::TypeMismatch);

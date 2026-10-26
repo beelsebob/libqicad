@@ -176,17 +176,17 @@ namespace kicad {
 
         struct Unit {
             std::string_view name;
-            DrcDimension dimension;
+            custom_rules::Dimension dimension;
             double scale;  ///< To mm, ps or degrees.
         };
 
         constexpr std::array<Unit, 6> units = {{
-            {"mm", DrcDimension::Length, 1.0},
-            {"mil", DrcDimension::Length, 0.0254},
-            {"in", DrcDimension::Length, 25.4},
-            {"deg", DrcDimension::Angle, 1.0},
-            {"ps", DrcDimension::Time, 1.0},
-            {"fs", DrcDimension::Time, 0.001},
+            {"mm", custom_rules::Dimension::Length, 1.0},
+            {"mil", custom_rules::Dimension::Length, 0.0254},
+            {"in", custom_rules::Dimension::Length, 25.4},
+            {"deg", custom_rules::Dimension::Angle, 1.0},
+            {"ps", custom_rules::Dimension::Time, 1.0},
+            {"fs", custom_rules::Dimension::Time, 0.001},
         }};
 
         const Unit* find_unit(std::string_view name) {
@@ -194,15 +194,15 @@ namespace kicad {
             return it == units.end() ? nullptr : &*it;
         }
 
-        std::string_view dimension_name(DrcDimension d) {
+        std::string_view dimension_name(custom_rules::Dimension d) {
             switch (d) {
-                case DrcDimension::None:
+                case custom_rules::Dimension::None:
                     return "a plain number";
-                case DrcDimension::Length:
+                case custom_rules::Dimension::Length:
                     return "a length";
-                case DrcDimension::Time:
+                case custom_rules::Dimension::Time:
                     return "a time";
-                case DrcDimension::Angle:
+                case custom_rules::Dimension::Angle:
                     return "an angle";
             }
             return "";
@@ -221,22 +221,23 @@ namespace kicad {
             [[nodiscard]] Dims plus(const Dims& o, int sign) const { return Dims{length + sign * o.length, time + sign * o.time, angle + sign * o.angle}; }
         };
 
-        Dims dims_of(DrcDimension d) {
+        Dims dims_of(custom_rules::Dimension d) {
             switch (d) {
-                case DrcDimension::Length:
+                case custom_rules::Dimension::Length:
                     return Dims{1, 0, 0};
-                case DrcDimension::Time:
+                case custom_rules::Dimension::Time:
                     return Dims{0, 1, 0};
-                case DrcDimension::Angle:
+                case custom_rules::Dimension::Angle:
                     return Dims{0, 0, 1};
-                case DrcDimension::None:
+                case custom_rules::Dimension::None:
                     break;
             }
             return Dims{};
         }
 
-        std::optional<DrcDimension> dimension_of(const Dims& d) {
-            for (const auto dimension : {DrcDimension::None, DrcDimension::Length, DrcDimension::Time, DrcDimension::Angle}) {
+        std::optional<custom_rules::Dimension> dimension_of(const Dims& d) {
+            for (const auto dimension :
+                 {custom_rules::Dimension::None, custom_rules::Dimension::Length, custom_rules::Dimension::Time, custom_rules::Dimension::Angle}) {
                 if (dims_of(dimension) == d) {
                     return dimension;
                 }
@@ -341,7 +342,7 @@ namespace kicad {
 
             [[nodiscard]] const std::optional<Error>& error() const { return error_; }
 
-            [[nodiscard]] DrcExpressionInfo& info() { return info_; }
+            [[nodiscard]] custom_rules::ExpressionInfo& info() { return info_; }
 
             [[nodiscard]] bool uses_units() const { return uses_units_; }
 
@@ -554,7 +555,7 @@ namespace kicad {
                             if (const Unit* unit = find_unit(peek().text)) {
                                 next();
                                 uses_units_ = true;
-                                uses_time_units_ = uses_time_units_ || unit->dimension == DrcDimension::Time;
+                                uses_time_units_ = uses_time_units_ || unit->dimension == custom_rules::Dimension::Time;
                                 out.dims = dims_of(unit->dimension);
                                 out.value = number * unit->scale;
                                 out.lone_number = false;
@@ -699,7 +700,7 @@ namespace kicad {
             std::vector<Token> tokens_;
             std::size_t pos_ = 0;
             std::optional<Error> error_;
-            DrcExpressionInfo info_;
+            custom_rules::ExpressionInfo info_;
             bool uses_units_ = false;
             bool uses_time_units_ = false;
             bool infers_units_ = false;
@@ -708,14 +709,14 @@ namespace kicad {
 
     }  // namespace
 
-    Result<DrcExpressionInfo> check_drc_expression(std::string_view expression) {
+    Result<custom_rules::ExpressionInfo> custom_rules::check_expression(std::string_view expression) {
         auto tokens = tokenize(expression);
         if (!tokens) {
             return std::unexpected(tokens.error());
         }
         Parser parser(std::move(*tokens));
         if (parser.empty()) {
-            return DrcExpressionInfo{};  // blank: unconditional
+            return custom_rules::ExpressionInfo{};  // blank: unconditional
         }
         if (!parser.run()) {
             return std::unexpected(*parser.error());
@@ -723,7 +724,7 @@ namespace kicad {
         return std::move(parser.info());
     }
 
-    Result<DrcValueInfo> analyze_drc_value(std::string_view expression) {
+    Result<custom_rules::ValueInfo> custom_rules::analyze_value(std::string_view expression) {
         auto tokens = tokenize(expression);
         if (!tokens) {
             return std::unexpected(tokens.error());
@@ -736,7 +737,7 @@ namespace kicad {
         if (!term) {
             return std::unexpected(*parser.error());
         }
-        DrcValueInfo out;
+        custom_rules::ValueInfo out;
         out.numeric = term->kind == Term::Kind::Number;
         out.uses_units = parser.uses_units();
         out.uses_time_units = parser.uses_time_units();
@@ -759,33 +760,34 @@ namespace kicad {
         return out;
     }
 
-    Result<DrcValueInfo> check_drc_value(DrcConstraintType type, std::string_view expression) {
-        auto info = analyze_drc_value(expression);
+    Result<custom_rules::ValueInfo> custom_rules::check_value(custom_rules::ConstraintType type, std::string_view expression) {
+        auto info = custom_rules::analyze_value(expression);
         if (!info) {
             return info;
         }
-        const auto kind = quantity_kind(type);
-        const auto reject = [](const std::string& detail) -> Result<DrcValueInfo> {
+        const auto kind = custom_rules::quantity_kind(type);
+        const auto reject = [](const std::string& detail) -> Result<custom_rules::ValueInfo> {
             return std::unexpected(Error{ErrorCode::InvalidValue, detail});
         };
-        if (kind == DrcQuantityKind::Unitless) {
+        if (kind == custom_rules::QuantityKind::Unitless) {
             if (info->uses_units) {
                 return reject(std::string(to_string(type)) + " is unitless; its values cannot use units");
             }
             return info;
         }
-        if (info->uses_time_units && kind != DrcQuantityKind::LengthOrTime) {
+        if (info->uses_time_units && kind != custom_rules::QuantityKind::LengthOrTime) {
             return reject("time units (fs, ps) are accepted only by length, net_chain_length, stub_length and skew");
         }
         if (info->lone_number) {
-            return reject("missing units (a lone number needs a unit such as mm" + std::string(kind == DrcQuantityKind::LengthOrTime ? " or ps)" : ")"));
+            return reject("missing units (a lone number needs a unit such as mm" +
+                          std::string(kind == custom_rules::QuantityKind::LengthOrTime ? " or ps)" : ")"));
         }
         return info;
     }
 
-    std::vector<std::string> drc_value_diagnostics(DrcConstraintType type, const DrcValueInfo& info) {
+    std::vector<std::string> custom_rules::value_diagnostics(custom_rules::ConstraintType type, const custom_rules::ValueInfo& info) {
         std::vector<std::string> out = info.warnings;
-        const auto kind = quantity_kind(type);
+        const auto kind = custom_rules::quantity_kind(type);
         if (!info.numeric) {
             out.emplace_back("the value is not a number (a string, comparison, Boolean, property, function or null)");
             return out;
@@ -799,13 +801,14 @@ namespace kicad {
         if (!info.dimension) {
             return out;
         }
-        const DrcDimension d = *info.dimension;
-        const bool length = kind == DrcQuantityKind::Length || kind == DrcQuantityKind::LengthOrTime;
-        if (kind != DrcQuantityKind::Unitless && d == DrcDimension::None) {
+        const custom_rules::Dimension d = *info.dimension;
+        const bool length = kind == custom_rules::QuantityKind::Length || kind == custom_rules::QuantityKind::LengthOrTime;
+        if (kind != custom_rules::QuantityKind::Unitless && d == custom_rules::Dimension::None) {
             out.emplace_back("the value has no unit; give every dimensional operand an explicit unit");
-        } else if (length && d != DrcDimension::Length && !(kind == DrcQuantityKind::LengthOrTime && d == DrcDimension::Time)) {
+        } else if (length && d != custom_rules::Dimension::Length &&
+                   !(kind == custom_rules::QuantityKind::LengthOrTime && d == custom_rules::Dimension::Time)) {
             out.push_back("the value is " + std::string(dimension_name(d)) + ", but " + std::string(to_string(type)) + " is " +
-                          (kind == DrcQuantityKind::LengthOrTime ? "a length or a time" : "a length"));
+                          (kind == custom_rules::QuantityKind::LengthOrTime ? "a length or a time" : "a length"));
         }
         return out;
     }

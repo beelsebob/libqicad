@@ -68,15 +68,15 @@ namespace {
         return std::visit([](const auto& x) { return fmt(x); }, v);
     }
 
-    std::string fmt(kicad::ConditionsOperator v) {
-        return v == kicad::ConditionsOperator::All ? "ALL" : "ANY";
+    std::string fmt(kicad::project::ConditionsOperator v) {
+        return v == kicad::project::ConditionsOperator::All ? "ALL" : "ANY";
     }
 
-    std::string fmt(kicad::TuningProfileType v) {
+    std::string fmt(kicad::project::TuningProfileType v) {
         switch (v) {
-            case kicad::TuningProfileType::SingleEnded:
+            case kicad::project::TuningProfileType::SingleEnded:
                 return "single-ended";
-            case kicad::TuningProfileType::Differential:
+            case kicad::project::TuningProfileType::Differential:
                 return "differential";
         }
         return std::format("{} (undefined)", static_cast<std::int64_t>(v));
@@ -90,11 +90,11 @@ namespace {
         return std::format("({}, {}){}", fmt(p.x), fmt(p.y), p.angle ? std::format(" rotated {}°", fmt(*p.angle)) : "");
     }
 
-    std::string fmt(const kicad::Vector3& v) {
+    std::string fmt(const kicad::board::Vector3& v) {
         return std::format("({}, {}, {})", v.x, v.y, v.z);
     }
 
-    std::string fmt(const kicad::NetRef& n) {
+    std::string fmt(const kicad::board::NetRef& n) {
         return n.code ? std::format("code {} (unresolved legacy reference)", *n.code) : fmt(n.name);
     }
 
@@ -111,8 +111,8 @@ namespace {
         return out.size() > 110 ? out.substr(0, 107) + "..." : out;
     }
 
-    std::string fmt(const kicad::WorksheetCoordinate& c) {
-        return std::format("({}, {}) from {}", fmt(c.x), fmt(c.y), kicad::to_string(c.anchor));
+    std::string fmt(const kicad::worksheet::Coordinate& c) {
+        return std::format("({}, {}) from {}", fmt(c.x), fmt(c.y), kicad::worksheet::to_string(c.anchor));
     }
 
     std::string fmt(const kicad::PathElement& e) {
@@ -204,7 +204,7 @@ namespace {
 
     // --- sections ----------------------------------------------------------------
 
-    void show_schematic(Printer& p, const kicad::SchematicSettings& s) {
+    void show_schematic(Printer& p, const kicad::project::SchematicSettings& s) {
         if (s.top_level_sheets) {
             p.section("Top-level sheets", [&] {
                 for (std::size_t i = 0; i < s.top_level_sheets->size(); ++i) {
@@ -218,7 +218,7 @@ namespace {
                 }
             });
         }
-        p.group("Drawing", s.drawing, [&](const kicad::SchematicDrawing& d) {
+        p.group("Drawing", s.drawing, [&](const kicad::project::SchematicDrawing& d) {
             if (d.field_names) {
                 if (std::holds_alternative<std::string>(*d.field_names)) {
                     p.line(std::format("field_names (legacy form): {}", fmt(std::get<std::string>(*d.field_names))));
@@ -261,14 +261,14 @@ namespace {
         p.field("legacy_lib_dir", s.legacy_lib_dir);
         p.field("legacy_lib_list", s.legacy_lib_list);
         p.field("annotate_start_num", s.annotate_start_num);
-        p.group("Annotation", s.annotation, [&](const kicad::AnnotationSettings& a) {
+        p.group("Annotation", s.annotation, [&](const kicad::project::AnnotationSettings& a) {
             p.field("sort_order", a.sort_order);
             p.field("method", a.method);
             p.unknown(a.extra);
         });
         p.field("subpart_id_separator", s.subpart_id_separator, "(character code)");
         p.field("subpart_first_id", s.subpart_first_id, "(character code)");
-        p.group("Symbol comparison", s.compare_symbols, [&](const kicad::SymbolComparison& c) {
+        p.group("Symbol comparison", s.compare_symbols, [&](const kicad::project::SymbolComparison& c) {
             p.field("missing_fields", c.missing_fields);
             p.field("extra_fields", c.extra_fields);
             p.field("field_texts", c.field_texts);
@@ -293,27 +293,27 @@ namespace {
         p.unknown(s.extra);
     }
 
-    void show_pin_map(Printer& p, const kicad::PinMap& map) {
-        static constexpr std::array<std::string_view, kicad::pin_type_count> names = {
+    void show_pin_map(Printer& p, const kicad::project::PinMap& map) {
+        static constexpr std::array<std::string_view, kicad::project::pin_type_count> names = {
             "input",       "output",      "bidirectional", "tri-state",      "passive",      "not internally connected",
             "unspecified", "power input", "power output",  "open collector", "open emitter", "not connected"};
         p.section("Pin map (. ok, W warning, E error, digits undefined; columns in row order)", [&] {
             std::string header(27, ' ');
-            for (std::size_t c = 0; c < kicad::pin_type_count; ++c) {
+            for (std::size_t c = 0; c < kicad::project::pin_type_count; ++c) {
                 header += std::format("{:>3}", c + 1);
             }
             p.line(header);
-            for (std::size_t r = 0; r < kicad::pin_type_count; ++r) {
+            for (std::size_t r = 0; r < kicad::project::pin_type_count; ++r) {
                 std::string row = std::format("{:>2} {:<24}", r + 1, names[r]);
                 for (const auto cell : map[r]) {
                     switch (cell) {
-                        case kicad::PinConflict::Ok:
+                        case kicad::project::PinConflict::Ok:
                             row += "  .";
                             break;
-                        case kicad::PinConflict::Warning:
+                        case kicad::project::PinConflict::Warning:
                             row += "  W";
                             break;
-                        case kicad::PinConflict::Error:
+                        case kicad::project::PinConflict::Error:
                             row += "  E";
                             break;
                         default:
@@ -326,7 +326,7 @@ namespace {
         });
     }
 
-    void show_erc(Printer& p, const kicad::ErcSettings& e) {
+    void show_erc(Printer& p, const kicad::project::ErcSettings& e) {
         p.meta(e.meta);
         p.entries("Rule severities", e.rule_severities);
         if (e.erc_exclusions) {
@@ -342,7 +342,7 @@ namespace {
         p.unknown(e.extra);
     }
 
-    void show_net_settings(Printer& p, const kicad::NetSettings& n) {
+    void show_net_settings(Printer& p, const kicad::project::NetSettings& n) {
         p.meta(n.meta);
         if (n.classes) {
             for (const auto& c : *n.classes) {
@@ -389,9 +389,9 @@ namespace {
         p.unknown(n.extra);
     }
 
-    void show_component_classes(Printer& p, const kicad::ComponentClassSettings& c) {
+    void show_component_classes(Printer& p, const kicad::project::ComponentClassSettings& c) {
         p.meta(c.meta);
-        p.group("Sheet component classes", c.sheet_component_classes, [&](const kicad::SheetComponentClasses& s) {
+        p.group("Sheet component classes", c.sheet_component_classes, [&](const kicad::project::SheetComponentClasses& s) {
             p.field("enabled", s.enabled);
             p.unknown(s.extra);
         });
@@ -413,7 +413,7 @@ namespace {
         p.unknown(c.extra);
     }
 
-    void show_tuning_profiles(Printer& p, const kicad::TuningProfiles& t) {
+    void show_tuning_profiles(Printer& p, const kicad::project::TuningProfiles& t) {
         p.meta(t.meta);
         if (t.tuning_profiles_impedance_geometric) {
             for (const auto& profile : *t.tuning_profiles_impedance_geometric) {
@@ -457,7 +457,7 @@ namespace {
         p.unknown(t.extra);
     }
 
-    void show_design_settings(Printer& p, const kicad::DesignSettings& d) {
+    void show_design_settings(Printer& p, const kicad::project::DesignSettings& d) {
         p.meta(d.meta);
         if (d.track_widths) {
             p.line(std::format("track_widths: {} mm", fmt(*d.track_widths)));
@@ -481,7 +481,7 @@ namespace {
         }
         p.field("drc_exclusions", d.drc_exclusions);
         p.entries("Rule severities", d.rule_severities);
-        p.group("Rules", d.rules, [&](const kicad::DesignRules& r) {
+        p.group("Rules", d.rules, [&](const kicad::project::DesignRules& r) {
             for (const auto& [key, limit] : r.min_limits) {
                 p.line(std::format("{}: {} mm", key, fmt(limit)));
             }
@@ -495,15 +495,15 @@ namespace {
             p.field("use_height_for_length_calcs", r.use_height_for_length_calcs);
             p.unknown(r.extra);
         });
-        p.group("Defaults", d.defaults, [&](const kicad::BoardDefaults& b) {
+        p.group("Defaults", d.defaults, [&](const kicad::project::BoardDefaults& b) {
             p.field("board_outline_line_width", b.board_outline_line_width, "mm");
             p.field("copper_line_width", b.copper_line_width, "mm");
             p.field("courtyard_line_width", b.courtyard_line_width, "mm");
             p.field("fab_line_width", b.fab_line_width, "mm");
             p.field("other_line_width", b.other_line_width, "mm");
             p.field("silk_line_width", b.silk_line_width, "mm");
-            const auto text = [&](std::string_view layer, const kicad::TextDefaults& t) {
-                if (t == kicad::TextDefaults{}) {
+            const auto text = [&](std::string_view layer, const kicad::project::TextDefaults& t) {
+                if (t == kicad::project::TextDefaults{}) {
                     return;
                 }
                 p.section(std::format("{} text", layer), [&] {
@@ -523,13 +523,13 @@ namespace {
             p.field("apply_defaults_to_fp_shapes", b.apply_defaults_to_fp_shapes);
             p.field("apply_defaults_to_fp_dimensions", b.apply_defaults_to_fp_dimensions);
             p.field("apply_defaults_to_fp_barcodes", b.apply_defaults_to_fp_barcodes);
-            p.group("Pads", b.pads, [&](const kicad::PadDefaults& pad) {
+            p.group("Pads", b.pads, [&](const kicad::project::PadDefaults& pad) {
                 p.field("width", pad.width, "mm");
                 p.field("height", pad.height, "mm");
                 p.field("drill", pad.drill, "mm");
                 p.unknown(pad.extra);
             });
-            const auto scalars = [&](const kicad::ScalarGroup& g) {
+            const auto scalars = [&](const kicad::project::ScalarGroup& g) {
                 for (const auto& [key, value] : g.values) {
                     p.line(std::format("{}: {}", key, fmt(value)));
                 }
@@ -539,7 +539,7 @@ namespace {
             p.group("Dimensions", b.dimensions, scalars);
             p.unknown(b.extra);
         });
-        const auto teardrops = [&](std::string_view title, const std::optional<std::vector<kicad::TeardropOptions>>& list) {
+        const auto teardrops = [&](std::string_view title, const std::optional<std::vector<kicad::project::TeardropOptions>>& list) {
             if (!list) {
                 return;
             }
@@ -565,8 +565,8 @@ namespace {
         };
         teardrops("Teardrop options", d.teardrop_options);
         teardrops("Teardrop parameters", d.teardrop_parameters);
-        p.group("Tuning pattern settings", d.tuning_pattern_settings, [&](const kicad::TuningPatternSettings& s) {
-            const auto defaults = [&](const kicad::TuningPatternDefaults& t) {
+        p.group("Tuning pattern settings", d.tuning_pattern_settings, [&](const kicad::project::TuningPatternSettings& s) {
+            const auto defaults = [&](const kicad::project::TuningPatternDefaults& t) {
                 p.field("spacing", t.spacing, "mm");
                 p.field("min_amplitude", t.min_amplitude, "mm");
                 p.field("max_amplitude", t.max_amplitude, "mm");
@@ -583,8 +583,8 @@ namespace {
         p.unknown(d.extra);
     }
 
-    void show_board(Printer& p, const kicad::BoardSettings& b) {
-        p.group("Design settings", b.design_settings, [&](const kicad::DesignSettings& d) { show_design_settings(p, d); });
+    void show_board(Printer& p, const kicad::project::BoardSettings& b) {
+        p.group("Design settings", b.design_settings, [&](const kicad::project::DesignSettings& d) { show_design_settings(p, d); });
         p.field("zones_allow_external_fillets", b.zones_allow_external_fillets);
         if (b.layer_presets) {
             for (const auto& l : *b.layer_presets) {
@@ -632,7 +632,7 @@ namespace {
                 }
             });
         }
-        p.group("IPC-2581", b.ipc2581, [&](const kicad::Ipc2581Settings& i) {
+        p.group("IPC-2581", b.ipc2581, [&](const kicad::project::Ipc2581Settings& i) {
             p.field("internal_id", i.internal_id);
             p.field("mpn", i.mpn);
             p.field("mfg", i.mfg);
@@ -647,7 +647,7 @@ namespace {
             p.field("custom_sections", i.custom_sections);
             p.unknown(i.extra);
         });
-        p.group("IDF export", b.idf_export, [&](const kicad::IdfExportSettings& i) {
+        p.group("IDF export", b.idf_export, [&](const kicad::project::IdfExportSettings& i) {
             p.field("units", i.units);
             p.field("origin_mode", i.origin_mode);
             p.field("user_origin_x", i.user_origin_x);
@@ -661,13 +661,13 @@ namespace {
         p.unknown(b.extra);
     }
 
-    void show_pcbnew(Printer& p, const kicad::PcbnewSettings& s) {
+    void show_pcbnew(Printer& p, const kicad::project::PcbnewSettings& s) {
         p.field("page_layout_descr_file", s.page_layout_descr_file);
-        p.group("Find by properties", s.find_by_properties, [&](const kicad::FindByProperties& f) {
+        p.group("Find by properties", s.find_by_properties, [&](const kicad::project::FindByProperties& f) {
             p.field("recent_queries", f.recent_queries);
             p.unknown(f.extra);
         });
-        p.group("Last paths", s.last_paths, [&](const kicad::PcbnewLastPaths& l) {
+        p.group("Last paths", s.last_paths, [&](const kicad::project::PcbnewLastPaths& l) {
             p.field("netlist", l.netlist);
             p.field("idf", l.idf);
             p.field("vrml", l.vrml);
@@ -682,7 +682,7 @@ namespace {
     void show_project(Printer& p, const std::filesystem::path& file, const kicad::Project& project) {
         p.section(std::format("Project {}", file.filename().string()), [&] {
             p.meta(project.meta);
-            const auto legacy = [&](std::string_view title, const std::optional<std::vector<kicad::LegacyEntry>>& list) {
+            const auto legacy = [&](std::string_view title, const std::optional<std::vector<kicad::project::LegacyEntry>>& list) {
                 if (list && !list->empty()) {
                     p.section(title, [&] {
                         for (const auto& e : *list) {
@@ -694,24 +694,25 @@ namespace {
             legacy("Legacy sheets", project.sheets);
             legacy("Legacy boards", project.boards);
             p.entries("Text variables", project.text_variables);
-            p.group("Libraries", project.libraries, [&](const kicad::LibrarySettings& l) {
+            p.group("Libraries", project.libraries, [&](const kicad::project::LibrarySettings& l) {
                 p.field("pinned_symbol_libs", l.pinned_symbol_libs);
                 p.field("pinned_footprint_libs", l.pinned_footprint_libs);
                 p.field("pinned_design_block_libs", l.pinned_design_block_libs);
                 p.unknown(l.extra);
             });
-            p.group("CvPcb", project.cvpcb, [&](const kicad::CvpcbSettings& c) {
+            p.group("CvPcb", project.cvpcb, [&](const kicad::project::CvpcbSettings& c) {
                 p.field("equivalence_files", c.equivalence_files);
                 p.unknown(c.extra);
             });
-            p.group("Schematic", project.schematic, [&](const kicad::SchematicSettings& s) { show_schematic(p, s); });
-            p.group("ERC", project.erc, [&](const kicad::ErcSettings& e) { show_erc(p, e); });
-            p.group("Net settings", project.net_settings, [&](const kicad::NetSettings& n) { show_net_settings(p, n); });
-            p.group("Component classes", project.component_class_settings, [&](const kicad::ComponentClassSettings& c) { show_component_classes(p, c); });
-            p.group("Tuning profiles", project.tuning_profiles, [&](const kicad::TuningProfiles& t) { show_tuning_profiles(p, t); });
+            p.group("Schematic", project.schematic, [&](const kicad::project::SchematicSettings& s) { show_schematic(p, s); });
+            p.group("ERC", project.erc, [&](const kicad::project::ErcSettings& e) { show_erc(p, e); });
+            p.group("Net settings", project.net_settings, [&](const kicad::project::NetSettings& n) { show_net_settings(p, n); });
+            p.group("Component classes", project.component_class_settings,
+                    [&](const kicad::project::ComponentClassSettings& c) { show_component_classes(p, c); });
+            p.group("Tuning profiles", project.tuning_profiles, [&](const kicad::project::TuningProfiles& t) { show_tuning_profiles(p, t); });
             p.field("time_domain_parameters (obsolete)", project.time_domain_parameters);
-            p.group("Board", project.board, [&](const kicad::BoardSettings& b) { show_board(p, b); });
-            p.group("PCB editor", project.pcbnew, [&](const kicad::PcbnewSettings& s) { show_pcbnew(p, s); });
+            p.group("Board", project.board, [&](const kicad::project::BoardSettings& b) { show_board(p, b); });
+            p.group("PCB editor", project.pcbnew, [&](const kicad::project::PcbnewSettings& s) { show_pcbnew(p, s); });
             p.unknown(project.extra);
         });
     }
@@ -782,7 +783,7 @@ namespace {
         show_verbatim(p, e.extra);
     }
 
-    void show_text_attributes(Printer& p, const kicad::TextAttributes& t) {
+    void show_text_attributes(Printer& p, const kicad::board::TextAttributes& t) {
         p.field("at", t.at);
         p.field("layer", t.layer);
         p.field("hide", t.hide);
@@ -794,7 +795,7 @@ namespace {
         }
     }
 
-    void show_graphic(Printer& p, const kicad::Graphic& g, std::string_view prefix) {
+    void show_graphic(Printer& p, const kicad::board::Graphic& g, std::string_view prefix) {
         static constexpr std::array<std::string_view, 8> kinds = {"line", "rect", "circle", "arc", "poly", "curve", "ellipse", "ellipse_arc"};
         p.section(std::format("{}{}", prefix, name_of(kinds, g.shape)), [&] {
             p.field("start", g.start);
@@ -824,7 +825,7 @@ namespace {
         });
     }
 
-    void show_pad(Printer& p, const kicad::Pad& pad) {
+    void show_pad(Printer& p, const kicad::board::Pad& pad) {
         static constexpr std::array<std::string_view, 4> types = {"thru_hole", "smd", "connect", "np_thru_hole"};
         static constexpr std::array<std::string_view, 6> shapes = {"circle", "rect", "oval", "trapezoid", "roundrect", "custom"};
         p.section(std::format("Pad {} ({} {})", fmt(pad.number), name_of(types, pad.type), name_of(shapes, pad.shape)), [&] {
@@ -875,7 +876,7 @@ namespace {
             p.field("thermal_gap", pad.thermal_gap, "mm");
             p.field("remove_unused_layers", pad.remove_unused_layers);
             p.field("keep_end_layers", pad.keep_end_layers);
-            const auto span = [&](std::string_view name, const std::optional<kicad::LayerSpanDrill>& d) {
+            const auto span = [&](std::string_view name, const std::optional<kicad::board::LayerSpanDrill>& d) {
                 if (d) {
                     p.line(std::format("{}: {}{}", name, d->size ? fmt(*d->size) + " mm" : "-",
                                        d->start_layer ? std::format(" {} -> {}", fmt(*d->start_layer), fmt(d->end_layer.value_or(""))) : ""));
@@ -884,7 +885,7 @@ namespace {
             };
             span("backdrill", pad.backdrill);
             span("tertiary_drill", pad.tertiary_drill);
-            const auto machining = [&](std::string_view name, const std::optional<kicad::PostMachining>& m) {
+            const auto machining = [&](std::string_view name, const std::optional<kicad::board::PostMachining>& m) {
                 if (m) {
                     static constexpr std::array<std::string_view, 2> kinds = {"counterbore", "countersink"};
                     p.section(std::format("{}: {}", name, name_of(kinds, m->kind)), [&] {
@@ -915,7 +916,7 @@ namespace {
         });
     }
 
-    void show_zone(Printer& p, const kicad::Zone& z) {
+    void show_zone(Printer& p, const kicad::board::Zone& z) {
         p.section(std::format("Zone {}", z.name ? fmt(*z.name) : "(unnamed)"), [&] {
             p.field("net", z.net);
             p.field("layers", z.layers);
@@ -938,8 +939,8 @@ namespace {
                 show_verbatim(p, z.fill->extra);
             }
             if (z.keepout) {
-                const auto rule = [](const std::optional<kicad::KeepoutRule>& r) {
-                    return r ? (*r == kicad::KeepoutRule::Allowed ? "allowed" : "not allowed") : "-";
+                const auto rule = [](const std::optional<kicad::board::KeepoutRule>& r) {
+                    return r ? (*r == kicad::board::KeepoutRule::Allowed ? "allowed" : "not allowed") : "-";
                 };
                 p.line(std::format("keepout: tracks {}, vias {}, pads {}, copperpour {}, footprints {}", rule(z.keepout->tracks), rule(z.keepout->vias),
                                    rule(z.keepout->pads), rule(z.keepout->copperpour), rule(z.keepout->footprints)));
@@ -956,7 +957,7 @@ namespace {
         });
     }
 
-    void show_point(Printer& p, const kicad::ReferencePoint& pt) {
+    void show_point(Printer& p, const kicad::board::ReferencePoint& pt) {
         p.section(std::format("Point at {}", fmt(pt.at)), [&] {
             p.field("size", pt.size, "mm");
             p.field("layer", pt.layer);
@@ -986,7 +987,7 @@ namespace {
         show_verbatim(p, t.extra);
     }
 
-    void show_footprint(Printer& p, const kicad::Footprint& f) {
+    void show_footprint(Printer& p, const kicad::board::Footprint& f) {
         p.section(std::format("Footprint {}", fmt(f.lib_id)), [&] {
             p.field("version", f.version);
             p.field("generator", f.generator);
@@ -1046,26 +1047,26 @@ namespace {
                 std::visit(
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
-                        if constexpr (std::is_same_v<T, kicad::FootprintProperty>) {
+                        if constexpr (std::is_same_v<T, kicad::board::FootprintProperty>) {
                             p.section(std::format("Property {} = {}", fmt(v.name), fmt(v.value)), [&] {
                                 show_text_attributes(p, v.attributes);
                                 show_verbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::FootprintText>) {
+                        } else if constexpr (std::is_same_v<T, kicad::board::FootprintText>) {
                             static constexpr std::array<std::string_view, 3> roles = {"reference", "value", "user"};
                             p.section(std::format("Text ({}) {}", name_of(roles, v.role), fmt(v.text)), [&] {
                                 show_text_attributes(p, v.attributes);
                                 show_verbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::Graphic>) {
+                        } else if constexpr (std::is_same_v<T, kicad::board::Graphic>) {
                             show_graphic(p, v, "fp_");
-                        } else if constexpr (std::is_same_v<T, kicad::Pad>) {
+                        } else if constexpr (std::is_same_v<T, kicad::board::Pad>) {
                             show_pad(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::Zone>) {
+                        } else if constexpr (std::is_same_v<T, kicad::board::Zone>) {
                             show_zone(p, v);
                         } else if constexpr (std::is_same_v<T, kicad::Group>) {
                             show_group(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::Model3D>) {
+                        } else if constexpr (std::is_same_v<T, kicad::board::Model3D>) {
                             p.section(std::format("3D model {}", fmt(v.path)), [&] {
                                 p.field("hide", v.hide);
                                 p.field("opacity", v.opacity);
@@ -1074,9 +1075,9 @@ namespace {
                                 p.field("rotate", v.rotate, "°");
                                 show_verbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::ReferencePoint>) {
+                        } else if constexpr (std::is_same_v<T, kicad::board::ReferencePoint>) {
                             show_point(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::FootprintVariant>) {
+                        } else if constexpr (std::is_same_v<T, kicad::board::FootprintVariant>) {
                             p.section(std::format("Variant {}", fmt(v.name)), [&] {
                                 p.field("dnp", v.dnp);
                                 p.field("exclude_from_bom", v.exclude_from_bom);
@@ -1100,10 +1101,10 @@ namespace {
         for (const auto& c : f.leading_comments) {
             p.line("#" + c.text);
         }
-        const std::int64_t version = f.footprint.version.value_or(kicad::fp_versions::unversioned);
-        p.line(std::format("Footprint file {}: format version {}{}", file.filename().string(),
-                           f.footprint.version ? std::to_string(version) : "none (unversioned legacy)",
-                           version != kicad::fp_versions::current ? std::format(" (converted; written as {})", kicad::fp_versions::current) : ""));
+        const std::int64_t version = f.footprint.version.value_or(kicad::board::footprint_versions::unversioned);
+        p.line(std::format(
+            "Footprint file {}: format version {}{}", file.filename().string(), f.footprint.version ? std::to_string(version) : "none (unversioned legacy)",
+            version != kicad::board::footprint_versions::current ? std::format(" (converted; written as {})", kicad::board::footprint_versions::current) : ""));
         show_footprint(p, f.footprint);
         for (const auto& c : f.trailing_comments) {
             p.line("#" + c.text);
@@ -1126,11 +1127,12 @@ namespace {
             p.line("#" + c.text);
         }
         p.section(std::format("Board {}", file.filename().string()), [&] {
-            p.line(std::format("format version: {}{}", b.version,
-                               b.version != kicad::pcb_versions::current ? std::format(" (converted; written as {})", kicad::pcb_versions::current) : ""));
+            p.line(
+                std::format("format version: {}{}", b.version,
+                            b.version != kicad::board::versions::current ? std::format(" (converted; written as {})", kicad::board::versions::current) : ""));
             p.field("generator", b.generator);
             p.field("generator_version", b.generator_version);
-            p.group("General", b.general, [&](const kicad::GeneralSettings& g) {
+            p.group("General", b.general, [&](const kicad::board::GeneralSettings& g) {
                 p.field("thickness", g.thickness, "mm");
                 p.field("legacy_teardrops", g.legacy_teardrops);
                 show_verbatim(p, g.extra);
@@ -1180,15 +1182,15 @@ namespace {
                 std::visit(
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
-                        if constexpr (std::is_same_v<T, kicad::Footprint>) {
+                        if constexpr (std::is_same_v<T, kicad::board::Footprint>) {
                             show_footprint(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::Graphic>) {
+                        } else if constexpr (std::is_same_v<T, kicad::board::Graphic>) {
                             show_graphic(p, v, "gr_");
-                        } else if constexpr (std::is_same_v<T, kicad::Segment>) {
+                        } else if constexpr (std::is_same_v<T, kicad::board::Segment>) {
                             p.section(std::format("Track segment {} -> {}", fmt(v.start), fmt(v.end)), [&] { show_track_tail(p, v); });
-                        } else if constexpr (std::is_same_v<T, kicad::TrackArc>) {
+                        } else if constexpr (std::is_same_v<T, kicad::board::TrackArc>) {
                             p.section(std::format("Track arc {} via {} -> {}", fmt(v.start), fmt(v.mid), fmt(v.end)), [&] { show_track_tail(p, v); });
-                        } else if constexpr (std::is_same_v<T, kicad::Via>) {
+                        } else if constexpr (std::is_same_v<T, kicad::board::Via>) {
                             static constexpr std::array<std::string_view, 4> types = {"through", "blind", "buried", "micro"};
                             p.section(std::format("Via ({}) at {}", name_of(types, v.type), fmt(v.at)), [&] {
                                 p.field("size", v.size, "mm");
@@ -1205,11 +1207,11 @@ namespace {
                                 p.field("uuid", v.uuid);
                                 show_verbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::Zone>) {
+                        } else if constexpr (std::is_same_v<T, kicad::board::Zone>) {
                             show_zone(p, v);
                         } else if constexpr (std::is_same_v<T, kicad::Group>) {
                             show_group(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::ReferencePoint>) {
+                        } else if constexpr (std::is_same_v<T, kicad::board::ReferencePoint>) {
                             show_point(p, v);
                         } else {
                             p.line("[kept verbatim] " + fmt(v));
@@ -1225,7 +1227,7 @@ namespace {
 
     // --- schematics ----------------------------------------------------------------
 
-    void show_sch_fill(Printer& p, const std::optional<kicad::SchFill>& f) {
+    void show_sch_fill(Printer& p, const std::optional<kicad::schematic::Fill>& f) {
         if (!f) {
             return;
         }
@@ -1242,7 +1244,7 @@ namespace {
         }
     }
 
-    void show_sch_property(Printer& p, const kicad::SchProperty& prop) {
+    void show_sch_property(Printer& p, const kicad::schematic::Property& prop) {
         p.section(std::format("Property {}{} = {}", prop.is_private ? "(private) " : "", fmt(prop.name), fmt(prop.value)), [&] {
             p.line("at: " + fmt(prop.at));
             p.field("hide", prop.hide);
@@ -1254,7 +1256,7 @@ namespace {
         });
     }
 
-    void show_sch_graphic(Printer& p, const kicad::SchGraphic& g) {
+    void show_sch_graphic(Printer& p, const kicad::schematic::Graphic& g) {
         static constexpr std::array<std::string_view, 7> kinds = {"polyline", "arc", "circle", "rectangle", "bezier", "ellipse", "ellipse_arc"};
         static constexpr std::array<std::string_view, 5> endings = {"arrow", "circle", "square", "arrow_open", "none"};
         p.section(name_of(kinds, g.shape) + (g.is_private ? " (private)" : ""), [&] {
@@ -1273,7 +1275,7 @@ namespace {
             p.field("end_angle", g.end_angle, "°");
             show_stroke(p, g.stroke);
             show_sch_fill(p, g.fill);
-            const auto ending = [&](std::string_view label, const std::optional<kicad::LineEnding>& e) {
+            const auto ending = [&](std::string_view label, const std::optional<kicad::schematic::LineEnding>& e) {
                 if (e) {
                     p.line(std::format("{}: {}{}{}", label, name_of(endings, e->style), e->length ? std::format(" length {} mm", fmt(*e->length)) : "",
                                        e->width ? std::format(" width {} mm", fmt(*e->width)) : ""));
@@ -1292,7 +1294,7 @@ namespace {
                                                               "dot",   "round",  "diamond",       "rectangle"};
 
     /// `tenths`: the angle is stored in tenths of a degree (symbol-library text).
-    void show_sch_text(Printer& p, const kicad::SchText& t, bool tenths = false) {
+    void show_sch_text(Printer& p, const kicad::schematic::Text& t, bool tenths = false) {
         static constexpr std::array<std::string_view, 5> kinds = {"Text", "Label", "Global label", "Hierarchical label", "Directive label"};
         p.section(std::format("{}{} {}", name_of(kinds, t.kind), t.is_private ? " (private)" : "", fmt(t.text)), [&] {
             if (tenths && t.at.angle) {
@@ -1329,7 +1331,7 @@ namespace {
         p.field("uuid", b.uuid);
     }
 
-    void show_text_box(Printer& p, const kicad::SchTextBox& b) {
+    void show_text_box(Printer& p, const kicad::schematic::TextBox& b) {
         p.section(std::string("Text box ") + (b.is_private ? "(private) " : "") + fmt(b.text), [&] {
             show_box(p, b);
             show_stroke(p, b.stroke);
@@ -1352,7 +1354,7 @@ namespace {
         }
     }
 
-    void show_lib_pin(Printer& p, const kicad::LibPin& pin) {
+    void show_lib_pin(Printer& p, const kicad::schematic::LibPin& pin) {
         static constexpr std::array<std::string_view, 12> types = {"input",    "output",    "bidirectional",  "tri_state",    "passive", "unspecified",
                                                                    "power_in", "power_out", "open_collector", "open_emitter", "free",    "no_connect"};
         static constexpr std::array<std::string_view, 9> styles = {"line",      "inverted",   "clock",           "inverted_clock", "input_low",
@@ -1378,13 +1380,13 @@ namespace {
         std::visit(
             [&](const auto& v) {
                 using T = std::decay_t<decltype(v)>;
-                if constexpr (std::is_same_v<T, kicad::SchGraphic>) {
+                if constexpr (std::is_same_v<T, kicad::schematic::Graphic>) {
                     show_sch_graphic(p, v);
-                } else if constexpr (std::is_same_v<T, kicad::SchText>) {
+                } else if constexpr (std::is_same_v<T, kicad::schematic::Text>) {
                     show_sch_text(p, v, /*tenths=*/true);
-                } else if constexpr (std::is_same_v<T, kicad::SchTextBox>) {
+                } else if constexpr (std::is_same_v<T, kicad::schematic::TextBox>) {
                     show_text_box(p, v);
-                } else if constexpr (std::is_same_v<T, kicad::LibPin>) {
+                } else if constexpr (std::is_same_v<T, kicad::schematic::LibPin>) {
                     show_lib_pin(p, v);
                 } else if constexpr (std::is_same_v<T, kicad::sexpr::Node>) {
                     p.line("[kept verbatim] " + fmt(v));
@@ -1393,7 +1395,7 @@ namespace {
             item);
     }
 
-    void show_embedded_files(Printer& p, const std::vector<kicad::EmbeddedFileEntry>& files) {
+    void show_embedded_files(Printer& p, const std::vector<kicad::schematic::EmbeddedFileEntry>& files) {
         static constexpr std::array<std::string_view, 5> types = {"datasheet", "font", "model", "worksheet", "other"};
         p.section(std::format("Embedded files ({})", files.size()), [&] {
             for (const auto& entry : files) {
@@ -1401,7 +1403,7 @@ namespace {
                     p.line("[kept verbatim] " + fmt(std::get<kicad::sexpr::Node>(entry)));
                     continue;
                 }
-                const auto& f = std::get<kicad::EmbeddedFile>(entry);
+                const auto& f = std::get<kicad::schematic::EmbeddedFile>(entry);
                 std::size_t chars = 0;
                 for (const auto& chunk : f.data.value_or(kicad::StringList{})) {
                     chars += chunk.size();
@@ -1416,11 +1418,11 @@ namespace {
         });
     }
 
-    void show_lib_symbol(Printer& p, const kicad::LibSymbol& lib) {
+    void show_lib_symbol(Printer& p, const kicad::schematic::LibSymbol& lib) {
         p.section(std::format("Library symbol {}", fmt(lib.lib_id)), [&] {
             p.field("extends", lib.extends);
             if (lib.power) {
-                p.line(std::string("power: ") + (*lib.power == kicad::PowerKind::Local ? "local" : "global"));
+                p.line(std::string("power: ") + (*lib.power == kicad::schematic::PowerKind::Local ? "local" : "global"));
             }
             if (lib.pin_names) {
                 p.line(std::format("pin names:{}{}", lib.pin_names->offset ? std::format(" offset {} mm", fmt(*lib.pin_names->offset)) : "",
@@ -1440,11 +1442,11 @@ namespace {
                 }
             }
             for (const auto& item : lib.items) {
-                if (std::holds_alternative<kicad::SchProperty>(item)) {
-                    show_sch_property(p, std::get<kicad::SchProperty>(item));
-                } else if (std::holds_alternative<kicad::LibSymbolBody>(item)) {
-                    const auto& body = std::get<kicad::LibSymbolBody>(item);
-                    const auto unit_style = kicad::body_unit_and_style(lib, body);
+                if (std::holds_alternative<kicad::schematic::Property>(item)) {
+                    show_sch_property(p, std::get<kicad::schematic::Property>(item));
+                } else if (std::holds_alternative<kicad::schematic::LibSymbolBody>(item)) {
+                    const auto& body = std::get<kicad::schematic::LibSymbolBody>(item);
+                    const auto unit_style = kicad::schematic::body_unit_and_style(lib, body);
                     p.section(
                         std::format("Body {}{}", fmt(body.name), unit_style ? std::format(" (unit {}, style {})", unit_style->first, unit_style->second) : ""),
                         [&] {
@@ -1485,7 +1487,7 @@ namespace {
     }
 
     template <class Path, class F>
-    void show_instances(Printer& p, const std::optional<std::vector<kicad::InstanceProject<Path>>>& projects, F details) {
+    void show_instances(Printer& p, const std::optional<std::vector<kicad::schematic::InstanceProject<Path>>>& projects, F details) {
         if (!projects) {
             return;
         }
@@ -1505,8 +1507,9 @@ namespace {
             p.line("#" + c.text);
         }
         p.section(std::format("Schematic {}", file.filename().string()), [&] {
-            p.line(std::format("format version: {}{}", s.version,
-                               s.version < kicad::sch_versions::current ? std::format(" (converted; written as {})", kicad::sch_versions::current) : ""));
+            p.line(std::format(
+                "format version: {}{}", s.version,
+                s.version < kicad::schematic::versions::current ? std::format(" (converted; written as {})", kicad::schematic::versions::current) : ""));
             for (const auto& blocker : s.upgrade_blockers) {
                 p.line("[cannot be written] " + blocker.message);
             }
@@ -1532,8 +1535,8 @@ namespace {
             if (s.lib_symbols) {
                 p.section(std::format("Library symbols ({})", s.lib_symbols->size()), [&] {
                     for (const auto& entry : *s.lib_symbols) {
-                        if (std::holds_alternative<kicad::LibSymbol>(entry)) {
-                            show_lib_symbol(p, std::get<kicad::LibSymbol>(entry));
+                        if (std::holds_alternative<kicad::schematic::LibSymbol>(entry)) {
+                            show_lib_symbol(p, std::get<kicad::schematic::LibSymbol>(entry));
                         } else {
                             p.line("[kept verbatim] " + fmt(std::get<kicad::sexpr::Node>(entry)));
                         }
@@ -1544,7 +1547,7 @@ namespace {
                 std::visit(
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
-                        if constexpr (std::is_same_v<T, kicad::SchSymbol>) {
+                        if constexpr (std::is_same_v<T, kicad::schematic::Symbol>) {
                             p.section(std::format("Symbol {} at {}", fmt(v.lib_id), fmt(v.at)), [&] {
                                 p.field("lib_name", v.lib_name);
                                 p.field("unit", v.unit);
@@ -1562,14 +1565,14 @@ namespace {
                                     p.line(std::format("pin {} uuid {}{}", fmt(pin.number), pin.uuid ? fmt(*pin.uuid) : "-",
                                                        pin.alternate ? " alternate " + fmt(*pin.alternate) : ""));
                                 }
-                                show_instances(p, v.instances, [](const kicad::SymbolInstance& e) {
+                                show_instances(p, v.instances, [](const kicad::schematic::SymbolInstance& e) {
                                     return std::format("{}{}", e.reference ? " reference " + fmt(*e.reference) : "",
                                                        e.unit ? std::format(" unit {}", *e.unit) : "");
                                 });
                                 show_custom(p, v.custom_properties);
                                 show_verbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::SchWire>) {
+                        } else if constexpr (std::is_same_v<T, kicad::schematic::Wire>) {
                             p.section(v.bus ? "Bus" : "Wire", [&] {
                                 p.line("pts: " + fmt(v.pts));
                                 show_stroke(p, v.stroke);
@@ -1578,9 +1581,9 @@ namespace {
                                 show_custom(p, v.custom_properties);
                                 show_verbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::SchGraphic>) {
+                        } else if constexpr (std::is_same_v<T, kicad::schematic::Graphic>) {
                             show_sch_graphic(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::SchJunction>) {
+                        } else if constexpr (std::is_same_v<T, kicad::schematic::Junction>) {
                             p.section("Junction at " + fmt(v.at), [&] {
                                 p.field("diameter", v.diameter, "mm");
                                 p.field("color", v.color);
@@ -1589,14 +1592,14 @@ namespace {
                                 show_custom(p, v.custom_properties);
                                 show_verbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::SchNoConnect>) {
+                        } else if constexpr (std::is_same_v<T, kicad::schematic::NoConnect>) {
                             p.section("No-connect at " + fmt(v.at), [&] {
                                 p.field("uuid", v.uuid);
                                 p.field("locked", v.locked);
                                 show_custom(p, v.custom_properties);
                                 show_verbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::SchBusEntry>) {
+                        } else if constexpr (std::is_same_v<T, kicad::schematic::BusEntry>) {
                             p.section("Bus entry at " + fmt(v.at), [&] {
                                 p.field("displacement", v.size);
                                 show_stroke(p, v.stroke);
@@ -1605,11 +1608,11 @@ namespace {
                                 show_custom(p, v.custom_properties);
                                 show_verbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::SchText>) {
+                        } else if constexpr (std::is_same_v<T, kicad::schematic::Text>) {
                             show_sch_text(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::SchTextBox>) {
+                        } else if constexpr (std::is_same_v<T, kicad::schematic::TextBox>) {
                             show_text_box(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::SchTable>) {
+                        } else if constexpr (std::is_same_v<T, kicad::schematic::Table>) {
                             p.section(std::format("Table ({} cells)", v.cells.size()), [&] {
                                 p.field("column_count", v.column_count);
                                 if (v.column_widths) {
@@ -1632,7 +1635,7 @@ namespace {
                                 show_custom(p, v.custom_properties);
                                 show_verbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::SchImage>) {
+                        } else if constexpr (std::is_same_v<T, kicad::schematic::Image>) {
                             std::size_t bytes = 0;
                             for (const auto& chunk : v.data) {
                                 bytes += chunk.size();
@@ -1644,7 +1647,7 @@ namespace {
                                 show_custom(p, v.custom_properties);
                                 show_verbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::SchRuleArea>) {
+                        } else if constexpr (std::is_same_v<T, kicad::schematic::RuleArea>) {
                             p.section("Rule area", [&] {
                                 show_assembly_flags(p, v);
                                 p.field("locked", v.locked);
@@ -1654,7 +1657,7 @@ namespace {
                                 show_custom(p, v.custom_properties);
                                 show_verbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::SchSheet>) {
+                        } else if constexpr (std::is_same_v<T, kicad::schematic::Sheet>) {
                             p.section(std::format("Sheet {} -> {}", v.sheet_name() ? fmt(*v.sheet_name()) : "(unnamed)",
                                                   v.sheet_file() ? fmt(*v.sheet_file()) : "(no file)"),
                                       [&] {
@@ -1670,16 +1673,17 @@ namespace {
                                           for (const auto& pin : v.pins) {
                                               p.line(std::format("pin {} ({}) at {}", fmt(pin.text), name_of(label_shapes, pin.shape), fmt(pin.at)));
                                           }
-                                          show_instances(p, v.instances,
-                                                         [](const kicad::SheetInstance& e) { return e.page ? " page " + fmt(*e.page) : std::string(); });
+                                          show_instances(p, v.instances, [](const kicad::schematic::SheetInstance& e) {
+                                              return e.page ? " page " + fmt(*e.page) : std::string();
+                                          });
                                           show_custom(p, v.custom_properties);
                                           show_verbatim(p, v.extra);
                                       });
                         } else if constexpr (std::is_same_v<T, kicad::Group>) {
                             show_group(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::BusAlias>) {
+                        } else if constexpr (std::is_same_v<T, kicad::schematic::BusAlias>) {
                             p.line(std::format("Bus alias {} = {}", fmt(v.name), fmt(v.members)));
-                        } else if constexpr (std::is_same_v<T, kicad::NetChain>) {
+                        } else if constexpr (std::is_same_v<T, kicad::schematic::NetChain>) {
                             p.line(std::format("Net chain {}{}{}{}", fmt(v.name), v.from ? std::format(" from {}.{}", v.from->reference, v.from->pin) : "",
                                                v.to ? std::format(" to {}.{}", v.to->reference, v.to->pin) : "", v.nets ? " nets " + fmt(*v.nets) : ""));
                         } else {
@@ -1719,7 +1723,9 @@ namespace {
         }
         p.section(std::format("Symbol library {}", file.filename().string()), [&] {
             p.line(std::format("format version: {}{}", l.version,
-                               l.version < kicad::sym_versions::current ? std::format(" (converted; written as {})", kicad::sym_versions::current) : ""));
+                               l.version < kicad::symbol_library::versions::current
+                                   ? std::format(" (converted; written as {})", kicad::symbol_library::versions::current)
+                                   : ""));
             for (const auto& blocker : l.upgrade_blockers) {
                 p.line("[cannot be written] " + blocker.message);
             }
@@ -1729,7 +1735,7 @@ namespace {
                 p.line("host (historical): " + fmt(l.host->name) + (l.host->version ? " " + fmt(*l.host->version) : ""));
             }
             for (const auto& entry : l.symbols) {
-                if (const auto* s = std::get_if<kicad::LibSymbol>(&entry)) {
+                if (const auto* s = std::get_if<kicad::schematic::LibSymbol>(&entry)) {
                     show_lib_symbol(p, *s);
                 } else {
                     const auto& node = std::get<kicad::sexpr::Node>(entry);
@@ -1761,7 +1767,7 @@ namespace {
     /// when the constraint type does not use the clause.
     std::string fmt_drc_value(const std::string& text, bool intended) {
         std::string out = text;
-        if (const auto info = kicad::analyze_drc_value(text); info && info->value && info->dimension) {
+        if (const auto info = kicad::custom_rules::analyze_value(text); info && info->value && info->dimension) {
             static constexpr std::array<std::string_view, 4> units = {"", " mm", " ps", "°"};
             const std::string shown = fmt(*info->value) + std::string(units.at(static_cast<std::size_t>(*info->dimension)));
             std::string compact = shown;
@@ -1773,15 +1779,15 @@ namespace {
         return intended ? out : out + " [ineffective for this constraint]";
     }
 
-    void show_constraint(Printer& p, const kicad::DrcConstraint& c) {
+    void show_constraint(Printer& p, const kicad::custom_rules::Constraint& c) {
         for (const auto& comment : c.leading_comments) {
             p.line("#" + comment.text);
         }
-        using T = kicad::DrcConstraintType;
-        const std::string type(kicad::to_string(c.type));
+        using T = kicad::custom_rules::ConstraintType;
+        const std::string type(kicad::custom_rules::to_string(c.type));
         std::string text;
-        if (kicad::is_numeric(c.type)) {
-            const auto intended = kicad::intended_value_clauses(c.type);
+        if (kicad::custom_rules::is_numeric(c.type)) {
+            const auto intended = kicad::custom_rules::intended_value_clauses(c.type);
             const std::array<std::tuple<const char*, const std::optional<std::string>*, bool>, 3> values = {
                 {{"min", &c.min, intended.min}, {"opt", &c.opt, intended.opt}, {"max", &c.max, intended.max}}};
             for (const auto& [name, value, used] : values) {
@@ -1795,10 +1801,10 @@ namespace {
         } else if (c.type == T::MinResolvedSpokes && c.resolved_spokes) {
             text = std::to_string(*c.resolved_spokes) + " spoke(s)";
         } else if (c.type == T::ZoneConnection && c.zone_connection) {
-            text = std::string(kicad::to_string(*c.zone_connection));
+            text = std::string(kicad::custom_rules::to_string(*c.zone_connection));
         } else if (c.type == T::Disallow) {
             for (const auto kind : c.disallow) {
-                text += std::string(text.empty() ? "" : ", ") + std::string(kicad::to_string(kind));
+                text += std::string(text.empty() ? "" : ", ") + std::string(kicad::custom_rules::to_string(kind));
             }
         } else if (c.type == T::Assertion && c.expression) {
             text = *c.expression;
@@ -1825,7 +1831,7 @@ namespace {
                     p.line(node->is_comment() ? "#" + node->comment().text : "[kept verbatim] " + fmt(*node));
                     continue;
                 }
-                if (const auto* unexpanded = std::get_if<kicad::DrcUnexpandedRule>(&item)) {
+                if (const auto* unexpanded = std::get_if<kicad::custom_rules::UnexpandedRule>(&item)) {
                     std::string names;
                     for (const auto& v : unexpanded->variables) {
                         names += (names.empty() ? "${" : ", ${") + v + "}";
@@ -1834,29 +1840,29 @@ namespace {
                               [&] { p.line("[kept verbatim] " + fmt(kicad::sexpr::Node(unexpanded->rule))); });
                     continue;
                 }
-                const auto& rule = std::get<kicad::DrcRule>(item);
+                const auto& rule = std::get<kicad::custom_rules::Rule>(item);
                 p.section("Rule " + fmt(rule.name), [&] {
                     if (rule.condition) {
-                        const auto info = kicad::check_drc_expression(*rule.condition);
+                        const auto info = kicad::custom_rules::check_expression(*rule.condition);
                         p.line("condition: " + *rule.condition + (info && (info->refers_to_b || info->refers_to_ab) ? " (tests pairs of items)" : ""));
                     } else {
                         p.line("condition: (unconditional)");
                     }
                     if (rule.layer) {
                         switch (rule.layer->kind) {
-                            case kicad::DrcLayerKind::Outer:
+                            case kicad::custom_rules::LayerKind::Outer:
                                 p.line("layer: outer copper layers");
                                 break;
-                            case kicad::DrcLayerKind::Inner:
+                            case kicad::custom_rules::LayerKind::Inner:
                                 p.line("layer: inner copper layers");
                                 break;
-                            case kicad::DrcLayerKind::Named:
+                            case kicad::custom_rules::LayerKind::Named:
                                 p.line("layer: " + fmt(rule.layer->name));
                                 break;
                         }
                     }
-                    p.line(
-                        std::format("severity: {}{}", kicad::to_string(rule.severity.value_or(kicad::DrcSeverity::Error)), rule.severity ? "" : " (default)"));
+                    p.line(std::format("severity: {}{}", kicad::custom_rules::to_string(rule.severity.value_or(kicad::custom_rules::Severity::Error)),
+                                       rule.severity ? "" : " (default)"));
                     for (const auto& c : rule.constraints) {
                         show_constraint(p, c);
                     }
@@ -1875,7 +1881,7 @@ namespace {
     }
 
     void show_library_table(Printer& p, const std::filesystem::path& file, const kicad::LibraryTable& table) {
-        const bool footprints = table.kind == kicad::LibraryTableKind::Footprint;
+        const bool footprints = table.kind == kicad::library_table::Kind::Footprint;
         p.section(std::format("{} library table {}", footprints ? "Footprint" : "Symbol", file.filename().string()), [&] {
             p.line(table.version ? std::format("version: {}", *table.version) : "version: (none)");
             p.line(std::format("{} row(s)", table.rows.size()));
@@ -1883,14 +1889,14 @@ namespace {
                 p.section(row.name ? "Library " + fmt(*row.name) : "Library (no name)", [&] {
                     if (row.type) {
                         std::string note;
-                        switch (kicad::library_backend(table.kind, *row.type)) {
-                            case kicad::LibraryBackend::KiCad:
+                        switch (kicad::library_table::backend(table.kind, *row.type)) {
+                            case kicad::library_table::Backend::KiCad:
                                 note = " (native)";
                                 break;
-                            case kicad::LibraryBackend::Table:
+                            case kicad::library_table::Backend::Table:
                                 note = " (nested table)";
                                 break;
-                            case kicad::LibraryBackend::Other:
+                            case kicad::library_table::Backend::Other:
                                 note = " (not implemented here)";
                                 break;
                         }
@@ -1899,7 +1905,7 @@ namespace {
                     p.field("uri", row.uri);
                     if (!row.options.empty()) {
                         p.section("options " + fmt(row.options), [&] {
-                            for (const auto& [name, value] : kicad::parse_library_options(row.options)) {
+                            for (const auto& [name, value] : kicad::library_table::parse_options(row.options)) {
                                 p.line(std::format("{} = {}", fmt(name), fmt(value)));
                             }
                         });
@@ -1918,25 +1924,25 @@ namespace {
         });
     }
 
-    std::string_view worksheet_root_name(kicad::WorksheetRoot root) {
+    std::string_view worksheet_root_name(kicad::worksheet::Root root) {
         switch (root) {
-            case kicad::WorksheetRoot::KicadWks:
+            case kicad::worksheet::Root::KicadWks:
                 return "kicad_wks";
-            case kicad::WorksheetRoot::DrawingSheet:
+            case kicad::worksheet::Root::DrawingSheet:
                 return "drawing_sheet (legacy)";
-            case kicad::WorksheetRoot::PageLayout:
+            case kicad::worksheet::Root::PageLayout:
                 return "page_layout (legacy, unversioned)";
         }
         return "";
     }
 
-    void show_worksheet_common(Printer& p, const kicad::WorksheetItemBase& item) {
+    void show_worksheet_common(Printer& p, const kicad::worksheet::ItemBase& item) {
         if (!item.name.empty()) {
             p.line("name: " + fmt(item.name));
         }
         p.field("comment", item.comment);
         if (item.pages) {
-            p.line(item.pages == kicad::WorksheetPages::FirstOnly ? "pages: first only" : "pages: all but the first");
+            p.line(item.pages == kicad::worksheet::Pages::FirstOnly ? "pages: first only" : "pages: all but the first");
         }
         if (item.repeat || item.increment_x || item.increment_y) {
             p.line(std::format("repeat: {} time(s), step ({}, {}) mm", item.repeat.value_or(1), fmt(item.increment_x.value_or(0.0)),
@@ -1964,8 +1970,8 @@ namespace {
                         using T = std::decay_t<decltype(v)>;
                         if constexpr (std::is_same_v<T, kicad::sexpr::Node>) {
                             p.line("[kept verbatim] " + fmt(v));
-                        } else if constexpr (std::is_same_v<T, kicad::WorksheetLine> || std::is_same_v<T, kicad::WorksheetRect>) {
-                            constexpr bool line = std::is_same_v<T, kicad::WorksheetLine>;
+                        } else if constexpr (std::is_same_v<T, kicad::worksheet::Line> || std::is_same_v<T, kicad::worksheet::Rect>) {
+                            constexpr bool line = std::is_same_v<T, kicad::worksheet::Line>;
                             p.section(line ? "Line" : "Rectangle", [&] {
                                 show_worksheet_common(p, v);
                                 p.field("start", v.start);
@@ -1973,7 +1979,7 @@ namespace {
                                 p.field("line width", v.line_width, "mm");
                                 show_verbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::WorksheetText>) {
+                        } else if constexpr (std::is_same_v<T, kicad::worksheet::Text>) {
                             p.section("Text " + fmt(v.text), [&] {
                                 show_worksheet_common(p, v);
                                 p.field("position", v.pos);
@@ -1997,7 +2003,7 @@ namespace {
                                 p.field("label increment", v.increment_label);
                                 show_verbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::WorksheetPolygon>) {
+                        } else if constexpr (std::is_same_v<T, kicad::worksheet::Polygon>) {
                             p.section(std::format("Polygon with {} contour(s)", v.contours.size()), [&] {
                                 show_worksheet_common(p, v);
                                 p.field("position", v.pos);
@@ -2028,15 +2034,15 @@ namespace {
             p.unknown(j.meta_extra);
             p.line(std::format("{} job(s), {} output(s)", j.jobs.size(), j.outputs.size()));
             for (const auto& entry : j.jobs) {
-                if (const auto* kept = std::get_if<kicad::KeptJobsetRecord>(&entry)) {
+                if (const auto* kept = std::get_if<kicad::jobset::KeptRecord>(&entry)) {
                     p.line("[kept verbatim] job " + fmt(kept->record));
                     continue;
                 }
-                const auto& job = std::get<kicad::Job>(entry);
+                const auto& job = std::get<kicad::jobset::Job>(entry);
                 std::string note;
                 if (!job.is_registered()) {
                     note = " (unavailable: type not registered)";
-                } else if (kicad::is_deprecated_job_type(job.type)) {
+                } else if (kicad::jobset::is_deprecated_job_type(job.type)) {
                     note = " (deprecated)";
                 }
                 p.section("Job " + fmt(job.type) + note, [&] {
@@ -2053,18 +2059,18 @@ namespace {
                 });
             }
             for (const auto& entry : j.outputs) {
-                if (const auto* kept = std::get_if<kicad::KeptJobsetRecord>(&entry)) {
+                if (const auto* kept = std::get_if<kicad::jobset::KeptRecord>(&entry)) {
                     p.line("[kept verbatim] output " + fmt(kept->record));
                     continue;
                 }
-                const auto& output = std::get<kicad::JobsetOutput>(entry);
+                const auto& output = std::get<kicad::jobset::Output>(entry);
                 const std::string path = output.output_path ? fmt(*output.output_path) : "(no output path)";
-                p.section(std::format("Output {} {}", kicad::to_string(output.type), path), [&] {
+                p.section(std::format("Output {} {}", kicad::jobset::to_string(output.type), path), [&] {
                     p.line("id: " + output.id.str() + (output.id_allocated ? " (allocated: the record had none)" : ""));
                     if (!output.description.empty()) {
                         p.line("description: " + fmt(output.description));
                     }
-                    if (output.type == kicad::JobsetOutputType::Archive) {
+                    if (output.type == kicad::jobset::OutputType::Archive) {
                         p.line("format: " + output.archive_format() + (output.format ? "" : " (default)"));
                     } else {
                         p.field("format", output.format);
@@ -2169,7 +2175,7 @@ namespace {
 
     // --- design blocks -------------------------------------------------------------
 
-    void show_design_block(Printer& p, const kicad::DesignBlockItem& item) {
+    void show_design_block(Printer& p, const kicad::design_block_library::Item& item) {
         p.section(std::format("Design block {}", fmt(item.name)), [&] {
             const auto present = [](bool has) {
                 return has ? "present" : "absent";
@@ -2191,7 +2197,8 @@ namespace {
                 p.line(std::format("[unknown] {}: {}", key, value.dump()));
             }
             for (const auto& problem : item.problems) {
-                p.line(std::format("[{} unavailable] {}: {}", kicad::to_string(problem.part), kicad::to_string(problem.error.code), problem.error.message));
+                p.line(std::format("[{} unavailable] {}: {}", kicad::design_block::to_string(problem.part), kicad::to_string(problem.error.code),
+                                   problem.error.message));
             }
             if (item.block.schematic) {
                 show_schematic(p, item.path / (item.name + ".kicad_sch"), *item.block.schematic);
@@ -2215,7 +2222,7 @@ namespace {
     }
 
     /// Each file of a block as the library writes it.
-    int print_normalized_design_block(const kicad::DesignBlockItem& item, const kicad::WriteOptions& options) {
+    int print_normalized_design_block(const kicad::design_block_library::Item& item, const kicad::WriteOptions& options) {
         const std::string prefix = "==> " + item.path.filename().string() + "/" + item.name;
         if (item.block.schematic) {
             const auto text = kicad::serialize_schematic(*item.block.schematic, options);
@@ -2352,7 +2359,7 @@ int main(int argc, char* argv[]) {
         return EXIT_SUCCESS;
     }
 
-    if (const auto kind = kicad::library_table_kind_of(*file)) {
+    if (const auto kind = kicad::library_table::kind_of(*file)) {
         const auto result = kicad::read_library_table(*file, *kind, options);
         if (!result) {
             return fail(result.error());

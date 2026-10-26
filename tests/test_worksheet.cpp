@@ -15,7 +15,7 @@ namespace {
     namespace fs = std::filesystem;
     using kicad::ErrorCode;
     using kicad::Validation;
-    using kicad::WorksheetAnchor;
+    using kicad::worksheet::Anchor;
 
     constexpr std::string_view png_base64 = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAADklEQVR4nGP4zwAEcAIAGvQC/v0BV80AAAAASUVORK5CYII=";
     /// The signature and header of that PNG, without its image data.
@@ -109,7 +109,7 @@ TEST_CASE("worksheet: full fixture is read") {
     const auto parsed = kicad::parse_worksheet(fixture("full.kicad_wks"));
     REQUIRE_OK(parsed);
     const auto& w = *parsed;
-    CHECK(w.root == kicad::WorksheetRoot::KicadWks);
+    CHECK(w.root == kicad::worksheet::Root::KicadWks);
     CHECK_EQ(w.version, 20231118);
     CHECK(w.generator == std::optional<std::string>("pl_editor"));
     CHECK(w.generator_version == std::optional<std::string>("8.0"));
@@ -117,15 +117,15 @@ TEST_CASE("worksheet: full fixture is read") {
     CHECK_EQ(w.setup.text_size.width, 1.5);
     REQUIRE(w.items.size() == 10);
 
-    const auto& border = item<kicad::WorksheetRect>(w, 0);
+    const auto& border = item<kicad::worksheet::Rect>(w, 0);
     CHECK_EQ(border.name, std::string("border"));
     REQUIRE(border.start && border.end);
-    CHECK(border.start->anchor == WorksheetAnchor::LeftTop);
-    CHECK(border.end->anchor == WorksheetAnchor::RightBottom);
+    CHECK(border.start->anchor == Anchor::LeftTop);
+    CHECK(border.end->anchor == Anchor::RightBottom);
     CHECK(border.repeat == std::optional<std::int64_t>(2));
     CHECK(border.increment_x == std::optional<double>(2.0));
 
-    const auto& title = item<kicad::WorksheetText>(w, 5);
+    const auto& title = item<kicad::worksheet::Text>(w, 5);
     CHECK_EQ(title.text, std::string("${TITLE}"));
     CHECK(title.font.face == std::optional<std::string>("KiCad Font"));
     REQUIRE(title.font.size);
@@ -142,20 +142,20 @@ TEST_CASE("worksheet: full fixture is read") {
     CHECK(title.max_height == std::optional<double>(5.0));
     CHECK(title.comment == std::optional<std::string>("The sheet title"));
 
-    CHECK(item<kicad::WorksheetText>(w, 6).pages == kicad::WorksheetPages::AllButFirst);
-    const auto& row = item<kicad::WorksheetText>(w, 7);
-    CHECK(row.pages == kicad::WorksheetPages::FirstOnly);
+    CHECK(item<kicad::worksheet::Text>(w, 6).pages == kicad::worksheet::Pages::AllButFirst);
+    const auto& row = item<kicad::worksheet::Text>(w, 7);
+    CHECK(row.pages == kicad::worksheet::Pages::FirstOnly);
     CHECK(row.horizontal == kicad::HorizontalJustify::Right);
     CHECK(row.vertical == kicad::VerticalJustify::Center);
     CHECK(row.increment_label == std::optional<std::int64_t>(1));
 
-    const auto& logo = item<kicad::WorksheetPolygon>(w, 8);
+    const auto& logo = item<kicad::worksheet::Polygon>(w, 8);
     CHECK(logo.rotation == std::optional<double>(15.0));
     REQUIRE(logo.contours.size() == 2);
     CHECK_EQ(logo.contours[0].size(), std::size_t{3});
     CHECK(logo.contours[1][2] == (kicad::Point{2, 2}));
 
-    const auto& image = item<kicad::WorksheetBitmap>(w, 9);
+    const auto& image = item<kicad::worksheet::Bitmap>(w, 9);
     CHECK(image.scale == std::optional<double>(2.0));
     REQUIRE(image.data.size() > 8);
     CHECK_EQ(image.data[1], std::uint8_t{'P'});
@@ -188,16 +188,16 @@ TEST_CASE("worksheet: legacy page_layout is converted") {
     const auto parsed = kicad::parse_worksheet(fixture("legacy.kicad_wks"));
     REQUIRE_OK(parsed);
     const auto& w = *parsed;
-    CHECK(w.root == kicad::WorksheetRoot::PageLayout);
+    CHECK(w.root == kicad::worksheet::Root::PageLayout);
     CHECK_EQ(w.version, 0);
     CHECK_EQ(w.setup.left_margin, 10.0);  // defaulted
-    CHECK_EQ(item<kicad::WorksheetText>(w, 1).text, std::string("Date: ${ISSUE_DATE}  Rev: ${REVISION}  %"));
-    CHECK_EQ(item<kicad::WorksheetText>(w, 2).text, std::string("${COMPANY} ${TITLE} ${COMMENT1} ${COMMENT9} ${#}/${##} ${FILENAME} ${LAYER} ${SHEETPATH} "
-                                                                "${KICAD_VERSION} ${PAPER}  "));
+    CHECK_EQ(item<kicad::worksheet::Text>(w, 1).text, std::string("Date: ${ISSUE_DATE}  Rev: ${REVISION}  %"));
+    CHECK_EQ(item<kicad::worksheet::Text>(w, 2).text, std::string("${COMPANY} ${TITLE} ${COMMENT1} ${COMMENT9} ${#}/${##} ${FILENAME} ${LAYER} ${SHEETPATH} "
+                                                                  "${KICAD_VERSION} ${PAPER}  "));
 
     const auto modern = kicad::parse_worksheet(fixture("full.kicad_wks"));
     REQUIRE_OK(modern);
-    CHECK(item<kicad::WorksheetBitmap>(w, 3).data == item<kicad::WorksheetBitmap>(*modern, 9).data);
+    CHECK(item<kicad::worksheet::Bitmap>(w, 3).data == item<kicad::worksheet::Bitmap>(*modern, 9).data);
 
     const std::string text = serialize(w);
     CHECK(text.starts_with("(kicad_wks"));
@@ -209,40 +209,40 @@ TEST_CASE("worksheet: legacy page_layout is converted") {
     // Read back as current text, the variables are not converted again.
     const auto again = kicad::parse_worksheet(text);
     REQUIRE_OK(again);
-    CHECK_EQ(item<kicad::WorksheetText>(*again, 1).text, item<kicad::WorksheetText>(w, 1).text);
+    CHECK_EQ(item<kicad::worksheet::Text>(*again, 1).text, item<kicad::worksheet::Text>(w, 1).text);
 }
 
 TEST_CASE("worksheet: percent substitutions apply only before 20210606") {
     const std::string body = "(tbtext \"%T\" (name \"\") (pos 1 1))";
     const auto old = kicad::parse_worksheet("(drawing_sheet (version 20210605)\n" + body + ")");
     REQUIRE_OK(old);
-    CHECK(old->root == kicad::WorksheetRoot::DrawingSheet);
-    CHECK_EQ(item<kicad::WorksheetText>(*old, 0).text, std::string("${TITLE}"));
+    CHECK(old->root == kicad::worksheet::Root::DrawingSheet);
+    CHECK_EQ(item<kicad::worksheet::Text>(*old, 0).text, std::string("${TITLE}"));
     const auto current = kicad::parse_worksheet("(drawing_sheet (version 20210606)\n" + body + ")");
     REQUIRE_OK(current);
-    CHECK_EQ(item<kicad::WorksheetText>(*current, 0).text, std::string("%T"));
+    CHECK_EQ(item<kicad::worksheet::Text>(*current, 0).text, std::string("%T"));
 }
 
 TEST_CASE("worksheet: legacy text conversion") {
-    using kicad::convert_legacy_worksheet_text;
+    using kicad::worksheet::convert_legacy_text;
     // Percent forms; unrecognised sequences are consumed.
-    CHECK_EQ(convert_legacy_worksheet_text("%%D"), std::string("%D"));
-    CHECK_EQ(convert_legacy_worksheet_text("100%"), std::string("100"));
-    CHECK_EQ(convert_legacy_worksheet_text("a%Xb"), std::string("ab"));
-    CHECK_EQ(convert_legacy_worksheet_text("%C"), std::string(""));
-    CHECK_EQ(convert_legacy_worksheet_text("%Cxy"), std::string("y"));
-    CHECK_EQ(convert_legacy_worksheet_text("%C4x"), std::string("${COMMENT5}x"));
-    CHECK_EQ(convert_legacy_worksheet_text("[%C9]"), std::string("[]"));
-    CHECK_EQ(convert_legacy_worksheet_text("a%Sb%Nc"), std::string("a${#}b${##}c"));
+    CHECK_EQ(convert_legacy_text("%%D"), std::string("%D"));
+    CHECK_EQ(convert_legacy_text("100%"), std::string("100"));
+    CHECK_EQ(convert_legacy_text("a%Xb"), std::string("ab"));
+    CHECK_EQ(convert_legacy_text("%C"), std::string(""));
+    CHECK_EQ(convert_legacy_text("%Cxy"), std::string("y"));
+    CHECK_EQ(convert_legacy_text("%C4x"), std::string("${COMMENT5}x"));
+    CHECK_EQ(convert_legacy_text("[%C9]"), std::string("[]"));
+    CHECK_EQ(convert_legacy_text("a%Sb%Nc"), std::string("a${#}b${##}c"));
     // Overbars, converted before the percent forms.
-    CHECK_EQ(convert_legacy_worksheet_text("~RESET~ x"), std::string("~{RESET} x"));
-    CHECK_EQ(convert_legacy_worksheet_text("~CS here"), std::string("~{CS} here"));
-    CHECK_EQ(convert_legacy_worksheet_text("f(~WR) {~A}"), std::string("f(~{WR}) {~{A}}"));
-    CHECK_EQ(convert_legacy_worksheet_text("~OPEN"), std::string("~{OPEN}"));
-    CHECK_EQ(convert_legacy_worksheet_text("a~~b"), std::string("a~b"));
-    CHECK_EQ(convert_legacy_worksheet_text("~"), std::string("~"));
-    CHECK_EQ(convert_legacy_worksheet_text("~{DONE} ~X~"), std::string("~{DONE} ~X~"));
-    CHECK_EQ(convert_legacy_worksheet_text("~%T~"), std::string("~{${TITLE}}"));
+    CHECK_EQ(convert_legacy_text("~RESET~ x"), std::string("~{RESET} x"));
+    CHECK_EQ(convert_legacy_text("~CS here"), std::string("~{CS} here"));
+    CHECK_EQ(convert_legacy_text("f(~WR) {~A}"), std::string("f(~{WR}) {~{A}}"));
+    CHECK_EQ(convert_legacy_text("~OPEN"), std::string("~{OPEN}"));
+    CHECK_EQ(convert_legacy_text("a~~b"), std::string("a~b"));
+    CHECK_EQ(convert_legacy_text("~"), std::string("~"));
+    CHECK_EQ(convert_legacy_text("~{DONE} ~X~"), std::string("~{DONE} ~X~"));
+    CHECK_EQ(convert_legacy_text("~%T~"), std::string("~{${TITLE}}"));
 }
 
 TEST_CASE("worksheet: setup defaults and comments") {
@@ -272,10 +272,10 @@ TEST_CASE("worksheet: justification is applied in order") {
                                    "(tbtext \"c\" (name \"\") (pos 1 1) (justify center))\n"
                                    "(tbtext \"d\" (name \"\") (pos 1 1) (justify))"));
     REQUIRE_OK(parsed);
-    const auto& a = item<kicad::WorksheetText>(*parsed, 0);
+    const auto& a = item<kicad::worksheet::Text>(*parsed, 0);
     CHECK(a.horizontal == kicad::HorizontalJustify::Center);
     CHECK(a.vertical == kicad::VerticalJustify::Center);
-    const auto& b = item<kicad::WorksheetText>(*parsed, 1);
+    const auto& b = item<kicad::worksheet::Text>(*parsed, 1);
     CHECK(b.horizontal == kicad::HorizontalJustify::Left);
     CHECK(b.vertical == kicad::VerticalJustify::Bottom);
     const std::string text = serialize(*parsed);
@@ -288,13 +288,13 @@ TEST_CASE("worksheet: justification is applied in order") {
 TEST_CASE("worksheet: the last page option wins") {
     const auto parsed = kicad::parse_worksheet(wks("(line (name \"\") (start 0 0) (end 1 1) (option page1only) (option notonpage1))"));
     REQUIRE_OK(parsed);
-    CHECK(item<kicad::WorksheetLine>(*parsed, 0).pages == kicad::WorksheetPages::AllButFirst);
+    CHECK(item<kicad::worksheet::Line>(*parsed, 0).pages == kicad::worksheet::Pages::AllButFirst);
 }
 
 TEST_CASE("worksheet: omitted members are compatibility input") {
     const auto parsed = kicad::parse_worksheet(wks("(line (end 1 1))\n(tbtext \"x\")\n(polygon)"));
     REQUIRE_OK(parsed);
-    const auto& line = item<kicad::WorksheetLine>(*parsed, 0);
+    const auto& line = item<kicad::worksheet::Line>(*parsed, 0);
     CHECK(line.name.empty());
     CHECK(!line.start);
 
@@ -367,13 +367,13 @@ TEST_CASE("worksheet: bitmap data errors") {
     const std::string split = std::string(png_base64.substr(0, 20)) + " \"" + std::string(png_base64.substr(20)) + "\"";
     const auto parsed = kicad::parse_worksheet(wks(head + "(data " + split + "))"));
     REQUIRE_OK(parsed);
-    CHECK(!item<kicad::WorksheetBitmap>(*parsed, 0).data.empty());
+    CHECK(!item<kicad::worksheet::Bitmap>(*parsed, 0).data.empty());
 }
 
 TEST_CASE("worksheet: bitmap compatibility input") {
     const auto full = kicad::parse_worksheet(fixture("full.kicad_wks"));
     REQUIRE_OK(full);
-    const auto& png = item<kicad::WorksheetBitmap>(*full, 9).data;
+    const auto& png = item<kicad::worksheet::Bitmap>(*full, 9).data;
     std::string hex;
     for (const auto byte : png) {
         static constexpr std::string_view digits = "0123456789ABCDEF";
@@ -391,7 +391,7 @@ TEST_CASE("worksheet: bitmap compatibility input") {
     const auto good =
         kicad::parse_worksheet(wks("(bitmap (name \"\") (pos 1 1) (linewidth 0.3) (data " + std::string(png_base64) + ") (pngdata (data \"" + hex + "\")))"));
     REQUIRE_OK(good);
-    const auto& bitmap = item<kicad::WorksheetBitmap>(*good, 0);
+    const auto& bitmap = item<kicad::worksheet::Bitmap>(*good, 0);
     CHECK(bitmap.data == png);
     CHECK(!bitmap.scale);
     CHECK(bitmap.extra.empty());
@@ -406,7 +406,7 @@ TEST_CASE("worksheet: bitmap compatibility input") {
 TEST_CASE("worksheet: JPEG bitmaps are compatible input") {
     const auto parsed = kicad::parse_worksheet(fixture("jpeg.kicad_wks"));
     REQUIRE_OK(parsed);
-    const auto& bitmap = item<kicad::WorksheetBitmap>(*parsed, 0);
+    const auto& bitmap = item<kicad::worksheet::Bitmap>(*parsed, 0);
     CHECK_EQ(bitmap.data[0], std::uint8_t{0xFF});
     CHECK_EQ(bitmap.data[1], std::uint8_t{0xD8});
     // Strict writing preserves the encoded bytes rather than transcoding them.
@@ -414,11 +414,11 @@ TEST_CASE("worksheet: JPEG bitmaps are compatible input") {
     CHECK(contains(test::flat(text), "(data \"/9j/4AAQSkZJRgABAQAASABIAAD/"));
     const auto again = kicad::parse_worksheet(text);
     REQUIRE_OK(again);
-    CHECK(item<kicad::WorksheetBitmap>(*again, 0).data == bitmap.data);
+    CHECK(item<kicad::worksheet::Bitmap>(*again, 0).data == bitmap.data);
 
     // A truncated JPEG does not decode completely, although its header reads.
     kicad::Worksheet truncated = *parsed;
-    auto& data = std::get<kicad::WorksheetBitmap>(truncated.items[0]).data;
+    auto& data = std::get<kicad::worksheet::Bitmap>(truncated.items[0]).data;
     data.resize(data.size() / 2);
     const auto refused = kicad::serialize_worksheet(truncated, kicad::WriteOptions{.validation = Validation::Lenient});
     REQUIRE(!refused);
@@ -442,11 +442,11 @@ TEST_CASE("worksheet: repeated members: the last one wins") {
     CHECK_EQ(w.setup.left_margin, 8.0);
     CHECK_EQ(w.setup.right_margin, 7.0);
     CHECK_EQ(w.setup.text_size.width, 2.0);
-    const auto& line = item<kicad::WorksheetLine>(w, 0);
+    const auto& line = item<kicad::worksheet::Line>(w, 0);
     CHECK_EQ(line.name, std::string("two"));
-    CHECK(line.start == (kicad::WorksheetCoordinate{1, 1, WorksheetAnchor::LeftTop}));
+    CHECK(line.start == (kicad::worksheet::Coordinate{1, 1, Anchor::LeftTop}));
     CHECK(line.repeat == std::optional<std::int64_t>(4));
-    const auto& text = item<kicad::WorksheetText>(w, 1);
+    const auto& text = item<kicad::worksheet::Text>(w, 1);
     CHECK_EQ(text.text, std::string("%T"));  // the last version is the current one
     CHECK(text.font.size == (std::optional<kicad::Size>(kicad::Size{3, 3})));
     CHECK(text.font.line_width == std::optional<double>(0.2));
@@ -473,11 +473,11 @@ TEST_CASE("worksheet: lenient reading keeps what it cannot interpret") {
     const auto& w = result.value;
     REQUIRE(w.items.size() == 3);
     CHECK(std::holds_alternative<kicad::sexpr::Node>(w.items[0]));
-    const auto& line = item<kicad::WorksheetLine>(w, 1);
+    const auto& line = item<kicad::worksheet::Line>(w, 1);
     CHECK(line.repeat == std::optional<std::int64_t>(100));  // clamped
     REQUIRE(line.extra.size() == 1);
     CHECK(line.extra[0].list().head == "style");
-    const auto& text = item<kicad::WorksheetText>(w, 2);
+    const auto& text = item<kicad::worksheet::Text>(w, 2);
     CHECK(!text.font.color);
     CHECK_EQ(text.font.extra.size(), std::size_t{1});
 
@@ -505,15 +505,15 @@ TEST_CASE("worksheet: future versions are read leniently but not rewritten") {
 TEST_CASE("worksheet: undecodable image bytes are kept leniently but never written") {
     const auto result = lenient(wks("(bitmap (name \"\") (pos 1 1) (scale 1) (data AAAA))"));
     CHECK_EQ(result.diagnostics.size(), std::size_t{1});
-    const auto& bitmap = item<kicad::WorksheetBitmap>(result.value, 0);
+    const auto& bitmap = item<kicad::worksheet::Bitmap>(result.value, 0);
     CHECK_EQ(bitmap.data.size(), std::size_t{3});
     const auto written = kicad::serialize_worksheet(result.value, kicad::WriteOptions{.validation = Validation::Lenient});
     REQUIRE(!written);
     CHECK(contains(written.error().message, "decodes completely"));
 
     kicad::Worksheet empty = kicad::Worksheet::make_new();
-    kicad::WorksheetBitmap none;
-    none.pos = kicad::WorksheetCoordinate{1, 1};
+    kicad::worksheet::Bitmap none;
+    none.pos = kicad::worksheet::Coordinate{1, 1};
     none.scale = 1.0;
     empty.items.emplace_back(none);
     const auto refused = kicad::serialize_worksheet(empty, kicad::WriteOptions{.validation = Validation::Lenient});
@@ -525,15 +525,15 @@ TEST_CASE("worksheet: undecodable image bytes are kept leniently but never writt
 
 TEST_CASE("worksheet: a new worksheet is written canonically") {
     kicad::Worksheet w = kicad::Worksheet::make_new();
-    kicad::WorksheetText t;
+    kicad::worksheet::Text t;
     t.text = "Line one\nLine \"two\"";
-    t.pos = kicad::WorksheetCoordinate{5, 6, WorksheetAnchor::LeftTop};
+    t.pos = kicad::worksheet::Coordinate{5, 6, Anchor::LeftTop};
     t.font.size = kicad::Size{2, 1};
     w.items.emplace_back(t);
-    kicad::WorksheetLine l;
+    kicad::worksheet::Line l;
     l.name = "edge";
-    l.start = kicad::WorksheetCoordinate{0, 0};
-    l.end = kicad::WorksheetCoordinate{1.25, -3, WorksheetAnchor::RightTop};
+    l.start = kicad::worksheet::Coordinate{0, 0};
+    l.end = kicad::worksheet::Coordinate{1.25, -3, Anchor::RightTop};
     l.repeat = 3;
     l.increment_y = 0.5;
     l.comment = "note";
@@ -544,15 +544,15 @@ TEST_CASE("worksheet: a new worksheet is written canonically") {
     CHECK(contains(test::flat(text), "(line (name \"edge\") (start 0 0) (end 1.25 -3 rtcorner) (repeat 3) (incry 0.5) (comment \"note\"))"));
     const auto again = kicad::parse_worksheet(text);
     REQUIRE_OK(again);
-    CHECK(item<kicad::WorksheetText>(*again, 0) == t);
-    CHECK(item<kicad::WorksheetLine>(*again, 1) == l);
+    CHECK(item<kicad::worksheet::Text>(*again, 0) == t);
+    CHECK(item<kicad::worksheet::Line>(*again, 1) == l);
 }
 
 TEST_CASE("worksheet: strict writing refuses out-of-range values") {
     kicad::Worksheet w = kicad::Worksheet::make_new();
-    kicad::WorksheetRect r;
-    r.start = kicad::WorksheetCoordinate{};
-    r.end = kicad::WorksheetCoordinate{};
+    kicad::worksheet::Rect r;
+    r.start = kicad::worksheet::Coordinate{};
+    r.end = kicad::worksheet::Coordinate{};
     r.repeat = 0;
     w.items.emplace_back(r);
     const auto strict = kicad::serialize_worksheet(w);
@@ -569,19 +569,19 @@ TEST_CASE("worksheet: strict writing refuses out-of-range values") {
 // --- geometry ---------------------------------------------------------------------------
 
 TEST_CASE("worksheet: coordinates resolve against the margins") {
-    kicad::WorksheetSetup setup;
+    kicad::worksheet::Setup setup;
     setup.left_margin = 10;
     setup.top_margin = 20;
     setup.right_margin = 30;
     setup.bottom_margin = 40;
     const kicad::Size page{297, 210};
     using kicad::Point;
-    using C = kicad::WorksheetCoordinate;
-    CHECK(kicad::resolve_worksheet_coordinate(C{1, 2, WorksheetAnchor::LeftTop}, setup, page) == (Point{11, 22}));
-    CHECK(kicad::resolve_worksheet_coordinate(C{1, 2, WorksheetAnchor::RightTop}, setup, page) == (Point{266, 22}));
-    CHECK(kicad::resolve_worksheet_coordinate(C{1, 2, WorksheetAnchor::LeftBottom}, setup, page) == (Point{11, 168}));
-    CHECK(kicad::resolve_worksheet_coordinate(C{1, 2}, setup, page) == (Point{266, 168}));
-    CHECK(kicad::resolve_worksheet_coordinate(C{1, 2}, setup, page, 3, 2, 1) == (Point{260, 165}));
+    using C = kicad::worksheet::Coordinate;
+    CHECK(kicad::worksheet::resolve_coordinate(C{1, 2, Anchor::LeftTop}, setup, page) == (Point{11, 22}));
+    CHECK(kicad::worksheet::resolve_coordinate(C{1, 2, Anchor::RightTop}, setup, page) == (Point{266, 22}));
+    CHECK(kicad::worksheet::resolve_coordinate(C{1, 2, Anchor::LeftBottom}, setup, page) == (Point{11, 168}));
+    CHECK(kicad::worksheet::resolve_coordinate(C{1, 2}, setup, page) == (Point{266, 168}));
+    CHECK(kicad::worksheet::resolve_coordinate(C{1, 2}, setup, page, 3, 2, 1) == (Point{260, 165}));
 }
 
 // --- files ---------------------------------------------------------------------------------

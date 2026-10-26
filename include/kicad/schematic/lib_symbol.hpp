@@ -19,10 +19,10 @@
 #include "kicad/schematic/text.hpp"
 #include "kicad/sexpr.hpp"
 
-namespace kicad {
+namespace kicad::schematic {
 
     /// A child of a library symbol body.
-    using LibBodyItem = std::variant<SchGraphic, SchText, SchTextBox, LibPin, sexpr::Node>;
+    using LibBodyItem = std::variant<Graphic, Text, TextBox, LibPin, sexpr::Node>;
 
     /// A nested `(symbol BODY-NAME ...)` body.  The name encodes the unit and
     /// body style as `LIBRARY-ID_UNIT_STYLE`, where LIBRARY-ID is the complete
@@ -72,7 +72,7 @@ namespace kicad {
     /// A child of a library symbol: a property, a body, or kept verbatim
     /// (comments and unknown members).  Drawing items and pins outside any body (compatible input for unit 1, style 1) are moved
     /// into the `NAME_1_1` body when read.
-    using LibSymbolItem = std::variant<SchProperty, LibSymbolBody, sexpr::Node>;
+    using LibSymbolItem = std::variant<Property, LibSymbolBody, sexpr::Node>;
 
     /// A library symbol definition: `(symbol "NAME" ...)` in a symbol library,
     /// or `(symbol "LIB-ID" ...)` cached in a schematic's `lib_symbols`.
@@ -113,4 +113,4 @@ namespace kicad {
     /// A child of `lib_symbols`: a definition, or kept verbatim.
     using LibraryEntry = std::variant<LibSymbol, sexpr::Node>;
 
-}  // namespace kicad
+}  // namespace kicad::schematic

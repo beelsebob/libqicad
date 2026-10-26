@@ -6,7 +6,7 @@
 
 #include "kicad/common.hpp"
 
-namespace kicad {
+namespace kicad::local_state {
 
     /// `schematic.selection_filter`
     struct SchematicSelectionFilter {
@@ -25,12 +25,12 @@ namespace kicad {
         friend bool operator==(const SchematicSelectionFilter&, const SchematicSelectionFilter&) = default;
     };
 
-    struct LocalSchematicState {
+    struct SchematicState {
         std::optional<SchematicSelectionFilter> selection_filter;
         std::optional<StringList> hierarchy_collapsed;
         Json extra = Json::object();
 
-        friend bool operator==(const LocalSchematicState&, const LocalSchematicState&) = default;
+        friend bool operator==(const SchematicState&, const SchematicState&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::local_state

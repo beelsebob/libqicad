@@ -10,7 +10,7 @@
 #include "kicad/drawing.hpp"
 #include "kicad/sexpr.hpp"
 
-namespace kicad {
+namespace kicad::board {
 
     enum class PadType {
         ThruHole,
@@ -107,7 +107,7 @@ namespace kicad {
         std::optional<Point> rect_delta;  ///< `(rect_delta DX DY)`
         std::optional<double> die_length;
         std::optional<double> die_delay;  ///< Picoseconds.
-        /// A `die_delay` read from a file before pcb_versions::die_delay_time,
+        /// A `die_delay` read from a file before versions::die_delay_time,
         /// where it is a length in millimetres.  There is no lossless conversion
         /// to picoseconds, so a pad holding one cannot be written.
         std::optional<double> legacy_die_delay_length;
@@ -141,4 +141,4 @@ namespace kicad {
         friend bool operator==(const Pad&, const Pad&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::board

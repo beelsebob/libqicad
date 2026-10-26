@@ -11,7 +11,7 @@
 #include "kicad/schematic/instances.hpp"
 #include "kicad/schematic/property.hpp"
 
-namespace kicad {
+namespace kicad::schematic {
 
     /// `(mirror x)`, `(mirror y)` or `(mirror x y)`.
     struct Mirror {
@@ -23,17 +23,17 @@ namespace kicad {
 
     /// A placed pin: exactly `(pin NUMBER (uuid U) [(alternate NAME)])`.  The
     /// UUID is the placed pin's own identity (library pins have none).
-    struct SchSymbolPin {
+    struct SymbolPin {
         std::string number;
         std::optional<Uuid> uuid;
         std::optional<std::string> alternate;
 
-        friend bool operator==(const SchSymbolPin&, const SchSymbolPin&) = default;
+        friend bool operator==(const SymbolPin&, const SymbolPin&) = default;
     };
 
     /// A placed symbol.  In current files `unit`, `body_style`, the five
     /// assembly flags and `uuid` are required; the angle must be cardinal.
-    struct SchSymbol {
+    struct Symbol {
         std::optional<std::string> lib_name;
         std::string lib_id;
         Placement at;
@@ -47,13 +47,13 @@ namespace kicad {
         std::optional<bool> dnp;
         std::optional<bool> fields_autoplaced;
         std::optional<Uuid> uuid;
-        std::vector<SchProperty> properties;
-        std::vector<SchSymbolPin> pins;
+        std::vector<Property> properties;
+        std::vector<SymbolPin> pins;
         std::optional<std::vector<InstanceProject<SymbolInstance>>> instances;
         CustomProperties custom_properties;
         Extra extra;
 
-        friend bool operator==(const SchSymbol&, const SchSymbol&) = default;
+        friend bool operator==(const Symbol&, const Symbol&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::schematic

@@ -29,21 +29,21 @@ namespace kicad {
 
     /// A library table document.
     struct LibraryTable {
-        LibraryTableKind kind = LibraryTableKind::Footprint;
+        library_table::Kind kind = library_table::Kind::Footprint;
         /// The declared version, or nothing when it is missing or not an integer
         /// (accepted for compatibility).  The writer always declares
-        /// lib_table_versions::current.
+        /// library_table::versions::current.
         std::optional<std::int64_t> version;
         /// Rows in file order, which the writer keeps.
-        std::vector<LibraryTableRow> rows;
+        std::vector<library_table::Row> rows;
 
         /// An empty table of `kind` at the current version.
-        [[nodiscard]] static LibraryTable make_new(LibraryTableKind kind);
+        [[nodiscard]] static LibraryTable make_new(library_table::Kind kind);
 
         /// The row with exactly this nickname, or nullptr.  When a (non-canonical)
         /// table defines it more than once, the last definition is the one used.
-        [[nodiscard]] const LibraryTableRow* find(std::string_view nickname) const;
-        [[nodiscard]] LibraryTableRow* find(std::string_view nickname);
+        [[nodiscard]] const library_table::Row* find(std::string_view nickname) const;
+        [[nodiscard]] library_table::Row* find(std::string_view nickname);
 
         friend bool operator==(const LibraryTable&, const LibraryTable&) = default;
     };

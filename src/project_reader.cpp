@@ -32,7 +32,7 @@ namespace kicad {
         // --- root helpers ------------------------------------------------------------
 
         struct LegacyEntryParser {
-            std::optional<LegacyEntry> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
+            std::optional<project::LegacyEntry> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
                 if (!value.is_array()) {
                     ctx.type_mismatch(path, "a [uuid, name] array", value);
                     return std::nullopt;
@@ -47,55 +47,55 @@ namespace kicad {
                 if (!uuid || !name) {
                     return std::nullopt;
                 }
-                return LegacyEntry{std::move(*uuid), std::move(*name)};
+                return project::LegacyEntry{std::move(*uuid), std::move(*name)};
             }
         };
 
-        const auto library_settings = object_of<LibrarySettings>([](ObjectReader& r, LibrarySettings& v) {
+        const auto library_settings = object_of<project::LibrarySettings>([](ObjectReader& r, project::LibrarySettings& v) {
             r.optional("pinned_symbol_libs", v.pinned_symbol_libs, string_list);
             r.optional("pinned_footprint_libs", v.pinned_footprint_libs, string_list);
             r.optional("pinned_design_block_libs", v.pinned_design_block_libs, string_list);
         });
 
-        const auto cvpcb_settings =
-            object_of<CvpcbSettings>([](ObjectReader& r, CvpcbSettings& v) { r.optional("equivalence_files", v.equivalence_files, string_list); });
+        const auto cvpcb_settings = object_of<project::CvpcbSettings>(
+            [](ObjectReader& r, project::CvpcbSettings& v) { r.optional("equivalence_files", v.equivalence_files, string_list); });
 
         // --- schematic ---------------------------------------------------------------
 
-        const auto top_level_sheet = object_of<TopLevelSheet>([](ObjectReader& r, TopLevelSheet& v) {
+        const auto top_level_sheet = object_of<project::TopLevelSheet>([](ObjectReader& r, project::TopLevelSheet& v) {
             r.optional("uuid", v.uuid, any_uuid);
             r.optional("name", v.name, any_string);
             r.optional("filename", v.filename, any_string);
         });
 
-        const auto field_name_template = object_of<FieldNameTemplate>([](ObjectReader& r, FieldNameTemplate& v) {
+        const auto field_name_template = object_of<project::FieldNameTemplate>([](ObjectReader& r, project::FieldNameTemplate& v) {
             r.optional("name", v.name, any_string);
             r.optional("visible", v.visible, boolean);
             r.optional("url", v.url, boolean);
         });
 
         struct FieldNamesParser {
-            std::optional<FieldNames> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
+            std::optional<project::FieldNames> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
                 if (value.is_string()) {
                     auto legacy = any_string(ctx, value, path);
                     if (!legacy) {
                         return std::nullopt;
                     }
-                    return FieldNames{std::in_place_index<1>, std::move(*legacy)};
+                    return project::FieldNames{std::in_place_index<1>, std::move(*legacy)};
                 }
                 if (value.is_array()) {
                     auto list = array_of(field_name_template)(ctx, value, path);
                     if (!list) {
                         return std::nullopt;
                     }
-                    return FieldNames{std::in_place_index<0>, std::move(*list)};
+                    return project::FieldNames{std::in_place_index<0>, std::move(*list)};
                 }
                 ctx.type_mismatch(path, "an array or a string", value);
                 return std::nullopt;
             }
         };
 
-        const auto schematic_drawing = object_of<SchematicDrawing>([](ObjectReader& r, SchematicDrawing& v) {
+        const auto schematic_drawing = object_of<project::SchematicDrawing>([](ObjectReader& r, project::SchematicDrawing& v) {
             r.optional("field_names", v.field_names, FieldNamesParser{});
             r.optional("intersheets_ref_show", v.intersheets_ref_show, boolean);
             r.optional("intersheets_ref_own_page", v.intersheets_ref_own_page, boolean);
@@ -117,12 +117,12 @@ namespace kicad {
             r.optional("operating_point_overlay_i_range", v.operating_point_overlay_i_range, any_string);
         });
 
-        const auto annotation_settings = object_of<AnnotationSettings>([](ObjectReader& r, AnnotationSettings& v) {
+        const auto annotation_settings = object_of<project::AnnotationSettings>([](ObjectReader& r, project::AnnotationSettings& v) {
             r.optional("sort_order", v.sort_order, any_integer);
             r.optional("method", v.method, any_integer);
         });
 
-        const auto symbol_comparison = object_of<SymbolComparison>([](ObjectReader& r, SymbolComparison& v) {
+        const auto symbol_comparison = object_of<project::SymbolComparison>([](ObjectReader& r, project::SymbolComparison& v) {
             r.optional("missing_fields", v.missing_fields, boolean);
             r.optional("extra_fields", v.extra_fields, boolean);
             r.optional("field_texts", v.field_texts, boolean);
@@ -137,7 +137,7 @@ namespace kicad {
             r.optional("exclude_from_position_file_flags", v.exclude_from_position_file_flags, boolean);
         });
 
-        const auto schematic_settings = object_of<SchematicSettings>([](ObjectReader& r, SchematicSettings& v) {
+        const auto schematic_settings = object_of<project::SchematicSettings>([](ObjectReader& r, project::SchematicSettings& v) {
             r.optional("top_level_sheets", v.top_level_sheets, array_of(top_level_sheet));
             r.optional("drawing", v.drawing, schematic_drawing);
             r.optional("bus_aliases", v.bus_aliases, map_of(array_of(StringParser{.format = StringFormat::NonEmpty}), MapKeys::NonEmpty));
@@ -160,35 +160,35 @@ namespace kicad {
         // --- ERC ---------------------------------------------------------------------
 
         struct PinMapParser {
-            std::optional<PinMap> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
+            std::optional<project::PinMap> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
                 if (!value.is_array()) {
                     ctx.type_mismatch(path, "a 12 by 12 array", value);
                     return std::nullopt;
                 }
-                if (value.size() != pin_type_count) {
+                if (value.size() != project::pin_type_count) {
                     ctx.report(ErrorCode::InvalidDimensions, path, "pin map must have 12 rows, found " + std::to_string(value.size()));
                     return std::nullopt;
                 }
-                PinMap map{};
+                project::PinMap map{};
                 bool ok = true;
-                for (std::size_t row = 0; row < pin_type_count; ++row) {
+                for (std::size_t row = 0; row < project::pin_type_count; ++row) {
                     const Json& cells = value[row];
                     const std::string row_path = index_path(path, row);
                     if (!cells.is_array()) {
                         ctx.type_mismatch(row_path, "an array of 12 integers", cells);
                         return std::nullopt;
                     }
-                    if (cells.size() != pin_type_count) {
+                    if (cells.size() != project::pin_type_count) {
                         ctx.report(ErrorCode::InvalidDimensions, row_path, "pin map row must have 12 columns, found " + std::to_string(cells.size()));
                         return std::nullopt;
                     }
-                    for (std::size_t column = 0; column < pin_type_count; ++column) {
+                    for (std::size_t column = 0; column < project::pin_type_count; ++column) {
                         const auto cell = any_integer(ctx, cells[column], index_path(row_path, column));
                         if (ctx.failed()) {
                             return std::nullopt;
                         }
                         if (cell) {
-                            map[row][column] = static_cast<PinConflict>(*cell);
+                            map[row][column] = static_cast<project::PinConflict>(*cell);
                         } else {
                             ok = false;
                         }
@@ -201,7 +201,7 @@ namespace kicad {
             }
         };
 
-        const auto erc_settings = object_of<ErcSettings>([](ObjectReader& r, ErcSettings& v) {
+        const auto erc_settings = object_of<project::ErcSettings>([](ObjectReader& r, project::ErcSettings& v) {
             r.optional("meta", v.meta, meta);
             r.optional("rule_severities", v.rule_severities, severity_map);
             r.optional("erc_exclusions", v.erc_exclusions, array_of(any_json));
@@ -210,7 +210,7 @@ namespace kicad {
 
         // --- net settings ------------------------------------------------------------
 
-        const auto net_class = object_of<NetClass>([](ObjectReader& r, NetClass& v) {
+        const auto net_class = object_of<project::NetClass>([](ObjectReader& r, project::NetClass& v) {
             r.required("name", v.name, any_string);
             r.optional("priority", v.priority, any_integer);
             r.optional("schematic_color", v.schematic_color, any_string);
@@ -231,13 +231,13 @@ namespace kicad {
         });
 
         struct NetClassListParser {
-            std::optional<std::vector<NetClass>> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
+            std::optional<std::vector<project::NetClass>> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
                 auto classes = array_of(net_class)(ctx, value, path);
                 if (!classes) {
                     return std::nullopt;
                 }
                 std::set<std::string> seen;
-                std::vector<NetClass> unique;
+                std::vector<project::NetClass> unique;
                 unique.reserve(classes->size());
                 for (auto& cls : *classes) {
                     if (!seen.insert(cls.name).second) {
@@ -253,7 +253,7 @@ namespace kicad {
             }
         };
 
-        const auto netclass_pattern = object_of<NetClassPattern>([](ObjectReader& r, NetClassPattern& v) {
+        const auto netclass_pattern = object_of<project::NetClassPattern>([](ObjectReader& r, project::NetClassPattern& v) {
             r.optional("pattern", v.pattern, any_string);
             r.optional("netclass", v.netclass, any_string);
         });
@@ -276,7 +276,7 @@ namespace kicad {
 
         const auto net_string_map = map_of(any_string);
 
-        const auto net_settings = object_of<NetSettings>([](ObjectReader& r, NetSettings& v) {
+        const auto net_settings = object_of<project::NetSettings>([](ObjectReader& r, project::NetSettings& v) {
             const auto nullable = [&](std::string_view key, auto& out, const auto& map_parser) {
                 bool was_null = false;
                 r.optional(key, out, NullableMapParser<std::decay_t<decltype(map_parser)>>{map_parser, was_null});
@@ -295,10 +295,10 @@ namespace kicad {
 
         // --- component classes -------------------------------------------------------
 
-        std::optional<ConditionKind> condition_kind_from(std::string_view name) {
+        std::optional<project::ConditionKind> condition_kind_from(std::string_view name) {
             for (const auto kind :
-                 {ConditionKind::Reference, ConditionKind::Footprint, ConditionKind::Side, ConditionKind::Rotation, ConditionKind::FootprintField,
-                  ConditionKind::Custom, ConditionKind::SheetName}) {
+                 {project::ConditionKind::Reference, project::ConditionKind::Footprint, project::ConditionKind::Side, project::ConditionKind::Rotation,
+                  project::ConditionKind::FootprintField, project::ConditionKind::Custom, project::ConditionKind::SheetName}) {
                 if (to_string(kind) == name) {
                     return kind;
                 }
@@ -306,18 +306,18 @@ namespace kicad {
             return std::nullopt;
         }
 
-        const auto condition_body = object_of<ComponentClassCondition>([](ObjectReader& r, ComponentClassCondition& v) {
+        const auto condition_body = object_of<project::ComponentClassCondition>([](ObjectReader& r, project::ComponentClassCondition& v) {
             r.optional("primary", v.primary, any_string);
             r.optional("secondary", v.secondary, any_string);
         });
 
         struct ConditionsParser {
-            std::optional<std::vector<ComponentClassCondition>> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
+            std::optional<std::vector<project::ComponentClassCondition>> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
                 if (!value.is_object()) {
                     ctx.type_mismatch(path, "an object", value);
                     return std::nullopt;
                 }
-                std::vector<ComponentClassCondition> out;
+                std::vector<project::ComponentClassCondition> out;
                 for (const auto& [key, body] : value.items()) {
                     const std::string item_path = child_path(path, key);
                     const auto dash = key.find('-');
@@ -348,32 +348,32 @@ namespace kicad {
         };
 
         struct ConditionsOperatorParser {
-            std::optional<ConditionsOperator> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
+            std::optional<project::ConditionsOperator> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
                 const auto text = any_string(ctx, value, path);
                 if (!text) {
                     return std::nullopt;
                 }
                 if (*text == "ALL") {
-                    return ConditionsOperator::All;
+                    return project::ConditionsOperator::All;
                 }
                 if (*text == "ANY") {
-                    return ConditionsOperator::Any;
+                    return project::ConditionsOperator::Any;
                 }
                 ctx.report(ErrorCode::InvalidValue, path, "\"" + *text + "\" is not a conditions operator (expected \"ALL\" or \"ANY\")");
                 return std::nullopt;
             }
         };
 
-        const auto component_class_assignment = object_of<ComponentClassAssignment>([](ObjectReader& r, ComponentClassAssignment& v) {
+        const auto component_class_assignment = object_of<project::ComponentClassAssignment>([](ObjectReader& r, project::ComponentClassAssignment& v) {
             r.optional("component_class", v.component_class, any_string);
             r.optional("conditions_operator", v.conditions_operator, ConditionsOperatorParser{});
             r.optional("conditions", v.conditions, ConditionsParser{});
         });
 
         const auto sheet_component_classes =
-            object_of<SheetComponentClasses>([](ObjectReader& r, SheetComponentClasses& v) { r.optional("enabled", v.enabled, boolean); });
+            object_of<project::SheetComponentClasses>([](ObjectReader& r, project::SheetComponentClasses& v) { r.optional("enabled", v.enabled, boolean); });
 
-        const auto component_class_settings = object_of<ComponentClassSettings>([](ObjectReader& r, ComponentClassSettings& v) {
+        const auto component_class_settings = object_of<project::ComponentClassSettings>([](ObjectReader& r, project::ComponentClassSettings& v) {
             r.optional("meta", v.meta, meta);
             r.optional("sheet_component_classes", v.sheet_component_classes, sheet_component_classes);
             r.optional("assignments", v.assignments, array_of(component_class_assignment));
@@ -382,16 +382,16 @@ namespace kicad {
         // --- tuning profiles ---------------------------------------------------------
 
         struct TuningProfileTypeParser {
-            std::optional<TuningProfileType> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
+            std::optional<project::TuningProfileType> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
                 const auto raw = any_integer(ctx, value, path);
                 if (!raw) {
                     return std::nullopt;
                 }
-                return static_cast<TuningProfileType>(*raw);
+                return static_cast<project::TuningProfileType>(*raw);
             }
         };
 
-        const auto tuning_layer_entry = object_of<TuningLayerEntry>([](ObjectReader& r, TuningLayerEntry& v) {
+        const auto tuning_layer_entry = object_of<project::TuningLayerEntry>([](ObjectReader& r, project::TuningLayerEntry& v) {
             r.optional("signal_layer", v.signal_layer, any_string);
             r.optional("top_reference_layer", v.top_reference_layer, any_string);
             r.optional("bottom_reference_layer", v.bottom_reference_layer, any_string);
@@ -400,7 +400,7 @@ namespace kicad {
             r.optional("delay", v.delay, any_integer);
         });
 
-        const auto tuning_via_override = object_of<TuningViaOverride>([](ObjectReader& r, TuningViaOverride& v) {
+        const auto tuning_via_override = object_of<project::TuningViaOverride>([](ObjectReader& r, project::TuningViaOverride& v) {
             r.optional("signal_layer_from", v.signal_layer_from, any_string);
             r.optional("signal_layer_to", v.signal_layer_to, any_string);
             r.optional("via_layer_from", v.via_layer_from, any_string);
@@ -408,7 +408,7 @@ namespace kicad {
             r.optional("delay", v.delay, any_integer);
         });
 
-        const auto impedance_profile = object_of<ImpedanceProfile>([](ObjectReader& r, ImpedanceProfile& v) {
+        const auto impedance_profile = object_of<project::ImpedanceProfile>([](ObjectReader& r, project::ImpedanceProfile& v) {
             r.optional("profile_name", v.profile_name, any_string);
             r.optional("type", v.type, TuningProfileTypeParser{});
             r.optional("target_impedance", v.target_impedance, any_real);
@@ -421,25 +421,25 @@ namespace kicad {
             r.optional("via_overrides", v.via_overrides, array_of(tuning_via_override));
         });
 
-        const auto tuning_profiles = object_of<TuningProfiles>([](ObjectReader& r, TuningProfiles& v) {
+        const auto tuning_profiles = object_of<project::TuningProfiles>([](ObjectReader& r, project::TuningProfiles& v) {
             r.optional("meta", v.meta, meta);
             r.optional("tuning_profiles_impedance_geometric", v.tuning_profiles_impedance_geometric, array_of(impedance_profile));
         });
 
         // --- board -------------------------------------------------------------------
 
-        const auto via_dimension = object_of<ViaDimension>([](ObjectReader& r, ViaDimension& v) {
+        const auto via_dimension = object_of<project::ViaDimension>([](ObjectReader& r, project::ViaDimension& v) {
             r.optional("diameter", v.diameter, any_real);
             r.optional("drill", v.drill, any_real);
         });
 
-        const auto diff_pair_dimension = object_of<DiffPairDimension>([](ObjectReader& r, DiffPairDimension& v) {
+        const auto diff_pair_dimension = object_of<project::DiffPairDimension>([](ObjectReader& r, project::DiffPairDimension& v) {
             r.optional("width", v.width, any_real);
             r.optional("gap", v.gap, any_real);
             r.optional("via_gap", v.via_gap, any_real);
         });
 
-        const auto design_rules = object_of<DesignRules>([](ObjectReader& r, DesignRules& v) {
+        const auto design_rules = object_of<project::DesignRules>([](ObjectReader& r, project::DesignRules& v) {
             // min_resolved_spokes is claimed first so that the "min_" prefix rule
             // below does not treat it as a millimetre limit.
             r.optional("min_resolved_spokes", v.min_resolved_spokes, any_integer);
@@ -453,15 +453,15 @@ namespace kicad {
             r.prefixed("min_", v.min_limits, any_real);
         });
 
-        const auto scalar_group = object_of<ScalarGroup>([](ObjectReader& r, ScalarGroup& v) { r.remaining(v.values, ScalarParser{}); });
+        const auto scalar_group = object_of<project::ScalarGroup>([](ObjectReader& r, project::ScalarGroup& v) { r.remaining(v.values, ScalarParser{}); });
 
-        const auto pad_defaults = object_of<PadDefaults>([](ObjectReader& r, PadDefaults& v) {
+        const auto pad_defaults = object_of<project::PadDefaults>([](ObjectReader& r, project::PadDefaults& v) {
             r.optional("width", v.width, any_real);
             r.optional("height", v.height, any_real);
             r.optional("drill", v.drill, any_real);
         });
 
-        void read_text_defaults(ObjectReader& r, std::string_view layer, TextDefaults& t) {
+        void read_text_defaults(ObjectReader& r, std::string_view layer, project::TextDefaults& t) {
             const std::string prefix = std::string(layer) + "_text_";
             r.optional(prefix + "size_h", t.size_h, any_real);
             r.optional(prefix + "size_v", t.size_v, any_real);
@@ -470,7 +470,7 @@ namespace kicad {
             r.optional(prefix + "upright", t.upright, boolean);
         }
 
-        const auto board_defaults = object_of<BoardDefaults>([](ObjectReader& r, BoardDefaults& v) {
+        const auto board_defaults = object_of<project::BoardDefaults>([](ObjectReader& r, project::BoardDefaults& v) {
             r.optional("board_outline_line_width", v.board_outline_line_width, any_real);
             r.optional("copper_line_width", v.copper_line_width, any_real);
             r.optional("courtyard_line_width", v.courtyard_line_width, any_real);
@@ -491,7 +491,7 @@ namespace kicad {
             r.optional("dimensions", v.dimensions, scalar_group);
         });
 
-        const auto teardrop_options = object_of<TeardropOptions>([](ObjectReader& r, TeardropOptions& v) {
+        const auto teardrop_options = object_of<project::TeardropOptions>([](ObjectReader& r, project::TeardropOptions& v) {
             r.optional("td_onpthpad", v.td_onpthpad, boolean);
             r.optional("td_onsmdpad", v.td_onsmdpad, boolean);
             r.optional("td_ontrackend", v.td_ontrackend, boolean);
@@ -508,7 +508,7 @@ namespace kicad {
             r.optional("td_target_name", v.td_target_name, any_string);
         });
 
-        const auto tuning_pattern_defaults = object_of<TuningPatternDefaults>([](ObjectReader& r, TuningPatternDefaults& v) {
+        const auto tuning_pattern_defaults = object_of<project::TuningPatternDefaults>([](ObjectReader& r, project::TuningPatternDefaults& v) {
             r.optional("spacing", v.spacing, any_real);
             r.optional("min_amplitude", v.min_amplitude, any_real);
             r.optional("max_amplitude", v.max_amplitude, any_real);
@@ -517,13 +517,13 @@ namespace kicad {
             r.optional("single_sided", v.single_sided, boolean);
         });
 
-        const auto tuning_pattern_settings = object_of<TuningPatternSettings>([](ObjectReader& r, TuningPatternSettings& v) {
+        const auto tuning_pattern_settings = object_of<project::TuningPatternSettings>([](ObjectReader& r, project::TuningPatternSettings& v) {
             r.optional("single_track_defaults", v.single_track_defaults, tuning_pattern_defaults);
             r.optional("diff_pair_defaults", v.diff_pair_defaults, tuning_pattern_defaults);
             r.optional("diff_pair_skew_defaults", v.diff_pair_skew_defaults, tuning_pattern_defaults);
         });
 
-        const auto design_settings = object_of<DesignSettings>([](ObjectReader& r, DesignSettings& v) {
+        const auto design_settings = object_of<project::DesignSettings>([](ObjectReader& r, project::DesignSettings& v) {
             r.optional("meta", v.meta, meta);
             r.optional("track_widths", v.track_widths, array_of(any_real));
             r.optional("via_dimensions", v.via_dimensions, array_of(via_dimension));
@@ -537,7 +537,7 @@ namespace kicad {
             r.optional("tuning_pattern_settings", v.tuning_pattern_settings, tuning_pattern_settings);
         });
 
-        const auto layer_preset = object_of<LayerPreset>([](ObjectReader& r, LayerPreset& v) {
+        const auto layer_preset = object_of<project::LayerPreset>([](ObjectReader& r, project::LayerPreset& v) {
             r.optional("name", v.name, any_string);
             r.optional("activeLayer", v.active_layer, any_integer);
             r.optional("flipBoard", v.flip_board, boolean);
@@ -545,7 +545,7 @@ namespace kicad {
             r.optional("renderLayers", v.render_layers, string_list);
         });
 
-        const auto viewport = object_of<Viewport>([](ObjectReader& r, Viewport& v) {
+        const auto viewport = object_of<project::Viewport>([](ObjectReader& r, project::Viewport& v) {
             r.optional("name", v.name, any_string);
             r.optional("x", v.x, any_real);
             r.optional("y", v.y, any_real);
@@ -553,21 +553,21 @@ namespace kicad {
             r.optional("h", v.h, any_real);
         });
 
-        const auto viewport_3d = object_of<Viewport3D>([](ObjectReader& r, Viewport3D& v) {
+        const auto viewport_3d = object_of<project::Viewport3D>([](ObjectReader& r, project::Viewport3D& v) {
             r.optional("name", v.name, any_string);
-            for (std::size_t i = 0; i < Viewport3D::matrix_member_names.size(); ++i) {
-                r.optional(Viewport3D::matrix_member_names[i], v.matrix[i], any_real);
+            for (std::size_t i = 0; i < project::Viewport3D::matrix_member_names.size(); ++i) {
+                r.optional(project::Viewport3D::matrix_member_names[i], v.matrix[i], any_real);
             }
         });
 
-        const auto layer_pair = object_of<LayerPair>([](ObjectReader& r, LayerPair& v) {
+        const auto layer_pair = object_of<project::LayerPair>([](ObjectReader& r, project::LayerPair& v) {
             r.optional("topLayer", v.top_layer, any_integer);
             r.optional("bottomLayer", v.bottom_layer, any_integer);
             r.optional("enabled", v.enabled, boolean);
             r.optional("name", v.name, any_string);
         });
 
-        const auto ipc2581_settings = object_of<Ipc2581Settings>([](ObjectReader& r, Ipc2581Settings& v) {
+        const auto ipc2581_settings = object_of<project::Ipc2581Settings>([](ObjectReader& r, project::Ipc2581Settings& v) {
             r.optional("internal_id", v.internal_id, any_string);
             r.optional("mpn", v.mpn, any_string);
             r.optional("mfg", v.mfg, any_string);
@@ -582,7 +582,7 @@ namespace kicad {
             r.optional("custom_sections", v.custom_sections, boolean);
         });
 
-        const auto idf_export_settings = object_of<IdfExportSettings>([](ObjectReader& r, IdfExportSettings& v) {
+        const auto idf_export_settings = object_of<project::IdfExportSettings>([](ObjectReader& r, project::IdfExportSettings& v) {
             r.optional("units", v.units, any_integer);
             r.optional("origin_mode", v.origin_mode, any_integer);
             r.optional("user_origin_x", v.user_origin_x, any_real);
@@ -593,7 +593,7 @@ namespace kicad {
             r.optional("part_number_field", v.part_number_field, any_string);
         });
 
-        const auto board_settings = object_of<BoardSettings>([](ObjectReader& r, BoardSettings& v) {
+        const auto board_settings = object_of<project::BoardSettings>([](ObjectReader& r, project::BoardSettings& v) {
             r.optional("design_settings", v.design_settings, design_settings);
             r.optional("zones_allow_external_fillets", v.zones_allow_external_fillets, boolean);
             r.optional("layer_presets", v.layer_presets, array_of(layer_preset));
@@ -606,10 +606,10 @@ namespace kicad {
 
         // --- pcbnew ------------------------------------------------------------------
 
-        const auto find_by_properties =
-            object_of<FindByProperties>([](ObjectReader& r, FindByProperties& v) { r.optional("recent_queries", v.recent_queries, string_list); });
+        const auto find_by_properties = object_of<project::FindByProperties>(
+            [](ObjectReader& r, project::FindByProperties& v) { r.optional("recent_queries", v.recent_queries, string_list); });
 
-        const auto pcbnew_last_paths = object_of<PcbnewLastPaths>([](ObjectReader& r, PcbnewLastPaths& v) {
+        const auto pcbnew_last_paths = object_of<project::PcbnewLastPaths>([](ObjectReader& r, project::PcbnewLastPaths& v) {
             r.optional("netlist", v.netlist, any_string);
             r.optional("idf", v.idf, any_string);
             r.optional("vrml", v.vrml, any_string);
@@ -618,7 +618,7 @@ namespace kicad {
             r.optional("step", v.step, any_string);
         });
 
-        const auto pcbnew_settings = object_of<PcbnewSettings>([](ObjectReader& r, PcbnewSettings& v) {
+        const auto pcbnew_settings = object_of<project::PcbnewSettings>([](ObjectReader& r, project::PcbnewSettings& v) {
             r.optional("page_layout_descr_file", v.page_layout_descr_file, any_string);
             r.optional("find_by_properties", v.find_by_properties, find_by_properties);
             r.optional("last_paths", v.last_paths, pcbnew_last_paths);
@@ -626,7 +626,7 @@ namespace kicad {
 
         // --- root --------------------------------------------------------------------
 
-        const auto project = object_of<Project>([](ObjectReader& r, Project& v) {
+        const auto project_document = object_of<Project>([](ObjectReader& r, Project& v) {
             r.optional("meta", v.meta, meta);
             r.optional("sheets", v.sheets, array_of(LegacyEntryParser{}));
             r.optional("boards", v.boards, array_of(LegacyEntryParser{}));
@@ -650,7 +650,7 @@ namespace kicad {
             return std::unexpected(Error{ErrorCode::TypeMismatch, display_path("") + ": expected an object, found " + describe(document)});
         }
         ParseContext ctx(options.validation);
-        auto parsed = project(ctx, document, "");
+        auto parsed = project_document(ctx, document, "");
         if (ctx.failed()) {
             return std::unexpected(*ctx.fatal());
         }

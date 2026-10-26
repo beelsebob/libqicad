@@ -28,25 +28,26 @@
 #include "kicad/project/pcbnew_settings.hpp"
 #include "kicad/project/schematic_settings.hpp"
 #include "kicad/project/tuning_profiles.hpp"
+#include "kicad/project/versions.hpp"
 
 namespace kicad {
 
     /// A `.kicad_pro` document.
     struct Project {
         std::optional<Meta> meta;
-        std::optional<std::vector<LegacyEntry>> sheets;  ///< Legacy; retain, need not create.
-        std::optional<std::vector<LegacyEntry>> boards;  ///< Legacy; retain, need not create.
+        std::optional<std::vector<project::LegacyEntry>> sheets;  ///< Legacy; retain, need not create.
+        std::optional<std::vector<project::LegacyEntry>> boards;  ///< Legacy; retain, need not create.
         std::optional<StringMap> text_variables;
-        std::optional<LibrarySettings> libraries;
-        std::optional<CvpcbSettings> cvpcb;
-        std::optional<SchematicSettings> schematic;
-        std::optional<ErcSettings> erc;
-        std::optional<NetSettings> net_settings;
-        std::optional<ComponentClassSettings> component_class_settings;
-        std::optional<TuningProfiles> tuning_profiles;
+        std::optional<project::LibrarySettings> libraries;
+        std::optional<project::CvpcbSettings> cvpcb;
+        std::optional<project::SchematicSettings> schematic;
+        std::optional<project::ErcSettings> erc;
+        std::optional<project::NetSettings> net_settings;
+        std::optional<project::ComponentClassSettings> component_class_settings;
+        std::optional<project::TuningProfiles> tuning_profiles;
         std::optional<Json> time_domain_parameters;  ///< Obsolete; retained verbatim.
-        std::optional<BoardSettings> board;
-        std::optional<PcbnewSettings> pcbnew;
+        std::optional<project::BoardSettings> board;
+        std::optional<project::PcbnewSettings> pcbnew;
         Json extra = Json::object();
 
         /// A new project containing what a minimal writer emits: `meta` with the

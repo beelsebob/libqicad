@@ -13,7 +13,7 @@
 
 #include "kicad/common.hpp"
 
-namespace kicad {
+namespace kicad::project {
 
     struct NetClass {
         std::string name;  ///< Required.  The class named "Default" is the fallback.
@@ -70,4 +70,4 @@ namespace kicad {
         friend bool operator==(const NetSettings&, const NetSettings&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::project

@@ -23,7 +23,7 @@ TEST_CASE("local state: full fixture parses with typed values") {
     CHECK_EQ(*s.meta->version, 7);
     REQUIRE(s.board);
     // 0x...08_82002663: bits 0, 1, 5, 6, 9, 10, 13, 25, 31 and 35.
-    const kicad::LayerSet& layers = *s.board->visible_layers;
+    const kicad::local_state::LayerSet& layers = *s.board->visible_layers;
     CHECK_EQ(layers.count(), 10U);
     CHECK(layers.test(0) && layers.test(1) && !layers.test(2) && layers.test(5) && layers.test(31));
     CHECK(layers.test(35) && !layers.test(36));

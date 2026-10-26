@@ -9,25 +9,25 @@
 
 #include "kicad/drawing.hpp"
 
-namespace kicad {
+namespace kicad::worksheet {
 
     /// `(option page1only|notonpage1)`.
-    enum class WorksheetPages {
+    enum class Pages {
         FirstOnly,    ///< `page1only`
         AllButFirst,  ///< `notonpage1`
     };
 
-    [[nodiscard]] std::string_view to_string(WorksheetPages pages) noexcept;
+    [[nodiscard]] std::string_view to_string(Pages pages) noexcept;
 
     /// The members shared by every item kind.
-    struct WorksheetItemBase {
+    struct ItemBase {
         /// `(name TEXT)`: editor-only object name.  Always written; empty is valid.
         std::string name;
         /// `(comment TEXT)`: editor-only annotation, never displayed.
         std::optional<std::string> comment;
         /// `(option ...)`: absent means every page.  When a file has several, the
         /// last one is kept.
-        std::optional<WorksheetPages> pages;
+        std::optional<Pages> pages;
         /// `(repeat COUNT)`: 1 through 100; absent means 1.  Lenient reading
         /// clamps a value outside that range; strict reading and writing refuse
         /// it.
@@ -39,7 +39,7 @@ namespace kicad {
         /// Members that could not be interpreted (lenient reading only).
         Extra extra;
 
-        friend bool operator==(const WorksheetItemBase&, const WorksheetItemBase&) = default;
+        friend bool operator==(const ItemBase&, const ItemBase&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::worksheet

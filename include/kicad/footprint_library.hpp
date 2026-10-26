@@ -48,14 +48,14 @@ namespace kicad {
     struct FootprintLibrary {
         /// Items sorted by name (byte order).  The directory has no item order of
         /// its own.
-        std::vector<FootprintLibraryItem> items;
+        std::vector<footprint_library::Item> items;
         /// Members that could not be read, sorted by name.  Always empty after a
         /// strict read, which fails instead.
-        std::vector<FootprintLibraryFailure> failures;
+        std::vector<footprint_library::Failure> failures;
 
         /// The item with exactly this name, or nullptr.
-        [[nodiscard]] const FootprintLibraryItem* find(std::string_view name) const;
-        [[nodiscard]] FootprintLibraryItem* find(std::string_view name);
+        [[nodiscard]] const footprint_library::Item* find(std::string_view name) const;
+        [[nodiscard]] footprint_library::Item* find(std::string_view name);
 
         friend bool operator==(const FootprintLibrary&, const FootprintLibrary&) = default;
     };

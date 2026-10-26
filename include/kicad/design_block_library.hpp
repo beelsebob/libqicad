@@ -28,10 +28,10 @@ namespace kicad {
     struct DesignBlockLibrary {
         /// Blocks sorted by name (byte order).  The directory has no order of its
         /// own.
-        std::vector<DesignBlockItem> items;
+        std::vector<design_block_library::Item> items;
         /// Block directories that could not be read, sorted by name.  Always
         /// empty after a strict read, which fails instead.
-        std::vector<DesignBlockLibraryFailure> failures;
+        std::vector<design_block_library::Failure> failures;
         /// One DuplicateEntry warning for every group of block names (failures
         /// included) that differ only in case or Unicode normalization: distinct
         /// blocks that cannot coexist on some host filesystems.  Reported by
@@ -39,8 +39,8 @@ namespace kicad {
         std::vector<Error> portability_warnings;
 
         /// The block with exactly this name, or nullptr.
-        [[nodiscard]] const DesignBlockItem* find(std::string_view name) const;
-        [[nodiscard]] DesignBlockItem* find(std::string_view name);
+        [[nodiscard]] const design_block_library::Item* find(std::string_view name) const;
+        [[nodiscard]] design_block_library::Item* find(std::string_view name);
 
         friend bool operator==(const DesignBlockLibrary&, const DesignBlockLibrary&) = default;
     };

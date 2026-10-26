@@ -5,7 +5,7 @@
 #include <optional>
 #include <string>
 
-namespace kicad {
+namespace kicad::board {
 
     enum class LayerType {
         Signal,
@@ -29,4 +29,4 @@ namespace kicad {
         friend bool operator==(const LayerDefinition&, const LayerDefinition&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::board

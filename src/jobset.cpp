@@ -48,68 +48,68 @@ namespace kicad {
 
     // --- model ---------------------------------------------------------------------
 
-    std::span<const std::string_view> registered_job_types() noexcept {
+    std::span<const std::string_view> jobset::registered_job_types() noexcept {
         return job_types;
     }
 
-    bool is_registered_job_type(std::string_view type) noexcept {
+    bool jobset::is_registered_job_type(std::string_view type) noexcept {
         return std::find(job_types.begin(), job_types.end(), type) != job_types.end();
     }
 
-    bool is_deprecated_job_type(std::string_view type) noexcept {
+    bool jobset::is_deprecated_job_type(std::string_view type) noexcept {
         return std::find(deprecated_job_types.begin(), deprecated_job_types.end(), type) != deprecated_job_types.end();
     }
 
-    std::string_view to_string(JobsetOutputType type) noexcept {
+    std::string_view jobset::to_string(jobset::OutputType type) noexcept {
         switch (type) {
-            case JobsetOutputType::Folder:
+            case jobset::OutputType::Folder:
                 return "folder";
-            case JobsetOutputType::Archive:
+            case jobset::OutputType::Archive:
                 return "archive";
         }
         return "";
     }
 
-    const Job* Jobset::find_job(const Uuid& id) const noexcept {
+    const jobset::Job* Jobset::find_job(const Uuid& id) const noexcept {
         for (const auto& entry : jobs) {
-            if (const auto* job = std::get_if<Job>(&entry); job && job->id == id) {
+            if (const auto* job = std::get_if<jobset::Job>(&entry); job && job->id == id) {
                 return job;
             }
         }
         return nullptr;
     }
 
-    Job make_job(std::string type) {
-        Job job;
+    jobset::Job jobset::make_job(std::string type) {
+        jobset::Job job;
         job.id = new_uuid();
         job.type = std::move(type);
         job.settings = Json{{"description", ""}};
         return job;
     }
 
-    JobsetOutput make_jobset_output(JobsetOutputType type, std::string output_path) {
-        JobsetOutput output;
+    jobset::Output jobset::make_output(jobset::OutputType type, std::string output_path) {
+        jobset::Output output;
         output.id = new_uuid();
         output.type = type;
         output.output_path = std::move(output_path);
-        if (type == JobsetOutputType::Archive) {
+        if (type == jobset::OutputType::Archive) {
             output.format = "zip";
         }
         return output;
     }
 
-    std::vector<const Job*> selected_jobs(const Jobset& jobset, const JobsetOutput& output) {
-        std::vector<const Job*> selected;
+    std::vector<const jobset::Job*> selected_jobs(const Jobset& jobset, const jobset::Output& output) {
+        std::vector<const jobset::Job*> selected;
         if (output.only.empty()) {
             for (const auto& entry : jobset.jobs) {
-                if (const auto* job = std::get_if<Job>(&entry)) {
+                if (const auto* job = std::get_if<jobset::Job>(&entry)) {
                     selected.push_back(job);
                 }
             }
             return selected;
         }
         for (const auto& id : output.only) {
-            if (const Job* job = jobset.find_job(id)) {
+            if (const jobset::Job* job = jobset.find_job(id)) {
                 selected.push_back(job);
             }
         }
@@ -130,7 +130,7 @@ namespace kicad {
             out = description.value_or(std::string());
         }
 
-        const auto job_record = object_of<Job>([](ObjectReader& r, Job& v) {
+        const auto job_record = object_of<jobset::Job>([](ObjectReader& r, jobset::Job& v) {
             r.required("id", v.id, any_uuid);
             r.required("type", v.type, any_string);
             read_description(r, v.description);
@@ -139,28 +139,28 @@ namespace kicad {
 
         /// A job, or (leniently) the record kept verbatim when it is not one.
         struct JobEntryParser {
-            std::optional<JobsetJobEntry> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
+            std::optional<jobset::JobEntry> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
                 if (auto job = job_record(ctx, value, path)) {
-                    return JobsetJobEntry{std::move(*job)};
+                    return jobset::JobEntry{std::move(*job)};
                 }
                 if (ctx.failed()) {
                     return std::nullopt;
                 }
-                return JobsetJobEntry{KeptJobsetRecord{value}};
+                return jobset::JobEntry{jobset::KeptRecord{value}};
             }
         };
 
         struct OutputTypeParser {
-            std::optional<JobsetOutputType> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
+            std::optional<jobset::OutputType> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
                 const auto text = any_string(ctx, value, path);
                 if (!text) {
                     return std::nullopt;
                 }
                 if (*text == "folder") {
-                    return JobsetOutputType::Folder;
+                    return jobset::OutputType::Folder;
                 }
                 if (*text == "archive") {
-                    return JobsetOutputType::Archive;
+                    return jobset::OutputType::Archive;
                 }
                 ctx.report(ErrorCode::InvalidValue, path,
                            "\"" + *text +
@@ -173,24 +173,24 @@ namespace kicad {
         /// An output, or (leniently) the record kept verbatim when it is not one of
         /// a known type with valid members.
         struct OutputEntryParser {
-            std::optional<JobsetOutputEntry> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
+            std::optional<jobset::OutputEntry> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
                 auto output = parse(ctx, value, path);
                 if (output) {
-                    return JobsetOutputEntry{std::move(*output)};
+                    return jobset::OutputEntry{std::move(*output)};
                 }
                 if (ctx.failed()) {
                     return std::nullopt;
                 }
-                return JobsetOutputEntry{KeptJobsetRecord{value}};
+                return jobset::OutputEntry{jobset::KeptRecord{value}};
             }
 
         private:
-            static std::optional<JobsetOutput> parse(ParseContext& ctx, const Json& value, const std::string& path) {
+            static std::optional<jobset::Output> parse(ParseContext& ctx, const Json& value, const std::string& path) {
                 if (!value.is_object()) {
                     ctx.type_mismatch(path, "an object", value);
                     return std::nullopt;
                 }
-                JobsetOutput out;
+                jobset::Output out;
                 ObjectReader r(ctx, value, path);
                 r.required("type", out.type, OutputTypeParser{});
                 if (!r.valid()) {
@@ -224,11 +224,11 @@ namespace kicad {
                 // Optional on reading (the writer refuses a missing path, and a missing
                 // format is "zip"), but a value that is not a string is not one.
                 s.optional("output_path", out.output_path, any_string);
-                if (out.type == JobsetOutputType::Archive) {
+                if (out.type == jobset::OutputType::Archive) {
                     s.optional("format", out.format, any_string);
                 }
                 const bool rejected = (settings.contains("output_path") && !out.output_path) ||
-                                      (out.type == JobsetOutputType::Archive && settings.contains("format") && !out.format);
+                                      (out.type == jobset::OutputType::Archive && settings.contains("format") && !out.format);
                 if (ctx.failed() || rejected) {
                     return std::nullopt;
                 }
@@ -280,10 +280,10 @@ namespace kicad {
             if (ctx.failed()) {
                 return;
             }
-            if (m.valid() && out.version > jobset_versions::current) {
+            if (m.valid() && out.version > jobset::versions::current) {
                 ctx.report(ErrorCode::UnsupportedVersion, "/meta/version",
                            "schema version " + std::to_string(out.version) + " is newer than the newest supported version " +
-                               std::to_string(jobset_versions::current));
+                               std::to_string(jobset::versions::current));
             }
             out.meta_extra = m.finish();
             out.meta_extra.erase("version");
@@ -302,10 +302,10 @@ namespace kicad {
         r.required("jobs", out.jobs, array_of(JobEntryParser{}));
         r.required("outputs", out.outputs, array_of(OutputEntryParser{}));
         if (!ctx.failed()) {
-            report_duplicates(ctx, ids_of<JobsetJobEntry, Job>(out.jobs, "/jobs"), "job");
+            report_duplicates(ctx, ids_of<jobset::JobEntry, jobset::Job>(out.jobs, "/jobs"), "job");
         }
         if (!ctx.failed()) {
-            report_duplicates(ctx, ids_of<JobsetOutputEntry, JobsetOutput>(out.outputs, "/outputs"), "output");
+            report_duplicates(ctx, ids_of<jobset::OutputEntry, jobset::Output>(out.outputs, "/outputs"), "output");
         }
         if (ctx.failed()) {
             return std::unexpected(*ctx.fatal());
@@ -381,7 +381,7 @@ namespace kicad {
             return settings;
         }
 
-        Json encode_job(WriteContext& ctx, const std::string& path, const Job& v) {
+        Json encode_job(WriteContext& ctx, const std::string& path, const jobset::Job& v) {
             ObjectWriter w(ctx, path, v.extra);
             w.required("id", v.id);
             w.required("type", v.type);
@@ -390,7 +390,7 @@ namespace kicad {
             return w.take();
         }
 
-        Json encode_output(WriteContext& ctx, const std::string& path, const JobsetOutput& v) {
+        Json encode_output(WriteContext& ctx, const std::string& path, const jobset::Output& v) {
             ObjectWriter settings(ctx, child_path(path, "settings"), v.settings_extra);
             settings.optional("output_path", v.output_path);
             settings.optional("format", v.format);
@@ -406,13 +406,13 @@ namespace kicad {
         Result<Json> encode_jobset(const Jobset& jobset) {
             WriteContext ctx;
             ObjectWriter meta(ctx, "/meta", jobset.meta_extra);
-            meta.required("version", jobset_versions::current);
+            meta.required("version", jobset::versions::current);
             Json jobs = Json::array();
             for (std::size_t i = 0; i < jobset.jobs.size(); ++i) {
                 std::visit(
                     [&](const auto& entry) {
                         using T = std::decay_t<decltype(entry)>;
-                        if constexpr (std::is_same_v<T, Job>) {
+                        if constexpr (std::is_same_v<T, jobset::Job>) {
                             jobs.push_back(encode_job(ctx, index_path("/jobs", i), entry));
                         } else {
                             jobs.push_back(entry.record);
@@ -425,7 +425,7 @@ namespace kicad {
                 std::visit(
                     [&](const auto& entry) {
                         using T = std::decay_t<decltype(entry)>;
-                        if constexpr (std::is_same_v<T, JobsetOutput>) {
+                        if constexpr (std::is_same_v<T, jobset::Output>) {
                             outputs.push_back(encode_output(ctx, index_path("/outputs", i), entry));
                         } else {
                             outputs.push_back(entry.record);  // never rewritten canonically
@@ -444,10 +444,10 @@ namespace kicad {
         }
 
         std::optional<Error> version_problem(const Jobset& jobset, bool allow_downgrade) {
-            if (jobset.version > jobset_versions::current && !allow_downgrade) {
+            if (jobset.version > jobset::versions::current && !allow_downgrade) {
                 return Error{
                     ErrorCode::UnsupportedVersion, "/meta/version: schema version " + std::to_string(jobset.version) +
-                                                       " is newer than the newest supported version " + std::to_string(jobset_versions::current) +
+                                                       " is newer than the newest supported version " + std::to_string(jobset::versions::current) +
                                                        "; writing would discard information"};
             }
             return std::nullopt;
@@ -465,7 +465,7 @@ namespace kicad {
                 }
             };
             for (std::size_t i = 0; i < jobset.jobs.size(); ++i) {
-                if (const auto* job = std::get_if<Job>(&jobset.jobs[i])) {
+                if (const auto* job = std::get_if<jobset::Job>(&jobset.jobs[i])) {
                     const std::string path = index_path("/jobs", i);
                     check_id(job->id, child_path(path, "id"));
                     if (job->type.empty()) {
@@ -474,7 +474,7 @@ namespace kicad {
                 }
             }
             for (std::size_t i = 0; i < jobset.outputs.size(); ++i) {
-                const auto* output = std::get_if<JobsetOutput>(&jobset.outputs[i]);
+                const auto* output = std::get_if<jobset::Output>(&jobset.outputs[i]);
                 if (!output) {
                     continue;
                 }
@@ -486,7 +486,7 @@ namespace kicad {
                 } else if (output->output_path->empty()) {
                     problems.push_back(Error{ErrorCode::InvalidValue, child_path(settings, "output_path") + ": output path is empty"});
                 }
-                if (output->format && output->type != JobsetOutputType::Archive) {
+                if (output->format && output->type != jobset::OutputType::Archive) {
                     problems.push_back(Error{ErrorCode::InvalidValue, child_path(settings, "format") + ": only an archive output has a format"});
                 }
                 std::map<Uuid, std::size_t> seen;
@@ -550,7 +550,7 @@ namespace kicad {
             return existing ? std::optional(existing->value.version) : std::nullopt;
         };
         if (auto error =
-                detail::existing_version_problem(path, "jobset", "schema", jobset_versions::current, options.allow_version_downgrade, existing_version)) {
+                detail::existing_version_problem(path, "jobset", "schema", jobset::versions::current, options.allow_version_downgrade, existing_version)) {
             return std::unexpected(*error);
         }
         // An ordinary save keeps the existing file's layout.

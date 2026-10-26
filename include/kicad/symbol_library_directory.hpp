@@ -54,10 +54,10 @@ namespace kicad {
     struct SymbolLibraryDirectory {
         /// Members sorted by file name (byte order) after a read.  The directory
         /// has no member order of its own, and this order has no meaning.
-        std::vector<SymbolLibraryMember> members;
+        std::vector<symbol_library_directory::Member> members;
         /// Members that could not be read, sorted by file name.  Always empty
         /// after a strict read, which fails instead.
-        std::vector<SymbolLibraryMemberFailure> failures;
+        std::vector<symbol_library_directory::MemberFailure> failures;
         /// File names of members that were read and have since lost their last
         /// symbol (remove_symbol records them).  Writing deletes these files,
         /// unless a member of that name is written instead, after checking that
@@ -68,11 +68,11 @@ namespace kicad {
 
         /// The typed symbol with exactly this name, or nullptr.  With duplicate
         /// definitions, the one in the member with the greatest file name.
-        [[nodiscard]] const LibSymbol* find(std::string_view name) const;
-        [[nodiscard]] LibSymbol* find(std::string_view name);
+        [[nodiscard]] const schematic::LibSymbol* find(std::string_view name) const;
+        [[nodiscard]] schematic::LibSymbol* find(std::string_view name);
         /// The member holding find(name), or nullptr.
-        [[nodiscard]] const SymbolLibraryMember* member_of(std::string_view name) const;
-        [[nodiscard]] SymbolLibraryMember* member_of(std::string_view name);
+        [[nodiscard]] const symbol_library_directory::Member* member_of(std::string_view name) const;
+        [[nodiscard]] symbol_library_directory::Member* member_of(std::string_view name);
         /// The name of every typed symbol in every member, sorted, each once.
         [[nodiscard]] std::vector<std::string> symbol_names() const;
 
@@ -83,7 +83,7 @@ namespace kicad {
         /// mapping is not reversible, so an unrelated member could otherwise be
         /// replaced), and with ErrorCode::InvalidFileName when the name cannot be
         /// stored as a file name.
-        [[nodiscard]] Result<void> add_symbol(LibSymbol symbol);
+        [[nodiscard]] Result<void> add_symbol(schematic::LibSymbol symbol);
         /// Remove the definition find(name) returns, if any, and return whether
         /// there was one.  A member left with other symbols stays, and writing
         /// rewrites it.  A member left with nothing but comments is removed too,

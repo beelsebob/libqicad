@@ -17,7 +17,7 @@ namespace kicad::detail::sch {
     /// State shared while binding one schematic.
     struct Ctx : sx::BindContext {
         explicit Ctx(ParseContext& context, std::string project = {}) : sx::BindContext(context), project_name(std::move(project)) {
-            version = sch_versions::current;
+            version = schematic::versions::current;
             tstamp_is_uuid = false;  // schematics have no `tstamp` spelling
         }
 

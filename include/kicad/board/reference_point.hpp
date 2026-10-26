@@ -8,7 +8,7 @@
 #include "kicad/common.hpp"
 #include "kicad/drawing.hpp"
 
-namespace kicad {
+namespace kicad::board {
 
     /// A reference point, `(point (at X Y) [(size L)] [(layer L)] [(uuid U)]
     /// [(custom_property ...)] ...)`, on a board or in a footprint.
@@ -23,4 +23,4 @@ namespace kicad {
         friend bool operator==(const ReferencePoint&, const ReferencePoint&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::board

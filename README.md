@@ -72,8 +72,8 @@ Boards work the same way:
 ```cpp
 auto board = kicad::read_board("board.kicad_pcb");          // Result<Board>
 for (const auto& item : board->items)
-    if (std::holds_alternative<kicad::Via>(item)) {         // typed objects...
-        const auto& via = std::get<kicad::Via>(item);
+    if (std::holds_alternative<kicad::board::Via>(item)) {         // typed objects...
+        const auto& via = std::get<kicad::board::Via>(item);
         std::println("via at {} {}", via.at.x, via.at.y);
     }
 // ...and untyped forms (text, dimensions, tables, ...) are sexpr::Node items.
@@ -314,12 +314,12 @@ questions it still leaves open and the choices made meanwhile.
 ```cpp
 auto file = kicad::read_footprint("SOIC-8.kicad_mod");      // Result<FootprintFile>
 for (const auto& item : file->footprint.items)
-    if (const auto* pad = std::get_if<kicad::Pad>(&item))
+    if (const auto* pad = std::get_if<kicad::board::Pad>(&item))
         std::println("pad {} at {} {}", pad->number, pad->at->x, pad->at->y);
 ```
 
 * **Shared record.** A library file holds one `footprint` record, the same
-  `kicad::Footprint` a board holds, plus the comments around it. Reading and
+  `kicad::board::Footprint` a board holds, plus the comments around it. Reading and
   writing reuse the board's footprint binding, so the members below are typed
   in board footprints too.
 * **Typed:** everything the board footprint types, plus `height`,
@@ -502,14 +502,14 @@ questions it still leaves open and the choices made meanwhile.
 
 ```cpp
 auto lib = kicad::read_symbol_library("Device.kicad_sym");  // Result<SymbolLibrary>
-if (const kicad::LibSymbol* r = lib->find("R"))
+if (const kicad::schematic::LibSymbol* r = lib->find("R"))
     for (const auto& item : r->items)
-        if (const auto* body = std::get_if<kicad::LibSymbolBody>(&item))
-            if (auto unit_style = kicad::body_unit_and_style(*r, *body))
+        if (const auto* body = std::get_if<kicad::schematic::LibSymbolBody>(&item))
+            if (auto unit_style = kicad::schematic::body_unit_and_style(*r, *body))
                 std::println("{}: unit {}, style {}", body->name, unit_style->first, unit_style->second);
 ```
 
-* **Shared record.** A library symbol is the same `kicad::LibSymbol` a
+* **Shared record.** A library symbol is the same `kicad::schematic::LibSymbol` a
   schematic caches in `lib_symbols`, bound by the same code with the symbol
   library's milestones. Members only the symbol specification gives layouts
   for are typed in libraries and kept verbatim in schematic caches:
@@ -620,7 +620,7 @@ auto unpacked = kicad::unpack_symbol_library(*packed);      // Result<SymbolLibr
   searched, and other files are never parsed and are left alone.
 * **One namespace.** Symbols are identified by their names, exactly and
   case-sensitively, never by member file names, which are only where they
-  are stored (`SymbolLibraryMember::file_name`). A derived symbol's parent
+  are stored (`symbol_library_directory::Member::file_name`). A derived symbol's parent
   may be in another member; within one member it must come first.
   Library-wide, every parent must resolve, inheritance must not form a cycle,
   and a name must be defined in one member only.
@@ -636,7 +636,7 @@ auto unpacked = kicad::unpack_symbol_library(*packed);      // Result<SymbolLibr
   file name, atomically, as a complete document, so editing a symbol rewrites
   the member it came from with the symbols it shares that file with. A member
   unchanged since it was read is not rewritten: reading keeps a copy of each
-  member's document (`SymbolLibraryMember::source`), and a member still equal
+  member's document (`symbol_library_directory::Member::source`), and a member still equal
   to it, saved back to the file it came from, is left as it is (not
   serialized or version-checked either). Saving into another directory writes
   every member. The model is not updated by a save, so a member written once
@@ -674,14 +674,14 @@ companions. See
 for the choices made where the documents are silent.
 
 ```cpp
-auto table = kicad::read_library_table("fp-lib-table", kicad::LibraryTableKind::Footprint);
+auto table = kicad::read_library_table("fp-lib-table", kicad::library_table::Kind::Footprint);
 for (const auto& row : table->rows)
     std::println("{} -> {}", *row.name, *row.uri);
 
-auto libs = kicad::resolve_library_tables(kicad::LibraryTableKind::Symbol,
+auto libs = kicad::resolve_library_tables(kicad::library_table::Kind::Symbol,
                                           config_dir / "sym-lib-table", project_dir / "sym-lib-table");
-if (const kicad::ResolvedLibrary* lib = libs->value.find("Device"))
-    std::println("{} ({})", lib->uri.text, lib->availability == kicad::LibraryAvailability::Available);
+if (const kicad::library_table::ResolvedLibrary* lib = libs->value.find("Device"))
+    std::println("{} ({})", lib->uri.text, lib->availability == kicad::library_table::Availability::Available);
 ```
 
 * **Lexical layer.** The table has its own lexer:
@@ -696,7 +696,7 @@ if (const kicad::ResolvedLibrary* lib = libs->value.find("Device"))
   row members, an empty `(lib)`, a flag with a value, and a version after
   the rows or given twice.
 * **Kinds.** The caller always gives the kind. A table with the other kind's
-  root is refused (`InvalidValue`). `library_table_kind_of()` recognizes the
+  root is refused (`InvalidValue`). `library_table::kind_of()` recognizes the
   conventional file names, but any file name can be read, as nested tables
   may be named anything.
 * **Rows** keep the file's spelling: the type as written, the URI with its
@@ -708,12 +708,12 @@ if (const kicad::ResolvedLibrary* lib = libs->value.find("Device"))
   - Lenient reading keeps such rows and reports diagnostics; `find()` then
     returns the last definition.
   - A missing or non-integer version reads as no version.
-* **Backends.** `library_backend()` classifies a type as `KiCad`, `Table`
+* **Backends.** `library_table::backend()` classifies a type as `KiCad`, `Table`
   (a nested table) or `Other`. Footprint types match case-insensitively and
   symbol types exactly. Rows of other backends are kept unchanged and
   reported as unsupported, never reinterpreted.
-* **Options strings.** `parse_library_options()` and
-  `format_library_options()` implement the `|`-separated `name=value`
+* **Options strings.** `library_table::parse_options()` and
+  `library_table::format_options()` implement the `|`-separated `name=value`
   transport syntax. The writer itself never reinterprets a row's option
   text.
 * **Writer policy.** The canonical form is:
@@ -757,9 +757,9 @@ questions the specification still leaves open and the choices made meanwhile.
 
 ```cpp
 auto rules = kicad::read_custom_rules("board.kicad_dru");   // Result<CustomRules>
-for (const kicad::DrcRule* rule : rules->rules())
+for (const kicad::custom_rules::Rule* rule : rules->rules())
     for (const auto& c : rule->constraints)
-        if (c.type == kicad::DrcConstraintType::Clearance && c.min)
+        if (c.type == kicad::custom_rules::ConstraintType::Clearance && c.min)
             std::println("{}: clearance {}", rule->name, *c.min); // "0.2mm", "1.5mm + 2mm"
 ```
 
@@ -791,11 +791,11 @@ for (const kicad::DrcRule* rule : rules->rules())
   lacking a unit, so neither a lone number nor the `-1` loophole is written. A
   relative paste margin therefore cannot be written portably: strict writing
   refuses it, and lenient writing keeps it exactly as read (it is never dropped
-  or turned into `solder_paste_abs_margin`). `analyze_drc_value()`
-  and `check_drc_value()` expose this; values are computed in mm, ps or degrees
+  or turned into `solder_paste_abs_margin`). `custom_rules::analyze_value()`
+  and `custom_rules::check_value()` expose this; values are computed in mm, ps or degrees
   where they are determined.
 * **Conditions and assertions** are validated on read with
-  `check_drc_expression()`: their syntax, `A`, `B`, `AB` (with or without a
+  `custom_rules::check_expression()`: their syntax, `A`, `B`, `AB` (with or without a
   member), `L` and `L.Layer`, `A.Parent`/`B.Parent`, properties, registered
   function names (case-insensitive, with the deprecated `memberOf` and `inside*`
   spellings), single-quoted strings without escapes, case-insensitive `null`,
@@ -803,7 +803,7 @@ for (const kicad::DrcRule* rule : rules->rules())
   only valid inside a string: a `${Class:name}` selector selects footprints in
   a quoted argument of `memberOfFootprint` or a courtyard function, and is
   ordinary literal text in any other string. Function arguments are not checked, as KiCad
-  does not check them statically. `drc_arity()` gives each constraint type's
+  does not check them statically. `custom_rules::arity()` gives each constraint type's
   arity: a condition naming `B` is refused with single-item types, and `AB` too
   except for `length`, `net_chain_length` and `skew`; assertions refuse both.
   An empty assertion is accepted.
@@ -819,7 +819,7 @@ for (const kicad::DrcRule* rule : rules->rules())
   including comments, leaving the `${Class:name}` selector alone; an unresolved
   variable is an error except on a comment line.
   Without them, a rule that uses a variable is kept exactly as written as a
-  `DrcUnexpandedRule`, not validated, and written back unchanged.
+  `custom_rules::UnexpandedRule`, not validated, and written back unchanged.
 * **Validation:** strict by default. Rejected: a missing or misplaced version, an
   unknown top-level form or rule clause, a duplicate constraint type (deprecated
   spellings count as their current type), layer or severity, quoted constraint or
@@ -849,8 +849,8 @@ questions in [docs/worksheet-spec-feedback.md](docs/worksheet-spec-feedback.md).
 ```cpp
 auto sheet = kicad::read_worksheet("custom.kicad_wks");   // Result<Worksheet>
 for (const auto& item : sheet->items)
-    if (const auto* text = std::get_if<kicad::WorksheetText>(&item); text && text->pos) {
-        const auto at = kicad::resolve_worksheet_coordinate(*text->pos, sheet->setup, {297, 210});
+    if (const auto* text = std::get_if<kicad::worksheet::Text>(&item); text && text->pos) {
+        const auto at = kicad::worksheet::resolve_coordinate(*text->pos, sheet->setup, {297, 210});
         std::println("{} at ({}, {}) mm on A4", text->text, at.x, at.y);
     }
 ```
@@ -867,7 +867,7 @@ for (const auto& item : sheet->items)
   20210606 has its paired-tilde overbars converted to `~{...}` and then its
   percent substitutions (`%T`, `%C0`..`%C8`, `%%`, ...) to `${VARIABLE}`
   references; other percent sequences are consumed, `%C` always with the
-  character after it (`convert_legacy_worksheet_text()`). Hexadecimal `pngdata` bitmaps are
+  character after it (`worksheet::convert_legacy_text()`). Hexadecimal `pngdata` bitmaps are
   decoded at any version.
 * **Typed:** the header, the setup (missing members take the documented
   defaults: text size 1.5 × 1.5, margins 10, widths 0), and every item kind:
@@ -876,7 +876,7 @@ for (const auto& item : sheet->items)
   label increment), with the shared `name`, `comment`, `option`, `repeat`,
   `incrx` and `incry`. Coordinates keep their anchor corner; an omitted one is
   `0 0 rbcorner`, and an omitted bitmap scale is 1.
-  `resolve_worksheet_coordinate()` places a coordinate (and its repeated
+  `worksheet::resolve_coordinate()` places a coordinate (and its repeated
   copies) on a page of a given size.
 * **Repeated members** are compatibility input accepted in both modes: the last
   value wins. Setup records may appear anywhere and repeat; they, font records
@@ -914,8 +914,8 @@ questions in [docs/jobset-spec-feedback.md](docs/jobset-spec-feedback.md).
 ```cpp
 auto jobset = kicad::read_jobset("fab.kicad_jobset");   // Result<Jobset>
 for (const auto& entry : jobset->outputs)
-    if (const auto* output = std::get_if<kicad::JobsetOutput>(&entry))
-        for (const kicad::Job* job : kicad::selected_jobs(*jobset, *output))
+    if (const auto* output = std::get_if<kicad::jobset::Output>(&entry))
+        for (const kicad::jobset::Job* job : kicad::selected_jobs(*jobset, *output))
             std::println("{} -> {}", job->type, output->output_path.value_or("(none)"));
 ```
 
@@ -949,10 +949,10 @@ for (const auto& entry : jobset->outputs)
   and empty ids and types, a missing `only`, output path or archive format, a
   repeated or dangling `only` entry, and `meta` extensions. An output without
   an id (older development files) is given a fresh one
-  (`JobsetOutput::id_allocated`).
+  (`jobset::Output::id_allocated`).
 * **Lenient reading** keeps a job or output record it cannot interpret,
   including an output of an unknown type or with a member of the wrong JSON
-  type (even one bad `only` element), verbatim as a `KeptJobsetRecord` in its
+  type (even one bad `only` element), verbatim as a `jobset::KeptRecord` in its
   place, and reads a newer version; each is a diagnostic.
 * **Writer policy:** `meta.version` 1, then every job and output in model order
   with id, type, description (empty when none), settings and each output's
@@ -963,7 +963,7 @@ for (const auto& entry : jobset->outputs)
   empty job type; a missing or empty output path; a format on a folder; a job
   id listed twice in one `only`; and everything strict reading refuses. A
   jobset read from (or a file declaring) a newer version is refused unless
-  `allow_version_downgrade`. `make_job()` and `make_jobset_output()` create
+  `allow_version_downgrade`. `jobset::make_job()` and `jobset::make_output()` create
   records with fresh canonical ids (an archive with format `zip`).
 
 ## Database library format (`.kicad_dbl`) notes
@@ -984,16 +984,16 @@ for (const auto& problem : kicad::database_mapping_problems(*dbl))
 
 * **Scope.** The descriptor only: nothing connects to a database. The helpers
   cover what the descriptor itself defines:
-  * `split_database_list()` splits a column value on `;`, tab, CR or LF. Empty
+  * `database_library::split_list()` splits a column value on `;`, tab, CR or LF. Empty
     items are dropped, and nothing is trimmed.
-  * `DatabaseSource::resolved_connection_string()` replaces each exact
+  * `database_library::Source::resolved_connection_string()` replaces each exact
     `${CWD}` with the descriptor's lexically normalized directory, with no
     trailing separator. The path passed in must be absolute.
   * `database_symbol_name()` gives a row's symbol name: the sub-library name,
     `/` and the key with `<>":\`, tab, LF and CR replaced by `_`
-    (`sanitize_database_key()`). With `globally_unique_keys`, it is the
+    (`database_library::sanitize_key()`). With `globally_unique_keys`, it is the
     sanitized key alone.
-  * `DatabaseTableMapping::applies()` reports whether a field mapping is
+  * `database_library::TableMapping::applies()` reports whether a field mapping is
     applied. A `Footprint` mapping of the `footprints` column is not.
 * **Lexical layer.** JSON, with `//` and `/* */` comments accepted on reading.
   The writer never emits comments. Duplicate member names fail.
@@ -1079,7 +1079,7 @@ if (auto written = kicad::write_design_block("Blocks.kicad_blocks", "Divider", b
   `?`, `*`, `|`, C0 controls and DEL, and a trailing dot or space. It also
   refuses a Windows reserved base name: CON, PRN, AUX, NUL, COM1–9 or LPT1–9
   before the first dot, in any case.
-* **Metadata** (`DesignBlockMetadata`): `description`, `keywords` and the
+* **Metadata** (`design_block::Metadata`): `description`, `keywords` and the
   ordered `fields` mapping (kept in file order, names unique), with unknown
   members kept in file order in `extra` (`OrderedJson`). A missing file means
   empty values. Plain JSON: comments are refused, and so are duplicate member
@@ -1090,10 +1090,10 @@ if (auto written = kicad::write_design_block("Blocks.kicad_blocks", "Divider", b
 * **Reading** is strict by default. It refuses an invalid name, a block with
   neither payload, metadata that is not valid (bad JSON, a root that is not an
   object, a wrongly typed known member, a non-string field value), and any
-  payload it is asked to read that fails. `DesignBlockParts` selects which
+  payload it is asked to read that fails. `design_block::Parts` selects which
   payloads to read. Metadata is always read, and `has_*` always reports which
   files exist. Lenient reading is best-effort. An unreadable part is recorded
-  in `DesignBlockItem::problems`, and the rest of the block stays available.
+  in `design_block_library::Item::problems`, and the rest of the block stays available.
   A block whose name is invalid goes in `DesignBlockLibrary::failures`. A
   block with neither payload is kept, but it offers nothing to place.
 * **Writing** (`write_design_block`) validates everything before it touches

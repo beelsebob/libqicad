@@ -8,9 +8,9 @@
 #include "kicad/common.hpp"
 #include "kicad/drawing.hpp"
 
-namespace kicad {
+namespace kicad::schematic {
 
-    enum class SchFillType {
+    enum class FillType {
         None,
         Outline,
         Background,
@@ -21,12 +21,12 @@ namespace kicad {
     };
 
     /// `(fill [(type TYPE)] [(color R G B A)])`.  A missing type means none.
-    struct SchFill {
-        std::optional<SchFillType> type;
+    struct Fill {
+        std::optional<FillType> type;
         std::optional<Color> color;
         Extra extra;
 
-        friend bool operator==(const SchFill&, const SchFill&) = default;
+        friend bool operator==(const Fill&, const Fill&) = default;
     };
 
     enum class LineEndingStyle {
@@ -48,7 +48,7 @@ namespace kicad {
         friend bool operator==(const LineEnding&, const LineEnding&) = default;
     };
 
-    enum class SchShape {
+    enum class Shape {
         Polyline,
         Arc,
         Circle,
@@ -64,8 +64,8 @@ namespace kicad {
     ///   Bezier: pts with exactly four points
     ///   Ellipse: center, major_radius, minor_radius, rotation_angle
     ///   EllipseArc: as Ellipse plus start_angle and end_angle
-    struct SchGraphic {
-        SchShape shape = SchShape::Polyline;
+    struct Graphic {
+        Shape shape = Shape::Polyline;
         /// `(SHAPE private ...)`: library-internal artwork (symbol libraries).
         bool is_private = false;
         std::optional<std::vector<PathElement>> pts;
@@ -80,7 +80,7 @@ namespace kicad {
         std::optional<double> start_angle;
         std::optional<double> end_angle;
         std::optional<Stroke> stroke;
-        std::optional<SchFill> fill;
+        std::optional<Fill> fill;
         std::optional<LineEnding> start_shape;
         std::optional<LineEnding> end_shape;
         std::optional<Uuid> uuid;
@@ -88,7 +88,7 @@ namespace kicad {
         CustomProperties custom_properties;
         Extra extra;
 
-        friend bool operator==(const SchGraphic&, const SchGraphic&) = default;
+        friend bool operator==(const Graphic&, const Graphic&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::schematic

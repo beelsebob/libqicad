@@ -3,10 +3,10 @@
 
 #include <cstdint>
 
-namespace kicad {
+namespace kicad::symbol_library {
 
     /// Format versions that change how a symbol library is read.
-    namespace sym_versions {
+    namespace versions {
         /// Newest format this library reads, and the format it writes.
         inline constexpr std::int64_t current = 20261015;
         /// The initial modern (S-expression) symbol-library format.
@@ -24,6 +24,6 @@ namespace kicad {
         inline constexpr std::int64_t stacked_pins = 20250901;          ///< Stacked-pin notation `[ITEM,...]`
         inline constexpr std::int64_t stacked_pin_escapes = 20260622;   ///< Escapes in stacked-pin items
         inline constexpr std::int64_t font_base_thickness = 20260826;   ///< Bold stroke-font thickness is the base width
-    }  // namespace sym_versions
+    }  // namespace versions
 
-}  // namespace kicad
+}  // namespace kicad::symbol_library

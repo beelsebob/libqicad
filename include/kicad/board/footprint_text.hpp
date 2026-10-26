@@ -8,7 +8,7 @@
 #include "kicad/common.hpp"
 #include "kicad/drawing.hpp"
 
-namespace kicad {
+namespace kicad::board {
 
     /// Members shared by footprint text records and footprint properties.
     struct TextAttributes {
@@ -49,4 +49,4 @@ namespace kicad {
         friend bool operator==(const FootprintProperty&, const FootprintProperty&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::board

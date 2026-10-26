@@ -7,11 +7,11 @@
 
 #include "kicad/drawing.hpp"
 
-namespace kicad {
+namespace kicad::schematic {
 
     /// `(property [private] NAME VALUE (at X Y ANGLE) ...)`.  Names are opaque,
     /// except that sheets use "Sheetname" and "Sheetfile".
-    struct SchProperty {
+    struct Property {
         bool is_private = false;
         std::string name;
         std::string value;
@@ -23,7 +23,7 @@ namespace kicad {
         CustomProperties custom_properties;
         Extra extra;
 
-        friend bool operator==(const SchProperty&, const SchProperty&) = default;
+        friend bool operator==(const Property&, const Property&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::schematic

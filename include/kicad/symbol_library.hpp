@@ -6,7 +6,7 @@
 // typed, and everything else is kept as `sexpr::Node`s in place, so a
 // read/write cycle loses nothing.
 //
-// Libraries are always written in the current format (sym_versions::current)
+// Libraries are always written in the current format (symbol_library::versions::current)
 // and older files are converted while they are read.  Content the current
 // format cannot represent faithfully (a legacy arc without a consistent
 // circle) is recorded in `SymbolLibrary::upgrade_blockers`, making
@@ -23,12 +23,12 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <variant>
 #include <vector>
 
 #include "kicad/common.hpp"
 #include "kicad/schematic/lib_symbol.hpp"
 #include "kicad/sexpr.hpp"
+#include "kicad/symbol_library/entry.hpp"
 #include "kicad/symbol_library/legacy_host.hpp"
 #include "kicad/symbol_library/versions.hpp"
 
@@ -43,24 +43,20 @@ namespace kicad {
     /// without `<`, `>`, `"`, `\`, `:`, tab, CR or LF.
     [[nodiscard]] bool is_canonical_symbol_name(std::string_view name) noexcept;
 
-    /// A child of `kicad_symbol_lib`: a symbol, or kept verbatim (comments and
-    /// unknown root members).
-    using SymbolLibraryEntry = std::variant<LibSymbol, sexpr::Node>;
-
     /// A `.kicad_sym` document.
     struct SymbolLibrary {
         /// The format version the library was read from (informational:
-        /// writing always declares sym_versions::current).
-        std::int64_t version = sym_versions::current;
+        /// writing always declares symbol_library::versions::current).
+        std::int64_t version = symbol_library::versions::current;
         /// Written as `kicad_rw` (with this library's version) when unset.
         std::optional<std::string> generator;
         std::optional<std::string> generator_version;
         /// The historical `host` record, as read.  It is not written: the current
         /// format identifies the producer with `generator`.
-        std::optional<LegacyHost> host;
+        std::optional<symbol_library::LegacyHost> host;
         /// Symbols in file order (a parent precedes every symbol extending it).
         /// Names must be unique.
-        std::vector<SymbolLibraryEntry> symbols;
+        std::vector<symbol_library::Entry> symbols;
         /// Conversions an older file needs that cannot be carried out.  While
         /// non-empty the library cannot be written; an application that has
         /// resolved them itself may clear the list.
@@ -72,8 +68,8 @@ namespace kicad {
         [[nodiscard]] static SymbolLibrary make_new();
 
         /// The typed symbol with this name, or nullptr.
-        [[nodiscard]] const LibSymbol* find(std::string_view name) const;
-        [[nodiscard]] LibSymbol* find(std::string_view name);
+        [[nodiscard]] const schematic::LibSymbol* find(std::string_view name) const;
+        [[nodiscard]] schematic::LibSymbol* find(std::string_view name);
 
         friend bool operator==(const SymbolLibrary&, const SymbolLibrary&) = default;
     };

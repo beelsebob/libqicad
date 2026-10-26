@@ -9,11 +9,11 @@
 #include "kicad/common.hpp"
 #include "kicad/drawing.hpp"
 
-namespace kicad {
+namespace kicad::schematic {
 
     /// `wire` or `bus`.  Canonical forms have exactly two points; more are kept
     /// as one polyline, never split.
-    struct SchWire {
+    struct Wire {
         bool bus = false;
         std::vector<PathElement> pts;
         std::optional<Stroke> stroke;
@@ -22,10 +22,10 @@ namespace kicad {
         CustomProperties custom_properties;
         Extra extra;
 
-        friend bool operator==(const SchWire&, const SchWire&) = default;
+        friend bool operator==(const Wire&, const Wire&) = default;
     };
 
-    struct SchJunction {
+    struct Junction {
         Placement at;
         std::optional<double> diameter;
         std::optional<Color> color;
@@ -34,21 +34,21 @@ namespace kicad {
         CustomProperties custom_properties;
         Extra extra;
 
-        friend bool operator==(const SchJunction&, const SchJunction&) = default;
+        friend bool operator==(const Junction&, const Junction&) = default;
     };
 
-    struct SchNoConnect {
+    struct NoConnect {
         Placement at;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
         CustomProperties custom_properties;
         Extra extra;
 
-        friend bool operator==(const SchNoConnect&, const SchNoConnect&) = default;
+        friend bool operator==(const NoConnect&, const NoConnect&) = default;
     };
 
     /// `(bus_entry (at X Y) (size DX DY) ...)`: `size` is a signed displacement.
-    struct SchBusEntry {
+    struct BusEntry {
         Placement at;
         std::optional<Point> size;
         std::optional<Stroke> stroke;
@@ -57,7 +57,7 @@ namespace kicad {
         CustomProperties custom_properties;
         Extra extra;
 
-        friend bool operator==(const SchBusEntry&, const SchBusEntry&) = default;
+        friend bool operator==(const BusEntry&, const BusEntry&) = default;
     };
 
     /// `(bus_alias "NAME" (members "MEMBER" ...))`
@@ -90,4 +90,4 @@ namespace kicad {
         friend bool operator==(const NetChain&, const NetChain&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::schematic

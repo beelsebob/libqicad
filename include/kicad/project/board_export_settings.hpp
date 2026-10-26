@@ -8,7 +8,7 @@
 
 #include "kicad/common.hpp"
 
-namespace kicad {
+namespace kicad::project {
 
     /// `board.ipc2581`
     struct Ipc2581Settings {
@@ -44,4 +44,4 @@ namespace kicad {
         friend bool operator==(const IdfExportSettings&, const IdfExportSettings&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::project

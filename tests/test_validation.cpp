@@ -174,8 +174,8 @@ TEST_CASE("validation: lenient mode reports duplicate keys") {
 TEST_CASE("validation: writer rejects invalid models") {
     {
         kicad::Project p;
-        p.net_settings = kicad::NetSettings{};
-        p.net_settings->classes = std::vector<kicad::NetClass>(2);
+        p.net_settings = kicad::project::NetSettings{};
+        p.net_settings->classes = std::vector<kicad::project::NetClass>(2);
         p.net_settings->classes->at(0).name = "Default";
         p.net_settings->classes->at(1).name = "Default";
         const auto r = kicad::serialize_project(p);
@@ -186,8 +186,8 @@ TEST_CASE("validation: writer rejects invalid models") {
     }
     {
         kicad::Project p;
-        p.board = kicad::BoardSettings{};
-        p.board->viewports = std::vector<kicad::Viewport>(1);
+        p.board = kicad::project::BoardSettings{};
+        p.board->viewports = std::vector<kicad::project::Viewport>(1);
         p.board->viewports->at(0).x = std::numeric_limits<double>::quiet_NaN();
         // Non-finite numbers cannot be written even leniently.
         const auto r = kicad::serialize_project(p, kicad::WriteOptions{.validation = kicad::Validation::Lenient});
@@ -204,11 +204,11 @@ TEST_CASE("validation: writer rejects invalid models") {
     }
     {
         kicad::Project p;
-        kicad::ComponentClassAssignment a;
-        kicad::ComponentClassCondition c;
-        c.kind = kicad::ConditionKind::Side;
+        kicad::project::ComponentClassAssignment a;
+        kicad::project::ComponentClassCondition c;
+        c.kind = kicad::project::ConditionKind::Side;
         a.conditions = std::vector{c, c};
-        p.component_class_settings = kicad::ComponentClassSettings{};
+        p.component_class_settings = kicad::project::ComponentClassSettings{};
         p.component_class_settings->assignments = std::vector{a};
         const auto r = kicad::serialize_project(p);
         REQUIRE(!r);
@@ -216,7 +216,7 @@ TEST_CASE("validation: writer rejects invalid models") {
     }
     {
         kicad::Project p;
-        p.net_settings = kicad::NetSettings{};
+        p.net_settings = kicad::project::NetSettings{};
         p.net_settings->extra = kicad::Json::array();
         const auto r = kicad::serialize_project(p);
         REQUIRE(!r);
@@ -224,9 +224,9 @@ TEST_CASE("validation: writer rejects invalid models") {
     }
     {
         kicad::Project p;
-        p.board = kicad::BoardSettings{};
-        p.board->design_settings = kicad::DesignSettings{};
-        p.board->design_settings->rules = kicad::DesignRules{};
+        p.board = kicad::project::BoardSettings{};
+        p.board->design_settings = kicad::project::DesignSettings{};
+        p.board->design_settings->rules = kicad::project::DesignRules{};
         p.board->design_settings->rules->min_limits["clearance"] = 0.1;
         const auto r = kicad::serialize_project(p);
         REQUIRE(!r);
@@ -255,7 +255,7 @@ TEST_CASE("validation: version handling on write") {
     CHECK(group_refused.error().message.starts_with("/net_settings/meta/version:"));
     const auto downgraded = kicad::project_to_json(*newer_group, kicad::WriteOptions{.allow_version_downgrade = true});
     REQUIRE_OK(downgraded);
-    CHECK((*downgraded)["net_settings"]["meta"]["version"] == kicad::versions::net_settings);
+    CHECK((*downgraded)["net_settings"]["meta"]["version"] == kicad::project::versions::net_settings);
 }
 
 TEST_CASE("validation: values are not range-checked beyond the specification") {

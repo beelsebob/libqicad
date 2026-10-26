@@ -8,7 +8,7 @@
 
 #include "kicad/drawing.hpp"
 
-namespace kicad {
+namespace kicad::schematic {
 
     /// `(path UUID-PATH (reference R) (unit N) [(variant ...)]...)` under a
     /// symbol's `instances`.  Variant lists are kept verbatim in `extra` (with
@@ -56,4 +56,4 @@ namespace kicad {
         friend bool operator==(const LegacySymbolInstance&, const LegacySymbolInstance&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::schematic

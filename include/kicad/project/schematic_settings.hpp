@@ -11,7 +11,7 @@
 
 #include "kicad/common.hpp"
 
-namespace kicad {
+namespace kicad::project {
 
     /// `schematic.top_level_sheets[]`
     struct TopLevelSheet {
@@ -121,4 +121,4 @@ namespace kicad {
         friend bool operator==(const SchematicSettings&, const SchematicSettings&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::project

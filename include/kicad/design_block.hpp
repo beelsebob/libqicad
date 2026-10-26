@@ -48,7 +48,7 @@ namespace kicad {
     /// A design block's contents.  Its name is not stored in it: it is the name of
     /// the directory it is read from or written to.
     struct DesignBlock {
-        DesignBlockMetadata metadata;
+        design_block::Metadata metadata;
         /// `NAME.kicad_sch`: present when the block offers a schematic.
         std::optional<Schematic> schematic;
         /// `NAME.kicad_pcb`: present when the block offers a board.

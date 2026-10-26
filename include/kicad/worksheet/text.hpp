@@ -10,10 +10,10 @@
 #include "kicad/worksheet/coordinate.hpp"
 #include "kicad/worksheet/item_base.hpp"
 
-namespace kicad {
+namespace kicad::worksheet {
 
     /// `(font ...)` of a text item.  Absent members fall back to the setup.
-    struct WorksheetFont {
+    struct Font {
         std::optional<std::string> face;   ///< `(face TEXT)`
         std::optional<Size> size;          ///< `(size WIDTH HEIGHT)`; else setup text size
         std::optional<double> line_width;  ///< `(linewidth W)`; else setup text line width
@@ -25,17 +25,17 @@ namespace kicad {
         /// True when nothing is set (no `font` list is written).
         [[nodiscard]] bool empty() const noexcept { return !face && !size && !line_width && !bold && !italic && !color && extra.empty(); }
 
-        friend bool operator==(const WorksheetFont&, const WorksheetFont&) = default;
+        friend bool operator==(const Font&, const Font&) = default;
     };
 
     /// `(tbtext TEXT ...)`.  Text holds `${VARIABLE}` references (ISSUE_DATE,
     /// REVISION, TITLE, COMMENT1..COMMENT9, #, ##, ...) which the consuming
     /// document expands; they are kept as written.
-    struct WorksheetText : WorksheetItemBase {
+    struct Text : ItemBase {
         std::string text;
         /// Strict writing requires it; reading accepts it omitted.
-        std::optional<WorksheetCoordinate> pos;
-        WorksheetFont font;
+        std::optional<Coordinate> pos;
+        Font font;
         /// `(justify ...)`, resolved: the default is left and vertically centred,
         /// and only the members differing from it are written.
         HorizontalJustify horizontal = HorizontalJustify::Left;
@@ -49,7 +49,7 @@ namespace kicad {
         /// absent means 1.
         std::optional<std::int64_t> increment_label;
 
-        friend bool operator==(const WorksheetText&, const WorksheetText&) = default;
+        friend bool operator==(const Text&, const Text&) = default;
     };
 
     /// Text from before 20210606 converted to the current notation.  First the
@@ -63,6 +63,6 @@ namespace kicad {
     /// sequence is consumed: `%` with the character after it (`%C` with the
     /// character after that too, so `%C9` and `%Cx` are dropped), or a final lone
     /// `%`.
-    [[nodiscard]] std::string convert_legacy_worksheet_text(std::string_view text);
+    [[nodiscard]] std::string convert_legacy_text(std::string_view text);
 
-}  // namespace kicad
+}  // namespace kicad::worksheet

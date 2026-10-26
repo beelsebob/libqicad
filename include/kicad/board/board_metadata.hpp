@@ -7,7 +7,7 @@
 
 #include "kicad/drawing.hpp"
 
-namespace kicad {
+namespace kicad::board {
 
     struct GeneralSettings {
         std::optional<double> thickness;
@@ -18,11 +18,11 @@ namespace kicad {
     };
 
     /// Board-level `(property NAME VALUE)`.
-    struct BoardProperty {
+    struct Property {
         std::string name;
         std::string value;
 
-        friend bool operator==(const BoardProperty&, const BoardProperty&) = default;
+        friend bool operator==(const Property&, const Property&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::board

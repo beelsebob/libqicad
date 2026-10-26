@@ -5,7 +5,7 @@
 #include <optional>
 #include <string>
 
-namespace kicad {
+namespace kicad::symbol_library {
 
     /// `(host eeschema [HOST-VERSION])`: the producer record of files before
     /// 20200827.
@@ -16,4 +16,4 @@ namespace kicad {
         friend bool operator==(const LegacyHost&, const LegacyHost&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::symbol_library

@@ -6,7 +6,7 @@
 
 #include "kicad/common.hpp"
 
-namespace kicad {
+namespace kicad::project {
 
     /// `libraries`: library nicknames in user-preferred order.
     struct LibrarySettings {
@@ -26,4 +26,4 @@ namespace kicad {
         friend bool operator==(const CvpcbSettings&, const CvpcbSettings&) = default;
     };
 
-}  // namespace kicad
+}  // namespace kicad::project

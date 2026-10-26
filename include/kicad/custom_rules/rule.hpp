@@ -5,15 +5,16 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include "kicad/custom_rules/constraint.hpp"
 #include "kicad/drawing.hpp"
 #include "kicad/sexpr.hpp"
 
-namespace kicad {
+namespace kicad::custom_rules {
 
-    enum class DrcLayerKind {
+    enum class LayerKind {
         Outer,  ///< `(layer outer)`: the two outer copper layers.
         Inner,  ///< `(layer inner)`: every internal copper layer.
         Named,  ///< `(layer "NAME")`: one named board layer.
@@ -21,20 +22,20 @@ namespace kicad {
 
     /// A rule's `(layer ...)` selector.  `name` is used only by Named.  An
     /// unquoted `outer`/`inner` is the keyword; a quoted one is a layer name.
-    struct DrcLayerSelector {
-        DrcLayerKind kind = DrcLayerKind::Named;
+    struct LayerSelector {
+        LayerKind kind = LayerKind::Named;
         std::string name;
 
-        friend bool operator==(const DrcLayerSelector&, const DrcLayerSelector&) = default;
+        friend bool operator==(const LayerSelector&, const LayerSelector&) = default;
     };
 
-    enum class DrcSeverity {
+    enum class Severity {
         Error,
         Warning,
         Ignore,
         Exclusion
     };
-    [[nodiscard]] std::string_view to_string(DrcSeverity value) noexcept;
+    [[nodiscard]] std::string_view to_string(Severity value) noexcept;
 
     /// `(rule NAME CLAUSE ...)`.  The name is a diagnostic label, not an
     /// identifier (duplicates are allowed).  A missing condition means the rule
@@ -44,28 +45,33 @@ namespace kicad {
     /// and only it is kept.
     /// Comments before a constraint belong to that constraint; other comments in
     /// the rule are kept in `extra`.
-    struct DrcRule {
+    struct Rule {
         std::string name;
         std::optional<std::string> condition;
-        std::optional<DrcLayerSelector> layer;
-        std::optional<DrcSeverity> severity;
+        std::optional<LayerSelector> layer;
+        std::optional<Severity> severity;
         /// At most one constraint of each type.
-        std::vector<DrcConstraint> constraints;
+        std::vector<Constraint> constraints;
         Extra extra;
 
-        friend bool operator==(const DrcRule&, const DrcRule&) = default;
+        friend bool operator==(const Rule&, const Rule&) = default;
     };
 
     /// A rule that uses project text variables (`${NAME}`; the `${Class:name}`
     /// component-class selector does not count).  KiCad expands them before it
     /// parses the rules, so the rule cannot be validated without them: it is kept
     /// exactly as written and written back unchanged.
-    struct DrcUnexpandedRule {
+    struct UnexpandedRule {
         sexpr::List rule;
         /// The variable names, in order of first use.
         std::vector<std::string> variables;
 
-        friend bool operator==(const DrcUnexpandedRule&, const DrcUnexpandedRule&) = default;
+        friend bool operator==(const UnexpandedRule&, const UnexpandedRule&) = default;
     };
 
-}  // namespace kicad
+    /// A rule, a rule kept unexpanded, or a node kept as it is: a comment, or
+    /// (when read leniently) a top-level form or rule that could not be
+    /// interpreted.
+    using Item = std::variant<Rule, UnexpandedRule, sexpr::Node>;
+
+}  // namespace kicad::custom_rules

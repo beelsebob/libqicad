@@ -17,7 +17,7 @@
 //    root, are applied in order on top of each other).
 //  * Legacy input (the `page_layout` root, read as version 0, and the
 //    `drawing_sheet` root) is converted: text older than
-//    wks_versions::first_versioned has its paired-tilde overbars and percent
+//    worksheet::versions::first_versioned has its paired-tilde overbars and percent
 //    substitutions converted, and hexadecimal `pngdata` bitmaps are decoded.
 //    Writing always produces the current `kicad_wks` form.
 #pragma once
@@ -25,11 +25,11 @@
 #include <cstdint>
 #include <optional>
 #include <string>
-#include <variant>
 #include <vector>
 
 #include "kicad/sexpr.hpp"
 #include "kicad/worksheet/coordinate.hpp"
+#include "kicad/worksheet/item.hpp"
 #include "kicad/worksheet/item_base.hpp"
 #include "kicad/worksheet/setup.hpp"
 #include "kicad/worksheet/shapes.hpp"
@@ -38,22 +38,19 @@
 
 namespace kicad {
 
-    /// A typed item, or (when read leniently) an unknown root child kept as it is.
-    using WorksheetItem = std::variant<WorksheetLine, WorksheetRect, WorksheetPolygon, WorksheetBitmap, WorksheetText, sexpr::Node>;
-
     /// A whole `.kicad_wks` document.
     struct Worksheet {
         /// The root it was read from (always written as `kicad_wks`).
-        WorksheetRoot root = WorksheetRoot::KicadWks;
+        worksheet::Root root = worksheet::Root::KicadWks;
         /// The declared version (0 for `page_layout`); always written as
-        /// wks_versions::current.
-        std::int64_t version = wks_versions::current;
+        /// worksheet::versions::current.
+        std::int64_t version = worksheet::versions::current;
         /// The producer recorded in the file read.  A writer must identify
         /// itself, so "kicad_rw" and this library's version are always written.
         std::optional<std::string> generator;
         std::optional<std::string> generator_version;
-        WorksheetSetup setup;
-        std::vector<WorksheetItem> items;
+        worksheet::Setup setup;
+        std::vector<worksheet::Item> items;
 
         /// An empty worksheet with the default setup.
         [[nodiscard]] static Worksheet make_new();
