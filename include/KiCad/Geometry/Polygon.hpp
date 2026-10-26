@@ -6,6 +6,8 @@
 #include <type_traits>
 #include <vector>
 
+#include "KiCad/Geometry/Matrix.hpp"
+#include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Geometry/Vector.hpp"
 
 namespace kicad::geometry {
@@ -34,6 +36,22 @@ namespace kicad::geometry {
                 twice += static_cast<Real>(a.x()) * static_cast<Real>(b.y()) - static_cast<Real>(b.x()) * static_cast<Real>(a.y());
             }
             return twice / 2;
+        }
+
+        /// Move every point by `matrix` (see Transform.hpp).  A transform
+        /// that mirrors reverses the turn of the points, and so the sign of
+        /// signedArea().
+        void transform(const Matrix<3, 3, T>& matrix) noexcept {
+            for (auto& point : points) {
+                point = transformPoint(matrix, point);
+            }
+        }
+
+        /// This polygon with every point moved by `matrix`.
+        [[nodiscard]] Polygon transformed(const Matrix<3, 3, T>& matrix) const {
+            Polygon out = *this;
+            out.transform(matrix);
+            return out;
         }
 
         friend bool operator==(const Polygon&, const Polygon&) = default;

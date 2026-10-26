@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <type_traits>
 
+#include "KiCad/Geometry/Matrix.hpp"
+#include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Geometry/Vector.hpp"
 
 namespace kicad::geometry {
@@ -28,6 +30,19 @@ namespace kicad::geometry {
 
         /// The distance from start to end.
         [[nodiscard]] Real length() const noexcept { return direction().magnitude(); }
+
+        /// Move both ends by `matrix` (see Transform.hpp).
+        constexpr void transform(const Matrix<N + 1, N + 1, T>& matrix) noexcept {
+            start = transformPoint(matrix, start);
+            end = transformPoint(matrix, end);
+        }
+
+        /// This segment with both ends moved by `matrix`.
+        [[nodiscard]] constexpr Line transformed(const Matrix<N + 1, N + 1, T>& matrix) const noexcept {
+            Line out = *this;
+            out.transform(matrix);
+            return out;
+        }
 
         friend constexpr bool operator==(const Line&, const Line&) noexcept = default;
     };
