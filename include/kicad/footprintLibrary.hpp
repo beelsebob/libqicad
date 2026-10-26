@@ -19,6 +19,8 @@
 // read whatever their names.
 #pragma once
 
+#include <filesystem>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -70,6 +72,44 @@ namespace kicad {
         /// The item with exactly this name, or nullptr.
         [[nodiscard]] const footprintLibrary::Item* find(std::string_view name) const;
         [[nodiscard]] footprintLibrary::Item* find(std::string_view name);
+
+        // --- reading and writing --------------------------------------------------
+        //
+        // Every member is read and written as a
+        // standalone .kicad_mod file, with the rules of Footprint.  `name` arguments are item
+        // names (file-name stems), never paths: a name that is empty, `.`, `..`, or
+        // contains a path separator or NUL fails with ErrorCode::InvalidArgument.
+
+        /// Create an empty library directory (and any missing parents).  The name
+        /// must end in ".pretty".  An existing directory is accepted as it is.
+        [[nodiscard]] static Result<void> create(const std::filesystem::path& directory);
+
+        /// The members of a library directory, sorted by name, without reading them.
+        [[nodiscard]] static Result<std::vector<footprintLibrary::Member>> list(const std::filesystem::path& directory);
+
+        /// Read every member.  Strictly, the first member that cannot be read fails
+        /// the whole read, with an error naming it.  In lenient mode reading is
+        /// best-effort: such members are reported in FootprintLibrary::failures,
+        /// and the diagnostics hold those of the members read (each naming its
+        /// file) plus a DuplicateEntry portability warning for every group of member
+        /// names that differ only in the case of ASCII letters (valid, distinct
+        /// items that cannot coexist on a case-insensitive filesystem).
+        [[nodiscard]] static Result<FootprintLibrary> read(const std::filesystem::path& directory);
+        [[nodiscard]] static Result<ReadResult<FootprintLibrary>> read(const std::filesystem::path& directory, const ReadOptions& options);
+
+        /// Read the item named exactly `name` (case-sensitively).  A missing item is
+        /// an ErrorCode::IoError.
+        [[nodiscard]] static Result<Footprint> readItem(const std::filesystem::path& directory, std::string_view name);
+        [[nodiscard]] static Result<ReadResult<Footprint>> readItem(const std::filesystem::path& directory, std::string_view name, const ReadOptions& options);
+
+        /// Delete one item's member file, found as by FootprintLibrary::readItem.
+        [[nodiscard]] static Result<void> deleteItem(const std::filesystem::path& directory, std::string_view name);
+
+        /// Delete a library directory with its members.  Unless
+        /// `removeNonMembers` is set, a directory that also holds anything other
+        /// than member files (subdirectories, other files, links to either) is left
+        /// untouched and the call fails with ErrorCode::InvalidArgument listing them.
+        [[nodiscard]] static Result<void> deleteLibrary(const std::filesystem::path& directory, bool removeNonMembers = false);
 
         friend bool operator==(const FootprintLibrary&, const FootprintLibrary&) = default;
 

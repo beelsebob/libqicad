@@ -13,7 +13,10 @@
 //    picoseconds.
 #pragma once
 
+#include <filesystem>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -120,6 +123,34 @@ namespace kicad {
         [[nodiscard]] const project::Legacy& _legacy() const noexcept { return _legacyFields; }
 
         [[nodiscard]] project::Legacy& _legacy() noexcept { return _legacyFields; }
+
+        // --- reading and writing --------------------------------------------------
+
+        /// Parse JSON text (comments permitted) into a Project, strictly.
+        [[nodiscard]] static Result<Project> parse(std::string_view text);
+        [[nodiscard]] static Result<ReadResult<Project>> parse(std::string_view text, const ReadOptions& options);
+
+        /// Interpret an already-parsed JSON document as a Project.
+        [[nodiscard]] static Result<ReadResult<Project>> fromJson(const Json& document, const ReadOptions& options = {});
+
+        /// Read a file whose name ends in ".kicad_pro".
+        [[nodiscard]] static Result<Project> read(const std::filesystem::path& path);
+        [[nodiscard]] static Result<ReadResult<Project>> read(const std::filesystem::path& path, const ReadOptions& options);
+
+        /// Build the JSON document for a Project (validated per options).
+        [[nodiscard]] Result<Json> toJson(const WriteOptions& options = {}) const;
+
+        /// Serialize a Project to standards-compliant JSON text.
+        [[nodiscard]] Result<std::string> serialize(const WriteOptions& options = {}) const;
+
+        /// Write a Project atomically to a file whose name ends in ".kicad_pro".
+        /// `meta.filename` is set to the file name.  An existing file with a newer
+        /// schema version is not overwritten unless options allow the downgrade.
+        [[nodiscard]] Result<void> write(const std::filesystem::path& path, const WriteOptions& options = {}) const;
+
+        /// Every problem that strict writing would report for this Project (an
+        /// empty vector means the project is valid).
+        [[nodiscard]] std::vector<Error> validate() const;
 
         friend bool operator==(const Project&, const Project&) = default;
 

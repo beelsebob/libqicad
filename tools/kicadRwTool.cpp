@@ -80,7 +80,7 @@ namespace {
     /// Reads the library at `input`; writes its items into `output` when given.
     /// Returns success: members that could not be read (lenient mode) are failures.
     bool processLibrary(const fs::path& input, const std::optional<fs::path>& output, const kicad::ReadOptions& options) {
-        auto result = kicad::readFootprintLibrary(input, options);
+        auto result = kicad::FootprintLibrary::read(input, options);
         if (!result) {
             printError(input, result.error());
             return false;
@@ -103,14 +103,14 @@ namespace {
         }
         std::error_code ec;
         if (!fs::is_directory(*output, ec)) {
-            if (auto created = kicad::createFootprintLibrary(*output); !created) {
+            if (auto created = kicad::FootprintLibrary::create(*output); !created) {
                 printError(*output, created.error());
                 return false;
             }
         }
         const kicad::WriteOptions writeOptions{.validation = options.validation};
         for (const auto& item : result->value.items()) {
-            if (auto written = kicad::writeFootprintLibraryItem(*output, item.name, item.file, writeOptions); !written) {
+            if (auto written = item.file.writeToLibrary(*output, item.name, writeOptions); !written) {
                 printError(*output, written.error());
                 ok = false;
             }
@@ -125,7 +125,7 @@ namespace {
     /// given.  Returns success: members that could not be read (lenient mode) are
     /// failures.
     bool processSymbolDirectory(const fs::path& input, const std::optional<fs::path>& output, const kicad::ReadOptions& options) {
-        auto result = kicad::readSymbolLibraryDirectory(input, options);
+        auto result = kicad::SymbolLibraryDirectory::read(input, options);
         if (!result) {
             printError(input, result.error());
             return false;
@@ -149,13 +149,13 @@ namespace {
         }
         std::error_code ec;
         if (!fs::is_directory(*output, ec)) {
-            if (auto created = kicad::createSymbolLibraryDirectory(*output); !created) {
+            if (auto created = kicad::SymbolLibraryDirectory::create(*output); !created) {
                 printError(*output, created.error());
                 return false;
             }
         }
         const kicad::WriteOptions writeOptions{.validation = options.validation};
-        if (auto written = kicad::writeSymbolLibraryDirectory(*output, result->value, writeOptions); !written) {
+        if (auto written = result->value.write(*output, writeOptions); !written) {
             printError(*output, written.error());
             return false;
         }
@@ -180,7 +180,7 @@ namespace {
 
     /// Reads the design block at `input`; writes it as `output` when given.
     bool processDesignBlock(const fs::path& input, const std::optional<fs::path>& output, const kicad::ReadOptions& options) {
-        auto result = kicad::readDesignBlock(input, options);
+        auto result = kicad::DesignBlock::read(input, options);
         if (!result) {
             printError(input, result.error());
             return false;
@@ -200,7 +200,7 @@ namespace {
         const std::string name = directoryName(*output).stem().string();
         const fs::path library = output->has_filename() ? output->parent_path() : output->parent_path().parent_path();
         const kicad::WriteOptions writeOptions{.validation = options.validation};
-        if (auto written = kicad::writeDesignBlock(library.empty() ? fs::path(".") : library, name, result->value.block, writeOptions); !written) {
+        if (auto written = result->value.block.writeToLibrary(library.empty() ? fs::path(".") : library, name, writeOptions); !written) {
             printError(*output, written.error());
             return false;
         }
@@ -212,7 +212,7 @@ namespace {
     /// when given.  Returns success: blocks that could not be read, or only in
     /// part (lenient mode), are failures and are not written.
     bool processDesignBlockLibrary(const fs::path& input, const std::optional<fs::path>& output, const kicad::ReadOptions& options) {
-        auto result = kicad::readDesignBlockLibrary(input, options);
+        auto result = kicad::DesignBlockLibrary::read(input, options);
         if (!result) {
             printError(input, result.error());
             return false;
@@ -241,7 +241,7 @@ namespace {
         }
         std::error_code ec;
         if (!fs::is_directory(*output, ec)) {
-            if (auto created = kicad::createDesignBlockLibrary(*output); !created) {
+            if (auto created = kicad::DesignBlockLibrary::create(*output); !created) {
                 printError(*output, created.error());
                 return false;
             }
@@ -251,7 +251,7 @@ namespace {
             if (!item.problems.empty()) {
                 continue;
             }
-            if (auto written = kicad::writeDesignBlock(*output, item.name, item.block, writeOptions); !written) {
+            if (auto written = item.block.writeToLibrary(*output, item.name, writeOptions); !written) {
                 printError(*output, written.error());
                 ok = false;
             }
@@ -278,62 +278,62 @@ namespace {
         }
         if (const auto kind = kicad::libraryTable::kindOf(input)) {
             return processFile<kicad::LibraryTable>(
-                input, output, options, [kind](const fs::path& p, const kicad::ReadOptions& o) { return kicad::readLibraryTable(p, *kind, o); },
-                [](const fs::path& p, const kicad::LibraryTable& v, const kicad::WriteOptions& o) { return kicad::writeLibraryTable(p, v, o); });
+                input, output, options, [kind](const fs::path& p, const kicad::ReadOptions& o) { return kicad::LibraryTable::read(p, *kind, o); },
+                [](const fs::path& p, const kicad::LibraryTable& v, const kicad::WriteOptions& o) { return v.write(p, o); });
         }
         const auto extension = input.extension();
         if (extension == ".kicad_pro") {
             return processFile<kicad::Project>(
-                input, output, options, [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::readProject(p, o); },
-                [](const fs::path& p, const kicad::Project& v, const kicad::WriteOptions& o) { return kicad::writeProject(p, v, o); });
+                input, output, options, [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::Project::read(p, o); },
+                [](const fs::path& p, const kicad::Project& v, const kicad::WriteOptions& o) { return v.write(p, o); });
         }
         if (extension == ".kicad_prl") {
             return processFile<kicad::LocalState>(
-                input, output, options, [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::readLocalState(p, o); },
-                [](const fs::path& p, const kicad::LocalState& v, const kicad::WriteOptions& o) { return kicad::writeLocalState(p, v, o); });
+                input, output, options, [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::LocalState::read(p, o); },
+                [](const fs::path& p, const kicad::LocalState& v, const kicad::WriteOptions& o) { return v.write(p, o); });
         }
         if (extension == ".kicad_pcb") {
             return processFile<kicad::Board>(
-                input, output, options, [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::readBoard(p, o); },
-                [](const fs::path& p, const kicad::Board& v, const kicad::WriteOptions& o) { return kicad::writeBoard(p, v, o); });
+                input, output, options, [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::Board::read(p, o); },
+                [](const fs::path& p, const kicad::Board& v, const kicad::WriteOptions& o) { return v.write(p, o); });
         }
         if (extension == ".kicad_mod") {
             return processFile<kicad::Footprint>(
-                input, output, options, [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::readFootprint(p, o); },
+                input, output, options, [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::Footprint::read(p, o); },
                 [](const fs::path& p, const kicad::Footprint& v, kicad::WriteOptions o) {
                     o.keepBoardInstanceData = true;
-                    return kicad::writeFootprint(p, v, o);
+                    return v.write(p, o);
                 });
         }
         if (extension == ".kicad_sch") {
             return processFile<kicad::Schematic>(
-                input, output, options, [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::readSchematic(p, o); },
-                [](const fs::path& p, const kicad::Schematic& v, const kicad::WriteOptions& o) { return kicad::writeSchematic(p, v, o); });
+                input, output, options, [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::Schematic::read(p, o); },
+                [](const fs::path& p, const kicad::Schematic& v, const kicad::WriteOptions& o) { return v.write(p, o); });
         }
         if (extension == ".kicad_sym") {
             return processFile<kicad::SymbolLibrary>(
-                input, output, options, [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::readSymbolLibrary(p, o); },
-                [](const fs::path& p, const kicad::SymbolLibrary& v, const kicad::WriteOptions& o) { return kicad::writeSymbolLibrary(p, v, o); });
+                input, output, options, [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::SymbolLibrary::read(p, o); },
+                [](const fs::path& p, const kicad::SymbolLibrary& v, const kicad::WriteOptions& o) { return v.write(p, o); });
         }
         if (extension == ".kicad_dru") {
             return processFile<kicad::CustomRules>(
-                input, output, options, [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::readCustomRules(p, o); },
-                [](const fs::path& p, const kicad::CustomRules& v, const kicad::WriteOptions& o) { return kicad::writeCustomRules(p, v, o); });
+                input, output, options, [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::CustomRules::read(p, o); },
+                [](const fs::path& p, const kicad::CustomRules& v, const kicad::WriteOptions& o) { return v.write(p, o); });
         }
         if (extension == ".kicad_wks") {
             return processFile<kicad::Worksheet>(
-                input, output, options, [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::readWorksheet(p, o); },
-                [](const fs::path& p, const kicad::Worksheet& v, const kicad::WriteOptions& o) { return kicad::writeWorksheet(p, v, o); });
+                input, output, options, [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::Worksheet::read(p, o); },
+                [](const fs::path& p, const kicad::Worksheet& v, const kicad::WriteOptions& o) { return v.write(p, o); });
         }
         if (extension == ".kicad_jobset") {
             return processFile<kicad::Jobset>(
-                input, output, options, [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::readJobset(p, o); },
-                [](const fs::path& p, const kicad::Jobset& v, const kicad::WriteOptions& o) { return kicad::writeJobset(p, v, o); });
+                input, output, options, [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::Jobset::read(p, o); },
+                [](const fs::path& p, const kicad::Jobset& v, const kicad::WriteOptions& o) { return v.write(p, o); });
         }
         if (extension == ".kicad_dbl") {
             return processFile<kicad::DatabaseLibrary>(
-                input, output, options, [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::readDatabaseLibrary(p, o); },
-                [](const fs::path& p, const kicad::DatabaseLibrary& v, const kicad::WriteOptions& o) { return kicad::writeDatabaseLibrary(p, v, o); });
+                input, output, options, [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::DatabaseLibrary::read(p, o); },
+                [](const fs::path& p, const kicad::DatabaseLibrary& v, const kicad::WriteOptions& o) { return v.write(p, o); });
         }
         std::cerr << input.string()
                   << ": not a .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_mod, .kicad_sch, .kicad_sym, .kicad_dru, "

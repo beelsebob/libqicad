@@ -25,7 +25,7 @@
 #include "detail/sexprIo.hpp"
 #include "detail/unrecognized.hpp"
 #include "detail/writer.hpp"
-#include "kicad/io.hpp"
+#include "kicad/kicad.hpp"
 
 namespace kicad {
 
@@ -801,7 +801,7 @@ namespace kicad {
         return bindWorksheet(document, options);
     }
 
-    Result<ReadResult<Worksheet>> parseWorksheet(std::string_view text, const ReadOptions& options) {
+    Result<ReadResult<Worksheet>> Worksheet::parse(std::string_view text, const ReadOptions& options) {
         if (text.starts_with("\xEF\xBB\xBF")) {
             text.remove_prefix(3);  // UTF-8 byte-order mark
         }
@@ -812,11 +812,11 @@ namespace kicad {
         return bindWorksheet(*document, options);
     }
 
-    Result<Worksheet> parseWorksheet(std::string_view text) {
-        return stripDiagnostics(parseWorksheet(text, ReadOptions{}));
+    Result<Worksheet> Worksheet::parse(std::string_view text) {
+        return stripDiagnostics(Worksheet::parse(text, ReadOptions{}));
     }
 
-    Result<ReadResult<Worksheet>> readWorksheet(const std::filesystem::path& path, const ReadOptions& options) {
+    Result<ReadResult<Worksheet>> Worksheet::read(const std::filesystem::path& path, const ReadOptions& options) {
         if (path.extension() != ".kicad_wks") {
             return std::unexpected(Error{ErrorCode::InvalidFileName, quoted(path) + ": file name must end in \".kicad_wks\""});
         }
@@ -824,15 +824,15 @@ namespace kicad {
         if (!text) {
             return std::unexpected(text.error());
         }
-        auto result = parseWorksheet(*text, options);
+        auto result = Worksheet::parse(*text, options);
         if (!result) {
             return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
         }
         return result;
     }
 
-    Result<Worksheet> readWorksheet(const std::filesystem::path& path) {
-        return stripDiagnostics(readWorksheet(path, ReadOptions{}));
+    Result<Worksheet> Worksheet::read(const std::filesystem::path& path) {
+        return stripDiagnostics(Worksheet::read(path, ReadOptions{}));
     }
 
     // --- writing ---------------------------------------------------------------------
@@ -1096,7 +1096,8 @@ namespace kicad {
         return nodes;
     }
 
-    Result<std::string> serializeWorksheet(const Worksheet& worksheet, const WriteOptions& options) {
+    Result<std::string> Worksheet::serialize(const WriteOptions& options) const {
+        const auto& worksheet = *this;
         auto nodes = worksheetToSexpr(worksheet, options);
         if (!nodes) {
             return std::unexpected(nodes.error());
@@ -1104,16 +1105,17 @@ namespace kicad {
         return sexpr::write(*nodes, sexpr::WriteStyle{.indent = options.indent});
     }
 
-    Result<void> writeWorksheet(const std::filesystem::path& path, const Worksheet& worksheet, const WriteOptions& options) {
+    Result<void> Worksheet::write(const std::filesystem::path& path, const WriteOptions& options) const {
+        const auto& worksheet = *this;
         if (path.extension() != ".kicad_wks") {
             return std::unexpected(Error{ErrorCode::InvalidFileName, quoted(path) + ": file name must end in \".kicad_wks\""});
         }
-        auto text = serializeWorksheet(worksheet, options);
+        auto text = worksheet.serialize(options);
         if (!text) {
             return std::unexpected(text.error());
         }
         const auto existingVersion = [](const fs::path& p) -> std::optional<std::int64_t> {
-            const auto existing = readWorksheet(p, ReadOptions{.validation = Validation::Lenient});
+            const auto existing = Worksheet::read(p, ReadOptions{.validation = Validation::Lenient});
             return existing ? std::optional(existing->value.version()) : std::nullopt;
         };
         if (auto error =
@@ -1123,11 +1125,12 @@ namespace kicad {
         // An ordinary save keeps the existing file's layout.
         const std::string written =
             detail::layout::preservingText(path, std::move(*text), options, detail::layout::sexprSyntax(),
-                                           detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return parseWorksheet(t, o); }));
+                                           detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return Worksheet::parse(t, o); }));
         return detail::writeFileAtomically(path, written);
     }
 
-    std::vector<Error> validateWorksheet(const Worksheet& worksheet) {
+    std::vector<Error> Worksheet::validate() const {
+        const auto& worksheet = *this;
         std::vector<Error> problems;
         if (auto error = versionProblem(worksheet.version(), false)) {
             problems.push_back(*error);

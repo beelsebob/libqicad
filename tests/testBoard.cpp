@@ -46,7 +46,7 @@ namespace {
     }
 
     void expectError(const std::string& text, kicad::ErrorCode code, const std::string& fragment) {
-        const auto result = kicad::parseBoard(text);
+        const auto result = kicad::Board::parse(text);
         if (result) {
             test::fail(__FILE__, __LINE__, "expected failure for: " + text);
             return;
@@ -61,7 +61,7 @@ namespace {
 }  // namespace
 
 TEST_CASE("board: full fixture parses with typed values") {
-    const auto parsed = kicad::parseBoard(fixture("full.kicad_pcb"));
+    const auto parsed = kicad::Board::parse(fixture("full.kicad_pcb"));
     REQUIRE_OK(parsed);
     const kicad::Board& b = *parsed;
 
@@ -194,7 +194,7 @@ TEST_CASE("board: setup and stackup") {
         "  (tenting front) (covering (front no) (back yes)) (capping no) (filling yes)\n"
         "  (aux_axis_origin 10 20) (grid_origin 1 2)\n"
         "  (pcbplotparams (outputdirectory \"gerbers/\")))";
-    const auto b = kicad::parseBoard(board(body));
+    const auto b = kicad::Board::parse(board(body));
     REQUIRE_OK(b);
     REQUIRE(b->setup() && b->setup()->stackup);
     const auto& setup = *b->setup();
@@ -222,13 +222,13 @@ TEST_CASE("board: setup and stackup") {
     CHECK((*setup.auxAxisOrigin == kicad::Point{10, 20}));
     CHECK_EQ(setup.extra.size(), 1U);
 
-    const auto out = kicad::serializeBoard(*b);
+    const auto out = b->serialize();
     REQUIRE_OK(out);
     const std::string flat = test::flat(*out);
     CHECK(flat.find("(thickness 0.1 locked) (material \"FR4\") (epsilon_r 4.5) (loss_tangent 0.02) addsublayer (thickness 0.2)") != std::string::npos);
     CHECK(flat.find("(tenting (front yes) (back no))") != std::string::npos);
     CHECK(flat.find("(edge_connector bevelled)") != std::string::npos);
-    const auto again = kicad::parseBoard(*out);
+    const auto again = kicad::Board::parse(*out);
     REQUIRE_OK(again);
     CHECK((again->setup() == b->setup()));
 
@@ -249,7 +249,7 @@ TEST_CASE("board: custom pad primitives and padstacks") {
         "      (layer \"Inner\" (shape roundrect) (size 0.8 0.8) (offset 0.1 0) (roundrect_rratio 0.25) (chamfer top_left) (zone_connect 2)\n"
         "        (thermal_bridge_width 0.3) (future 1))\n"
         "      (layer \"B.Cu\" (shape custom) (size 1 1) (primitives (gr_line (start 0 0) (end 1 0) (width 0.1)))))))";
-    const auto b = kicad::parseBoard(board(body));
+    const auto b = kicad::Board::parse(board(body));
     REQUIRE_OK(b);
     const auto fp = all_of<kicad::board::FootprintInstance>(b->items()).at(0);
     const auto pad = all_of<kicad::board::Pad>(fp.footprint.items()).at(0);
@@ -273,18 +273,18 @@ TEST_CASE("board: custom pad primitives and padstacks") {
     CHECK_EQ(inner.extra.size(), 1U);
     REQUIRE(!pad.padstack->layers[1].primitives.empty() && pad.padstack->layers[1].primitives.size() == 1U);
 
-    const auto out = kicad::serializeBoard(*b);
+    const auto out = b->serialize();
     REQUIRE_OK(out);
     const std::string flat = test::flat(*out);
     CHECK(flat.find("(gr_poly (pts (xy 0 0) (xy 1 0) (xy 1 1)) (width 0.1) (fill yes))") != std::string::npos);
     CHECK(flat.find("(gr_circle (end 0.5 0) (center 0 0) (stroke (width 0.2) (type solid)))") != std::string::npos);
     CHECK(flat.find("(padstack (mode front_inner_back) (layer \"Inner\" (shape roundrect) (size 0.8 0.8) (offset 0.1 0)") != std::string::npos);
-    const auto again = kicad::parseBoard(*out);
+    const auto again = kicad::Board::parse(*out);
     REQUIRE_OK(again);
     CHECK((all_of<kicad::board::Pad>(all_of<kicad::board::FootprintInstance>(again->items()).at(0).footprint.items()).at(0) == pad));
 
     // The simulation type is typed (and refused by the written format).
-    const auto sim = kicad::parseBoard(board("(footprint \"L:F\" (pad \"1\" smd rect (sim_electrical_type sink)))", "20261018"));
+    const auto sim = kicad::Board::parse(board("(footprint \"L:F\" (pad \"1\" smd rect (sim_electrical_type sink)))", "20261018"));
     REQUIRE_OK(sim);
     CHECK(all_of<kicad::board::Pad>(all_of<kicad::board::FootprintInstance>(sim->items()).at(0).footprint.items()).at(0).simElectricalType ==
           kicad::board::PadSimulationType::Sink);
@@ -313,7 +313,7 @@ TEST_CASE("board: text, tables, images, dimensions and other board items") {
         (generated (uuid "g") (type tuning_pattern) (name "Tuning") (layer "F.Cu") (corner_radius_percent 80) (members "s1" "s2"))
         (embedded_fonts no)
         (embedded_files (file (name "f.ttf") (type font) (data |AAAA|) (checksum "ABCD"))))";
-    const auto b = kicad::parseBoard(board(body));
+    const auto b = kicad::Board::parse(board(body));
     REQUIRE_OK(b);
     const auto text = all_of<kicad::board::Text>(b->items()).at(0);
     CHECK(text.knockout);
@@ -352,14 +352,14 @@ TEST_CASE("board: text, tables, images, dimensions and other board items") {
     REQUIRE(!b->embeddedFiles().empty() && b->embeddedFiles().size() == 1U);
     CHECK(std::get<kicad::EmbeddedFile>(b->embeddedFiles().at(0)).type == kicad::EmbeddedFileType::Font);
 
-    const auto out = kicad::serializeBoard(*b);
+    const auto out = b->serialize();
     REQUIRE_OK(out);
     const std::string flat = test::flat(*out);
     CHECK(flat.find("(layer \"F.SilkS\" knockout)") != std::string::npos);
     CHECK(flat.find("(generated (uuid \"g\") (type tuning_pattern) (name \"Tuning\") (layer \"F.Cu\") (corner_radius_percent 80) (members \"s1\" \"s2\"))") !=
           std::string::npos);
     CHECK(flat.find("(embedded_files (file (name \"f.ttf\") (type font) (data | AAAA |) (checksum \"ABCD\")))") != std::string::npos);
-    const auto again = kicad::parseBoard(*out);
+    const auto again = kicad::Board::parse(*out);
     REQUIRE_OK(again);
     CHECK((again->items() == b->items()));
     CHECK((again->embeddedFiles() == b->embeddedFiles()));
@@ -370,15 +370,15 @@ TEST_CASE("board: text, tables, images, dimensions and other board items") {
 }
 
 TEST_CASE("board: round trip is lossless") {
-    const auto first = kicad::parseBoard(fixture("full.kicad_pcb"));
+    const auto first = kicad::Board::parse(fixture("full.kicad_pcb"));
     REQUIRE_OK(first);
-    const auto text = kicad::serializeBoard(*first);
+    const auto text = first->serialize();
     REQUIRE_OK(text);
-    const auto second = kicad::parseBoard(*text);
+    const auto second = kicad::Board::parse(*text);
     REQUIRE_OK(second);
     CHECK(*first == *second);
     // Serializing again is stable.
-    const auto again = kicad::serializeBoard(*second);
+    const auto again = second->serialize();
     REQUIRE_OK(again);
     CHECK_EQ(*again, *text);
     CHECK(text->starts_with("# Hand-written test board"));
@@ -386,7 +386,7 @@ TEST_CASE("board: round trip is lossless") {
 }
 
 TEST_CASE("board: a 2022 board is converted to the current format") {
-    const auto parsed = kicad::parseBoard(fixture("legacy.kicad_pcb"));
+    const auto parsed = kicad::Board::parse(fixture("legacy.kicad_pcb"));
     REQUIRE_OK(parsed);
     const kicad::Board& b = *parsed;
     CHECK_EQ(b.version(), 20221018);  // the source version
@@ -433,7 +433,7 @@ TEST_CASE("board: a 2022 board is converted to the current format") {
     CHECK_EQ(all_of<kicad::board::Zone>(b.items()).at(0).net->name, std::string(""));  // net 0
     CHECK_EQ(*all_of<kicad::Group>(b.items()).at(0).uuid, kicad::Uuid("5A1B2C42"));    // from id
 
-    const auto out = kicad::serializeBoard(b);
+    const auto out = b.serialize();
     REQUIRE_OK(out);
     CHECK(out->find("(version 20260206)") != std::string::npos);  // upgraded on save
     CHECK(out->find("(version 20221018)") == std::string::npos);
@@ -447,7 +447,7 @@ TEST_CASE("board: a 2022 board is converted to the current format") {
     CHECK(out->find("(net 1 \"GND\")") != std::string::npos);  // the board definition
     CHECK(out->find("(locked yes)") != std::string::npos);
     CHECK(out->find("(id ") == std::string::npos);
-    const auto reread = kicad::parseBoard(*out);
+    const auto reread = kicad::Board::parse(*out);
     REQUIRE_OK(reread);
     // Converting again is the identity.
     kicad::Board expected = b;
@@ -456,7 +456,7 @@ TEST_CASE("board: a 2022 board is converted to the current format") {
 }
 
 TEST_CASE("board: a 2020 board converts page, module, legacy arcs and widths") {
-    const auto parsed = kicad::parseBoard(fixture("legacy_2020.kicad_pcb"));
+    const auto parsed = kicad::Board::parse(fixture("legacy_2020.kicad_pcb"));
     REQUIRE_OK(parsed);
     CHECK_EQ(parsed->paper()->name, std::string("A4"));                              // from page
     const auto fp = all_of<kicad::board::FootprintInstance>(parsed->items()).at(0);  // from module
@@ -482,23 +482,23 @@ TEST_CASE("board: a 2020 board converts page, module, legacy arcs and widths") {
     CHECK(fpArc.stroke->type == kicad::StrokeType::Solid);
     // Tracks keep their own width member.
     CHECK_EQ(*all_of<kicad::board::Segment>(parsed->items()).at(0).width, 0.25);
-    const auto out = kicad::serializeBoard(*parsed);
+    const auto out = parsed->serialize();
     REQUIRE_OK(out);
     CHECK(out->find("(paper \"A4\")") != std::string::npos);
     CHECK(out->find("(angle") == std::string::npos);
     CHECK(out->find("(mid 0.707107 0.707107)") != std::string::npos);
     CHECK(test::flat(*out).find("(stroke (width 0.1) (type solid))") != std::string::npos);
     // The width rule ends before 20211229, and a legacy graphic cannot have both.
-    const auto before = kicad::parseBoard(board("(gr_line (start 0 0) (end 1 0) (width 0.2))", "20211228"));
+    const auto before = kicad::Board::parse(board("(gr_line (start 0 0) (end 1 0) (width 0.2))", "20211228"));
     REQUIRE_OK(before);
     CHECK(all_of<kicad::board::Graphic>(before->items()).at(0).stroke->type == kicad::StrokeType::Solid);
-    const auto after = kicad::parseBoard(board("(gr_line (start 0 0) (end 1 0) (width 0.2))", "20211229"));
+    const auto after = kicad::Board::parse(board("(gr_line (start 0 0) (end 1 0) (width 0.2))", "20211229"));
     REQUIRE_OK(after);
     CHECK(!all_of<kicad::board::Graphic>(after->items()).at(0).stroke.has_value());
     expectError(board("(gr_line (start 0 0) (end 1 0) (width 0.2) (stroke (width 0.2)))", "20211228"), kicad::ErrorCode::DuplicateEntry,
                 "cannot also have (stroke");
     // The arc boundary is inclusive: 20210925 is still legacy, 20210926 is not.
-    CHECK(kicad::parseBoard(board("(gr_arc (start 0 0) (end 1 0) (angle 90))", "20210925")).has_value());
+    CHECK(kicad::Board::parse(board("(gr_arc (start 0 0) (end 1 0) (angle 90))", "20210925")).has_value());
     expectError(board("(gr_arc (start 0 0) (end 1 0) (angle 90))", "20210926"), kicad::ErrorCode::MissingRequiredField, "(mid ...)");
     expectError(board("(gr_arc (start 0 0) (mid 1 1) (end 1 0))", "20210925"), kicad::ErrorCode::InvalidValue, "legacy centre/start/angle");
 }
@@ -508,9 +508,9 @@ TEST_CASE("board: legacy forms are selected by the declared version") {
     expectError(board("(page A4)"), ErrorCode::InvalidValue, "spelling before format 20200512");
     expectError(board("(paper \"A4\")", "20200101"), ErrorCode::InvalidValue, "begins at format 20200512");
     // Either footprint spelling is accepted at any version, also unversioned.
-    CHECK(kicad::parseBoard(board("(module \"L:F\")")).has_value());
-    CHECK(kicad::parseBoard(board("(footprint \"L:F\")", "20201101")).has_value());
-    CHECK(kicad::parseBoard("(kicad_pcb (module \"L:F\"))").has_value());
+    CHECK(kicad::Board::parse(board("(module \"L:F\")")).has_value());
+    CHECK(kicad::Board::parse(board("(footprint \"L:F\")", "20201101")).has_value());
+    CHECK(kicad::Board::parse("(kicad_pcb (module \"L:F\"))").has_value());
     // Net references.
     expectError(board("(segment (start 0 0) (end 1 1) (net 1 \"GND\"))"), ErrorCode::InvalidDimensions, "segment[0]/net");
     expectError(board("(segment (start 0 0) (end 1 1) (net \"GND\"))", "20250101"), ErrorCode::TypeMismatch, "expected an integer");
@@ -518,30 +518,30 @@ TEST_CASE("board: legacy forms are selected by the declared version") {
     expectError(board("(footprint \"L:F\" (pad \"1\" smd rect (net 1)))", "20250101"), ErrorCode::InvalidDimensions, "(net CODE NAME)");
     expectError(board("(footprint \"L:F\" (pad \"1\" smd rect (net 1 \"VCC\")))", "20250101"), ErrorCode::InvalidValue, "is \"GND\" on the board");
     // A current board names nets; digits are a name, not a code.
-    const auto named = kicad::parseBoard(board("(segment (start 0 0) (end 1 1) (net 1))"));
+    const auto named = kicad::Board::parse(board("(segment (start 0 0) (end 1 1) (net 1))"));
     REQUIRE_OK(named);
     CHECK_EQ(all_of<kicad::board::Segment>(named->items()).at(0).net->name, std::string("1"));
     // Footprint placement: either form is accepted for recovery, and the
     // version chooses how the children are read.
-    const auto currentAt = kicad::parseBoard(board("(footprint \"L:F\" (at 1 2 90) (fp_text user \"t\" (at 0 0 90) (layer \"F.Fab\")))", "20260616"));
+    const auto currentAt = kicad::Board::parse(board("(footprint \"L:F\" (at 1 2 90) (fp_text user \"t\" (at 0 0 90) (layer \"F.Fab\")))", "20260616"));
     REQUIRE_OK(currentAt);
     const auto currentFp = all_of<kicad::board::FootprintInstance>(currentAt->items()).at(0);
     CHECK((currentFp.transform->translate == kicad::Point{1, 2}));
     CHECK_EQ(*all_of<kicad::board::FootprintText>(currentFp.footprint.items()).at(0).attributes.at->angle, 90.0);  // unchanged
     const auto legacyTransform =
-        kicad::parseBoard(board("(footprint \"L:F\" (transform (translate 1 2) (rotate 90) (scale 1 1)) (fp_text user \"t\" (at 0 0 90) "
-                                "(layer \"F.Fab\")))",
-                                "20250101"));
+        kicad::Board::parse(board("(footprint \"L:F\" (transform (translate 1 2) (rotate 90) (scale 1 1)) (fp_text user \"t\" (at 0 0 90) "
+                                  "(layer \"F.Fab\")))",
+                                  "20250101"));
     REQUIRE_OK(legacyTransform);
     const auto legacyFp = all_of<kicad::board::FootprintInstance>(legacyTransform->items()).at(0);
     CHECK_EQ(legacyFp.transform->rotate, 90.0);
     CHECK_EQ(*all_of<kicad::board::FootprintText>(legacyFp.footprint.items()).at(0).attributes.at->angle, 0.0);  // made relative
     // A legacy footprint's transform is kept exactly, scale included...
-    const auto scaled = kicad::parseBoard(board("(footprint \"L:F\" (transform (translate 0 0) (rotate 0) (scale 2 2)))", "20250101"));
+    const auto scaled = kicad::Board::parse(board("(footprint \"L:F\" (transform (translate 0 0) (rotate 0) (scale 2 2)))", "20250101"));
     REQUIRE_OK(scaled);
     CHECK((all_of<kicad::board::FootprintInstance>(scaled->items()).at(0).transform->scale == kicad::Point{2, 2}));
     // ...but `at` placement cannot express the scale, so it is not written.
-    const auto unscaled = kicad::serializeBoard(scaled.value());
+    const auto unscaled = scaled.value().serialize();
     REQUIRE(!unscaled);
     CHECK(unscaled.error().code == ErrorCode::ConversionRefused);
     expectError(board("(footprint \"L:F\" (at 0 0) (transform (translate 0 0) (rotate 0) (scale 1 1)))"), ErrorCode::DuplicateEntry, "not both");
@@ -550,13 +550,13 @@ TEST_CASE("board: legacy forms are selected by the declared version") {
 TEST_CASE("board: footprints are written with at placement in its frame") {
     using kicad::ErrorCode;
     // Read in the transform frame (20260616): children are footprint-relative.
-    const auto b = kicad::parseBoard(board(R"((footprint "L:F" (version 20260616)
+    const auto b = kicad::Board::parse(board(R"((footprint "L:F" (version 20260616)
         (transform (translate 10 20) (rotate 90) (scale 1 1))
         (fp_text user "t" (at 1 0 30) (layer "F.Fab"))
         (property "Value" "v" (at 0 0 0) (layer "F.Fab"))
         (zone (layer "F.Cu") (polygon (pts (xy 1 0) (xy 1 1) (xy 0 1))))))"));
     REQUIRE_OK(b);
-    const auto text = kicad::serializeBoard(*b, kicad::WriteOptions{.allowVersionDowngrade = true});
+    const auto text = b->serialize(kicad::WriteOptions{.allowVersionDowngrade = true});
     REQUIRE_OK(text);
     CHECK(text->find("(at 10 20 90)") != std::string::npos);
     CHECK(text->find("(at 1 0 120)") != std::string::npos);  // text angles become absolute
@@ -564,22 +564,22 @@ TEST_CASE("board: footprints are written with at placement in its frame") {
     CHECK(test::flat(*text).find("(xy 10 21) (xy 9 21) (xy 9 20)") != std::string::npos);  // zone in board coordinates
     CHECK(text->find("(version 20260616)") == std::string::npos);                          // the board version governs
     // Reading it back gives the same footprint (its own version aside).
-    const auto reread = kicad::parseBoard(*text);
+    const auto reread = kicad::Board::parse(*text);
     REQUIRE_OK(reread);
     auto fp = all_of<kicad::board::FootprintInstance>(b->items()).at(0);
     fp.footprint.version().reset();
     CHECK(all_of<kicad::board::FootprintInstance>(reread->items()).at(0) == fp);
 
     // A footprint newer than the written format is a downgrade.
-    const auto refused = kicad::serializeBoard(*b);
+    const auto refused = b->serialize();
     REQUIRE(!refused);
     CHECK(refused.error().code == ErrorCode::UnsupportedVersion);
 
     // Content whose frame under `at` is unspecified cannot be mapped.
-    const auto boxed = kicad::parseBoard(board(R"((footprint "L:F" (version 20260616)
+    const auto boxed = kicad::Board::parse(board(R"((footprint "L:F" (version 20260616)
         (transform (translate 10 20) (rotate 90) (scale 1 1)) (fp_text_box "x" (start 0 0) (end 1 1))))"));
     REQUIRE_OK(boxed);
-    const auto unmapped = kicad::serializeBoard(*boxed, kicad::WriteOptions{.allowVersionDowngrade = true});
+    const auto unmapped = boxed->serialize(kicad::WriteOptions{.allowVersionDowngrade = true});
     REQUIRE(!unmapped);
     CHECK(unmapped.error().code == ErrorCode::ConversionRefused);
     CHECK(unmapped.error().message.find("fp_text_box") != std::string::npos);
@@ -588,12 +588,12 @@ TEST_CASE("board: footprints are written with at placement in its frame") {
 TEST_CASE("board: later milestones are read but not written") {
     using kicad::ErrorCode;
     const auto expectRefused = [](const std::string& body, const std::string& what) {
-        const auto b = kicad::parseBoard(board(body, "20261018"));
+        const auto b = kicad::Board::parse(board(body, "20261018"));
         if (!b) {
             test::fail(__FILE__, __LINE__, "could not read: " + b.error().message);
             return;
         }
-        const auto r = kicad::serializeBoard(*b, kicad::WriteOptions{.validation = kicad::Validation::Lenient, .allowVersionDowngrade = true});
+        const auto r = b->serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient, .allowVersionDowngrade = true});
         if (r || r.error().code != ErrorCode::ConversionRefused || r.error().message.find(what) == std::string::npos) {
             test::fail(__FILE__, __LINE__, "expected a refusal mentioning " + what + " for: " + body);
         }
@@ -610,25 +610,25 @@ TEST_CASE("board: later milestones are read but not written") {
         "(rotation_angle 0)))",
         "20260508");
     // Without the later forms, a 20261018 board converts once downgrading is allowed.
-    const auto plain = kicad::parseBoard(board("(gr_line (start 0 0) (end 1 0))", "20261018"));
+    const auto plain = kicad::Board::parse(board("(gr_line (start 0 0) (end 1 0))", "20261018"));
     REQUIRE_OK(plain);
-    CHECK(!kicad::serializeBoard(*plain));
-    CHECK(kicad::serializeBoard(*plain, kicad::WriteOptions{.allowVersionDowngrade = true}).has_value());
+    CHECK(!plain->serialize());
+    CHECK(plain->serialize(kicad::WriteOptions{.allowVersionDowngrade = true}).has_value());
 }
 
 TEST_CASE("board: forms before their milestone") {
     using kicad::ErrorCode;
     // A structurally valid group before 20200811 is accepted, its `id` as identity.
-    const auto early = kicad::parseBoard(board(R"((group "g" (id "1234") (members)))", "20200801"));
+    const auto early = kicad::Board::parse(board(R"((group "g" (id "1234") (members)))", "20200801"));
     REQUIRE_OK(early);
     CHECK_EQ(*all_of<kicad::Group>(early->items()).at(0).uuid, kicad::Uuid("1234"));
     // So are an ellipse and a footprint height (whose output is still refused).
-    CHECK(kicad::parseBoard(board("(gr_ellipse (center 0 0) (major_radius 2) (minor_radius 1) (rotation_angle 0))", "20250101")));
-    CHECK(kicad::parseBoard(board("(footprint \"L:F\" (height 1))", "20250101")));
+    CHECK(kicad::Board::parse(board("(gr_ellipse (center 0 0) (major_radius 2) (minor_radius 1) (rotation_angle 0))", "20250101")));
+    CHECK(kicad::Board::parse(board("(footprint \"L:F\" (height 1))", "20250101")));
     // Thieving fill is explicitly date-gated.
     const std::string thieving = "(zone (fill yes (mode thieving)) (polygon (pts (xy 0 0))))";
     expectError(board(thieving, "20260512"), ErrorCode::InvalidValue, "thieving fill begins at format 20260513");
-    CHECK(kicad::parseBoard(board(thieving, "20260513")).has_value());
+    CHECK(kicad::Board::parse(board(thieving, "20260513")).has_value());
 }
 
 TEST_CASE("board: field-specific presence booleans") {
@@ -640,12 +640,12 @@ TEST_CASE("board: field-specific presence booleans") {
     // The bare legacy flag is positional: elsewhere it makes the group
     // malformed, kept whole leniently and never read as a lock.
     expectError(board("(group \"g\" (members) locked)"), ErrorCode::InvalidValue, "immediately after the group name");
-    const auto late = kicad::parseBoard(board("(group \"g\" (members) locked)"), kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    const auto late = kicad::Board::parse(board("(group \"g\" (members) locked)"), kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(late);
     CHECK(all_of<kicad::Group>(late->value.items()).empty());
     CHECK_EQ(rawLists(late->value.items(), "group").size(), 1U);
     // Still presence-compatible: footprint, pad and graphic lock, bare group lock.
-    const auto ok = kicad::parseBoard(board(R"((footprint "L:F" (locked) (pad "1" smd rect (locked))
+    const auto ok = kicad::Board::parse(board(R"((footprint "L:F" (locked) (pad "1" smd rect (locked))
         (fp_line (start 0 0) (end 1 0) (layer "F.SilkS") (locked)))
         (group "g" locked (members)))"));
     REQUIRE_OK(ok);
@@ -656,12 +656,12 @@ TEST_CASE("board: a footprint's own version raises its effective version") {
     using kicad::ErrorCode;
     // A current footprint in an older board: transform placement, current
     // arcs and name-only nets.
-    const auto newer = kicad::parseBoard(board(R"((footprint "L:F" (version 20260206)
+    const auto newer = kicad::Board::parse(board(R"((footprint "L:F" (version 20260206)
         (transform (translate 1 1) (rotate 0) (scale 1 1))
         (fp_arc (start 0 0) (mid 1 1) (end 2 0) (stroke (width 0.1) (type solid)) (layer "F.SilkS"))
         (pad "1" smd rect (net "GND")))
         (segment (start 0 0) (end 1 0) (net 1)))",
-                                               "20201201"));
+                                                 "20201201"));
     REQUIRE_OK(newer);
     const auto fp = all_of<kicad::board::FootprintInstance>(newer->items()).at(0);
     CHECK((fp.transform->translate == kicad::Point{1, 1}));
@@ -669,7 +669,7 @@ TEST_CASE("board: a footprint's own version raises its effective version") {
     CHECK_EQ(all_of<kicad::board::Pad>(fp.footprint.items()).at(0).net->name, std::string("GND"));
     // '|' splits atoms inside the newer footprint only.
     expectError(board("(footprint \"L:F\" (version 20260206) (descr a|b))", "20201201"), ErrorCode::InvalidDimensions, "found 3");
-    CHECK(kicad::parseBoard(board("(footprint \"L:F\" (descr a|b))", "20201201")).has_value());
+    CHECK(kicad::Board::parse(board("(footprint \"L:F\" (descr a|b))", "20201201")).has_value());
     CHECK_EQ(all_of<kicad::board::Segment>(newer->items()).at(0).net->name, std::string("GND"));  // board rules outside
     // An older footprint version never lowers the board's.
     expectError(board("(footprint \"L:F\" (version 20200101) (fp_arc (start 0 0) (end 1 0) (angle 90) "
@@ -685,7 +685,7 @@ TEST_CASE("board: legacy text boxes stay in their frame") {
         (fp_text_box "x" (start 0 0) (end 1 1))
         (point (at 6 5) (size 1) (layer "F.Fab") (uuid "p"))))",
                                    "20250101");
-    const auto b = kicad::parseBoard(text);
+    const auto b = kicad::Board::parse(text);
     REQUIRE_OK(b);
     const auto fp = all_of<kicad::board::FootprintInstance>(b->items()).at(0);  // typed, not verbatim
     REQUIRE(fp.unresolvedFrame.has_value());
@@ -694,13 +694,13 @@ TEST_CASE("board: legacy text boxes stay in their frame") {
     CHECK((all_of<kicad::board::ReferencePoint>(fp.footprint.items()).at(0).at == kicad::Point{0, -1}));  // full inverse transform
     // Written with the same placement, the text box is unchanged and the
     // other children are mapped back.
-    const auto out = kicad::serializeBoard(*b);
+    const auto out = b->serialize();
     REQUIRE_OK(out);
     CHECK(out->find("(at 5 5 90)") != std::string::npos);
     CHECK(test::flat(*out).find("(fp_text_box \"x\" (start 0 0) (end 1 1))") != std::string::npos);
     CHECK(test::flat(*out).find("(point (at 6 5)") != std::string::npos);
     CHECK(out->find("(version 20250101)") == std::string::npos);
-    const auto reread = kicad::parseBoard(*out);
+    const auto reread = kicad::Board::parse(*out);
     REQUIRE_OK(reread);
     auto expected = fp;
     expected.footprint.version().reset();
@@ -708,7 +708,7 @@ TEST_CASE("board: legacy text boxes stay in their frame") {
     // Moved, it cannot be written.
     auto moved = *b;
     std::get<kicad::board::FootprintInstance>(moved.items().at(0)).transform->translate = {7, 7};
-    const auto refused = kicad::serializeBoard(moved);
+    const auto refused = moved.serialize();
     REQUIRE(!refused);
     CHECK(refused.error().code == ErrorCode::ConversionRefused);
 }
@@ -719,7 +719,7 @@ TEST_CASE("board: legacy zone outlines with arcs, and unknown outline records") 
         (zone (layer "F.Cu") (polygon (pts (xy 6 5) (arc (start 6 5) (mid 7 6) (end 5 7)))))
         (zone (layer "F.Cu") (polygon (pts (xy 6 5) (bezier (xy 1 1)))))))",
                                    "20250101");
-    const auto b = kicad::parseBoard(text);
+    const auto b = kicad::Board::parse(text);
     REQUIRE_OK(b);
     const auto fp = all_of<kicad::board::FootprintInstance>(b->items()).at(0);  // typed, not verbatim
     const auto zones = all_of<kicad::board::Zone>(fp.footprint.items());
@@ -731,14 +731,14 @@ TEST_CASE("board: legacy zone outlines with arcs, and unknown outline records") 
     CHECK((std::get<kicad::Point>(zones[1].polygons[0].pts[0]) == kicad::Point{6, 5}));
     REQUIRE(fp.unresolvedFrame.has_value());
     // Written with that placement, both come back as read.
-    const auto out = kicad::serializeBoard(*b);
+    const auto out = b->serialize();
     REQUIRE_OK(out);
     CHECK(test::flat(*out).find("(xy 6 5) (arc (start 6 5) (mid 7 6) (end 5 7))") != std::string::npos);
     CHECK(test::flat(*out).find("(xy 6 5) (bezier (xy 1 1))") != std::string::npos);
     // Moved, the unknown record cannot follow.
     auto moved = *b;
     std::get<kicad::board::FootprintInstance>(moved.items().at(0)).transform->rotate = 0;
-    REQUIRE(!kicad::serializeBoard(moved));
+    REQUIRE(!moved.serialize());
 }
 
 TEST_CASE("board: image scales from 20260623") {
@@ -749,27 +749,27 @@ TEST_CASE("board: image scales from 20260623") {
         const auto image = all_of<kicad::board::Image>(b.items()).at(0);
         return image.scale.value_or(-1.0);
     };
-    const auto newer = kicad::parseBoard(board("(image (at 0 0) (layer \"F.Fab\") (scale 2) (data |" + png + "|))", "20260623"));
+    const auto newer = kicad::Board::parse(board("(image (at 0 0) (layer \"F.Fab\") (scale 2) (data |" + png + "|))", "20260623"));
     REQUIRE_OK(newer);
     CHECK_EQ(scaleOf(*newer), 2.0 * 94 / 96);  // held with the written (legacy) meaning
-    const auto missing = kicad::parseBoard(board("(image (at 0 0) (data |" + bmp + "|))", "20261018"));
+    const auto missing = kicad::Board::parse(board("(image (at 0 0) (data |" + bmp + "|))", "20261018"));
     REQUIRE_OK(missing);
     CHECK_EQ(scaleOf(*missing), 94.0 / 96);  // a missing scale is 1; BMP resolution from its header
-    const auto older = kicad::parseBoard(board("(image (at 0 0) (scale 2) (data |" + png + "|))", "20260206"));
+    const auto older = kicad::Board::parse(board("(image (at 0 0) (scale 2) (data |" + png + "|))", "20260206"));
     REQUIRE_OK(older);
     CHECK_EQ(scaleOf(*older), 2.0);  // already the written meaning
-    REQUIRE_OK(kicad::serializeBoard(*newer, kicad::WriteOptions{.allowVersionDowngrade = true}));
+    REQUIRE_OK(newer->serialize(kicad::WriteOptions{.allowVersionDowngrade = true}));
 }
 
 TEST_CASE("board: later-milestone forms are read and refused on output") {
     using kicad::ErrorCode;
     const auto refused = [](const std::string& body, const std::string& what) {
-        const auto b = kicad::parseBoard(board(body, "20261018"));
+        const auto b = kicad::Board::parse(board(body, "20261018"));
         if (!b) {
             test::fail(__FILE__, __LINE__, "could not read: " + b.error().message);
             return;
         }
-        const auto r = kicad::serializeBoard(*b, kicad::WriteOptions{.validation = kicad::Validation::Lenient, .allowVersionDowngrade = true});
+        const auto r = b->serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient, .allowVersionDowngrade = true});
         if (r || r.error().code != ErrorCode::ConversionRefused || r.error().message.find(what) == std::string::npos) {
             test::fail(__FILE__, __LINE__, "expected a refusal mentioning " + what + " for: " + body);
         }
@@ -796,23 +796,23 @@ TEST_CASE("board: bold stroke-font thickness from 20260826") {
         (effects (font (size 1 1) (thickness 0.15) (bold yes))))
         (fp_text user "b" (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15)))))
         (gr_text "c" (at 0 0) (layer "F.SilkS") (effects (font (face "Arial") (size 1 1) (thickness 0.15) bold))))";
-    const auto b = kicad::parseBoard(board(text, "20260826"));
+    const auto b = kicad::Board::parse(board(text, "20260826"));
     REQUIRE_OK(b);
     const auto texts = all_of<kicad::board::FootprintText>(all_of<kicad::board::FootprintInstance>(b->items()).at(0).footprint.items());
     CHECK_EQ(*texts.at(0).attributes.effects->font.thickness, 0.24);  // rendered width: 0.15 x 1.6
     // The KiCad stroke font named explicitly converts too.
-    const auto named = kicad::parseBoard(
+    const auto named = kicad::Board::parse(
         board(R"((gr_text "d" (at 0 0) (layer "F.SilkS") (effects (font (face "KiCad Font") (size 1 1) (thickness 0.1) (bold yes)))))", "20260826"));
     REQUIRE_OK(named);
-    CHECK(kicad::serializeBoard(*named, kicad::WriteOptions{.allowVersionDowngrade = true}).value_or("").find("(thickness 0.16)") != std::string::npos);
+    CHECK(named->serialize(kicad::WriteOptions{.allowVersionDowngrade = true}).value_or("").find("(thickness 0.16)") != std::string::npos);
     CHECK_EQ(*texts.at(1).attributes.effects->font.thickness, 0.15);  // not bold
-    const auto out = kicad::serializeBoard(*b, kicad::WriteOptions{.allowVersionDowngrade = true});
+    const auto out = b->serialize(kicad::WriteOptions{.allowVersionDowngrade = true});
     REQUIRE_OK(out);
     CHECK(out->find("(thickness 0.24)") != std::string::npos);
     // Not a stroke font.
     CHECK(test::flat(*out).find("(face \"Arial\") (size 1 1) (thickness 0.15)") != std::string::npos);
     // Before the milestone the thickness is already the rendered width.
-    const auto old = kicad::parseBoard(board(text, "20260206"));
+    const auto old = kicad::Board::parse(board(text, "20260206"));
     REQUIRE_OK(old);
     CHECK_EQ(*all_of<kicad::board::FootprintText>(all_of<kicad::board::FootprintInstance>(old->items()).at(0).footprint.items())
                   .at(0)
@@ -822,22 +822,22 @@ TEST_CASE("board: bold stroke-font thickness from 20260826") {
 
 TEST_CASE("board: unquoted atoms with a vertical bar from older content") {
     // In an unknown form quoting would change the atom's kind: refused.
-    const auto unknown = kicad::parseBoard(board("(future a|b)", "20240101"));
+    const auto unknown = kicad::Board::parse(board("(future a|b)", "20240101"));
     REQUIRE_OK(unknown);
-    const auto refused = kicad::serializeBoard(*unknown);
+    const auto refused = unknown->serialize();
     REQUIRE(!refused);
     CHECK(refused.error().code == kicad::ErrorCode::ConversionRefused);
     // A known string field is written quoted.
-    const auto known = kicad::parseBoard(board("(property \"k\" a|b)", "20240101"));
+    const auto known = kicad::Board::parse(board("(property \"k\" a|b)", "20240101"));
     REQUIRE_OK(known);
-    CHECK(kicad::serializeBoard(*known).value_or("").find("(property \"k\" \"a|b\")") != std::string::npos);
+    CHECK(known->serialize().value_or("").find("(property \"k\" \"a|b\")") != std::string::npos);
 }
 
 TEST_CASE("board: uuid and tstamp - the last one wins") {
-    const auto b = kicad::parseBoard(board("(segment (start 0 0) (end 1 1) (uuid \"first\") (tstamp \"second\"))"));
+    const auto b = kicad::Board::parse(board("(segment (start 0 0) (end 1 1) (uuid \"first\") (tstamp \"second\"))"));
     REQUIRE_OK(b);
     CHECK_EQ(*all_of<kicad::board::Segment>(b->items()).at(0).uuid, kicad::Uuid("second"));
-    const auto text = kicad::serializeBoard(*b);
+    const auto text = b->serialize();
     REQUIRE_OK(text);
     CHECK(text->find("(uuid \"second\")") != std::string::npos);
     CHECK(text->find("first") == std::string::npos);
@@ -846,26 +846,26 @@ TEST_CASE("board: uuid and tstamp - the last one wins") {
 TEST_CASE("board: format versions") {
     expectError("(kicad_pcb (version 20261019))", kicad::ErrorCode::UnsupportedVersion, "newer");
     // A board without a version is the legacy 20201115 fallback.
-    const auto unversioned = kicad::parseBoard(
+    const auto unversioned = kicad::Board::parse(
         "(kicad_pcb (generator \"x\") (net 1 \"GND\") (segment (start 0 0) "
         "(end 1 0) (net 1)))");
     REQUIRE_OK(unversioned);
     CHECK_EQ(unversioned->version(), std::int64_t{20201115});
     CHECK_EQ(all_of<kicad::board::Segment>(unversioned->items()).at(0).net->name, std::string("GND"));  // code resolved
-    CHECK(kicad::parseBoard("(kicad_pcb (version 20261018))").has_value());
+    CHECK(kicad::Board::parse("(kicad_pcb (version 20261018))").has_value());
     expectError("(kicad_pcb (version 2026.1))", kicad::ErrorCode::TypeMismatch, "integer");
     expectError("(not_a_board (version 1))", kicad::ErrorCode::InvalidValue, "kicad_pcb");
 
     // Lenient mode preserves a newer board with a warning, but it is not
     // written back unless the downgrade is explicit.
-    const auto lenient = kicad::parseBoard("(kicad_pcb (version 20300101) (future (x 1)))", kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    const auto lenient = kicad::Board::parse("(kicad_pcb (version 20300101) (future (x 1)))", kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(lenient);
     CHECK_EQ(lenient->diagnostics.size(), 1U);
     CHECK(lenient->diagnostics[0].code == kicad::ErrorCode::UnsupportedVersion);
-    const auto refused = kicad::serializeBoard(lenient->value);
+    const auto refused = lenient->value.serialize();
     REQUIRE(!refused);
     CHECK(refused.error().code == kicad::ErrorCode::UnsupportedVersion);
-    const auto downgraded = kicad::serializeBoard(lenient->value, kicad::WriteOptions{.allowVersionDowngrade = true});
+    const auto downgraded = lenient->value.serialize(kicad::WriteOptions{.allowVersionDowngrade = true});
     REQUIRE_OK(downgraded);
     CHECK(downgraded->find("(version 20260206)") != std::string::npos);
     CHECK(test::flat(*downgraded).find("(future (x 1))") != std::string::npos);
@@ -874,12 +874,12 @@ TEST_CASE("board: format versions") {
 TEST_CASE("board: vertical bar rule from 20240706") {
     // From 20240706 `|` is a token of its own: a|b is three tokens.
     expectError(board("(property \"k\" a|b)"), kicad::ErrorCode::InvalidDimensions, "found 4");
-    CHECK(kicad::parseBoard(board("(property \"k\" \"a|b\")")).has_value());
-    CHECK(kicad::parseBoard(board("(property \"k\" a|b)", "20240705")).has_value());
+    CHECK(kicad::Board::parse(board("(property \"k\" \"a|b\")")).has_value());
+    CHECK(kicad::Board::parse(board("(property \"k\" a|b)", "20240705")).has_value());
     expectError(board("(a|b 1)"), kicad::ErrorCode::InvalidSyntax, "cannot begin a list");
-    const auto data = kicad::parseBoard(board("(embedded_files (file (name \"f\") (data |AAAA|)))"));
+    const auto data = kicad::Board::parse(board("(embedded_files (file (name \"f\") (data |AAAA|)))"));
     REQUIRE_OK(data);
-    const auto text = kicad::serializeBoard(*data);
+    const auto text = data->serialize();
     REQUIRE_OK(text);
     CHECK(text->find("(data | AAAA |)") != std::string::npos);
 }
@@ -928,7 +928,7 @@ TEST_CASE("board: unknown forms and members are preserved") {
         "1)))))\n"
         "(dimension (type aligned) (layer \"F.Fab\") (uuid \"d\"))\n"
         "(future_top_level (anything \"here\"))");
-    const auto b = kicad::parseBoard(text);
+    const auto b = kicad::Board::parse(text);
     REQUIRE_OK(b);
     const auto line = all_of<kicad::board::Graphic>(b->items()).at(0);
     REQUIRE(line.extra.size() == 1U);
@@ -941,7 +941,7 @@ TEST_CASE("board: unknown forms and members are preserved") {
     CHECK_EQ(std::get<kicad::Unrecognized>(zone.polygons[0].pts[2]).name(), std::string("spline"));
     CHECK_EQ(all_of<kicad::board::Dimension>(b->items()).size(), 1U);
 
-    const auto out = kicad::serializeBoard(*b);
+    const auto out = b->serialize();
     REQUIRE_OK(out);
     for (const std::string_view kept : std::initializer_list<std::string_view>{
              "(future_member 1 2)", "(shiny yes)", "(fill_segments", "(arc (start 0 0) (mid 1 1)", "(dimension (type aligned)",
@@ -955,8 +955,8 @@ TEST_CASE("board: lenient mode keeps invalid data verbatim") {
         "(segment (start 0 0) (end 1 1) (width wide) (layer \"F.Cu\"))\n"
         "(via (at 0 0))\n"
         "(gr_line (start 0 0) (end 1 1) (stroke (width 0.1) (type wavy)))");
-    CHECK(!kicad::parseBoard(text).has_value());
-    const auto result = kicad::parseBoard(text, kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    CHECK(!kicad::Board::parse(text).has_value());
+    const auto result = kicad::Board::parse(text, kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(result);
     CHECK_EQ(result->diagnostics.size(), 5U);  // width, 3 missing via members, stroke type
     const auto seg = all_of<kicad::board::Segment>(result->value.items()).at(0);
@@ -970,12 +970,12 @@ TEST_CASE("board: lenient mode keeps invalid data verbatim") {
     CHECK_EQ(std::get<kicad::Unrecognized>(line.stroke->extra.at(0)).name(), std::string("type"));
 
     // Strict writing refuses the preserved invalid data; lenient writing keeps it.
-    CHECK(!kicad::serializeBoard(result->value).has_value());
-    const auto out = kicad::serializeBoard(result->value, kicad::WriteOptions{.validation = kicad::Validation::Lenient});
+    CHECK(!result->value.serialize().has_value());
+    const auto out = result->value.serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(out);
     CHECK(out->find("(width wide)") != std::string::npos);
     CHECK(out->find("(type wavy)") != std::string::npos);
-    CHECK(!kicad::validateBoard(result->value).empty());
+    CHECK(!result->value.validate().empty());
 }
 
 TEST_CASE("board: building a board from code") {
@@ -999,12 +999,12 @@ TEST_CASE("board: building a board from code") {
     v.layers = kicad::board::ViaLayers{"F.Cu", "In1.Cu"};
     b.items().emplace_back(v);
 
-    const auto text = kicad::serializeBoard(b);
+    const auto text = b.serialize();
     REQUIRE_OK(text);
     CHECK(text->find("(generator \"kicad_rw\")") != std::string::npos);
     CHECK(text->find("(0 \"F.Cu\" signal)") != std::string::npos);
     CHECK(test::flat(*text).find("(via micro (at 10 0)") != std::string::npos);
-    const auto reread = kicad::parseBoard(*text);
+    const auto reread = kicad::Board::parse(*text);
     REQUIRE_OK(reread);
     CHECK(*reread == b);
 }
@@ -1016,7 +1016,7 @@ TEST_CASE("board: writer rejects invalid models") {
         s.end = {std::numeric_limits<double>::infinity(), 0};
         b.items().emplace_back(s);
         // Not writable even leniently.
-        const auto r = kicad::serializeBoard(b, kicad::WriteOptions{.validation = kicad::Validation::Lenient});
+        const auto r = b.serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient});
         REQUIRE(!r);
         CHECK(r.error().code == kicad::ErrorCode::OutOfRange);
     }
@@ -1026,17 +1026,17 @@ TEST_CASE("board: writer rejects invalid models") {
         g.shape = kicad::board::GraphicShape::Circle;  // missing center and end
         g.layer = "F.SilkS";
         b.items().emplace_back(g);
-        const auto r = kicad::serializeBoard(b);
+        const auto r = b.serialize();
         REQUIRE(!r);
         CHECK(r.error().code == kicad::ErrorCode::MissingRequiredField);
-        CHECK_EQ(kicad::validateBoard(b).size(), 2U);
+        CHECK_EQ(b.validate().size(), 2U);
     }
     {
         kicad::Board b = kicad::Board();
         kicad::board::Via v;
         v.type = static_cast<kicad::board::ViaType>(42);
         b.items().emplace_back(v);
-        const auto r = kicad::serializeBoard(b, kicad::WriteOptions{.validation = kicad::Validation::Lenient});
+        const auto r = b.serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient});
         REQUIRE(!r);
         CHECK(r.error().code == kicad::ErrorCode::InvalidValue);
     }
@@ -1048,7 +1048,7 @@ TEST_CASE("board: writer rejects invalid models") {
         f.footprint.libId() = "L:F";
         f.transform = kicad::board::FootprintTransform{};
         b.items().emplace_back(f);
-        const auto r = kicad::serializeBoard(b);
+        const auto r = b.serialize();
         REQUIRE_OK(r);
         CHECK(r->find("(version 20260206)") != std::string::npos);
     }
@@ -1059,25 +1059,25 @@ TEST_CASE("board: files") {
     const fs::path dir = fs::temp_directory_path() / "kicad_rw_board_test";
     fs::remove_all(dir);
     fs::create_directories(dir);
-    const auto source = kicad::readBoard(fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_pcb");
+    const auto source = kicad::Board::read(fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_pcb");
     REQUIRE_OK(source);
     const fs::path target = dir / "copy.kicad_pcb";
-    REQUIRE_OK(kicad::writeBoard(target, *source));
-    const auto reread = kicad::readBoard(target);
+    REQUIRE_OK(source->write(target));
+    const auto reread = kicad::Board::read(target);
     REQUIRE_OK(reread);
     CHECK(*reread == *source);
 
-    const auto wrong = kicad::readBoard(dir / "copy.kicad_pro");
+    const auto wrong = kicad::Board::read(dir / "copy.kicad_pro");
     REQUIRE(!wrong);
     CHECK(wrong.error().code == kicad::ErrorCode::InvalidFileName);
 
     std::ofstream(dir / "newer.kicad_pcb") << "(kicad_pcb (version 20990101))";
-    const auto refused = kicad::writeBoard(dir / "newer.kicad_pcb", *source);
+    const auto refused = source->write(dir / "newer.kicad_pcb");
     REQUIRE(!refused);
     CHECK(refused.error().code == kicad::ErrorCode::UnsupportedVersion);
 
     std::ofstream(dir / "broken.kicad_pcb") << "(kicad_pcb (version 20260206)\n  (net 1 \"unterminated)\n)";
-    const auto broken = kicad::readBoard(dir / "broken.kicad_pcb");
+    const auto broken = kicad::Board::read(dir / "broken.kicad_pcb");
     REQUIRE(!broken);
     CHECK(broken.error().code == kicad::ErrorCode::InvalidSyntax);
     CHECK(broken.error().message.find("broken.kicad_pcb") != std::string::npos);

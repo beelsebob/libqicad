@@ -32,7 +32,7 @@ namespace {
     }
 
     void expectError(const std::string& text, ErrorCode code, const std::string& fragment, int line) {
-        const auto result = kicad::parseCustomRules(text);
+        const auto result = kicad::CustomRules::parse(text);
         if (result) {
             test::fail(__FILE__, line, "expected failure for: " + text);
             return;
@@ -48,7 +48,7 @@ namespace {
 
     /// The only rule of a strictly parsed document.
     kicad::customRules::Rule onlyRule(const std::string& text) {
-        const auto parsed = kicad::parseCustomRules(text);
+        const auto parsed = kicad::CustomRules::parse(text);
         REQUIRE_OK(parsed);
         const auto rules = parsed->rules();
         REQUIRE(rules.size() == 1);
@@ -65,7 +65,7 @@ namespace {
     }
 
     kicad::CustomRules onlyRulesDocument(const std::string& text) {
-        auto parsed = kicad::parseCustomRules(text);
+        auto parsed = kicad::CustomRules::parse(text);
         REQUIRE_OK(parsed);
         return *parsed;
     }
@@ -102,7 +102,7 @@ namespace {
 // --- reading -------------------------------------------------------------------
 
 TEST_CASE("dru: fixture is read with every clause typed") {
-    const auto parsed = kicad::parseCustomRules(fixture("full.kicad_dru"));
+    const auto parsed = kicad::CustomRules::parse(fixture("full.kicad_dru"));
     REQUIRE_OK(parsed);
     const auto& doc = *parsed;
     CHECK_EQ(doc.version(), std::int64_t{2});
@@ -171,9 +171,9 @@ TEST_CASE("dru: fixture is read with every clause typed") {
 }
 
 TEST_CASE("dru: write then read is lossless and stable") {
-    const auto parsed = kicad::parseCustomRules(fixture("full.kicad_dru"));
+    const auto parsed = kicad::CustomRules::parse(fixture("full.kicad_dru"));
     REQUIRE_OK(parsed);
-    const auto text = kicad::serializeCustomRules(*parsed);
+    const auto text = parsed->serialize();
     REQUIRE_OK(text);
     CHECK(text->starts_with("# Hand-written"));
     CHECK(text->find("(version 2)") != std::string::npos);
@@ -189,24 +189,24 @@ TEST_CASE("dru: write then read is lossless and stable") {
     CHECK(text->find("(min ${MIN_POWER_WIDTH})") != std::string::npos);  // unexpanded rules unchanged
     CHECK(text->back() == '\n');
 
-    const auto reread = kicad::parseCustomRules(*text);
+    const auto reread = kicad::CustomRules::parse(*text);
     REQUIRE_OK(reread);
     CHECK(*reread == *parsed);
-    const auto again = kicad::serializeCustomRules(*reread);
+    const auto again = reread->serialize();
     REQUIRE_OK(again);
     CHECK_EQ(*again, *text);
 }
 
 TEST_CASE("dru: minimal documents") {
-    const auto empty = kicad::parseCustomRules("(version 2)");
+    const auto empty = kicad::CustomRules::parse("(version 2)");
     REQUIRE_OK(empty);
     CHECK(empty->items().empty());
-    const auto made = kicad::serializeCustomRules(kicad::CustomRules());
+    const auto made = kicad::CustomRules().serialize();
     REQUIRE_OK(made);
     CHECK_EQ(*made, std::string("(version 2)\n"));
 
     // Any version is retained; the vocabulary is still validated.
-    const auto newer = kicad::parseCustomRules("(version 3) (rule x (constraint clearance (min 1mm)))");
+    const auto newer = kicad::CustomRules::parse("(version 3) (rule x (constraint clearance (min 1mm)))");
     REQUIRE_OK(newer);
     CHECK_EQ(newer->version(), std::int64_t{3});
     EXPECT_ERROR("(version 3) (rule x (constraint future_thing (min 1mm)))", ErrorCode::InvalidValue, "unknown constraint type \"future_thing\"");
@@ -275,7 +275,7 @@ TEST_CASE("dru: document structure is validated") {
     CHECK_EQ(r.constraints.size(), std::size_t{1});
 
     // Duplicate rule names are labels, not identifiers.
-    const auto twice = kicad::parseCustomRules(dru("(rule a) (rule a)"));
+    const auto twice = kicad::CustomRules::parse(dru("(rule a) (rule a)"));
     REQUIRE_OK(twice);
     CHECK_EQ(twice->rules().size(), std::size_t{2});
 }
@@ -348,7 +348,7 @@ TEST_CASE("dru: accepted constraint variations") {
     for (const std::string value :
          {"-1", "\"2 * 3\"", "\"1 + 1\"", "\"1mil + 1\"", "\"2 * 3mm\"", "\"1mm * 1mm\"", "45deg", "\"'1mm'\"", "\"1mm < 2mm\"", "A.Width", "null",
           "\"1mm + 1deg\"", "\"1mm / 0\""}) {
-        const auto parsed = kicad::parseCustomRules(rule("(constraint clearance (min " + value + "))"));
+        const auto parsed = kicad::CustomRules::parse(rule("(constraint clearance (min " + value + "))"));
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "rejected " + value + ": " + parsed.error().message);
         }
@@ -490,21 +490,21 @@ TEST_CASE("dru: text variables") {
             "(rule \"${NAME}\" (condition \"A.Net_Name == '${NET}' && "
             "A.memberOfFootprint('${Class:Power}')\") (constraint clearance (min ${CLR})))");
     // Without the variables, the rule is kept as written and not validated.
-    auto parsed = kicad::parseCustomRules(text);
+    auto parsed = kicad::CustomRules::parse(text);
     REQUIRE_OK(parsed);
     REQUIRE(parsed->items().size() == 2);
     const auto* kept = std::get_if<kicad::customRules::UnexpandedRule>(&parsed->items()[1]);
     REQUIRE(kept != nullptr);
     CHECK((kept->variables == std::vector<std::string>{"NAME", "NET", "CLR"}));
-    const auto written = kicad::serializeCustomRules(*parsed);
+    const auto written = parsed->serialize();
     REQUIRE_OK(written);
     CHECK(written->find("(min ${CLR})") != std::string::npos);
     // Even an invalid rule is not rejected while it depends on variables.
-    REQUIRE_OK(kicad::parseCustomRules(rule("(condition \"${COND}\") (bogus)")));
+    REQUIRE_OK(kicad::CustomRules::parse(rule("(condition \"${COND}\") (bogus)")));
 
     // With them, the rule is expanded before parsing and then validated.
     const kicad::ReadOptions options{.textVariables = std::map<std::string, std::string>{{"NAME", "Power"}, {"NET", "/VCC"}, {"CLR", "0.3mm"}}};
-    auto expanded = kicad::parseCustomRules(text, options);
+    auto expanded = kicad::CustomRules::parse(text, options);
     REQUIRE_OK(expanded);
     const auto rules = expanded->value.rules();
     REQUIRE(rules.size() == 1);
@@ -515,12 +515,12 @@ TEST_CASE("dru: text variables") {
 
     // An unresolved variable is an error (a diagnostic when lenient).
     const kicad::ReadOptions partial{.textVariables = std::map<std::string, std::string>{{"NAME", "x"}}};
-    const auto failed = kicad::parseCustomRules(text, partial);
+    const auto failed = kicad::CustomRules::parse(text, partial);
     REQUIRE(!failed);
     CHECK(failed.error().message.find("unresolved text variable ${NET}") != std::string::npos);
     auto lenientOptions = partial;
     lenientOptions.validation = kicad::Validation::Lenient;
-    const auto lenient = kicad::parseCustomRules(text, lenientOptions);
+    const auto lenient = kicad::CustomRules::parse(text, lenientOptions);
     REQUIRE_OK(lenient);
     CHECK_EQ(lenient->diagnostics.size(), std::size_t{2});
     CHECK(std::holds_alternative<kicad::customRules::UnexpandedRule>(lenient->value.items()[1]));
@@ -528,7 +528,7 @@ TEST_CASE("dru: text variables") {
 
 TEST_CASE("dru: text variables are expanded once, on every line") {
     const kicad::ReadOptions options{.textVariables = std::map<std::string, std::string>{{"PROJECTNAME", "demo"}, {"W", "${W}"}, {"w", "0.1mm"}}};
-    const auto parsed = kicad::parseCustomRules(
+    const auto parsed = kicad::CustomRules::parse(
         "# rules for ${PROJECTNAME}, ${UNKNOWN} is harmless here\n"
         "(version 2)\n(rule \"${PROJECTNAME}\" "
         "(constraint track_width (min ${w})))",
@@ -540,13 +540,13 @@ TEST_CASE("dru: text variables are expanded once, on every line") {
     CHECK_EQ(*parsed->value.rules()[0]->constraints[0].min, std::string("0.1mm"));
     // Names are case-sensitive and results are not expanded again, so this
     // value stays an (unexpanded) variable reference.
-    const auto again = kicad::parseCustomRules(rule("(constraint track_width (min ${W}))"), options);
+    const auto again = kicad::CustomRules::parse(rule("(constraint track_width (min ${W}))"), options);
     REQUIRE_OK(again);
     CHECK(std::holds_alternative<kicad::customRules::UnexpandedRule>(again->value.items()[0]));
 }
 
 TEST_CASE("dru: semantic diagnostics") {
-    const auto parsed = kicad::parseCustomRules(
+    const auto parsed = kicad::CustomRules::parse(
         fixture("full.kicad_dru") +
         "(rule notes (condition \"A.memberOf('g') && A.isPlated(1) && A.existsOnLayer(null)\") (constraint clearance (min 1mm) (max 45deg))"
         " (constraint assertion \"\"))");
@@ -664,8 +664,8 @@ TEST_CASE("dru: lenient reading keeps what it cannot interpret") {
             "(rule bad_condition (condition \"A.Type = 'Via'\") (constraint clearance (min 1mm)))\n"
             "(rule pair (condition \"B.Type == 'Pad'\") (constraint via_diameter (min 1mm))"
             " (constraint clearance (min 1mm)))");
-    CHECK(!kicad::parseCustomRules(text));
-    const auto lenient = kicad::parseCustomRules(text, kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    CHECK(!kicad::CustomRules::parse(text));
+    const auto lenient = kicad::CustomRules::parse(text, kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(lenient);
     CHECK_EQ(lenient->diagnostics.size(), std::size_t{5});
     const auto& doc = lenient->value;
@@ -684,15 +684,15 @@ TEST_CASE("dru: lenient reading keeps what it cannot interpret") {
     CHECK_EQ(pair.extra.size(), std::size_t{1});
 
     // Kept material is written back by lenient writing and refused by strict.
-    CHECK(!kicad::serializeCustomRules(doc));
-    const auto written = kicad::serializeCustomRules(doc, kicad::WriteOptions{.validation = kicad::Validation::Lenient});
+    CHECK(!doc.serialize());
+    const auto written = doc.serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(written);
     CHECK(written->find("(future_setting 1)") != std::string::npos);
     CHECK(written->find("(priority 3)") != std::string::npos);
     CHECK(written->find("A.Type = 'Via'") != std::string::npos);
-    CHECK(!kicad::validateCustomRules(doc).empty());
+    CHECK(!doc.validate().empty());
 
-    const auto missingVersion = kicad::parseCustomRules("(rule x)", kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    const auto missingVersion = kicad::CustomRules::parse("(rule x)", kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(missingVersion);
     CHECK_EQ(missingVersion->diagnostics.size(), std::size_t{1});
     CHECK_EQ(missingVersion->value.rules().size(), std::size_t{1});
@@ -711,7 +711,7 @@ TEST_CASE("dru: writer policy") {
     width.max = "(0.2mm + 1mil) * 2";
     r.constraints.push_back(width);
     doc.items().emplace_back(r);
-    auto text = kicad::serializeCustomRules(doc);
+    auto text = doc.serialize();
     REQUIRE_OK(text);
     CHECK_EQ(*text, std::string("(version 2)\n"
                                 "(rule \"needs \\\"quotes\\\"\"\n"
@@ -720,7 +720,7 @@ TEST_CASE("dru: writer policy") {
                                 "    (max \"(0.2mm + 1mil) * 2\")\n"
                                 "  )\n"
                                 ")\n"));
-    CHECK(kicad::validateCustomRules(doc).empty());
+    CHECK(doc.validate().empty());
 
     // Writer-policy violations: refused strictly, listed by validation.
     kicad::CustomRules bad = kicad::CustomRules();
@@ -734,38 +734,38 @@ TEST_CASE("dru: writer policy") {
     path.type = ConstraintType::ReturnPath;
     br.constraints = {spokes, path};
     bad.items().emplace_back(br);
-    const auto refused = kicad::serializeCustomRules(bad);
+    const auto refused = bad.serialize();
     REQUIRE(!refused);
     CHECK(refused.error().message.find("min, opt and max cannot be used") != std::string::npos);
-    const auto problems = kicad::validateCustomRules(bad);
+    const auto problems = bad.validate();
     CHECK_EQ(problems.size(), std::size_t{3});
 
     // A value relying on an inferred unit is read but not written strictly.
-    const auto inferred = kicad::parseCustomRules(rule("(constraint clearance (min \"1mm + 1\"))"));
+    const auto inferred = kicad::CustomRules::parse(rule("(constraint clearance (min \"1mm + 1\"))"));
     REQUIRE_OK(inferred);
-    const auto notWritten = kicad::serializeCustomRules(*inferred);
+    const auto notWritten = inferred->serialize();
     REQUIRE(!notWritten);
     CHECK(notWritten.error().message.find("give every dimensional operand an explicit unit") != std::string::npos);
     // Nor the negative-literal loophole, for any general-evaluator type.
     for (const std::string body :
          {"(constraint clearance (min -1))", "(constraint solder_paste_rel_margin (opt -0.05))", "(constraint solder_paste_rel_margin (opt \"2 * 0.05\"))"}) {
-        const auto unscaled = kicad::parseCustomRules(rule(body));
+        const auto unscaled = kicad::CustomRules::parse(rule(body));
         REQUIRE_OK(unscaled);
-        const auto strict = kicad::serializeCustomRules(*unscaled);
+        const auto strict = unscaled->serialize();
         REQUIRE(!strict);
         CHECK(strict.error().message.find(body.find("rel_margin") != std::string::npos ? "cannot be written portably" : "explicit unit") != std::string::npos);
         // Lenient writing keeps the constraint exactly as it was.
-        const auto kept = kicad::serializeCustomRules(*unscaled, kicad::WriteOptions{.validation = kicad::Validation::Lenient});
+        const auto kept = unscaled->serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient});
         REQUIRE_OK(kept);
-        const auto reread = kicad::parseCustomRules(*kept);
+        const auto reread = kicad::CustomRules::parse(*kept);
         REQUIRE_OK(reread);
         CHECK(*reread == *unscaled);
-        CHECK(kicad::serializeCustomRules(*unscaled, kicad::WriteOptions{.validation = kicad::Validation::Lenient}));
+        CHECK(unscaled->serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient}));
         CHECK(!kicad::diagnoseCustomRules(*unscaled).empty());
     }
     // Unitless types take plain numbers.
-    REQUIRE_OK(kicad::serializeCustomRules(onlyRulesDocument(rule("(constraint via_count (max 3))"))));
-    CHECK(kicad::serializeCustomRules(bad, kicad::WriteOptions{.validation = kicad::Validation::Lenient}));
+    REQUIRE_OK(onlyRulesDocument(rule("(constraint via_count (max 3))")).serialize());
+    CHECK(bad.serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient}));
 
     // Invalid expressions in the model are refused strictly.
     kicad::CustomRules expr = kicad::CustomRules();
@@ -773,15 +773,15 @@ TEST_CASE("dru: writer policy") {
     er.name = "e";
     er.condition = "A.Type = 'x'";
     expr.items().emplace_back(er);
-    CHECK(!kicad::serializeCustomRules(expr));
+    CHECK(!expr.serialize());
 
     // Versions newer than the supported one are not silently discarded.
     kicad::CustomRules newer = kicad::CustomRules();
     newer.version() = 3;
-    const auto downgrade = kicad::serializeCustomRules(newer);
+    const auto downgrade = newer.serialize();
     REQUIRE(!downgrade);
     CHECK(downgrade.error().code == ErrorCode::UnsupportedVersion);
-    text = kicad::serializeCustomRules(newer, kicad::WriteOptions{.allowVersionDowngrade = true});
+    text = newer.serialize(kicad::WriteOptions{.allowVersionDowngrade = true});
     REQUIRE_OK(text);
     CHECK_EQ(*text, std::string("(version 2)\n"));
 }
@@ -805,31 +805,31 @@ TEST_CASE("dru: vocabulary") {
 
 TEST_CASE("dru: files") {
     TempDir dir;
-    const auto source = kicad::readCustomRules(fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_dru");
+    const auto source = kicad::CustomRules::read(fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_dru");
     REQUIRE_OK(source);
     const fs::path target = dir.path() / "board.kicad_dru";
-    REQUIRE_OK(kicad::writeCustomRules(target, *source));
+    REQUIRE_OK(source->write(target));
     CHECK(std::distance(fs::directory_iterator(dir.path()), fs::directory_iterator()) == 1);  // no temporary left
-    const auto reread = kicad::readCustomRules(target);
+    const auto reread = kicad::CustomRules::read(target);
     REQUIRE_OK(reread);
     CHECK(*reread == *source);
 
-    const auto wrong = kicad::readCustomRules(dir.path() / "board.kicad_pcb");
+    const auto wrong = kicad::CustomRules::read(dir.path() / "board.kicad_pcb");
     REQUIRE(!wrong);
     CHECK(wrong.error().code == ErrorCode::InvalidFileName);
 
     // A file declaring a newer version is not overwritten by default.
     const fs::path newer = dir.path() / "newer.kicad_dru";
     std::ofstream(newer) << "(version 7)\n";
-    const auto refused = kicad::writeCustomRules(newer, *source);
+    const auto refused = source->write(newer);
     REQUIRE(!refused);
     CHECK(refused.error().code == ErrorCode::UnsupportedVersion);
-    REQUIRE_OK(kicad::writeCustomRules(newer, *source, kicad::WriteOptions{.allowVersionDowngrade = true}));
+    REQUIRE_OK(source->write(newer, kicad::WriteOptions{.allowVersionDowngrade = true}));
 
     // Errors name the file and the location.
     const fs::path broken = dir.path() / "broken.kicad_dru";
     std::ofstream(broken) << "(version 2)\n(rule x\n  (constraint clearance (min 1qq)))\n";
-    const auto failed = kicad::readCustomRules(broken);
+    const auto failed = kicad::CustomRules::read(broken);
     REQUIRE(!failed);
     CHECK(failed.error().message.find("broken.kicad_dru") != std::string::npos);
     CHECK(failed.error().message.find("rule[0]/constraint[0] clearance/min (line 3, column 25)") != std::string::npos);

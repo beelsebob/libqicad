@@ -5,7 +5,7 @@
 #include <utility>
 
 #include "detail/reader.hpp"
-#include "kicad/io.hpp"
+#include "kicad/kicad.hpp"
 #include "kicad/localState.hpp"
 
 namespace kicad {
@@ -179,7 +179,7 @@ namespace kicad {
 
     }  // namespace
 
-    Result<ReadResult<LocalState>> localStateFromJson(const Json& document, const ReadOptions& options) {
+    Result<ReadResult<LocalState>> LocalState::fromJson(const Json& document, const ReadOptions& options) {
         if (!document.is_object()) {
             return std::unexpected(Error{ErrorCode::TypeMismatch, displayPath("") + ": expected an object, found " + describe(document)});
         }

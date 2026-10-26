@@ -20,7 +20,7 @@
 #include "detail/symbolLibraryMember.hpp"
 #include "detail/unrecognized.hpp"
 #include "detail/writer.hpp"
-#include "kicad/io.hpp"
+#include "kicad/kicad.hpp"
 
 namespace kicad {
 
@@ -212,15 +212,15 @@ namespace kicad {
 
     // --- .kicad_pro ------------------------------------------------------------------
 
-    Result<ReadResult<Project>> parseProject(std::string_view text, const ReadOptions& options) {
-        return parseDocument<Project>(text, options, [](const Json& document, const ReadOptions& opts) { return projectFromJson(document, opts); });
+    Result<ReadResult<Project>> Project::parse(std::string_view text, const ReadOptions& options) {
+        return parseDocument<Project>(text, options, [](const Json& document, const ReadOptions& opts) { return Project::fromJson(document, opts); });
     }
 
-    Result<Project> parseProject(std::string_view text) {
-        return stripDiagnostics(parseProject(text, ReadOptions{}));
+    Result<Project> Project::parse(std::string_view text) {
+        return stripDiagnostics(Project::parse(text, ReadOptions{}));
     }
 
-    Result<ReadResult<Project>> readProject(const std::filesystem::path& path, const ReadOptions& options) {
+    Result<ReadResult<Project>> Project::read(const std::filesystem::path& path, const ReadOptions& options) {
         if (auto error = checkExtension(path, ".kicad_pro")) {
             return std::unexpected(*error);
         }
@@ -228,26 +228,28 @@ namespace kicad {
         if (!text) {
             return std::unexpected(text.error());
         }
-        auto result = parseProject(*text, options);
+        auto result = Project::parse(*text, options);
         if (!result) {
             return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
         }
         return result;
     }
 
-    Result<Project> readProject(const std::filesystem::path& path) {
-        return stripDiagnostics(readProject(path, ReadOptions{}));
+    Result<Project> Project::read(const std::filesystem::path& path) {
+        return stripDiagnostics(Project::read(path, ReadOptions{}));
     }
 
-    Result<std::string> serializeProject(const Project& project, const WriteOptions& options) {
-        auto document = projectToJson(project, options);
+    Result<std::string> Project::serialize(const WriteOptions& options) const {
+        const auto& project = *this;
+        auto document = project.toJson(options);
         if (!document) {
             return std::unexpected(document.error());
         }
         return detail::dumpDocument(*document, options.indent);
     }
 
-    Result<void> writeProject(const std::filesystem::path& path, const Project& project, const WriteOptions& options) {
+    Result<void> Project::write(const std::filesystem::path& path, const WriteOptions& options) const {
+        const auto& project = *this;
         if (auto error = checkExtension(path, ".kicad_pro")) {
             return std::unexpected(*error);
         }
@@ -260,28 +262,28 @@ namespace kicad {
             copy.metadata() = Metadata{};
         }
         copy.metadata()->filename = path.filename().string();
-        auto text = serializeProject(copy, options);
+        auto text = copy.serialize(options);
         if (!text) {
             return std::unexpected(text.error());
         }
         // An ordinary save keeps the existing file's layout.
         const std::string written =
             detail::layout::preservingText(path, std::move(*text), options, detail::layout::jsonSyntax(true),
-                                           detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return parseProject(t, o); }));
+                                           detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return Project::parse(t, o); }));
         return writeTextFileAtomically(path, written);
     }
 
     // --- .kicad_prl ------------------------------------------------------------------
 
-    Result<ReadResult<LocalState>> parseLocalState(std::string_view text, const ReadOptions& options) {
-        return parseDocument<LocalState>(text, options, [](const Json& document, const ReadOptions& opts) { return localStateFromJson(document, opts); });
+    Result<ReadResult<LocalState>> LocalState::parse(std::string_view text, const ReadOptions& options) {
+        return parseDocument<LocalState>(text, options, [](const Json& document, const ReadOptions& opts) { return LocalState::fromJson(document, opts); });
     }
 
-    Result<LocalState> parseLocalState(std::string_view text) {
-        return stripDiagnostics(parseLocalState(text, ReadOptions{}));
+    Result<LocalState> LocalState::parse(std::string_view text) {
+        return stripDiagnostics(LocalState::parse(text, ReadOptions{}));
     }
 
-    Result<ReadResult<LocalState>> readLocalState(const std::filesystem::path& path, const ReadOptions& options) {
+    Result<ReadResult<LocalState>> LocalState::read(const std::filesystem::path& path, const ReadOptions& options) {
         if (auto error = checkExtension(path, ".kicad_prl")) {
             return std::unexpected(*error);
         }
@@ -289,26 +291,28 @@ namespace kicad {
         if (!text) {
             return std::unexpected(text.error());
         }
-        auto result = parseLocalState(*text, options);
+        auto result = LocalState::parse(*text, options);
         if (!result) {
             return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
         }
         return result;
     }
 
-    Result<LocalState> readLocalState(const std::filesystem::path& path) {
-        return stripDiagnostics(readLocalState(path, ReadOptions{}));
+    Result<LocalState> LocalState::read(const std::filesystem::path& path) {
+        return stripDiagnostics(LocalState::read(path, ReadOptions{}));
     }
 
-    Result<std::string> serializeLocalState(const LocalState& state, const WriteOptions& options) {
-        auto document = localStateToJson(state, options);
+    Result<std::string> LocalState::serialize(const WriteOptions& options) const {
+        const auto& state = *this;
+        auto document = state.toJson(options);
         if (!document) {
             return std::unexpected(document.error());
         }
         return detail::dumpDocument(*document, options.indent);
     }
 
-    Result<void> writeLocalState(const std::filesystem::path& path, const LocalState& state, const WriteOptions& options) {
+    Result<void> LocalState::write(const std::filesystem::path& path, const WriteOptions& options) const {
+        const auto& state = *this;
         if (auto error = checkExtension(path, ".kicad_prl")) {
             return std::unexpected(*error);
         }
@@ -321,14 +325,14 @@ namespace kicad {
             copy.metadata() = Metadata{};
         }
         copy.metadata()->filename = path.filename().string();
-        auto text = serializeLocalState(copy, options);
+        auto text = copy.serialize(options);
         if (!text) {
             return std::unexpected(text.error());
         }
         // An ordinary save keeps the existing file's layout.
         const std::string written =
             detail::layout::preservingText(path, std::move(*text), options, detail::layout::jsonSyntax(true),
-                                           detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return parseLocalState(t, o); }));
+                                           detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return LocalState::parse(t, o); }));
         return writeTextFileAtomically(path, written);
     }
 
@@ -385,7 +389,7 @@ namespace kicad {
         return ReadResult<Board>{std::move(board), pc.takeDiagnostics()};
     }
 
-    Result<ReadResult<Board>> parseBoard(std::string_view text, const ReadOptions& options) {
+    Result<ReadResult<Board>> Board::parse(std::string_view text, const ReadOptions& options) {
         auto document = sexpr::parse(text, detail::pcb::parseOptions);
         if (!document) {
             return std::unexpected(document.error());
@@ -393,11 +397,11 @@ namespace kicad {
         return boardFromSexpr(*document, options);
     }
 
-    Result<Board> parseBoard(std::string_view text) {
-        return stripDiagnostics(parseBoard(text, ReadOptions{}));
+    Result<Board> Board::parse(std::string_view text) {
+        return stripDiagnostics(Board::parse(text, ReadOptions{}));
     }
 
-    Result<ReadResult<Board>> readBoard(const std::filesystem::path& path, const ReadOptions& options) {
+    Result<ReadResult<Board>> Board::read(const std::filesystem::path& path, const ReadOptions& options) {
         if (auto error = checkExtension(path, ".kicad_pcb")) {
             return std::unexpected(*error);
         }
@@ -405,15 +409,15 @@ namespace kicad {
         if (!text) {
             return std::unexpected(text.error());
         }
-        auto result = parseBoard(*text, options);
+        auto result = Board::parse(*text, options);
         if (!result) {
             return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
         }
         return result;
     }
 
-    Result<Board> readBoard(const std::filesystem::path& path) {
-        return stripDiagnostics(readBoard(path, ReadOptions{}));
+    Result<Board> Board::read(const std::filesystem::path& path) {
+        return stripDiagnostics(Board::read(path, ReadOptions{}));
     }
 
     namespace {
@@ -482,7 +486,8 @@ namespace kicad {
         return boardDocument(board, std::move(*root));
     }
 
-    Result<std::string> serializeBoard(const Board& board, const WriteOptions& options) {
+    Result<std::string> Board::serialize(const WriteOptions& options) const {
+        const auto& board = *this;
         auto nodes = boardToSexpr(board, options);
         if (!nodes) {
             return std::unexpected(nodes.error());
@@ -490,25 +495,27 @@ namespace kicad {
         return sexpr::write(*nodes, sexpr::WriteStyle{.indent = options.indent});
     }
 
-    Result<void> writeBoard(const std::filesystem::path& path, const Board& board, const WriteOptions& options) {
+    Result<void> Board::write(const std::filesystem::path& path, const WriteOptions& options) const {
+        const auto& board = *this;
         if (auto error = checkExtension(path, ".kicad_pcb")) {
             return std::unexpected(*error);
         }
         if (auto error = detail::existingSexprVersionProblem(path, "kicad_pcb", board::versions::current, "board", options.allowVersionDowngrade)) {
             return std::unexpected(*error);
         }
-        auto text = serializeBoard(board, options);
+        auto text = board.serialize(options);
         if (!text) {
             return std::unexpected(text.error());
         }
         // An ordinary save keeps the existing file's layout.
         const std::string written =
             detail::layout::preservingText(path, std::move(*text), options, detail::layout::sexprSyntax(detail::pcb::parseOptions, true),
-                                           detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return parseBoard(t, o); }));
+                                           detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return Board::parse(t, o); }));
         return writeTextFileAtomically(path, written);
     }
 
-    std::vector<Error> validateBoard(const Board& board) {
+    std::vector<Error> Board::validate() const {
+        const auto& board = *this;
         std::vector<Error> problems;
         if (auto version = boardWriteVersion(board, false); !version) {
             problems.push_back(version.error());
@@ -556,7 +563,7 @@ namespace kicad {
         return ReadResult<Footprint>{std::move(file), pc.takeDiagnostics()};
     }
 
-    Result<ReadResult<Footprint>> parseFootprint(std::string_view text, const ReadOptions& options) {
+    Result<ReadResult<Footprint>> Footprint::parse(std::string_view text, const ReadOptions& options) {
         auto document = sexpr::parse(text, detail::pcb::parseOptions);
         if (!document) {
             return std::unexpected(document.error());
@@ -564,11 +571,11 @@ namespace kicad {
         return footprintFromSexpr(*document, options);
     }
 
-    Result<Footprint> parseFootprint(std::string_view text) {
-        return stripDiagnostics(parseFootprint(text, ReadOptions{}));
+    Result<Footprint> Footprint::parse(std::string_view text) {
+        return stripDiagnostics(Footprint::parse(text, ReadOptions{}));
     }
 
-    Result<ReadResult<Footprint>> readFootprint(const std::filesystem::path& path, const ReadOptions& options) {
+    Result<ReadResult<Footprint>> Footprint::read(const std::filesystem::path& path, const ReadOptions& options) {
         if (auto error = checkExtension(path, ".kicad_mod")) {
             return std::unexpected(*error);
         }
@@ -576,15 +583,15 @@ namespace kicad {
         if (!text) {
             return std::unexpected(text.error());
         }
-        auto result = parseFootprint(*text, options);
+        auto result = Footprint::parse(*text, options);
         if (!result) {
             return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
         }
         return result;
     }
 
-    Result<Footprint> readFootprint(const std::filesystem::path& path) {
-        return stripDiagnostics(readFootprint(path, ReadOptions{}));
+    Result<Footprint> Footprint::read(const std::filesystem::path& path) {
+        return stripDiagnostics(Footprint::read(path, ReadOptions{}));
     }
 
     namespace {
@@ -638,7 +645,8 @@ namespace kicad {
         return footprintDocument(file, std::move(*root));
     }
 
-    Result<std::string> serializeFootprint(const Footprint& file, const WriteOptions& options) {
+    Result<std::string> Footprint::serialize(const WriteOptions& options) const {
+        const auto& file = *this;
         auto nodes = footprintToSexpr(file, options);
         if (!nodes) {
             return std::unexpected(nodes.error());
@@ -646,7 +654,8 @@ namespace kicad {
         return sexpr::write(*nodes, sexpr::WriteStyle{.indent = options.indent});
     }
 
-    Result<void> writeFootprint(const std::filesystem::path& path, const Footprint& file, const WriteOptions& options) {
+    Result<void> Footprint::write(const std::filesystem::path& path, const WriteOptions& options) const {
+        const auto& file = *this;
         if (auto error = checkExtension(path, ".kicad_mod")) {
             return std::unexpected(*error);
         }
@@ -654,18 +663,19 @@ namespace kicad {
                 detail::existingSexprVersionProblem(path, "footprint", board::footprintVersions::current, "footprint", options.allowVersionDowngrade)) {
             return std::unexpected(*error);
         }
-        auto text = serializeFootprint(file, options);
+        auto text = file.serialize(options);
         if (!text) {
             return std::unexpected(text.error());
         }
         // An ordinary save keeps the existing file's layout.
         const std::string written =
             detail::layout::preservingText(path, std::move(*text), options, detail::layout::sexprSyntax(detail::pcb::parseOptions, true),
-                                           detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return parseFootprint(t, o); }));
+                                           detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return Footprint::parse(t, o); }));
         return writeTextFileAtomically(path, written);
     }
 
-    std::vector<Error> validateFootprint(const Footprint& file, const WriteOptions& options) {
+    std::vector<Error> Footprint::validate(const WriteOptions& options) const {
+        const auto& file = *this;
         std::vector<Error> problems;
         if (auto version = footprintWriteVersion(file, false); !version) {
             problems.push_back(version.error());
@@ -714,7 +724,7 @@ namespace kicad {
         return ReadResult<Schematic>{std::move(*bound), pc.takeDiagnostics()};
     }
 
-    Result<ReadResult<Schematic>> parseSchematic(std::string_view text, const ReadOptions& options) {
+    Result<ReadResult<Schematic>> Schematic::parse(std::string_view text, const ReadOptions& options) {
         auto document = sexpr::parse(text);
         if (!document) {
             return std::unexpected(document.error());
@@ -722,11 +732,11 @@ namespace kicad {
         return schematicFromSexpr(*document, options);
     }
 
-    Result<Schematic> parseSchematic(std::string_view text) {
-        return stripDiagnostics(parseSchematic(text, ReadOptions{}));
+    Result<Schematic> Schematic::parse(std::string_view text) {
+        return stripDiagnostics(Schematic::parse(text, ReadOptions{}));
     }
 
-    Result<ReadResult<Schematic>> readSchematic(const std::filesystem::path& path, const ReadOptions& options) {
+    Result<ReadResult<Schematic>> Schematic::read(const std::filesystem::path& path, const ReadOptions& options) {
         if (auto error = checkExtension(path, ".kicad_sch")) {
             return std::unexpected(*error);
         }
@@ -734,15 +744,15 @@ namespace kicad {
         if (!text) {
             return std::unexpected(text.error());
         }
-        auto result = parseSchematic(*text, options);
+        auto result = Schematic::parse(*text, options);
         if (!result) {
             return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
         }
         return result;
     }
 
-    Result<Schematic> readSchematic(const std::filesystem::path& path) {
-        return stripDiagnostics(readSchematic(path, ReadOptions{}));
+    Result<Schematic> Schematic::read(const std::filesystem::path& path) {
+        return stripDiagnostics(Schematic::read(path, ReadOptions{}));
     }
 
     namespace {
@@ -802,7 +812,8 @@ namespace kicad {
         return schematicDocument(schematic, std::move(*root));
     }
 
-    Result<std::string> serializeSchematic(const Schematic& schematic, const WriteOptions& options) {
+    Result<std::string> Schematic::serialize(const WriteOptions& options) const {
+        const auto& schematic = *this;
         auto nodes = schematicToSexpr(schematic, options);
         if (!nodes) {
             return std::unexpected(nodes.error());
@@ -810,25 +821,27 @@ namespace kicad {
         return sexpr::write(*nodes, sexpr::WriteStyle{.indent = options.indent});
     }
 
-    Result<void> writeSchematic(const std::filesystem::path& path, const Schematic& schematic, const WriteOptions& options) {
+    Result<void> Schematic::write(const std::filesystem::path& path, const WriteOptions& options) const {
+        const auto& schematic = *this;
         if (auto error = checkExtension(path, ".kicad_sch")) {
             return std::unexpected(*error);
         }
         if (auto error = detail::existingSexprVersionProblem(path, "kicad_sch", schematic::versions::current, "schematic", options.allowVersionDowngrade)) {
             return std::unexpected(*error);
         }
-        auto text = serializeSchematic(schematic, options);
+        auto text = schematic.serialize(options);
         if (!text) {
             return std::unexpected(text.error());
         }
         // An ordinary save keeps the existing file's layout.
         const std::string written =
             detail::layout::preservingText(path, std::move(*text), options, detail::layout::sexprSyntax(),
-                                           detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return parseSchematic(t, o); }));
+                                           detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return Schematic::parse(t, o); }));
         return writeTextFileAtomically(path, written);
     }
 
-    std::vector<Error> validateSchematic(const Schematic& schematic) {
+    std::vector<Error> Schematic::validate() const {
+        const auto& schematic = *this;
         std::vector<Error> problems;
         if (auto version = schematicWriteVersion(schematic, false); !version) {
             problems.push_back(version.error());
@@ -929,20 +942,20 @@ namespace kicad {
         return bindLibraryDocument(document, options, false);
     }
 
-    Result<ReadResult<SymbolLibrary>> parseSymbolLibrary(std::string_view text, const ReadOptions& options) {
+    Result<ReadResult<SymbolLibrary>> SymbolLibrary::parse(std::string_view text, const ReadOptions& options) {
         return parseLibraryText(text, options, false);
     }
 
-    Result<SymbolLibrary> parseSymbolLibrary(std::string_view text) {
-        return stripDiagnostics(parseSymbolLibrary(text, ReadOptions{}));
+    Result<SymbolLibrary> SymbolLibrary::parse(std::string_view text) {
+        return stripDiagnostics(SymbolLibrary::parse(text, ReadOptions{}));
     }
 
-    Result<ReadResult<SymbolLibrary>> readSymbolLibrary(const std::filesystem::path& path, const ReadOptions& options) {
+    Result<ReadResult<SymbolLibrary>> SymbolLibrary::read(const std::filesystem::path& path, const ReadOptions& options) {
         return readLibraryFile(path, options, false);
     }
 
-    Result<SymbolLibrary> readSymbolLibrary(const std::filesystem::path& path) {
-        return stripDiagnostics(readSymbolLibrary(path, ReadOptions{}));
+    Result<SymbolLibrary> SymbolLibrary::read(const std::filesystem::path& path) {
+        return stripDiagnostics(SymbolLibrary::read(path, ReadOptions{}));
     }
 
     namespace {
@@ -1047,11 +1060,13 @@ namespace kicad {
         return libraryToSexpr(library, options, false);
     }
 
-    Result<std::string> serializeSymbolLibrary(const SymbolLibrary& library, const WriteOptions& options) {
+    Result<std::string> SymbolLibrary::serialize(const WriteOptions& options) const {
+        const auto& library = *this;
         return serializeLibrary(library, options, false);
     }
 
-    Result<void> writeSymbolLibrary(const std::filesystem::path& path, const SymbolLibrary& library, const WriteOptions& options) {
+    Result<void> SymbolLibrary::write(const std::filesystem::path& path, const WriteOptions& options) const {
+        const auto& library = *this;
         if (auto error = checkExtension(path, ".kicad_sym")) {
             return std::unexpected(*error);
         }
@@ -1066,15 +1081,17 @@ namespace kicad {
         // An ordinary save keeps the existing file's layout.
         const std::string written =
             detail::layout::preservingText(path, std::move(*text), options, detail::layout::sexprSyntax(detail::sch::libraryParseOptions),
-                                           detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return parseSymbolLibrary(t, o); }));
+                                           detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return SymbolLibrary::parse(t, o); }));
         return writeTextFileAtomically(path, written);
     }
 
-    std::vector<Error> validateSymbolLibrary(const SymbolLibrary& library) {
+    std::vector<Error> SymbolLibrary::validate() const {
+        const auto& library = *this;
         return validateLibrary(library, false);
     }
 
-    Result<std::string> serializeSymbolLibraryMember(const SymbolLibrary& member, const WriteOptions& options) {
+    Result<std::string> SymbolLibrary::serializeAsMember(const WriteOptions& options) const {
+        const auto& member = *this;
         return serializeLibrary(member, options, true);
     }
 
@@ -1129,7 +1146,7 @@ namespace kicad {
         return bindCustomRulesDocument(document, {}, pc);
     }
 
-    Result<ReadResult<CustomRules>> parseCustomRules(std::string_view text, const ReadOptions& options) {
+    Result<ReadResult<CustomRules>> CustomRules::parse(std::string_view text, const ReadOptions& options) {
         if (text.starts_with("\xEF\xBB\xBF")) {
             text.remove_prefix(3);  // UTF-8 byte-order mark
         }
@@ -1149,11 +1166,11 @@ namespace kicad {
         return bindCustomRulesDocument(*document, text, pc);
     }
 
-    Result<CustomRules> parseCustomRules(std::string_view text) {
-        return stripDiagnostics(parseCustomRules(text, ReadOptions{}));
+    Result<CustomRules> CustomRules::parse(std::string_view text) {
+        return stripDiagnostics(CustomRules::parse(text, ReadOptions{}));
     }
 
-    Result<ReadResult<CustomRules>> readCustomRules(const std::filesystem::path& path, const ReadOptions& options) {
+    Result<ReadResult<CustomRules>> CustomRules::read(const std::filesystem::path& path, const ReadOptions& options) {
         if (auto error = checkExtension(path, ".kicad_dru")) {
             return std::unexpected(*error);
         }
@@ -1161,15 +1178,15 @@ namespace kicad {
         if (!text) {
             return std::unexpected(text.error());
         }
-        auto result = parseCustomRules(*text, options);
+        auto result = CustomRules::parse(*text, options);
         if (!result) {
             return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
         }
         return result;
     }
 
-    Result<CustomRules> readCustomRules(const std::filesystem::path& path) {
-        return stripDiagnostics(readCustomRules(path, ReadOptions{}));
+    Result<CustomRules> CustomRules::read(const std::filesystem::path& path) {
+        return stripDiagnostics(CustomRules::read(path, ReadOptions{}));
     }
 
     namespace {
@@ -1233,7 +1250,8 @@ namespace kicad {
         return nodes;
     }
 
-    Result<std::string> serializeCustomRules(const CustomRules& rules, const WriteOptions& options) {
+    Result<std::string> CustomRules::serialize(const WriteOptions& options) const {
+        const auto& rules = *this;
         auto nodes = customRulesToSexpr(rules, options);
         if (!nodes) {
             return std::unexpected(nodes.error());
@@ -1241,7 +1259,8 @@ namespace kicad {
         return sexpr::write(*nodes, sexpr::WriteStyle{.indent = options.indent});
     }
 
-    Result<void> writeCustomRules(const std::filesystem::path& path, const CustomRules& rules, const WriteOptions& options) {
+    Result<void> CustomRules::write(const std::filesystem::path& path, const WriteOptions& options) const {
+        const auto& rules = *this;
         if (auto error = checkExtension(path, ".kicad_dru")) {
             return std::unexpected(*error);
         }
@@ -1249,18 +1268,19 @@ namespace kicad {
                                                         existingCustomRulesVersion)) {
             return std::unexpected(*error);
         }
-        auto text = serializeCustomRules(rules, options);
+        auto text = rules.serialize(options);
         if (!text) {
             return std::unexpected(text.error());
         }
         // An ordinary save keeps the existing file's layout.
         const std::string written =
             detail::layout::preservingText(path, std::move(*text), options, detail::layout::sexprSyntax(detail::dru::parseOptions),
-                                           detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return parseCustomRules(t, o); }));
+                                           detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return CustomRules::parse(t, o); }));
         return writeTextFileAtomically(path, written);
     }
 
-    std::vector<Error> validateCustomRules(const CustomRules& rules) {
+    std::vector<Error> CustomRules::validate() const {
+        const auto& rules = *this;
         std::vector<Error> problems;
         if (auto error = customRulesVersionProblem(rules.version(), false)) {
             problems.push_back(*error);

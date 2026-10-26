@@ -26,7 +26,7 @@
 #include "detail/layout.hpp"
 #include "detail/paths.hpp"
 #include "detail/reader.hpp"
-#include "kicad/io.hpp"
+#include "kicad/kicad.hpp"
 
 namespace kicad {
 
@@ -611,7 +611,7 @@ namespace kicad {
 
     }  // namespace
 
-    Result<ReadResult<LibraryTable>> parseLibraryTable(std::string_view text, libraryTable::Kind kind, const ReadOptions& options) {
+    Result<ReadResult<LibraryTable>> LibraryTable::parse(std::string_view text, libraryTable::Kind kind, const ReadOptions& options) {
         if (text.starts_with("\xEF\xBB\xBF")) {
             text.remove_prefix(3);  // UTF-8 byte-order mark
         }
@@ -630,28 +630,28 @@ namespace kicad {
         return ReadResult<LibraryTable>{std::move(table), std::move(problems)};
     }
 
-    Result<LibraryTable> parseLibraryTable(std::string_view text, libraryTable::Kind kind) {
-        auto result = parseLibraryTable(text, kind, ReadOptions{});
+    Result<LibraryTable> LibraryTable::parse(std::string_view text, libraryTable::Kind kind) {
+        auto result = LibraryTable::parse(text, kind, ReadOptions{});
         if (!result) {
             return std::unexpected(std::move(result.error()));
         }
         return std::move(result->value);
     }
 
-    Result<ReadResult<LibraryTable>> readLibraryTable(const std::filesystem::path& path, libraryTable::Kind kind, const ReadOptions& options) {
+    Result<ReadResult<LibraryTable>> LibraryTable::read(const std::filesystem::path& path, libraryTable::Kind kind, const ReadOptions& options) {
         auto text = detail::readFile(path);
         if (!text) {
             return std::unexpected(text.error());
         }
-        auto result = parseLibraryTable(*text, kind, options);
+        auto result = LibraryTable::parse(*text, kind, options);
         if (!result) {
             return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
         }
         return result;
     }
 
-    Result<LibraryTable> readLibraryTable(const std::filesystem::path& path, libraryTable::Kind kind) {
-        auto result = readLibraryTable(path, kind, ReadOptions{});
+    Result<LibraryTable> LibraryTable::read(const std::filesystem::path& path, libraryTable::Kind kind) {
+        auto result = LibraryTable::read(path, kind, ReadOptions{});
         if (!result) {
             return std::unexpected(std::move(result.error()));
         }
@@ -727,7 +727,8 @@ namespace kicad {
 
     }  // namespace
 
-    Result<std::string> serializeLibraryTable(const LibraryTable& table, const WriteOptions& options) {
+    Result<std::string> LibraryTable::serialize(const WriteOptions& options) const {
+        const auto& table = *this;
         if (auto error = versionProblem(table, options.allowVersionDowngrade)) {
             return std::unexpected(*error);
         }
@@ -769,13 +770,14 @@ namespace kicad {
         return text;
     }
 
-    Result<void> writeLibraryTable(const std::filesystem::path& path, const LibraryTable& table, const WriteOptions& options) {
-        auto text = serializeLibraryTable(table, options);
+    Result<void> LibraryTable::write(const std::filesystem::path& path, const WriteOptions& options) const {
+        const auto& table = *this;
+        auto text = table.serialize(options);
         if (!text) {
             return std::unexpected(text.error());
         }
         const auto existingVersion = [&table](const fs::path& p) -> std::optional<std::int64_t> {
-            const auto existing = readLibraryTable(p, table.kind(), ReadOptions{.validation = Validation::Lenient});
+            const auto existing = LibraryTable::read(p, table.kind(), ReadOptions{.validation = Validation::Lenient});
             return existing ? existing->value.version() : std::nullopt;
         };
         if (auto error = detail::existingVersionProblem(path, "library table", "format", libraryTable::versions::current, options.allowVersionDowngrade,
@@ -785,11 +787,12 @@ namespace kicad {
         // An ordinary save keeps the existing file's layout.
         const std::string written = detail::layout::preservingText(
             path, std::move(*text), options, detail::layout::libraryTableSyntax(),
-            detail::layout::lenientReader([kind = table.kind()](std::string_view t, const ReadOptions& o) { return parseLibraryTable(t, kind, o); }));
+            detail::layout::lenientReader([kind = table.kind()](std::string_view t, const ReadOptions& o) { return LibraryTable::parse(t, kind, o); }));
         return detail::writeFileAtomically(path, written);
     }
 
-    std::vector<Error> validateLibraryTable(const LibraryTable& table) {
+    std::vector<Error> LibraryTable::validate() const {
+        const auto& table = *this;
         std::vector<Error> problems;
         if (auto error = versionProblem(table, false)) {
             problems.push_back(*error);
@@ -834,7 +837,7 @@ namespace kicad {
                     }
                     return problem(Error{ErrorCode::InvalidValue, "nested library tables form a cycle: " + cycle + quoted(identity)});
                 }
-                auto table = readLibraryTable(path, _kind, ReadOptions{.validation = _options.validation});
+                auto table = LibraryTable::read(path, _kind, ReadOptions{.validation = _options.validation});
                 if (!table) {
                     return problem(table.error());
                 }
@@ -924,9 +927,9 @@ namespace kicad {
 
     }  // namespace
 
-    Result<ReadResult<libraryTable::ResolvedLibraries>> resolveLibraryTables(libraryTable::Kind kind, const std::optional<std::filesystem::path>& globalTable,
-                                                                             const std::optional<std::filesystem::path>& projectTable,
-                                                                             const libraryTable::ResolveOptions& options) {
+    Result<ReadResult<libraryTable::ResolvedLibraries>> LibraryTable::resolve(libraryTable::Kind kind, const std::optional<std::filesystem::path>& globalTable,
+                                                                              const std::optional<std::filesystem::path>& projectTable,
+                                                                              const libraryTable::ResolveOptions& options) {
         auto variables = options.variables;
         if (projectTable && !variables.contains("KIPRJMOD")) {
             std::error_code ec;

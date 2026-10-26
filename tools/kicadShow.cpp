@@ -2598,20 +2598,20 @@ namespace {
     int printNormalizedDesignBlock(const kicad::designBlockLibrary::Item& item, const kicad::WriteOptions& options) {
         const std::string prefix = "==> " + item.path.filename().string() + "/" + item.name;
         if (item.block.schematic()) {
-            const auto text = kicad::serializeSchematic(*item.block.schematic(), options);
+            const auto text = item.block.schematic()->serialize(options);
             if (!text) {
                 return fail(text.error());
             }
             std::cout << prefix << ".kicad_sch <==\n" << *text;
         }
         if (item.block.board()) {
-            const auto text = kicad::serializeBoard(*item.block.board(), options);
+            const auto text = item.block.board()->serialize(options);
             if (!text) {
                 return fail(text.error());
             }
             std::cout << prefix << ".kicad_pcb <==\n" << *text;
         }
-        const auto text = kicad::serializeDesignBlockMetadata(item.block.metadata(), options);
+        const auto text = item.block.metadata().serialize(options);
         if (!text) {
             return fail(text.error());
         }
@@ -2649,7 +2649,7 @@ int main(int argc, char* argv[]) {
 
     const auto directoryName = file->has_filename() ? *file : file->parent_path();
     if (std::filesystem::is_directory(*file) && directoryName.extension() == kicad::designBlockSuffix) {
-        const auto result = kicad::readDesignBlock(*file, options);
+        const auto result = kicad::DesignBlock::read(*file, options);
         if (!result) {
             return fail(result.error());
         }
@@ -2661,7 +2661,7 @@ int main(int argc, char* argv[]) {
         return EXIT_SUCCESS;
     }
     if (std::filesystem::is_directory(*file) && directoryName.extension() == kicad::designBlockLibrarySuffix) {
-        const auto result = kicad::readDesignBlockLibrary(*file, options);
+        const auto result = kicad::DesignBlockLibrary::read(*file, options);
         if (!result) {
             return fail(result.error());
         }
@@ -2682,7 +2682,7 @@ int main(int argc, char* argv[]) {
         return EXIT_SUCCESS;
     }
     if (std::filesystem::is_directory(*file) && directoryName.extension() == kicad::symbolLibraryDirectorySuffix) {
-        const auto result = kicad::readSymbolLibraryDirectory(*file, options);
+        const auto result = kicad::SymbolLibraryDirectory::read(*file, options);
         if (!result) {
             return fail(result.error());
         }
@@ -2690,7 +2690,7 @@ int main(int argc, char* argv[]) {
         if (normalized) {
             // Each member as the library writes it.
             for (const auto& member : result->value.members()) {
-                const auto text = kicad::serializeSymbolLibraryMember(member.library, writeOptions);
+                const auto text = member.library.serializeAsMember(writeOptions);
                 if (!text) {
                     return fail(text.error());
                 }
@@ -2706,7 +2706,7 @@ int main(int argc, char* argv[]) {
     }
 
     if (std::filesystem::is_directory(*file)) {
-        const auto result = kicad::readFootprintLibrary(*file, options);
+        const auto result = kicad::FootprintLibrary::read(*file, options);
         if (!result) {
             return fail(result.error());
         }
@@ -2717,7 +2717,7 @@ int main(int argc, char* argv[]) {
             for (const auto& item : result->value.items()) {
                 auto fileCopy = item.file;
                 fileCopy.libId() = item.name;
-                const auto text = kicad::serializeFootprint(fileCopy, writeOptions);
+                const auto text = fileCopy.serialize(writeOptions);
                 if (!text) {
                     return fail(text.error());
                 }
@@ -2733,13 +2733,13 @@ int main(int argc, char* argv[]) {
     }
 
     if (const auto kind = kicad::libraryTable::kindOf(*file)) {
-        const auto result = kicad::readLibraryTable(*file, *kind, options);
+        const auto result = kicad::LibraryTable::read(*file, *kind, options);
         if (!result) {
             return fail(result.error());
         }
         printDiagnostics(result->diagnostics);
         if (normalized) {
-            const auto text = kicad::serializeLibraryTable(result->value, writeOptions);
+            const auto text = result->value.serialize(writeOptions);
             if (!text) {
                 return fail(text.error());
             }
@@ -2751,13 +2751,13 @@ int main(int argc, char* argv[]) {
     }
 
     if (file->extension() == ".kicad_pcb") {
-        const auto result = kicad::readBoard(*file, options);
+        const auto result = kicad::Board::read(*file, options);
         if (!result) {
             return fail(result.error());
         }
         printDiagnostics(result->diagnostics);
         if (normalized) {
-            const auto text = kicad::serializeBoard(result->value, writeOptions);
+            const auto text = result->value.serialize(writeOptions);
             if (!text) {
                 return fail(text.error());
             }
@@ -2769,7 +2769,7 @@ int main(int argc, char* argv[]) {
     }
 
     if (file->extension() == ".kicad_mod") {
-        const auto result = kicad::readFootprint(*file, options);
+        const auto result = kicad::Footprint::read(*file, options);
         if (!result) {
             return fail(result.error());
         }
@@ -2778,7 +2778,7 @@ int main(int argc, char* argv[]) {
             // Shown as read: board-instance members are kept.
             auto libraryOptions = writeOptions;
             libraryOptions.keepBoardInstanceData = true;
-            const auto text = kicad::serializeFootprint(result->value, libraryOptions);
+            const auto text = result->value.serialize(libraryOptions);
             if (!text) {
                 return fail(text.error());
             }
@@ -2790,13 +2790,13 @@ int main(int argc, char* argv[]) {
     }
 
     if (file->extension() == ".kicad_sch") {
-        const auto result = kicad::readSchematic(*file, options);
+        const auto result = kicad::Schematic::read(*file, options);
         if (!result) {
             return fail(result.error());
         }
         printDiagnostics(result->diagnostics);
         if (normalized) {
-            const auto text = kicad::serializeSchematic(result->value, writeOptions);
+            const auto text = result->value.serialize(writeOptions);
             if (!text) {
                 return fail(text.error());
             }
@@ -2808,13 +2808,13 @@ int main(int argc, char* argv[]) {
     }
 
     if (file->extension() == ".kicad_sym") {
-        const auto result = kicad::readSymbolLibrary(*file, options);
+        const auto result = kicad::SymbolLibrary::read(*file, options);
         if (!result) {
             return fail(result.error());
         }
         printDiagnostics(result->diagnostics);
         if (normalized) {
-            const auto text = kicad::serializeSymbolLibrary(result->value, writeOptions);
+            const auto text = result->value.serialize(writeOptions);
             if (!text) {
                 return fail(text.error());
             }
@@ -2826,13 +2826,13 @@ int main(int argc, char* argv[]) {
     }
 
     if (file->extension() == ".kicad_dru") {
-        const auto result = kicad::readCustomRules(*file, options);
+        const auto result = kicad::CustomRules::read(*file, options);
         if (!result) {
             return fail(result.error());
         }
         printDiagnostics(result->diagnostics);
         if (normalized) {
-            const auto text = kicad::serializeCustomRules(result->value, writeOptions);
+            const auto text = result->value.serialize(writeOptions);
             if (!text) {
                 return fail(text.error());
             }
@@ -2844,13 +2844,13 @@ int main(int argc, char* argv[]) {
     }
 
     if (file->extension() == ".kicad_wks") {
-        const auto result = kicad::readWorksheet(*file, options);
+        const auto result = kicad::Worksheet::read(*file, options);
         if (!result) {
             return fail(result.error());
         }
         printDiagnostics(result->diagnostics);
         if (normalized) {
-            const auto text = kicad::serializeWorksheet(result->value, writeOptions);
+            const auto text = result->value.serialize(writeOptions);
             if (!text) {
                 return fail(text.error());
             }
@@ -2862,13 +2862,13 @@ int main(int argc, char* argv[]) {
     }
 
     if (file->extension() == ".kicad_jobset") {
-        const auto result = kicad::readJobset(*file, options);
+        const auto result = kicad::Jobset::read(*file, options);
         if (!result) {
             return fail(result.error());
         }
         printDiagnostics(result->diagnostics);
         if (normalized) {
-            const auto text = kicad::serializeJobset(result->value, writeOptions);
+            const auto text = result->value.serialize(writeOptions);
             if (!text) {
                 return fail(text.error());
             }
@@ -2880,13 +2880,13 @@ int main(int argc, char* argv[]) {
     }
 
     if (file->extension() == ".kicad_dbl") {
-        const auto result = kicad::readDatabaseLibrary(*file, options);
+        const auto result = kicad::DatabaseLibrary::read(*file, options);
         if (!result) {
             return fail(result.error());
         }
         printDiagnostics(result->diagnostics);
         if (normalized) {
-            const auto text = kicad::serializeDatabaseLibrary(result->value, writeOptions);
+            const auto text = result->value.serialize(writeOptions);
             if (!text) {
                 return fail(text.error());
             }
@@ -2897,13 +2897,13 @@ int main(int argc, char* argv[]) {
         return EXIT_SUCCESS;
     }
 
-    const auto result = kicad::readProject(*file, options);
+    const auto result = kicad::Project::read(*file, options);
     if (!result) {
         return fail(result.error());
     }
     printDiagnostics(result->diagnostics);
     if (normalized) {
-        const auto text = kicad::serializeProject(result->value, writeOptions);
+        const auto text = result->value.serialize(writeOptions);
         if (!text) {
             return fail(text.error());
         }

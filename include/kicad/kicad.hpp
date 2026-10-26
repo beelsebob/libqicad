@@ -11,7 +11,6 @@
 #include "kicad/embeddedFiles.hpp"
 #include "kicad/footprint.hpp"
 #include "kicad/footprintLibrary.hpp"
-#include "kicad/io.hpp"
 #include "kicad/jobset.hpp"
 #include "kicad/libraryTable.hpp"
 #include "kicad/localState.hpp"

@@ -10,11 +10,13 @@
 // A project table lives in the project directory and a global one in the
 // user's configuration; an application combines the two at run time, and a
 // row of type `Table` includes another table of the same kind.
-// resolveLibraryTables (io.hpp) performs that combination.
+// LibraryTable::resolve performs that combination.
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -61,6 +63,61 @@ namespace kicad {
         /// table defines it more than once, the last definition is the one used.
         [[nodiscard]] const libraryTable::Row* find(std::string_view nickname) const;
         [[nodiscard]] libraryTable::Row* find(std::string_view nickname);
+
+        // --- reading and writing --------------------------------------------------
+        //
+        // The kind is always given by the caller: a table
+        // whose root record is that of the other kind is refused (InvalidValue).
+        // Reading is lexically strict in both modes: malformed text, a misplaced or
+        // repeated version, an unknown top-level list or row member, and a row with
+        // no members fail (InvalidSyntax), since the format has no opaque extensions.
+        // A repeated row property is accepted and the last one is used.  Strict
+        // reading also refuses a row without name, type or uri
+        // (MissingRequiredField) and a nickname defined twice (DuplicateEntry);
+        // lenient reading keeps such rows and reports them as diagnostics.
+        //
+        // Writing produces the canonical form: the applicable root, `(version 7)`,
+        // one row per line with name, type, uri, options and descr (all quoted) in
+        // that order, then `(disabled)` and `(hidden)` when set; footprint types
+        // `KiCad` and `Table` in their canonical spelling (other types as spelled);
+        // backslashes in URIs written as forward slashes; rows in model order.
+        // Strict writing refuses what strict reading refuses and a nickname that is
+        // not canonical (libraryTable::isCanonicalNickname); lenient writing omits a
+        // missing property.  A table read from (or a file declaring) a version newer
+        // than libraryTable::versions::current is refused unless options allow the
+        // downgrade.  WriteOptions::indent does not apply.
+
+        [[nodiscard]] static Result<LibraryTable> parse(std::string_view text, libraryTable::Kind kind);
+        [[nodiscard]] static Result<ReadResult<LibraryTable>> parse(std::string_view text, libraryTable::Kind kind, const ReadOptions& options);
+
+        /// Read a library table file.  Any file name is accepted (a nested table
+        /// may have any name); see libraryTable::kindOf for the conventional ones.
+        [[nodiscard]] static Result<LibraryTable> read(const std::filesystem::path& path, libraryTable::Kind kind);
+        [[nodiscard]] static Result<ReadResult<LibraryTable>> read(const std::filesystem::path& path, libraryTable::Kind kind, const ReadOptions& options);
+        [[nodiscard]] Result<std::string> serialize(const WriteOptions& options = {}) const;
+
+        /// Write atomically.  An existing file declaring a newer version is not
+        /// overwritten unless options allow the downgrade.
+        [[nodiscard]] Result<void> write(const std::filesystem::path& path, const WriteOptions& options = {}) const;
+
+        /// Every problem strict writing would report for this table.
+        [[nodiscard]] std::vector<Error> validate() const;
+
+        /// Combine a global and a project table of one kind (either may be absent)
+        /// into the libraries an application sees.  Global rows come first, then
+        /// project rows; a project library replaces the global library with the
+        /// same nickname, even when it is disabled or unavailable.  A row of type
+        /// Table includes the table its URI names (variables expanded, relative to
+        /// the including table's directory) in its place, which must be a table of
+        /// the same kind: a disabled one contributes nothing, any other all its rows,
+        /// disabled ones included (so they mask libraries of the same nickname), and
+        /// a hidden one marks them hidden; its own nickname names no library.  Within one scope a nickname appearing again
+        /// keeps its first position.  Diagnostics, and errors from a nested table,
+        /// name the table file concerned.
+        [[nodiscard]] static Result<ReadResult<libraryTable::ResolvedLibraries>> resolve(libraryTable::Kind kind,
+                                                                                         const std::optional<std::filesystem::path>& globalTable,
+                                                                                         const std::optional<std::filesystem::path>& projectTable,
+                                                                                         const libraryTable::ResolveOptions& options = {});
 
         friend bool operator==(const LibraryTable&, const LibraryTable&) = default;
 

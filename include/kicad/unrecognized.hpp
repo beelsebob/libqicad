@@ -23,9 +23,9 @@ namespace kicad {
 
     /// A form this library does not interpret, kept exactly as it was read.
     /// Only reading creates one, and writing puts it back unchanged.  Whether
-    /// strict writing accepts it depends on the format (see io.hpp): boards,
-    /// footprints and schematics write it back; custom rules and worksheets
-    /// refuse it.
+    /// strict writing accepts it depends on the format (see each document's
+    /// reading and writing notes): boards, footprints and schematics write it
+    /// back; custom rules and worksheets refuse it.
     class Unrecognized {
     public:
         /// The keyword the form begins with (the `name` of `(name ...)`), or the

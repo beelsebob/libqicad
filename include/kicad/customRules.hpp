@@ -18,6 +18,9 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -59,6 +62,35 @@ namespace kicad {
 
         /// The typed rules, in order.
         [[nodiscard]] std::vector<const customRules::Rule*> rules() const;
+
+        // --- reading and writing --------------------------------------------------
+        //
+        // Any declared version is read, and every clause is validated against the
+        // vocabulary of customRules::versions::current.  Writing always declares that version;
+        // a document read from a newer version is refused unless options allow the
+        // downgrade.  In lenient mode an unknown top-level form, and a rule whose
+        // name, condition, layer or severity is invalid, are kept verbatim as items;
+        // an invalid or unknown clause inside an otherwise valid rule is kept in the
+        // rule's `extra`.  Kept material makes strict writing fail.  A rule that uses
+        // project text variables is kept unvalidated (customRules::UnexpandedRule) unless
+        // ReadOptions::textVariables expands them; error locations then refer to the
+        // expanded text.
+
+        [[nodiscard]] static Result<CustomRules> parse(std::string_view text);
+        [[nodiscard]] static Result<ReadResult<CustomRules>> parse(std::string_view text, const ReadOptions& options);
+
+        /// Read a file whose name ends in ".kicad_dru".
+        [[nodiscard]] static Result<CustomRules> read(const std::filesystem::path& path);
+        [[nodiscard]] static Result<ReadResult<CustomRules>> read(const std::filesystem::path& path, const ReadOptions& options);
+        [[nodiscard]] Result<std::string> serialize(const WriteOptions& options = {}) const;
+
+        /// Write atomically to a file whose name ends in ".kicad_dru".  An existing
+        /// file declaring a newer version is not overwritten unless options allow
+        /// the downgrade.
+        [[nodiscard]] Result<void> write(const std::filesystem::path& path, const WriteOptions& options = {}) const;
+
+        /// Every problem strict writing would report for these rules.
+        [[nodiscard]] std::vector<Error> validate() const;
 
         friend bool operator==(const CustomRules&, const CustomRules&) = default;
 

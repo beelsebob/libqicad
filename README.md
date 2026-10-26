@@ -58,7 +58,7 @@ old schematics keep their stored scale). The library installs a CMake package:
 ```cpp
 #include <kicad/kicad.hpp>
 
-auto project = kicad::readProject("board.kicad_pro");      // Result<Project>
+auto project = kicad::Project::read("board.kicad_pro");      // Result<Project>
 if (!project) {
     std::println("{}: {}", kicad::toString(project.error().code), project.error().message);
     return;
@@ -67,14 +67,14 @@ for (const auto& cls : project->netSettings()->classes.value_or({}))
     std::println("{} clearance={}", cls.name, cls.clearance.value_or(0.0));
 
 project->textVariables().emplace()["REV"] = "C";
-if (auto written = kicad::writeProject("board.kicad_pro", *project); !written)
+if (auto written = project->write("board.kicad_pro"); !written)
     /* written.error() */;
 ```
 
 Boards work the same way:
 
 ```cpp
-auto board = kicad::readBoard("board.kicad_pcb");          // Result<Board>
+auto board = kicad::Board::read("board.kicad_pcb");          // Result<Board>
 for (const auto& item : board->items())
     if (std::holds_alternative<kicad::board::Via>(item)) {         // typed objects...
         const auto& via = std::get<kicad::board::Via>(item);
@@ -167,7 +167,7 @@ could only be read in part are reported and not written):
   atomically. Every format applies the same overwrite rule: an existing file is
   protected only when it readably declares a newer version, so an unreadable file, or
   one that declares no usable version, is replaced. A default-constructed `Project` contains what a minimal writer emits: `meta`,
-  `text_variables` and `net_settings`. `validateProject()` / `validateLocalState()` list
+  `text_variables` and `net_settings`. `Project::validate()` / `LocalState::validate()` list
   every problem at once.
 * **Version-control-friendly writing**, for every format (the conventions
   document's policy):
@@ -351,7 +351,7 @@ Implemented from `Footprint File Format.md`; see
 questions it still leaves open and the choices made meanwhile.
 
 ```cpp
-auto file = kicad::readFootprint("SOIC-8.kicad_mod");      // Result<Footprint>
+auto file = kicad::Footprint::read("SOIC-8.kicad_mod");      // Result<Footprint>
 for (const auto& item : file->items())
     if (const auto* pad = std::get_if<kicad::board::Pad>(&item))
         std::println("pad {} at {} {}", pad->number, pad->at->x, pad->at->y);
@@ -420,13 +420,13 @@ for (const auto& item : file->items())
 Implemented from `Footprint Library Directory Format.md`.
 
 ```cpp
-auto lib = kicad::readFootprintLibrary("Package_SO.pretty"); // Result<FootprintLibrary>
+auto lib = kicad::FootprintLibrary::read("Package_SO.pretty"); // Result<FootprintLibrary>
 for (const auto& item : lib->items())
     std::println("{} ({} pads)", item.name, item.file.items().size());
 
-auto part = kicad::readFootprintLibraryItem("Package_SO.pretty", "SOIC-8");
+auto part = kicad::FootprintLibrary::readItem("Package_SO.pretty", "SOIC-8");
 part->setDescr("updated");
-if (auto written = kicad::writeFootprintLibraryItem("Package_SO.pretty", "SOIC-8", *part); !written)
+if (auto written = part->writeToLibrary("Package_SO.pretty", "SOIC-8"); !written)
     /* written.error() */;
 ```
 
@@ -447,7 +447,7 @@ if (auto written = kicad::writeFootprintLibraryItem("Package_SO.pretty", "SOIC-8
   best-effort: such members are listed in `FootprintLibrary::failures` and
   provide no item, member diagnostics name their file, and names differing
   only in the case of ASCII letters get a portability warning
-  (`DuplicateEntry`). `listFootprintLibrary` lists members without reading
+  (`DuplicateEntry`). `FootprintLibrary::list` lists members without reading
   them.
 * **Lookup** by name is exact.
 * **Writing** an item replaces only `ITEM.kicad_mod`, atomically (a
@@ -460,9 +460,9 @@ if (auto written = kicad::writeFootprintLibraryItem("Package_SO.pretty", "SOIC-8
   245 bytes, for a 255-byte file name); this is write policy only, and existing members are read
   whatever their names. A write is refused when the host filesystem resolves
   the new file name to another member's file (a case-insensitive filesystem
-  and a name differing only by case). `createFootprintLibrary` requires the
+  and a name differing only by case). `FootprintLibrary::create` requires the
   `.pretty` suffix; reading and writing accept any directory.
-* **Deleting** an item removes only its file. `deleteFootprintLibrary`
+* **Deleting** an item removes only its file. `FootprintLibrary::deleteLibrary`
   refuses a directory holding anything but members unless explicitly asked to
   remove it too.
 
@@ -546,7 +546,7 @@ Implemented from `Symbol File Format.md`; see
 questions it still leaves open and the choices made meanwhile.
 
 ```cpp
-auto lib = kicad::readSymbolLibrary("Device.kicad_sym");  // Result<SymbolLibrary>
+auto lib = kicad::SymbolLibrary::read("Device.kicad_sym");  // Result<SymbolLibrary>
 if (const kicad::Symbol* r = lib->find("R"))
     for (const auto& item : r->items())
         if (const auto* body = std::get_if<kicad::schematic::SymbolBody>(&item))
@@ -643,18 +643,18 @@ if (const kicad::Symbol* r = lib->find("R"))
 Implemented from `Symbol Library Directory Format.md`.
 
 ```cpp
-auto lib = kicad::readSymbolLibraryDirectory("Device.kicad_symdir"); // Result<SymbolLibraryDirectory>
+auto lib = kicad::SymbolLibraryDirectory::read("Device.kicad_symdir"); // Result<SymbolLibraryDirectory>
 for (const auto& name : lib->symbolNames())
     std::println("{} (in {})", name, lib->memberOf(name)->fileName);
 
 lib->find("R")->inBom = false;          // edited where it is stored
 (void)lib->removeSymbol("R_Old");       // a member left empty is removed
 (void)lib->addSymbol(new_symbol);        // a new member, e.g. "L{slash}Coil.kicad_sym"
-if (auto written = kicad::writeSymbolLibraryDirectory("Device.kicad_symdir", *lib); !written)
+if (auto written = lib->write("Device.kicad_symdir"); !written)
     /* written.error() */;
 
-auto packed = kicad::packSymbolLibraryDirectory(*lib);   // Result<SymbolLibrary>
-auto unpacked = kicad::unpackSymbolLibrary(*packed);      // Result<SymbolLibraryDirectory>
+auto packed = lib->pack();   // Result<SymbolLibrary>
+auto unpacked = packed->unpack();      // Result<SymbolLibraryDirectory>
 ```
 
 * **Members.** A library is a directory with no header, manifest or version
@@ -677,7 +677,7 @@ auto unpacked = kicad::unpackSymbolLibrary(*packed);      // Result<SymbolLibrar
   in the member whose file name sorts last by Unicode scalar values, without
   case folding (later loads replaced earlier ones historically); the
   diagnostic says which is used.
-* **Writing** (`writeSymbolLibraryDirectory`) stores each member under its
+* **Writing** (`SymbolLibraryDirectory::write`) stores each member under its
   file name, atomically, as a complete document, so editing a symbol rewrites
   the member it came from with the symbols it shares that file with. A member
   unchanged since it was read is not rewritten: reading keeps a copy of each
@@ -697,7 +697,7 @@ auto unpacked = kicad::unpackSymbolLibrary(*packed);      // Result<SymbolLibrar
   alone, and no member may take a failure's name. Every member is serialized
   and every file it replaces is version-checked before anything is changed.
   A member whose file the host filesystem would merge with another
-  (case-insensitive filesystems) is refused. `createSymbolLibraryDirectory`
+  (case-insensitive filesystems) is refused. `SymbolLibraryDirectory::create`
   requires the `.kicad_symdir` suffix; reading and writing accept any
   directory.
 * **New symbols** (`addSymbol`) get a member of their own named after the
@@ -719,12 +719,11 @@ companions. See
 for the choices made where the documents are silent.
 
 ```cpp
-auto table = kicad::readLibraryTable("fp-lib-table", kicad::libraryTable::Kind::Footprint);
+auto table = kicad::LibraryTable::read("fp-lib-table", kicad::libraryTable::Kind::Footprint);
 for (const auto& row : table->rows())
     std::println("{} -> {}", *row.name, *row.uri);
 
-auto libs = kicad::resolveLibraryTables(kicad::libraryTable::Kind::Symbol,
-                                          config_dir / "sym-lib-table", project_dir / "sym-lib-table");
+auto libs = kicad::LibraryTable::resolve(kicad::libraryTable::Kind::Symbol, config_dir / "sym-lib-table", project_dir / "sym-lib-table");
 if (const kicad::libraryTable::ResolvedLibrary* lib = libs->value.find("Device"))
     std::println("{} ({})", lib->uri.text, lib->availability == kicad::libraryTable::Availability::Available);
 ```
@@ -774,7 +773,7 @@ if (const kicad::libraryTable::ResolvedLibrary* lib = libs->value.find("Device")
   writing also refuses a non-canonical nickname: an empty one, or one
   containing `:`. A table read from a newer version, or an existing file
   declaring one, is refused unless `allowVersionDowngrade` is set.
-* **Resolution.** `resolveLibraryTables()` combines a global and a project
+* **Resolution.** `LibraryTable::resolve()` combines a global and a project
   table the way an application sees them:
   - **Variables.** `${NAME}` and `$(NAME)` are expanded once,
     case-sensitively, from the given variables (the process environment only
@@ -801,7 +800,7 @@ Implemented from `Design Rules File Format.md`; see
 questions the specification still leaves open and the choices made meanwhile.
 
 ```cpp
-auto rules = kicad::readCustomRules("board.kicad_dru");   // Result<CustomRules>
+auto rules = kicad::CustomRules::read("board.kicad_dru");   // Result<CustomRules>
 for (const kicad::customRules::Rule* rule : rules->rules())
     for (const auto& c : rule->constraints)
         if (c.type == kicad::customRules::ConstraintType::Clearance && c.min)
@@ -892,7 +891,7 @@ Implemented from `Worksheet File Format.md`, including the answers to the
 questions in [docs/worksheet-spec-feedback.md](docs/worksheet-spec-feedback.md).
 
 ```cpp
-auto sheet = kicad::readWorksheet("custom.kicad_wks");   // Result<Worksheet>
+auto sheet = kicad::Worksheet::read("custom.kicad_wks");   // Result<Worksheet>
 for (const auto& item : sheet->items())
     if (const auto* text = std::get_if<kicad::worksheet::Text>(&item); text && text->pos) {
         const auto at = kicad::worksheet::resolveCoordinate(*text->pos, sheet->setup(), {297, 210});
@@ -957,7 +956,7 @@ Implemented from `Jobset File Format.md`, including its answers to the
 questions in [docs/jobset-spec-feedback.md](docs/jobset-spec-feedback.md).
 
 ```cpp
-auto jobset = kicad::readJobset("fab.kicad_jobset");   // Result<Jobset>
+auto jobset = kicad::Jobset::read("fab.kicad_jobset");   // Result<Jobset>
 for (const auto& entry : jobset->outputs())
     if (const auto* output = std::get_if<kicad::jobset::Output>(&entry))
         for (const kicad::jobset::Job* job : kicad::selectedJobs(*jobset, *output))
@@ -1018,7 +1017,7 @@ the questions in
 [docs/database-library-spec-feedback.md](docs/database-library-spec-feedback.md).
 
 ```cpp
-auto dbl = kicad::readDatabaseLibrary("parts.kicad_dbl");   // Result<DatabaseLibrary>
+auto dbl = kicad::DatabaseLibrary::read("parts.kicad_dbl");   // Result<DatabaseLibrary>
 for (const auto& table : dbl->libraries())
     for (const auto& field : table.fields)
         if (table.applies(field))
@@ -1091,14 +1090,14 @@ the questions in
 [docs/design-block-spec-feedback.md](docs/design-block-spec-feedback.md).
 
 ```cpp
-auto lib = kicad::readDesignBlockLibrary("Blocks.kicad_blocks"); // Result<DesignBlockLibrary>
+auto lib = kicad::DesignBlockLibrary::read("Blocks.kicad_blocks"); // Result<DesignBlockLibrary>
 for (const auto& item : lib->items())
     std::println("{}: {} (schematic: {}, board: {})", item.name, item.block.metadata().description,
                  item.hasSchematic, item.hasBoard);
 
-auto block = kicad::readDesignBlockLibraryItem("Blocks.kicad_blocks", "Divider");
+auto block = kicad::DesignBlockLibrary::readItem("Blocks.kicad_blocks", "Divider");
 block->block.metadata().fields.push_back({"Reviewed", "yes"});
-if (auto written = kicad::writeDesignBlock("Blocks.kicad_blocks", "Divider", block->block); !written)
+if (auto written = block->block.writeToLibrary("Blocks.kicad_blocks", "Divider"); !written)
     /* written.error() */;
 ```
 
@@ -1141,13 +1140,13 @@ if (auto written = kicad::writeDesignBlock("Blocks.kicad_blocks", "Divider", blo
   in `designBlockLibrary::Item::problems`, and the rest of the block stays available.
   A block whose name is invalid goes in `DesignBlockLibrary::failures`. A
   block with neither payload is kept, but it offers nothing to place.
-* **Writing** (`writeDesignBlock`) validates everything before it touches
+* **Writing** (`DesignBlock::writeToLibrary`) validates everything before it touches
   the disk. A new block is staged in a hidden sibling directory and renamed
   into place. An existing one is updated file by file, each file replaced
   atomically. A stale payload the new block lacks is removed, and other
   entries in the block directory are kept. Existing payloads declaring a
-  newer format version are protected, as for `writeSchematic` and
-  `writeBoard`, and are checked before any file changes. Strict
-  writing refuses a block with neither payload. `deleteDesignBlock` refuses
+  newer format version are protected, as for `Schematic::write` and
+  `Board::write`, and are checked before any file changes. Strict
+  writing refuses a block with neither payload. `DesignBlockLibrary::deleteItem` refuses
   a block directory holding unrelated entries unless explicitly asked to
   remove them too.

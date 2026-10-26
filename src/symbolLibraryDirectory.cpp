@@ -19,7 +19,7 @@
 #include "detail/paths.hpp"
 #include "detail/reader.hpp"
 #include "detail/symbolLibraryMember.hpp"
-#include "kicad/io.hpp"
+#include "kicad/kicad.hpp"
 
 namespace kicad {
 
@@ -325,7 +325,7 @@ namespace kicad {
         return true;
     }
 
-    Result<void> createSymbolLibraryDirectory(const fs::path& directory) {
+    Result<void> SymbolLibraryDirectory::create(const fs::path& directory) {
         const fs::path named = directory.has_filename() ? directory : directory.parent_path();
         if (named.extension() != symbolLibraryDirectorySuffix) {
             return std::unexpected(
@@ -340,7 +340,7 @@ namespace kicad {
         return {};
     }
 
-    Result<std::vector<symbolLibraryDirectory::MemberFile>> listSymbolLibraryDirectory(const fs::path& directory) {
+    Result<std::vector<symbolLibraryDirectory::MemberFile>> SymbolLibraryDirectory::list(const fs::path& directory) {
         if (auto error = checkDirectory(directory)) {
             return std::unexpected(*error);
         }
@@ -358,8 +358,8 @@ namespace kicad {
         return members;
     }
 
-    Result<ReadResult<SymbolLibraryDirectory>> readSymbolLibraryDirectory(const fs::path& directory, const ReadOptions& options) {
-        auto files = listSymbolLibraryDirectory(directory);
+    Result<ReadResult<SymbolLibraryDirectory>> SymbolLibraryDirectory::read(const fs::path& directory, const ReadOptions& options) {
+        auto files = SymbolLibraryDirectory::list(directory);
         if (!files) {
             return std::unexpected(files.error());
         }
@@ -390,15 +390,16 @@ namespace kicad {
         return result;
     }
 
-    Result<SymbolLibraryDirectory> readSymbolLibraryDirectory(const fs::path& directory) {
-        auto result = readSymbolLibraryDirectory(directory, ReadOptions{});
+    Result<SymbolLibraryDirectory> SymbolLibraryDirectory::read(const fs::path& directory) {
+        auto result = SymbolLibraryDirectory::read(directory, ReadOptions{});
         if (!result) {
             return std::unexpected(result.error());
         }
         return std::move(result->value);
     }
 
-    Result<void> writeSymbolLibraryDirectory(const fs::path& directory, const SymbolLibraryDirectory& library, const WriteOptions& options) {
+    Result<void> SymbolLibraryDirectory::write(const fs::path& directory, const WriteOptions& options) const {
+        const auto& library = *this;
         if (auto error = checkDirectory(directory)) {
             return std::unexpected(*error);
         }
@@ -422,13 +423,13 @@ namespace kicad {
         }
         std::vector<std::string> texts;
         for (const auto* member : toWrite) {
-            auto text = serializeSymbolLibraryMember(member->library, options);
+            auto text = member->library.serializeAsMember(options);
             if (!text) {
                 return std::unexpected(Error{text.error().code, quoted(memberPath(directory, member->fileName)) + ": " + text.error().message});
             }
             texts.push_back(std::move(*text));
         }
-        auto existing = listSymbolLibraryDirectory(directory);
+        auto existing = SymbolLibraryDirectory::list(directory);
         if (!existing) {
             return std::unexpected(existing.error());
         }
@@ -495,7 +496,8 @@ namespace kicad {
         return {};
     }
 
-    std::vector<Error> validateSymbolLibraryDirectory(const SymbolLibraryDirectory& library) {
+    std::vector<Error> SymbolLibraryDirectory::validate() const {
+        const auto& library = *this;
         std::vector<Error> problems = storageProblems(library);
         for (const auto& member : library.members()) {
             for (auto& problem : detail::validateSymbolLibraryMember(member.library)) {
@@ -508,7 +510,8 @@ namespace kicad {
         return problems;
     }
 
-    Result<SymbolLibrary> packSymbolLibraryDirectory(const SymbolLibraryDirectory& library) {
+    Result<SymbolLibrary> SymbolLibraryDirectory::pack() const {
+        const auto& library = *this;
         if (!library.failures().empty()) {
             return std::unexpected(Error{
                 ErrorCode::ConversionRefused, "member " + quotedName(library.failures().front().fileName) + " could not be read; packing would discard it"});
@@ -559,7 +562,8 @@ namespace kicad {
         return packed;
     }
 
-    Result<SymbolLibraryDirectory> unpackSymbolLibrary(const SymbolLibrary& library) {
+    Result<SymbolLibraryDirectory> SymbolLibrary::unpack() const {
+        const auto& library = *this;
         SymbolLibraryDirectory unpacked;
         std::map<std::string, std::string> storedAs;  // file name -> symbol name
         std::vector<symbolLibrary::Entry> pending;    // entries before the next symbol

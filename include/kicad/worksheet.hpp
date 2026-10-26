@@ -23,8 +23,10 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -86,6 +88,46 @@ namespace kicad {
         [[nodiscard]] std::vector<worksheet::Item>& items() noexcept { return _items; }
 
         void setItems(std::vector<worksheet::Item> value) { _items = std::move(value); }
+
+        // --- reading and writing --------------------------------------------------
+        //
+        // The roots `kicad_wks`, `drawing_sheet` and (as version
+        // 0) `page_layout` are read; versions up to worksheet::versions::current are read and
+        // older ones converted.  A newer version, a missing or misplaced version (in
+        // the versioned roots), an unknown root child or item member, a malformed
+        // number, a quoted or unknown keyword (anchor, page option, justification,
+        // font flag), a repeat count outside 1..100, a colour component out of range,
+        // a polygon contour of fewer than three points, and missing image data or
+        // image data that does not decode completely fail strictly and are reported
+        // as diagnostics in lenient mode, which keeps unknown material, clamps the
+        // repeat count and keeps undecodable image bytes.  A repeated member is
+        // accepted in both modes and the last value wins.
+        //
+        // Writing produces the canonical form: `kicad_wks` with version
+        // worksheet::versions::current, generator "kicad_rw" with this library's version,
+        // one setup with all seven members, then the items in order, every text value
+        // quoted and bitmaps' image bytes, unchanged, as quoted base64 `(data ...)`
+        // chunks.  Strict writing
+        // refuses what strict reading refuses, kept material, and an item missing a member the current writer always emits (a line's or
+        // rectangle's start or end; a text's, polygon's or bitmap's pos; a bitmap's
+        // scale; a polygon's contours).  A worksheet read from (or a file declaring)
+        // a newer version is refused unless options allow the downgrade.
+
+        [[nodiscard]] static Result<Worksheet> parse(std::string_view text);
+        [[nodiscard]] static Result<ReadResult<Worksheet>> parse(std::string_view text, const ReadOptions& options);
+
+        /// Read a file whose name ends in ".kicad_wks".
+        [[nodiscard]] static Result<Worksheet> read(const std::filesystem::path& path);
+        [[nodiscard]] static Result<ReadResult<Worksheet>> read(const std::filesystem::path& path, const ReadOptions& options);
+        [[nodiscard]] Result<std::string> serialize(const WriteOptions& options = {}) const;
+
+        /// Write atomically to a file whose name ends in ".kicad_wks".  An existing
+        /// file declaring a newer format version is not overwritten unless options
+        /// allow the downgrade.
+        [[nodiscard]] Result<void> write(const std::filesystem::path& path, const WriteOptions& options = {}) const;
+
+        /// Every problem strict writing would report for this worksheet.
+        [[nodiscard]] std::vector<Error> validate() const;
 
         friend bool operator==(const Worksheet&, const Worksheet&) = default;
 

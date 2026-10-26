@@ -14,8 +14,10 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -150,6 +152,27 @@ namespace kicad {
         [[nodiscard]] const schematic::Legacy& _legacy() const noexcept { return _legacyFields; }
 
         [[nodiscard]] schematic::Legacy& _legacy() noexcept { return _legacyFields; }
+
+        // --- reading and writing --------------------------------------------------
+        //
+        // As for boards: versions up to schematic::versions::current are read (older ones
+        // converted where the specification defines a conversion), a newer version
+        // fails strictly and is read with a diagnostic in lenient mode, and writing
+        // always declares schematic::versions::current.
+
+        [[nodiscard]] static Result<Schematic> parse(std::string_view text);
+        [[nodiscard]] static Result<ReadResult<Schematic>> parse(std::string_view text, const ReadOptions& options);
+
+        /// Read a file whose name ends in ".kicad_sch".
+        [[nodiscard]] static Result<Schematic> read(const std::filesystem::path& path);
+        [[nodiscard]] static Result<ReadResult<Schematic>> read(const std::filesystem::path& path, const ReadOptions& options);
+        [[nodiscard]] Result<std::string> serialize(const WriteOptions& options = {}) const;
+
+        /// Write atomically to a file whose name ends in ".kicad_sch".
+        [[nodiscard]] Result<void> write(const std::filesystem::path& path, const WriteOptions& options = {}) const;
+
+        /// Every problem strict writing would report for this Schematic.
+        [[nodiscard]] std::vector<Error> validate() const;
 
         friend bool operator==(const Schematic&, const Schematic&) = default;
 

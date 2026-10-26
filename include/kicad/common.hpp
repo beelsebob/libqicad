@@ -66,7 +66,10 @@ namespace kicad {
         friend bool operator==(const Error&, const Error&) = default;
     };
 
-    /// Result of a fallible operation.
+    /// Result of a fallible operation.  Every fallible function of this library
+    /// returns one.  Of the documents' `parse` and `read` overloads, those
+    /// without ReadOptions are strict; those with them also return the
+    /// diagnostics collected in lenient mode (ReadResult).
     template <class T>
     using Result = std::expected<T, Error>;
 

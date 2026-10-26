@@ -60,7 +60,7 @@ namespace {
 
     std::vector<std::string> memberNames(const fs::path& directory) {
         std::vector<std::string> names;
-        if (auto members = kicad::listFootprintLibrary(directory)) {
+        if (auto members = kicad::FootprintLibrary::list(directory)) {
             for (const auto& member : *members) {
                 names.push_back(member.name);
             }
@@ -102,14 +102,14 @@ TEST_CASE("footprint library: only immediate .kicad_mod files are members") {
     writeFile(lib.path() / "sub" / "Nested.kicad_mod", footprint("Nested"));
     fs::create_directories(lib.path() / "Dir.kicad_mod");
 
-    const auto members = kicad::listFootprintLibrary(lib.path());
+    const auto members = kicad::FootprintLibrary::list(lib.path());
     REQUIRE_OK(members);
     REQUIRE(members->size() == 2);
     CHECK_EQ((*members)[0].name, std::string("A.B"));
     CHECK((*members)[0].path == lib.path() / "A.B.kicad_mod");
     CHECK_EQ((*members)[1].name, std::string("SOIC-8"));
 
-    const auto library = kicad::readFootprintLibrary(lib.path());
+    const auto library = kicad::FootprintLibrary::read(lib.path());
     REQUIRE_OK(library);
     CHECK(library->items().size() == 2);
     CHECK(library->failures().empty());
@@ -121,28 +121,28 @@ TEST_CASE("footprint library: only immediate .kicad_mod files are members") {
 TEST_CASE("footprint library: the item name is the file stem, not the record name") {
     TempLibrary lib;
     writeFile(lib.path() / "Stem.kicad_mod", footprint("RecordName"));
-    const auto library = kicad::readFootprintLibrary(lib.path());
+    const auto library = kicad::FootprintLibrary::read(lib.path());
     REQUIRE_OK(library);
     REQUIRE(library->items().size() == 1);
     CHECK_EQ(library->items()[0].name, std::string("Stem"));
     CHECK_EQ(library->items()[0].file.libId(), std::string("RecordName"));
     CHECK(library->find("RecordName") == nullptr);
 
-    const auto item = kicad::readFootprintLibraryItem(lib.path(), "Stem");
+    const auto item = kicad::FootprintLibrary::readItem(lib.path(), "Stem");
     REQUIRE_OK(item);
     CHECK(*item == library->items()[0].file);
 }
 
 TEST_CASE("footprint library: a missing or non-directory library fails") {
     TempLibrary lib;
-    CHECK(kicad::listFootprintLibrary(lib.path() / "missing.pretty").error().code == ErrorCode::IoError);
+    CHECK(kicad::FootprintLibrary::list(lib.path() / "missing.pretty").error().code == ErrorCode::IoError);
     writeFile(lib.root() / "file.pretty", "");
-    CHECK(kicad::readFootprintLibrary(lib.root() / "file.pretty").error().code == ErrorCode::IoError);
+    CHECK(kicad::FootprintLibrary::read(lib.root() / "file.pretty").error().code == ErrorCode::IoError);
 }
 
 TEST_CASE("footprint library: an empty directory is an empty library") {
     TempLibrary lib;
-    const auto library = kicad::readFootprintLibrary(lib.path());
+    const auto library = kicad::FootprintLibrary::read(lib.path());
     REQUIRE_OK(library);
     CHECK(library->items().empty());
 }
@@ -153,11 +153,11 @@ TEST_CASE("footprint library: a bad member fails strictly and is reported in len
     writeFile(lib.path() / "Bad.kicad_mod", "(footprint \"Bad\"");
     writeFile(lib.path() / "Odd.kicad_mod", footprint("Odd", " (attr smd) (solder_mask_margin \"x\")"));
 
-    const auto strict = kicad::readFootprintLibrary(lib.path());
+    const auto strict = kicad::FootprintLibrary::read(lib.path());
     REQUIRE(!strict);
     CHECK(strict.error().message.find("Bad.kicad_mod") != std::string::npos);
 
-    const auto lenient = kicad::readFootprintLibrary(lib.path(), kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    const auto lenient = kicad::FootprintLibrary::read(lib.path(), kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(lenient);
     const auto& library = lenient->value;
     REQUIRE(library.items().size() == 2);
@@ -173,8 +173,8 @@ TEST_CASE("footprint library: a bad member fails strictly and is reported in len
         CHECK(diagnostic.message.find("Odd.kicad_mod") != std::string::npos);
     }
 
-    CHECK(kicad::readFootprintLibraryItem(lib.path(), "Good").has_value());
-    CHECK(!kicad::readFootprintLibraryItem(lib.path(), "Bad").has_value());
+    CHECK(kicad::FootprintLibrary::readItem(lib.path(), "Good").has_value());
+    CHECK(!kicad::FootprintLibrary::readItem(lib.path(), "Bad").has_value());
 }
 
 TEST_CASE("footprint library: item lookup") {
@@ -182,27 +182,27 @@ TEST_CASE("footprint library: item lookup") {
     writeFile(lib.path() / "Item.kicad_mod", footprint("Item"));
     writeFile(lib.path() / "Ab.kicad_mod", footprint("Ab"));
 
-    CHECK(kicad::readFootprintLibraryItem(lib.path(), "Item").has_value());
-    CHECK(kicad::readFootprintLibraryItem(lib.path(), "Ab")->libId() == "Ab");
-    CHECK(kicad::readFootprintLibraryItem(lib.path(), "Missing").error().code == ErrorCode::IoError);
-    CHECK(kicad::readFootprintLibraryItem(lib.path(), "Item.kicad_mod").error().code == ErrorCode::IoError);
+    CHECK(kicad::FootprintLibrary::readItem(lib.path(), "Item").has_value());
+    CHECK(kicad::FootprintLibrary::readItem(lib.path(), "Ab")->libId() == "Ab");
+    CHECK(kicad::FootprintLibrary::readItem(lib.path(), "Missing").error().code == ErrorCode::IoError);
+    CHECK(kicad::FootprintLibrary::readItem(lib.path(), "Item.kicad_mod").error().code == ErrorCode::IoError);
     // Identity is exact and case-sensitive, whatever the filesystem.
-    CHECK(kicad::readFootprintLibraryItem(lib.path(), "ab").error().code == ErrorCode::IoError);
-    CHECK(kicad::readFootprintLibraryItem(lib.path(), "ITEM").error().code == ErrorCode::IoError);
-    CHECK(kicad::deleteFootprintLibraryItem(lib.path(), "AB").error().code == ErrorCode::IoError);
+    CHECK(kicad::FootprintLibrary::readItem(lib.path(), "ab").error().code == ErrorCode::IoError);
+    CHECK(kicad::FootprintLibrary::readItem(lib.path(), "ITEM").error().code == ErrorCode::IoError);
+    CHECK(kicad::FootprintLibrary::deleteItem(lib.path(), "AB").error().code == ErrorCode::IoError);
     CHECK(fs::exists(lib.path() / "Ab.kicad_mod"));
     if (!caseInsensitive(lib.path())) {
         writeFile(lib.path() / "aB.kicad_mod", footprint("aB"));
-        CHECK(kicad::readFootprintLibraryItem(lib.path(), "Ab")->libId() == "Ab");
-        CHECK(kicad::readFootprintLibraryItem(lib.path(), "aB")->libId() == "aB");
-        REQUIRE_OK(kicad::deleteFootprintLibraryItem(lib.path(), "aB"));
+        CHECK(kicad::FootprintLibrary::readItem(lib.path(), "Ab")->libId() == "Ab");
+        CHECK(kicad::FootprintLibrary::readItem(lib.path(), "aB")->libId() == "aB");
+        REQUIRE_OK(kicad::FootprintLibrary::deleteItem(lib.path(), "aB"));
         CHECK((memberNames(lib.path()) == std::vector<std::string>{"Ab", "Item"}));
     }
 
     const std::vector<std::string> unusable{"", ".", "..", "../Test.pretty/Item", std::string("It\0em", 5)};
     for (const auto& bad : unusable) {
-        CHECK(kicad::readFootprintLibraryItem(lib.path(), bad).error().code == ErrorCode::InvalidArgument);
-        CHECK(kicad::deleteFootprintLibraryItem(lib.path(), bad).error().code == ErrorCode::InvalidArgument);
+        CHECK(kicad::FootprintLibrary::readItem(lib.path(), bad).error().code == ErrorCode::InvalidArgument);
+        CHECK(kicad::FootprintLibrary::deleteItem(lib.path(), bad).error().code == ErrorCode::InvalidArgument);
     }
 }
 
@@ -214,10 +214,10 @@ TEST_CASE("footprint library: names differing only by case are diagnosed in leni
     writeFile(lib.path() / "Ab.kicad_mod", footprint("Ab"));
     writeFile(lib.path() / "aB.kicad_mod", footprint("aB"));
     writeFile(lib.path() / "Other.kicad_mod", footprint("Other"));
-    const auto strict = kicad::readFootprintLibrary(lib.path());
+    const auto strict = kicad::FootprintLibrary::read(lib.path());
     REQUIRE_OK(strict);
     CHECK(strict->items().size() == 3);
-    const auto lenient = kicad::readFootprintLibrary(lib.path(), kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    const auto lenient = kicad::FootprintLibrary::read(lib.path(), kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(lenient);
     CHECK(lenient->value.items().size() == 3);
     REQUIRE(lenient->diagnostics.size() == 1);
@@ -231,10 +231,10 @@ TEST_CASE("footprint library: writing an item") {
     writeFile(lib.path() / "LICENSE", "licence");
     const std::string otherBefore = readFile(lib.path() / "Other.kicad_mod");
 
-    auto file = kicad::parseFootprint(footprint("lib:Old", R"( (at 3 4) (placed yes) (path "/abc")
+    auto file = kicad::Footprint::parse(footprint("lib:Old", R"( (at 3 4) (placed yes) (path "/abc")
         (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net "GND")))"));
     REQUIRE_OK(file);
-    REQUIRE_OK(kicad::writeFootprintLibraryItem(lib.path(), "New.Part", *file));
+    REQUIRE_OK(file->writeToLibrary(lib.path(), "New.Part"));
 
     CHECK((entries(lib.path()) == std::vector<std::string>{"LICENSE", "New.Part.kicad_mod", "Other.kicad_mod"}));
     CHECK_EQ(readFile(lib.path() / "Other.kicad_mod"), otherBefore);
@@ -245,15 +245,15 @@ TEST_CASE("footprint library: writing an item") {
         CHECK(text.find(absent) == std::string::npos);
     }
 
-    const auto reread = kicad::readFootprintLibrary(lib.path());
+    const auto reread = kicad::FootprintLibrary::read(lib.path());
     REQUIRE_OK(reread);
     REQUIRE(reread->find("New.Part") != nullptr);
     CHECK_EQ(reread->find("New.Part")->file.libId(), std::string("New.Part"));
 
     // Saving again replaces only that member.
     file->descr() = "updated";
-    REQUIRE_OK(kicad::writeFootprintLibraryItem(lib.path(), "New.Part", *file));
-    CHECK(kicad::readFootprintLibraryItem(lib.path(), "New.Part")->descr() == "updated");
+    REQUIRE_OK(file->writeToLibrary(lib.path(), "New.Part"));
+    CHECK(kicad::FootprintLibrary::readItem(lib.path(), "New.Part")->descr() == "updated");
     CHECK_EQ(readFile(lib.path() / "Other.kicad_mod"), otherBefore);
     CHECK(entries(lib.path()).size() == 3);
 }
@@ -284,35 +284,35 @@ TEST_CASE("footprint library: write refusals") {
         "\xff",
         std::string(246, 'x')};
     for (const auto& bad : unportable) {
-        const auto written = kicad::writeFootprintLibraryItem(lib.path(), bad, file);
+        const auto written = file.writeToLibrary(lib.path(), bad);
         REQUIRE(!written);
         CHECK(written.error().code == ErrorCode::InvalidFileName);
     }
-    CHECK(kicad::writeFootprintLibraryItem(lib.path(), std::string(245, 'x'), file).has_value());
+    CHECK(file.writeToLibrary(lib.path(), std::string(245, 'x')).has_value());
 
     // A name differing only by case is a distinct item, unless the filesystem
     // would make its file the existing member's.
-    const auto byCase = kicad::writeFootprintLibraryItem(lib.path(), "PART", file);
+    const auto byCase = file.writeToLibrary(lib.path(), "PART");
     if (caseInsensitive(lib.path())) {
         REQUIRE(!byCase);
         CHECK(byCase.error().code == ErrorCode::DuplicateEntry);
-        CHECK(kicad::readFootprintLibraryItem(lib.path(), "Part")->libId() == "Part");
+        CHECK(kicad::FootprintLibrary::readItem(lib.path(), "Part")->libId() == "Part");
     } else {
         REQUIRE_OK(byCase);
-        CHECK(kicad::readFootprintLibraryItem(lib.path(), "Part")->libId() == "Part");
-        CHECK(kicad::readFootprintLibraryItem(lib.path(), "PART")->libId() == "PART");
+        CHECK(kicad::FootprintLibrary::readItem(lib.path(), "Part")->libId() == "Part");
+        CHECK(kicad::FootprintLibrary::readItem(lib.path(), "PART")->libId() == "PART");
     }
 
-    const auto instance = kicad::writeFootprintLibraryItem(lib.path(), "Y", file, kicad::WriteOptions{.keepBoardInstanceData = true});
+    const auto instance = file.writeToLibrary(lib.path(), "Y", kicad::WriteOptions{.keepBoardInstanceData = true});
     REQUIRE(!instance);
     CHECK(instance.error().code == ErrorCode::InvalidArgument);
 
-    CHECK(kicad::writeFootprintLibraryItem(lib.path() / "missing.pretty", "Y", file).error().code == ErrorCode::IoError);
+    CHECK(file.writeToLibrary(lib.path() / "missing.pretty", "Y").error().code == ErrorCode::IoError);
 
     // An existing member from a newer format is not downgraded silently.
     writeFile(lib.path() / "Future.kicad_mod", "(footprint \"Future\" (version 99999999) (layer \"F.Cu\"))");
-    CHECK(kicad::writeFootprintLibraryItem(lib.path(), "Future", file).error().code == ErrorCode::UnsupportedVersion);
-    CHECK(kicad::writeFootprintLibraryItem(lib.path(), "Future", file, kicad::WriteOptions{.allowVersionDowngrade = true}).has_value());
+    CHECK(file.writeToLibrary(lib.path(), "Future").error().code == ErrorCode::UnsupportedVersion);
+    CHECK(file.writeToLibrary(lib.path(), "Future", kicad::WriteOptions{.allowVersionDowngrade = true}).has_value());
 }
 
 TEST_CASE("footprint library: dot-prefixed files are candidate members") {
@@ -321,11 +321,11 @@ TEST_CASE("footprint library: dot-prefixed files are candidate members") {
     writeFile(lib.path() / "._Good.kicad_mod", std::string("\0\5\26\7", 4));  // AppleDouble-style metadata
     CHECK((memberNames(lib.path()) == std::vector<std::string>{"._Good", "Good"}));
 
-    const auto strict = kicad::readFootprintLibrary(lib.path());
+    const auto strict = kicad::FootprintLibrary::read(lib.path());
     REQUIRE(!strict);
     CHECK(strict.error().message.find("._Good.kicad_mod") != std::string::npos);
 
-    const auto lenient = kicad::readFootprintLibrary(lib.path(), kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    const auto lenient = kicad::FootprintLibrary::read(lib.path(), kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(lenient);
     REQUIRE(lenient->value.items().size() == 1);
     CHECK_EQ(lenient->value.items()[0].name, std::string("Good"));
@@ -333,7 +333,7 @@ TEST_CASE("footprint library: dot-prefixed files are candidate members") {
     CHECK_EQ(lenient->value.failures()[0].name, std::string("._Good"));
 
     writeFile(lib.path() / ".Hidden.kicad_mod", footprint("Hidden"));
-    CHECK(kicad::readFootprintLibraryItem(lib.path(), ".Hidden").has_value());
+    CHECK(kicad::FootprintLibrary::readItem(lib.path(), ".Hidden").has_value());
 }
 
 TEST_CASE("footprint library: the extension is exactly lower-case .kicad_mod") {
@@ -347,7 +347,7 @@ TEST_CASE("footprint library: the extension is exactly lower-case .kicad_mod") {
     writeFile(lib.path() / "Upper.KICAD_MOD", footprint("Upper"));
     writeFile(lib.path() / "Mixed.Kicad_Mod", footprint("Mixed"));
     CHECK((memberNames(lib.path()) == std::vector<std::string>{"Lower"}));
-    CHECK(kicad::readFootprintLibraryItem(lib.path(), "Upper").error().code == ErrorCode::IoError);
+    CHECK(kicad::FootprintLibrary::readItem(lib.path(), "Upper").error().code == ErrorCode::IoError);
 }
 
 TEST_CASE("footprint library: existing members are read whatever their names") {
@@ -356,17 +356,17 @@ TEST_CASE("footprint library: existing members are read whatever their names") {
     writeFile(lib.path() / "CON.kicad_mod", footprint("CON"));
     writeFile(lib.path() / (longName + ".kicad_mod"), footprint("X"));
     writeFile(lib.path() / "a:b.kicad_mod", footprint("a"));
-    const auto library = kicad::readFootprintLibrary(lib.path());
+    const auto library = kicad::FootprintLibrary::read(lib.path());
     REQUIRE_OK(library);
     CHECK(library->items().size() == 3);
     CHECK(library->find("CON") != nullptr);
     CHECK(library->find(longName) != nullptr);
     CHECK(library->find("a:b") != nullptr);
-    CHECK(kicad::readFootprintLibraryItem(lib.path(), "CON").has_value());
-    CHECK(kicad::readFootprintLibraryItem(lib.path(), longName).has_value());
+    CHECK(kicad::FootprintLibrary::readItem(lib.path(), "CON").has_value());
+    CHECK(kicad::FootprintLibrary::readItem(lib.path(), longName).has_value());
     // Writing them back under those names is refused by the write policy.
-    CHECK(kicad::writeFootprintLibraryItem(lib.path(), "CON", library->find("CON")->file).error().code == ErrorCode::InvalidFileName);
-    REQUIRE_OK(kicad::deleteFootprintLibraryItem(lib.path(), "CON"));
+    CHECK(library->find("CON")->file.writeToLibrary(lib.path(), "CON").error().code == ErrorCode::InvalidFileName);
+    REQUIRE_OK(kicad::FootprintLibrary::deleteItem(lib.path(), "CON"));
 }
 
 TEST_CASE("footprint library: portable item names") {
@@ -384,12 +384,12 @@ TEST_CASE("footprint library: deleting items and libraries") {
     writeFile(lib.path() / "B.kicad_mod", footprint("B"));
     writeFile(lib.path() / "notes.txt", "keep me");
 
-    REQUIRE_OK(kicad::deleteFootprintLibraryItem(lib.path(), "A"));
+    REQUIRE_OK(kicad::FootprintLibrary::deleteItem(lib.path(), "A"));
     CHECK((entries(lib.path()) == std::vector<std::string>{"B.kicad_mod", "notes.txt"}));
-    CHECK(kicad::deleteFootprintLibraryItem(lib.path(), "A").error().code == ErrorCode::IoError);
-    CHECK(kicad::deleteFootprintLibraryItem(lib.path(), "notes").error().code == ErrorCode::IoError);
+    CHECK(kicad::FootprintLibrary::deleteItem(lib.path(), "A").error().code == ErrorCode::IoError);
+    CHECK(kicad::FootprintLibrary::deleteItem(lib.path(), "notes").error().code == ErrorCode::IoError);
 
-    const auto refused = kicad::deleteFootprintLibrary(lib.path());
+    const auto refused = kicad::FootprintLibrary::deleteLibrary(lib.path());
     REQUIRE(!refused);
     CHECK(refused.error().code == ErrorCode::InvalidArgument);
     CHECK(refused.error().message.find("notes.txt") != std::string::npos);
@@ -397,44 +397,44 @@ TEST_CASE("footprint library: deleting items and libraries") {
 
     fs::create_directories(lib.path() / "sub");
     fs::remove(lib.path() / "notes.txt");
-    CHECK(kicad::deleteFootprintLibrary(lib.path()).error().code == ErrorCode::InvalidArgument);
-    REQUIRE_OK(kicad::deleteFootprintLibrary(lib.path(), true));
+    CHECK(kicad::FootprintLibrary::deleteLibrary(lib.path()).error().code == ErrorCode::InvalidArgument);
+    REQUIRE_OK(kicad::FootprintLibrary::deleteLibrary(lib.path(), true));
     CHECK(!fs::exists(lib.path()));
 
-    REQUIRE_OK(kicad::createFootprintLibrary(lib.path()));
+    REQUIRE_OK(kicad::FootprintLibrary::create(lib.path()));
     writeFile(lib.path() / "C.kicad_mod", footprint("C"));
-    REQUIRE_OK(kicad::deleteFootprintLibrary(lib.path()));
+    REQUIRE_OK(kicad::FootprintLibrary::deleteLibrary(lib.path()));
     CHECK(!fs::exists(lib.path()));
-    CHECK(kicad::deleteFootprintLibrary(lib.path()).error().code == ErrorCode::IoError);
+    CHECK(kicad::FootprintLibrary::deleteLibrary(lib.path()).error().code == ErrorCode::IoError);
 }
 
 TEST_CASE("footprint library: creating a library") {
     TempLibrary lib;
     const fs::path created = lib.root() / "deep" / "New.pretty";
-    REQUIRE_OK(kicad::createFootprintLibrary(created));
+    REQUIRE_OK(kicad::FootprintLibrary::create(created));
     CHECK(fs::is_directory(created));
-    REQUIRE_OK(kicad::createFootprintLibrary(created));  // already exists
-    REQUIRE_OK(kicad::createFootprintLibrary(lib.root() / "Slash.pretty/"));
-    CHECK(kicad::createFootprintLibrary(lib.root() / "NoSuffix").error().code == ErrorCode::InvalidFileName);
+    REQUIRE_OK(kicad::FootprintLibrary::create(created));  // already exists
+    REQUIRE_OK(kicad::FootprintLibrary::create(lib.root() / "Slash.pretty/"));
+    CHECK(kicad::FootprintLibrary::create(lib.root() / "NoSuffix").error().code == ErrorCode::InvalidFileName);
     CHECK(!fs::exists(lib.root() / "NoSuffix"));
     writeFile(lib.root() / "File.pretty", "");
-    CHECK(kicad::createFootprintLibrary(lib.root() / "File.pretty").error().code == ErrorCode::IoError);
+    CHECK(kicad::FootprintLibrary::create(lib.root() / "File.pretty").error().code == ErrorCode::IoError);
 
     // A library under any directory name can still be read and written.
     fs::create_directories(lib.root() / "plain");
-    REQUIRE_OK(kicad::writeFootprintLibraryItem(lib.root() / "plain", "P", kicad::Footprint("P")));
+    REQUIRE_OK(kicad::Footprint("P").writeToLibrary(lib.root() / "plain", "P"));
     CHECK((memberNames(lib.root() / "plain") == std::vector<std::string>{"P"}));
 }
 
 TEST_CASE("footprint library: full fixture round trip through a library") {
     TempLibrary lib;
-    const auto source = kicad::readFootprint(fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_mod");
+    const auto source = kicad::Footprint::read(fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_mod");
     REQUIRE_OK(source);
-    REQUIRE_OK(kicad::writeFootprintLibraryItem(lib.path(), "SOIC-8_Test", *source));
-    const auto reread = kicad::readFootprintLibraryItem(lib.path(), "SOIC-8_Test");
+    REQUIRE_OK(source->writeToLibrary(lib.path(), "SOIC-8_Test"));
+    const auto reread = kicad::FootprintLibrary::readItem(lib.path(), "SOIC-8_Test");
     REQUIRE_OK(reread);
-    const auto expected = kicad::serializeFootprint(*source);
-    const auto actual = kicad::serializeFootprint(*reread);
+    const auto expected = source->serialize();
+    const auto actual = reread->serialize();
     REQUIRE_OK(expected);
     REQUIRE_OK(actual);
     CHECK_EQ(*actual, *expected);

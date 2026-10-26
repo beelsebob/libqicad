@@ -32,8 +32,10 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -166,6 +168,37 @@ namespace kicad {
         [[nodiscard]] std::vector<Comment>& trailingComments() noexcept { return _trailingComments; }
 
         void setTrailingComments(std::vector<Comment> value) { _trailingComments = std::move(value); }
+
+        // --- reading and writing --------------------------------------------------
+        //
+        // Reading accepts format versions up to board::versions::newestReadable and
+        // converts older boards.  A newer version fails strictly and is read with a
+        // diagnostic in lenient mode.  Writing always declares board::versions::current,
+        // with `at` footprint placement; a board (or footprint) read from a newer
+        // version is refused unless options allow the downgrade, and a footprint
+        // whose placement cannot be expressed that way (a non-unit scale, or content
+        // whose frame is unspecified) makes writing fail with
+        // ErrorCode::ConversionRefused.  WriteOptions::indent is the S-expression
+        // indentation (-1: compact).
+
+        /// Parse board text strictly.
+        [[nodiscard]] static Result<Board> parse(std::string_view text);
+        [[nodiscard]] static Result<ReadResult<Board>> parse(std::string_view text, const ReadOptions& options);
+
+        /// Read a file whose name ends in ".kicad_pcb".
+        [[nodiscard]] static Result<Board> read(const std::filesystem::path& path);
+        [[nodiscard]] static Result<ReadResult<Board>> read(const std::filesystem::path& path, const ReadOptions& options);
+
+        /// The text of a Board (validated per options).
+        [[nodiscard]] Result<std::string> serialize(const WriteOptions& options = {}) const;
+
+        /// Write atomically to a file whose name ends in ".kicad_pcb".  An existing
+        /// file with a newer format version is not overwritten unless options allow
+        /// the downgrade.
+        [[nodiscard]] Result<void> write(const std::filesystem::path& path, const WriteOptions& options = {}) const;
+
+        /// Every problem strict writing would report for this Board.
+        [[nodiscard]] std::vector<Error> validate() const;
 
         friend bool operator==(const Board&, const Board&) = default;
 

@@ -12,9 +12,12 @@
 // are never read, and are left alone when the block is written.
 #pragma once
 
+#include <filesystem>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "kicad/board.hpp"
 #include "kicad/common.hpp"
@@ -23,6 +26,10 @@
 #include "kicad/schematic.hpp"
 
 namespace kicad {
+
+    namespace designBlockLibrary {
+        struct Item;
+    }  // namespace designBlockLibrary
 
     /// The suffix of a design-block directory.
     inline constexpr std::string_view designBlockSuffix = ".kicad_block";
@@ -72,6 +79,61 @@ namespace kicad {
         [[nodiscard]] std::optional<Board>& board() noexcept { return _board; }
 
         void setBoard(std::optional<Board> value) { _board = std::move(value); }
+
+        // --- reading and writing --------------------------------------------------
+        //
+        // Payloads are read and written exactly as standalone
+        // .kicad_sch and .kicad_pcb files (ReadOptions and WriteOptions apply to them
+        // as there).
+        //
+        // Metadata (`NAME.json`) is a UTF-8 JSON object, without comments.  Strict
+        // reading refuses text that is not JSON, a root that is not an object,
+        // duplicate member names, a `description` or `keywords` that is not a
+        // string, and a `fields` that is not an object of strings.  Lenient reading
+        // reports each of those it can read past: for a duplicate member name the
+        // last value is used, a wrongly typed `description`, `keywords` or `fields`
+        // is kept verbatim in `extra`, and a field whose value is not a string is
+        // dropped.  Writing
+        // always produces `description`, `keywords` and `fields` (in order), then the
+        // kept members; strict writing refuses what strict reading refuses, and both
+        // modes refuse two fields with the same name (DuplicateEntry).
+        //
+        // Reading a block strictly fails on an invalid name, anything other than a
+        // regular file at a payload or metadata name, a block with neither payload,
+        // unreadable metadata, and any payload it is asked to read that cannot be
+        // read.  Best-effort (lenient) reading records each of those in
+        // designBlockLibrary::Item::problems instead and keeps what could be read; the
+        // diagnostics hold those of the parts that were read, each naming its file.
+
+        /// Every problem strict writing would report for this block: its metadata,
+        /// its payloads, and a block with neither payload.
+        [[nodiscard]] std::vector<Error> validate() const;
+
+        /// Read the block directory `blockDirectory`, whose name must end in
+        /// ".kicad_block" (ErrorCode::InvalidFileName otherwise).  The block name
+        /// comes from the directory name.
+        [[nodiscard]] static Result<designBlockLibrary::Item> read(const std::filesystem::path& blockDirectory);
+        [[nodiscard]] static Result<ReadResult<designBlockLibrary::Item>> read(const std::filesystem::path& blockDirectory, const ReadOptions& options,
+                                                                               designBlock::Parts parts = {});
+
+        /// Write a block as `directory/name.kicad_block`, canonically: each present
+        /// payload as `name.kicad_sch` / `name.kicad_pcb` and always `name.json`.  The
+        /// library directory must exist, and `name` must be writable
+        /// (isWritableDesignBlockName; ErrorCode::InvalidFileName otherwise).
+        /// Strict writing refuses a block with neither payload, and everything is
+        /// validated before anything is written.
+        ///
+        /// A new block is written into a staging directory beside it and renamed
+        /// into place, so it appears complete or not at all.  An existing block is
+        /// updated file by file, each file replaced atomically, and a payload file
+        /// the new block does not have is removed; any other entry in the block
+        /// directory is left alone.  As for Schematic::write and Board::write, an
+        /// existing payload declaring a newer format version is not overwritten (or
+        /// removed) unless options allow the downgrade; that is checked before
+        /// anything is changed.  When the host filesystem resolves the new directory
+        /// name to another block's directory (a case-insensitive one and a name
+        /// differing only by case), writing fails with ErrorCode::DuplicateEntry.
+        [[nodiscard]] Result<void> writeToLibrary(const std::filesystem::path& directory, std::string_view name, const WriteOptions& options = {}) const;
 
         friend bool operator==(const DesignBlock&, const DesignBlock&) = default;
 

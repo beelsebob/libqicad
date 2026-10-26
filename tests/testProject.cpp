@@ -22,7 +22,7 @@ namespace {
 }  // namespace
 
 TEST_CASE("project: full fixture parses with typed values") {
-    const auto project = kicad::parseProject(fixture("full.kicad_pro"));
+    const auto project = kicad::Project::parse(fixture("full.kicad_pro"));
     REQUIRE_OK(project);
     const kicad::Project& p = *project;
 
@@ -137,11 +137,11 @@ TEST_CASE("project: full fixture parses with typed values") {
 
 TEST_CASE("project: round trip is lossless") {
     const std::string original = fixture("full.kicad_pro");
-    const auto first = kicad::parseProject(original);
+    const auto first = kicad::Project::parse(original);
     REQUIRE_OK(first);
-    const auto text = kicad::serializeProject(*first);
+    const auto text = first->serialize();
     REQUIRE_OK(text);
-    const auto second = kicad::parseProject(*text);
+    const auto second = kicad::Project::parse(*text);
     REQUIRE_OK(second);
     CHECK(*first == *second);
 
@@ -154,7 +154,7 @@ TEST_CASE("project: round trip is lossless") {
 }
 
 TEST_CASE("project: unknown members survive and typed members win") {
-    auto project = kicad::parseProject(R"({
+    auto project = kicad::Project::parse(R"({
         "meta": {"version": 4, "x-meta": 1},
         "net_settings": {"classes": [{"name": "Default", "x-class": {"a": 1}}], "x-net": "kept"},
         "x-root": [1, 2]
@@ -165,7 +165,7 @@ TEST_CASE("project: unknown members survive and typed members win") {
 
     // A typed member overrides an `extra` member with the same name.
     project->netSettings()->classes.at(0).extra["name"] = "Shadowed";
-    const auto json = kicad::projectToJson(*project);
+    const auto json = project->toJson();
     REQUIRE_OK(json);
     CHECK((*json)["net_settings"]["classes"][0]["name"] == "Default");
     CHECK((*json)["meta"]["x-meta"] == 1);
@@ -173,31 +173,31 @@ TEST_CASE("project: unknown members survive and typed members win") {
 }
 
 TEST_CASE("project: comments are accepted, output is plain JSON") {
-    const auto project = kicad::parseProject(R"({
+    const auto project = kicad::Project::parse(R"({
         // line comment
         "meta": { "version": 4 /* block comment */ }
     })");
     REQUIRE_OK(project);
-    const auto text = kicad::serializeProject(*project);
+    const auto text = project->serialize();
     REQUIRE_OK(text);
     CHECK(text->find("//") == std::string::npos);
     CHECK(kicad::Json::accept(*text));
 }
 
 TEST_CASE("project: writer retains an existing version and stamps a missing one") {
-    auto project = kicad::parseProject(R"({"meta": {"version": 1}})");
+    auto project = kicad::Project::parse(R"({"meta": {"version": 1}})");
     REQUIRE_OK(project);
-    const auto json = kicad::projectToJson(*project);
+    const auto json = project->toJson();
     REQUIRE_OK(json);
     CHECK((*json)["meta"]["version"] == 1);
 
-    const auto empty = kicad::projectToJson(kicad::Project{});
+    const auto empty = kicad::Project{}.toJson();
     REQUIRE_OK(empty);
     CHECK((*empty)["meta"]["version"] == kicad::project::versions::current);
 }
 
 TEST_CASE("project: a new project emits the minimal interoperable members") {
-    const auto json = kicad::projectToJson(kicad::Project());
+    const auto json = kicad::Project().toJson();
     REQUIRE_OK(json);
     CHECK((*json)["meta"]["version"] == kicad::project::versions::current);
     CHECK((*json)["text_variables"] == kicad::Json::object());
@@ -208,28 +208,28 @@ TEST_CASE("project: a new project emits the minimal interoperable members") {
 TEST_CASE("project: null net_settings maps") {
     const std::string text = R"({"net_settings": {"net_colors": null, "netclass_assignments": null,
                                  "net_chain_classes": null, "net_chain_netclasses": null}})";
-    auto project = kicad::parseProject(text);
+    auto project = kicad::Project::parse(text);
     REQUIRE_OK(project);  // null is valid for these four maps, even strictly
     auto& net = *project->netSettings();
     CHECK(net.netclassAssignments && net.netclassAssignments->empty());
     CHECK_EQ(net.nullMaps.size(), 4U);
 
     // Untouched maps are written back as null.
-    const auto unchanged = kicad::projectToJson(*project);
+    const auto unchanged = project->toJson();
     REQUIRE_OK(unchanged);
     CHECK((*unchanged)["net_settings"]["net_colors"].is_null());
     CHECK((*unchanged)["net_settings"]["netclass_assignments"].is_null());
 
     // An edited map is written as an object.
     (*net.netclassAssignments)["/GND"] = kicad::StringList{"Power"};
-    const auto edited = kicad::projectToJson(*project);
+    const auto edited = project->toJson();
     REQUIRE_OK(edited);
     CHECK((*edited)["net_settings"]["netclass_assignments"]["/GND"][0] == "Power");
     CHECK((*edited)["net_settings"]["net_chain_classes"].is_null());
 
     // Only the four nullable maps may be listed.
     net.nullMaps.insert("classes");
-    const auto bad = kicad::projectToJson(*project);
+    const auto bad = project->toJson();
     REQUIRE(!bad);
     CHECK(bad.error().code == kicad::ErrorCode::InvalidValue);
 }
@@ -262,22 +262,22 @@ TEST_CASE("project: building a project from code") {
     project.componentClassSettings() = kicad::project::ComponentClassSettings{};
     project.componentClassSettings()->assignments = std::vector{assignment};
 
-    const auto text = kicad::serializeProject(project);
+    const auto text = project.serialize();
     REQUIRE_OK(text);
     const auto json = parseJson(*text);
     CHECK(json["net_settings"]["netclass_assignments"].is_object());
     CHECK(json["erc"]["pin_map"][1][1] == 2);
     CHECK(json["component_class_settings"]["assignments"][0]["conditions"].contains("SHEET_NAME-2"));
-    const auto reread = kicad::parseProject(*text);
+    const auto reread = kicad::Project::parse(*text);
     REQUIRE_OK(reread);
     CHECK(*reread == project);
 }
 
 TEST_CASE("project: legacy single-string field_names form") {
-    const auto project = kicad::parseProject(R"({"schematic": {"drawing": {"field_names": "legacy"}}})");
+    const auto project = kicad::Project::parse(R"({"schematic": {"drawing": {"field_names": "legacy"}}})");
     REQUIRE_OK(project);
     CHECK(std::get<std::string>(*project->schematic()->drawing->fieldNames) == "legacy");
-    const auto json = kicad::projectToJson(*project);
+    const auto json = project->toJson();
     REQUIRE_OK(json);
     CHECK((*json)["schematic"]["drawing"]["field_names"] == "legacy");
 }

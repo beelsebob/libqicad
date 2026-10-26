@@ -3,8 +3,10 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -203,6 +205,51 @@ namespace kicad {
         [[nodiscard]] std::vector<Comment>& trailingComments() noexcept { return _trailingComments; }
 
         void setTrailingComments(std::vector<Comment> value) { _trailingComments = std::move(value); }
+
+        // --- reading and writing --------------------------------------------------
+        //
+        // One footprint-library item.  Reading accepts versions up to
+        // board::footprintVersions::newestReadable (a newer one fails strictly and is read with a
+        // diagnostic in lenient mode); a missing version is the unversioned legacy
+        // baseline.  Content is converted as in a board, selected by the declared
+        // version; the legacy `module` root is accepted at any version.  Writing
+        // always declares board::footprintVersions::current and, unless
+        // WriteOptions::keepBoardInstanceData is set, omits the members that
+        // belong to a particular copy on a board (see Footprint).  The members that
+        // place a footprint on a board are dropped on read: a footprint file has no
+        // placement (see board::FootprintInstance).
+
+        /// Parse footprint text strictly.
+        [[nodiscard]] static Result<Footprint> parse(std::string_view text);
+        [[nodiscard]] static Result<ReadResult<Footprint>> parse(std::string_view text, const ReadOptions& options);
+
+        /// Read a file whose name ends in ".kicad_mod".
+        [[nodiscard]] static Result<Footprint> read(const std::filesystem::path& path);
+        [[nodiscard]] static Result<ReadResult<Footprint>> read(const std::filesystem::path& path, const ReadOptions& options);
+        [[nodiscard]] Result<std::string> serialize(const WriteOptions& options = {}) const;
+
+        /// Write atomically to a file whose name ends in ".kicad_mod".  An existing
+        /// file declaring a newer format version is not overwritten unless options
+        /// allow the downgrade.
+        [[nodiscard]] Result<void> write(const std::filesystem::path& path, const WriteOptions& options = {}) const;
+
+        /// Every problem strict writing (with these options' board-instance
+        /// setting) would report for this footprint file.
+        [[nodiscard]] std::vector<Error> validate(const WriteOptions& options = {}) const;
+
+        /// Write one item atomically to `directory/name.kicad_mod`, leaving every
+        /// other file in the directory alone.  The directory must exist.  The item
+        /// is written in library context: its record is named `name` (whatever
+        /// `file.libId()` holds) and board-instance members are omitted,
+        /// so WriteOptions::keepBoardInstanceData must not be set.  `name` must be
+        /// portable (isPortableFootprintItemName; ErrorCode::InvalidFileName
+        /// otherwise).  When the host filesystem resolves `name.kicad_mod` to the file
+        /// of a member with another name (as a case-insensitive one does for a name
+        /// differing only by case), writing fails with ErrorCode::DuplicateEntry
+        /// rather than replace that member.  As for Footprint::write, an existing member declaring a
+        /// newer format version is not overwritten unless options allow the
+        /// downgrade.
+        [[nodiscard]] Result<void> writeToLibrary(const std::filesystem::path& directory, std::string_view name, const WriteOptions& options = {}) const;
 
         friend bool operator==(const Footprint&, const Footprint&) = default;
 

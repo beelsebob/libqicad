@@ -15,6 +15,9 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -68,6 +71,50 @@ namespace kicad {
         /// The interpreted job with this id (the first, if lenient reading kept
         /// duplicates), or nullptr.
         [[nodiscard]] const jobset::Job* findJob(const Uuid& id) const noexcept;
+
+        // --- reading and writing --------------------------------------------------
+        //
+        // The text must be plain JSON (no comments).  `meta.version`
+        // must be a positive integer; a version newer than jobset::versions::current
+        // fails strictly and is read with a diagnostic in lenient mode.  Strict
+        // reading also refuses a missing meta, jobs or outputs member, a job without
+        // an id, type or object settings, an output without a type or object
+        // settings, an output of a type other than "folder" or "archive", an `only`
+        // that is not an array of strings, a settings output_path or archive format
+        // that is present but not a string, and a job or output id used twice
+        // (DuplicateEntry).  It accepts a missing `only` (empty), output path and
+        // archive format ("zip"), non-canonical and empty ids and types, and `only`
+        // entries naming no job.  Job settings are never inspected.  Lenient reading
+        // keeps an uninterpretable job or output record verbatim (jobset::KeptRecord),
+        // with a diagnostic.  An output without an id (older development files) is
+        // given a fresh one in both modes.
+        //
+        // Writing produces meta.version jobset::versions::current, every job and
+        // output in model order with id, type, description (empty when none) and
+        // settings, and each output's `only`; job settings and kept records are
+        // written verbatim.  Strict writing refuses what strict reading refuses, a job
+        // or output id that is not canonical (isCanonicalUuid; never re-spelled), an
+        // empty job type, a missing or empty output path, a format on a folder, and a
+        // job id listed twice in one output's `only`.  A jobset read from (or a file
+        // declaring) a newer version is refused unless options allow the downgrade.
+
+        [[nodiscard]] static Result<Jobset> parse(std::string_view text);
+        [[nodiscard]] static Result<ReadResult<Jobset>> parse(std::string_view text, const ReadOptions& options);
+        [[nodiscard]] static Result<ReadResult<Jobset>> fromJson(const Json& document, const ReadOptions& options = {});
+
+        /// Read a file whose name ends in ".kicad_jobset".
+        [[nodiscard]] static Result<Jobset> read(const std::filesystem::path& path);
+        [[nodiscard]] static Result<ReadResult<Jobset>> read(const std::filesystem::path& path, const ReadOptions& options);
+        [[nodiscard]] Result<Json> toJson(const WriteOptions& options = {}) const;
+        [[nodiscard]] Result<std::string> serialize(const WriteOptions& options = {}) const;
+
+        /// Write atomically to a file whose name ends in ".kicad_jobset".  An existing
+        /// file declaring a newer schema version is not overwritten unless options
+        /// allow the downgrade.
+        [[nodiscard]] Result<void> write(const std::filesystem::path& path, const WriteOptions& options = {}) const;
+
+        /// Every problem strict writing would report for this jobset.
+        [[nodiscard]] std::vector<Error> validate() const;
 
         friend bool operator==(const Jobset&, const Jobset&) = default;
 

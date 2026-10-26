@@ -11,6 +11,8 @@
 // The library-table nickname is not stored anywhere in the library.
 #pragma once
 
+#include <filesystem>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -59,6 +61,41 @@ namespace kicad {
         /// The block with exactly this name, or nullptr.
         [[nodiscard]] const designBlockLibrary::Item* find(std::string_view name) const;
         [[nodiscard]] designBlockLibrary::Item* find(std::string_view name);
+
+        // --- reading and writing --------------------------------------------------
+
+        /// Create an empty library directory (and any missing parents).  The name
+        /// must end in ".kicad_blocks".  An existing directory is accepted as it is.
+        [[nodiscard]] static Result<void> create(const std::filesystem::path& directory);
+
+        /// The blocks of a library directory, sorted by name, without reading them.
+        /// Blocks with invalid names are listed too.
+        [[nodiscard]] static Result<std::vector<designBlockLibrary::Member>> list(const std::filesystem::path& directory);
+
+        /// Read every block.  Strictly, the first block that cannot be read fails the
+        /// whole read, with an error naming it.  In lenient mode reading is
+        /// best-effort: a block whose name is invalid is reported in
+        /// DesignBlockLibrary::failures, and other problems are recorded on the
+        /// block.  In both modes, names that differ only in case or Unicode
+        /// normalization are distinct blocks, reported in
+        /// DesignBlockLibrary::portabilityWarnings.
+        [[nodiscard]] static Result<DesignBlockLibrary> read(const std::filesystem::path& directory);
+        [[nodiscard]] static Result<ReadResult<DesignBlockLibrary>> read(const std::filesystem::path& directory, const ReadOptions& options,
+                                                                         designBlock::Parts parts = {});
+
+        /// Read the block named exactly `name`.  A missing block is an
+        /// ErrorCode::IoError; a name that cannot denote a child directory (empty or
+        /// containing a path separator or NUL) is an ErrorCode::InvalidArgument.
+        [[nodiscard]] static Result<designBlockLibrary::Item> readItem(const std::filesystem::path& directory, std::string_view name);
+        [[nodiscard]] static Result<ReadResult<designBlockLibrary::Item>> readItem(const std::filesystem::path& directory, std::string_view name,
+                                                                                   const ReadOptions& options, designBlock::Parts parts = {});
+
+        /// Delete the block named exactly `name`, found as by
+        /// DesignBlockLibrary::readItem.  Unless `removeUnrelated` is set, a block
+        /// directory that also holds anything other than its payload and metadata
+        /// files is left untouched and the call fails with
+        /// ErrorCode::InvalidArgument listing those entries.
+        [[nodiscard]] static Result<void> deleteItem(const std::filesystem::path& directory, std::string_view name, bool removeUnrelated = false);
 
         friend bool operator==(const DesignBlockLibrary&, const DesignBlockLibrary&) = default;
 

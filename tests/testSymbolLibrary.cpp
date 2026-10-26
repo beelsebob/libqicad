@@ -52,7 +52,7 @@ namespace {
     }
 
     void expectError(const std::string& text, ErrorCode code, const std::string& fragment) {
-        const auto result = kicad::parseSymbolLibrary(text);
+        const auto result = kicad::SymbolLibrary::parse(text);
         if (result) {
             test::fail(__FILE__, __LINE__, "expected failure for: " + text);
             return;
@@ -95,7 +95,7 @@ namespace {
 }  // namespace
 
 TEST_CASE("symbol library: full fixture parses with typed values") {
-    const auto parsed = kicad::parseSymbolLibrary(fixture("full.kicad_sym"));
+    const auto parsed = kicad::SymbolLibrary::parse(fixture("full.kicad_sym"));
     REQUIRE_OK(parsed);
     const kicad::SymbolLibrary& l = *parsed;
     CHECK_EQ(l.version(), 20261015);
@@ -211,14 +211,14 @@ TEST_CASE("symbol library: full fixture parses with typed values") {
 }
 
 TEST_CASE("symbol library: fixture round-trips through the writer") {
-    const auto parsed = kicad::parseSymbolLibrary(fixture("full.kicad_sym"));
+    const auto parsed = kicad::SymbolLibrary::parse(fixture("full.kicad_sym"));
     REQUIRE_OK(parsed);
-    const auto text = kicad::serializeSymbolLibrary(*parsed);
+    const auto text = parsed->serialize();
     REQUIRE_OK(text);
-    const auto again = kicad::parseSymbolLibrary(*text);
+    const auto again = kicad::SymbolLibrary::parse(*text);
     REQUIRE_OK(again);
     CHECK(*again == *parsed);
-    CHECK(kicad::validateSymbolLibrary(*parsed).empty());
+    CHECK(parsed->validate().empty());
 
     // Writer spellings and order.
     CHECK(text->find("(version 20261015)") != std::string::npos);
@@ -254,11 +254,11 @@ TEST_CASE("symbol library: a new library is written by kicad_rw") {
     b.items.emplace_back(p);
     s.items().emplace_back(b);
     l.symbols().emplace_back(s);
-    const auto text = kicad::serializeSymbolLibrary(l);
+    const auto text = l.serialize();
     REQUIRE_OK(text);
     CHECK(text->find("(generator \"kicad_rw\")") != std::string::npos);
     CHECK(text->find("(generator_version \"") != std::string::npos);
-    const auto back = kicad::parseSymbolLibrary(*text);
+    const auto back = kicad::SymbolLibrary::parse(*text);
     REQUIRE_OK(back);
     CHECK_EQ(all_of<kicad::schematic::LibPin>(body(symbol(*back, "Q"), 0).items).at(0).number->text, std::string("1"));
 }
@@ -272,19 +272,19 @@ TEST_CASE("symbol library: document structure and versions") {
 
     // A newer version reads leniently with a diagnostic, and is not written
     // without an explicit downgrade.
-    const auto newer = kicad::parseSymbolLibrary(lib("(symbol \"A\")", "20270101"), kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    const auto newer = kicad::SymbolLibrary::parse(lib("(symbol \"A\")", "20270101"), kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(newer);
     CHECK_EQ(newer->diagnostics.size(), 1U);
     CHECK(newer->diagnostics[0].code == ErrorCode::UnsupportedVersion);
-    const auto refused = kicad::serializeSymbolLibrary(newer->value);
+    const auto refused = newer->value.serialize();
     CHECK(!refused && refused.error().code == ErrorCode::UnsupportedVersion);
-    CHECK(kicad::serializeSymbolLibrary(newer->value, kicad::WriteOptions{.allowVersionDowngrade = true}));
+    CHECK(newer->value.serialize(kicad::WriteOptions{.allowVersionDowngrade = true}));
 }
 
 TEST_CASE("symbol library: inheritance order and unique names") {
     REQUIRE_OK(
-        kicad::parseSymbolLibrary(lib("(symbol \"P\") (symbol \"C\" (extends \"P\")) "
-                                      "(symbol \"G\" (extends \"C\"))")));
+        kicad::SymbolLibrary::parse(lib("(symbol \"P\") (symbol \"C\" (extends \"P\")) "
+                                        "(symbol \"G\" (extends \"C\"))")));
     expectError(lib("(symbol \"C\" (extends \"P\")) (symbol \"P\")"), ErrorCode::InvalidValue, "before it");
     expectError(lib("(symbol \"C\" (extends \"Nowhere\"))"), ErrorCode::InvalidValue, "Nowhere");
     expectError(lib("(symbol \"C\" (extends \"C\"))"), ErrorCode::InvalidValue, "before it");
@@ -292,19 +292,19 @@ TEST_CASE("symbol library: inheritance order and unique names") {
 
     // Leniently the relationship is kept, and strict writing still refuses it.
     const auto lenient =
-        kicad::parseSymbolLibrary(lib("(symbol \"C\" (extends \"P\")) (symbol \"P\")"), kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+        kicad::SymbolLibrary::parse(lib("(symbol \"C\" (extends \"P\")) (symbol \"P\")"), kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(lenient);
     CHECK_EQ(lenient->diagnostics.size(), 1U);
     CHECK_EQ(*symbol(lenient->value, "C").extends(), std::string("P"));
-    const auto written = kicad::serializeSymbolLibrary(lenient->value);
+    const auto written = lenient->value.serialize();
     CHECK(!written && written.error().code == ErrorCode::InvalidValue);
-    CHECK(!kicad::validateSymbolLibrary(lenient->value).empty());
+    CHECK(!lenient->value.validate().empty());
 }
 
 TEST_CASE("symbol library: lexical rules") {
     // Headless lists only as jumper groups.
     expectError(lib("(symbol \"A\" (property \"x\" \"y\" (at 0 0 0) (\"z\")))"), ErrorCode::InvalidSyntax, "head");
-    const auto unquoted = kicad::parseSymbolLibrary(lib("(symbol \"A\" (jumper_pin_groups (A1 A2) (\"3\" 4)))"));
+    const auto unquoted = kicad::SymbolLibrary::parse(lib("(symbol \"A\" (jumper_pin_groups (A1 A2) (\"3\" 4)))"));
     REQUIRE_OK(unquoted);
     CHECK((symbol(*unquoted, "A").jumperPinGroups().at(0) == kicad::StringList{"A1", "A2"}));
     CHECK((symbol(*unquoted, "A").jumperPinGroups().at(1) == kicad::StringList{"3", "4"}));
@@ -313,14 +313,14 @@ TEST_CASE("symbol library: lexical rules") {
 
     // From 20240529 '|' may not appear in an unquoted atom.
     expectError(lib("(symbol \"A\" (property \"x\" a|b (at 0 0 0)))", "20240529"), ErrorCode::InvalidSyntax, "a|b");
-    const auto old = kicad::parseSymbolLibrary(lib("(symbol \"A\" (property \"x\" a|b (at 0 0 0)))", "20240528"));
+    const auto old = kicad::SymbolLibrary::parse(lib("(symbol \"A\" (property \"x\" a|b (at 0 0 0)))", "20240528"));
     REQUIRE_OK(old);
     CHECK_EQ(all_of<kicad::schematic::Property>(symbol(*old, "A").items()).at(0).value, std::string("a|b"));
-    const auto text = kicad::serializeSymbolLibrary(*old);
+    const auto text = old->serialize();
     REQUIRE_OK(text);
     CHECK(text->find("\"a|b\"") != std::string::npos);
     // ...but the embedded-data delimiters may still touch the chunks.
-    const auto joined = kicad::parseSymbolLibrary(lib("(symbol \"A\" (embedded_files (file (name \"f\") (type other) (data |QUJD|) (checksum \"1\"))))"));
+    const auto joined = kicad::SymbolLibrary::parse(lib("(symbol \"A\" (embedded_files (file (name \"f\") (type other) (data |QUJD|) (checksum \"1\"))))"));
     REQUIRE_OK(joined);
     const auto& f = std::get<kicad::EmbeddedFile>(symbol(*joined, "A").embeddedFiles().at(0));
     CHECK((*f.data == kicad::StringList{"QUJD"}));
@@ -337,8 +337,8 @@ TEST_CASE("symbol library: members are validated") {
     expectError(lib("(symbol \"A\" (symbol \"A_1_1\" (unit_name \"a\") (unit_name \"b\")))"), ErrorCode::DuplicateEntry, "unit_name");
 
     // Leniently an invalid item is kept verbatim where it was.
-    const auto lenient = kicad::parseSymbolLibrary(lib("(symbol \"A\" (symbol \"A_1_1\" (pin passive squiggle) " + pin("1") + "))"),
-                                                   kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    const auto lenient = kicad::SymbolLibrary::parse(lib("(symbol \"A\" (symbol \"A_1_1\" (pin passive squiggle) " + pin("1") + "))"),
+                                                     kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(lenient);
     CHECK_EQ(lenient->diagnostics.size(), 1U);
     const auto& items = body(symbol(lenient->value, "A"), 0).items;
@@ -348,10 +348,10 @@ TEST_CASE("symbol library: members are validated") {
 }
 
 TEST_CASE("symbol library: unknown members and unfamiliar bodies are kept") {
-    const auto parsed = kicad::parseSymbolLibrary(lib("(symbol \"A\" (mystery 1) (symbol \"odd body\" (glyph 2) " + pin("1", "(uuid \"u\")") +
-                                                      ")"
-                                                      " (associated_footprints (footprint \"F:X\" (note 1)) (other)) (pin_maps (extra_map) "
-                                                      "(pin_map \"m\" (entry \"1\" \"2\") (comment \"c\"))))"));
+    const auto parsed = kicad::SymbolLibrary::parse(lib("(symbol \"A\" (mystery 1) (symbol \"odd body\" (glyph 2) " + pin("1", "(uuid \"u\")") +
+                                                        ")"
+                                                        " (associated_footprints (footprint \"F:X\" (note 1)) (other)) (pin_maps (extra_map) "
+                                                        "(pin_map \"m\" (entry \"1\" \"2\") (comment \"c\"))))"));
     REQUIRE_OK(parsed);
     const auto& a = symbol(*parsed, "A");
     CHECK_EQ(rawLists(a.items(), "mystery").size(), 1U);
@@ -363,9 +363,9 @@ TEST_CASE("symbol library: unknown members and unfamiliar bodies are kept") {
     CHECK_EQ(a.associatedFootprints()->extra.size(), 1U);
     CHECK_EQ(a.pinMaps()->extra.size(), 1U);
     CHECK_EQ(a.pinMaps()->maps.at(0).extra.size(), 1U);
-    const auto text = kicad::serializeSymbolLibrary(*parsed);
+    const auto text = parsed->serialize();
     REQUIRE_OK(text);
-    const auto again = kicad::parseSymbolLibrary(*text);
+    const auto again = kicad::SymbolLibrary::parse(*text);
     REQUIRE_OK(again);
     CHECK(*again == *parsed);
 }
@@ -374,7 +374,7 @@ TEST_CASE("symbol library: items outside a body move into unit 1, style 1") {
     const std::string loose =
         " (rectangle (start 0 0) (end 1 1) (stroke (width 0) (type default))) (text \"t\" "
         "(at 0 0 0) (effects (font (size 1 1))))";
-    const auto parsed = kicad::parseSymbolLibrary(lib("(symbol \"A\" (property \"Reference\" \"U\" (at 0 0 0)) " + pin("1") + loose + ")", "20200126"));
+    const auto parsed = kicad::SymbolLibrary::parse(lib("(symbol \"A\" (property \"Reference\" \"U\" (at 0 0 0)) " + pin("1") + loose + ")", "20200126"));
     REQUIRE_OK(parsed);
     const auto& a = symbol(*parsed, "A");
     REQUIRE(a.items().size() == 2U);
@@ -385,15 +385,15 @@ TEST_CASE("symbol library: items outside a body move into unit 1, style 1") {
     CHECK(std::holds_alternative<kicad::schematic::LibPin>(unit.items[0]));
     CHECK(std::holds_alternative<kicad::schematic::Graphic>(unit.items[1]));
     CHECK(std::holds_alternative<kicad::schematic::Text>(unit.items[2]));
-    const auto text = kicad::serializeSymbolLibrary(*parsed);
+    const auto text = parsed->serialize();
     REQUIRE_OK(text);
     CHECK(text->find("(rectangle") > positionOf(*text, "(symbol \"A_1_1\""));
-    const auto again = kicad::parseSymbolLibrary(*text);
+    const auto again = kicad::SymbolLibrary::parse(*text);
     REQUIRE_OK(again);
     CHECK((symbol(*again, "A").items() == a.items()));
 
     // An existing A_1_1 body receives them after its own items.
-    const auto existing = kicad::parseSymbolLibrary(lib("(symbol \"A\" (symbol \"A_0_1\") (symbol \"A_1_1\" " + pin("1") + ")" + loose + ")", "20200126"));
+    const auto existing = kicad::SymbolLibrary::parse(lib("(symbol \"A\" (symbol \"A_0_1\") (symbol \"A_1_1\" " + pin("1") + ")" + loose + ")", "20200126"));
     REQUIRE_OK(existing);
     const auto& e = symbol(*existing, "A");
     CHECK_EQ(all_of<kicad::schematic::SymbolBody>(e.items()).size(), 2U);
@@ -403,14 +403,14 @@ TEST_CASE("symbol library: items outside a body move into unit 1, style 1") {
 
 TEST_CASE("symbol library: older files are converted on read") {
     // Bare hide before 20241004, explicit afterwards.
-    const auto hidden =
-        kicad::parseSymbolLibrary(lib("(symbol \"A\" (pin_names (offset 1) hide) (pin_numbers hide) (symbol \"A_1_1\" " + pin("1", "hide") + "))", "20241003"));
+    const auto hidden = kicad::SymbolLibrary::parse(
+        lib("(symbol \"A\" (pin_names (offset 1) hide) (pin_numbers hide) (symbol \"A_1_1\" " + pin("1", "hide") + "))", "20241003"));
     REQUIRE_OK(hidden);
     const auto& ha = symbol(*hidden, "A");
     CHECK_EQ(*ha.pinNames()->hide, true);
     CHECK_EQ(*ha.pinNumbers()->hide, true);
     CHECK_EQ(*all_of<kicad::schematic::LibPin>(body(ha, 0).items).at(0).hide, true);
-    const auto current = kicad::parseSymbolLibrary(lib("(symbol \"A\" (pin_numbers hide))", "20241004"));
+    const auto current = kicad::SymbolLibrary::parse(lib("(symbol \"A\" (pin_numbers hide))", "20241004"));
     REQUIRE_OK(current);
     CHECK(!symbol(*current, "A").pinNumbers()->hide);  // not a current spelling: kept as unknown
     CHECK_EQ(symbol(*current, "A").pinNumbers()->extra.size(), 1U);
@@ -419,13 +419,13 @@ TEST_CASE("symbol library: older files are converted on read") {
     const std::string tilde =
         "(symbol \"A\" (property \"Value\" \"~\" (at 0 0 0)) (symbol \"A_1_1\" "
         "(pin input line (at 0 0 0) (length 1) (name \"~\") (number \"~\"))))";
-    const auto oldTilde = kicad::parseSymbolLibrary(lib(tilde, "20250317"));
+    const auto oldTilde = kicad::SymbolLibrary::parse(lib(tilde, "20250317"));
     REQUIRE_OK(oldTilde);
     const auto tp = all_of<kicad::schematic::LibPin>(body(symbol(*oldTilde, "A"), 0).items).at(0);
     CHECK_EQ(tp.name->text, std::string());
     CHECK_EQ(tp.number->text, std::string());
     CHECK_EQ(all_of<kicad::schematic::Property>(symbol(*oldTilde, "A").items()).at(0).value, std::string());
-    const auto newTilde = kicad::parseSymbolLibrary(lib(tilde, "20250318"));
+    const auto newTilde = kicad::SymbolLibrary::parse(lib(tilde, "20250318"));
     REQUIRE_OK(newTilde);
     CHECK_EQ(all_of<kicad::schematic::LibPin>(body(symbol(*newTilde, "A"), 0).items).at(0).name->text, std::string("~"));
     CHECK_EQ(all_of<kicad::schematic::Property>(symbol(*newTilde, "A").items()).at(0).value, std::string("~"));
@@ -437,7 +437,7 @@ TEST_CASE("symbol library: older files are converted on read") {
         "(symbol \"A_1_1\" (text \"~T~\" (at 0 0 0) (effects (font (size 1 1)))) "
         "(text_box \"~B~\" (at 0 0 0) (size 1 1) (effects (font (size 1 1)))) "
         "(pin input line (at 0 0 0) (length 1) (name \"~RESET~\") (number \"~1\") (alternate \"~X~\" input line))))";
-    const auto oldBars = kicad::parseSymbolLibrary(lib(bars, "20210605"));
+    const auto oldBars = kicad::SymbolLibrary::parse(lib(bars, "20210605"));
     REQUIRE_OK(oldBars);
     const auto& ob = body(symbol(*oldBars, "A"), 0);
     const auto barPin = all_of<kicad::schematic::LibPin>(ob.items).at(0);
@@ -449,7 +449,7 @@ TEST_CASE("symbol library: older files are converted on read") {
     const auto barFields = all_of<kicad::schematic::Property>(symbol(*oldBars, "A").items());
     CHECK_EQ(barFields.at(0).value, std::string("~{V}"));
     CHECK_EQ(barFields.at(1).value, std::string("~O~"));
-    const auto newBars = kicad::parseSymbolLibrary(lib(bars, "20210606"));
+    const auto newBars = kicad::SymbolLibrary::parse(lib(bars, "20210606"));
     REQUIRE_OK(newBars);
     CHECK_EQ(all_of<kicad::schematic::LibPin>(body(symbol(*newBars, "A"), 0).items).at(0).name->text, std::string("~RESET~"));
     CHECK_EQ(all_of<kicad::schematic::Property>(symbol(*newBars, "A").items()).at(0).value, std::string("~V~"));
@@ -458,7 +458,7 @@ TEST_CASE("symbol library: older files are converted on read") {
     // open overbar, an unclosed one closes at the end, and a string that is
     // exactly ~ or already contains ~{ is left alone.
     const auto converted = [](const std::string& name) {
-        const auto parsed = kicad::parseSymbolLibrary(
+        const auto parsed = kicad::SymbolLibrary::parse(
             lib("(symbol \"A\" (symbol \"A_1_1\" (pin input line (at 0 0 0) (length 1) (name \"" + name + "\") (number \"1\"))))", "20210605"));
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "parse failed: " + parsed.error().message);
@@ -474,9 +474,9 @@ TEST_CASE("symbol library: older files are converted on read") {
 
     // unconnected is the historical spelling of no_connect.
     const auto nc =
-        kicad::parseSymbolLibrary(lib("(symbol \"A\" (symbol \"A_1_1\" (pin unconnected line (at 0 0 0) (length 1) (name \"\") (number \"1\") "
-                                      "(alternate \"x\" unconnected line))))",
-                                      "20200126"));
+        kicad::SymbolLibrary::parse(lib("(symbol \"A\" (symbol \"A_1_1\" (pin unconnected line (at 0 0 0) (length 1) (name \"\") (number \"1\") "
+                                        "(alternate \"x\" unconnected line))))",
+                                        "20200126"));
     REQUIRE_OK(nc);
     const auto ncp = all_of<kicad::schematic::LibPin>(body(symbol(*nc, "A"), 0).items).at(0);
     CHECK(ncp.type == kicad::schematic::PinElectricalType::NoConnect);
@@ -484,7 +484,7 @@ TEST_CASE("symbol library: older files are converted on read") {
 
     // Text boxes used start/end before 20220328.
     const auto box =
-        kicad::parseSymbolLibrary(lib("(symbol \"A\" (symbol \"A_1_1\" (text_box \"b\" (start 1 2) (end 4 6) (effects (font (size 1 1))))))", "20220126"));
+        kicad::SymbolLibrary::parse(lib("(symbol \"A\" (symbol \"A_1_1\" (text_box \"b\" (start 1 2) (end 4 6) (effects (font (size 1 1))))))", "20220126"));
     REQUIRE_OK(box);
     const auto tb = all_of<kicad::schematic::TextBox>(body(symbol(*box, "A"), 0).items).at(0);
     CHECK((tb.at == kicad::Placement{1, 2, 0.0}));
@@ -493,16 +493,16 @@ TEST_CASE("symbol library: older files are converted on read") {
     // Field ids are ignored at every version and never written.
     const std::string ids = "(symbol \"A\" (property \"Reference\" \"U\" (id 0) (at 0 0 0)))";
     for (const std::string version : {"20220913", "20220914", "20261015"}) {
-        const auto withId = kicad::parseSymbolLibrary(lib(ids, version));
+        const auto withId = kicad::SymbolLibrary::parse(lib(ids, version));
         REQUIRE_OK(withId);
         CHECK(all_of<kicad::schematic::Property>(symbol(*withId, "A").items()).at(0).extra.empty());
-        const auto idText = kicad::serializeSymbolLibrary(*withId);
+        const auto idText = withId->serialize();
         REQUIRE_OK(idText);
         CHECK(idText->find("(id") == std::string::npos);
     }
 
     // {slash} is an older spelling of / in symbol names.
-    const auto slash = kicad::parseSymbolLibrary(lib("(symbol \"A{slash}B\" (symbol \"A{slash}B_1_1\")) (symbol \"C\" (extends \"A{slash}B\"))", "20200126"));
+    const auto slash = kicad::SymbolLibrary::parse(lib("(symbol \"A{slash}B\" (symbol \"A{slash}B_1_1\")) (symbol \"C\" (extends \"A{slash}B\"))", "20200126"));
     REQUIRE_OK(slash);
     const auto& ab = symbol(*slash, "A/B");
     CHECK_EQ(body(ab, 0).name, std::string("A/B_1_1"));
@@ -510,13 +510,13 @@ TEST_CASE("symbol library: older files are converted on read") {
     CHECK_EQ(*symbol(*slash, "C").extends(), std::string("A/B"));
 
     // host is the historical generator record: kept, not written.
-    const auto host = kicad::parseSymbolLibrary("(kicad_symbol_lib (version 20200126) (host eeschema \"5.99\") (symbol \"A\"))");
+    const auto host = kicad::SymbolLibrary::parse("(kicad_symbol_lib (version 20200126) (host eeschema \"5.99\") (symbol \"A\"))");
     REQUIRE_OK(host);
     REQUIRE(host->_legacy().host());
     CHECK_EQ(host->_legacy().host()->name, std::string("eeschema"));
     CHECK_EQ(*host->_legacy().host()->version, std::string("5.99"));
     CHECK(!host->generator());
-    const auto hostText = kicad::serializeSymbolLibrary(*host);
+    const auto hostText = host->serialize();
     REQUIRE_OK(hostText);
     CHECK(hostText->find("host") == std::string::npos);
     CHECK(hostText->find("(generator \"kicad_rw\")") != std::string::npos);
@@ -532,7 +532,7 @@ TEST_CASE("symbol library: bold stroke-font thickness becomes the base width") {
         "(property \"e\" \"5\" (at 0 0 0) (effects (font (size 1 1) (thickness 0.3) (bold no)))) "
         "(symbol \"A_1_1\" (pin input line (at 0 0 0) (length 1) (name \"n\" (effects (font (size 1 1) "
         "(thickness 0.48) (bold yes)))) (number \"1\"))))";
-    const auto old = kicad::parseSymbolLibrary(lib(fonts, "20260825"));
+    const auto old = kicad::SymbolLibrary::parse(lib(fonts, "20260825"));
     REQUIRE_OK(old);
     const auto& a = symbol(*old, "A");
     const auto props = all_of<kicad::schematic::Property>(a.items());
@@ -542,13 +542,13 @@ TEST_CASE("symbol library: bold stroke-font thickness becomes the base width") {
     CHECK_EQ(*props[3].effects->font.thickness, 0.3);  // an outline font
     CHECK_EQ(*props[4].effects->font.thickness, 0.3);  // not bold
     CHECK_EQ(*all_of<kicad::schematic::LibPin>(body(a, 0).items).at(0).name->effects->font.thickness, 0.3);
-    const auto now = kicad::parseSymbolLibrary(lib(fonts, "20260826"));
+    const auto now = kicad::SymbolLibrary::parse(lib(fonts, "20260826"));
     REQUIRE_OK(now);
     CHECK_EQ(*all_of<kicad::schematic::Property>(symbol(*now, "A").items()).at(0).effects->font.thickness, 0.32);
 
     // An exact half unit rounds away from zero; the base is at least two units.
     const auto thin = [](const std::string& thickness) {
-        const auto parsed = kicad::parseSymbolLibrary(
+        const auto parsed = kicad::SymbolLibrary::parse(
             lib("(symbol \"A\" (property \"a\" \"1\" (at 0 0 0) (effects (font (size 1 1) (thickness " + thickness + ") (bold)))))", "20260825"));
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "parse failed: " + parsed.error().message);
@@ -565,7 +565,7 @@ namespace {
 
     /// The first graphic of the first body of symbol "A" in a library of `version`.
     kicad::schematic::Graphic legacyArcUpgrade(const std::string& arc, const std::string& version = "20211013") {
-        const auto parsed = kicad::parseSymbolLibrary(lib("(symbol \"A\" (symbol \"A_1_1\" " + arc + "))", version));
+        const auto parsed = kicad::SymbolLibrary::parse(lib("(symbol \"A\" (symbol \"A_1_1\" " + arc + "))", version));
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "parse failed: " + parsed.error().message);
             throw test::Abort{};
@@ -618,11 +618,11 @@ TEST_CASE("symbol library: legacy arcs are converted to start/mid/end") {
     for (const auto& bad :
          {legacyArc("1 0", "1 0", "0 0"), legacyArc("2 0", "1 0", "0 0"), legacyArc("0 0", "1 0", "0 0"), legacyArc("1 0", "0 0", "0 0"),
           std::string("(arc (end 0 1) (radius (at 0 0) (length 1)))")}) {
-        const auto parsed = kicad::parseSymbolLibrary(lib("(symbol \"A\" (symbol \"A_1_1\" " + bad + "))", "20200126"));
+        const auto parsed = kicad::SymbolLibrary::parse(lib("(symbol \"A\" (symbol \"A_1_1\" " + bad + "))", "20200126"));
         REQUIRE_OK(parsed);
         CHECK_EQ(parsed->upgradeBlockers().size(), 1U);
         CHECK_EQ(rawLists(body(symbol(*parsed, "A"), 0).items, "arc").size(), 1U);
-        const auto refused = kicad::serializeSymbolLibrary(*parsed);
+        const auto refused = parsed->serialize();
         CHECK(!refused && refused.error().code == ErrorCode::ConversionRefused);
     }
 }
@@ -635,7 +635,7 @@ TEST_CASE("symbol library: hidden text stays a text primitive in its body") {
         "(text \"bare\" (at 0 0 0) (effects (font (size 1 1)) hide)) "
         "(text \"shown\" (at 0 0 0) (effects (font (size 1 1)) (hide no)))))";
     for (const std::string version : {"20200126", "20261015"}) {  // at every version
-        const auto parsed = kicad::parseSymbolLibrary(lib(texts, version));
+        const auto parsed = kicad::SymbolLibrary::parse(lib(texts, version));
         REQUIRE_OK(parsed);
         CHECK(parsed->upgradeBlockers().empty());
         const auto& a = symbol(*parsed, "A");
@@ -653,12 +653,12 @@ TEST_CASE("symbol library: hidden text stays a text primitive in its body") {
         CHECK_EQ(*textsRead[2].effects->hide, false);
 
         // Written in place, with an explicit (hide yes), and read back unchanged.
-        const auto text = kicad::serializeSymbolLibrary(*parsed);
+        const auto text = parsed->serialize();
         REQUIRE_OK(text);
         CHECK(text->find("(text private \"secret\"") > positionOf(*text, "(symbol \"A_2_1\""));
         CHECK(text->find("(property \"\"") == std::string::npos);
         CHECK(text->find(" hide)") == std::string::npos);
-        const auto again = kicad::parseSymbolLibrary(*text);
+        const auto again = kicad::SymbolLibrary::parse(*text);
         REQUIRE_OK(again);
         CHECK((symbol(*again, "A").items() == a.items()));
     }
@@ -668,20 +668,20 @@ TEST_CASE("symbol library: hidden text stays a text primitive in its body") {
          {"(uuid \"a0000000-0000-4000-8000-0000000000aa\")", "(locked yes)", "(exclude_from_sim no)", "(fields_autoplaced yes)",
           "(property \"p\" \"v\" (at 0 0 0))"}) {
         const auto odd =
-            kicad::parseSymbolLibrary(lib("(symbol \"A\" (symbol \"A_1_1\" (text \"t\" (at 0 0 0) "
-                                          "(effects (font (size 1 1)) (hide yes)) " +
-                                          extension + ")))"));
+            kicad::SymbolLibrary::parse(lib("(symbol \"A\" (symbol \"A_1_1\" (text \"t\" (at 0 0 0) "
+                                            "(effects (font (size 1 1)) (hide yes)) " +
+                                            extension + ")))"));
         REQUIRE_OK(odd);
         const auto& items = body(symbol(*odd, "A"), 0).items;
         CHECK(all_of<kicad::schematic::Text>(items).empty());
         CHECK_EQ(rawLists(items, "text").size(), 1U);
-        const auto oddText = kicad::serializeSymbolLibrary(*odd);
+        const auto oddText = odd->serialize();
         REQUIRE_OK(oddText);
         CHECK(test::flat(*oddText).find(extension) != std::string::npos);
     }
 
     // A library symbol cached in a schematic keeps it as text too.
-    const auto sch = kicad::parseSchematic(
+    const auto sch = kicad::Schematic::parse(
         "(kicad_sch (version 20261015) (uuid \"a0000000-0000-4000-8000-0000000000aa\")\n"
         "(lib_symbols (symbol \"L:S\" (symbol \"L:S_1_1\" (text \"t\" (at 0 0 1800) "
         "(effects (font (size 1 1)) hide))))))");
@@ -690,9 +690,9 @@ TEST_CASE("symbol library: hidden text stays a text primitive in its body") {
     REQUIRE(std::holds_alternative<kicad::schematic::Text>(cached.items.at(0)));
     CHECK_EQ(*std::get<kicad::schematic::Text>(cached.items[0]).at.angle, 1800.0);
     CHECK_EQ(*std::get<kicad::schematic::Text>(cached.items[0]).effects->hide, true);
-    const auto schText = kicad::serializeSchematic(*sch);
+    const auto schText = sch->serialize();
     REQUIRE_OK(schText);
-    REQUIRE_OK(kicad::parseSchematic(*schText));
+    REQUIRE_OK(kicad::Schematic::parse(*schText));
 }
 
 TEST_CASE("symbol library: a field is not valid inside a body") {
@@ -701,29 +701,29 @@ TEST_CASE("symbol library: a field is not valid inside a body") {
 
 TEST_CASE("symbol library: the De Morgan style is inferred from an alternate body") {
     const std::string two = "(symbol \"A\" (symbol \"A_1_1\") (symbol \"A_1_2\"))";
-    const auto old = kicad::parseSymbolLibrary(lib(two, "20250826"));
+    const auto old = kicad::SymbolLibrary::parse(lib(two, "20250826"));
     REQUIRE_OK(old);
     REQUIRE(symbol(*old, "A").bodyStyles());
     CHECK(symbol(*old, "A").bodyStyles()->demorgan);
     CHECK(symbol(*old, "A").bodyStyles()->names.empty());
-    const auto text = kicad::serializeSymbolLibrary(*old);
+    const auto text = old->serialize();
     REQUIRE_OK(text);
     CHECK(text->find("(body_styles demorgan)") != std::string::npos);
 
-    const auto normalOnly = kicad::parseSymbolLibrary(lib("(symbol \"A\" (symbol \"A_1_1\"))", "20250826"));
+    const auto normalOnly = kicad::SymbolLibrary::parse(lib("(symbol \"A\" (symbol \"A_1_1\"))", "20250826"));
     REQUIRE_OK(normalOnly);
     CHECK(!symbol(*normalOnly, "A").bodyStyles());  // not manufactured
-    const auto current = kicad::parseSymbolLibrary(lib(two, "20250827"));
+    const auto current = kicad::SymbolLibrary::parse(lib(two, "20250827"));
     REQUIRE_OK(current);
     CHECK(!symbol(*current, "A").bodyStyles());
-    const auto declared = kicad::parseSymbolLibrary(lib("(symbol \"A\" (body_styles \"Alt\") (symbol \"A_1_1\") (symbol \"A_1_2\"))", "20250826"));
+    const auto declared = kicad::SymbolLibrary::parse(lib("(symbol \"A\" (body_styles \"Alt\") (symbol \"A_1_1\") (symbol \"A_1_2\"))", "20250826"));
     REQUIRE_OK(declared);
     CHECK(!symbol(*declared, "A").bodyStyles()->demorgan);
 }
 
 TEST_CASE("symbol library: older pin numbers are respelled in stacked-pin notation") {
     const auto withNumber = [](const std::string& number, const std::string& version) {
-        const auto parsed = kicad::parseSymbolLibrary(
+        const auto parsed = kicad::SymbolLibrary::parse(
             lib("(symbol \"A\" (symbol \"A_1_1\" (pin input line (at 0 0 0) (length 1) (name \"\") (number \"" + number + "\"))))", version));
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "parse failed: " + parsed.error().message);
@@ -746,22 +746,22 @@ TEST_CASE("symbol library: older pin numbers are respelled in stacked-pin notati
 
 TEST_CASE("symbol library: embedded-file checksums are kept verbatim across upgrades") {
     const auto early =
-        kicad::parseSymbolLibrary(lib("(symbol \"A\" (embedded_files (file (name \"f\") (type font) (data | QUJD |) (checksum \"1\"))))", "20240818"));
+        kicad::SymbolLibrary::parse(lib("(symbol \"A\" (embedded_files (file (name \"f\") (type font) (data | QUJD |) (checksum \"1\"))))", "20240818"));
     REQUIRE_OK(early);
     CHECK(early->upgradeBlockers().empty());
-    const auto text = kicad::serializeSymbolLibrary(*early);
+    const auto text = early->serialize();
     REQUIRE_OK(text);
     CHECK(text->find("(checksum \"1\")") != std::string::npos);
 }
 
 TEST_CASE("symbol library: names are local and canonical") {
     const auto qualified =
-        kicad::parseSymbolLibrary(lib("(symbol \"Lib:Part\" (symbol \"Lib:Part_1_1\") (symbol \"Lib:Part_odd\")) (symbol \"D\" (extends \"Part\"))"));
+        kicad::SymbolLibrary::parse(lib("(symbol \"Lib:Part\" (symbol \"Lib:Part_1_1\") (symbol \"Lib:Part_odd\")) (symbol \"D\" (extends \"Part\"))"));
     REQUIRE_OK(qualified);
     const auto& part = symbol(*qualified, "Part");
     CHECK_EQ(body(part, 0).name, std::string("Part_1_1"));
     CHECK_EQ(body(part, 1).name, std::string("Lib:Part_odd"));  // not a body name of the convention: kept
-    const auto text = kicad::serializeSymbolLibrary(*qualified);
+    const auto text = qualified->serialize();
     REQUIRE_OK(text);
     CHECK(text->find("(symbol \"Part\"") != std::string::npos);
     CHECK(text->find("\"Lib:Part\"") == std::string::npos);
@@ -770,7 +770,7 @@ TEST_CASE("symbol library: names are local and canonical") {
     expectError(lib("(symbol \"a<b\")"), ErrorCode::InvalidValue, "a<b");
     expectError(lib("(symbol \"Lib:a:b\")"), ErrorCode::InvalidValue, "a:b");
     expectError(lib("(symbol \"P\") (symbol \"C\" (extends \"Lib:P\"))"), ErrorCode::InvalidValue, "parent name");
-    REQUIRE_OK(kicad::parseSymbolLibrary(lib("(symbol \"a/b é\")")));  // slash and UTF-8 are fine
+    REQUIRE_OK(kicad::SymbolLibrary::parse(lib("(symbol \"a/b é\")")));  // slash and UTF-8 are fine
     CHECK(kicad::isCanonicalSymbolName("a/b"));
     CHECK(!kicad::isCanonicalSymbolName("a\tb"));
 
@@ -779,17 +779,17 @@ TEST_CASE("symbol library: names are local and canonical") {
     kicad::Symbol bad;
     bad.libId() = "Lib:Part";
     l.symbols().emplace_back(bad);
-    const auto refused = kicad::serializeSymbolLibrary(l);
+    const auto refused = l.serialize();
     CHECK(!refused && refused.error().code == ErrorCode::InvalidValue);
 }
 
 TEST_CASE("symbol library: a derived symbol types only its canonical members") {
-    const auto parsed = kicad::parseSymbolLibrary(lib("(symbol \"P\" (symbol \"P_1_1\" " + pin("1") +
-                                                      ")) "
-                                                      "(symbol \"C\" (extends \"P\") (power) (pin_names (offset 1)) (in_bom no) "
-                                                      "(property \"Value\" \"C\" (at 0 0 0)) (symbol \"C_1_1\" (rectangle (start 0 0) (end 1 1))) "
-                                                      "(associated_footprints (footprint \"F:X\")) (pin_maps (pin_map \"m\" (entry \"1\" \"A\"))) "
-                                                      "(embedded_fonts no))"));
+    const auto parsed = kicad::SymbolLibrary::parse(lib("(symbol \"P\" (symbol \"P_1_1\" " + pin("1") +
+                                                        ")) "
+                                                        "(symbol \"C\" (extends \"P\") (power) (pin_names (offset 1)) (in_bom no) "
+                                                        "(property \"Value\" \"C\" (at 0 0 0)) (symbol \"C_1_1\" (rectangle (start 0 0) (end 1 1))) "
+                                                        "(associated_footprints (footprint \"F:X\")) (pin_maps (pin_map \"m\" (entry \"1\" \"A\"))) "
+                                                        "(embedded_fonts no))"));
     REQUIRE_OK(parsed);
     const auto& c = symbol(*parsed, "C");
     CHECK(!c.power());
@@ -800,9 +800,9 @@ TEST_CASE("symbol library: a derived symbol types only its canonical members") {
     CHECK_EQ(rawLists(c.items(), "symbol").size(), 1U);  // kept verbatim, never applied
     CHECK_EQ(all_of<kicad::schematic::Property>(c.items()).size(), 1U);
     CHECK(c.associatedFootprints() && c.pinMaps() && c.embeddedFonts());
-    const auto text = kicad::serializeSymbolLibrary(*parsed);
+    const auto text = parsed->serialize();
     REQUIRE_OK(text);
-    const auto again = kicad::parseSymbolLibrary(*text);
+    const auto again = kicad::SymbolLibrary::parse(*text);
     REQUIRE_OK(again);
     CHECK(*again == *parsed);
 
@@ -811,17 +811,17 @@ TEST_CASE("symbol library: a derived symbol types only its canonical members") {
     // Typed non-canonical members on a derived symbol are refused strictly.
     auto typed = *parsed;
     typed.find("C")->power() = kicad::schematic::PowerKind::Global;
-    const auto refused = kicad::serializeSymbolLibrary(typed);
+    const auto refused = typed.serialize();
     CHECK(!refused && refused.error().code == ErrorCode::InvalidValue);
-    CHECK(kicad::serializeSymbolLibrary(typed, kicad::WriteOptions{.validation = kicad::Validation::Lenient}));
+    CHECK(typed.serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient}));
 }
 
 TEST_CASE("symbol library: pin maps and associations") {
     // A later pin_map of the same name replaces the earlier one.
     const auto maps =
-        kicad::parseSymbolLibrary(lib("(symbol \"A\" (associated_footprints (footprint \"F:X\" (map \"none\"))) (pin_maps "
-                                      "(pin_map \"m\" (entry \"1\" \"A\")) (pin_map \"n\" (entry \"1\" \"C\")) "
-                                      "(pin_map \"m\" (entry \"1\" \"B\"))))"));
+        kicad::SymbolLibrary::parse(lib("(symbol \"A\" (associated_footprints (footprint \"F:X\" (map \"none\"))) (pin_maps "
+                                        "(pin_map \"m\" (entry \"1\" \"A\")) (pin_map \"n\" (entry \"1\" \"C\")) "
+                                        "(pin_map \"m\" (entry \"1\" \"B\"))))"));
     REQUIRE_OK(maps);
     const auto& a = symbol(*maps, "A");
     REQUIRE(a.pinMaps() && a.pinMaps()->maps.size() == 2U);
@@ -830,7 +830,7 @@ TEST_CASE("symbol library: pin maps and associations") {
     CHECK((a.pinMaps()->maps[0].entries.at(0) == kicad::schematic::SymbolPinMapEntry{"1", "B"}));
     // An association naming no map is kept.
     CHECK_EQ(*a.associatedFootprints()->footprints.at(0).map, std::string("none"));
-    const auto text = kicad::serializeSymbolLibrary(*maps);
+    const auto text = maps->serialize();
     REQUIRE_OK(text);
     CHECK(text->find("(entry \"1\" \"A\")") == std::string::npos);
     CHECK(text->find("(map \"none\")") != std::string::npos);
@@ -839,13 +839,13 @@ TEST_CASE("symbol library: pin maps and associations") {
 TEST_CASE("symbol library: tolerant reading and compatibility forms") {
     // Stacked pin numbers are opaque when read.
     for (const std::string number : {"[1,,2]", "[A1-B4]", "[]", "[1-"}) {
-        const auto parsed = kicad::parseSymbolLibrary(lib("(symbol \"A\" (symbol \"A_1_1\" " + pin(number) + "))"));
+        const auto parsed = kicad::SymbolLibrary::parse(lib("(symbol \"A\" (symbol \"A_1_1\" " + pin(number) + "))"));
         REQUIRE_OK(parsed);
         CHECK_EQ(all_of<kicad::schematic::LibPin>(body(symbol(*parsed, "A"), 0).items).at(0).number->text, number);
     }
 
     // private marks shapes, text and text boxes at every version, never pins.
-    const auto oldPrivate = kicad::parseSymbolLibrary(
+    const auto oldPrivate = kicad::SymbolLibrary::parse(
         lib("(symbol \"A\" (symbol \"A_1_1\" (circle private (center 0 0) (radius 1) (stroke (width 0) (type default)))))", "20200126"));
     REQUIRE_OK(oldPrivate);
     CHECK(all_of<kicad::schematic::Graphic>(body(symbol(*oldPrivate, "A"), 0).items).at(0).isPrivate);
@@ -855,46 +855,46 @@ TEST_CASE("symbol library: tolerant reading and compatibility forms") {
 
     // Historical presence booleans mean yes, and are written explicitly.
     const auto presence =
-        kicad::parseSymbolLibrary(lib("(symbol \"A\" (property \"p\" \"v\" (at 0 0 0) (show_name) (do_not_autoplace) "
-                                      "(effects (font (size 1 1) (bold) (italic)))))"));
+        kicad::SymbolLibrary::parse(lib("(symbol \"A\" (property \"p\" \"v\" (at 0 0 0) (show_name) (do_not_autoplace) "
+                                        "(effects (font (size 1 1) (bold) (italic)))))"));
     REQUIRE_OK(presence);
     const auto field = all_of<kicad::schematic::Property>(symbol(*presence, "A").items()).at(0);
     CHECK_EQ(*field.showName, true);
     CHECK_EQ(*field.doNotAutoplace, true);
     CHECK_EQ(*field.effects->font.bold, true);
     CHECK_EQ(*field.effects->font.italic, true);
-    const auto presenceText = kicad::serializeSymbolLibrary(*presence);
+    const auto presenceText = presence->serialize();
     REQUIRE_OK(presenceText);
     CHECK(presenceText->find("(show_name yes)") != std::string::npos);
     CHECK(presenceText->find("(italic yes)") != std::string::npos);
 
     // A pin missing members is read, but not written strictly.
-    const auto loose = kicad::parseSymbolLibrary(lib("(symbol \"A\" (symbol \"A_1_1\" (pin input line (number \"1\"))))"));
+    const auto loose = kicad::SymbolLibrary::parse(lib("(symbol \"A\" (symbol \"A_1_1\" (pin input line (number \"1\"))))"));
     REQUIRE_OK(loose);
     CHECK_EQ(all_of<kicad::schematic::LibPin>(body(symbol(*loose, "A"), 0).items).size(), 1U);
-    const auto strict = kicad::serializeSymbolLibrary(*loose);
+    const auto strict = loose->serialize();
     CHECK(!strict && strict.error().code == ErrorCode::MissingRequiredField);
 
     // A shape without a stroke has the default one: 0.1524 mm, type default.
-    const auto bare = kicad::parseSymbolLibrary(lib("(symbol \"A\" (symbol \"A_1_1\" (rectangle (start 0 0) (end 1 1))))", "20200126"));
+    const auto bare = kicad::SymbolLibrary::parse(lib("(symbol \"A\" (symbol \"A_1_1\" (rectangle (start 0 0) (end 1 1))))", "20200126"));
     REQUIRE_OK(bare);
     const auto shape = all_of<kicad::schematic::Graphic>(body(symbol(*bare, "A"), 0).items).at(0);
     REQUIRE(shape.stroke);
     CHECK_EQ(*shape.stroke->width, 0.1524);
     CHECK(*shape.stroke->type == kicad::StrokeType::Default);
-    const auto bareText = kicad::serializeSymbolLibrary(*bare);
+    const auto bareText = bare->serialize();
     REQUIRE_OK(bareText);
     CHECK(test::flat(*bareText).find("(stroke (width 0.1524) (type default))") != std::string::npos);
     // A typed shape built without one is written with it too.
     auto built = *bare;
     std::get<kicad::schematic::Graphic>(std::get<kicad::schematic::SymbolBody>(built.find("A")->items().at(0)).items.at(0)).stroke.reset();
-    const auto builtText = kicad::serializeSymbolLibrary(built);
+    const auto builtText = built.serialize();
     REQUIRE_OK(builtText);
     CHECK(test::flat(*builtText).find("(stroke (width 0.1524) (type default))") != std::string::npos);
 }
 
 TEST_CASE("symbol library: legacy arcs in a schematic's cache are selected by their form") {
-    const auto sch = kicad::parseSchematic(
+    const auto sch = kicad::Schematic::parse(
         "(kicad_sch (version 20261015) (uuid \"a0000000-0000-4000-8000-0000000000aa\")\n"
         "(lib_symbols (symbol \"L:S\" (symbol \"L:S_1_1\" "
         "(arc (start 1 0) (end 0 1) (radius (at 0 0) (length 1) (angles 0 90)) (stroke (width 0) (type default))) "
@@ -910,25 +910,26 @@ TEST_CASE("symbol library: legacy arcs in a schematic's cache are selected by th
 
 TEST_CASE("symbol library: writer policy") {
     // A pin without the members a current writer emits.
-    const auto bare = kicad::parseSymbolLibrary(lib("(symbol \"A\" (symbol \"A_1_1\" (pin input line (at 0 0 0))))"));
+    const auto bare = kicad::SymbolLibrary::parse(lib("(symbol \"A\" (symbol \"A_1_1\" (pin input line (at 0 0 0))))"));
     REQUIRE_OK(bare);
-    const auto strict = kicad::serializeSymbolLibrary(*bare);
+    const auto strict = bare->serialize();
     CHECK(!strict && strict.error().code == ErrorCode::MissingRequiredField);
-    CHECK(kicad::serializeSymbolLibrary(*bare, kicad::WriteOptions{.validation = kicad::Validation::Lenient}));
-    CHECK(!kicad::validateSymbolLibrary(*bare).empty());
+    CHECK(bare->serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient}));
+    CHECK(!bare->validate().empty());
 
     // Pin angles are cardinal.
-    const auto angled = kicad::parseSymbolLibrary(lib("(symbol \"A\" (symbol \"A_1_1\" (pin input line (at 0 0 45) (length 1) (name \"\") (number \"1\"))))"));
+    const auto angled =
+        kicad::SymbolLibrary::parse(lib("(symbol \"A\" (symbol \"A_1_1\" (pin input line (at 0 0 45) (length 1) (name \"\") (number \"1\"))))"));
     REQUIRE_OK(angled);
-    const auto refused = kicad::serializeSymbolLibrary(*angled);
+    const auto refused = angled->serialize();
     CHECK(!refused && refused.error().code == ErrorCode::InvalidValue);
 
     // Names and strings are quoted; keywords are not.
     const auto atoms =
-        kicad::parseSymbolLibrary(lib("(symbol A (property Value R (at 0 0 0)) (symbol A_1_1 (pin input line (at 0 0 0) (length 1) "
-                                      "(name IN) (number 1))))"));
+        kicad::SymbolLibrary::parse(lib("(symbol A (property Value R (at 0 0 0)) (symbol A_1_1 (pin input line (at 0 0 0) (length 1) "
+                                        "(name IN) (number 1))))"));
     REQUIRE_OK(atoms);
-    const auto text = kicad::serializeSymbolLibrary(*atoms);
+    const auto text = atoms->serialize();
     REQUIRE_OK(text);
     CHECK(text->find("(symbol \"A\"") != std::string::npos);
     CHECK(text->find("(property \"Value\" \"R\"") != std::string::npos);
@@ -940,16 +941,16 @@ TEST_CASE("symbol library: files") {
     const auto dir = std::filesystem::temp_directory_path() / "kicad_rw_symbol_library_test";
     std::filesystem::create_directories(dir);
     const auto path = dir / "lib.kicad_sym";
-    const auto parsed = kicad::parseSymbolLibrary(fixture("full.kicad_sym"));
+    const auto parsed = kicad::SymbolLibrary::parse(fixture("full.kicad_sym"));
     REQUIRE_OK(parsed);
-    REQUIRE_OK(kicad::writeSymbolLibrary(path, *parsed));
-    const auto read = kicad::readSymbolLibrary(path);
+    REQUIRE_OK(parsed->write(path));
+    const auto read = kicad::SymbolLibrary::read(path);
     REQUIRE_OK(read);
     CHECK(*read == *parsed);
 
-    const auto wrong = kicad::writeSymbolLibrary(dir / "lib.kicad_sch", *parsed);
+    const auto wrong = parsed->write(dir / "lib.kicad_sch");
     CHECK(!wrong && wrong.error().code == ErrorCode::InvalidFileName);
-    const auto missing = kicad::readSymbolLibrary(dir / "missing.kicad_sym");
+    const auto missing = kicad::SymbolLibrary::read(dir / "missing.kicad_sym");
     CHECK(!missing && missing.error().code == ErrorCode::IoError);
 
     // A newer file on disk is not overwritten without an explicit downgrade.
@@ -957,14 +958,14 @@ TEST_CASE("symbol library: files") {
         std::ofstream out(path, std::ios::binary | std::ios::trunc);
         out << "(kicad_symbol_lib (version 20990101))\n";
     }
-    const auto newer = kicad::writeSymbolLibrary(path, *parsed);
+    const auto newer = parsed->write(path);
     CHECK(!newer && newer.error().code == ErrorCode::UnsupportedVersion);
-    REQUIRE_OK(kicad::writeSymbolLibrary(path, *parsed, kicad::WriteOptions{.allowVersionDowngrade = true}));
+    REQUIRE_OK(parsed->write(path, kicad::WriteOptions{.allowVersionDowngrade = true}));
     std::filesystem::remove_all(dir);
 }
 
 TEST_CASE("symbol library: items outside a body in a schematic's cache move into unit 1, style 1") {
-    const auto s = kicad::parseSchematic(
+    const auto s = kicad::Schematic::parse(
         "(kicad_sch (version 20261015) (uuid \"a0000000-0000-4000-8000-0000000000aa\")\n"
         "(lib_symbols (symbol \"L:S\" (property \"Reference\" \"U\" (at 0 0 0)) (symbol \"L:S_0_1\" "
         "(circle (center 0 0) (radius 1))) "
@@ -983,17 +984,17 @@ TEST_CASE("symbol library: items outside a body in a schematic's cache move into
     REQUIRE(unit.items.size() == 2U);
     CHECK(std::holds_alternative<kicad::schematic::Graphic>(unit.items[0]));
     CHECK(std::holds_alternative<kicad::schematic::LibPin>(unit.items[1]));
-    const auto text = kicad::serializeSchematic(*s);
+    const auto text = s->serialize();
     REQUIRE_OK(text);
     CHECK(text->find("(rectangle") > positionOf(*text, "(symbol \"L:S_1_1\""));
     CHECK(test::flat(*text).find("(stroke (width 0.1524) (type default))") != std::string::npos);
-    const auto again = kicad::parseSchematic(*text);
+    const auto again = kicad::Schematic::parse(*text);
     REQUIRE_OK(again);
     CHECK((std::get<kicad::Symbol>(again->libSymbols().at(0)).items() == cached.items()));
 }
 
 TEST_CASE("symbol library: schematic caches keep library-only members verbatim") {
-    const auto s = kicad::parseSchematic(
+    const auto s = kicad::Schematic::parse(
         "(kicad_sch (version 20261015) (uuid \"a0000000-0000-4000-8000-0000000000aa\")\n"
         "(lib_symbols (symbol \"L:S\" (pin_maps (pin_map \"m\" (entry \"1\" \"2\"))) "
         "(symbol \"L:S_1_1\" (unit_name \"U\")))))");

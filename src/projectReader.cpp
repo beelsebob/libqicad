@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "detail/reader.hpp"
-#include "kicad/io.hpp"
+#include "kicad/kicad.hpp"
 #include "kicad/project.hpp"
 
 namespace kicad {
@@ -645,7 +645,7 @@ namespace kicad {
 
     }  // namespace
 
-    Result<ReadResult<Project>> projectFromJson(const Json& document, const ReadOptions& options) {
+    Result<ReadResult<Project>> Project::fromJson(const Json& document, const ReadOptions& options) {
         if (!document.is_object()) {
             return std::unexpected(Error{ErrorCode::TypeMismatch, displayPath("") + ": expected an object, found " + describe(document)});
         }

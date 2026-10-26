@@ -55,7 +55,7 @@ namespace {
     }
 
     void expectError(const std::string& text, kicad::ErrorCode code, const std::string& fragment) {
-        const auto result = kicad::parseSchematic(text);
+        const auto result = kicad::Schematic::parse(text);
         if (result) {
             test::fail(__FILE__, __LINE__, "expected failure for: " + text);
             return;
@@ -84,7 +84,7 @@ namespace {
 }  // namespace
 
 TEST_CASE("schematic: full fixture parses with typed values") {
-    const auto parsed = kicad::parseSchematic(fixture("full.kicad_sch"));
+    const auto parsed = kicad::Schematic::parse(fixture("full.kicad_sch"));
     REQUIRE_OK(parsed);
     const kicad::Schematic& s = *parsed;
     CHECK_EQ(s.version(), 20261015);
@@ -217,14 +217,14 @@ TEST_CASE("schematic: full fixture parses with typed values") {
 }
 
 TEST_CASE("schematic: round trip is lossless") {
-    const auto first = kicad::parseSchematic(fixture("full.kicad_sch"));
+    const auto first = kicad::Schematic::parse(fixture("full.kicad_sch"));
     REQUIRE_OK(first);
-    const auto text = kicad::serializeSchematic(*first);
+    const auto text = first->serialize();
     REQUIRE_OK(text);
-    const auto second = kicad::parseSchematic(*text);
+    const auto second = kicad::Schematic::parse(*text);
     REQUIRE_OK(second);
     CHECK(*first == *second);
-    const auto again = kicad::serializeSchematic(*second);
+    const auto again = second->serialize();
     REQUIRE_OK(again);
     CHECK_EQ(*again, *text);
     for (const std::string_view piece :
@@ -237,13 +237,13 @@ TEST_CASE("schematic: round trip is lossless") {
 }
 
 TEST_CASE("schematic: an empty list is the same as none") {
-    const auto empty = kicad::parseSchematic(sch("(lib_symbols) (sheet_instances) (embedded_files)"));
+    const auto empty = kicad::Schematic::parse(sch("(lib_symbols) (sheet_instances) (embedded_files)"));
     REQUIRE_OK(empty);
-    const auto none = kicad::parseSchematic(sch(""));
+    const auto none = kicad::Schematic::parse(sch(""));
     REQUIRE_OK(none);
     CHECK(empty->libSymbols().empty());
     CHECK(*empty == *none);
-    const auto text = kicad::serializeSchematic(*empty);
+    const auto text = empty->serialize();
     REQUIRE_OK(text);
     CHECK(text->find("(lib_symbols") == std::string::npos);  // an empty list is not written
     CHECK(text->find("(sheet_instances") == std::string::npos);
@@ -281,36 +281,36 @@ TEST_CASE("schematic: field validation") {
     expectError(sch("(paper \"A4\") (paper \"A3\")"), ErrorCode::DuplicateEntry, "paper");
     expectError("(kicad_sch (version 20261015))", ErrorCode::MissingRequiredField, "root (uuid ...)");
     // Values out of range are retained, not rejected.
-    CHECK(kicad::parseSchematic(sch("(junction (at 0 0) (diameter -1) (color 999 0 0 7) " + U + ")")).has_value());
+    CHECK(kicad::Schematic::parse(sch("(junction (at 0 0) (diameter -1) (color 999 0 0 7) " + U + ")")).has_value());
 }
 
 TEST_CASE("schematic: booleans follow the version rules") {
     using kicad::ErrorCode;
     // Bare hide in pin_names, pin_numbers and library pins before 20241004 only.
     const auto old =
-        kicad::parseSchematic(sch("(lib_symbols (symbol \"L:S\" (pin_names hide) (pin_numbers hide) "
-                                  "(symbol \"L:S_1_1\" (pin input line hide))))",
-                                  "20240901"));
+        kicad::Schematic::parse(sch("(lib_symbols (symbol \"L:S\" (pin_names hide) (pin_numbers hide) "
+                                    "(symbol \"L:S_1_1\" (pin input line hide))))",
+                                    "20240901"));
     REQUIRE_OK(old);
     const auto& lib = std::get<kicad::Symbol>(old->libSymbols().at(0));
     CHECK(*lib.pinNames()->hide && *lib.pinNumbers()->hide);
     expectError(sch("(lib_symbols (symbol \"L:S\" (pin_names (hide))))"), ErrorCode::InvalidDimensions, "hide");
     // Property hide is never a presence form; show_name, do_not_autoplace and locked may be.
     expectError(sch(placed("(property \"R\" \"1\" (at 0 0 0) (hide))")), ErrorCode::InvalidDimensions, "hide");
-    CHECK(kicad::parseSchematic(sch(placed("(property \"R\" \"1\" (at 0 0 0) (show_name) (do_not_autoplace))"))).has_value());
-    CHECK(kicad::parseSchematic(sch("(wire (pts (xy 0 0) (xy 1 1)) (locked) " + U + ")")).has_value());
+    CHECK(kicad::Schematic::parse(sch(placed("(property \"R\" \"1\" (at 0 0 0) (show_name) (do_not_autoplace))"))).has_value());
+    CHECK(kicad::Schematic::parse(sch("(wire (pts (xy 0 0) (xy 1 1)) (locked) " + U + ")")).has_value());
 }
 
 TEST_CASE("schematic: defined upgrades are applied on read") {
     // page -> paper (20200506), literal ~ (20250318), unconnected (20210123),
     // field id (20220929), text box start/end (20220328).
     const auto s =
-        kicad::parseSchematic(sch("(page \"A3\")\n"
-                                  "(lib_symbols (symbol \"L:S\" (property \"Value\" \"~\" (at 0 0 0) (id 1))\n"
-                                  "  (symbol \"L:S_1_1\" (pin unconnected line (name \"~\") (number \"~\")))))\n"
-                                  "(text_box \"T\" (start 1 2) (end 11 7) " +
-                                      U + ")",
-                                  "20200401"));
+        kicad::Schematic::parse(sch("(page \"A3\")\n"
+                                    "(lib_symbols (symbol \"L:S\" (property \"Value\" \"~\" (at 0 0 0) (id 1))\n"
+                                    "  (symbol \"L:S_1_1\" (pin unconnected line (name \"~\") (number \"~\")))))\n"
+                                    "(text_box \"T\" (start 1 2) (end 11 7) " +
+                                        U + ")",
+                                    "20200401"));
     REQUIRE_OK(s);
     CHECK_EQ(s->paper()->name, std::string("A3"));
     const auto& lib = std::get<kicad::Symbol>(s->libSymbols().at(0));
@@ -326,9 +326,9 @@ TEST_CASE("schematic: defined upgrades are applied on read") {
 
     // The first format's sheet fields are the sheet name and file.
     const auto first =
-        kicad::parseSchematic(sch("(sheet (at 0 0) (size 1 1) (property \"Field0\" \"Child\" (at 0 0 0)) "
-                                  "(property \"Field1\" \"child.kicad_sch\" (at 0 0 0)))",
-                                  "20200310"));
+        kicad::Schematic::parse(sch("(sheet (at 0 0) (size 1 1) (property \"Field0\" \"Child\" (at 0 0 0)) "
+                                    "(property \"Field1\" \"child.kicad_sch\" (at 0 0 0)))",
+                                    "20200310"));
     REQUIRE_OK(first);
     const auto sheet = all_of<kicad::schematic::Sheet>(first->items()).at(0);
     CHECK_EQ(*sheet.sheetName(), std::string("Child"));
@@ -336,7 +336,7 @@ TEST_CASE("schematic: defined upgrades are applied on read") {
 }
 
 TEST_CASE("schematic: UUIDs are allocated for files that predate them") {
-    const auto old = kicad::parseSchematic("(kicad_sch (version 20210101) (wire (pts (xy 0 0) (xy 1 1))) (junction (at 0 0)))");
+    const auto old = kicad::Schematic::parse("(kicad_sch (version 20210101) (wire (pts (xy 0 0) (xy 1 1))) (junction (at 0 0)))");
     REQUIRE_OK(old);
     REQUIRE(old->uuid().has_value());
     CHECK(canonicalUuid(*old->uuid()));
@@ -346,13 +346,13 @@ TEST_CASE("schematic: UUIDs are allocated for files that predate them") {
     CHECK(canonicalUuid(*all_of<kicad::schematic::Junction>(old->items()).at(0).uuid));
 
     // Junction UUIDs came later than other items.
-    const auto mid = kicad::parseSchematic(sch("(junction (at 0 0))", "20211001"));
+    const auto mid = kicad::Schematic::parse(sch("(junction (at 0 0))", "20211001"));
     REQUIRE_OK(mid);
     CHECK(all_of<kicad::schematic::Junction>(mid->items()).at(0).uuid.has_value());
     expectError(sch("(junction (at 0 0))", "20211123"), kicad::ErrorCode::MissingRequiredField, "(uuid ...)");
 
     // 20210126 duplicated the symbol's UUID into its pins: they are regenerated.
-    const auto dup = kicad::parseSchematic(sch("(symbol (lib_id \"L:S\") (at 0 0 0) " + U + " (pin \"1\" " + U + "))", "20210126"));
+    const auto dup = kicad::Schematic::parse(sch("(symbol (lib_id \"L:S\") (at 0 0 0) " + U + " (pin \"1\" " + U + "))", "20210126"));
     REQUIRE_OK(dup);
     const auto sym = all_of<kicad::schematic::SymbolInstance>(dup->items()).at(0);
     CHECK(*sym.pins.at(0).uuid != *sym.uuid);
@@ -384,7 +384,7 @@ namespace {
         // Split the data into two chunks: they are concatenated before decoding.
         const std::string chunks = data.substr(0, 4) + " " + data.substr(4);
         const auto s =
-            kicad::parseSchematic(sch("(image (at 0 0)" + (scale.empty() ? "" : " (scale " + scale + ")") + " " + U + " (data " + chunks + "))", version));
+            kicad::Schematic::parse(sch("(image (at 0 0)" + (scale.empty() ? "" : " (scale " + scale + ")") + " " + U + " (data " + chunks + "))", version));
         if (!s) {
             test::fail(__FILE__, __LINE__, s.error().message);
             return std::nullopt;
@@ -425,44 +425,44 @@ TEST_CASE("schematic: image scales are converted to keep the displayed size") {
 
     // A whole old file converts and is written in the current format; its
     // fixture image is a truncated PNG, so its scale is kept.
-    const auto old = kicad::parseSchematic(fixture("full.kicad_sch").replace(fixture("full.kicad_sch").find("(version 20261015)"), 18, "(version 20210701)"));
+    const auto old = kicad::Schematic::parse(fixture("full.kicad_sch").replace(fixture("full.kicad_sch").find("(version 20261015)"), 18, "(version 20210701)"));
     REQUIRE_OK(old);
     CHECK(old->upgradeBlockers().empty());
     CHECK_EQ(*all_of<kicad::schematic::Image>(old->items()).at(0).scale, 1.5);
-    CHECK(kicad::validateSchematic(*old).empty());
-    const auto written = kicad::serializeSchematic(*old);
+    CHECK(old->validate().empty());
+    const auto written = old->serialize();
     REQUIRE_OK(written);
     CHECK(written->find("(version 20261015)") != std::string::npos);
     // The converted scale is written, and not converted again on reading.
-    const auto reread = kicad::parseSchematic(sch("(image (at 0 0) (scale 2) " + U + " (data " + PNG_96 + "))", "20230121"));
+    const auto reread = kicad::Schematic::parse(sch("(image (at 0 0) (scale 2) " + U + " (data " + PNG_96 + "))", "20230121"));
     REQUIRE_OK(reread);
-    const auto again = kicad::parseSchematic(*kicad::serializeSchematic(*reread));
+    const auto again = kicad::Schematic::parse(*reread->serialize());
     REQUIRE_OK(again);
     CHECK(near(all_of<kicad::schematic::Image>(again->items()).at(0).scale, 2.0 * 96 / 300));
 }
 
 TEST_CASE("schematic: old overbar notation is converted") {
     const auto s =
-        kicad::parseSchematic(sch("(lib_symbols (symbol \"L:S\" (property \"Value\" \"~Q\" (at 0 0 0)) (property \"Note\" \"~N~\" (at 0 0 0))\n"
-                                  "  (symbol \"L:S_1_1\" (text \"~T~x\" (at 0 0 0)) (pin input line (name \"~CLK~\") (number \"~\")))))\n"
-                                  "(text \"~RESET~ and ~CS\" (at 0 0 0) " +
-                                      U +
-                                      ")\n"
-                                      "(label \"~WR\" (at 0 0 0) " +
-                                      U +
-                                      ")\n"
-                                      "(global_label \"a~~b ~{x} ~A) ~B}\" (shape input) (at 0 0 0) " +
-                                      U +
-                                      ")\n"
-                                      "(text \"~{done}\" (at 0 0 0) " +
-                                      U +
-                                      ")\n"
-                                      "(sheet (at 0 0) (size 1 1) " +
-                                      U + " (pin \"~EN\" input (at 0 0 0) " + U +
-                                      "))\n"
-                                      "(bus_alias \"~BUS\" (members \"~D0\"))\n" +
-                                      placed("(property \"Reference\" \"~X\" (at 0 0 0)) (property \"Value\" \"~\" (at 0 0 0))"),
-                                  "20210101"));
+        kicad::Schematic::parse(sch("(lib_symbols (symbol \"L:S\" (property \"Value\" \"~Q\" (at 0 0 0)) (property \"Note\" \"~N~\" (at 0 0 0))\n"
+                                    "  (symbol \"L:S_1_1\" (text \"~T~x\" (at 0 0 0)) (pin input line (name \"~CLK~\") (number \"~\")))))\n"
+                                    "(text \"~RESET~ and ~CS\" (at 0 0 0) " +
+                                        U +
+                                        ")\n"
+                                        "(label \"~WR\" (at 0 0 0) " +
+                                        U +
+                                        ")\n"
+                                        "(global_label \"a~~b ~{x} ~A) ~B}\" (shape input) (at 0 0 0) " +
+                                        U +
+                                        ")\n"
+                                        "(text \"~{done}\" (at 0 0 0) " +
+                                        U +
+                                        ")\n"
+                                        "(sheet (at 0 0) (size 1 1) " +
+                                        U + " (pin \"~EN\" input (at 0 0 0) " + U +
+                                        "))\n"
+                                        "(bus_alias \"~BUS\" (members \"~D0\"))\n" +
+                                        placed("(property \"Reference\" \"~X\" (at 0 0 0)) (property \"Value\" \"~\" (at 0 0 0))"),
+                                    "20210101"));
     REQUIRE_OK(s);
     const auto texts = all_of<kicad::schematic::Text>(s->items());
     CHECK_EQ(texts[0].text, std::string("~{RESET} and ~{CS}"));
@@ -488,11 +488,11 @@ TEST_CASE("schematic: old overbar notation is converted") {
     CHECK_EQ(symbol.properties[1].value, std::string(""));
 
     // Text was already in the new notation at 20210606; bus aliases until 20210621.
-    const auto mid = kicad::parseSchematic(sch("(text \"~A~\" (at 0 0 0) " + U + ") (bus_alias \"~B\" (members \"C\"))", "20210610"));
+    const auto mid = kicad::Schematic::parse(sch("(text \"~A~\" (at 0 0 0) " + U + ") (bus_alias \"~B\" (members \"C\"))", "20210610"));
     REQUIRE_OK(mid);
     CHECK_EQ(all_of<kicad::schematic::Text>(mid->items()).at(0).text, std::string("~A~"));
     CHECK_EQ(all_of<kicad::schematic::BusAlias>(mid->items()).at(0).name, std::string("~{B}"));
-    const auto later = kicad::parseSchematic(sch("(bus_alias \"~B\" (members \"C\"))", "20210621"));
+    const auto later = kicad::Schematic::parse(sch("(bus_alias \"~B\" (members \"C\"))", "20210621"));
     CHECK_EQ(all_of<kicad::schematic::BusAlias>(later->items()).at(0).name, std::string("~B"));
 }
 
@@ -536,7 +536,7 @@ TEST_CASE("schematic: legacy symbol_instances move into each symbol") {
                                      " (path \"/" +
                                      SHEET + "/a0000000-0000-4000-8000-0000000000e1\" (reference \"R8\")))",
                                  "20220101");
-    const auto read = kicad::parseSchematic(text, kicad::ReadOptions{.projectName = "proj"});
+    const auto read = kicad::Schematic::parse(text, kicad::ReadOptions{.projectName = "proj"});
     REQUIRE_OK(read);
     const kicad::Schematic& s = read->value;
     CHECK(s.upgradeBlockers().empty());
@@ -558,18 +558,18 @@ TEST_CASE("schematic: legacy symbol_instances move into each symbol") {
     REQUIRE(!s._legacy().symbolInstances().empty() && s._legacy().symbolInstances().size() == 1U);
     CHECK_EQ(*s._legacy().symbolInstances().at(0).reference, std::string("R8"));
 
-    const auto written = kicad::serializeSchematic(s);
+    const auto written = s.serialize();
     REQUIRE_OK(written);
     CHECK(written->find("(project \"proj\"") != std::string::npos);
     CHECK(written->find("(value") == std::string::npos);
 
     // Without a project context the project name is empty.
-    const auto anonymous = kicad::parseSchematic(text);
+    const auto anonymous = kicad::Schematic::parse(text);
     REQUIRE_OK(anonymous);
     CHECK_EQ(all_of<kicad::schematic::SymbolInstance>(anonymous->items()).at(0).instances.at(0).name, std::string(""));
 
     // A current file keeps its store as it is.
-    const auto current = kicad::parseSchematic(sch(symbolWithUuid(SYM) + "(symbol_instances (path \"/" + SYM + "\" (reference \"R1\")))"));
+    const auto current = kicad::Schematic::parse(sch(symbolWithUuid(SYM) + "(symbol_instances (path \"/" + SYM + "\" (reference \"R1\")))"));
     REQUIRE_OK(current);
     CHECK(current->upgradeBlockers().empty());
     CHECK_EQ(current->_legacy().symbolInstances().size(), 1U);
@@ -579,7 +579,7 @@ TEST_CASE("schematic: legacy symbol_instances move into each symbol") {
 TEST_CASE("schematic: root sheet_instances move into each sheet") {
     const std::string store = "(sheet_instances (path \"/\" (page \"1\")) (path \"/" + SHEET + "\" (page \"2\")))";
     // Before 20221002 the paths are first prefixed with the root UUID.
-    const auto early = kicad::parseSchematic(sch(sheetWithUuid(SHEET) + store, "20220101"), kicad::ReadOptions{.projectName = "proj"});
+    const auto early = kicad::Schematic::parse(sch(sheetWithUuid(SHEET) + store, "20220101"), kicad::ReadOptions{.projectName = "proj"});
     REQUIRE_OK(early);
     REQUIRE(!early->value.sheetInstances().empty() && early->value.sheetInstances().size() == 1U);
     CHECK_EQ(early->value.sheetInstances().at(0).path, "/" + ROOT);
@@ -591,13 +591,13 @@ TEST_CASE("schematic: root sheet_instances move into each sheet") {
     CHECK_EQ(*sheet.instances.at(0).paths.at(0).page, std::string("2"));
 
     // From 20221002 to 20221110 the paths are attached as they are.
-    const auto mid = kicad::parseSchematic(sch(sheetWithUuid(SHEET) + store, "20221105"));
+    const auto mid = kicad::Schematic::parse(sch(sheetWithUuid(SHEET) + store, "20221105"));
     REQUIRE_OK(mid);
     CHECK_EQ(mid->sheetInstances().at(0).path, std::string("/"));
     CHECK_EQ(all_of<kicad::schematic::Sheet>(mid->items()).at(0).instances.at(0).paths.at(0).path, "/" + SHEET);
 
     // From 20221110 the root store is the current form.
-    const auto current = kicad::parseSchematic(sch(sheetWithUuid(SHEET) + store, "20221110"));
+    const auto current = kicad::Schematic::parse(sch(sheetWithUuid(SHEET) + store, "20221110"));
     REQUIRE_OK(current);
     CHECK_EQ(current->sheetInstances().size(), 2U);
     CHECK(all_of<kicad::schematic::Sheet>(current->items()).at(0).instances.empty());
@@ -605,8 +605,8 @@ TEST_CASE("schematic: root sheet_instances move into each sheet") {
 
 TEST_CASE("schematic: historical per-symbol instance data") {
     // 20220404: default_instance values go to the symbol's fields and unit.
-    const auto defaulted =
-        kicad::parseSchematic(sch(symbolWithUuid(SYM, "(default_instance (reference \"U1\") (unit 3) (value \"LM358\") (footprint \"SOIC-8\"))"), "20220404"));
+    const auto defaulted = kicad::Schematic::parse(
+        sch(symbolWithUuid(SYM, "(default_instance (reference \"U1\") (unit 3) (value \"LM358\") (footprint \"SOIC-8\"))"), "20220404"));
     REQUIRE_OK(defaulted);
     const auto symbol = all_of<kicad::schematic::SymbolInstance>(defaulted->items()).at(0);
     CHECK(symbol.extra.empty());
@@ -614,20 +614,20 @@ TEST_CASE("schematic: historical per-symbol instance data") {
     CHECK_EQ(field(symbol, "Value")->value, std::string("LM358"));
     CHECK_EQ(field(symbol, "Footprint")->value, std::string("SOIC-8"));
     CHECK_EQ(*symbol.unit, 3);
-    const auto written = kicad::serializeSchematic(*defaulted);
+    const auto written = defaulted->serialize();
     REQUIRE_OK(written);
     CHECK(written->find("default_instance") == std::string::npos);
 
     // Before 20221126 instance entries carried value and footprint.
     const std::string entry = "(instances (project \"p\" (path \"/" + ROOT + "\" (reference \"R1\") (unit 1) (value \"1k\") (footprint \"R_0805\"))))";
-    const auto moved = kicad::parseSchematic(sch(symbolWithUuid(SYM, entry), "20221010"));
+    const auto moved = kicad::Schematic::parse(sch(symbolWithUuid(SYM, entry), "20221010"));
     REQUIRE_OK(moved);
     const auto m = all_of<kicad::schematic::SymbolInstance>(moved->items()).at(0);
     CHECK(m.instances.at(0).paths.at(0).extra.empty());
     CHECK_EQ(field(m, "Value")->value, std::string("1k"));
     CHECK_EQ(field(m, "Footprint")->value, std::string("R_0805"));
     // From 20221126 they are unknown members, kept.
-    const auto kept = kicad::parseSchematic(sch(symbolWithUuid(SYM, entry), "20221126"));
+    const auto kept = kicad::Schematic::parse(sch(symbolWithUuid(SYM, entry), "20221126"));
     REQUIRE_OK(kept);
     const auto k = all_of<kicad::schematic::SymbolInstance>(kept->items()).at(0);
     CHECK_EQ(k.instances.at(0).paths.at(0).extra.size(), 2U);
@@ -641,7 +641,7 @@ TEST_CASE("schematic: variant in_bom is inverted before 20260306") {
     const auto variantOf = [](const kicad::Schematic& s) {
         return all_of<kicad::schematic::SymbolInstance>(s.items()).at(0).instances.at(0).paths.at(0).variants.at(0);
     };
-    const auto old = kicad::parseSchematic(sch(body, "20260101"));
+    const auto old = kicad::Schematic::parse(sch(body, "20260101"));
     REQUIRE_OK(old);
     CHECK(old->upgradeBlockers().empty());
     const auto v = variantOf(*old);
@@ -650,10 +650,10 @@ TEST_CASE("schematic: variant in_bom is inverted before 20260306") {
     CHECK_EQ(*v.inBom, false);
     CHECK_EQ(*v.dnp, false);
     CHECK_EQ(*v.symbolOverride, std::string("L:T"));
-    const auto written = kicad::serializeSchematic(*old);
+    const auto written = old->serialize();
     REQUIRE_OK(written);
     CHECK(test::flat(*written).find("(variant (name \"A\") (dnp no) (in_bom no) (symbol_override \"L:T\"))") != std::string::npos);
-    const auto current = kicad::parseSchematic(sch(body, "20260306"));
+    const auto current = kicad::Schematic::parse(sch(body, "20260306"));
     REQUIRE_OK(current);
     CHECK_EQ(*variantOf(*current).inBom, true);
     // The old bit must be a boolean to be inverted.
@@ -664,26 +664,26 @@ TEST_CASE("schematic: variant in_bom is inverted before 20260306") {
 TEST_CASE("schematic: specification clarifications") {
     using kicad::ErrorCode;
     // Field id is inert in every version and is not written.
-    const auto withId = kicad::parseSchematic(sch(placed("(property \"Reference\" \"R1\" (at 0 0 0) (id 0))")));
+    const auto withId = kicad::Schematic::parse(sch(placed("(property \"Reference\" \"R1\" (at 0 0 0) (id 0))")));
     REQUIRE_OK(withId);
     CHECK(all_of<kicad::schematic::SymbolInstance>(withId->items()).at(0).properties.at(0).extra.empty());
 
     // fields_autoplaced accepts the legacy absent-value form.
-    const auto autoplaced = kicad::parseSchematic(sch(placed("(fields_autoplaced)")));
+    const auto autoplaced = kicad::Schematic::parse(sch(placed("(fields_autoplaced)")));
     REQUIRE_OK(autoplaced);
     CHECK_EQ(*all_of<kicad::schematic::SymbolInstance>(autoplaced->items()).at(0).fieldsAutoplaced, true);
 
     // No-connects and bus entries take locked and custom properties too.
-    const auto marks = kicad::parseSchematic(sch("(no_connect (at 0 0) " + U +
-                                                 " (locked yes) (custom_property \"a\" \"b\"))"
-                                                 "(bus_entry (at 0 0) (size 1 1) " +
-                                                 U + " (locked) (custom_property \"c\" \"d\"))"));
+    const auto marks = kicad::Schematic::parse(sch("(no_connect (at 0 0) " + U +
+                                                   " (locked yes) (custom_property \"a\" \"b\"))"
+                                                   "(bus_entry (at 0 0) (size 1 1) " +
+                                                   U + " (locked) (custom_property \"c\" \"d\"))"));
     REQUIRE_OK(marks);
     CHECK_EQ(*all_of<kicad::schematic::NoConnect>(marks->items()).at(0).locked, true);
     CHECK_EQ(all_of<kicad::schematic::BusEntry>(marks->items()).at(0).customProperties.at(0).value, std::string("d"));
 
     // Library pins have no UUID member: one is kept as unknown data.
-    const auto pinUuid = kicad::parseSchematic(sch("(lib_symbols (symbol \"L:S\" (symbol \"L:S_1_1\" (pin input line " + U + "))))"));
+    const auto pinUuid = kicad::Schematic::parse(sch("(lib_symbols (symbol \"L:S\" (symbol \"L:S_1_1\" (pin input line " + U + "))))"));
     REQUIRE_OK(pinUuid);
     const auto& lib = std::get<kicad::Symbol>(pinUuid->libSymbols().at(0));
     const auto pin = all_of<kicad::schematic::LibPin>(all_of<kicad::schematic::SymbolBody>(lib.items()).at(0).items).at(0);
@@ -691,19 +691,19 @@ TEST_CASE("schematic: specification clarifications") {
 
     // There is no tstamp spelling: it is not a UUID.
     expectError(sch("(junction (at 0 0) (tstamp \"a0000000-0000-4000-8000-0000000000bb\"))"), ErrorCode::MissingRequiredField, "(uuid ...)");
-    const auto stamped = kicad::parseSchematic(sch("(wire (pts (xy 0 0) (xy 1 1)) (tstamp \"t\"))", "20210101"));
+    const auto stamped = kicad::Schematic::parse(sch("(wire (pts (xy 0 0) (xy 1 1)) (tstamp \"t\"))", "20210101"));
     REQUIRE_OK(stamped);
     const auto wire = all_of<kicad::schematic::Wire>(stamped->items()).at(0);
     CHECK(canonicalUuid(*wire.uuid));
     CHECK_EQ(std::get<kicad::Unrecognized>(wire.extra.at(0)).name(), std::string("tstamp"));
 
     // A legacy text box has no rotation: its text angle becomes 0.
-    const auto box = kicad::parseSchematic(sch("(text_box \"T\" (at 5 5 90) (start 1 2) (end 11 7) " + U + ")", "20220101"));
+    const auto box = kicad::Schematic::parse(sch("(text_box \"T\" (at 5 5 90) (start 1 2) (end 11 7) " + U + ")", "20220101"));
     REQUIRE_OK(box);
     CHECK((all_of<kicad::schematic::TextBox>(box->items()).at(0).at == kicad::Placement{1, 2, 0.0}));
 
     // Embedded-file data is delimited by | atoms, joined to the chunks or not.
-    const auto joined = kicad::parseSchematic(sch("(embedded_files (file (name \"m\") (type model) (data |AAAA BBBB|) (checksum \"C\")))"));
+    const auto joined = kicad::Schematic::parse(sch("(embedded_files (file (name \"m\") (type model) (data |AAAA BBBB|) (checksum \"C\")))"));
     REQUIRE_OK(joined);
     CHECK((*std::get<kicad::EmbeddedFile>(joined->embeddedFiles().at(0)).data == kicad::StringList{"AAAA", "BBBB"}));
     expectError(sch("(embedded_files (file (name \"m\") (type model) (data AAAA)))"), ErrorCode::InvalidValue, "delimited by | atoms");
@@ -713,23 +713,23 @@ TEST_CASE("schematic: specification clarifications") {
 
 TEST_CASE("schematic: writer policy and current-file requirements") {
     // A non-cardinal label angle is retained on read but not written strictly.
-    const auto odd = kicad::parseSchematic(sch("(label \"X\" (at 0 0 45) " + U + ")"));
+    const auto odd = kicad::Schematic::parse(sch("(label \"X\" (at 0 0 45) " + U + ")"));
     REQUIRE_OK(odd);
     CHECK_EQ(*all_of<kicad::schematic::Text>(odd->items()).at(0).at.angle, 45.0);
-    const auto strict = kicad::serializeSchematic(*odd);
+    const auto strict = odd->serialize();
     REQUIRE(!strict);
     CHECK(strict.error().code == kicad::ErrorCode::InvalidValue);
     CHECK(strict.error().message.find("0, 90, 180 or 270") != std::string::npos);
-    CHECK(kicad::serializeSchematic(*odd, kicad::WriteOptions{.validation = kicad::Validation::Lenient}).has_value());
-    CHECK(kicad::parseSchematic(sch(placed("", "450"))).has_value());
-    CHECK(!kicad::serializeSchematic(*kicad::parseSchematic(sch(placed("", "30")))).has_value());
-    CHECK(kicad::serializeSchematic(*kicad::parseSchematic(sch(placed("", "-90")))).has_value());
+    CHECK(odd->serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient}).has_value());
+    CHECK(kicad::Schematic::parse(sch(placed("", "450"))).has_value());
+    CHECK(!(*kicad::Schematic::parse(sch(placed("", "30")))).serialize().has_value());
+    CHECK((*kicad::Schematic::parse(sch(placed("", "-90")))).serialize().has_value());
 
     // Members required in current output are optional in older files.
-    const auto older = kicad::parseSchematic(sch("(symbol (lib_id \"L:S\") (at 0 0 0) " + U + ")", "20250101"));
+    const auto older = kicad::Schematic::parse(sch("(symbol (lib_id \"L:S\") (at 0 0 0) " + U + ")", "20250101"));
     REQUIRE_OK(older);
     // ...but must be supplied before the schematic can be written.
-    CHECK(!kicad::serializeSchematic(*older).has_value());
+    CHECK(!older->serialize().has_value());
 }
 
 TEST_CASE("schematic: versions and the vertical bar") {
@@ -740,25 +740,25 @@ TEST_CASE("schematic: versions and the vertical bar") {
     expectError(sch("(page \"A3\")"), ErrorCode::InvalidValue, "spelling before format 20200506");
     expectError(sch("(paper \"A3\")", "20200505"), ErrorCode::InvalidValue, "begins at format 20200506");
     expectError(sch("(text a|b (at 0 0 0) " + U + ")"), ErrorCode::InvalidSyntax, "'|'");
-    CHECK(kicad::parseSchematic(sch("(text a|b (at 0 0 0) " + U + ")", "20240619")).has_value());
-    const auto newer = kicad::parseSchematic(sch("", "20300101"), kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    CHECK(kicad::Schematic::parse(sch("(text a|b (at 0 0 0) " + U + ")", "20240619")).has_value());
+    const auto newer = kicad::Schematic::parse(sch("", "20300101"), kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(newer);
-    CHECK(!kicad::serializeSchematic(newer->value).has_value());
-    CHECK(kicad::serializeSchematic(newer->value, kicad::WriteOptions{.allowVersionDowngrade = true}).has_value());
+    CHECK(!newer->value.serialize().has_value());
+    CHECK(newer->value.serialize(kicad::WriteOptions{.allowVersionDowngrade = true}).has_value());
 }
 
 TEST_CASE("schematic: lenient mode keeps invalid data verbatim") {
     const std::string text = sch("(junction (at 0 0) (diameter big) " + U + ")\n(wire (pts (xy 0 0)) " + U + ")");
-    CHECK(!kicad::parseSchematic(text).has_value());
-    const auto result = kicad::parseSchematic(text, kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    CHECK(!kicad::Schematic::parse(text).has_value());
+    const auto result = kicad::Schematic::parse(text, kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(result);
     CHECK_EQ(result->diagnostics.size(), 2U);
     CHECK_EQ(all_of<kicad::schematic::Junction>(result->value.items()).at(0).extra.size(), 1U);
     CHECK_EQ(std::get<kicad::Unrecognized>(all_of<kicad::schematic::Wire>(result->value.items()).at(0).extra.at(0)).name(), std::string("pts"));
-    const auto out = kicad::serializeSchematic(result->value, kicad::WriteOptions{.validation = kicad::Validation::Lenient});
+    const auto out = result->value.serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(out);
     CHECK(out->find("(diameter big)") != std::string::npos);
-    CHECK(!kicad::validateSchematic(result->value).empty());
+    CHECK(!result->value.validate().empty());
 }
 
 TEST_CASE("schematic: building a schematic from code") {
@@ -796,11 +796,11 @@ TEST_CASE("schematic: building a schematic from code") {
     sym.pins.push_back(kicad::schematic::SymbolInstancePin{"1", kicad::newUuid(), std::nullopt});
     s.items().emplace_back(sym);
 
-    const auto text = kicad::serializeSchematic(s);
+    const auto text = s.serialize();
     REQUIRE_OK(text);
     CHECK(text->find("(hierarchical_label \"OUT\"\n    (shape output)\n    (at 10 0 180)") != std::string::npos);
     CHECK(text->find("(mirror y)") != std::string::npos);
-    const auto reread = kicad::parseSchematic(*text);
+    const auto reread = kicad::Schematic::parse(*text);
     REQUIRE_OK(reread);
     CHECK(*reread == s);
 
@@ -809,7 +809,7 @@ TEST_CASE("schematic: building a schematic from code") {
     kicad::schematic::Wire nameless;
     nameless.pts = {kicad::Point{0, 0}, kicad::Point{1, 0}};
     bad.items().emplace_back(nameless);
-    const auto refused = kicad::serializeSchematic(bad);
+    const auto refused = bad.serialize();
     REQUIRE(!refused);
     CHECK(refused.error().code == kicad::ErrorCode::MissingRequiredField);
 }
@@ -819,15 +819,15 @@ TEST_CASE("schematic: files") {
     const fs::path dir = fs::temp_directory_path() / "kicad_rw_schematic_test";
     fs::remove_all(dir);
     fs::create_directories(dir);
-    const auto source = kicad::readSchematic(fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_sch");
+    const auto source = kicad::Schematic::read(fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_sch");
     REQUIRE_OK(source);
-    REQUIRE_OK(kicad::writeSchematic(dir / "copy.kicad_sch", *source));
-    const auto reread = kicad::readSchematic(dir / "copy.kicad_sch");
+    REQUIRE_OK(source->write(dir / "copy.kicad_sch"));
+    const auto reread = kicad::Schematic::read(dir / "copy.kicad_sch");
     REQUIRE_OK(reread);
     CHECK(*reread == *source);
-    CHECK(kicad::readSchematic(dir / "copy.kicad_pcb").error().code == kicad::ErrorCode::InvalidFileName);
+    CHECK(kicad::Schematic::read(dir / "copy.kicad_pcb").error().code == kicad::ErrorCode::InvalidFileName);
     std::ofstream(dir / "newer.kicad_sch") << "(kicad_sch (version 20990101))";
-    const auto refused = kicad::writeSchematic(dir / "newer.kicad_sch", *source);
+    const auto refused = source->write(dir / "newer.kicad_sch");
     REQUIRE(!refused);
     CHECK(refused.error().code == kicad::ErrorCode::UnsupportedVersion);
     fs::remove_all(dir);
@@ -835,15 +835,15 @@ TEST_CASE("schematic: files") {
 
 TEST_CASE("schematic: effects hide and href") {
     const auto s =
-        kicad::parseSchematic(sch("(text \"t\" (exclude_from_sim no) (at 0 0 0) (effects (font (size 1 1)) (hide yes) "
-                                  "(href \"https://example.com\") (hyperlink \"old\")) " +
-                                  U + ")"));
+        kicad::Schematic::parse(sch("(text \"t\" (exclude_from_sim no) (at 0 0 0) (effects (font (size 1 1)) (hide yes) "
+                                    "(href \"https://example.com\") (hyperlink \"old\")) " +
+                                    U + ")"));
     REQUIRE_OK(s);
     const auto e = *all_of<kicad::schematic::Text>(s->items()).at(0).effects;
     CHECK_EQ(*e.hide, true);
     CHECK_EQ(*e.hyperlink, std::string("https://example.com"));
     CHECK_EQ(e.extra.size(), 1U);  // `hyperlink` is not a schematic spelling: kept as unknown
-    const auto text = kicad::serializeSchematic(*s);
+    const auto text = s->serialize();
     REQUIRE_OK(text);
     CHECK(test::flat(*text).find("(hide yes) (href \"https://example.com\")") != std::string::npos);
 }

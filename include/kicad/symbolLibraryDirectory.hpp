@@ -25,6 +25,7 @@
 // replaced earlier definitions with later ones.
 #pragma once
 
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -112,6 +113,75 @@ namespace kicad {
         /// could be kept neither by deleting the file nor by keeping it
         /// unchanged.
         [[nodiscard]] Result<bool> removeSymbol(std::string_view name);
+
+        // --- reading and writing --------------------------------------------------
+        //
+        // Every member is read and written as a
+        // complete .kicad_sym file with the rules of SymbolLibrary, except that a derived
+        // symbol's parent is looked up in the whole library rather than in its
+        // member.  Across the library, every parent must be defined, a parent in
+        // the same member must precede the symbols extending it, inheritance must
+        // not form a cycle, and a symbol name must be defined in one member only:
+        // strict reading and writing fail on the first violation (DuplicateEntry for
+        // duplicates, InvalidValue otherwise), lenient reading reports each one as a
+        // diagnostic, and lenient writing does not check them.
+
+        /// Create an empty library directory (and any missing parents).  The name
+        /// must end in ".kicad_symdir".  An existing directory is accepted as it is.
+        [[nodiscard]] static Result<void> create(const std::filesystem::path& directory);
+
+        /// The member files of a library directory, sorted by file name, without
+        /// reading them.
+        [[nodiscard]] static Result<std::vector<symbolLibraryDirectory::MemberFile>> list(const std::filesystem::path& directory);
+
+        /// Read every member and check the library as a whole.  Strictly, the first
+        /// member that cannot be read fails the whole read, with an error naming it.
+        /// In lenient mode reading is best-effort: such members are reported in
+        /// SymbolLibraryDirectory::failures (and their symbols are missing, so
+        /// symbols extending them are reported as unresolved), and the diagnostics
+        /// hold those of the members read, each naming its file, followed by the
+        /// library-wide ones.  An empty directory is an empty library.
+        [[nodiscard]] static Result<SymbolLibraryDirectory> read(const std::filesystem::path& directory);
+        [[nodiscard]] static Result<ReadResult<SymbolLibraryDirectory>> read(const std::filesystem::path& directory, const ReadOptions& options);
+
+        /// Save a library into an existing directory.  Each member is written
+        /// atomically as a complete document under its file name, except one that
+        /// is unchanged since it was read from that very file
+        /// (symbolLibraryDirectory::Member::unchangedIn), whose file is left as it is; the
+        /// files of `library.removedMembers` are then deleted.  Nothing else is changed: the
+        /// files of `library.failures` are left as they are, and so are member files
+        /// the model does not know about and non-member files.  Member file names
+        /// (and removed ones) must end in ".kicad_sym" and name a file directly in
+        /// the directory (ErrorCode::InvalidFileName); member names must be unique
+        /// among members and failures, and a failure's file must not be removed
+        /// (ErrorCode::DuplicateEntry).  A member whose file the host filesystem
+        /// resolves to that of another existing or written member (as a
+        /// case-insensitive one does for names differing only by case) fails with
+        /// ErrorCode::DuplicateEntry rather than replace it.  A removed member's
+        /// file that cannot be read, or that holds anything but symbols and comments
+        /// (unknown forms, symbols kept verbatim), is not deleted: the save fails
+        /// with ErrorCode::InvalidArgument.  All of this is checked, every member to
+        /// write is serialized, and every existing file it would replace is checked
+        /// for a newer format version (refused unless options allow the downgrade),
+        /// before any file is changed.  The library-wide checks cover every member,
+        /// written or not.  The model is not updated: a member written once is
+        /// written again by the next save unless the directory is read afresh.
+        [[nodiscard]] Result<void> write(const std::filesystem::path& directory, const WriteOptions& options = {}) const;
+
+        /// Every problem strict writing would report for this library: each
+        /// member's, prefixed with its file name, then the library-wide ones.
+        [[nodiscard]] std::vector<Error> validate() const;
+
+        /// The library as one packed document: every member's entries, in member
+        /// order and within it in file order, except that a derived symbol is moved
+        /// after its parent when that is in a later member.  Members' comments
+        /// outside the root are kept outside it, and the version is the newest any
+        /// member was read from (so writing a library read from a newer format still
+        /// needs the downgrade allowed).  Refused, with ErrorCode::ConversionRefused,
+        /// when a member could not be read; and with the error strict reading gives
+        /// when the library has a library-wide violation, since a packed document
+        /// cannot hold duplicate, unresolved or cyclic definitions faithfully.
+        [[nodiscard]] Result<SymbolLibrary> pack() const;
 
         friend bool operator==(const SymbolLibraryDirectory&, const SymbolLibraryDirectory&) = default;
 

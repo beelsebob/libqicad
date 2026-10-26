@@ -14,7 +14,7 @@
 
 #include "detail/paths.hpp"
 #include "detail/reader.hpp"
-#include "kicad/io.hpp"
+#include "kicad/kicad.hpp"
 
 namespace kicad {
 
@@ -68,7 +68,7 @@ namespace kicad {
             if (auto error = checkLookupName(name)) {
                 return std::unexpected(*error);
             }
-            auto members = listFootprintLibrary(directory);
+            auto members = FootprintLibrary::list(directory);
             if (!members) {
                 return std::unexpected(members.error());
             }
@@ -121,7 +121,7 @@ namespace kicad {
         return it == items().end() ? nullptr : &*it;
     }
 
-    Result<void> createFootprintLibrary(const fs::path& directory) {
+    Result<void> FootprintLibrary::create(const fs::path& directory) {
         const fs::path named = directory.has_filename() ? directory : directory.parent_path();
         if (named.extension() != footprintLibrarySuffix) {
             return std::unexpected(
@@ -136,7 +136,7 @@ namespace kicad {
         return {};
     }
 
-    Result<std::vector<footprintLibrary::Member>> listFootprintLibrary(const fs::path& directory) {
+    Result<std::vector<footprintLibrary::Member>> FootprintLibrary::list(const fs::path& directory) {
         if (auto error = checkDirectory(directory)) {
             return std::unexpected(*error);
         }
@@ -154,14 +154,14 @@ namespace kicad {
         return members;
     }
 
-    Result<ReadResult<FootprintLibrary>> readFootprintLibrary(const fs::path& directory, const ReadOptions& options) {
-        auto members = listFootprintLibrary(directory);
+    Result<ReadResult<FootprintLibrary>> FootprintLibrary::read(const fs::path& directory, const ReadOptions& options) {
+        auto members = FootprintLibrary::list(directory);
         if (!members) {
             return std::unexpected(members.error());
         }
         ReadResult<FootprintLibrary> result;
         for (auto& member : *members) {
-            auto read = readFootprint(member.path, options);
+            auto read = Footprint::read(member.path, options);
             if (!read) {
                 if (options.validation == Validation::Strict) {
                     return std::unexpected(read.error());
@@ -202,31 +202,32 @@ namespace kicad {
         return result;
     }
 
-    Result<FootprintLibrary> readFootprintLibrary(const fs::path& directory) {
-        auto result = readFootprintLibrary(directory, ReadOptions{});
+    Result<FootprintLibrary> FootprintLibrary::read(const fs::path& directory) {
+        auto result = FootprintLibrary::read(directory, ReadOptions{});
         if (!result) {
             return std::unexpected(result.error());
         }
         return std::move(result->value);
     }
 
-    Result<ReadResult<Footprint>> readFootprintLibraryItem(const fs::path& directory, std::string_view name, const ReadOptions& options) {
+    Result<ReadResult<Footprint>> FootprintLibrary::readItem(const fs::path& directory, std::string_view name, const ReadOptions& options) {
         auto member = resolveMember(directory, name);
         if (!member) {
             return std::unexpected(member.error());
         }
-        return readFootprint(member->path, options);
+        return Footprint::read(member->path, options);
     }
 
-    Result<Footprint> readFootprintLibraryItem(const fs::path& directory, std::string_view name) {
-        auto result = readFootprintLibraryItem(directory, name, ReadOptions{});
+    Result<Footprint> FootprintLibrary::readItem(const fs::path& directory, std::string_view name) {
+        auto result = FootprintLibrary::readItem(directory, name, ReadOptions{});
         if (!result) {
             return std::unexpected(result.error());
         }
         return std::move(result->value);
     }
 
-    Result<void> writeFootprintLibraryItem(const fs::path& directory, std::string_view name, const Footprint& file, const WriteOptions& options) {
+    Result<void> Footprint::writeToLibrary(const fs::path& directory, std::string_view name, const WriteOptions& options) const {
+        const auto& file = *this;
         if (options.keepBoardInstanceData) {
             return std::unexpected(Error{
                 ErrorCode::InvalidArgument,
@@ -236,7 +237,7 @@ namespace kicad {
         if (!isPortableFootprintItemName(name)) {
             return std::unexpected(Error{ErrorCode::InvalidFileName, "footprint library item name " + quotedName(name) + " is not a portable file-name stem"});
         }
-        auto members = listFootprintLibrary(directory);
+        auto members = FootprintLibrary::list(directory);
         if (!members) {
             return std::unexpected(members.error());
         }
@@ -254,10 +255,10 @@ namespace kicad {
         }
         Footprint item = file;
         item.libId() = std::string(name);
-        return writeFootprint(path, item, options);
+        return item.write(path, options);
     }
 
-    Result<void> deleteFootprintLibraryItem(const fs::path& directory, std::string_view name) {
+    Result<void> FootprintLibrary::deleteItem(const fs::path& directory, std::string_view name) {
         auto member = resolveMember(directory, name);
         if (!member) {
             return std::unexpected(member.error());
@@ -269,7 +270,7 @@ namespace kicad {
         return {};
     }
 
-    Result<void> deleteFootprintLibrary(const fs::path& directory, bool removeNonMembers) {
+    Result<void> FootprintLibrary::deleteLibrary(const fs::path& directory, bool removeNonMembers) {
         if (auto error = checkDirectory(directory)) {
             return std::unexpected(*error);
         }

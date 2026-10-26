@@ -8,7 +8,7 @@
 #include "kicad/board.hpp"
 #include "kicad/customRules.hpp"
 #include "kicad/footprint.hpp"
-#include "kicad/io.hpp"
+#include "kicad/kicad.hpp"
 #include "kicad/schematic.hpp"
 #include "kicad/symbolLibrary.hpp"
 #include "kicad/worksheet.hpp"

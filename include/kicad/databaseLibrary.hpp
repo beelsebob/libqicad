@@ -17,6 +17,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -111,6 +112,51 @@ namespace kicad {
 
         /// The first table mapping with this sub-library name, or nullptr.
         [[nodiscard]] const databaseLibrary::TableMapping* findTable(std::string_view name) const noexcept;
+
+        // --- reading and writing --------------------------------------------------
+        //
+        // `//` and `/* */` comments are accepted.  Strict
+        // reading refuses a root that is not an object, a missing `meta` or
+        // `meta.version` (or one that is not a non-negative integer), a `libraries`
+        // that is not an array, a table or field entry that is not an object, a known
+        // member of the wrong JSON type, and two tables sharing a nonempty name
+        // (DuplicateEntry).  Other missing members take their defaults (empty for the
+        // members canonical output requires); databaseMappingProblems() reports
+        // what must still be filled in before a database is used.  Lenient reading
+        // keeps a wrongly typed member in its object's `extra`, keeps duplicate
+        // names, and drops a non-object table or field entry, with diagnostics.  A
+        // version-0 descriptor is upgraded: its `ki_description` and `ki_fp_filters`
+        // field records supply the table properties (the last one wins) and remain
+        // ordinary fields.  A newer version is read and marked (isNewerVersion(),
+        // and a diagnostic in lenient mode).
+        //
+        // Writing produces meta.version databaseLibrary::versions::current, every
+        // table's required members and its properties and fields, and only the
+        // defaulted scalars that are present; tables and fields keep their order, and
+        // no comments are written.  Strict writing refuses what strict reading
+        // refuses, a `/` in a sub-library name and a negative cache value.  A
+        // descriptor read from (or a file declaring) a newer version is refused
+        // unless options allow the downgrade, and even then (ConversionRefused) when
+        // it holds members this library does not interpret.  The stored password is
+        // written unless options omit it.
+
+        [[nodiscard]] static Result<DatabaseLibrary> parse(std::string_view text);
+        [[nodiscard]] static Result<ReadResult<DatabaseLibrary>> parse(std::string_view text, const ReadOptions& options);
+        [[nodiscard]] static Result<ReadResult<DatabaseLibrary>> fromJson(const Json& document, const ReadOptions& options = {});
+
+        /// Read a file whose name ends in ".kicad_dbl".
+        [[nodiscard]] static Result<DatabaseLibrary> read(const std::filesystem::path& path);
+        [[nodiscard]] static Result<ReadResult<DatabaseLibrary>> read(const std::filesystem::path& path, const ReadOptions& options);
+        [[nodiscard]] Result<Json> toJson(const WriteOptions& options = {}) const;
+        [[nodiscard]] Result<std::string> serialize(const WriteOptions& options = {}) const;
+
+        /// Write atomically to a file whose name ends in ".kicad_dbl".  An existing
+        /// file declaring a newer schema version is not overwritten unless options
+        /// allow the downgrade.
+        [[nodiscard]] Result<void> write(const std::filesystem::path& path, const WriteOptions& options = {}) const;
+
+        /// Every problem strict writing would report for this descriptor.
+        [[nodiscard]] std::vector<Error> validate() const;
 
         friend bool operator==(const DatabaseLibrary&, const DatabaseLibrary&) = default;
 

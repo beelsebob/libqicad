@@ -4,7 +4,7 @@
 #include <vector>
 
 #include "detail/writer.hpp"
-#include "kicad/io.hpp"
+#include "kicad/kicad.hpp"
 #include "kicad/localState.hpp"
 
 // See projectWriter.cpp for why encoders live in kicad::detail.
@@ -175,7 +175,8 @@ namespace kicad::detail {
 
 namespace kicad {
 
-    Result<Json> localStateToJson(const LocalState& state, const WriteOptions& options) {
+    Result<Json> LocalState::toJson(const WriteOptions& options) const {
+        const auto& state = *this;
         if (auto error = detail::checkWriteOptions(options)) {
             return std::unexpected(*error);
         }
@@ -187,7 +188,7 @@ namespace kicad {
             return std::unexpected(*error);
         }
         if (options.validation == Validation::Strict) {
-            auto reread = localStateFromJson(*document, ReadOptions{.validation = Validation::Strict});
+            auto reread = LocalState::fromJson(*document, ReadOptions{.validation = Validation::Strict});
             if (!reread) {
                 return std::unexpected(reread.error());
             }
@@ -195,7 +196,8 @@ namespace kicad {
         return document;
     }
 
-    std::vector<Error> validateLocalState(const LocalState& state) {
+    std::vector<Error> LocalState::validate() const {
+        const auto& state = *this;
         std::vector<Error> problems;
         const auto add = [&](Error error) {
             if (std::find(problems.begin(), problems.end(), error) == problems.end()) {
@@ -214,7 +216,7 @@ namespace kicad {
         if (auto error = detail::checkRepresentable(*document)) {
             add(*error);
         }
-        auto reread = localStateFromJson(*document, ReadOptions{.validation = Validation::Lenient});
+        auto reread = LocalState::fromJson(*document, ReadOptions{.validation = Validation::Lenient});
         if (!reread) {
             add(reread.error());
         } else {

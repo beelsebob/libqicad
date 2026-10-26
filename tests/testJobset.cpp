@@ -44,11 +44,11 @@ namespace {
     }
 
     kicad::Result<kicad::Jobset> strict(const Json& document) {
-        return kicad::parseJobset(document.dump());
+        return kicad::Jobset::parse(document.dump());
     }
 
     kicad::ReadResult<kicad::Jobset> lenient(const Json& document) {
-        auto result = kicad::parseJobset(document.dump(), kicad::ReadOptions{.validation = Validation::Lenient});
+        auto result = kicad::Jobset::parse(document.dump(), kicad::ReadOptions{.validation = Validation::Lenient});
         REQUIRE_OK(result);
         return std::move(*result);
     }
@@ -101,7 +101,7 @@ namespace {
 // --- reading ---------------------------------------------------------------------
 
 TEST_CASE("jobset: full fixture is read") {
-    const auto jobset = kicad::parseJobset(fixture("full.kicad_jobset"));
+    const auto jobset = kicad::Jobset::parse(fixture("full.kicad_jobset"));
     REQUIRE_OK(jobset);
     CHECK_EQ(jobset->version(), 1);
     REQUIRE(jobset->jobs().size() == 4U);
@@ -131,7 +131,7 @@ TEST_CASE("jobset: full fixture is read") {
 }
 
 TEST_CASE("jobset: selection follows only") {
-    const auto jobset = kicad::parseJobset(fixture("full.kicad_jobset"));
+    const auto jobset = kicad::Jobset::parse(fixture("full.kicad_jobset"));
     REQUIRE_OK(jobset);
     // A nonempty only: listed jobs in only order.
     const auto fab = kicad::selectedJobs(*jobset, entry<kicad::jobset::Output>(jobset->outputs(), 0));
@@ -165,12 +165,12 @@ TEST_CASE("jobset: registered job types") {
 }
 
 TEST_CASE("jobset: header errors") {
-    CHECK(!kicad::parseJobset("[]"));
-    const auto syntax = kicad::parseJobset("{");
+    CHECK(!kicad::Jobset::parse("[]"));
+    const auto syntax = kicad::Jobset::parse("{");
     REQUIRE(!syntax);
     CHECK(syntax.error().code == ErrorCode::InvalidJson);
     // Plain JSON: no comments.
-    const auto comment = kicad::parseJobset("// note\n" + minimal().dump());
+    const auto comment = kicad::Jobset::parse("// note\n" + minimal().dump());
     REQUIRE(!comment);
     CHECK(comment.error().code == ErrorCode::InvalidJson);
 
@@ -259,14 +259,14 @@ TEST_CASE("jobset: optional output members") {
 
     // Absent members stay absent when written leniently; only and the
     // description are always written.
-    const auto json = kicad::jobsetToJson(*jobset, kicad::WriteOptions{.validation = Validation::Lenient});
+    const auto json = jobset->toJson(kicad::WriteOptions{.validation = Validation::Lenient});
     REQUIRE_OK(json);
     CHECK(((*json)["outputs"][0]["only"] == Json::array()));
     CHECK(((*json)["outputs"][0]["settings"] == Json{{"format", "zip"}}));
     CHECK(((*json)["outputs"][1]["settings"] == Json{{"output_path", "a.zip"}}));
     CHECK(((*json)["outputs"][1]["description"] == ""));
     // Strictly, only the missing output path is refused.
-    const auto problems = kicad::validateJobset(*jobset);
+    const auto problems = jobset->validate();
     REQUIRE(problems.size() == 1U);
     CHECK(problems[0].code == ErrorCode::MissingRequiredField);
     CHECK(problems[0].message.starts_with("/outputs/0/settings"));
@@ -325,11 +325,11 @@ TEST_CASE("jobset: lenient reading keeps what it cannot interpret") {
     CHECK_EQ(kicad::selectedJobs(read.value, entry<kicad::jobset::Output>(read.value.outputs(), 0)).size(), 1U);
 
     // Written back verbatim leniently; refused strictly.
-    const auto text = kicad::serializeJobset(read.value, kicad::WriteOptions{.validation = Validation::Lenient});
+    const auto text = read.value.serialize(kicad::WriteOptions{.validation = Validation::Lenient});
     REQUIRE_OK(text);
     CHECK(Json::parse(*text) == doc);
-    CHECK(!kicad::serializeJobset(read.value));
-    CHECK_EQ(kicad::validateJobset(read.value).size(), 5U);
+    CHECK(!read.value.serialize());
+    CHECK_EQ(read.value.validate().size(), 5U);
 
     // Duplicates are diagnostics.
     Json duplicates = minimal();
@@ -346,10 +346,10 @@ TEST_CASE("jobset: future versions are read leniently but not rewritten") {
     CHECK_EQ(read.value.version(), 3);
     REQUIRE(read.diagnostics.size() == 1U);
     CHECK(read.diagnostics[0].code == ErrorCode::UnsupportedVersion);
-    const auto refused = kicad::serializeJobset(read.value, kicad::WriteOptions{.validation = Validation::Lenient});
+    const auto refused = read.value.serialize(kicad::WriteOptions{.validation = Validation::Lenient});
     REQUIRE(!refused);
     CHECK(refused.error().code == ErrorCode::UnsupportedVersion);
-    const auto downgraded = kicad::jobsetToJson(read.value, kicad::WriteOptions{.allowVersionDowngrade = true});
+    const auto downgraded = read.value.toJson(kicad::WriteOptions{.allowVersionDowngrade = true});
     REQUIRE_OK(downgraded);
     CHECK(downgraded->at("meta").at("version") == 1);
 }
@@ -358,18 +358,18 @@ TEST_CASE("jobset: future versions are read leniently but not rewritten") {
 
 TEST_CASE("jobset: round trip is lossless") {
     const std::string original = fixture("full.kicad_jobset");
-    const auto first = kicad::parseJobset(original);
+    const auto first = kicad::Jobset::parse(original);
     REQUIRE_OK(first);
-    const auto text = kicad::serializeJobset(*first);
+    const auto text = first->serialize();
     REQUIRE_OK(text);
-    const auto second = kicad::parseJobset(*text);
+    const auto second = kicad::Jobset::parse(*text);
     REQUIRE_OK(second);
     CHECK(*first == *second);
     // The only difference: the job without a description gains an empty one.
     Json expected = Json::parse(original);
     expected["jobs"][2]["description"] = "";
     CHECK(Json::parse(*text) == expected);
-    CHECK(kicad::validateJobset(*first).empty());
+    CHECK(first->validate().empty());
 }
 
 TEST_CASE("jobset: a new jobset is written canonically") {
@@ -384,7 +384,7 @@ TEST_CASE("jobset: a new jobset is written canonically") {
     jobset.outputs().emplace_back(std::move(archive));
     jobset.outputs().emplace_back(kicad::jobset::makeOutput(kicad::jobset::OutputType::Folder, "out"));
 
-    const auto document = kicad::jobsetToJson(jobset);
+    const auto document = jobset.toJson();
     REQUIRE_OK(document);
     CHECK(((*document)["meta"] == Json{{"version", 1}}));
     const Json& job = (*document)["jobs"][0];
@@ -401,10 +401,10 @@ TEST_CASE("jobset: a new jobset is written canonically") {
     CHECK(folder["only"] == Json::array());
     CHECK((folder["settings"] == Json{{"output_path", "out"}}));
 
-    const auto text = kicad::serializeJobset(jobset);
+    const auto text = jobset.serialize();
     REQUIRE_OK(text);
     CHECK(!text->starts_with("\xEF\xBB\xBF"));
-    const auto reread = kicad::parseJobset(*text);
+    const auto reread = kicad::Jobset::parse(*text);
     REQUIRE_OK(reread);
     CHECK(*reread == jobset);
 }
@@ -415,23 +415,23 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
 
     kicad::Jobset upper = *base;
     std::get<kicad::jobset::Job>(upper.jobs()[0]).id = kicad::Uuid("11111111-1111-4111-8111-11111111111A");
-    const auto refused = kicad::serializeJobset(upper);
+    const auto refused = upper.serialize();
     REQUIRE(!refused);
     CHECK(refused.error().code == ErrorCode::InvalidValue);
     CHECK(refused.error().message.starts_with("/jobs/0/id"));
-    CHECK(kicad::serializeJobset(upper, kicad::WriteOptions{.validation = Validation::Lenient}).has_value());
+    CHECK(upper.serialize(kicad::WriteOptions{.validation = Validation::Lenient}).has_value());
 
     kicad::Jobset repeated = *base;
     std::get<kicad::jobset::Output>(repeated.outputs()[0]).only = {kicad::Uuid(std::string(jobB)), kicad::Uuid(std::string(jobB))};
-    const auto twice = kicad::serializeJobset(repeated);
+    const auto twice = repeated.serialize();
     REQUIRE(!twice);
     CHECK(twice.error().code == ErrorCode::DuplicateEntry);
     CHECK(twice.error().message.starts_with("/outputs/0/only/1"));
-    CHECK_EQ(kicad::validateJobset(repeated).size(), 1U);
+    CHECK_EQ(repeated.validate().size(), 1U);
 
     kicad::Jobset duplicate = *base;
     std::get<kicad::jobset::Job>(duplicate.jobs()[1]).id = kicad::Uuid(std::string(jobA));
-    const auto same = kicad::serializeJobset(duplicate);
+    const auto same = duplicate.serialize();
     REQUIRE(!same);
     CHECK(same.error().code == ErrorCode::DuplicateEntry);
 
@@ -442,14 +442,14 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
     auto& output = std::get<kicad::jobset::Output>(empty.outputs()[0]);
     output.outputPath = "";
     output.format = "zip";
-    const auto empties = kicad::validateJobset(empty);
+    const auto empties = empty.validate();
     REQUIRE(empties.size() == 4U);
     CHECK(empties[0].message.starts_with("/jobs/0/id"));
     CHECK(empties[1].message.starts_with("/jobs/1/type"));
     CHECK(empties[2].message.starts_with("/outputs/0/settings/output_path"));
     CHECK(empties[3].message.starts_with("/outputs/0/settings/format"));
-    CHECK(!kicad::serializeJobset(empty));
-    CHECK(kicad::serializeJobset(empty, kicad::WriteOptions{.validation = Validation::Lenient}).has_value());
+    CHECK(!empty.serialize());
+    CHECK(empty.serialize(kicad::WriteOptions{.validation = Validation::Lenient}).has_value());
 
     // Dangling selections and any archive format are written.
     kicad::Jobset dangling = *base;
@@ -457,14 +457,14 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
     archive.type = kicad::jobset::OutputType::Archive;
     archive.format = "7z";
     archive.only = {kicad::Uuid("00000000-0000-4000-8000-000000000000")};
-    const auto written = kicad::jobsetToJson(dangling);
+    const auto written = dangling.toJson();
     REQUIRE_OK(written);
     CHECK(((*written)["outputs"][0]["only"] == Json::array({"00000000-0000-4000-8000-000000000000"})));
     CHECK(((*written)["outputs"][0]["settings"]["format"] == "7z"));
 
     kicad::Jobset settings = *base;
     std::get<kicad::jobset::Job>(settings.jobs()[0]).settings = "none";
-    const auto bad = kicad::serializeJobset(settings, kicad::WriteOptions{.validation = Validation::Lenient});
+    const auto bad = settings.serialize(kicad::WriteOptions{.validation = Validation::Lenient});
     REQUIRE(!bad);
     CHECK(bad.error().code == ErrorCode::TypeMismatch);
 
@@ -477,24 +477,24 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
 
 TEST_CASE("jobset: files") {
     const TempDirectory dir;
-    const auto source = kicad::readJobset(fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_jobset");
+    const auto source = kicad::Jobset::read(fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_jobset");
     REQUIRE_OK(source);
     const fs::path out = dir.path() / "copy.kicad_jobset";
-    REQUIRE_OK(kicad::writeJobset(out, *source));
-    const auto copy = kicad::readJobset(out);
+    REQUIRE_OK(source->write(out));
+    const auto copy = kicad::Jobset::read(out);
     REQUIRE_OK(copy);
     CHECK(*copy == *source);
 
-    const auto wrong = kicad::writeJobset(dir.path() / "copy.json", *source);
+    const auto wrong = source->write(dir.path() / "copy.json");
     REQUIRE(!wrong);
     CHECK(wrong.error().code == ErrorCode::InvalidFileName);
-    CHECK(!kicad::readJobset(dir.path() / "missing.kicad_jobset"));
+    CHECK(!kicad::Jobset::read(dir.path() / "missing.kicad_jobset"));
 
     // A file declaring a newer version is not overwritten by default.
     const fs::path newer = dir.path() / "newer.kicad_jobset";
     std::ofstream(newer) << R"({"meta": {"version": 9}, "jobs": [], "outputs": []})" << '\n';
-    const auto refused = kicad::writeJobset(newer, *source);
+    const auto refused = source->write(newer);
     REQUIRE(!refused);
     CHECK(refused.error().code == ErrorCode::UnsupportedVersion);
-    REQUIRE_OK(kicad::writeJobset(newer, *source, kicad::WriteOptions{.allowVersionDowngrade = true}));
+    REQUIRE_OK(source->write(newer, kicad::WriteOptions{.allowVersionDowngrade = true}));
 }

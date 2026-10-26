@@ -17,7 +17,7 @@ namespace {
 }  // namespace
 
 TEST_CASE("local state: full fixture parses with typed values") {
-    const auto state = kicad::parseLocalState(fixture("full.kicad_prl"));
+    const auto state = kicad::LocalState::parse(fixture("full.kicad_prl"));
     REQUIRE_OK(state);
     const kicad::LocalState& s = *state;
     CHECK_EQ(*s.metadata()->version, 7);
@@ -41,11 +41,11 @@ TEST_CASE("local state: full fixture parses with typed values") {
 
 TEST_CASE("local state: round trip is lossless") {
     const std::string original = fixture("full.kicad_prl");
-    const auto first = kicad::parseLocalState(original);
+    const auto first = kicad::LocalState::parse(original);
     REQUIRE_OK(first);
-    const auto text = kicad::serializeLocalState(*first);
+    const auto text = first->serialize();
     REQUIRE_OK(text);
-    const auto second = kicad::parseLocalState(*text);
+    const auto second = kicad::LocalState::parse(*text);
     REQUIRE_OK(second);
     CHECK(*first == *second);
     // Everything is kept, except empty lists, which are not written.
@@ -56,68 +56,68 @@ TEST_CASE("local state: round trip is lossless") {
 }
 
 TEST_CASE("local state: git settings can be omitted") {
-    const auto state = kicad::parseLocalState(fixture("full.kicad_prl"));
+    const auto state = kicad::LocalState::parse(fixture("full.kicad_prl"));
     REQUIRE_OK(state);
-    const auto json = kicad::localStateToJson(*state, kicad::WriteOptions{.omitGitSettings = true});
+    const auto json = state->toJson(kicad::WriteOptions{.omitGitSettings = true});
     REQUIRE_OK(json);
     CHECK(!json->contains("git"));
     CHECK(json->contains("board"));
 }
 
 TEST_CASE("local state: visible_items \"none\" must be alone") {
-    CHECK(kicad::parseLocalState(R"({"board": {"visible_items": ["none"]}})").has_value());
-    const auto bad = kicad::parseLocalState(R"({"board": {"visible_items": ["none", "vias"]}})");
+    CHECK(kicad::LocalState::parse(R"({"board": {"visible_items": ["none"]}})").has_value());
+    const auto bad = kicad::LocalState::parse(R"({"board": {"visible_items": ["none", "vias"]}})");
     REQUIRE(!bad);
     CHECK(bad.error().code == kicad::ErrorCode::InvalidValue);
 }
 
 TEST_CASE("local state: field validation") {
-    const auto opacity = kicad::parseLocalState(R"({"board": {"opacity": {"vias": "1"}}})");
+    const auto opacity = kicad::LocalState::parse(R"({"board": {"opacity": {"vias": "1"}}})");
     REQUIRE(!opacity);
     CHECK(opacity.error().code == kicad::ErrorCode::TypeMismatch);
     CHECK(opacity.error().message.starts_with("/board/opacity/vias"));
 
     // Unusual values are the application's business, not the format's.
-    CHECK(kicad::parseLocalState(R"({"board": {"opacity": {"vias": 1.5}}})").has_value());
-    CHECK(kicad::parseLocalState(R"({"project": {"files": [{"window": {"size_x": -1}}]}})").has_value());
+    CHECK(kicad::LocalState::parse(R"({"board": {"opacity": {"vias": 1.5}}})").has_value());
+    CHECK(kicad::LocalState::parse(R"({"project": {"files": [{"window": {"size_x": -1}}]}})").has_value());
 
-    const auto prefixed = kicad::parseLocalState(R"({"board": {"visible_layers": "0xff"}})");
+    const auto prefixed = kicad::LocalState::parse(R"({"board": {"visible_layers": "0xff"}})");
     REQUIRE(!prefixed);
     CHECK(prefixed.error().code == kicad::ErrorCode::InvalidValue);
-    const auto bareNone = kicad::parseLocalState(R"({"board": {"visible_items": "none"}})");
+    const auto bareNone = kicad::LocalState::parse(R"({"board": {"visible_items": "none"}})");
     REQUIRE(!bareNone);
     CHECK(bareNone.error().code == kicad::ErrorCode::TypeMismatch);
 
-    const auto layers = kicad::parseLocalState(R"({"board": {"visible_layers": "xyz"}})");
+    const auto layers = kicad::LocalState::parse(R"({"board": {"visible_layers": "xyz"}})");
     REQUIRE(!layers);
     CHECK(layers.error().code == kicad::ErrorCode::InvalidValue);
 
-    const auto git = kicad::parseLocalState(R"({"git": {"repo_username": 3}})");
+    const auto git = kicad::LocalState::parse(R"({"git": {"repo_username": 3}})");
     REQUIRE(!git);
     CHECK(git.error().code == kicad::ErrorCode::TypeMismatch);
 
-    const auto size = kicad::parseLocalState(R"({"project": {"files": [{"window": {"size_x": 1.5}}]}})");
+    const auto size = kicad::LocalState::parse(R"({"project": {"files": [{"window": {"size_x": 1.5}}]}})");
     REQUIRE(!size);
     CHECK(size.error().code == kicad::ErrorCode::TypeMismatch);
 }
 
 TEST_CASE("local state: newer version is not written") {
-    const auto state = kicad::parseLocalState(R"({"meta": {"version": 8}})");
+    const auto state = kicad::LocalState::parse(R"({"meta": {"version": 8}})");
     REQUIRE_OK(state);
-    const auto refused = kicad::serializeLocalState(*state);
+    const auto refused = state->serialize();
     REQUIRE(!refused);
     CHECK(refused.error().code == kicad::ErrorCode::UnsupportedVersion);
-    const auto allowed = kicad::localStateToJson(*state, kicad::WriteOptions{.allowVersionDowngrade = true});
+    const auto allowed = state->toJson(kicad::WriteOptions{.allowVersionDowngrade = true});
     REQUIRE_OK(allowed);
     CHECK((*allowed)["meta"]["version"] == 7);
 }
 
 TEST_CASE("local state: visible_layers hexadecimal layer sets") {
     const auto read = [](const std::string& value) {
-        return kicad::parseLocalState(R"({"board": {"visible_layers": ")" + value + R"("}})");
+        return kicad::LocalState::parse(R"({"board": {"visible_layers": ")" + value + R"("}})");
     };
     const auto written = [](const kicad::LocalState& state) {
-        const auto json = kicad::localStateToJson(state);
+        const auto json = state.toJson();
         return json ? (*json)["board"]["visible_layers"].get<std::string>() : std::string("(error)");
     };
     // The reported value is accepted unchanged and written back canonically.

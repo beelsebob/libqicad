@@ -11,7 +11,7 @@ namespace {
     /// Parse strictly and expect a failure with `code` whose message begins
     /// with `path` (a JSON Pointer).
     void expectError(const std::string& text, kicad::ErrorCode code, const std::string& path) {
-        const auto result = kicad::parseProject(text);
+        const auto result = kicad::Project::parse(text);
         if (result) {
             test::fail(__FILE__, __LINE__, "expected failure for: " + text);
             return;
@@ -28,16 +28,16 @@ namespace {
 }  // namespace
 
 TEST_CASE("validation: syntax and structure") {
-    const auto badJson = kicad::parseProject("{\"meta\": ");
+    const auto badJson = kicad::Project::parse("{\"meta\": ");
     REQUIRE(!badJson);
     CHECK(badJson.error().code == kicad::ErrorCode::InvalidJson);
 
-    const auto arrayRoot = kicad::parseProject("[]");
+    const auto arrayRoot = kicad::Project::parse("[]");
     REQUIRE(!arrayRoot);
     CHECK(arrayRoot.error().code == kicad::ErrorCode::TypeMismatch);
 
     // Lenient mode does not relax structural failures.
-    const auto lenientRoot = kicad::parseProject("42", kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    const auto lenientRoot = kicad::Project::parse("42", kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE(!lenientRoot);
     CHECK(lenientRoot.error().code == kicad::ErrorCode::TypeMismatch);
 
@@ -134,9 +134,9 @@ TEST_CASE("validation: lenient mode collects diagnostics and preserves values") 
         "net_settings": {"classes": [{"name": "Default"}, {"priority": 3}, {"name": "B", "clearance": "x"}]},
         "board": {"design_settings": {"track_widths": [0.2, "bad", 0.3]}}
     })";
-    CHECK(!kicad::parseProject(text).has_value());
+    CHECK(!kicad::Project::parse(text).has_value());
 
-    const auto result = kicad::parseProject(text, kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    const auto result = kicad::Project::parse(text, kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(result);
     CHECK_EQ(result->diagnostics.size(), 4U);
     const kicad::Project& p = result->value;
@@ -152,19 +152,19 @@ TEST_CASE("validation: lenient mode collects diagnostics and preserves values") 
     CHECK_EQ(p.board()->designSettings->trackWidths.size(), 2U);
 
     // Strict writing refuses the preserved invalid values; lenient writing keeps them.
-    const auto strict = kicad::serializeProject(p);
+    const auto strict = p.serialize();
     REQUIRE(!strict);
     CHECK(strict.error().code == kicad::ErrorCode::TypeMismatch);
-    const auto lenient = kicad::projectToJson(p, kicad::WriteOptions{.validation = kicad::Validation::Lenient});
+    const auto lenient = p.toJson(kicad::WriteOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(lenient);
     CHECK((*lenient)["schematic"]["drawing"]["junction_size_choice"] == "9");
 
-    const auto problems = kicad::validateProject(p);
+    const auto problems = p.validate();
     CHECK_EQ(problems.size(), 2U);
 }
 
 TEST_CASE("validation: lenient mode reports duplicate keys") {
-    const auto result = kicad::parseProject(R"({"text_variables": {"A": "1", "A": "2"}})", kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    const auto result = kicad::Project::parse(R"({"text_variables": {"A": "1", "A": "2"}})", kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(result);
     REQUIRE(result->diagnostics.size() == 1);
     CHECK(result->diagnostics[0].code == kicad::ErrorCode::DuplicateKey);
@@ -177,11 +177,11 @@ TEST_CASE("validation: writer rejects invalid models") {
         p.netSettings()->classes = std::vector<kicad::project::NetClass>(2);
         p.netSettings()->classes.at(0).name = "Default";
         p.netSettings()->classes.at(1).name = "Default";
-        const auto r = kicad::serializeProject(p);
+        const auto r = p.serialize();
         REQUIRE(!r);
         CHECK(r.error().code == kicad::ErrorCode::DuplicateEntry);
         CHECK(r.error().message.starts_with("/net_settings/classes:"));
-        CHECK_EQ(kicad::validateProject(p).size(), 1U);
+        CHECK_EQ(p.validate().size(), 1U);
     }
     {
         kicad::Project p;
@@ -189,7 +189,7 @@ TEST_CASE("validation: writer rejects invalid models") {
         p.board()->viewports = std::vector<kicad::project::Viewport>(1);
         p.board()->viewports.at(0).x = std::numeric_limits<double>::quiet_NaN();
         // Non-finite numbers cannot be written even leniently.
-        const auto r = kicad::serializeProject(p, kicad::WriteOptions{.validation = kicad::Validation::Lenient});
+        const auto r = p.serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient});
         REQUIRE(!r);
         CHECK(r.error().code == kicad::ErrorCode::OutOfRange);
         CHECK(r.error().message.starts_with("/board/viewports/0/x:"));
@@ -197,7 +197,7 @@ TEST_CASE("validation: writer rejects invalid models") {
     {
         kicad::Project p;
         p.textVariables() = kicad::StringMap{{"A", std::string("\xC3\x28")}};
-        const auto r = kicad::serializeProject(p, kicad::WriteOptions{.validation = kicad::Validation::Lenient});
+        const auto r = p.serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient});
         REQUIRE(!r);
         CHECK(r.error().code == kicad::ErrorCode::InvalidEncoding);
     }
@@ -209,7 +209,7 @@ TEST_CASE("validation: writer rejects invalid models") {
         a.conditions = std::vector{c, c};
         p.componentClassSettings() = kicad::project::ComponentClassSettings{};
         p.componentClassSettings()->assignments = std::vector{a};
-        const auto r = kicad::serializeProject(p);
+        const auto r = p.serialize();
         REQUIRE(!r);
         CHECK(r.error().code == kicad::ErrorCode::DuplicateEntry);
     }
@@ -217,7 +217,7 @@ TEST_CASE("validation: writer rejects invalid models") {
         kicad::Project p;
         p.netSettings() = kicad::project::NetSettings{};
         p.netSettings()->extra = kicad::Json::array();
-        const auto r = kicad::serializeProject(p);
+        const auto r = p.serialize();
         REQUIRE(!r);
         CHECK(r.error().code == kicad::ErrorCode::TypeMismatch);
     }
@@ -227,32 +227,32 @@ TEST_CASE("validation: writer rejects invalid models") {
         p.board()->designSettings = kicad::project::DesignSettings{};
         p.board()->designSettings->rules = kicad::project::DesignRules{};
         p.board()->designSettings->rules->minLimits["clearance"] = 0.1;
-        const auto r = kicad::serializeProject(p);
+        const auto r = p.serialize();
         REQUIRE(!r);
         CHECK(r.error().code == kicad::ErrorCode::InvalidValue);
     }
     {
-        const auto r = kicad::serializeProject(kicad::Project{}, kicad::WriteOptions{.indent = 99});
+        const auto r = kicad::Project{}.serialize(kicad::WriteOptions{.indent = 99});
         REQUIRE(!r);
         CHECK(r.error().code == kicad::ErrorCode::InvalidArgument);
     }
 }
 
 TEST_CASE("validation: version handling on write") {
-    const auto newer = kicad::parseProject(R"({"meta": {"version": 5}})");
+    const auto newer = kicad::Project::parse(R"({"meta": {"version": 5}})");
     REQUIRE_OK(newer);  // Newer files can be read...
-    const auto refused = kicad::serializeProject(*newer);
+    const auto refused = newer->serialize();
     REQUIRE(!refused);  // ...but not written back without permission.
     CHECK(refused.error().code == kicad::ErrorCode::UnsupportedVersion);
-    CHECK(kicad::serializeProject(*newer, kicad::WriteOptions{.allowVersionDowngrade = true}).has_value());
+    CHECK(newer->serialize(kicad::WriteOptions{.allowVersionDowngrade = true}).has_value());
 
-    const auto newerGroup = kicad::parseProject(R"({"meta": {"version": 4}, "net_settings": {"meta": {"version": 6}}})");
+    const auto newerGroup = kicad::Project::parse(R"({"meta": {"version": 4}, "net_settings": {"meta": {"version": 6}}})");
     REQUIRE_OK(newerGroup);
-    const auto groupRefused = kicad::serializeProject(*newerGroup);
+    const auto groupRefused = newerGroup->serialize();
     REQUIRE(!groupRefused);
     CHECK(groupRefused.error().code == kicad::ErrorCode::UnsupportedVersion);
     CHECK(groupRefused.error().message.starts_with("/net_settings/meta/version:"));
-    const auto downgraded = kicad::projectToJson(*newerGroup, kicad::WriteOptions{.allowVersionDowngrade = true});
+    const auto downgraded = newerGroup->toJson(kicad::WriteOptions{.allowVersionDowngrade = true});
     REQUIRE_OK(downgraded);
     CHECK((*downgraded)["net_settings"]["meta"]["version"] == kicad::project::versions::netSettings);
 }
@@ -260,7 +260,7 @@ TEST_CASE("validation: version handling on write") {
 TEST_CASE("validation: values are not range-checked beyond the specification") {
     // Numbers, UUID-like strings and layer names are kept as written;
     // applications diagnose or clamp them when they use them.
-    const auto project = kicad::parseProject(R"({
+    const auto project = kicad::Project::parse(R"({
         "meta": {"version": -1},
         "sheets": [["not-a-uuid", "Root"]],
         "erc": {"pin_map": [[3,0,0,0,0,0,0,0,0,0,0,-1],[0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0],
@@ -285,7 +285,7 @@ TEST_CASE("validation: values are not range-checked beyond the specification") {
     CHECK(static_cast<std::int64_t>((*project->erc()->pinMap)[0][0]) == 3);
     CHECK(static_cast<std::int64_t>(*(project->tuningProfiles()->tuningProfilesImpedanceGeometric)[0].type) == 7);
     // The writer retains everything, including the root version.
-    const auto json = kicad::projectToJson(*project);
+    const auto json = project->toJson();
     REQUIRE_OK(json);
     CHECK((*json)["net_settings"]["classes"][0]["clearance"] == -0.1);
     CHECK((*json)["schematic"]["drawing"]["junction_size_choice"] == 9);
@@ -296,8 +296,8 @@ TEST_CASE("validation: values are not range-checked beyond the specification") {
 
 TEST_CASE("validation: non-object, non-null net_settings maps are preserved in lenient mode") {
     const std::string text = R"({"meta": {"version": 4}, "net_settings": {"net_colors": null, "netclass_assignments": [], "net_chain_classes": {"c": "x"}}})";
-    CHECK(!kicad::parseProject(text).has_value());
-    const auto result = kicad::parseProject(text, kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    CHECK(!kicad::Project::parse(text).has_value());
+    const auto result = kicad::Project::parse(text, kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(result);
     CHECK_EQ(result->diagnostics.size(), 1U);
     const auto& net = *result->value.netSettings();
@@ -305,7 +305,7 @@ TEST_CASE("validation: non-object, non-null net_settings maps are preserved in l
     CHECK(!net.netclassAssignments.has_value());  // no assignments
     CHECK(net.extra.at("netclass_assignments") == kicad::Json::array());
 
-    const auto json = kicad::projectToJson(result->value, kicad::WriteOptions{.validation = kicad::Validation::Lenient});
+    const auto json = result->value.toJson(kicad::WriteOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(json);
     CHECK(*json == kicad::Json::parse(text));
 }

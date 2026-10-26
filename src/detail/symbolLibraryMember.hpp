@@ -16,10 +16,10 @@
 
 namespace kicad::detail {
 
-    /// As readSymbolLibrary.
+    /// As SymbolLibrary::read.
     Result<ReadResult<SymbolLibrary>> readSymbolLibraryMember(const std::filesystem::path& path, const ReadOptions& options);
 
-    /// The refusal writeSymbolLibrary gives for overwriting `path`, if any: an
+    /// The refusal SymbolLibrary::write gives for overwriting `path`, if any: an
     /// existing library declaring a newer format version, unless downgrading is
     /// allowed.
     std::optional<Error> checkSymbolLibraryOverwrite(const std::filesystem::path& path, bool allowDowngrade);
@@ -28,7 +28,7 @@ namespace kicad::detail {
     /// out like the member file already there (see detail/layout.hpp).
     std::string symbolLibraryMemberText(const std::filesystem::path& path, std::string canonical, const WriteOptions& options);
 
-    /// As validateSymbolLibrary.
+    /// As SymbolLibrary::validate.
     std::vector<Error> validateSymbolLibraryMember(const SymbolLibrary& library);
 
 }  // namespace kicad::detail

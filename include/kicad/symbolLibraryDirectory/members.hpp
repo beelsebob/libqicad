@@ -46,7 +46,7 @@ namespace kicad::symbolLibraryDirectory {
     };
 
     /// A member that could not be read (lenient reading only).  Its file is never
-    /// rewritten or deleted by writeSymbolLibraryDirectory, and no other
+    /// rewritten or deleted by SymbolLibraryDirectory::write, and no other
     /// member may be stored under its name.
     struct MemberFailure {
         std::string fileName;

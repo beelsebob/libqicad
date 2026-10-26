@@ -20,6 +20,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -34,6 +35,8 @@
 #include "kicad/unrecognized.hpp"
 
 namespace kicad {
+
+    class SymbolLibraryDirectory;
 
     /// The stroke width of a library-symbol shape that has no `stroke` (6 mil,
     /// with type `default`), in a library or a schematic's cache: supplied when
@@ -110,6 +113,46 @@ namespace kicad {
         [[nodiscard]] const symbolLibrary::Legacy& _legacy() const noexcept { return _legacyFields; }
 
         [[nodiscard]] symbolLibrary::Legacy& _legacy() noexcept { return _legacyFields; }
+
+        // --- reading and writing --------------------------------------------------
+        //
+        // Versions up to symbolLibrary::versions::current are read, older ones converted where
+        // the specification defines a conversion (conversions it requires but does
+        // not define are recorded in SymbolLibrary::upgradeBlockers, which make
+        // writing fail).  A newer version fails strictly and is read with a
+        // diagnostic in lenient mode.  Writing always declares symbolLibrary::versions::current.
+
+        [[nodiscard]] static Result<SymbolLibrary> parse(std::string_view text);
+        [[nodiscard]] static Result<ReadResult<SymbolLibrary>> parse(std::string_view text, const ReadOptions& options);
+
+        /// Read a file whose name ends in ".kicad_sym".
+        [[nodiscard]] static Result<SymbolLibrary> read(const std::filesystem::path& path);
+        [[nodiscard]] static Result<ReadResult<SymbolLibrary>> read(const std::filesystem::path& path, const ReadOptions& options);
+        [[nodiscard]] Result<std::string> serialize(const WriteOptions& options = {}) const;
+
+        /// Write atomically to a file whose name ends in ".kicad_sym".  An existing
+        /// file declaring a newer format version is not overwritten unless options
+        /// allow the downgrade.
+        [[nodiscard]] Result<void> write(const std::filesystem::path& path, const WriteOptions& options = {}) const;
+
+        /// Every problem strict writing would report for this SymbolLibrary.
+        [[nodiscard]] std::vector<Error> validate() const;
+
+        /// A member's document as SymbolLibraryDirectory::write writes it.  As
+        /// SymbolLibrary::serialize, except that a derived symbol's parent need not
+        /// be in the member: check the whole library with
+        /// SymbolLibraryDirectory::validate.
+        [[nodiscard]] Result<std::string> serializeAsMember(const WriteOptions& options = {}) const;
+
+        /// A packed library split into members, one per symbol, named with
+        /// symbolLibraryMemberFileName.  Comments and kept material between
+        /// symbols go with the symbol that follows them (after the last symbol, with
+        /// that one), comments outside the root with the first and last members, and
+        /// the version and upgrade blockers with every member.  Refused, with
+        /// ErrorCode::DuplicateEntry, when two symbols map to the same file name,
+        /// and with ErrorCode::ConversionRefused when the library holds kept
+        /// material but no symbol to store it with.
+        [[nodiscard]] Result<SymbolLibraryDirectory> unpack() const;
 
         friend bool operator==(const SymbolLibrary&, const SymbolLibrary&) = default;
 

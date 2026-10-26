@@ -18,8 +18,8 @@
 #include "detail/paths.hpp"
 #include "detail/reader.hpp"
 #include "detail/writer.hpp"
-#include "kicad/io.hpp"
 #include "kicad/jobset.hpp"
+#include "kicad/kicad.hpp"
 
 namespace kicad {
     namespace {
@@ -291,7 +291,7 @@ namespace kicad {
 
     }  // namespace
 
-    Result<ReadResult<Jobset>> jobsetFromJson(const Json& document, const ReadOptions& options) {
+    Result<ReadResult<Jobset>> Jobset::fromJson(const Json& document, const ReadOptions& options) {
         if (!document.is_object()) {
             return std::unexpected(Error{ErrorCode::TypeMismatch, displayPath("") + ": expected an object, found " + describe(document)});
         }
@@ -318,7 +318,7 @@ namespace kicad {
         return ReadResult<Jobset>{std::move(out), ctx.takeDiagnostics()};
     }
 
-    Result<ReadResult<Jobset>> parseJobset(std::string_view text, const ReadOptions& options) {
+    Result<ReadResult<Jobset>> Jobset::parse(std::string_view text, const ReadOptions& options) {
         ParseContext ctx(options.validation);
         // Jobsets are plain JSON: comments are a syntax error.
         auto document = parseJsonText(text, ctx, /*allowComments=*/false);
@@ -329,7 +329,7 @@ namespace kicad {
             return std::unexpected(*ctx.fatal());
         }
         auto diagnostics = ctx.takeDiagnostics();
-        auto result = jobsetFromJson(*document, options);
+        auto result = Jobset::fromJson(*document, options);
         if (!result) {
             return result;
         }
@@ -338,15 +338,15 @@ namespace kicad {
         return result;
     }
 
-    Result<Jobset> parseJobset(std::string_view text) {
-        auto result = parseJobset(text, ReadOptions{});
+    Result<Jobset> Jobset::parse(std::string_view text) {
+        auto result = Jobset::parse(text, ReadOptions{});
         if (!result) {
             return std::unexpected(std::move(result.error()));
         }
         return std::move(result->value);
     }
 
-    Result<ReadResult<Jobset>> readJobset(const std::filesystem::path& path, const ReadOptions& options) {
+    Result<ReadResult<Jobset>> Jobset::read(const std::filesystem::path& path, const ReadOptions& options) {
         if (path.extension() != extension) {
             return std::unexpected(Error{ErrorCode::InvalidFileName, quoted(path) + ": file name must end in \"" + std::string(extension) + "\""});
         }
@@ -354,15 +354,15 @@ namespace kicad {
         if (!text) {
             return std::unexpected(text.error());
         }
-        auto result = parseJobset(*text, options);
+        auto result = Jobset::parse(*text, options);
         if (!result) {
             return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
         }
         return result;
     }
 
-    Result<Jobset> readJobset(const std::filesystem::path& path) {
-        auto result = readJobset(path, ReadOptions{});
+    Result<Jobset> Jobset::read(const std::filesystem::path& path) {
+        auto result = Jobset::read(path, ReadOptions{});
         if (!result) {
             return std::unexpected(std::move(result.error()));
         }
@@ -504,7 +504,8 @@ namespace kicad {
 
     }  // namespace
 
-    Result<Json> jobsetToJson(const Jobset& jobset, const WriteOptions& options) {
+    Result<Json> Jobset::toJson(const WriteOptions& options) const {
+        const auto& jobset = *this;
         if (auto error = checkWriteOptions(options)) {
             return std::unexpected(*error);
         }
@@ -519,7 +520,7 @@ namespace kicad {
             return std::unexpected(*error);
         }
         if (options.validation == Validation::Strict) {
-            if (auto reread = jobsetFromJson(*document, ReadOptions{}); !reread) {
+            if (auto reread = Jobset::fromJson(*document, ReadOptions{}); !reread) {
                 return std::unexpected(reread.error());
             }
             if (auto problems = canonicalProblems(jobset); !problems.empty()) {
@@ -529,24 +530,26 @@ namespace kicad {
         return document;
     }
 
-    Result<std::string> serializeJobset(const Jobset& jobset, const WriteOptions& options) {
-        auto document = jobsetToJson(jobset, options);
+    Result<std::string> Jobset::serialize(const WriteOptions& options) const {
+        const auto& jobset = *this;
+        auto document = jobset.toJson(options);
         if (!document) {
             return std::unexpected(document.error());
         }
         return dumpDocument(*document, options.indent);
     }
 
-    Result<void> writeJobset(const std::filesystem::path& path, const Jobset& jobset, const WriteOptions& options) {
+    Result<void> Jobset::write(const std::filesystem::path& path, const WriteOptions& options) const {
+        const auto& jobset = *this;
         if (path.extension() != extension) {
             return std::unexpected(Error{ErrorCode::InvalidFileName, quoted(path) + ": file name must end in \"" + std::string(extension) + "\""});
         }
-        auto text = serializeJobset(jobset, options);
+        auto text = jobset.serialize(options);
         if (!text) {
             return std::unexpected(text.error());
         }
         const auto existingVersion = [](const fs::path& p) -> std::optional<std::int64_t> {
-            const auto existing = readJobset(p, ReadOptions{.validation = Validation::Lenient});
+            const auto existing = Jobset::read(p, ReadOptions{.validation = Validation::Lenient});
             return existing ? std::optional(existing->value.version()) : std::nullopt;
         };
         if (auto error = detail::existingVersionProblem(path, "jobset", "schema", jobset::versions::current, options.allowVersionDowngrade, existingVersion)) {
@@ -555,11 +558,12 @@ namespace kicad {
         // An ordinary save keeps the existing file's layout.
         const std::string written =
             detail::layout::preservingText(path, std::move(*text), options, detail::layout::jsonSyntax(false),
-                                           detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return parseJobset(t, o); }));
+                                           detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return Jobset::parse(t, o); }));
         return writeFileAtomically(path, written);
     }
 
-    std::vector<Error> validateJobset(const Jobset& jobset) {
+    std::vector<Error> Jobset::validate() const {
+        const auto& jobset = *this;
         std::vector<Error> problems;
         if (auto error = versionProblem(jobset, false)) {
             problems.push_back(*error);
@@ -572,7 +576,7 @@ namespace kicad {
         if (auto error = checkRepresentable(*document)) {
             problems.push_back(*error);
         }
-        if (auto reread = jobsetFromJson(*document, ReadOptions{.validation = Validation::Lenient})) {
+        if (auto reread = Jobset::fromJson(*document, ReadOptions{.validation = Validation::Lenient})) {
             problems.insert(problems.end(), reread->diagnostics.begin(), reread->diagnostics.end());
         } else {
             problems.push_back(reread.error());

@@ -2,6 +2,7 @@
 // apply.
 #pragma once
 
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -38,6 +39,15 @@ namespace kicad::designBlock {
 
         /// The value of the field named exactly `name`, or nullptr.
         [[nodiscard]] const std::string* field(std::string_view name) const;
+
+        // --- reading and writing --------------------------------------------------
+
+        [[nodiscard]] static Result<Metadata> parse(std::string_view text);
+        [[nodiscard]] static Result<ReadResult<Metadata>> parse(std::string_view text, const ReadOptions& options);
+        [[nodiscard]] Result<std::string> serialize(const WriteOptions& options = {}) const;
+
+        /// Every problem strict writing would report for this metadata.
+        [[nodiscard]] std::vector<Error> validate() const;
 
         friend bool operator==(const Metadata&, const Metadata&) = default;
     };

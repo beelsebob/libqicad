@@ -17,7 +17,7 @@
 #include "detail/reader.hpp"
 #include "detail/writer.hpp"
 #include "kicad/databaseLibrary.hpp"
-#include "kicad/io.hpp"
+#include "kicad/kicad.hpp"
 
 namespace kicad {
     namespace {
@@ -257,7 +257,7 @@ namespace kicad {
 
     }  // namespace
 
-    Result<ReadResult<DatabaseLibrary>> databaseLibraryFromJson(const Json& document, const ReadOptions& options) {
+    Result<ReadResult<DatabaseLibrary>> DatabaseLibrary::fromJson(const Json& document, const ReadOptions& options) {
         if (!document.is_object()) {
             return std::unexpected(Error{ErrorCode::TypeMismatch, displayPath("") + ": expected an object, found " + describe(document)});
         }
@@ -294,7 +294,7 @@ namespace kicad {
         return ReadResult<DatabaseLibrary>{std::move(out), ctx.takeDiagnostics()};
     }
 
-    Result<ReadResult<DatabaseLibrary>> parseDatabaseLibrary(std::string_view text, const ReadOptions& options) {
+    Result<ReadResult<DatabaseLibrary>> DatabaseLibrary::parse(std::string_view text, const ReadOptions& options) {
         ParseContext ctx(options.validation);
         // Readers accept // and /* */ comments; the writer never emits them.
         auto document = parseJsonText(text, ctx);
@@ -305,7 +305,7 @@ namespace kicad {
             return std::unexpected(*ctx.fatal());
         }
         auto diagnostics = ctx.takeDiagnostics();
-        auto result = databaseLibraryFromJson(*document, options);
+        auto result = DatabaseLibrary::fromJson(*document, options);
         if (!result) {
             return result;
         }
@@ -314,15 +314,15 @@ namespace kicad {
         return result;
     }
 
-    Result<DatabaseLibrary> parseDatabaseLibrary(std::string_view text) {
-        auto result = parseDatabaseLibrary(text, ReadOptions{});
+    Result<DatabaseLibrary> DatabaseLibrary::parse(std::string_view text) {
+        auto result = DatabaseLibrary::parse(text, ReadOptions{});
         if (!result) {
             return std::unexpected(std::move(result.error()));
         }
         return std::move(result->value);
     }
 
-    Result<ReadResult<DatabaseLibrary>> readDatabaseLibrary(const std::filesystem::path& path, const ReadOptions& options) {
+    Result<ReadResult<DatabaseLibrary>> DatabaseLibrary::read(const std::filesystem::path& path, const ReadOptions& options) {
         if (path.extension() != extension) {
             return std::unexpected(Error{ErrorCode::InvalidFileName, quoted(path) + ": file name must end in \"" + std::string(extension) + "\""});
         }
@@ -330,15 +330,15 @@ namespace kicad {
         if (!text) {
             return std::unexpected(text.error());
         }
-        auto result = parseDatabaseLibrary(*text, options);
+        auto result = DatabaseLibrary::parse(*text, options);
         if (!result) {
             return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
         }
         return result;
     }
 
-    Result<DatabaseLibrary> readDatabaseLibrary(const std::filesystem::path& path) {
-        auto result = readDatabaseLibrary(path, ReadOptions{});
+    Result<DatabaseLibrary> DatabaseLibrary::read(const std::filesystem::path& path) {
+        auto result = DatabaseLibrary::read(path, ReadOptions{});
         if (!result) {
             return std::unexpected(std::move(result.error()));
         }
@@ -510,7 +510,8 @@ namespace kicad {
 
     }  // namespace
 
-    Result<Json> databaseLibraryToJson(const DatabaseLibrary& library, const WriteOptions& options) {
+    Result<Json> DatabaseLibrary::toJson(const WriteOptions& options) const {
+        const auto& library = *this;
         if (auto error = checkWriteOptions(options)) {
             return std::unexpected(*error);
         }
@@ -525,7 +526,7 @@ namespace kicad {
             return std::unexpected(*error);
         }
         if (options.validation == Validation::Strict) {
-            if (auto reread = databaseLibraryFromJson(*document, ReadOptions{}); !reread) {
+            if (auto reread = DatabaseLibrary::fromJson(*document, ReadOptions{}); !reread) {
                 return std::unexpected(reread.error());
             }
             if (auto problems = canonicalProblems(library); !problems.empty()) {
@@ -535,24 +536,26 @@ namespace kicad {
         return document;
     }
 
-    Result<std::string> serializeDatabaseLibrary(const DatabaseLibrary& library, const WriteOptions& options) {
-        auto document = databaseLibraryToJson(library, options);
+    Result<std::string> DatabaseLibrary::serialize(const WriteOptions& options) const {
+        const auto& library = *this;
+        auto document = library.toJson(options);
         if (!document) {
             return std::unexpected(document.error());
         }
         return dumpDocument(*document, options.indent);
     }
 
-    Result<void> writeDatabaseLibrary(const std::filesystem::path& path, const DatabaseLibrary& library, const WriteOptions& options) {
+    Result<void> DatabaseLibrary::write(const std::filesystem::path& path, const WriteOptions& options) const {
+        const auto& library = *this;
         if (path.extension() != extension) {
             return std::unexpected(Error{ErrorCode::InvalidFileName, quoted(path) + ": file name must end in \"" + std::string(extension) + "\""});
         }
-        auto text = serializeDatabaseLibrary(library, options);
+        auto text = library.serialize(options);
         if (!text) {
             return std::unexpected(text.error());
         }
         const auto existingVersion = [](const fs::path& p) -> std::optional<std::int64_t> {
-            const auto existing = readDatabaseLibrary(p, ReadOptions{.validation = Validation::Lenient});
+            const auto existing = DatabaseLibrary::read(p, ReadOptions{.validation = Validation::Lenient});
             return existing ? std::optional(existing->value.version()) : std::nullopt;
         };
         if (auto error = detail::existingVersionProblem(path, "database library", "schema", databaseLibrary::versions::current, options.allowVersionDowngrade,
@@ -560,13 +563,14 @@ namespace kicad {
             return std::unexpected(*error);
         }
         // An ordinary save keeps the existing file's layout.
-        const std::string written =
-            detail::layout::preservingText(path, std::move(*text), options, detail::layout::jsonSyntax(true),
-                                           detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return parseDatabaseLibrary(t, o); }));
+        const std::string written = detail::layout::preservingText(
+            path, std::move(*text), options, detail::layout::jsonSyntax(true),
+            detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return DatabaseLibrary::parse(t, o); }));
         return writeFileAtomically(path, written);
     }
 
-    std::vector<Error> validateDatabaseLibrary(const DatabaseLibrary& library) {
+    std::vector<Error> DatabaseLibrary::validate() const {
+        const auto& library = *this;
         std::vector<Error> problems;
         if (auto error = versionProblem(library, false)) {
             problems.push_back(*error);
@@ -579,7 +583,7 @@ namespace kicad {
         if (auto error = checkRepresentable(*document)) {
             problems.push_back(*error);
         }
-        if (auto reread = databaseLibraryFromJson(*document, ReadOptions{.validation = Validation::Lenient})) {
+        if (auto reread = DatabaseLibrary::fromJson(*document, ReadOptions{.validation = Validation::Lenient})) {
             problems.insert(problems.end(), reread->diagnostics.begin(), reread->diagnostics.end());
         } else {
             problems.push_back(reread.error());

@@ -6,7 +6,7 @@
 #include <variant>
 
 #include "detail/writer.hpp"
-#include "kicad/io.hpp"
+#include "kicad/kicad.hpp"
 #include "kicad/project.hpp"
 
 // Encoders live in kicad::detail (the namespace of WriteContext) so that the
@@ -678,7 +678,8 @@ namespace kicad::detail {
 
 namespace kicad {
 
-    Result<Json> projectToJson(const Project& project, const WriteOptions& options) {
+    Result<Json> Project::toJson(const WriteOptions& options) const {
+        const auto& project = *this;
         if (auto error = detail::checkWriteOptions(options)) {
             return std::unexpected(*error);
         }
@@ -690,7 +691,7 @@ namespace kicad {
             return std::unexpected(*error);
         }
         if (options.validation == Validation::Strict) {
-            auto reread = projectFromJson(*document, ReadOptions{.validation = Validation::Strict});
+            auto reread = Project::fromJson(*document, ReadOptions{.validation = Validation::Strict});
             if (!reread) {
                 return std::unexpected(reread.error());
             }
@@ -698,7 +699,8 @@ namespace kicad {
         return document;
     }
 
-    std::vector<Error> validateProject(const Project& project) {
+    std::vector<Error> Project::validate() const {
+        const auto& project = *this;
         std::vector<Error> problems;
         const auto add = [&](Error error) {
             if (std::find(problems.begin(), problems.end(), error) == problems.end()) {
@@ -718,7 +720,7 @@ namespace kicad {
         if (auto error = detail::checkRepresentable(*document)) {
             add(*error);
         }
-        auto reread = projectFromJson(*document, ReadOptions{.validation = Validation::Lenient});
+        auto reread = Project::fromJson(*document, ReadOptions{.validation = Validation::Lenient});
         if (!reread) {
             add(reread.error());
         } else {
