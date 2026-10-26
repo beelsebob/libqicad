@@ -128,12 +128,12 @@ namespace kicad {
         /// Database libraries (.kicad_dbl) only: omit `source.password`, which is
         /// sensitive, even when the descriptor holds one.
         bool omit_database_password = false;
-        /// Footprint-library files (.kicad_mod) only: also write the members that
-        /// describe a footprint placed on a board or a particular copy of it
-        /// (placement transform, `placed`, schematic path and sheet data, net,
+        /// Footprint-library files (.kicad_mod) only: also write the members of a
+        /// footprint that belong to a particular copy of it on a board (net,
         /// pin-function and pin-type assignments, UUIDs not referenced by a group,
         /// and a `library:` prefix on its name).  By default they are omitted, as
-        /// in KiCad's standard library serialization.
+        /// in KiCad's standard library serialization.  The placement itself is
+        /// not part of a footprint (see board::FootprintInstance).
         bool keep_board_instance_data = false;
     };
 

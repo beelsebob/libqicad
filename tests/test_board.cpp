@@ -91,30 +91,30 @@ TEST_CASE("board: full fixture parses with typed values") {
     CHECK_EQ(b.leading_comments().size(), 1U);
     CHECK_EQ(b.trailing_comments().size(), 1U);
 
-    const auto footprints = all_of<kicad::board::Footprint>(b.items());
+    const auto footprints = all_of<kicad::board::FootprintInstance>(b.items());
     REQUIRE(footprints.size() == 1U);
     const auto& fp = footprints[0];
-    CHECK_EQ(fp.lib_id, std::string("Resistor_SMD:R_0603"));
+    CHECK_EQ(fp.footprint.lib_id(), std::string("Resistor_SMD:R_0603"));
     REQUIRE(fp.transform.has_value());
     CHECK_EQ(fp.transform->rotate, 90.0);
-    CHECK((*fp.attributes == kicad::StringList{"smd", "future_attr"}));
-    const auto props = all_of<kicad::board::FootprintProperty>(fp.items);
+    CHECK((*fp.footprint.attributes() == kicad::StringList{"smd", "future_attr"}));
+    const auto props = all_of<kicad::board::FootprintProperty>(fp.footprint.items());
     REQUIRE(props.size() == 2U);
     CHECK_EQ(props[1].value, std::string("10k"));
     CHECK_EQ(*props[1].attributes.hide, true);
     CHECK(*props[1].attributes.effects->font.bold);
     CHECK(props[1].attributes.effects->justify->horizontal == kicad::HorizontalJustify::Left);
     CHECK(props[1].attributes.effects->justify->vertical == kicad::VerticalJustify::Bottom);
-    const auto texts = all_of<kicad::board::FootprintText>(fp.items);
+    const auto texts = all_of<kicad::board::FootprintText>(fp.footprint.items());
     REQUIRE(texts.size() == 1U);
     CHECK(texts[0].role == kicad::board::TextRole::User);
     CHECK_EQ(*texts[0].attributes.effects->font.face, std::string("KiCad Font"));
     CHECK_EQ(*texts[0].attributes.effects->font.height, 0.4);
-    const auto graphics = all_of<kicad::board::Graphic>(fp.items);
+    const auto graphics = all_of<kicad::board::Graphic>(fp.footprint.items());
     REQUIRE(graphics.size() == 2U);
     CHECK(graphics[1].stroke->type == kicad::StrokeType::DashDot);
     CHECK(graphics[1].fill->type == kicad::board::FillType::No);
-    const auto pads = all_of<kicad::board::Pad>(fp.items);
+    const auto pads = all_of<kicad::board::Pad>(fp.footprint.items());
     REQUIRE(pads.size() == 2U);
     CHECK(pads[0].shape == kicad::board::PadShape::RoundRect);
     CHECK_EQ(pads[0].net->name, std::string("GND"));
@@ -125,15 +125,15 @@ TEST_CASE("board: full fixture parses with typed values") {
     CHECK_EQ(pads[1].drill->offset->x, 0.1);
     CHECK(pads[1].chamfer->top_left && pads[1].chamfer->bottom_right && !pads[1].chamfer->top_right);
     CHECK_EQ(*pads[1].at->angle, 90.0);
-    const auto models = all_of<kicad::board::Model3D>(fp.items);
+    const auto models = all_of<kicad::board::Model3D>(fp.footprint.items());
     REQUIRE(models.size() == 1U);
     CHECK_EQ(models[0].path, std::string("${KICAD_3DMODEL_DIR}/R_0603.wrl"));
     CHECK((*models[0].scale == kicad::board::Vector3{1, 1, 1}));
     // The comment inside the footprint is kept in place, before fp_text.
     bool comment_before_text = false;
-    for (std::size_t i = 0; i + 1 < fp.items.size(); ++i) {
-        if (std::holds_alternative<kicad::Comment>(fp.items[i])) {
-            comment_before_text = std::holds_alternative<kicad::board::FootprintText>(fp.items[i + 1]);
+    for (std::size_t i = 0; i + 1 < fp.footprint.items().size(); ++i) {
+        if (std::holds_alternative<kicad::Comment>(fp.footprint.items()[i])) {
+            comment_before_text = std::holds_alternative<kicad::board::FootprintText>(fp.footprint.items()[i + 1]);
         }
     }
     CHECK(comment_before_text);
@@ -251,8 +251,8 @@ TEST_CASE("board: custom pad primitives and padstacks") {
         "      (layer \"B.Cu\" (shape custom) (size 1 1) (primitives (gr_line (start 0 0) (end 1 0) (width 0.1)))))))";
     const auto b = kicad::parse_board(board(body));
     REQUIRE_OK(b);
-    const auto fp = all_of<kicad::board::Footprint>(b->items()).at(0);
-    const auto pad = all_of<kicad::board::Pad>(fp.items).at(0);
+    const auto fp = all_of<kicad::board::FootprintInstance>(b->items()).at(0);
+    const auto pad = all_of<kicad::board::Pad>(fp.footprint.items()).at(0);
     REQUIRE(pad.primitives && pad.primitives->size() == 3U);
     const auto& poly = std::get<kicad::board::Graphic>((*pad.primitives)[0]);
     CHECK(poly.shape == kicad::board::GraphicShape::Poly);
@@ -281,12 +281,12 @@ TEST_CASE("board: custom pad primitives and padstacks") {
     CHECK(flat.find("(padstack (mode front_inner_back) (layer \"Inner\" (shape roundrect) (size 0.8 0.8) (offset 0.1 0)") != std::string::npos);
     const auto again = kicad::parse_board(*out);
     REQUIRE_OK(again);
-    CHECK((all_of<kicad::board::Pad>(all_of<kicad::board::Footprint>(again->items()).at(0).items).at(0) == pad));
+    CHECK((all_of<kicad::board::Pad>(all_of<kicad::board::FootprintInstance>(again->items()).at(0).footprint.items()).at(0) == pad));
 
     // The simulation type is typed (and refused by the written format).
     const auto sim = kicad::parse_board(board("(footprint \"L:F\" (pad \"1\" smd rect (sim_electrical_type sink)))", "20261018"));
     REQUIRE_OK(sim);
-    CHECK(all_of<kicad::board::Pad>(all_of<kicad::board::Footprint>(sim->items()).at(0).items).at(0).sim_electrical_type ==
+    CHECK(all_of<kicad::board::Pad>(all_of<kicad::board::FootprintInstance>(sim->items()).at(0).footprint.items()).at(0).sim_electrical_type ==
           kicad::board::PadSimulationType::Sink);
     expect_error(board("(footprint \"L:F\" (pad \"1\" smd rect (padstack (mode sideways))))"), kicad::ErrorCode::InvalidValue, "sideways");
 }
@@ -394,8 +394,8 @@ TEST_CASE("board: a 2022 board is converted to the current format") {
     CHECK(b.paper()->portrait);
     CHECK_EQ(b.properties().at(0).value, std::string("a|b"));  // '|' allowed before 20240706
 
-    const auto fp = all_of<kicad::board::Footprint>(b.items()).at(0);
-    CHECK_EQ(fp.lib_id, std::string("Lib:Old"));
+    const auto fp = all_of<kicad::board::FootprintInstance>(b.items()).at(0);
+    CHECK_EQ(fp.footprint.lib_id(), std::string("Lib:Old"));
     CHECK_EQ(*fp.uuid, kicad::Uuid("5A1B2C3D"));  // from tstamp
     CHECK_EQ(*fp.locked, true);                   // bare keyword
     // (at 10 20 180) becomes a unit-scale transform.
@@ -405,16 +405,16 @@ TEST_CASE("board: a 2022 board is converted to the current format") {
     CHECK((fp.transform->scale == kicad::Point{1, 1}));
     // Text keeps its local position; its absolute legacy angle becomes
     // relative to the footprint rotation.
-    const auto texts = all_of<kicad::board::FootprintText>(fp.items);
+    const auto texts = all_of<kicad::board::FootprintText>(fp.footprint.items());
     REQUIRE(texts.size() == 2U);
     CHECK((*texts[0].attributes.at == kicad::Placement{1, 0, -180.0}));
     CHECK((*texts[1].attributes.at == kicad::Placement{0, 2, -90.0}));
     CHECK_EQ(*texts[0].attributes.hide, true);
     CHECK_EQ(*texts[0].attributes.effects->font.bold, true);
     // Other children keep their local coordinates.
-    CHECK((*all_of<kicad::board::Graphic>(fp.items).at(0).start == kicad::Point{-1, 0}));
+    CHECK((*all_of<kicad::board::Graphic>(fp.footprint.items()).at(0).start == kicad::Point{-1, 0}));
     // A footprint zone is mapped from board coordinates into the footprint frame.
-    const auto fp_zone = all_of<kicad::board::Zone>(fp.items).at(0);
+    const auto fp_zone = all_of<kicad::board::Zone>(fp.footprint.items()).at(0);
     const auto& outline = fp_zone.polygons.at(0).pts;
     REQUIRE(outline.size() == 3U);
     CHECK((std::get<kicad::Point>(outline[0]) == kicad::Point{0, 0}));
@@ -422,7 +422,7 @@ TEST_CASE("board: a 2022 board is converted to the current format") {
     CHECK((std::get<kicad::Point>(outline[2]) == kicad::Point{-2, -1}));
     CHECK_EQ(fp_zone.net->name, std::string("GND"));  // (net 1) resolved
 
-    const auto pad = all_of<kicad::board::Pad>(fp.items).at(0);
+    const auto pad = all_of<kicad::board::Pad>(fp.footprint.items()).at(0);
     CHECK_EQ(pad.net->name, std::string("GND"));  // (net 1 GND) validated
     CHECK_EQ(*pad.locked, true);                  // (locked)
     CHECK_EQ(all_of<kicad::board::Segment>(b.items()).at(0).net->name, std::string("GND"));
@@ -458,9 +458,9 @@ TEST_CASE("board: a 2022 board is converted to the current format") {
 TEST_CASE("board: a 2020 board converts page, module, legacy arcs and widths") {
     const auto parsed = kicad::parse_board(fixture("legacy_2020.kicad_pcb"));
     REQUIRE_OK(parsed);
-    CHECK_EQ(parsed->paper()->name, std::string("A4"));                      // from page
-    const auto fp = all_of<kicad::board::Footprint>(parsed->items()).at(0);  // from module
-    CHECK_EQ(fp.lib_id, std::string("Lib:Arc"));
+    CHECK_EQ(parsed->paper()->name, std::string("A4"));                              // from page
+    const auto fp = all_of<kicad::board::FootprintInstance>(parsed->items()).at(0);  // from module
+    CHECK_EQ(fp.footprint.lib_id(), std::string("Lib:Arc"));
     // Legacy (start C) (end S) (angle A): S is kept as the start, and the
     // mid and end points are S rotated about C by A/2 and A (positive is
     // clockwise on screen, since Y grows downward).
@@ -469,7 +469,7 @@ TEST_CASE("board: a 2020 board converts page, module, legacy arcs and widths") {
     CHECK((*arc.start == kicad::Point{1, 0}));
     CHECK((*arc.mid == kicad::Point{0.707107, 0.707107}));
     CHECK((*arc.end == kicad::Point{0, 1}));
-    const auto fp_arc = all_of<kicad::board::Graphic>(fp.items).at(0);
+    const auto fp_arc = all_of<kicad::board::Graphic>(fp.footprint.items()).at(0);
     CHECK((*fp_arc.start == kicad::Point{2, 0}));
     CHECK((*fp_arc.mid == kicad::Point{1.414214, -1.414214}));  // negative sweep kept signed
     CHECK((*fp_arc.end == kicad::Point{0, -2}));
@@ -525,21 +525,21 @@ TEST_CASE("board: legacy forms are selected by the declared version") {
     // version chooses how the children are read.
     const auto current_at = kicad::parse_board(board("(footprint \"L:F\" (at 1 2 90) (fp_text user \"t\" (at 0 0 90) (layer \"F.Fab\")))", "20260616"));
     REQUIRE_OK(current_at);
-    const auto current_fp = all_of<kicad::board::Footprint>(current_at->items()).at(0);
+    const auto current_fp = all_of<kicad::board::FootprintInstance>(current_at->items()).at(0);
     CHECK((current_fp.transform->translate == kicad::Point{1, 2}));
-    CHECK_EQ(*all_of<kicad::board::FootprintText>(current_fp.items).at(0).attributes.at->angle, 90.0);  // unchanged
+    CHECK_EQ(*all_of<kicad::board::FootprintText>(current_fp.footprint.items()).at(0).attributes.at->angle, 90.0);  // unchanged
     const auto legacy_transform =
         kicad::parse_board(board("(footprint \"L:F\" (transform (translate 1 2) (rotate 90) (scale 1 1)) (fp_text user \"t\" (at 0 0 90) "
                                  "(layer \"F.Fab\")))",
                                  "20250101"));
     REQUIRE_OK(legacy_transform);
-    const auto legacy_fp = all_of<kicad::board::Footprint>(legacy_transform->items()).at(0);
+    const auto legacy_fp = all_of<kicad::board::FootprintInstance>(legacy_transform->items()).at(0);
     CHECK_EQ(legacy_fp.transform->rotate, 90.0);
-    CHECK_EQ(*all_of<kicad::board::FootprintText>(legacy_fp.items).at(0).attributes.at->angle, 0.0);  // made relative
+    CHECK_EQ(*all_of<kicad::board::FootprintText>(legacy_fp.footprint.items()).at(0).attributes.at->angle, 0.0);  // made relative
     // A legacy footprint's transform is kept exactly, scale included...
     const auto scaled = kicad::parse_board(board("(footprint \"L:F\" (transform (translate 0 0) (rotate 0) (scale 2 2)))", "20250101"));
     REQUIRE_OK(scaled);
-    CHECK((all_of<kicad::board::Footprint>(scaled->items()).at(0).transform->scale == kicad::Point{2, 2}));
+    CHECK((all_of<kicad::board::FootprintInstance>(scaled->items()).at(0).transform->scale == kicad::Point{2, 2}));
     // ...but `at` placement cannot express the scale, so it is not written.
     const auto unscaled = kicad::serialize_board(scaled.value());
     REQUIRE(!unscaled);
@@ -566,9 +566,9 @@ TEST_CASE("board: footprints are written with at placement in its frame") {
     // Reading it back gives the same footprint (its own version aside).
     const auto reread = kicad::parse_board(*text);
     REQUIRE_OK(reread);
-    auto fp = all_of<kicad::board::Footprint>(b->items()).at(0);
-    fp.version.reset();
-    CHECK(all_of<kicad::board::Footprint>(reread->items()).at(0) == fp);
+    auto fp = all_of<kicad::board::FootprintInstance>(b->items()).at(0);
+    fp.footprint.version().reset();
+    CHECK(all_of<kicad::board::FootprintInstance>(reread->items()).at(0) == fp);
 
     // A footprint newer than the written format is a downgrade.
     const auto refused = kicad::serialize_board(*b);
@@ -663,10 +663,10 @@ TEST_CASE("board: a footprint's own version raises its effective version") {
         (segment (start 0 0) (end 1 0) (net 1)))",
                                                 "20201201"));
     REQUIRE_OK(newer);
-    const auto fp = all_of<kicad::board::Footprint>(newer->items()).at(0);
+    const auto fp = all_of<kicad::board::FootprintInstance>(newer->items()).at(0);
     CHECK((fp.transform->translate == kicad::Point{1, 1}));
-    CHECK((*all_of<kicad::board::Graphic>(fp.items).at(0).mid == kicad::Point{1, 1}));
-    CHECK_EQ(all_of<kicad::board::Pad>(fp.items).at(0).net->name, std::string("GND"));
+    CHECK((*all_of<kicad::board::Graphic>(fp.footprint.items()).at(0).mid == kicad::Point{1, 1}));
+    CHECK_EQ(all_of<kicad::board::Pad>(fp.footprint.items()).at(0).net->name, std::string("GND"));
     // '|' splits atoms inside the newer footprint only.
     expect_error(board("(footprint \"L:F\" (version 20260206) (descr a|b))", "20201201"), ErrorCode::InvalidDimensions, "found 3");
     CHECK(kicad::parse_board(board("(footprint \"L:F\" (descr a|b))", "20201201")).has_value());
@@ -687,11 +687,11 @@ TEST_CASE("board: legacy text boxes stay in their frame") {
                                    "20250101");
     const auto b = kicad::parse_board(text);
     REQUIRE_OK(b);
-    const auto fp = all_of<kicad::board::Footprint>(b->items()).at(0);  // typed, not verbatim
+    const auto fp = all_of<kicad::board::FootprintInstance>(b->items()).at(0);  // typed, not verbatim
     REQUIRE(fp.unresolved_frame.has_value());
     CHECK(*fp.unresolved_frame == *fp.transform);
-    CHECK_EQ(*all_of<kicad::board::FootprintText>(fp.items).at(0).attributes.at->angle, 0.0);
-    CHECK((all_of<kicad::board::ReferencePoint>(fp.items).at(0).at == kicad::Point{0, -1}));  // full inverse transform
+    CHECK_EQ(*all_of<kicad::board::FootprintText>(fp.footprint.items()).at(0).attributes.at->angle, 0.0);
+    CHECK((all_of<kicad::board::ReferencePoint>(fp.footprint.items()).at(0).at == kicad::Point{0, -1}));  // full inverse transform
     // Written with the same placement, the text box is unchanged and the
     // other children are mapped back.
     const auto out = kicad::serialize_board(*b);
@@ -703,11 +703,11 @@ TEST_CASE("board: legacy text boxes stay in their frame") {
     const auto reread = kicad::parse_board(*out);
     REQUIRE_OK(reread);
     auto expected = fp;
-    expected.version.reset();
-    CHECK(all_of<kicad::board::Footprint>(reread->items()).at(0) == expected);
+    expected.footprint.version().reset();
+    CHECK(all_of<kicad::board::FootprintInstance>(reread->items()).at(0) == expected);
     // Moved, it cannot be written.
     auto moved = *b;
-    std::get<kicad::board::Footprint>(moved.items().at(0)).transform->translate = {7, 7};
+    std::get<kicad::board::FootprintInstance>(moved.items().at(0)).transform->translate = {7, 7};
     const auto refused = kicad::serialize_board(moved);
     REQUIRE(!refused);
     CHECK(refused.error().code == ErrorCode::ConversionRefused);
@@ -721,8 +721,8 @@ TEST_CASE("board: legacy zone outlines with arcs, and unknown outline records") 
                                    "20250101");
     const auto b = kicad::parse_board(text);
     REQUIRE_OK(b);
-    const auto fp = all_of<kicad::board::Footprint>(b->items()).at(0);  // typed, not verbatim
-    const auto zones = all_of<kicad::board::Zone>(fp.items);
+    const auto fp = all_of<kicad::board::FootprintInstance>(b->items()).at(0);  // typed, not verbatim
+    const auto zones = all_of<kicad::board::Zone>(fp.footprint.items());
     REQUIRE(zones.size() == 2U);
     // Every point of an arc record gets the full inverse transform...
     CHECK((std::get<kicad::Point>(zones[0].polygons[0].pts[0]) == kicad::Point{0, -1}));
@@ -737,7 +737,7 @@ TEST_CASE("board: legacy zone outlines with arcs, and unknown outline records") 
     CHECK(test::flat(*out).find("(xy 6 5) (bezier (xy 1 1))") != std::string::npos);
     // Moved, the unknown record cannot follow.
     auto moved = *b;
-    std::get<kicad::board::Footprint>(moved.items().at(0)).transform->rotate = 0;
+    std::get<kicad::board::FootprintInstance>(moved.items().at(0)).transform->rotate = 0;
     REQUIRE(!kicad::serialize_board(moved));
 }
 
@@ -798,7 +798,7 @@ TEST_CASE("board: bold stroke-font thickness from 20260826") {
         (gr_text "c" (at 0 0) (layer "F.SilkS") (effects (font (face "Arial") (size 1 1) (thickness 0.15) bold))))";
     const auto b = kicad::parse_board(board(text, "20260826"));
     REQUIRE_OK(b);
-    const auto texts = all_of<kicad::board::FootprintText>(all_of<kicad::board::Footprint>(b->items()).at(0).items);
+    const auto texts = all_of<kicad::board::FootprintText>(all_of<kicad::board::FootprintInstance>(b->items()).at(0).footprint.items());
     CHECK_EQ(*texts.at(0).attributes.effects->font.thickness, 0.24);  // rendered width: 0.15 x 1.6
     // The KiCad stroke font named explicitly converts too.
     const auto named = kicad::parse_board(
@@ -814,7 +814,10 @@ TEST_CASE("board: bold stroke-font thickness from 20260826") {
     // Before the milestone the thickness is already the rendered width.
     const auto old = kicad::parse_board(board(text, "20260206"));
     REQUIRE_OK(old);
-    CHECK_EQ(*all_of<kicad::board::FootprintText>(all_of<kicad::board::Footprint>(old->items()).at(0).items).at(0).attributes.effects->font.thickness, 0.15);
+    CHECK_EQ(*all_of<kicad::board::FootprintText>(all_of<kicad::board::FootprintInstance>(old->items()).at(0).footprint.items())
+                  .at(0)
+                  .attributes.effects->font.thickness,
+             0.15);
 }
 
 TEST_CASE("board: unquoted atoms with a vertical bar from older content") {
@@ -1041,8 +1044,8 @@ TEST_CASE("board: writer rejects invalid models") {
         // Whatever version a board was read from, it is written as current.
         kicad::Board b = kicad::Board();
         b.version() = 20250101;
-        kicad::board::Footprint f;
-        f.lib_id = "L:F";
+        kicad::board::FootprintInstance f;
+        f.footprint.lib_id() = "L:F";
         f.transform = kicad::board::FootprintTransform{};
         b.items().emplace_back(f);
         const auto r = kicad::serialize_board(b);

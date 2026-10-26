@@ -1,59 +1,76 @@
-// Placed symbols.  The conventions of schematic.hpp apply.
+// Parts of symbol definitions (kicad::Symbol).  The conventions of schematic.hpp apply.
 #pragma once
 
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
+#include <variant>
 #include <vector>
 
 #include "kicad/common.hpp"
 #include "kicad/drawing.hpp"
-#include "kicad/schematic/instances.hpp"
+#include "kicad/embedded_files.hpp"
+#include "kicad/schematic/footprint_association.hpp"
+#include "kicad/schematic/graphic.hpp"
+#include "kicad/schematic/lib_pin.hpp"
 #include "kicad/schematic/property.hpp"
+#include "kicad/schematic/text.hpp"
+#include "kicad/unrecognized.hpp"
 
 namespace kicad::schematic {
 
-    /// `(mirror x)`, `(mirror y)` or `(mirror x y)`.
-    struct Mirror {
-        bool x = false;
-        bool y = false;
+    /// A child of a library symbol body.
+    using SymbolBodyItem = std::variant<Graphic, Text, TextBox, LibPin, Comment, Unrecognized>;
 
-        friend bool operator==(const Mirror&, const Mirror&) = default;
+    /// A nested `(symbol BODY-NAME ...)` body.  The name encodes the unit and
+    /// body style as `LIBRARY-ID_UNIT_STYLE`, where LIBRARY-ID is the complete
+    /// cached ID (library prefix included); see body_unit_and_style().  Unit 0 is
+    /// common to all units; style 1 is normal, style 2 the De Morgan alternate
+    /// when `body_styles` declares it, and later styles the declared names.
+    struct SymbolBody {
+        std::string name;
+        /// `(unit_name NAME)`: the unit's display name (typed in symbol
+        /// libraries; kept in `items` in a schematic's cache).
+        std::optional<std::string> unit_name;
+        std::vector<SymbolBodyItem> items;
+
+        friend bool operator==(const SymbolBody&, const SymbolBody&) = default;
     };
 
-    /// A placed pin: exactly `(pin NUMBER (uuid U) [(alternate NAME)])`.  The
-    /// UUID is the placed pin's own identity (library pins have none).
-    struct SymbolPin {
-        std::string number;
-        std::optional<Uuid> uuid;
-        std::optional<std::string> alternate;
-
-        friend bool operator==(const SymbolPin&, const SymbolPin&) = default;
+    enum class PowerKind {
+        Global,
+        Local
     };
 
-    /// A placed symbol.  In current files `unit`, `body_style`, the five
-    /// assembly flags and `uuid` are required; the angle must be cardinal.
-    struct Symbol {
-        std::optional<std::string> lib_name;
-        std::string lib_id;
-        Placement at;
-        std::optional<std::int64_t> unit;        ///< 0 selects common artwork.
-        std::optional<std::int64_t> body_style;  ///< 1 is normal, 2 the De Morgan alternative when present.
-        std::optional<Mirror> mirror;
-        std::optional<bool> exclude_from_sim;
-        std::optional<bool> in_bom;
-        std::optional<bool> on_board;
-        std::optional<bool> in_pos_files;
-        std::optional<bool> dnp;
-        std::optional<bool> fields_autoplaced;
-        std::optional<Uuid> uuid;
-        std::vector<Property> properties;
-        std::vector<SymbolPin> pins;
-        std::optional<std::vector<InstanceProject<SymbolInstance>>> instances;
-        CustomProperties custom_properties;
+    /// `(pin_names [(offset LENGTH)] [(hide yes|no)])`
+    struct PinNames {
+        std::optional<double> offset;
+        std::optional<bool> hide;
         Extra extra;
 
-        friend bool operator==(const Symbol&, const Symbol&) = default;
+        friend bool operator==(const PinNames&, const PinNames&) = default;
     };
+
+    /// `(pin_numbers [(hide yes|no)])`
+    struct PinNumbers {
+        std::optional<bool> hide;
+        Extra extra;
+
+        friend bool operator==(const PinNumbers&, const PinNumbers&) = default;
+    };
+
+    /// `(body_styles [demorgan] [STYLE-NAME ...])`
+    struct BodyStyles {
+        bool demorgan = false;
+        StringList names;
+
+        friend bool operator==(const BodyStyles&, const BodyStyles&) = default;
+    };
+
+    /// A child of a library symbol: a property, a body, or kept verbatim
+    /// (comments and unknown members).  Drawing items and pins outside any body (compatible input for unit 1, style 1) are moved
+    /// into the `NAME_1_1` body when read.
+    using SymbolItem = std::variant<Property, SymbolBody, Comment, Unrecognized>;
 
 }  // namespace kicad::schematic

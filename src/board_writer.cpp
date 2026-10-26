@@ -440,27 +440,28 @@ namespace kicad::detail::pcb {
             /// written format's `at` placement: text angles become absolute and zone
             /// outlines board coordinates.  Records a failure when that is not
             /// possible.
-            board::Footprint legacy_frame(board::Footprint f) {
-                const std::string what = "footprint \"" + f.lib_id + "\"";
+            board::FootprintInstance legacy_frame(board::FootprintInstance instance) {
+                Footprint& f = instance.footprint;
+                const std::string what = "footprint \"" + f.lib_id() + "\"";
                 // Text boxes kept in the legacy frame of the placement they were read
                 // with stay valid only under that same placement.
-                const bool kept_frame = f.unresolved_frame.has_value();
-                if (kept_frame && f.transform != f.unresolved_frame) {
+                const bool kept_frame = instance.unresolved_frame.has_value();
+                if (kept_frame && instance.transform != instance.unresolved_frame) {
                     fail(ErrorCode::ConversionRefused, what +
                                                            " holds text boxes in the legacy frame of the placement it was read with, so it cannot be "
                                                            "written with a different placement");
-                    return f;
+                    return instance;
                 }
-                if (!f.transform) {
-                    return f;
+                if (!instance.transform) {
+                    return instance;
                 }
-                const board::FootprintTransform t = *f.transform;
+                const board::FootprintTransform t = *instance.transform;
                 if (t.scale != Point{1.0, 1.0}) {
                     fail(ErrorCode::ConversionRefused, what + " has a non-unit transform scale, which (at X Y [ANGLE]) placement cannot express");
-                    return f;
+                    return instance;
                 }
                 if (t.translate == Point{} && t.rotate == 0.0) {
-                    return f;  // the frames coincide
+                    return instance;  // the frames coincide
                 }
                 const auto board_point = [&t](const Point& p) {
                     const Point turned = rotate(p, Point{}, t.rotate);
@@ -489,7 +490,7 @@ namespace kicad::detail::pcb {
                         a.at->angle = angle == 0.0 ? std::optional<double>{} : std::optional<double>{angle};
                     }
                 };
-                for (auto& item : f.items) {
+                for (auto& item : f.items()) {
                     if (auto* text = std::get_if<board::FootprintText>(&item)) {
                         absolute(text->attributes);
                     } else if (auto* property = std::get_if<board::FootprintProperty>(&item)) {
@@ -518,87 +519,87 @@ namespace kicad::detail::pcb {
                         fail(ErrorCode::ConversionRefused, what + " contains (fp_text_box ...), whose frame under (at ...) placement is not specified");
                     }
                 }
-                return f;
+                return instance;
             }
 
             /// `standalone`: a footprint file's root, which declares its own version
             /// (in a board, the board version governs and none is written).
-            List footprint(const board::Footprint& source, bool standalone) {
-                const board::Footprint f = legacy_frame(source);
-                if (const auto colon = f.lib_id.find(':'); colon != std::string::npos && f.lib_id.find(':', colon + 1) != std::string::npos) {
-                    fail(ErrorCode::InvalidValue, "footprint \"" + f.lib_id +
+            List footprint(const board::FootprintInstance& source, bool standalone) {
+                const board::FootprintInstance instance = legacy_frame(source);
+                const Footprint& f = instance.footprint;
+                if (const auto colon = f.lib_id().find(':'); colon != std::string::npos && f.lib_id().find(':', colon + 1) != std::string::npos) {
+                    fail(ErrorCode::InvalidValue, "footprint \"" + f.lib_id() +
                                                       "\": the first colon separates the library from the item name, "
                                                       "which cannot contain one");
                 }
                 List l("footprint");
-                l.string(f.lib_id);
+                l.string(f.lib_id());
                 if (standalone) {
-                    opt_integer(l, "version", f.version);
+                    opt_integer(l, "version", f.version());
                 }
-                opt_string(l, "generator", f.generator);
-                opt_string(l, "generator_version", f.generator_version);
-                opt_string(l, "layer", f.layer);
-                uuid(l, f.uuid);
-                if (f.transform) {
-                    l.add(placement(Placement{
-                        f.transform->translate.x, f.transform->translate.y,
-                        f.transform->rotate == 0.0 ? std::optional<double>{} : std::optional<double>{f.transform->rotate}}));
+                opt_string(l, "generator", f.generator());
+                opt_string(l, "generator_version", f.generator_version());
+                opt_string(l, "layer", instance.layer);
+                uuid(l, instance.uuid);
+                if (instance.transform) {
+                    const auto& t = *instance.transform;
+                    l.add(placement(Placement{t.translate.x, t.translate.y, t.rotate == 0.0 ? std::optional<double>{} : std::optional<double>{t.rotate}}));
                 }
-                opt_bool(l, "locked", f.locked);
-                opt_bool(l, "placed", f.placed);
-                opt_string(l, "descr", f.descr);
-                opt_string(l, "tags", f.tags);
-                opt_string(l, "path", f.path);
-                opt_string(l, "sheetname", f.sheetname);
-                opt_string(l, "sheetfile", f.sheetfile);
-                if (f.attributes) {
+                opt_bool(l, "locked", instance.locked);
+                opt_bool(l, "placed", instance.placed);
+                opt_string(l, "descr", f.descr());
+                opt_string(l, "tags", f.tags());
+                opt_string(l, "path", instance.path);
+                opt_string(l, "sheetname", instance.sheetname);
+                opt_string(l, "sheetfile", instance.sheetfile);
+                if (f.attributes()) {
                     List attr("attr");
-                    for (const auto& a : *f.attributes) {
+                    for (const auto& a : *f.attributes()) {
                         attr.symbol(a);
                     }
                     l.add(std::move(attr));
                 }
-                if (f.private_layers) {
-                    l.add(strings_form("private_layers", *f.private_layers));
+                if (f.private_layers()) {
+                    l.add(strings_form("private_layers", *f.private_layers()));
                 }
-                opt_number(l, "height", f.height);
-                if (f.net_tie_pad_groups) {
-                    l.add(strings_form("net_tie_pad_groups", *f.net_tie_pad_groups));
+                opt_number(l, "height", f.height());
+                if (f.net_tie_pad_groups()) {
+                    l.add(strings_form("net_tie_pad_groups", *f.net_tie_pad_groups()));
                 }
-                opt_bool(l, "duplicate_pad_numbers_are_jumpers", f.duplicate_pad_numbers_are_jumpers);
-                if (f.jumper_pad_groups) {
+                opt_bool(l, "duplicate_pad_numbers_are_jumpers", f.duplicate_pad_numbers_are_jumpers());
+                if (f.jumper_pad_groups()) {
                     List groups("jumper_pad_groups");
-                    for (const auto& g : *f.jumper_pad_groups) {
+                    for (const auto& g : *f.jumper_pad_groups()) {
                         groups.add(strings_form("", g));  // a group has no head keyword
                     }
                     l.add(std::move(groups));
                 }
-                opt_number(l, "solder_mask_margin", f.solder_mask_margin);
-                opt_number(l, "solder_paste_margin", f.solder_paste_margin);
-                opt_number(l, "solder_paste_margin_ratio", f.solder_paste_margin_ratio);
-                opt_number(l, "clearance", f.clearance);
-                zone_connect(l, f.zone_connect);
-                if (f.component_classes) {
+                opt_number(l, "solder_mask_margin", f.solder_mask_margin());
+                opt_number(l, "solder_paste_margin", f.solder_paste_margin());
+                opt_number(l, "solder_paste_margin_ratio", f.solder_paste_margin_ratio());
+                opt_number(l, "clearance", f.clearance());
+                zone_connect(l, f.zone_connect());
+                if (f.component_classes()) {
                     List classes("component_classes");
-                    for (const auto& c : *f.component_classes) {
+                    for (const auto& c : *f.component_classes()) {
                         classes.add(string_form("class", c));
                     }
                     l.add(std::move(classes));
                 }
-                opt_bool(l, "embedded_fonts", f.embedded_fonts);
-                if (f.embedded_files) {
-                    l.add(embedded_files(*f.embedded_files));
+                opt_bool(l, "embedded_fonts", f.embedded_fonts());
+                if (f.embedded_files()) {
+                    l.add(embedded_files(*f.embedded_files()));
                 }
-                if (f.stackup) {
+                if (f.stackup()) {
                     List stackup("stackup");
-                    for (const auto& layer : *f.stackup) {
+                    for (const auto& layer : *f.stackup()) {
                         stackup.add(string_form("layer", layer));
                     }
                     l.add(std::move(stackup));
                 }
-                if (f.units) {
+                if (f.units()) {
                     List units("units");
-                    for (const auto& u : *f.units) {
+                    for (const auto& u : *f.units()) {
                         List unit("unit");
                         unit.add(string_form("name", u.name));
                         unit.add(strings_form("pins", u.pins));
@@ -607,8 +608,8 @@ namespace kicad::detail::pcb {
                     }
                     l.add(std::move(units));
                 }
-                custom(l, f.custom_properties);
-                for (const auto& item : f.items) {
+                custom(l, f.custom_properties());
+                for (const auto& item : f.items()) {
                     std::visit(
                         [&](const auto& v) {
                             using T = std::decay_t<decltype(v)>;
@@ -1140,22 +1141,15 @@ namespace kicad::detail::pcb {
         }
 
         /// A library copy of `f`, as KiCad's standard library serialization writes
-        /// it: without placement, schematic path and sheet data, net assignments,
-        /// UUIDs, or a `library:` prefix on the name.  A group keeps its own UUID and
-        /// those of its members, so that it stays meaningful.  UUIDs inside forms
-        /// kept verbatim are not touched.
-        board::Footprint without_board_instance_data(board::Footprint f) {
-            if (const auto colon = f.lib_id.find(':'); colon != std::string::npos) {
-                f.lib_id.erase(0, colon + 1);
+        /// it: without net assignments, UUIDs, or a `library:` prefix on the name.
+        /// A group keeps its own UUID and those of its members, so that it stays
+        /// meaningful.  UUIDs inside forms kept verbatim are not touched.
+        Footprint without_board_instance_data(Footprint f) {
+            if (const auto colon = f.lib_id().find(':'); colon != std::string::npos) {
+                f.lib_id().erase(0, colon + 1);
             }
-            f.uuid.reset();
-            f.transform.reset();
-            f.placed.reset();
-            f.path.reset();
-            f.sheetname.reset();
-            f.sheetfile.reset();
             std::set<Uuid> referenced;
-            for (const auto& item : f.items) {
+            for (const auto& item : f.items()) {
                 if (const auto* group = std::get_if<Group>(&item)) {
                     referenced.insert(group->members.begin(), group->members.end());
                 }
@@ -1165,7 +1159,7 @@ namespace kicad::detail::pcb {
                     uuid.reset();
                 }
             };
-            for (auto& item : f.items) {
+            for (auto& item : f.items()) {
                 if (auto* pad = std::get_if<board::Pad>(&item)) {
                     pad->net.reset();
                     pad->pinfunction.reset();
@@ -1188,26 +1182,21 @@ namespace kicad::detail::pcb {
 
     }  // namespace
 
-    Result<sexpr::List> encode_footprint_file(const board::Footprint& footprint, std::int64_t version, bool board_instance_data) {
-        if (const auto colon = footprint.lib_id.find(':'); colon != std::string::npos && footprint.lib_id.find(':', colon + 1) != std::string::npos) {
+    Result<sexpr::List> encode_footprint_file(const Footprint& footprint, std::int64_t version, bool board_instance_data) {
+        if (const auto colon = footprint.lib_id().find(':'); colon != std::string::npos && footprint.lib_id().find(':', colon + 1) != std::string::npos) {
             return std::unexpected(Error{
-                ErrorCode::InvalidValue, "footprint \"" + footprint.lib_id +
+                ErrorCode::InvalidValue, "footprint \"" + footprint.lib_id() +
                                              "\": the first colon separates the library from the item name, which "
                                              "cannot contain one"});
         }
-        if (!board_instance_data && footprint.unresolved_frame) {
-            return std::unexpected(Error{
-                ErrorCode::ConversionRefused, "footprint \"" + footprint.lib_id +
-                                                  "\" holds text boxes in the legacy frame of its placement, so it cannot be "
-                                                  "written into a library without that placement"});
-        }
-        board::Footprint f = board_instance_data ? footprint : without_board_instance_data(footprint);
-        f.version = version;
-        if (!f.generator) {
-            f.generator = "kicad_rw";
+        // A footprint file holds the definition alone, always on the front.
+        board::FootprintInstance file{.footprint = board_instance_data ? footprint : without_board_instance_data(footprint), .layer = "F.Cu"};
+        file.footprint.version() = version;
+        if (!file.footprint.generator()) {
+            file.footprint.generator() = "kicad_rw";
         }
         Encoder e;
-        List root = e.footprint(f, /*standalone=*/true);
+        List root = e.footprint(file, /*standalone=*/true);
         if (e.error()) {
             return std::unexpected(*e.error());
         }
@@ -1272,7 +1261,7 @@ namespace kicad::detail::pcb {
             std::visit(
                 [&](const auto& v) {
                     using T = std::decay_t<decltype(v)>;
-                    if constexpr (std::is_same_v<T, board::Footprint>) {
+                    if constexpr (std::is_same_v<T, board::FootprintInstance>) {
                         root.add(e.footprint(v, /*standalone=*/false));
                     } else if constexpr (std::is_same_v<T, board::Graphic>) {
                         root.add(e.graphic(v, "gr_"));

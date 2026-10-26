@@ -40,10 +40,9 @@ namespace kicad {
         return std::nullopt;
     }
 
-    std::optional<std::pair<std::int64_t, std::int64_t>> schematic::body_unit_and_style(const schematic::LibSymbol& symbol,
-                                                                                        const schematic::LibSymbolBody& body) {
+    std::optional<std::pair<std::int64_t, std::int64_t>> schematic::body_unit_and_style(const Symbol& symbol, const schematic::SymbolBody& body) {
         // LIBRARY-ID_UNIT_STYLE with decimal UNIT and STYLE.
-        const std::string prefix = symbol.lib_id + "_";
+        const std::string prefix = symbol.lib_id() + "_";
         if (!body.name.starts_with(prefix)) {
             return std::nullopt;
         }
@@ -172,7 +171,7 @@ namespace kicad::detail::sch {
 
         /// Set a placed symbol's field, adding a hidden one at the symbol's position
         /// when the symbol has no field of that name.
-        void set_field(schematic::Symbol& s, std::string_view name, std::string value) {
+        void set_field(schematic::SymbolInstance& s, std::string_view name, std::string value) {
             for (auto& p : s.properties) {
                 if (p.name == name) {
                     p.value = std::move(value);
@@ -997,11 +996,11 @@ namespace kicad::detail::sch {
                 /*repeatable=*/true);
         }
 
-        std::optional<schematic::SymbolInstance> symbol_instance(Ctx& c, const List& l, const std::string& path) {
+        std::optional<schematic::SymbolSheetInstance> symbol_instance(Ctx& c, const List& l, const std::string& path) {
             if (!valid_instance_path(c, l, path)) {
                 return std::nullopt;
             }
-            schematic::SymbolInstance s;
+            schematic::SymbolSheetInstance s;
             s.path = l.args[0].atom().value;
             Members m(c, l, path);
             m.string("reference", s.reference);
@@ -1094,7 +1093,7 @@ namespace kicad::detail::sch {
 
         /// Before 20221126 a symbol's instance entries also carried `value` and
         /// `footprint`: they move to the symbol's Value and Footprint fields.
-        void move_instance_fields(Ctx& c, schematic::Symbol& s, const std::string& path) {
+        void move_instance_fields(Ctx& c, schematic::SymbolInstance& s, const std::string& path) {
             for (auto& project : *s.instances) {
                 for (auto& entry : project.paths) {
                     Extra kept;
@@ -1118,11 +1117,11 @@ namespace kicad::detail::sch {
             }
         }
 
-        std::optional<schematic::SymbolPin> symbol_pin(Ctx& c, const List& l, const std::string& path) {
+        std::optional<schematic::SymbolInstancePin> symbol_pin(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "a pin number")) {
                 return std::nullopt;
             }
-            schematic::SymbolPin pin;
+            schematic::SymbolInstancePin pin;
             pin.number = l.args[0].atom().value;
             Members m(c, l, path);
             m.uuid(pin.uuid);
@@ -1146,8 +1145,8 @@ namespace kicad::detail::sch {
             return pin;
         }
 
-        std::optional<schematic::Symbol> symbol(Ctx& c, const List& l, const std::string& path) {
-            schematic::Symbol s;
+        std::optional<schematic::SymbolInstance> symbol(Ctx& c, const List& l, const std::string& path) {
+            schematic::SymbolInstance s;
             Members m(c, l, path);
             m.string("lib_name", s.lib_name);
             m.on("lib_id", [&](const List& v, const std::string& at) {
@@ -1196,7 +1195,7 @@ namespace kicad::detail::sch {
                 },
                 /*repeatable=*/true);
             m.on("instances", [&](const List& v, const std::string& at) {
-                s.instances = instances<schematic::SymbolInstance>(c, v, at, symbol_instance);
+                s.instances = instances<schematic::SymbolSheetInstance>(c, v, at, symbol_instance);
                 return s.instances.has_value();
             });
             std::optional<DefaultInstance> default_inst;
@@ -1636,11 +1635,11 @@ namespace kicad::detail::sch {
                 true);
         }
 
-        std::optional<schematic::LibSymbolBody> body(Ctx& c, const List& l, const std::string& path) {
+        std::optional<schematic::SymbolBody> body(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "a body name")) {
                 return std::nullopt;
             }
-            schematic::LibSymbolBody b;
+            schematic::SymbolBody b;
             b.name = symbol_name(c, l.args[0].atom().value);
             Members m(c, l, path);
             if (c.library) {
@@ -1658,7 +1657,7 @@ namespace kicad::detail::sch {
                     },
                     true);
             }
-            m.run(1, [&b](const Node& n) { b.items.push_back(kept_as<schematic::LibBodyItem>(n)); });
+            m.run(1, [&b](const Node& n) { b.items.push_back(kept_as<schematic::SymbolBodyItem>(n)); });
             if (!m.valid()) {
                 return std::nullopt;
             }
@@ -1773,26 +1772,26 @@ namespace kicad::detail::sch {
         /// The members only the symbol-library specification gives layouts for.
         /// A derived symbol's canonical members are only the associations, pin maps
         /// and embedded resources among them.
-        void library_members(Ctx& c, Members& m, schematic::LibSymbol& s, bool derived) {
+        void library_members(Ctx& c, Members& m, Symbol& s, bool derived) {
             m.on("associated_footprints", [&](const List& v, const std::string& at) {
-                s.associated_footprints = associated_footprints(c, v, at);
-                return s.associated_footprints.has_value();
+                s.associated_footprints() = associated_footprints(c, v, at);
+                return s.associated_footprints().has_value();
             });
             m.on("pin_maps", [&](const List& v, const std::string& at) {
-                s.pin_maps = pin_maps(c, v, at);
-                return s.pin_maps.has_value();
+                s.pin_maps() = pin_maps(c, v, at);
+                return s.pin_maps().has_value();
             });
-            m.boolean("embedded_fonts", s.embedded_fonts, /*legacy=*/false);
+            m.boolean("embedded_fonts", s.embedded_fonts(), /*legacy=*/false);
             m.on("embedded_files", [&](const List& v, const std::string& at) {
-                s.embedded_files = embedded_files(c, v, at);  // old checksums are kept verbatim
-                return s.embedded_files.has_value();
+                s.embedded_files() = embedded_files(c, v, at);  // old checksums are kept verbatim
+                return s.embedded_files().has_value();
             });
             if (derived) {
                 return;
             }
             m.on("jumper_pin_groups", [&](const List& v, const std::string& at) {
-                s.jumper_pin_groups = jumper_pin_groups(c, v, at);
-                return s.jumper_pin_groups.has_value();
+                s.jumper_pin_groups() = jumper_pin_groups(c, v, at);
+                return s.jumper_pin_groups().has_value();
             });
         }
 
@@ -1807,49 +1806,49 @@ namespace kicad::detail::sch {
             return false;
         }
 
-        std::optional<schematic::LibSymbol> lib_symbol(Ctx& c, const List& l, const std::string& path) {
+        std::optional<Symbol> lib_symbol(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "a library identifier")) {
                 return std::nullopt;
             }
-            schematic::LibSymbol s;
-            s.lib_id = symbol_name(c, l.args[0].atom().value);
+            Symbol s;
+            s.lib_id() = symbol_name(c, l.args[0].atom().value);
             // A library reads a qualified `Lib:Part` as its local name `Part`; `Lib:`
             // is an external lookup nickname.  Bodies named after the qualified name
             // are renamed with it.
             std::string qualified;
-            if (const auto colon = s.lib_id.find(':'); c.library && colon != std::string::npos) {
-                qualified = s.lib_id;
-                s.lib_id.erase(0, colon + 1);
+            if (const auto colon = s.lib_id().find(':'); c.library && colon != std::string::npos) {
+                qualified = s.lib_id();
+                s.lib_id().erase(0, colon + 1);
             }
-            if (c.library && !check_symbol_name(c, s.lib_id, "symbol name", l, path)) {
+            if (c.library && !check_symbol_name(c, s.lib_id(), "symbol name", l, path)) {
                 return std::nullopt;
             }
             const bool derived = c.library && child_index(l, "extends").has_value();
             Members m(c, l, path);
             m.on("extends", [&](const List& v, const std::string& at) {
-                s.extends = single_string(c, v, at);
-                if (s.extends) {
-                    s.extends = symbol_name(c, std::move(*s.extends));
-                    if (c.library && !check_symbol_name(c, *s.extends, "the parent name", v, at)) {
+                s.extends() = single_string(c, v, at);
+                if (s.extends()) {
+                    s.extends() = symbol_name(c, std::move(*s.extends()));
+                    if (c.library && !check_symbol_name(c, *s.extends(), "the parent name", v, at)) {
                         return false;
                     }
                 }
-                return s.extends.has_value();
+                return s.extends().has_value();
             });
             m.on(
                 "property",
                 [&c, &s](const List& v, const std::string& at) {
-                    bind_item<schematic::LibSymbolItem, schematic::Property>(c, s.items, Node(v), [&] { return property(c, v, at); });
+                    bind_item<schematic::SymbolItem, schematic::Property>(c, s.items(), Node(v), [&] { return property(c, v, at); });
                     return true;
                 },
                 true);
             // The assembly and simulation flags have their ordinary meaning on a
             // derived symbol too.
-            m.boolean("exclude_from_sim", s.exclude_from_sim, /*legacy=*/false);
-            m.boolean("in_bom", s.in_bom, /*legacy=*/false);
-            m.boolean("on_board", s.on_board, /*legacy=*/false);
-            m.boolean("in_pos_files", s.in_pos_files, /*legacy=*/false);
-            std::vector<schematic::LibBodyItem> root_items;
+            m.boolean("exclude_from_sim", s.exclude_from_sim(), /*legacy=*/false);
+            m.boolean("in_bom", s.in_bom(), /*legacy=*/false);
+            m.boolean("on_board", s.on_board(), /*legacy=*/false);
+            m.boolean("in_pos_files", s.in_pos_files(), /*legacy=*/false);
+            std::vector<schematic::SymbolBodyItem> root_items;
             if (c.library) {
                 library_members(c, m, s, derived);
             }
@@ -1861,12 +1860,12 @@ namespace kicad::detail::sch {
                         return false;
                     }
                     if (v.args.empty()) {
-                        s.power = schematic::PowerKind::Global;  // (power) with no value means global
+                        s.power() = schematic::PowerKind::Global;  // (power) with no value means global
                         return true;
                     }
-                    s.power =
+                    s.power() =
                         keyword<schematic::PowerKind>(c, v.args[0], at, {{"global", schematic::PowerKind::Global}, {"local", schematic::PowerKind::Local}});
-                    return s.power.has_value();
+                    return s.power().has_value();
                 });
                 m.on("pin_names", [&](const List& v, const std::string& at) {
                     schematic::PinNames pn;
@@ -1877,7 +1876,7 @@ namespace kicad::detail::sch {
                     if (!pm.valid()) {
                         return false;
                     }
-                    s.pin_names = std::move(pn);
+                    s.pin_names() = std::move(pn);
                     return true;
                 });
                 m.on("pin_numbers", [&](const List& v, const std::string& at) {
@@ -1888,7 +1887,7 @@ namespace kicad::detail::sch {
                     if (!pm.valid()) {
                         return false;
                     }
-                    s.pin_numbers = std::move(pn);
+                    s.pin_numbers() = std::move(pn);
                     return true;
                 });
                 m.on("body_styles", [&](const List& v, const std::string& at) {
@@ -1904,20 +1903,20 @@ namespace kicad::detail::sch {
                     for (std::size_t i = first; i < v.args.size(); ++i) {
                         styles.names.push_back(v.args[i].atom().value);
                     }
-                    s.body_styles = std::move(styles);
+                    s.body_styles() = std::move(styles);
                     return true;
                 });
-                m.boolean("duplicate_pin_numbers_are_jumpers", s.duplicate_pin_numbers_are_jumpers, /*legacy=*/false);
+                m.boolean("duplicate_pin_numbers_are_jumpers", s.duplicate_pin_numbers_are_jumpers(), /*legacy=*/false);
                 draw_item_members(c, m, root_items);  // compatible input: items outside any body
                 m.on(
                     "symbol",
                     [&c, &s](const List& v, const std::string& at) {
-                        bind_item<schematic::LibSymbolItem, schematic::LibSymbolBody>(c, s.items, Node(v), [&] { return body(c, v, at); });
+                        bind_item<schematic::SymbolItem, schematic::SymbolBody>(c, s.items(), Node(v), [&] { return body(c, v, at); });
                         return true;
                     },
                     true);
             }
-            m.run(1, [&s](const Node& n) { s.items.push_back(kept_as<schematic::LibSymbolItem>(n)); });
+            m.run(1, [&s](const Node& n) { s.items().push_back(kept_as<schematic::SymbolItem>(n)); });
             if (!m.valid()) {
                 return std::nullopt;
             }
@@ -1925,10 +1924,10 @@ namespace kicad::detail::sch {
                 return s;  // a derived symbol's bodies are kept verbatim
             }
             if (!qualified.empty()) {
-                for (auto& item : s.items) {
-                    if (auto* b = std::get_if<schematic::LibSymbolBody>(&item); b && b->name.starts_with(qualified + "_")) {
-                        schematic::LibSymbolBody renamed = *b;
-                        renamed.name = s.lib_id + b->name.substr(qualified.size());
+                for (auto& item : s.items()) {
+                    if (auto* b = std::get_if<schematic::SymbolBody>(&item); b && b->name.starts_with(qualified + "_")) {
+                        schematic::SymbolBody renamed = *b;
+                        renamed.name = s.lib_id() + b->name.substr(qualified.size());
                         if (schematic::body_unit_and_style(s, renamed)) {
                             b->name = std::move(renamed.name);
                         }
@@ -1939,29 +1938,29 @@ namespace kicad::detail::sch {
             // libraries and caches: they move into that body (created after the
             // others when missing).
             if (!root_items.empty()) {
-                const std::string name = s.lib_id + "_1_1";
-                auto it = std::ranges::find_if(s.items, [&](const schematic::LibSymbolItem& item) {
-                    const auto* b = std::get_if<schematic::LibSymbolBody>(&item);
+                const std::string name = s.lib_id() + "_1_1";
+                auto it = std::ranges::find_if(s.items(), [&](const schematic::SymbolItem& item) {
+                    const auto* b = std::get_if<schematic::SymbolBody>(&item);
                     return b != nullptr && b->name == name;
                 });
-                if (it == s.items.end()) {
-                    s.items.emplace_back(schematic::LibSymbolBody{name, std::nullopt, {}});
-                    it = std::prev(s.items.end());
+                if (it == s.items().end()) {
+                    s.items().emplace_back(schematic::SymbolBody{name, std::nullopt, {}});
+                    it = std::prev(s.items().end());
                 }
-                auto& unit = std::get<schematic::LibSymbolBody>(*it);
+                auto& unit = std::get<schematic::SymbolBody>(*it);
                 unit.items.insert(unit.items.end(), std::make_move_iterator(root_items.begin()), std::make_move_iterator(root_items.end()));
             }
             // Before 20250827 body styles were not reliably declared: an actual
             // alternate (style 2) body declares the De Morgan style.
-            if (c.library && c.version < symbol_library::versions::explicit_body_styles && !s.body_styles &&
+            if (c.library && c.version < symbol_library::versions::explicit_body_styles && !s.body_styles() &&
                 std::ranges::any_of(
-                    s.items,
-                    [&s](const schematic::LibSymbolItem& item) {
-                        const auto* b = std::get_if<schematic::LibSymbolBody>(&item);
+                    s.items(),
+                    [&s](const schematic::SymbolItem& item) {
+                        const auto* b = std::get_if<schematic::SymbolBody>(&item);
                         const auto unit_style = b ? schematic::body_unit_and_style(s, *b) : std::nullopt;
                         return unit_style && unit_style->second == 2;
                     })) {
-                s.body_styles = schematic::BodyStyles{.demorgan = true, .names = {}};
+                s.body_styles() = schematic::BodyStyles{.demorgan = true, .names = {}};
             }
             return s;
         }
@@ -1986,8 +1985,8 @@ namespace kicad::detail::sch {
                     }
                     continue;
                 }
-                if (!ids.insert(s->lib_id).second) {
-                    c.pc.report(ErrorCode::DuplicateEntry, where(at, n.position()), "library symbol \"" + s->lib_id + "\" is defined more than once");
+                if (!ids.insert(s->lib_id()).second) {
+                    c.pc.report(ErrorCode::DuplicateEntry, where(at, n.position()), "library symbol \"" + s->lib_id() + "\" is defined more than once");
                     out.push_back(kept_as<schematic::LibraryEntry>(n));
                     continue;
                 }
@@ -1996,11 +1995,11 @@ namespace kicad::detail::sch {
             return out;
         }
 
-        std::optional<schematic::LegacySymbolInstance> legacy_symbol_instance(Ctx& c, const List& l, const std::string& path) {
+        std::optional<schematic::LegacySymbolSheetInstance> legacy_symbol_instance(Ctx& c, const List& l, const std::string& path) {
             if (!valid_instance_path(c, l, path)) {
                 return std::nullopt;
             }
-            schematic::LegacySymbolInstance s;
+            schematic::LegacySymbolSheetInstance s;
             s.path = l.args[0].atom().value;
             Members m(c, l, path);
             m.string("reference", s.reference);
@@ -2133,9 +2132,9 @@ namespace kicad::detail::sch {
                 s.sheet_instances() = kept.empty() ? std::nullopt : std::optional(std::move(kept));
             }
             if (s.symbol_instances() && c.version < schematic::versions::current) {
-                std::vector<schematic::LegacySymbolInstance> kept;
+                std::vector<schematic::LegacySymbolSheetInstance> kept;
                 for (auto& entry : *s.symbol_instances()) {
-                    auto* symbol = item_with_uuid<schematic::Symbol>(s, final_uuid(entry.path));
+                    auto* symbol = item_with_uuid<schematic::SymbolInstance>(s, final_uuid(entry.path));
                     if (!symbol) {
                         kept.push_back(std::move(entry));
                         continue;
@@ -2388,7 +2387,7 @@ namespace kicad::detail::sch {
             }
             if (l.head == "symbol_instances") {
                 if (once("symbol_instances")) {
-                    s.symbol_instances() = path_list<schematic::LegacySymbolInstance>(c, l, at, legacy_symbol_instance);
+                    s.symbol_instances() = path_list<schematic::LegacySymbolSheetInstance>(c, l, at, legacy_symbol_instance);
                     keep_if_failed(s.symbol_instances().has_value());
                 }
                 continue;
@@ -2408,7 +2407,7 @@ namespace kicad::detail::sch {
                 continue;
             }
             if (l.head == "symbol") {
-                bind_item<schematic::Item, schematic::Symbol>(c, s.items(), n, [&] { return symbol(c, l, at); });
+                bind_item<schematic::Item, schematic::SymbolInstance>(c, s.items(), n, [&] { return symbol(c, l, at); });
             } else if (l.head == "wire" || l.head == "bus") {
                 bind_item<schematic::Item, schematic::Wire>(c, s.items(), n, [&] { return wire(c, l, at); });
             } else if (const auto shape = shape_of(l.head)) {
@@ -2580,17 +2579,17 @@ namespace kicad::detail::sch {
                 }
                 continue;
             }
-            if (names.contains(s->lib_id)) {
-                c.pc.report(ErrorCode::DuplicateEntry, where(at, l.position), "symbol \"" + s->lib_id + "\" is defined more than once");
+            if (names.contains(s->lib_id())) {
+                c.pc.report(ErrorCode::DuplicateEntry, where(at, l.position), "symbol \"" + s->lib_id() + "\" is defined more than once");
                 lib.symbols().push_back(kept_as<symbol_library::Entry>(n));
                 continue;
             }
-            if (s->extends && !names.contains(*s->extends) && !c.directory_member) {
+            if (s->extends() && !names.contains(*s->extends()) && !c.directory_member) {
                 // Kept typed (leniently): the relationship is data, not something to repair.
                 c.pc.report(ErrorCode::InvalidValue, where(at + "/extends", l.position),
-                            "symbol \"" + s->lib_id + "\" extends \"" + *s->extends + "\", which is not defined before it in this library");
+                            "symbol \"" + s->lib_id() + "\" extends \"" + *s->extends() + "\", which is not defined before it in this library");
             }
-            names.insert(s->lib_id);
+            names.insert(s->lib_id());
             lib.symbols().emplace_back(std::move(*s));
         }
         if (c.pc.failed()) {

@@ -95,18 +95,18 @@ TEST_CASE("schematic: full fixture parses with typed values") {
 
     // Library cache.
     REQUIRE(s.lib_symbols() && s.lib_symbols()->size() == 1U);
-    const auto& lib = std::get<kicad::schematic::LibSymbol>(s.lib_symbols()->at(0));
-    CHECK(*lib.power == kicad::schematic::PowerKind::Local);
-    CHECK_EQ(*lib.pin_numbers->hide, true);
-    CHECK_EQ(*lib.pin_names->offset, 0.0);
-    CHECK(lib.body_styles->demorgan);
-    CHECK((lib.body_styles->names == kicad::StringList{"Alt"}));
-    CHECK_EQ(*lib.in_pos_files, true);
-    CHECK_EQ(*lib.duplicate_pin_numbers_are_jumpers, false);
-    const auto lib_props = all_of<kicad::schematic::Property>(lib.items);
+    const auto& lib = std::get<kicad::Symbol>(s.lib_symbols()->at(0));
+    CHECK(*lib.power() == kicad::schematic::PowerKind::Local);
+    CHECK_EQ(*lib.pin_numbers()->hide, true);
+    CHECK_EQ(*lib.pin_names()->offset, 0.0);
+    CHECK(lib.body_styles()->demorgan);
+    CHECK((lib.body_styles()->names == kicad::StringList{"Alt"}));
+    CHECK_EQ(*lib.in_pos_files(), true);
+    CHECK_EQ(*lib.duplicate_pin_numbers_are_jumpers(), false);
+    const auto lib_props = all_of<kicad::schematic::Property>(lib.items());
     REQUIRE(lib_props.size() == 3U);
     CHECK(lib_props[2].is_private);
-    const auto bodies = all_of<kicad::schematic::LibSymbolBody>(lib.items);
+    const auto bodies = all_of<kicad::schematic::SymbolBody>(lib.items());
     REQUIRE(bodies.size() == 2U);
     CHECK((kicad::schematic::body_unit_and_style(lib, bodies[0]) == std::pair<std::int64_t, std::int64_t>{0, 1}));
     CHECK((kicad::schematic::body_unit_and_style(lib, bodies[1]) == std::pair<std::int64_t, std::int64_t>{1, 1}));
@@ -122,7 +122,7 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     CHECK_EQ(pins[0].custom_properties.at(0).value, std::string("test"));
     CHECK(pins[1].style == kicad::schematic::PinGraphicStyle::Clock);
     CHECK_EQ(*pins[1].hide, true);
-    CHECK_EQ(raw_lists(lib.items, "embedded_fonts").size(), 1U);  // unknown member kept
+    CHECK_EQ(raw_lists(lib.items(), "embedded_fonts").size(), 1U);  // unknown member kept
 
     // Sheet content.
     const auto junction = all_of<kicad::schematic::Junction>(s.items()).at(0);
@@ -172,7 +172,7 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     CHECK_EQ(area.boundary.pts->size(), 3U);
     CHECK_EQ(*area.in_bom, true);
 
-    const auto symbol = all_of<kicad::schematic::Symbol>(s.items()).at(0);
+    const auto symbol = all_of<kicad::schematic::SymbolInstance>(s.items()).at(0);
     CHECK_EQ(*symbol.body_style, 0);
     CHECK(symbol.mirror->x && symbol.mirror->y);
     CHECK_EQ(*symbol.in_pos_files, true);
@@ -279,8 +279,8 @@ TEST_CASE("schematic: booleans follow the version rules") {
                                    "(symbol \"L:S_1_1\" (pin input line hide))))",
                                    "20240901"));
     REQUIRE_OK(old);
-    const auto& lib = std::get<kicad::schematic::LibSymbol>(old->lib_symbols()->at(0));
-    CHECK(*lib.pin_names->hide && *lib.pin_numbers->hide);
+    const auto& lib = std::get<kicad::Symbol>(old->lib_symbols()->at(0));
+    CHECK(*lib.pin_names()->hide && *lib.pin_numbers()->hide);
     expect_error(sch("(lib_symbols (symbol \"L:S\" (pin_names (hide))))"), ErrorCode::InvalidDimensions, "hide");
     // Property hide is never a presence form; show_name, do_not_autoplace and locked may be.
     expect_error(sch(placed("(property \"R\" \"1\" (at 0 0 0) (hide))")), ErrorCode::InvalidDimensions, "hide");
@@ -300,11 +300,11 @@ TEST_CASE("schematic: defined upgrades are applied on read") {
                                    "20200401"));
     REQUIRE_OK(s);
     CHECK_EQ(s->paper()->name, std::string("A3"));
-    const auto& lib = std::get<kicad::schematic::LibSymbol>(s->lib_symbols()->at(0));
-    const auto prop = all_of<kicad::schematic::Property>(lib.items).at(0);
+    const auto& lib = std::get<kicad::Symbol>(s->lib_symbols()->at(0));
+    const auto prop = all_of<kicad::schematic::Property>(lib.items()).at(0);
     CHECK_EQ(prop.value, std::string(""));
     CHECK(prop.extra.empty());  // legacy id dropped
-    const auto pin = all_of<kicad::schematic::LibPin>(all_of<kicad::schematic::LibSymbolBody>(lib.items).at(0).items).at(0);
+    const auto pin = all_of<kicad::schematic::LibPin>(all_of<kicad::schematic::SymbolBody>(lib.items()).at(0).items).at(0);
     CHECK(pin.type == kicad::schematic::PinElectricalType::NoConnect);
     CHECK_EQ(pin.name->text, std::string(""));
     const auto box = all_of<kicad::schematic::TextBox>(s->items()).at(0);
@@ -341,7 +341,7 @@ TEST_CASE("schematic: UUIDs are allocated for files that predate them") {
     // 20210126 duplicated the symbol's UUID into its pins: they are regenerated.
     const auto dup = kicad::parse_schematic(sch("(symbol (lib_id \"L:S\") (at 0 0 0) " + U + " (pin \"1\" " + U + "))", "20210126"));
     REQUIRE_OK(dup);
-    const auto sym = all_of<kicad::schematic::Symbol>(dup->items()).at(0);
+    const auto sym = all_of<kicad::schematic::SymbolInstance>(dup->items()).at(0);
     CHECK(*sym.pins.at(0).uuid != *sym.uuid);
     CHECK(canonical_uuid(*sym.pins.at(0).uuid));
 }
@@ -461,16 +461,16 @@ TEST_CASE("schematic: old overbar notation is converted") {
     CHECK_EQ(alias.name, std::string("~{BUS}"));
     CHECK_EQ(alias.members.at(0), std::string("~{D0}"));
 
-    const auto& lib = std::get<kicad::schematic::LibSymbol>(s->lib_symbols()->at(0));
-    const auto props = all_of<kicad::schematic::Property>(lib.items);
+    const auto& lib = std::get<kicad::Symbol>(s->lib_symbols()->at(0));
+    const auto props = all_of<kicad::schematic::Property>(lib.items());
     CHECK_EQ(props[0].value, std::string("~{Q}"));
     CHECK_EQ(props[1].value, std::string("~N~"));  // only Value fields
-    const auto body = all_of<kicad::schematic::LibSymbolBody>(lib.items).at(0);
+    const auto body = all_of<kicad::schematic::SymbolBody>(lib.items()).at(0);
     CHECK_EQ(all_of<kicad::schematic::Text>(body.items).at(0).text, std::string("~{T}x"));
     const auto pin = all_of<kicad::schematic::LibPin>(body.items).at(0);
     CHECK_EQ(pin.name->text, std::string("~{CLK}"));
     CHECK_EQ(pin.number->text, std::string(""));  // a lone ~ meant empty
-    const auto symbol = all_of<kicad::schematic::Symbol>(s->items()).at(0);
+    const auto symbol = all_of<kicad::schematic::SymbolInstance>(s->items()).at(0);
     CHECK_EQ(symbol.properties[0].value, std::string("~X"));
     CHECK_EQ(symbol.properties[1].value, std::string(""));
 
@@ -503,7 +503,7 @@ namespace {
         return "(sheet (at 0 0) (size 1 1) (uuid \"" + uuid + "\") (property \"Sheetname\" \"S\" (at 0 0 0)))";
     }
 
-    const kicad::schematic::Property* field(const kicad::schematic::Symbol& s, const std::string& name) {
+    const kicad::schematic::Property* field(const kicad::schematic::SymbolInstance& s, const std::string& name) {
         for (const auto& p : s.properties) {
             if (p.name == name) {
                 return &p;
@@ -527,7 +527,7 @@ TEST_CASE("schematic: legacy symbol_instances move into each symbol") {
     REQUIRE_OK(read);
     const kicad::Schematic& s = read->value;
     CHECK(s.upgrade_blockers().empty());
-    const auto symbol = all_of<kicad::schematic::Symbol>(s.items()).at(0);
+    const auto symbol = all_of<kicad::schematic::SymbolInstance>(s.items()).at(0);
     REQUIRE(symbol.instances && symbol.instances->size() == 1U);
     CHECK_EQ(symbol.instances->at(0).name, std::string("proj"));
     const auto& entry = symbol.instances->at(0).paths.at(0);
@@ -553,14 +553,14 @@ TEST_CASE("schematic: legacy symbol_instances move into each symbol") {
     // Without a project context the project name is empty.
     const auto anonymous = kicad::parse_schematic(text);
     REQUIRE_OK(anonymous);
-    CHECK_EQ(all_of<kicad::schematic::Symbol>(anonymous->items()).at(0).instances->at(0).name, std::string(""));
+    CHECK_EQ(all_of<kicad::schematic::SymbolInstance>(anonymous->items()).at(0).instances->at(0).name, std::string(""));
 
     // A current file keeps its store as it is.
     const auto current = kicad::parse_schematic(sch(symbol_with_uuid(SYM) + "(symbol_instances (path \"/" + SYM + "\" (reference \"R1\")))"));
     REQUIRE_OK(current);
     CHECK(current->upgrade_blockers().empty());
     CHECK_EQ(current->symbol_instances()->size(), 1U);
-    CHECK(!all_of<kicad::schematic::Symbol>(current->items()).at(0).instances.has_value());
+    CHECK(!all_of<kicad::schematic::SymbolInstance>(current->items()).at(0).instances.has_value());
 }
 
 TEST_CASE("schematic: root sheet_instances move into each sheet") {
@@ -595,7 +595,7 @@ TEST_CASE("schematic: historical per-symbol instance data") {
     const auto defaulted = kicad::parse_schematic(
         sch(symbol_with_uuid(SYM, "(default_instance (reference \"U1\") (unit 3) (value \"LM358\") (footprint \"SOIC-8\"))"), "20220404"));
     REQUIRE_OK(defaulted);
-    const auto symbol = all_of<kicad::schematic::Symbol>(defaulted->items()).at(0);
+    const auto symbol = all_of<kicad::schematic::SymbolInstance>(defaulted->items()).at(0);
     CHECK(symbol.extra.empty());
     CHECK_EQ(field(symbol, "Reference")->value, std::string("U1"));
     CHECK_EQ(field(symbol, "Value")->value, std::string("LM358"));
@@ -609,14 +609,14 @@ TEST_CASE("schematic: historical per-symbol instance data") {
     const std::string entry = "(instances (project \"p\" (path \"/" + ROOT + "\" (reference \"R1\") (unit 1) (value \"1k\") (footprint \"R_0805\"))))";
     const auto moved = kicad::parse_schematic(sch(symbol_with_uuid(SYM, entry), "20221010"));
     REQUIRE_OK(moved);
-    const auto m = all_of<kicad::schematic::Symbol>(moved->items()).at(0);
+    const auto m = all_of<kicad::schematic::SymbolInstance>(moved->items()).at(0);
     CHECK(m.instances->at(0).paths.at(0).extra.empty());
     CHECK_EQ(field(m, "Value")->value, std::string("1k"));
     CHECK_EQ(field(m, "Footprint")->value, std::string("R_0805"));
     // From 20221126 they are unknown members, kept.
     const auto kept = kicad::parse_schematic(sch(symbol_with_uuid(SYM, entry), "20221126"));
     REQUIRE_OK(kept);
-    const auto k = all_of<kicad::schematic::Symbol>(kept->items()).at(0);
+    const auto k = all_of<kicad::schematic::SymbolInstance>(kept->items()).at(0);
     CHECK_EQ(k.instances->at(0).paths.at(0).extra.size(), 2U);
     CHECK_EQ(field(k, "Value")->value, std::string("old"));
 }
@@ -626,7 +626,7 @@ TEST_CASE("schematic: variant in_bom is inverted before 20260306") {
         symbol_with_uuid(SYM, "(instances (project \"p\" (path \"/" + ROOT +
                                   "\" (reference \"R1\") (unit 1) (variant (name \"A\") (in_bom yes) (dnp no) (symbol_override \"L:T\")))))");
     const auto variant_of = [](const kicad::Schematic& s) {
-        return all_of<kicad::schematic::Symbol>(s.items()).at(0).instances->at(0).paths.at(0).variants.at(0);
+        return all_of<kicad::schematic::SymbolInstance>(s.items()).at(0).instances->at(0).paths.at(0).variants.at(0);
     };
     const auto old = kicad::parse_schematic(sch(body, "20260101"));
     REQUIRE_OK(old);
@@ -653,12 +653,12 @@ TEST_CASE("schematic: specification clarifications") {
     // Field id is inert in every version and is not written.
     const auto with_id = kicad::parse_schematic(sch(placed("(property \"Reference\" \"R1\" (at 0 0 0) (id 0))")));
     REQUIRE_OK(with_id);
-    CHECK(all_of<kicad::schematic::Symbol>(with_id->items()).at(0).properties.at(0).extra.empty());
+    CHECK(all_of<kicad::schematic::SymbolInstance>(with_id->items()).at(0).properties.at(0).extra.empty());
 
     // fields_autoplaced accepts the legacy absent-value form.
     const auto autoplaced = kicad::parse_schematic(sch(placed("(fields_autoplaced)")));
     REQUIRE_OK(autoplaced);
-    CHECK_EQ(*all_of<kicad::schematic::Symbol>(autoplaced->items()).at(0).fields_autoplaced, true);
+    CHECK_EQ(*all_of<kicad::schematic::SymbolInstance>(autoplaced->items()).at(0).fields_autoplaced, true);
 
     // No-connects and bus entries take locked and custom properties too.
     const auto marks = kicad::parse_schematic(sch("(no_connect (at 0 0) " + U +
@@ -672,8 +672,8 @@ TEST_CASE("schematic: specification clarifications") {
     // Library pins have no UUID member: one is kept as unknown data.
     const auto pin_uuid = kicad::parse_schematic(sch("(lib_symbols (symbol \"L:S\" (symbol \"L:S_1_1\" (pin input line " + U + "))))"));
     REQUIRE_OK(pin_uuid);
-    const auto& lib = std::get<kicad::schematic::LibSymbol>(pin_uuid->lib_symbols()->at(0));
-    const auto pin = all_of<kicad::schematic::LibPin>(all_of<kicad::schematic::LibSymbolBody>(lib.items).at(0).items).at(0);
+    const auto& lib = std::get<kicad::Symbol>(pin_uuid->lib_symbols()->at(0));
+    const auto pin = all_of<kicad::schematic::LibPin>(all_of<kicad::schematic::SymbolBody>(lib.items()).at(0).items).at(0);
     CHECK_EQ(std::get<kicad::Unrecognized>(pin.extra.at(0)).name(), std::string("uuid"));
 
     // There is no tstamp spelling: it is not a UUID.
@@ -763,7 +763,7 @@ TEST_CASE("schematic: building a schematic from code") {
     label.at = kicad::Placement{10, 0, 180.0};
     label.uuid = kicad::new_uuid();
     s.items().emplace_back(label);
-    kicad::schematic::Symbol sym;
+    kicad::schematic::SymbolInstance sym;
     sym.lib_id = "Device:R";
     sym.at = kicad::Placement{5, 5, 0.0};
     sym.unit = 1;
@@ -780,7 +780,7 @@ TEST_CASE("schematic: building a schematic from code") {
     ref.value = "R1";
     ref.at = kicad::Placement{5, 4, 0.0};
     sym.properties.push_back(ref);
-    sym.pins.push_back(kicad::schematic::SymbolPin{"1", kicad::new_uuid(), std::nullopt});
+    sym.pins.push_back(kicad::schematic::SymbolInstancePin{"1", kicad::new_uuid(), std::nullopt});
     s.items().emplace_back(sym);
 
     const auto text = kicad::serialize_schematic(s);

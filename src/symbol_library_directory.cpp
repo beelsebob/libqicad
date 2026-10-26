@@ -100,14 +100,14 @@ namespace kicad {
             return problems;
         }
 
-        const schematic::LibSymbol* typed_symbol(const symbol_library::Entry& entry) {
-            return std::get_if<schematic::LibSymbol>(&entry);
+        const Symbol* typed_symbol(const symbol_library::Entry& entry) {
+            return std::get_if<Symbol>(&entry);
         }
 
         /// The index in `library.symbols` of the typed symbol named `name`.
         std::optional<std::size_t> entry_index(const SymbolLibrary& library, std::string_view name) {
             for (std::size_t i = 0; i < library.symbols().size(); ++i) {
-                if (const auto* s = typed_symbol(library.symbols()[i]); s && s->lib_id == name) {
+                if (const auto* s = typed_symbol(library.symbols()[i]); s && s->lib_id() == name) {
                     return i;
                 }
             }
@@ -124,8 +124,8 @@ namespace kicad {
             for (const auto& member : library.members()) {
                 std::set<std::string_view> in_member;
                 for (const auto& entry : member.library.symbols()) {
-                    if (const auto* s = typed_symbol(entry); s && in_member.insert(s->lib_id).second) {
-                        defined_in[s->lib_id].push_back(member.file_name);
+                    if (const auto* s = typed_symbol(entry); s && in_member.insert(s->lib_id()).second) {
+                        defined_in[s->lib_id()].push_back(member.file_name);
                     }
                 }
             }
@@ -148,15 +148,15 @@ namespace kicad {
                 const auto& entries = member.library.symbols();
                 for (std::size_t i = 0; i < entries.size(); ++i) {
                     const auto* s = typed_symbol(entries[i]);
-                    if (!s || !s->extends) {
+                    if (!s || !s->extends()) {
                         continue;
                     }
-                    const std::string where = quoted_name(member.file_name) + ": symbol " + quoted_name(s->lib_id) + " extends " + quoted_name(*s->extends);
-                    if (const auto j = entry_index(member.library, *s->extends)) {
+                    const std::string where = quoted_name(member.file_name) + ": symbol " + quoted_name(s->lib_id()) + " extends " + quoted_name(*s->extends());
+                    if (const auto j = entry_index(member.library, *s->extends())) {
                         if (*j > i) {
                             problems.push_back(Error{ErrorCode::InvalidValue, where + ", which this member defines after it"});
                         }
-                    } else if (!library.find(*s->extends)) {
+                    } else if (!library.find(*s->extends())) {
                         problems.push_back(Error{ErrorCode::InvalidValue, where + ", which is not defined in this library"});
                     }
                 }
@@ -165,16 +165,16 @@ namespace kicad {
             // Each cycle is reported once, at its least name.
             const auto names = library.symbol_names();
             for (const auto& name : names) {
-                const schematic::LibSymbol* start = library.find(name);
+                const Symbol* start = library.find(name);
                 std::string chain = quoted_name(name);
-                const schematic::LibSymbol* current = start;
+                const Symbol* current = start;
                 bool least = true;
-                for (std::size_t steps = 0; steps < names.size() && current && current->extends; ++steps) {
-                    current = library.find(*current->extends);
+                for (std::size_t steps = 0; steps < names.size() && current && current->extends(); ++steps) {
+                    current = library.find(*current->extends());
                     if (!current) {
                         break;
                     }
-                    chain += " -> " + quoted_name(current->lib_id);
+                    chain += " -> " + quoted_name(current->lib_id());
                     if (current == start) {
                         if (least) {
                             problems.push_back(Error{
@@ -183,7 +183,7 @@ namespace kicad {
                         }
                         break;
                     }
-                    least = least && name < current->lib_id;
+                    least = least && name < current->lib_id();
                 }
             }
             return problems;
@@ -236,13 +236,13 @@ namespace kicad {
         return out + std::string(symbol_library_member_extension);
     }
 
-    const schematic::LibSymbol* SymbolLibraryDirectory::find(std::string_view name) const {
+    const Symbol* SymbolLibraryDirectory::find(std::string_view name) const {
         const auto* member = member_of(name);
         return member ? member->library.find(name) : nullptr;
     }
 
-    schematic::LibSymbol* SymbolLibraryDirectory::find(std::string_view name) {
-        return const_cast<schematic::LibSymbol*>(std::as_const(*this).find(name));
+    Symbol* SymbolLibraryDirectory::find(std::string_view name) {
+        return const_cast<Symbol*>(std::as_const(*this).find(name));
     }
 
     const symbol_library_directory::Member* SymbolLibraryDirectory::member_of(std::string_view name) const {
@@ -271,26 +271,26 @@ namespace kicad {
         for (const auto& member : members()) {
             for (const auto& entry : member.library.symbols()) {
                 if (const auto* s = typed_symbol(entry)) {
-                    names.insert(s->lib_id);
+                    names.insert(s->lib_id());
                 }
             }
         }
         return {names.begin(), names.end()};
     }
 
-    Result<void> SymbolLibraryDirectory::add_symbol(schematic::LibSymbol symbol) {
-        if (const auto* member = member_of(symbol.lib_id)) {
+    Result<void> SymbolLibraryDirectory::add_symbol(Symbol symbol) {
+        if (const auto* member = member_of(symbol.lib_id())) {
             return std::unexpected(
-                Error{ErrorCode::DuplicateEntry, "symbol " + quoted_name(symbol.lib_id) + " is already defined in member " + quoted_name(member->file_name)});
+                Error{ErrorCode::DuplicateEntry, "symbol " + quoted_name(symbol.lib_id()) + " is already defined in member " + quoted_name(member->file_name)});
         }
-        std::string file_name = symbol_library_member_file_name(symbol.lib_id);
+        std::string file_name = symbol_library_member_file_name(symbol.lib_id());
         if (auto error = check_member_file_name(file_name)) {
             return std::unexpected(*error);
         }
         if (has_file_name(members(), file_name) || has_file_name(failures(), file_name)) {
             return std::unexpected(Error{
                 ErrorCode::DuplicateEntry,
-                "symbol " + quoted_name(symbol.lib_id) + " would be stored as " + quoted_name(file_name) + ", which is another member's file"});
+                "symbol " + quoted_name(symbol.lib_id()) + " would be stored as " + quoted_name(file_name) + ", which is another member's file"});
         }
         symbol_library_directory::Member member{std::move(file_name), SymbolLibrary(), std::nullopt};
         member.library.symbols().emplace_back(std::move(symbol));
@@ -531,8 +531,8 @@ namespace kicad {
                 if (!s) {
                     continue;
                 }
-                emitted.insert(s->lib_id);
-                if (const auto it = waiting.find(s->lib_id); it != waiting.end()) {
+                emitted.insert(s->lib_id());
+                if (const auto it = waiting.find(s->lib_id()); it != waiting.end()) {
                     pending.insert(pending.end(), it->second.rbegin(), it->second.rend());
                     waiting.erase(it);
                 }
@@ -548,8 +548,8 @@ namespace kicad {
                                               member.library.trailing_comments().end());
             for (const auto& entry : member.library.symbols()) {
                 const auto* s = typed_symbol(entry);
-                if (s && s->extends && !emitted.contains(*s->extends)) {
-                    waiting[*s->extends].push_back(&entry);
+                if (s && s->extends() && !emitted.contains(*s->extends())) {
+                    waiting[*s->extends()].push_back(&entry);
                 } else {
                     emit(entry);
                 }
@@ -571,14 +571,14 @@ namespace kicad {
                 pending.push_back(entry);
                 continue;
             }
-            std::string file_name = symbol_library_member_file_name(s->lib_id);
+            std::string file_name = symbol_library_member_file_name(s->lib_id());
             if (auto error = check_member_file_name(file_name)) {
                 return std::unexpected(*error);
             }
-            if (const auto [it, inserted] = stored_as.emplace(file_name, s->lib_id); !inserted) {
+            if (const auto [it, inserted] = stored_as.emplace(file_name, s->lib_id()); !inserted) {
                 return std::unexpected(Error{
                     ErrorCode::DuplicateEntry,
-                    "symbols " + quoted_name(it->second) + " and " + quoted_name(s->lib_id) + " would both be stored as " + quoted_name(file_name)});
+                    "symbols " + quoted_name(it->second) + " and " + quoted_name(s->lib_id()) + " would both be stored as " + quoted_name(file_name)});
             }
             symbol_library_directory::Member member{std::move(file_name), detail::blank<SymbolLibrary>(), std::nullopt};
             member.library.version() = library.version();

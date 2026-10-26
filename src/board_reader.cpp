@@ -1793,20 +1793,23 @@ namespace kicad::detail::pcb {
             return p;
         }
 
-        std::optional<board::Footprint> footprint(Ctx& c, const List& l, const std::string& path) {
+        /// A `footprint` record: the definition, and the members that place it on
+        /// a board.
+        std::optional<board::FootprintInstance> footprint(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "a library identifier")) {
                 return std::nullopt;
             }
-            board::Footprint f;
-            f.lib_id = l.args[0].atom().value;
+            board::FootprintInstance instance;
+            Footprint& f = instance.footprint;
+            f.lib_id() = l.args[0].atom().value;
 
             // Member forms of the footprint itself.
             Members m(c, l, path);
-            m.integer("version", f.version);
-            m.string("generator", f.generator);
-            m.string("generator_version", f.generator_version);
-            m.string("layer", f.layer);
-            m.uuid(f.uuid);
+            m.integer("version", f.version());
+            m.string("generator", f.generator());
+            m.string("generator_version", f.generator_version());
+            m.string("layer", instance.layer);
+            m.uuid(instance.uuid);
             m.on("at", [&](const List& v, const std::string& at) {
                 // Older boards have their `at` placement converted by the upgrade
                 // pass, so one reaching here is in a current-format board.
@@ -1816,81 +1819,81 @@ namespace kicad::detail::pcb {
                 return false;
             });
             m.on("transform", [&](const List& v, const std::string& at) {
-                f.transform = transform(c, v, at);
-                return f.transform.has_value();
+                instance.transform = transform(c, v, at);
+                return instance.transform.has_value();
             });
-            m.boolean("locked", f.locked, /*legacy=*/true);
-            m.boolean("placed", f.placed, /*legacy=*/true);
-            m.string("descr", f.descr);
-            m.string("tags", f.tags);
-            m.string("path", f.path);
-            m.string("sheetname", f.sheetname);
-            m.string("sheetfile", f.sheetfile);
+            m.boolean("locked", instance.locked, /*legacy=*/true);
+            m.boolean("placed", instance.placed, /*legacy=*/true);
+            m.string("descr", f.descr());
+            m.string("tags", f.tags());
+            m.string("path", instance.path);
+            m.string("sheetname", instance.sheetname);
+            m.string("sheetfile", instance.sheetfile);
             m.on("attr", [&](const List& v, const std::string& at) {
-                f.attributes = footprint_attributes(c, v, at);
-                return f.attributes.has_value();
+                f.attributes() = footprint_attributes(c, v, at);
+                return f.attributes().has_value();
             });
-            m.strings("private_layers", f.private_layers);
-            m.number("height", f.height);
-            m.strings("net_tie_pad_groups", f.net_tie_pad_groups);
-            m.boolean("duplicate_pad_numbers_are_jumpers", f.duplicate_pad_numbers_are_jumpers, /*legacy=*/false);
+            m.strings("private_layers", f.private_layers());
+            m.number("height", f.height());
+            m.strings("net_tie_pad_groups", f.net_tie_pad_groups());
+            m.boolean("duplicate_pad_numbers_are_jumpers", f.duplicate_pad_numbers_are_jumpers(), /*legacy=*/false);
             m.on("jumper_pad_groups", [&](const List& v, const std::string& at) {
-                f.jumper_pad_groups = jumper_pad_groups(c, v, at);
-                return f.jumper_pad_groups.has_value();
+                f.jumper_pad_groups() = jumper_pad_groups(c, v, at);
+                return f.jumper_pad_groups().has_value();
             });
-            m.number("solder_mask_margin", f.solder_mask_margin);
-            m.number("solder_paste_margin", f.solder_paste_margin);
-            m.number("solder_paste_margin_ratio", f.solder_paste_margin_ratio);
-            m.number("clearance", f.clearance);
-            zone_connection(c, m, f.zone_connect);
+            m.number("solder_mask_margin", f.solder_mask_margin());
+            m.number("solder_paste_margin", f.solder_paste_margin());
+            m.number("solder_paste_margin_ratio", f.solder_paste_margin_ratio());
+            m.number("clearance", f.clearance());
+            zone_connection(c, m, f.zone_connect());
             m.on("component_classes", [&](const List& v, const std::string& at) {
-                f.component_classes = named_values(c, v, at, "class");
-                return f.component_classes.has_value();
+                f.component_classes() = named_values(c, v, at, "class");
+                return f.component_classes().has_value();
             });
-            m.boolean("embedded_fonts", f.embedded_fonts, /*legacy=*/false);
+            m.boolean("embedded_fonts", f.embedded_fonts(), /*legacy=*/false);
             m.on("stackup", [&](const List& v, const std::string& at) {
-                f.stackup = named_values(c, v, at, "layer");
-                return f.stackup.has_value();
+                f.stackup() = named_values(c, v, at, "layer");
+                return f.stackup().has_value();
             });
             m.on("units", [&](const List& v, const std::string& at) {
-                f.units = footprint_units(c, v, at);
-                return f.units.has_value();
+                f.units() = footprint_units(c, v, at);
+                return f.units().has_value();
             });
-            custom_properties(c, m, f.custom_properties);
+            custom_properties(c, m, f.custom_properties());
 
             // Children: typed where possible, everything else kept in place.
             m.on(
                 "property",
                 [&](const List& v, const std::string& at) {
-                    bind_item<board::FootprintItem, board::FootprintProperty>(c, f.items, Node(v), [&] { return footprint_property(c, v, at); });
+                    bind_item<board::FootprintItem, board::FootprintProperty>(c, f.items(), Node(v), [&] { return footprint_property(c, v, at); });
                     return true;
                 },
                 true);
             m.on(
                 "fp_text",
                 [&](const List& v, const std::string& at) {
-                    bind_item<board::FootprintItem, board::FootprintText>(c, f.items, Node(v), [&] { return footprint_text(c, v, at); });
+                    bind_item<board::FootprintItem, board::FootprintText>(c, f.items(), Node(v), [&] { return footprint_text(c, v, at); });
                     return true;
                 },
                 true);
             m.on(
                 "pad",
                 [&](const List& v, const std::string& at) {
-                    bind_item<board::FootprintItem, board::Pad>(c, f.items, Node(v), [&] { return pad(c, v, at); });
+                    bind_item<board::FootprintItem, board::Pad>(c, f.items(), Node(v), [&] { return pad(c, v, at); });
                     return true;
                 },
                 true);
             m.on(
                 "zone",
                 [&](const List& v, const std::string& at) {
-                    bind_item<board::FootprintItem, board::Zone>(c, f.items, Node(v), [&] { return zone(c, v, at); });
+                    bind_item<board::FootprintItem, board::Zone>(c, f.items(), Node(v), [&] { return zone(c, v, at); });
                     return true;
                 },
                 true);
             m.on(
                 "group",
                 [&](const List& v, const std::string& at) {
-                    bind_item<board::FootprintItem, Group>(c, f.items, Node(v), [&] { return group(c, v, at, /*presence_locked=*/false); });
+                    bind_item<board::FootprintItem, Group>(c, f.items(), Node(v), [&] { return group(c, v, at, /*presence_locked=*/false); });
                     return true;
                 },
                 true);
@@ -1900,24 +1903,24 @@ namespace kicad::detail::pcb {
                     if (!v.args.empty() && v.args[0].is_list() && v.args[0].list().head == "type") {
                         // A typed 3D body: `extruded` is typed; a type not yet known
                         // is kept as it is.  Neither is a path model.
-                        bind_item<board::FootprintItem, board::ExtrudedBody>(c, f.items, Node(v), [&] { return extruded_body(c, v, at); });
+                        bind_item<board::FootprintItem, board::ExtrudedBody>(c, f.items(), Node(v), [&] { return extruded_body(c, v, at); });
                         return true;
                     }
-                    bind_item<board::FootprintItem, board::Model3D>(c, f.items, Node(v), [&] { return model(c, v, at); });
+                    bind_item<board::FootprintItem, board::Model3D>(c, f.items(), Node(v), [&] { return model(c, v, at); });
                     return true;
                 },
                 true);
             m.on(
                 "point",
                 [&](const List& v, const std::string& at) {
-                    bind_item<board::FootprintItem, board::ReferencePoint>(c, f.items, Node(v), [&] { return reference_point(c, v, at); });
+                    bind_item<board::FootprintItem, board::ReferencePoint>(c, f.items(), Node(v), [&] { return reference_point(c, v, at); });
                     return true;
                 },
                 true);
             m.on(
                 "variant",
                 [&](const List& v, const std::string& at) {
-                    bind_item<board::FootprintItem, board::FootprintVariant>(c, f.items, Node(v), [&] { return footprint_variant(c, v, at); });
+                    bind_item<board::FootprintItem, board::FootprintVariant>(c, f.items(), Node(v), [&] { return footprint_variant(c, v, at); });
                     return true;
                 },
                 true);
@@ -1926,7 +1929,7 @@ namespace kicad::detail::pcb {
                 m.on(
                     std::move(head),
                     [&c, &f, bind](const List& v, const std::string& at) {
-                        bind_item<board::FootprintItem, T>(c, f.items, Node(v), [&] { return bind(v, at); });
+                        bind_item<board::FootprintItem, T>(c, f.items(), Node(v), [&] { return bind(v, at); });
                         return true;
                     },
                     true);
@@ -1936,8 +1939,8 @@ namespace kicad::detail::pcb {
             child("image", [&c](const List& v, const std::string& at) { return image(c, v, at); });
             child("dimension", [&c](const List& v, const std::string& at) { return dimension(c, v, at); });
             m.on("embedded_files", [&](const List& v, const std::string& at) {
-                f.embedded_files = embedded_files(c, v, at);
-                return f.embedded_files.has_value();
+                f.embedded_files() = embedded_files(c, v, at);
+                return f.embedded_files().has_value();
             });
             static constexpr std::array<std::string_view, 8> kinds = {"line", "rect", "circle", "arc", "poly", "curve", "ellipse", "ellipse_arc"};
             for (const std::string_view kind : kinds) {
@@ -1946,17 +1949,17 @@ namespace kicad::detail::pcb {
                     head,
                     [&c, &f, head](const List& v, const std::string& at) {
                         const auto shape = graphic_shape(head, "fp_");
-                        bind_item<board::FootprintItem, board::Graphic>(c, f.items, Node(v), [&] { return graphic(c, v, at, *shape); });
+                        bind_item<board::FootprintItem, board::Graphic>(c, f.items(), Node(v), [&] { return graphic(c, v, at, *shape); });
                         return true;
                     },
                     true);
             }
             // Children no handler claims are kept verbatim at their position.
-            m.run(1, [&f](const Node& node) { f.items.push_back(kept_as<board::FootprintItem>(node)); });
+            m.run(1, [&f](const Node& node) { f.items().push_back(kept_as<board::FootprintItem>(node)); });
             if (!m.valid()) {
                 return std::nullopt;
             }
-            return f;
+            return instance;
         }
 
         // --- header forms --------------------------------------------------------------
@@ -2888,7 +2891,7 @@ namespace kicad::detail::pcb {
             if (l.head == "footprint") {
                 const Placed& how = placed[index];
                 const VersionScope scope(c, effective_version(c, l));
-                bind_item<board::Item, board::Footprint>(c, board.items(), n, [&] {
+                bind_item<board::Item, board::FootprintInstance>(c, board.items(), n, [&] {
                     auto f = footprint(c, l, at);
                     if (f) {
                         f->unresolved_frame = how.unresolved_frame;
@@ -2977,7 +2980,7 @@ namespace kicad::detail::pcb {
         return board;
     }
 
-    std::optional<board::Footprint> bind_footprint_file(Ctx& c, const List& root) {
+    std::optional<Footprint> bind_footprint_file(Ctx& c, const List& root) {
         c.library = true;
         if (root.head != "footprint" && root.head != "module") {
             c.pc.report(ErrorCode::InvalidValue, where(root.head, root.position), "the document must be a (footprint ...) list, found (" + root.head + " ...)");
@@ -3031,11 +3034,44 @@ namespace kicad::detail::pcb {
         if (c.pc.failed()) {
             return std::nullopt;
         }
-        auto f = footprint(c, current, path);
-        if (f) {
-            f->unresolved_frame = how.unresolved_frame;
+        auto instance = footprint(c, current, path);
+        if (!instance) {
+            return std::nullopt;
         }
-        return f;
+        // A footprint file holds a definition, which has no placement.  A record
+        // copied from a board may still carry one; it is dropped.
+        if (how.unresolved_frame) {
+            c.pc.refuse(ErrorCode::ConversionRefused, path,
+                        "the footprint has text boxes or zones in the legacy frame of its (at ...) placement, which cannot be mapped into the "
+                        "footprint's own frame, and a footprint file has no placement to keep them under");
+            return std::nullopt;
+        }
+        if (c.pc.lenient()) {
+            std::vector<std::string> dropped;
+            const auto note = [&dropped](bool present, std::string name) {
+                if (present) {
+                    dropped.push_back(std::move(name));
+                }
+            };
+            const auto& t = instance->transform;
+            note(instance->layer && *instance->layer != "F.Cu", "layer");
+            note(instance->uuid.has_value(), "uuid");
+            note(t && (t->translate != Point{} || t->rotate != 0.0 || t->scale != Point{1.0, 1.0}), "placement");
+            note(instance->locked.has_value(), "locked");
+            note(instance->placed.has_value(), "placed");
+            note(instance->path.has_value(), "path");
+            note(instance->sheetname.has_value(), "sheetname");
+            note(instance->sheetfile.has_value(), "sheetfile");
+            if (!dropped.empty()) {
+                std::string names;
+                for (const auto& name : dropped) {
+                    names += (names.empty() ? "" : ", ") + name;
+                }
+                c.pc.report(ErrorCode::InvalidValue, path,
+                            "members that place a footprint on a board (" + names + ") are not part of a footprint file and were dropped");
+            }
+        }
+        return std::move(instance->footprint);
     }
 
 }  // namespace kicad::detail::pcb

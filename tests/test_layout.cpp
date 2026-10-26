@@ -163,7 +163,7 @@ TEST_CASE("layout: new and removed children") {
 
     // Removing a whole footprint removes only its lines.
     const auto footprint =
-        std::ranges::find_if(board->items(), [](const kicad::board::Item& item) { return std::holds_alternative<kicad::board::Footprint>(item); });
+        std::ranges::find_if(board->items(), [](const kicad::board::Item& item) { return std::holds_alternative<kicad::board::FootprintInstance>(item); });
     REQUIRE(footprint != board->items().end());
     board->items().erase(footprint);
     REQUIRE_OK(kicad::write_board(path, *board));

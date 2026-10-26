@@ -11,7 +11,7 @@ Supported formats (the only ones currently specified):
 | `*.kicad_pro` (portable project settings, JSON) | `kicad::Project` | schema 4 |
 | `*.kicad_prl` (per-user local state, JSON) | `kicad::LocalState` | schema 7 |
 | `*.kicad_pcb` (board, S-expression) | `kicad::Board` | writes 20260206, reads ≤ 20261018 |
-| `*.kicad_mod` (footprint library item, S-expression) | `kicad::FootprintFile` | writes 20260206, reads ≤ 20261018 |
+| `*.kicad_mod` (footprint library item, S-expression) | `kicad::Footprint` | writes 20260206, reads ≤ 20261018 |
 | `*.pretty` (footprint library directory of `.kicad_mod` items) | `kicad::FootprintLibrary` | none (each item has its own) |
 | `*.kicad_sch` (schematic, S-expression) | `kicad::Schematic` | reads ≤ 20261015 |
 | `*.kicad_sym` (symbol library, S-expression) | `kicad::SymbolLibrary` | writes 20261015, reads ≤ 20261015 |
@@ -83,15 +83,21 @@ for (const auto& item : board->items())
 // ...and forms the library does not type are kicad::Unrecognized items.
 ```
 
-Each document type (`Board`, `Schematic`, `Project`, ...) is a class whose
-members are reached through accessors: `board.items()` gives a reference to
+Each document type (`Board`, `Schematic`, `Project`, ...), and the top-level
+`Footprint` and `Symbol` (the definitions: a footprint's pads and graphics, a
+symbol's body, pins and fields), is a class whose members are reached through
+accessors: `board.items()` gives a reference to
 edit in place, and `board.set_items(...)` replaces the member. A
 default-constructed document is a new one, ready to be written: `Board()` and
 `SymbolLibrary()` are at the current format version with `kicad_rw` as the
 generator, `Schematic()` also has a fresh root UUID, `Project()` and
-`LocalState()` hold what a minimal writer emits, and `FootprintFile(name)` and
-`LibraryTable(kind)` take what a new one needs. The structs inside documents
-(`board::Footprint`, `schematic::Symbol`, ...) stay plain aggregates.
+`LocalState()` hold what a minimal writer emits, and `Footprint(name)` and
+`LibraryTable(kind)` take what a new one needs. The structs inside them
+(`board::Pad`, `schematic::SymbolBody`, ...) stay plain aggregates, among them
+the placed forms: `board::FootprintInstance` (a board's copy of a footprint and
+its placement), `schematic::SymbolInstance` (a symbol placed on a sheet,
+naming its definition) and `schematic::SymbolSheetInstance` (a placed
+symbol's annotation in one use of its sheet).
 
 ### Command-line tools
 
@@ -108,7 +114,7 @@ values (they are reported as warnings on stderr).
 ```
 
 `kicad_rw_tool` validates or round-trips any of the ten file types (footprints
-keep their board-instance members), library tables, footprint library directories (whose items
+keep their pads' net assignments and their children's UUIDs), library tables, footprint library directories (whose items
 are written in library context into the output directory) and symbol library
 directories (any directory named `*.kicad_symdir`; written member by member
 into the output directory, leaving its other files alone), design blocks
@@ -262,7 +268,7 @@ members of `defaults.zones` and `defaults.dimensions` are described only by kind
     full inverse transform, scale included). Children that cannot be mapped —
     text boxes, whose legacy frame is unspecified, and zones with an unknown
     outline record — stay as read, and the placement is recorded in
-    `Footprint::unresolved_frame`: since the written format uses the same frame,
+    `board::FootprintInstance::unresolved_frame`: since the written format uses the same frame,
     the footprint is written with them unchanged, but only under that same
     placement. Either placement form is accepted for recovery: a legacy
     footprint's `transform` is kept exactly (scale included) and its children
@@ -330,16 +336,23 @@ Implemented from `Footprint File Format.md`; see
 questions it still leaves open and the choices made meanwhile.
 
 ```cpp
-auto file = kicad::read_footprint("SOIC-8.kicad_mod");      // Result<FootprintFile>
-for (const auto& item : file->footprint().items)
+auto file = kicad::read_footprint("SOIC-8.kicad_mod");      // Result<Footprint>
+for (const auto& item : file->items())
     if (const auto* pad = std::get_if<kicad::board::Pad>(&item))
         std::println("pad {} at {} {}", pad->number, pad->at->x, pad->at->y);
 ```
 
-* **Shared record.** A library file holds one `footprint` record, the same
-  `kicad::board::Footprint` a board holds, plus the comments around it. Reading and
-  writing reuse the board's footprint binding, so the members below are typed
-  in board footprints too.
+* **Shared record.** A library file holds one `footprint` record, read into
+  the same `kicad::Footprint` a board holds in each `board::FootprintInstance`;
+  the comments around it go to `leading_comments()` and `trailing_comments()`
+  (not written in a board). Reading and writing reuse the board's footprint
+  binding, so the members below are typed in board footprints too.
+* **No placement.** A footprint file holds a definition. The members that
+  place a footprint on a board (`uuid`, `at`/`transform`, `locked`, `placed`,
+  `path`, `sheetname`, `sheetfile`, and a `layer` other than `F.Cu`), which a
+  record copied from a board may carry, are dropped on read: silently when
+  strict, with one diagnostic naming them when lenient. The layer is always
+  written as `F.Cu`.
 * **Typed:** everything the board footprint types, plus `height`,
   `net_tie_pad_groups`, `duplicate_pad_numbers_are_jumpers`,
   `jumper_pad_groups` (pad numbers are strings: an unquoted numeric one is
@@ -365,10 +378,10 @@ for (const auto& item : file->footprint().items)
   Additionally, at any version:
   - the `module` root is accepted;
   - `attr virtual` becomes `exclude_from_pos_files` and `exclude_from_bom`;
-  - children kept in their legacy frame (text boxes, zones with an unknown
-    outline record) keep the placement too, as in a board, so such a footprint
-    cannot be written into a library, which has no placement, but only with
-    `keep_board_instance_data`;
+  - a legacy footprint under a non-identity `at` whose children cannot be
+    mapped into its own frame (text boxes, zones with an unknown outline
+    record) is refused with `ConversionRefused`, in either mode: a footprint
+    file has no placement to keep them under;
   - a legacy pad `(net CODE NAME)` keeps the name; a code-only `(net CODE)`
     (before 20251028) is valid but cannot be resolved without a board, so it
     is kept as `NetRef::code`. A library write omits it with the other net
@@ -378,12 +391,10 @@ for (const auto& item : file->footprint().items)
   quoted `generator` (`kicad_rw` when none is set), current spellings,
   `yes`/`no` booleans, `hide` as a text sibling. Like KiCad's standard library
   serialization, it omits UUIDs on typed objects (a group keeps its own and
-  its members'; UUIDs inside verbatim forms are untouched), placement, the
-  schematic `path`, and `net`, `pinfunction` and `pintype` assignments, and
-  writes the unqualified item name (`Lib:Part` → `Part`; an item name
-  containing a colon is refused); it also omits `placed`, `sheetname` and
-  `sheetfile`. Set `WriteOptions::keep_board_instance_data` to write all of
-  them, the placement as `at` as in a board. Forms of later milestones are
+  its members'; UUIDs inside verbatim forms are untouched) and `net`,
+  `pinfunction` and `pintype` assignments, and writes the unqualified item
+  name (`Lib:Part` → `Part`; an item name containing a colon is refused). Set
+  `WriteOptions::keep_board_instance_data` to write all of them. Forms of later milestones are
   refused as in a board (`height`, `custom_property` and `exclude_from_sim`
   among them). A footprint
   read from a newer version is refused unless `allow_version_downgrade` is
@@ -396,10 +407,10 @@ Implemented from `Footprint Library Directory Format.md`.
 ```cpp
 auto lib = kicad::read_footprint_library("Package_SO.pretty"); // Result<FootprintLibrary>
 for (const auto& item : lib->items())
-    std::println("{} ({} pads)", item.name, item.file.footprint().items.size());
+    std::println("{} ({} pads)", item.name, item.file.items().size());
 
 auto part = kicad::read_footprint_library_item("Package_SO.pretty", "SOIC-8");
-part->footprint().descr = "updated";
+part->set_descr("updated");
 if (auto written = kicad::write_footprint_library_item("Package_SO.pretty", "SOIC-8", *part); !written)
     /* written.error() */;
 ```
@@ -413,7 +424,7 @@ if (auto written = kicad::write_footprint_library_item("Package_SO.pretty", "SOI
   whole library. There is no index or library version.
 * **Item names** are file-name stems with the extension removed once
   (`A.B.kicad_mod` is `A.B`), never the record's own name, which is kept as
-  read in `file.footprint.lib_id`. Identity is exact and case-sensitive, with
+  read in `file.lib_id()`. Identity is exact and case-sensitive, with
   no case folding: `R` and `r` are distinct items. Items are listed in byte
   order of name.
 * **Reading** a whole library is strict by default: the first member that
@@ -427,7 +438,7 @@ if (auto written = kicad::write_footprint_library_item("Package_SO.pretty", "SOI
 * **Writing** an item replaces only `ITEM.kicad_mod`, atomically (a
   temporary file in the same directory with a short name of its own, then a
   rename), in library context: the record is named after the
-  item and board-instance members are omitted
+  item and its board-copy members (child UUIDs, net assignments) are omitted
   (`keep_board_instance_data` is refused). The name must be portable
   (`is_portable_footprint_item_name`: no path separators, colon, control or
   Windows-forbidden characters, reserved device names, `.` or `..`; at most
@@ -521,14 +532,14 @@ questions it still leaves open and the choices made meanwhile.
 
 ```cpp
 auto lib = kicad::read_symbol_library("Device.kicad_sym");  // Result<SymbolLibrary>
-if (const kicad::schematic::LibSymbol* r = lib->find("R"))
-    for (const auto& item : r->items)
-        if (const auto* body = std::get_if<kicad::schematic::LibSymbolBody>(&item))
+if (const kicad::Symbol* r = lib->find("R"))
+    for (const auto& item : r->items())
+        if (const auto* body = std::get_if<kicad::schematic::SymbolBody>(&item))
             if (auto unit_style = kicad::schematic::body_unit_and_style(*r, *body))
                 std::println("{}: unit {}, style {}", body->name, unit_style->first, unit_style->second);
 ```
 
-* **Shared record.** A library symbol is the same `kicad::schematic::LibSymbol` a
+* **Shared record.** A library symbol is the same `kicad::Symbol` a
   schematic caches in `lib_symbols`, bound by the same code with the symbol
   library's milestones. Members only the symbol specification gives layouts
   for are typed in libraries and kept verbatim in schematic caches:

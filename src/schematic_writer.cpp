@@ -410,7 +410,7 @@ namespace kicad::detail::sch {
                 return l;
             }
 
-            List symbol(const schematic::Symbol& s) {
+            List symbol(const schematic::SymbolInstance& s) {
                 List l("symbol");
                 opt_string(l, "lib_name", s.lib_name);
                 l.add(string_form("lib_id", s.lib_id));
@@ -444,7 +444,7 @@ namespace kicad::detail::sch {
                     l.add(std::move(p));
                 }
                 if (s.instances) {
-                    l.add(instances(*s.instances, [](List& path, const schematic::SymbolInstance& e) {
+                    l.add(instances(*s.instances, [](List& path, const schematic::SymbolSheetInstance& e) {
                         opt_string(path, "reference", e.reference);
                         opt_integer(path, "unit", e.unit);
                         variants(path, e.variants);
@@ -531,7 +531,7 @@ namespace kicad::detail::sch {
                 return l;
             }
 
-            void body_item(List& l, const schematic::LibBodyItem& item) {
+            void body_item(List& l, const schematic::SymbolBodyItem& item) {
                 std::visit(
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
@@ -583,22 +583,22 @@ namespace kicad::detail::sch {
 
             /// Symbol-library policy: local canonical names, and a derived symbol
             /// whose typed members are only its canonical ones.
-            void check_library_symbol(const schematic::LibSymbol& s) {
+            void check_library_symbol(const Symbol& s) {
                 const auto refuse = [&](ErrorCode code, const std::string& detail) {
-                    violations_.push_back(Error{code, "symbol \"" + s.lib_id + "\": " + detail});
+                    violations_.push_back(Error{code, "symbol \"" + s.lib_id() + "\": " + detail});
                 };
-                if (!is_canonical_symbol_name(s.lib_id)) {
+                if (!is_canonical_symbol_name(s.lib_id())) {
                     refuse(ErrorCode::InvalidValue, "not a canonical symbol name (nonempty, without < > \" \\ : tab, CR or LF)");
                 }
-                if (!s.extends) {
+                if (!s.extends()) {
                     return;
                 }
-                if (!is_canonical_symbol_name(*s.extends)) {
-                    refuse(ErrorCode::InvalidValue, "the parent name \"" + *s.extends + "\" is not a canonical local name");
+                if (!is_canonical_symbol_name(*s.extends())) {
+                    refuse(ErrorCode::InvalidValue, "the parent name \"" + *s.extends() + "\" is not a canonical local name");
                 }
                 // The assembly and simulation flags are recognized overrides.
-                const bool typed_extension = s.power || s.pin_names || s.pin_numbers || s.body_styles || s.duplicate_pin_numbers_are_jumpers ||
-                                             s.jumper_pin_groups || std::ranges::any_of(s.items, [](const schematic::LibSymbolItem& item) {
+                const bool typed_extension = s.power() || s.pin_names() || s.pin_numbers() || s.body_styles() || s.duplicate_pin_numbers_are_jumpers() ||
+                                             s.jumper_pin_groups() || std::ranges::any_of(s.items(), [](const schematic::SymbolItem& item) {
                                                  return !std::holds_alternative<schematic::Property>(item) && !is_kept(item);
                                              });
                 if (typed_extension) {
@@ -608,52 +608,52 @@ namespace kicad::detail::sch {
                 }
             }
 
-            List lib_symbol(const schematic::LibSymbol& s) {
-                symbol_ = s.lib_id;
+            List lib_symbol(const Symbol& s) {
+                symbol_ = s.lib_id();
                 if (library_) {
                     check_library_symbol(s);
                 }
                 List l("symbol");
-                l.string(s.lib_id);
-                opt_string(l, "extends", s.extends);
-                if (s.power) {
+                l.string(s.lib_id());
+                opt_string(l, "extends", s.extends());
+                if (s.power()) {
                     List p("power");
-                    if (*s.power == schematic::PowerKind::Local) {
+                    if (*s.power() == schematic::PowerKind::Local) {
                         p.symbol("local");  // empty (power) already means global
                     }
                     l.add(std::move(p));
                 }
-                if (s.pin_numbers) {
+                if (s.pin_numbers()) {
                     List p("pin_numbers");
-                    opt_bool(p, "hide", s.pin_numbers->hide);
-                    extra(p, s.pin_numbers->extra);
+                    opt_bool(p, "hide", s.pin_numbers()->hide);
+                    extra(p, s.pin_numbers()->extra);
                     l.add(std::move(p));
                 }
-                if (s.pin_names) {
+                if (s.pin_names()) {
                     List p("pin_names");
-                    opt_number(p, "offset", s.pin_names->offset);
-                    opt_bool(p, "hide", s.pin_names->hide);
-                    extra(p, s.pin_names->extra);
+                    opt_number(p, "offset", s.pin_names()->offset);
+                    opt_bool(p, "hide", s.pin_names()->hide);
+                    extra(p, s.pin_names()->extra);
                     l.add(std::move(p));
                 }
-                if (s.body_styles) {
+                if (s.body_styles()) {
                     List b("body_styles");
-                    if (s.body_styles->demorgan) {
+                    if (s.body_styles()->demorgan) {
                         b.symbol("demorgan");
                     }
-                    for (const auto& name : s.body_styles->names) {
+                    for (const auto& name : s.body_styles()->names) {
                         b.string(name);
                     }
                     l.add(std::move(b));
                 }
-                opt_bool(l, "exclude_from_sim", s.exclude_from_sim);
-                opt_bool(l, "in_bom", s.in_bom);
-                opt_bool(l, "on_board", s.on_board);
-                opt_bool(l, "in_pos_files", s.in_pos_files);
-                opt_bool(l, "duplicate_pin_numbers_are_jumpers", s.duplicate_pin_numbers_are_jumpers);
-                if (s.jumper_pin_groups) {
+                opt_bool(l, "exclude_from_sim", s.exclude_from_sim());
+                opt_bool(l, "in_bom", s.in_bom());
+                opt_bool(l, "on_board", s.on_board());
+                opt_bool(l, "in_pos_files", s.in_pos_files());
+                opt_bool(l, "duplicate_pin_numbers_are_jumpers", s.duplicate_pin_numbers_are_jumpers());
+                if (s.jumper_pin_groups()) {
                     List groups("jumper_pin_groups");
-                    for (const auto& group : *s.jumper_pin_groups) {
+                    for (const auto& group : *s.jumper_pin_groups()) {
                         List g;  // a list without a head: ("1" "2")
                         for (const auto& pin : group) {
                             g.string(pin);
@@ -670,20 +670,20 @@ namespace kicad::detail::sch {
                         return;
                     }
                     associations_written = true;
-                    if (s.associated_footprints) {
-                        l.add(associated_footprints(*s.associated_footprints));
+                    if (s.associated_footprints()) {
+                        l.add(associated_footprints(*s.associated_footprints()));
                     }
-                    if (s.pin_maps) {
-                        l.add(pin_maps(*s.pin_maps));
+                    if (s.pin_maps()) {
+                        l.add(pin_maps(*s.pin_maps()));
                     }
                 };
-                for (const auto& item : s.items) {
+                for (const auto& item : s.items()) {
                     std::visit(
                         [&](const auto& v) {
                             using T = std::decay_t<decltype(v)>;
                             if constexpr (std::is_same_v<T, schematic::Property>) {
                                 l.add(property(v));
-                            } else if constexpr (std::is_same_v<T, schematic::LibSymbolBody>) {
+                            } else if constexpr (std::is_same_v<T, schematic::SymbolBody>) {
                                 write_associations();
                                 List body("symbol");
                                 body.string(v.name);
@@ -699,11 +699,11 @@ namespace kicad::detail::sch {
                         item);
                 }
                 write_associations();
-                if (s.embedded_fonts) {
-                    l.add(bool_form("embedded_fonts", *s.embedded_fonts));
+                if (s.embedded_fonts()) {
+                    l.add(bool_form("embedded_fonts", *s.embedded_fonts()));
                 }
-                if (s.embedded_files) {
-                    l.add(embedded_files(*s.embedded_files));
+                if (s.embedded_files()) {
+                    l.add(embedded_files(*s.embedded_files()));
                 }
                 return l;
             }
@@ -739,8 +739,8 @@ namespace kicad::detail::sch {
         if (schematic.lib_symbols()) {
             List libs("lib_symbols");
             for (const auto& entry : *schematic.lib_symbols()) {
-                if (std::holds_alternative<schematic::LibSymbol>(entry)) {
-                    libs.add(e.lib_symbol(std::get<schematic::LibSymbol>(entry)));
+                if (std::holds_alternative<Symbol>(entry)) {
+                    libs.add(e.lib_symbol(std::get<Symbol>(entry)));
                 } else {
                     libs.add(node_of(entry));
                 }
@@ -751,7 +751,7 @@ namespace kicad::detail::sch {
             std::visit(
                 [&](const auto& v) {
                     using T = std::decay_t<decltype(v)>;
-                    if constexpr (std::is_same_v<T, schematic::Symbol>) {
+                    if constexpr (std::is_same_v<T, schematic::SymbolInstance>) {
                         root.add(e.symbol(v));
                     } else if constexpr (std::is_same_v<T, schematic::Wire>) {
                         root.add(e.wire(v));
@@ -839,7 +839,7 @@ namespace kicad::detail::sch {
             root.add(Encoder::string_form("generator_version", KICAD_RW_VERSION));
         }
         for (const auto& entry : library.symbols()) {
-            if (const auto* s = std::get_if<schematic::LibSymbol>(&entry)) {
+            if (const auto* s = std::get_if<Symbol>(&entry)) {
                 root.add(e.lib_symbol(*s));
             } else {
                 root.add(node_of(entry));

@@ -31,7 +31,7 @@
 #include <vector>
 
 #include "kicad/common.hpp"
-#include "kicad/schematic/lib_symbol.hpp"
+#include "kicad/symbol.hpp"
 #include "kicad/symbol_library_directory/members.hpp"
 
 namespace kicad {
@@ -86,8 +86,8 @@ namespace kicad {
 
         /// The typed symbol with exactly this name, or nullptr.  With duplicate
         /// definitions, the one in the member with the greatest file name.
-        [[nodiscard]] const schematic::LibSymbol* find(std::string_view name) const;
-        [[nodiscard]] schematic::LibSymbol* find(std::string_view name);
+        [[nodiscard]] const Symbol* find(std::string_view name) const;
+        [[nodiscard]] Symbol* find(std::string_view name);
         /// The member holding find(name), or nullptr.
         [[nodiscard]] const symbol_library_directory::Member* member_of(std::string_view name) const;
         [[nodiscard]] symbol_library_directory::Member* member_of(std::string_view name);
@@ -101,7 +101,7 @@ namespace kicad {
         /// mapping is not reversible, so an unrelated member could otherwise be
         /// replaced), and with ErrorCode::InvalidFileName when the name cannot be
         /// stored as a file name.
-        [[nodiscard]] Result<void> add_symbol(schematic::LibSymbol symbol);
+        [[nodiscard]] Result<void> add_symbol(Symbol symbol);
         /// Remove the definition find(name) returns, if any, and return whether
         /// there was one.  A member left with other symbols stays, and writing
         /// rewrites it.  A member left with nothing but comments is removed too,

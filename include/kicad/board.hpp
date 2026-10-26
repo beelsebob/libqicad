@@ -25,7 +25,7 @@
 //    non-unit scale, or contents whose legacy frame is unspecified) makes
 //    writing fail with ErrorCode::ConversionRefused.  Legacy children that
 //    cannot be read into the footprint's frame are kept as read, under the
-//    placement recorded in Footprint::unresolved_frame.
+//    placement recorded in board::FootprintInstance::unresolved_frame.
 #pragma once
 
 #include <cstdint>
@@ -37,6 +37,7 @@
 #include "kicad/board/board_metadata.hpp"
 #include "kicad/board/dimension.hpp"
 #include "kicad/board/footprint.hpp"
+#include "kicad/board/footprint_instance.hpp"
 #include "kicad/board/footprint_text.hpp"
 #include "kicad/board/footprint_variant.hpp"
 #include "kicad/board/generated.hpp"

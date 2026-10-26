@@ -48,7 +48,7 @@ namespace kicad::detail::pcb {
 
     /// Bind a footprint-library file's `(footprint ...)` (or legacy `module`)
     /// tree.  Returns std::nullopt only after reporting.
-    std::optional<board::Footprint> bind_footprint_file(Ctx& ctx, const sexpr::List& root);
+    std::optional<Footprint> bind_footprint_file(Ctx& ctx, const sexpr::List& root);
 
     /// Encode a board as a `(kicad_pcb ...)` tree declaring `version`.  Fails
     /// only for values that cannot be written at all (non-finite numbers,
@@ -58,6 +58,6 @@ namespace kicad::detail::pcb {
     /// Encode a footprint-library file's root list declaring `version`.  Without
     /// `board_instance_data`, the members describing a placed footprint are
     /// omitted.  Fails only for values that cannot be written at all.
-    Result<sexpr::List> encode_footprint_file(const board::Footprint& footprint, std::int64_t version, bool board_instance_data);
+    Result<sexpr::List> encode_footprint_file(const Footprint& footprint, std::int64_t version, bool board_instance_data);
 
 }  // namespace kicad::detail::pcb

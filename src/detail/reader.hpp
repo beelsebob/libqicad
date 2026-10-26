@@ -48,6 +48,8 @@ namespace kicad::detail {
         [[nodiscard]] bool failed() const noexcept { return fatal_.has_value(); }
 
         void report(ErrorCode code, std::string_view path, std::string_view detail);
+        /// A problem that makes the read fail in either mode.
+        void refuse(ErrorCode code, std::string_view path, std::string_view detail);
         void type_mismatch(std::string_view path, std::string_view expected, const Json& found);
 
         [[nodiscard]] const std::optional<Error>& fatal() const noexcept { return fatal_; }

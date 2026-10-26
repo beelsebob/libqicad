@@ -210,7 +210,7 @@ namespace kicad {
         return std::move(result->value);
     }
 
-    Result<ReadResult<FootprintFile>> read_footprint_library_item(const fs::path& directory, std::string_view name, const ReadOptions& options) {
+    Result<ReadResult<Footprint>> read_footprint_library_item(const fs::path& directory, std::string_view name, const ReadOptions& options) {
         auto member = resolve_member(directory, name);
         if (!member) {
             return std::unexpected(member.error());
@@ -218,7 +218,7 @@ namespace kicad {
         return read_footprint(member->path, options);
     }
 
-    Result<FootprintFile> read_footprint_library_item(const fs::path& directory, std::string_view name) {
+    Result<Footprint> read_footprint_library_item(const fs::path& directory, std::string_view name) {
         auto result = read_footprint_library_item(directory, name, ReadOptions{});
         if (!result) {
             return std::unexpected(result.error());
@@ -226,7 +226,7 @@ namespace kicad {
         return std::move(result->value);
     }
 
-    Result<void> write_footprint_library_item(const fs::path& directory, std::string_view name, const FootprintFile& file, const WriteOptions& options) {
+    Result<void> write_footprint_library_item(const fs::path& directory, std::string_view name, const Footprint& file, const WriteOptions& options) {
         if (options.keep_board_instance_data) {
             return std::unexpected(Error{
                 ErrorCode::InvalidArgument,
@@ -252,8 +252,8 @@ namespace kicad {
                                                    quoted_name(member.name) + " on this filesystem"});
             }
         }
-        FootprintFile item = file;
-        item.footprint().lib_id = std::string(name);
+        Footprint item = file;
+        item.lib_id() = std::string(name);
         return write_footprint(path, item, options);
     }
 

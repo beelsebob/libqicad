@@ -125,7 +125,7 @@ TEST_CASE("footprint library: the item name is the file stem, not the record nam
     REQUIRE_OK(library);
     REQUIRE(library->items().size() == 1);
     CHECK_EQ(library->items()[0].name, std::string("Stem"));
-    CHECK_EQ(library->items()[0].file.footprint().lib_id, std::string("RecordName"));
+    CHECK_EQ(library->items()[0].file.lib_id(), std::string("RecordName"));
     CHECK(library->find("RecordName") == nullptr);
 
     const auto item = kicad::read_footprint_library_item(lib.path(), "Stem");
@@ -183,7 +183,7 @@ TEST_CASE("footprint library: item lookup") {
     write_file(lib.path() / "Ab.kicad_mod", footprint("Ab"));
 
     CHECK(kicad::read_footprint_library_item(lib.path(), "Item").has_value());
-    CHECK(kicad::read_footprint_library_item(lib.path(), "Ab")->footprint().lib_id == "Ab");
+    CHECK(kicad::read_footprint_library_item(lib.path(), "Ab")->lib_id() == "Ab");
     CHECK(kicad::read_footprint_library_item(lib.path(), "Missing").error().code == ErrorCode::IoError);
     CHECK(kicad::read_footprint_library_item(lib.path(), "Item.kicad_mod").error().code == ErrorCode::IoError);
     // Identity is exact and case-sensitive, whatever the filesystem.
@@ -193,8 +193,8 @@ TEST_CASE("footprint library: item lookup") {
     CHECK(fs::exists(lib.path() / "Ab.kicad_mod"));
     if (!case_insensitive(lib.path())) {
         write_file(lib.path() / "aB.kicad_mod", footprint("aB"));
-        CHECK(kicad::read_footprint_library_item(lib.path(), "Ab")->footprint().lib_id == "Ab");
-        CHECK(kicad::read_footprint_library_item(lib.path(), "aB")->footprint().lib_id == "aB");
+        CHECK(kicad::read_footprint_library_item(lib.path(), "Ab")->lib_id() == "Ab");
+        CHECK(kicad::read_footprint_library_item(lib.path(), "aB")->lib_id() == "aB");
         REQUIRE_OK(kicad::delete_footprint_library_item(lib.path(), "aB"));
         CHECK((member_names(lib.path()) == std::vector<std::string>{"Ab", "Item"}));
     }
@@ -248,12 +248,12 @@ TEST_CASE("footprint library: writing an item") {
     const auto reread = kicad::read_footprint_library(lib.path());
     REQUIRE_OK(reread);
     REQUIRE(reread->find("New.Part") != nullptr);
-    CHECK_EQ(reread->find("New.Part")->file.footprint().lib_id, std::string("New.Part"));
+    CHECK_EQ(reread->find("New.Part")->file.lib_id(), std::string("New.Part"));
 
     // Saving again replaces only that member.
-    file->footprint().descr = "updated";
+    file->descr() = "updated";
     REQUIRE_OK(kicad::write_footprint_library_item(lib.path(), "New.Part", *file));
-    CHECK(kicad::read_footprint_library_item(lib.path(), "New.Part")->footprint().descr == "updated");
+    CHECK(kicad::read_footprint_library_item(lib.path(), "New.Part")->descr() == "updated");
     CHECK_EQ(read_file(lib.path() / "Other.kicad_mod"), other_before);
     CHECK(entries(lib.path()).size() == 3);
 }
@@ -261,7 +261,7 @@ TEST_CASE("footprint library: writing an item") {
 TEST_CASE("footprint library: write refusals") {
     TempLibrary lib;
     write_file(lib.path() / "Part.kicad_mod", footprint("Part"));
-    const auto file = kicad::FootprintFile("X");
+    const auto file = kicad::Footprint("X");
 
     const std::vector<std::string> unportable{
         "",
@@ -296,11 +296,11 @@ TEST_CASE("footprint library: write refusals") {
     if (case_insensitive(lib.path())) {
         REQUIRE(!by_case);
         CHECK(by_case.error().code == ErrorCode::DuplicateEntry);
-        CHECK(kicad::read_footprint_library_item(lib.path(), "Part")->footprint().lib_id == "Part");
+        CHECK(kicad::read_footprint_library_item(lib.path(), "Part")->lib_id() == "Part");
     } else {
         REQUIRE_OK(by_case);
-        CHECK(kicad::read_footprint_library_item(lib.path(), "Part")->footprint().lib_id == "Part");
-        CHECK(kicad::read_footprint_library_item(lib.path(), "PART")->footprint().lib_id == "PART");
+        CHECK(kicad::read_footprint_library_item(lib.path(), "Part")->lib_id() == "Part");
+        CHECK(kicad::read_footprint_library_item(lib.path(), "PART")->lib_id() == "PART");
     }
 
     const auto instance = kicad::write_footprint_library_item(lib.path(), "Y", file, kicad::WriteOptions{.keep_board_instance_data = true});
@@ -422,7 +422,7 @@ TEST_CASE("footprint library: creating a library") {
 
     // A library under any directory name can still be read and written.
     fs::create_directories(lib.root() / "plain");
-    REQUIRE_OK(kicad::write_footprint_library_item(lib.root() / "plain", "P", kicad::FootprintFile("P")));
+    REQUIRE_OK(kicad::write_footprint_library_item(lib.root() / "plain", "P", kicad::Footprint("P")));
     CHECK((member_names(lib.root() / "plain") == std::vector<std::string>{"P"}));
 }
 

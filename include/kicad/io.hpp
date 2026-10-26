@@ -23,7 +23,7 @@
 #include "kicad/database_library.hpp"
 #include "kicad/design_block.hpp"
 #include "kicad/design_block_library.hpp"
-#include "kicad/footprint_file.hpp"
+#include "kicad/footprint.hpp"
 #include "kicad/footprint_library.hpp"
 #include "kicad/jobset.hpp"
 #include "kicad/library_table.hpp"
@@ -119,26 +119,28 @@ namespace kicad {
     // version; the legacy `module` root is accepted at any version.  Writing
     // always declares board::footprint_versions::current and, unless
     // WriteOptions::keep_board_instance_data is set, omits the members that
-    // belong to a placed footprint or a particular copy (see FootprintFile).
+    // belong to a particular copy on a board (see Footprint).  The members that
+    // place a footprint on a board are dropped on read: a footprint file has no
+    // placement (see board::FootprintInstance).
 
     /// Parse footprint text strictly.
-    [[nodiscard]] Result<FootprintFile> parse_footprint(std::string_view text);
-    [[nodiscard]] Result<ReadResult<FootprintFile>> parse_footprint(std::string_view text, const ReadOptions& options);
+    [[nodiscard]] Result<Footprint> parse_footprint(std::string_view text);
+    [[nodiscard]] Result<ReadResult<Footprint>> parse_footprint(std::string_view text, const ReadOptions& options);
 
     /// Read a file whose name ends in ".kicad_mod".
-    [[nodiscard]] Result<FootprintFile> read_footprint(const std::filesystem::path& path);
-    [[nodiscard]] Result<ReadResult<FootprintFile>> read_footprint(const std::filesystem::path& path, const ReadOptions& options);
+    [[nodiscard]] Result<Footprint> read_footprint(const std::filesystem::path& path);
+    [[nodiscard]] Result<ReadResult<Footprint>> read_footprint(const std::filesystem::path& path, const ReadOptions& options);
 
-    [[nodiscard]] Result<std::string> serialize_footprint(const FootprintFile& file, const WriteOptions& options = {});
+    [[nodiscard]] Result<std::string> serialize_footprint(const Footprint& file, const WriteOptions& options = {});
 
     /// Write atomically to a file whose name ends in ".kicad_mod".  An existing
     /// file declaring a newer format version is not overwritten unless options
     /// allow the downgrade.
-    [[nodiscard]] Result<void> write_footprint(const std::filesystem::path& path, const FootprintFile& file, const WriteOptions& options = {});
+    [[nodiscard]] Result<void> write_footprint(const std::filesystem::path& path, const Footprint& file, const WriteOptions& options = {});
 
     /// Every problem strict writing (with these options' board-instance
     /// setting) would report for this footprint file.
-    [[nodiscard]] std::vector<Error> validate_footprint(const FootprintFile& file, const WriteOptions& options = {});
+    [[nodiscard]] std::vector<Error> validate_footprint(const Footprint& file, const WriteOptions& options = {});
 
     // --- footprint library directories (.pretty) ---------------------------------
     //
@@ -166,14 +168,14 @@ namespace kicad {
 
     /// Read the item named exactly `name` (case-sensitively).  A missing item is
     /// an ErrorCode::IoError.
-    [[nodiscard]] Result<FootprintFile> read_footprint_library_item(const std::filesystem::path& directory, std::string_view name);
-    [[nodiscard]] Result<ReadResult<FootprintFile>> read_footprint_library_item(const std::filesystem::path& directory, std::string_view name,
-                                                                                const ReadOptions& options);
+    [[nodiscard]] Result<Footprint> read_footprint_library_item(const std::filesystem::path& directory, std::string_view name);
+    [[nodiscard]] Result<ReadResult<Footprint>> read_footprint_library_item(const std::filesystem::path& directory, std::string_view name,
+                                                                            const ReadOptions& options);
 
     /// Write one item atomically to `directory/name.kicad_mod`, leaving every
     /// other file in the directory alone.  The directory must exist.  The item
     /// is written in library context: its record is named `name` (whatever
-    /// `file.footprint.lib_id` holds) and board-instance members are omitted,
+    /// `file.lib_id()` holds) and board-instance members are omitted,
     /// so WriteOptions::keep_board_instance_data must not be set.  `name` must be
     /// portable (is_portable_footprint_item_name; ErrorCode::InvalidFileName
     /// otherwise).  When the host filesystem resolves `name.kicad_mod` to the file
@@ -182,7 +184,7 @@ namespace kicad {
     /// rather than replace that member.  As for write_footprint, an existing member declaring a
     /// newer format version is not overwritten unless options allow the
     /// downgrade.
-    [[nodiscard]] Result<void> write_footprint_library_item(const std::filesystem::path& directory, std::string_view name, const FootprintFile& file,
+    [[nodiscard]] Result<void> write_footprint_library_item(const std::filesystem::path& directory, std::string_view name, const Footprint& file,
                                                             const WriteOptions& options = {});
 
     /// Delete one item's member file, found as by read_footprint_library_item.

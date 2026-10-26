@@ -86,9 +86,9 @@ namespace {
         return result && *result;
     }
 
-    kicad::schematic::LibSymbol named(const std::string& name) {
-        kicad::schematic::LibSymbol symbol;
-        symbol.lib_id = name;
+    kicad::Symbol named(const std::string& name) {
+        kicad::Symbol symbol;
+        symbol.lib_id() = name;
         return symbol;
     }
 
@@ -126,8 +126,8 @@ namespace {
     std::vector<std::string> symbol_order(const kicad::SymbolLibrary& library) {
         std::vector<std::string> names;
         for (const auto& entry : library.symbols()) {
-            if (const auto* s = std::get_if<kicad::schematic::LibSymbol>(&entry)) {
-                names.push_back(s->lib_id);
+            if (const auto* s = std::get_if<kicad::Symbol>(&entry)) {
+                names.push_back(s->lib_id());
             }
         }
         return names;
@@ -218,7 +218,7 @@ TEST_CASE("symbol library directory: inheritance crosses member files") {
     write_file(dir.path() / "z.kicad_sym", lib(sym("P")));
     const auto library = kicad::read_symbol_library_directory(dir.path());
     REQUIRE_OK(library);
-    CHECK_EQ(*library->find("D")->extends, std::string("P"));
+    CHECK_EQ(*library->find("D")->extends(), std::string("P"));
     CHECK(kicad::validate_symbol_library_directory(*library).empty());
 
     // The same file alone is not a valid standalone library.
@@ -368,28 +368,28 @@ TEST_CASE("symbol library directory: member file names for new symbols") {
 
 TEST_CASE("symbol library directory: adding and removing symbols") {
     kicad::SymbolLibraryDirectory library;
-    kicad::schematic::LibSymbol symbol;
-    symbol.lib_id = "a/b";
+    kicad::Symbol symbol;
+    symbol.lib_id() = "a/b";
     REQUIRE_OK(library.add_symbol(symbol));
     REQUIRE(library.members().size() == 1);
     CHECK_EQ(library.members()[0].file_name, std::string("a{slash}b.kicad_sym"));
     CHECK(library.find("a/b") != nullptr);
 
     CHECK(library.add_symbol(symbol).error().code == ErrorCode::DuplicateEntry);
-    symbol.lib_id = "a{slash}b";  // a different symbol mapping to the same file
+    symbol.lib_id() = "a{slash}b";  // a different symbol mapping to the same file
     const auto collision = library.add_symbol(symbol);
     REQUIRE(!collision);
     CHECK(collision.error().code == ErrorCode::DuplicateEntry);
     CHECK(library.members().size() == 1);
     library.failures().push_back(kicad::symbol_library_directory::MemberFailure{"X.kicad_sym", {}});
-    symbol.lib_id = "X";
+    symbol.lib_id() = "X";
     CHECK(library.add_symbol(symbol).error().code == ErrorCode::DuplicateEntry);
-    symbol.lib_id = std::string("nul\0", 4);
+    symbol.lib_id() = std::string("nul\0", 4);
     CHECK(library.add_symbol(symbol).error().code == ErrorCode::InvalidFileName);
 
-    symbol.lib_id = "B";
+    symbol.lib_id() = "B";
     REQUIRE_OK(library.add_symbol(symbol));
-    symbol.lib_id = "0";
+    symbol.lib_id() = "0";
     REQUIRE_OK(library.add_symbol(symbol));
     CHECK_EQ(library.members()[0].file_name, std::string("0.kicad_sym"));  // kept sorted
     CHECK_EQ(library.members()[1].file_name, std::string("B.kicad_sym"));
@@ -444,7 +444,7 @@ TEST_CASE("symbol library directory: a removed member's file is deleted only if 
         auto library = kicad::read_symbol_library_directory(dir.path());
         REQUIRE_OK(library);
         REQUIRE(removed(*library, "L"));
-        library->find("Keep")->in_bom = false;
+        library->find("Keep")->in_bom() = false;
 
         // The file changed on disk after it was read.
         write_file(dir.path() / "lone.kicad_sym", changed);
@@ -509,9 +509,9 @@ TEST_CASE("symbol library directory: writing a library") {
     auto library = kicad::read_symbol_library_directory(dir.path());
     REQUIRE_OK(library);
     REQUIRE(removed(*library, "Old"));
-    library->find("R")->in_bom = false;
-    kicad::schematic::LibSymbol added;
-    added.lib_id = "L/Coil";
+    library->find("R")->in_bom() = false;
+    kicad::Symbol added;
+    added.lib_id() = "L/Coil";
     REQUIRE_OK(library->add_symbol(added));
     REQUIRE_OK(kicad::write_symbol_library_directory(dir.path(), *library));
 
@@ -533,7 +533,7 @@ TEST_CASE("symbol library directory: writing a library") {
     const auto reread = kicad::read_symbol_library_directory(dir.path());
     REQUIRE_OK(reread);
     CHECK((reread->symbol_names() == std::vector<std::string>{"C", "C_Small", "L/Coil", "R", "R_Small"}));
-    CHECK(reread->find("R")->in_bom == std::optional<bool>(false));
+    CHECK(reread->find("R")->in_bom() == std::optional<bool>(false));
     // Member grouping is preserved.
     CHECK_EQ(reread->member_of("R_Small")->file_name, std::string("passives.kicad_sym"));
     CHECK((symbol_order(reread->member_of("R")->library) == std::vector<std::string>{"R", "R_Small"}));
@@ -560,7 +560,7 @@ TEST_CASE("symbol library directory: unchanged members are left as they are") {
         CHECK(member.source->path == dir.path() / member.file_name);
         CHECK(member.unchanged_in(dir.path()));
     }
-    library.find("Edit")->in_bom = false;
+    library.find("Edit")->in_bom() = false;
     CHECK(!library.member_of("Edit")->unchanged_in(dir.path()));
 
     // A change made on disk after reading survives: the model did not change.
@@ -579,8 +579,8 @@ TEST_CASE("symbol library directory: unchanged members are left as they are") {
     auto reverted = kicad::read_symbol_library_directory(dir.path(), lenient);
     REQUIRE_OK(reverted);
     const std::string edit_before = read_file(dir.path() / "edit.kicad_sym");
-    reverted->value.find("Edit")->in_bom = true;
-    reverted->value.find("Edit")->in_bom = false;
+    reverted->value.find("Edit")->in_bom() = true;
+    reverted->value.find("Edit")->in_bom() = false;
     write_file(dir.path() / "edit.kicad_sym", edit_before + "\n# marker\n");
     REQUIRE_OK(kicad::write_symbol_library_directory(dir.path(), reverted->value, kicad::WriteOptions{.validation = kicad::Validation::Lenient}));
     CHECK_EQ(read_file(dir.path() / "edit.kicad_sym"), edit_before + "\n# marker\n");
@@ -623,8 +623,8 @@ TEST_CASE("symbol library directory: write refusals") {
         // Nothing is changed when any member cannot be written.
         auto model = *library;
         model.members().front().library.symbols().clear();
-        kicad::schematic::LibSymbol invalid;
-        invalid.lib_id = "bad:name";
+        kicad::Symbol invalid;
+        invalid.lib_id() = "bad:name";
         model.members().push_back(kicad::symbol_library_directory::Member{"z.kicad_sym", kicad::SymbolLibrary(), std::nullopt});
         model.members().back().library.symbols().emplace_back(invalid);
         REQUIRE(!kicad::write_symbol_library_directory(dir.path(), model).has_value());
@@ -650,8 +650,8 @@ TEST_CASE("symbol library directory: file names differing only by case") {
     write_file(dir.path() / "Part.kicad_sym", lib(sym("Part")));
     auto library = kicad::read_symbol_library_directory(dir.path());
     REQUIRE_OK(library);
-    kicad::schematic::LibSymbol other;
-    other.lib_id = "PART";
+    kicad::Symbol other;
+    other.lib_id() = "PART";
     REQUIRE_OK(library->add_symbol(other));  // distinct in the model
     const auto written = kicad::write_symbol_library_directory(dir.path(), *library);
     if (case_insensitive(dir.path())) {
@@ -709,7 +709,7 @@ TEST_CASE("symbol library directory: unpacking") {
     const auto reread = kicad::read_symbol_library_directory(dir.path());
     REQUIRE_OK(reread);
     CHECK((reread->symbol_names() == std::vector<std::string>{"C", "R", "R/Small"}));
-    CHECK_EQ(*reread->find("R/Small")->extends, std::string("R"));
+    CHECK_EQ(*reread->find("R/Small")->extends(), std::string("R"));
 
     auto colliding = kicad::SymbolLibrary();
     colliding.symbols() = {named("a/b"), named("a{slash}b")};

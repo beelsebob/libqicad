@@ -1306,66 +1306,71 @@ namespace {
         show_verbatim(p, t.extra);
     }
 
-    void show_footprint(Printer& p, const kicad::board::Footprint& f) {
-        p.section(std::format("Footprint {}", fmt(f.lib_id)), [&] {
-            p.field("version", f.version);
-            p.field("generator", f.generator);
-            p.field("layer", f.layer);
-            p.field("uuid", f.uuid);
-            if (f.transform) {
-                p.line(
-                    std::format("transform: translate {} rotate {}° scale {}", fmt(f.transform->translate), fmt(f.transform->rotate), fmt(f.transform->scale)));
+    /// A footprint definition, with its placement when it is on a board.
+    void show_footprint(Printer& p, const kicad::Footprint& f, const kicad::board::FootprintInstance* placed = nullptr) {
+        p.section(std::format("Footprint {}", fmt(f.lib_id())), [&] {
+            p.field("version", f.version());
+            p.field("generator", f.generator());
+            if (placed != nullptr) {
+                p.field("layer", placed->layer);
+                p.field("uuid", placed->uuid);
+                if (placed->transform) {
+                    p.line(std::format("transform: translate {} rotate {}° scale {}", fmt(placed->transform->translate), fmt(placed->transform->rotate),
+                                       fmt(placed->transform->scale)));
+                }
+                if (placed->unresolved_frame) {
+                    p.line(std::format("text boxes kept in the legacy frame of: translate {} rotate {}°", fmt(placed->unresolved_frame->translate),
+                                       fmt(placed->unresolved_frame->rotate)));
+                }
+                p.field("locked", placed->locked);
+                p.field("placed", placed->placed);
             }
-            if (f.unresolved_frame) {
-                p.line(std::format("text boxes kept in the legacy frame of: translate {} rotate {}°", fmt(f.unresolved_frame->translate),
-                                   fmt(f.unresolved_frame->rotate)));
+            p.field("descr", f.descr());
+            p.field("tags", f.tags());
+            if (placed != nullptr) {
+                p.field("path", placed->path);
+                p.field("sheetname", placed->sheetname);
+                p.field("sheetfile", placed->sheetfile);
             }
-            p.field("locked", f.locked);
-            p.field("placed", f.placed);
-            p.field("descr", f.descr);
-            p.field("tags", f.tags);
-            p.field("path", f.path);
-            p.field("sheetname", f.sheetname);
-            p.field("sheetfile", f.sheetfile);
-            if (f.attributes) {
-                p.line("attr: " + (f.attributes->empty() ? std::string("(none)") : [&] {
+            if (f.attributes()) {
+                p.line("attr: " + (f.attributes()->empty() ? std::string("(none)") : [&] {
                            std::string out;
-                           for (const auto& a : *f.attributes) {
+                           for (const auto& a : *f.attributes()) {
                                out += (out.empty() ? "" : " ") + a;
                            }
                            return out;
                        }()));
             }
-            p.field("private_layers", f.private_layers);
-            p.field("height", f.height, "mm");
-            p.field("net_tie_pad_groups", f.net_tie_pad_groups);
-            p.field("duplicate_pad_numbers_are_jumpers", f.duplicate_pad_numbers_are_jumpers);
-            if (f.jumper_pad_groups) {
-                for (const auto& g : *f.jumper_pad_groups) {
+            p.field("private_layers", f.private_layers());
+            p.field("height", f.height(), "mm");
+            p.field("net_tie_pad_groups", f.net_tie_pad_groups());
+            p.field("duplicate_pad_numbers_are_jumpers", f.duplicate_pad_numbers_are_jumpers());
+            if (f.jumper_pad_groups()) {
+                for (const auto& g : *f.jumper_pad_groups()) {
                     p.line("jumper pad group: " + fmt(g));
                 }
             }
-            p.field("solder_mask_margin", f.solder_mask_margin, "mm");
-            p.field("solder_paste_margin", f.solder_paste_margin, "mm");
-            p.field("solder_paste_margin_ratio", f.solder_paste_margin_ratio);
-            p.field("clearance", f.clearance, "mm");
-            p.field("zone_connect", f.zone_connect);
-            p.field("component_classes", f.component_classes);
-            p.field("embedded_fonts", f.embedded_fonts);
-            if (f.embedded_files) {
-                show_embedded_files(p, *f.embedded_files);
+            p.field("solder_mask_margin", f.solder_mask_margin(), "mm");
+            p.field("solder_paste_margin", f.solder_paste_margin(), "mm");
+            p.field("solder_paste_margin_ratio", f.solder_paste_margin_ratio());
+            p.field("clearance", f.clearance(), "mm");
+            p.field("zone_connect", f.zone_connect());
+            p.field("component_classes", f.component_classes());
+            p.field("embedded_fonts", f.embedded_fonts());
+            if (f.embedded_files()) {
+                show_embedded_files(p, *f.embedded_files());
             }
-            p.field("stackup layers", f.stackup);
-            if (f.units) {
-                for (const auto& u : *f.units) {
+            p.field("stackup layers", f.stackup());
+            if (f.units()) {
+                for (const auto& u : *f.units()) {
                     p.section(std::format("Unit {}", fmt(u.name)), [&] {
                         p.line("pins: " + fmt(u.pins));
                         show_verbatim(p, u.extra);
                     });
                 }
             }
-            show_custom(p, f.custom_properties);
-            for (const auto& item : f.items) {
+            show_custom(p, f.custom_properties());
+            for (const auto& item : f.items()) {
                 std::visit(
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
@@ -1429,15 +1434,15 @@ namespace {
         });
     }
 
-    void show_footprint_file(Printer& p, const std::filesystem::path& file, const kicad::FootprintFile& f) {
+    void show_footprint_file(Printer& p, const std::filesystem::path& file, const kicad::Footprint& f) {
         for (const auto& c : f.leading_comments()) {
             p.line("#" + c.text);
         }
-        const std::int64_t version = f.footprint().version.value_or(kicad::board::footprint_versions::unversioned);
+        const std::int64_t version = f.version().value_or(kicad::board::footprint_versions::unversioned);
         p.line(std::format(
-            "Footprint file {}: format version {}{}", file.filename().string(), f.footprint().version ? std::to_string(version) : "none (unversioned legacy)",
+            "Footprint file {}: format version {}{}", file.filename().string(), f.version() ? std::to_string(version) : "none (unversioned legacy)",
             version != kicad::board::footprint_versions::current ? std::format(" (converted; written as {})", kicad::board::footprint_versions::current) : ""));
-        show_footprint(p, f.footprint());
+        show_footprint(p, f);
         for (const auto& c : f.trailing_comments()) {
             p.line("#" + c.text);
         }
@@ -1512,8 +1517,8 @@ namespace {
                 std::visit(
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
-                        if constexpr (std::is_same_v<T, kicad::board::Footprint>) {
-                            show_footprint(p, v);
+                        if constexpr (std::is_same_v<T, kicad::board::FootprintInstance>) {
+                            show_footprint(p, v.footprint, &v);
                         } else if constexpr (std::is_same_v<T, kicad::board::Graphic>) {
                             show_graphic(p, v, "gr_");
                         } else if constexpr (std::is_same_v<T, kicad::board::Segment>) {
@@ -1689,12 +1694,17 @@ namespace {
         p.field("exclude_from_sim", t.exclude_from_sim);
         p.field("in_bom", t.in_bom);
         p.field("on_board", t.on_board);
-        if constexpr (requires { t.dnp; }) {
-            p.field("dnp", t.dnp);
-        }
+        p.field("dnp", t.dnp);
         if constexpr (requires { t.in_pos_files; }) {
             p.field("in_pos_files", t.in_pos_files);
         }
+    }
+
+    void show_assembly_flags(Printer& p, const kicad::Symbol& s) {
+        p.field("exclude_from_sim", s.exclude_from_sim());
+        p.field("in_bom", s.in_bom());
+        p.field("on_board", s.on_board());
+        p.field("in_pos_files", s.in_pos_files());
     }
 
     void show_lib_pin(Printer& p, const kicad::schematic::LibPin& pin) {
@@ -1760,34 +1770,34 @@ namespace {
         });
     }
 
-    void show_lib_symbol(Printer& p, const kicad::schematic::LibSymbol& lib) {
-        p.section(std::format("Library symbol {}", fmt(lib.lib_id)), [&] {
-            p.field("extends", lib.extends);
-            if (lib.power) {
-                p.line(std::string("power: ") + (*lib.power == kicad::schematic::PowerKind::Local ? "local" : "global"));
+    void show_lib_symbol(Printer& p, const kicad::Symbol& lib) {
+        p.section(std::format("Library symbol {}", fmt(lib.lib_id())), [&] {
+            p.field("extends", lib.extends());
+            if (lib.power()) {
+                p.line(std::string("power: ") + (*lib.power() == kicad::schematic::PowerKind::Local ? "local" : "global"));
             }
-            if (lib.pin_names) {
-                p.line(std::format("pin names:{}{}", lib.pin_names->offset ? std::format(" offset {} mm", fmt(*lib.pin_names->offset)) : "",
-                                   lib.pin_names->hide ? " hide " + fmt(*lib.pin_names->hide) : ""));
+            if (lib.pin_names()) {
+                p.line(std::format("pin names:{}{}", lib.pin_names()->offset ? std::format(" offset {} mm", fmt(*lib.pin_names()->offset)) : "",
+                                   lib.pin_names()->hide ? " hide " + fmt(*lib.pin_names()->hide) : ""));
             }
-            if (lib.pin_numbers && lib.pin_numbers->hide) {
-                p.line("pin numbers: hide " + fmt(*lib.pin_numbers->hide));
+            if (lib.pin_numbers() && lib.pin_numbers()->hide) {
+                p.line("pin numbers: hide " + fmt(*lib.pin_numbers()->hide));
             }
-            if (lib.body_styles) {
-                p.line(std::format("body styles:{} {}", lib.body_styles->demorgan ? " demorgan" : "", fmt(lib.body_styles->names)));
+            if (lib.body_styles()) {
+                p.line(std::format("body styles:{} {}", lib.body_styles()->demorgan ? " demorgan" : "", fmt(lib.body_styles()->names)));
             }
             show_assembly_flags(p, lib);
-            p.field("duplicate_pin_numbers_are_jumpers", lib.duplicate_pin_numbers_are_jumpers);
-            if (lib.jumper_pin_groups) {
-                for (const auto& group : *lib.jumper_pin_groups) {
+            p.field("duplicate_pin_numbers_are_jumpers", lib.duplicate_pin_numbers_are_jumpers());
+            if (lib.jumper_pin_groups()) {
+                for (const auto& group : *lib.jumper_pin_groups()) {
                     p.line("jumper pin group: " + fmt(group));
                 }
             }
-            for (const auto& item : lib.items) {
+            for (const auto& item : lib.items()) {
                 if (std::holds_alternative<kicad::schematic::Property>(item)) {
                     show_sch_property(p, std::get<kicad::schematic::Property>(item));
-                } else if (std::holds_alternative<kicad::schematic::LibSymbolBody>(item)) {
-                    const auto& body = std::get<kicad::schematic::LibSymbolBody>(item);
+                } else if (std::holds_alternative<kicad::schematic::SymbolBody>(item)) {
+                    const auto& body = std::get<kicad::schematic::SymbolBody>(item);
                     const auto unit_style = kicad::schematic::body_unit_and_style(lib, body);
                     p.section(
                         std::format("Body {}{}", fmt(body.name), unit_style ? std::format(" (unit {}, style {})", unit_style->first, unit_style->second) : ""),
@@ -1801,17 +1811,17 @@ namespace {
                     show_lib_item(p, item);  // outside any body, or kept verbatim
                 }
             }
-            if (lib.associated_footprints) {
+            if (lib.associated_footprints()) {
                 p.section("Associated footprints", [&] {
-                    for (const auto& f : lib.associated_footprints->footprints) {
+                    for (const auto& f : lib.associated_footprints()->footprints) {
                         p.line(fmt(f.footprint) + (f.map ? " map " + fmt(*f.map) : std::string()));
                         show_verbatim(p, f.extra);
                     }
-                    show_verbatim(p, lib.associated_footprints->extra);
+                    show_verbatim(p, lib.associated_footprints()->extra);
                 });
             }
-            if (lib.pin_maps) {
-                for (const auto& map : lib.pin_maps->maps) {
+            if (lib.pin_maps()) {
+                for (const auto& map : lib.pin_maps()->maps) {
                     p.section("Pin map " + fmt(map.name), [&] {
                         for (const auto& entry : map.entries) {
                             p.line(std::format("pin {} -> pad {}", fmt(entry.pin), fmt(entry.pad)));
@@ -1819,11 +1829,11 @@ namespace {
                         show_verbatim(p, map.extra);
                     });
                 }
-                show_verbatim(p, lib.pin_maps->extra);
+                show_verbatim(p, lib.pin_maps()->extra);
             }
-            p.field("embedded_fonts", lib.embedded_fonts);
-            if (lib.embedded_files) {
-                show_embedded_files(p, *lib.embedded_files);
+            p.field("embedded_fonts", lib.embedded_fonts());
+            if (lib.embedded_files()) {
+                show_embedded_files(p, *lib.embedded_files());
             }
         });
     }
@@ -1895,8 +1905,8 @@ namespace {
             if (s.lib_symbols()) {
                 p.section(std::format("Library symbols ({})", s.lib_symbols()->size()), [&] {
                     for (const auto& entry : *s.lib_symbols()) {
-                        if (std::holds_alternative<kicad::schematic::LibSymbol>(entry)) {
-                            show_lib_symbol(p, std::get<kicad::schematic::LibSymbol>(entry));
+                        if (std::holds_alternative<kicad::Symbol>(entry)) {
+                            show_lib_symbol(p, std::get<kicad::Symbol>(entry));
                         } else {
                             show_kept(p, entry);
                         }
@@ -1907,7 +1917,7 @@ namespace {
                 std::visit(
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
-                        if constexpr (std::is_same_v<T, kicad::schematic::Symbol>) {
+                        if constexpr (std::is_same_v<T, kicad::schematic::SymbolInstance>) {
                             p.section(std::format("Symbol {} at {}", fmt(v.lib_id), fmt(v.at)), [&] {
                                 p.field("lib_name", v.lib_name);
                                 p.field("unit", v.unit);
@@ -1925,7 +1935,7 @@ namespace {
                                     p.line(std::format("pin {} uuid {}{}", fmt(pin.number), pin.uuid ? fmt(*pin.uuid) : "-",
                                                        pin.alternate ? " alternate " + fmt(*pin.alternate) : ""));
                                 }
-                                show_instances(p, v.instances, [](const kicad::schematic::SymbolInstance& e) {
+                                show_instances(p, v.instances, [](const kicad::schematic::SymbolSheetInstance& e) {
                                     return std::format("{}{}", e.reference ? " reference " + fmt(*e.reference) : "",
                                                        e.unit ? std::format(" unit {}", *e.unit) : "");
                                 });
@@ -2096,7 +2106,7 @@ namespace {
                 p.line("host (historical): " + fmt(l.host()->name) + (l.host()->version ? " " + fmt(*l.host()->version) : ""));
             }
             for (const auto& entry : l.symbols()) {
-                if (const auto* s = std::get_if<kicad::schematic::LibSymbol>(&entry)) {
+                if (const auto* s = std::get_if<kicad::Symbol>(&entry)) {
                     show_lib_symbol(p, *s);
                 } else {
                     show_kept(p, entry);
@@ -2701,7 +2711,7 @@ int main(int argc, char* argv[]) {
             // library context.
             for (const auto& item : result->value.items()) {
                 auto file_copy = item.file;
-                file_copy.footprint().lib_id = item.name;
+                file_copy.lib_id() = item.name;
                 const auto text = kicad::serialize_footprint(file_copy, write_options);
                 if (!text) {
                     return fail(text.error());

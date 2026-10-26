@@ -111,12 +111,7 @@ namespace kicad {
         net_settings_->meta = Meta{.version = project::versions::net_settings, .filename = std::nullopt, .extra = Json::object()};
     }
 
-    FootprintFile::FootprintFile(std::string name) {
-        footprint_.lib_id = std::move(name);
-        footprint_.version = board::footprint_versions::current;
-        footprint_.generator = "kicad_rw";
-        footprint_.layer = "F.Cu";
-    }
+    Footprint::Footprint(std::string name) : lib_id_(std::move(name)), version_(board::footprint_versions::current), generator_("kicad_rw") {}
 
     Board::Board() : generator_("kicad_rw") {}
 
@@ -440,9 +435,9 @@ namespace kicad {
             }
             std::size_t index = 0;
             for (const auto& item : board.items()) {
-                if (const auto* f = std::get_if<board::Footprint>(&item)) {
-                    if (f->version && *f->version > board::versions::current) {
-                        return std::unexpected(newer(*f->version, "kicad_pcb/footprint[" + std::to_string(index) + "]/version"));
+                if (const auto* f = std::get_if<board::FootprintInstance>(&item)) {
+                    if (f->footprint.version() && *f->footprint.version() > board::versions::current) {
+                        return std::unexpected(newer(*f->footprint.version(), "kicad_pcb/footprint[" + std::to_string(index) + "]/version"));
                     }
                     ++index;
                 }
@@ -537,7 +532,7 @@ namespace kicad {
 
     // --- .kicad_mod ------------------------------------------------------------------
 
-    Result<ReadResult<FootprintFile>> footprint_from_sexpr(const std::vector<sexpr::Node>& document, const ReadOptions& options) {
+    Result<ReadResult<Footprint>> footprint_from_sexpr(const std::vector<sexpr::Node>& document, const ReadOptions& options) {
         const auto root = single_root(document, "footprint");
         if (!root) {
             return std::unexpected(root.error());
@@ -552,17 +547,16 @@ namespace kicad {
             auto diagnostics = pc.take_diagnostics();
             return std::unexpected(diagnostics.empty() ? Error{ErrorCode::InvalidValue, "the document is not a footprint"} : diagnostics.front());
         }
-        auto file = detail::blank<FootprintFile>();
-        file.footprint() = std::move(*bound);
+        Footprint file = std::move(*bound);
         for (std::size_t i = 0; i < document.size(); ++i) {
             if (document[i].is_comment()) {
                 (i < *root ? file.leading_comments() : file.trailing_comments()).push_back(Comment{document[i].comment().text});
             }
         }
-        return ReadResult<FootprintFile>{std::move(file), pc.take_diagnostics()};
+        return ReadResult<Footprint>{std::move(file), pc.take_diagnostics()};
     }
 
-    Result<ReadResult<FootprintFile>> parse_footprint(std::string_view text, const ReadOptions& options) {
+    Result<ReadResult<Footprint>> parse_footprint(std::string_view text, const ReadOptions& options) {
         auto document = sexpr::parse(text, detail::pcb::parse_options);
         if (!document) {
             return std::unexpected(document.error());
@@ -570,11 +564,11 @@ namespace kicad {
         return footprint_from_sexpr(*document, options);
     }
 
-    Result<FootprintFile> parse_footprint(std::string_view text) {
+    Result<Footprint> parse_footprint(std::string_view text) {
         return strip_diagnostics(parse_footprint(text, ReadOptions{}));
     }
 
-    Result<ReadResult<FootprintFile>> read_footprint(const std::filesystem::path& path, const ReadOptions& options) {
+    Result<ReadResult<Footprint>> read_footprint(const std::filesystem::path& path, const ReadOptions& options) {
         if (auto error = check_extension(path, ".kicad_mod")) {
             return std::unexpected(*error);
         }
@@ -589,7 +583,7 @@ namespace kicad {
         return result;
     }
 
-    Result<FootprintFile> read_footprint(const std::filesystem::path& path) {
+    Result<Footprint> read_footprint(const std::filesystem::path& path) {
         return strip_diagnostics(read_footprint(path, ReadOptions{}));
     }
 
@@ -597,8 +591,8 @@ namespace kicad {
 
         /// Footprint files are always written in the current format.  One read from
         /// a newer format is refused unless the downgrade is explicit.
-        Result<std::int64_t> footprint_write_version(const FootprintFile& file, bool allow_downgrade) {
-            const std::int64_t declared = file.footprint().version.value_or(board::footprint_versions::current);
+        Result<std::int64_t> footprint_write_version(const Footprint& file, bool allow_downgrade) {
+            const std::int64_t declared = file.version().value_or(board::footprint_versions::current);
             if (declared > board::footprint_versions::current && !allow_downgrade) {
                 return std::unexpected(Error{
                     ErrorCode::UnsupportedVersion, "footprint/version: format version " + std::to_string(declared) + " is newer than the written version " +
@@ -607,7 +601,7 @@ namespace kicad {
             return board::footprint_versions::current;
         }
 
-        std::vector<sexpr::Node> footprint_document(const FootprintFile& file, sexpr::List root) {
+        std::vector<sexpr::Node> footprint_document(const Footprint& file, sexpr::List root) {
             std::vector<sexpr::Node> nodes;
             for (const auto& c : file.leading_comments()) {
                 nodes.push_back(detail::node_of(c));
@@ -621,7 +615,7 @@ namespace kicad {
 
     }  // namespace
 
-    Result<std::vector<sexpr::Node>> footprint_to_sexpr(const FootprintFile& file, const WriteOptions& options) {
+    Result<std::vector<sexpr::Node>> footprint_to_sexpr(const Footprint& file, const WriteOptions& options) {
         if (auto error = detail::check_write_options(options)) {
             return std::unexpected(*error);
         }
@@ -629,7 +623,7 @@ namespace kicad {
         if (!version) {
             return std::unexpected(version.error());
         }
-        auto root = detail::pcb::encode_footprint_file(file.footprint(), *version, options.keep_board_instance_data);
+        auto root = detail::pcb::encode_footprint_file(file, *version, options.keep_board_instance_data);
         if (!root) {
             return std::unexpected(root.error());
         }
@@ -644,7 +638,7 @@ namespace kicad {
         return footprint_document(file, std::move(*root));
     }
 
-    Result<std::string> serialize_footprint(const FootprintFile& file, const WriteOptions& options) {
+    Result<std::string> serialize_footprint(const Footprint& file, const WriteOptions& options) {
         auto nodes = footprint_to_sexpr(file, options);
         if (!nodes) {
             return std::unexpected(nodes.error());
@@ -652,7 +646,7 @@ namespace kicad {
         return sexpr::write(*nodes, sexpr::WriteStyle{.indent = options.indent});
     }
 
-    Result<void> write_footprint(const std::filesystem::path& path, const FootprintFile& file, const WriteOptions& options) {
+    Result<void> write_footprint(const std::filesystem::path& path, const Footprint& file, const WriteOptions& options) {
         if (auto error = check_extension(path, ".kicad_mod")) {
             return std::unexpected(*error);
         }
@@ -671,12 +665,12 @@ namespace kicad {
         return write_text_file_atomically(path, written);
     }
 
-    std::vector<Error> validate_footprint(const FootprintFile& file, const WriteOptions& options) {
+    std::vector<Error> validate_footprint(const Footprint& file, const WriteOptions& options) {
         std::vector<Error> problems;
         if (auto version = footprint_write_version(file, false); !version) {
             problems.push_back(version.error());
         }
-        auto root = detail::pcb::encode_footprint_file(file.footprint(), board::footprint_versions::current, options.keep_board_instance_data);
+        auto root = detail::pcb::encode_footprint_file(file, board::footprint_versions::current, options.keep_board_instance_data);
         if (!root) {
             problems.push_back(root.error());
             return problems;
@@ -864,17 +858,17 @@ namespace kicad {
 
     SymbolLibrary::SymbolLibrary() : generator_("kicad_rw") {}
 
-    const schematic::LibSymbol* SymbolLibrary::find(std::string_view name) const {
+    const Symbol* SymbolLibrary::find(std::string_view name) const {
         for (const auto& entry : symbols()) {
-            if (const auto* s = std::get_if<schematic::LibSymbol>(&entry); s && s->lib_id == name) {
+            if (const auto* s = std::get_if<Symbol>(&entry); s && s->lib_id() == name) {
                 return s;
             }
         }
         return nullptr;
     }
 
-    schematic::LibSymbol* SymbolLibrary::find(std::string_view name) {
-        return const_cast<schematic::LibSymbol*>(std::as_const(*this).find(name));
+    Symbol* SymbolLibrary::find(std::string_view name) {
+        return const_cast<Symbol*>(std::as_const(*this).find(name));
     }
 
     namespace {

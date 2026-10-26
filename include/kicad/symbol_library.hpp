@@ -1,6 +1,6 @@
 // Data model of the KiCad symbol library file (`*.kicad_sym`).
 //
-// A library holds symbol definitions: the same `kicad::LibSymbol` a
+// A library holds symbol definitions: the same `kicad::Symbol` a
 // schematic caches in `lib_symbols`, read with the symbol-library rules.  The
 // conventions of schematic.hpp apply: forms with a specified layout are
 // typed, and everything else is kept in place as Unrecognized forms and
@@ -27,7 +27,7 @@
 #include <vector>
 
 #include "kicad/common.hpp"
-#include "kicad/schematic/lib_symbol.hpp"
+#include "kicad/symbol.hpp"
 #include "kicad/symbol_library/entry.hpp"
 #include "kicad/symbol_library/legacy_host.hpp"
 #include "kicad/symbol_library/versions.hpp"
@@ -109,8 +109,8 @@ namespace kicad {
         void set_trailing_comments(std::vector<Comment> value) { trailing_comments_ = std::move(value); }
 
         /// The typed symbol with this name, or nullptr.
-        [[nodiscard]] const schematic::LibSymbol* find(std::string_view name) const;
-        [[nodiscard]] schematic::LibSymbol* find(std::string_view name);
+        [[nodiscard]] const Symbol* find(std::string_view name) const;
+        [[nodiscard]] Symbol* find(std::string_view name);
 
         friend bool operator==(const SymbolLibrary&, const SymbolLibrary&) = default;
 

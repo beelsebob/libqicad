@@ -7,7 +7,7 @@
 #include "detail/sexpr.hpp"
 #include "kicad/board.hpp"
 #include "kicad/custom_rules.hpp"
-#include "kicad/footprint_file.hpp"
+#include "kicad/footprint.hpp"
 #include "kicad/io.hpp"
 #include "kicad/schematic.hpp"
 #include "kicad/symbol_library.hpp"
@@ -24,9 +24,9 @@ namespace kicad {
 
     /// Interpret already-parsed top-level nodes (one `footprint` list, plus
     /// optional comments) as a footprint file.
-    [[nodiscard]] Result<ReadResult<FootprintFile>> footprint_from_sexpr(const std::vector<sexpr::Node>& document, const ReadOptions& options = {});
+    [[nodiscard]] Result<ReadResult<Footprint>> footprint_from_sexpr(const std::vector<sexpr::Node>& document, const ReadOptions& options = {});
 
-    [[nodiscard]] Result<std::vector<sexpr::Node>> footprint_to_sexpr(const FootprintFile& file, const WriteOptions& options = {});
+    [[nodiscard]] Result<std::vector<sexpr::Node>> footprint_to_sexpr(const Footprint& file, const WriteOptions& options = {});
 
     [[nodiscard]] Result<ReadResult<Schematic>> schematic_from_sexpr(const std::vector<sexpr::Node>& document, const ReadOptions& options = {});
 

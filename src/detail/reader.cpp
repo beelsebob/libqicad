@@ -135,6 +135,12 @@ namespace kicad::detail {
         }
     }
 
+    void ParseContext::refuse(ErrorCode code, std::string_view path, std::string_view detail) {
+        if (!fatal_) {
+            fatal_ = Error{code, display_path(path) + ": " + std::string(detail)};
+        }
+    }
+
     void ParseContext::type_mismatch(std::string_view path, std::string_view expected, const Json& found) {
         report(ErrorCode::TypeMismatch, path, "expected " + std::string(expected) + ", found " + describe(found));
     }

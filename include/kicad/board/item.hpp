@@ -4,7 +4,7 @@
 #include <variant>
 
 #include "kicad/board/dimension.hpp"
-#include "kicad/board/footprint.hpp"
+#include "kicad/board/footprint_instance.hpp"
 #include "kicad/board/generated.hpp"
 #include "kicad/board/graphic.hpp"
 #include "kicad/board/image.hpp"
@@ -22,7 +22,7 @@ namespace kicad::board {
     /// A top-level object: typed, or kept as it is (comments, and forms whose
     /// layout the specification does not give: barcodes, constraints, grid
     /// items, drill charts and maps, board variants, net chains, ...).
-    using Item = std::variant<Footprint, Graphic, Text, TextBox, Table, Image, Dimension, Target, Generated, Segment, TrackArc, Via, Zone, Group,
+    using Item = std::variant<FootprintInstance, Graphic, Text, TextBox, Table, Image, Dimension, Target, Generated, Segment, TrackArc, Via, Zone, Group,
                               ReferencePoint, Comment, Unrecognized>;
 
 }  // namespace kicad::board

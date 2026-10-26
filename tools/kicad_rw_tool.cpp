@@ -298,9 +298,9 @@ namespace {
                 [](const fs::path& p, const kicad::Board& v, const kicad::WriteOptions& o) { return kicad::write_board(p, v, o); });
         }
         if (extension == ".kicad_mod") {
-            return process_file<kicad::FootprintFile>(
+            return process_file<kicad::Footprint>(
                 input, output, options, [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::read_footprint(p, o); },
-                [](const fs::path& p, const kicad::FootprintFile& v, kicad::WriteOptions o) {
+                [](const fs::path& p, const kicad::Footprint& v, kicad::WriteOptions o) {
                     o.keep_board_instance_data = true;
                     return kicad::write_footprint(p, v, o);
                 });

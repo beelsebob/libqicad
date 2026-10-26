@@ -30,15 +30,18 @@ namespace kicad::schematic {
     };
 
     /// `(path UUID-PATH (reference R) (unit N) [(variant ...)]...)` under a
-    /// symbol's `instances`.
-    struct SymbolInstance {
+    /// placed symbol's `instances`: the symbol in one use of its sheet.  A
+    /// sheet used several times in the hierarchy places each of its symbols
+    /// once per use, each copy with its own reference; `path` (the sheet
+    /// UUIDs from the root) says which.
+    struct SymbolSheetInstance {
         std::string path;
         std::optional<std::string> reference;
         std::optional<std::int64_t> unit;
         std::vector<Variant> variants;
         Extra extra;
 
-        friend bool operator==(const SymbolInstance&, const SymbolInstance&) = default;
+        friend bool operator==(const SymbolSheetInstance&, const SymbolSheetInstance&) = default;
     };
 
     /// `(path UUID-PATH (page PAGE) [(variant ...)]...)`, used by sheet
@@ -64,7 +67,7 @@ namespace kicad::schematic {
 
     /// Legacy root-level `(symbol_instances (path ...) ...)` entry.  The path is
     /// the full instance path, ending in the placed symbol's UUID.
-    struct LegacySymbolInstance {
+    struct LegacySymbolSheetInstance {
         std::string path;
         std::optional<std::string> reference;
         std::optional<std::int64_t> unit;
@@ -72,7 +75,7 @@ namespace kicad::schematic {
         std::optional<std::string> footprint;
         Extra extra;
 
-        friend bool operator==(const LegacySymbolInstance&, const LegacySymbolInstance&) = default;
+        friend bool operator==(const LegacySymbolSheetInstance&, const LegacySymbolSheetInstance&) = default;
     };
 
 }  // namespace kicad::schematic

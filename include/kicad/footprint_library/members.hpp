@@ -6,7 +6,7 @@
 #include <string>
 
 #include "kicad/common.hpp"
-#include "kicad/footprint_file.hpp"
+#include "kicad/footprint.hpp"
 
 namespace kicad::footprint_library {
 
@@ -21,12 +21,12 @@ namespace kicad::footprint_library {
 
     /// A member that was read.
     struct Item {
-        /// The item name: the file-name stem.  `file.footprint.lib_id` keeps the
+        /// The item name: the file-name stem.  `file.lib_id()` keeps the
         /// name written in the record, which may differ; this one is the item's
         /// identity, and the one written when the item is saved.
         std::string name;
         std::filesystem::path path;
-        FootprintFile file;
+        Footprint file;
 
         friend bool operator==(const Item&, const Item&) = default;
     };
