@@ -792,10 +792,6 @@ namespace kicad {
         if (!version) {
             return std::unexpected(version.error());
         }
-        // Conversions the specification requires but does not define.
-        if (!schematic.upgradeBlockers().empty()) {
-            return std::unexpected(schematic.upgradeBlockers().front());
-        }
         std::vector<Error> violations;
         auto root = detail::sch::encodeSchematic(schematic, *version, violations);
         if (!root) {
@@ -849,7 +845,6 @@ namespace kicad {
         if (auto version = schematicWriteVersion(schematic, false); !version) {
             problems.push_back(version.error());
         }
-        problems.insert(problems.end(), schematic.upgradeBlockers().begin(), schematic.upgradeBlockers().end());
         std::vector<Error> violations;
         auto root = detail::sch::encodeSchematic(schematic, schematic::versions::current, violations);
         if (!root) {
@@ -1003,10 +998,6 @@ namespace kicad {
             if (!version) {
                 return std::unexpected(version.error());
             }
-            // Conversions the specification requires but does not define.
-            if (!library.upgradeBlockers().empty()) {
-                return std::unexpected(library.upgradeBlockers().front());
-            }
             std::vector<Error> violations;
             auto root = detail::sch::encodeSymbolLibrary(library, *version, violations);
             if (!root) {
@@ -1038,7 +1029,6 @@ namespace kicad {
             if (auto version = symbolLibraryWriteVersion(library, false); !version) {
                 problems.push_back(version.error());
             }
-            problems.insert(problems.end(), library.upgradeBlockers().begin(), library.upgradeBlockers().end());
             std::vector<Error> violations;
             auto root = detail::sch::encodeSymbolLibrary(library, symbolLibrary::versions::current, violations);
             if (!root) {

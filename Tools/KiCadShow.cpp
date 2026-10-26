@@ -1887,9 +1887,6 @@ namespace {
             p.line(std::format(
                 "format version: {}{}", s.version(),
                 s.version() < kicad::schematic::versions::current ? std::format(" (converted; written as {})", kicad::schematic::versions::current) : ""));
-            for (const auto& blocker : s.upgradeBlockers()) {
-                p.line("[cannot be written] " + blocker.message);
-            }
             p.field("generator", s.generator());
             p.field("uuid", s.rootSheetId());
             p.field("embedded_fonts", s.embeddedFonts());
@@ -2104,9 +2101,6 @@ namespace {
                                l.version() < kicad::symbolLibrary::versions::current
                                    ? std::format(" (converted; written as {})", kicad::symbolLibrary::versions::current)
                                    : ""));
-            for (const auto& blocker : l.upgradeBlockers()) {
-                p.line("[cannot be written] " + blocker.message);
-            }
             p.field("generator", l.generator());
             if (l._legacy().host()) {
                 p.line("host (historical): " + fmt(l._legacy().host()->name) + (l._legacy().host()->version ? " " + fmt(*l._legacy().host()->version) : ""));

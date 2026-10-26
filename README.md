@@ -544,9 +544,8 @@ specification still needs.
     resolution. A missing scale counts as 1, and a converted scale of exactly 1
     is omitted. An image neither library can read keeps its stored scale.
 
-  Every conversion the specification requires is implemented, so
-  `Schematic::upgradeBlockers` stays empty and old files write in the
-  current format.
+  Every conversion the specification requires is implemented, so old files
+  write in the current format.
 * **Writer policy:** the version is always 20261015. Labels, placed symbols and
   library pins must have cardinal angles; non-cardinal angles are kept on read
   but rejected by strict writing.
@@ -628,7 +627,10 @@ if (const kicad::Symbol* r = library->find("R"))
     from S to E when that one exceeds 180 degrees; E to S at exactly 180) on
     the circle about C of radius |CE|, rounded to 1e-6 mm; the radii are not
     compared and `length`/`angles` play no part; `start`/`end` are written
-    rounded;
+    rounded. A degenerate legacy arc (a missing centre or endpoint, an endpoint
+    at the centre, or both endpoints in the same direction), which KiCad could
+    not draw either, is dropped. This applies to cached symbols in a schematic
+    too, at any version;
   - before 20250827, a symbol without `body_styles` but with a style-2 body
     gains `(body_styles demorgan)`;
   - a bold stroke font's `thickness` (before 20260826) is rounded to a whole
@@ -636,10 +638,6 @@ if (const kicad::Symbol* r = library->find("R"))
     again (an exact half away from zero), and is at least two units;
   - a historical `(host eeschema [VERSION])` is kept in
     `SymbolLibrary::_legacy().host()` but not written.
-* **Refused conversions** (`SymbolLibrary::upgradeBlockers`, so writing
-  fails with `ConversionRefused` until the application clears them): a
-  degenerate legacy arc (a missing centre or endpoint, an endpoint at the
-  centre, or both endpoints in the same direction; kept verbatim).
 * **Writer policy:** always version 20261015, `generator` (and, when this
   library is the producer, `generator_version`), symbols in model order,
   names and strings quoted, keywords bare, `yes`/`no` booleans; footprint

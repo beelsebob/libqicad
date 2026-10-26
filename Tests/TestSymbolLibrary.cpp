@@ -101,7 +101,6 @@ TEST_CASE("symbol library: full fixture parses with typed values") {
     CHECK_EQ(l.version(), 20261015);
     CHECK_EQ(l.generator()->name, std::string("kicad_symbol_editor"));
     CHECK_EQ(*l.generator()->version, std::string("10.99"));
-    CHECK(l.upgradeBlockers().empty());
     CHECK_EQ(l.leadingComments().size(), 1U);
     CHECK_EQ(l.trailingComments().at(0).text, std::string(" trailing comment"));
     CHECK_EQ(all_of<kicad::Symbol>(l.symbols()).size(), 4U);
@@ -572,7 +571,6 @@ namespace {
             test::fail(__FILE__, __LINE__, "parse failed: " + parsed.error().message);
             throw test::Abort{};
         }
-        CHECK(parsed->upgradeBlockers().empty());
         const auto graphics = all_of<kicad::schematic::Graphic>(body(symbol(*parsed, "A"), 0).items);
         if (graphics.empty()) {
             test::fail(__FILE__, __LINE__, "no typed arc");
@@ -615,17 +613,17 @@ TEST_CASE("symbol library: legacy arcs are converted to start/mid/end") {
     CHECK((*rounded.end == kicad::Point2d{0, 1}));
     CHECK((*rounded.mid == kicad::Point2d{0.707107, 0.707107}));
 
-    // A degenerate construction is kept and blocks writing: no sweep, S or
-    // E at the centre, or a missing endpoint.
+    // A degenerate construction is dropped: no sweep, S or E at the centre, or
+    // a missing endpoint.
     for (const auto& bad :
          {legacyArc("1 0", "1 0", "0 0"), legacyArc("2 0", "1 0", "0 0"), legacyArc("0 0", "1 0", "0 0"), legacyArc("1 0", "0 0", "0 0"),
           std::string("(arc (end 0 1) (radius (at 0 0) (length 1)))")}) {
         const auto parsed = kicad::SymbolLibrary::parse(library("(symbol \"A\" (symbol \"A_1_1\" " + bad + "))", "20200126"));
         REQUIRE_OK(parsed);
-        CHECK_EQ(parsed->upgradeBlockers().size(), 1U);
-        CHECK_EQ(rawLists(body(symbol(*parsed, "A"), 0).items, "arc").size(), 1U);
-        const auto refused = parsed->serialize();
-        CHECK(!refused && refused.error().code == ErrorCode::ConversionRefused);
+        CHECK(body(symbol(*parsed, "A"), 0).items.empty());
+        const auto written = parsed->serialize();
+        REQUIRE_OK(written);
+        CHECK(written->find("arc") == std::string::npos);
     }
 }
 
@@ -639,7 +637,6 @@ TEST_CASE("symbol library: hidden text stays a text primitive in its body") {
     for (const std::string version : {"20200126", "20261015"}) {  // at every version
         const auto parsed = kicad::SymbolLibrary::parse(library(texts, version));
         REQUIRE_OK(parsed);
-        CHECK(parsed->upgradeBlockers().empty());
         const auto& a = symbol(*parsed, "A");
         CHECK_EQ(all_of<kicad::schematic::Property>(a.items()).size(), 1U);  // no field is made
         const auto textsRead = all_of<kicad::schematic::Text>(body(a, 0).items);
@@ -731,7 +728,6 @@ TEST_CASE("symbol library: older pin numbers are respelled in stacked-pin notati
             test::fail(__FILE__, __LINE__, "parse failed: " + parsed.error().message);
             throw test::Abort{};
         }
-        CHECK(parsed->upgradeBlockers().empty());
         return all_of<kicad::schematic::LibraryPin>(body(symbol(*parsed, "A"), 0).items).at(0).number->text;
     };
     // Before 20250901 a [...] number is one literal number.
@@ -750,7 +746,6 @@ TEST_CASE("symbol library: embedded-file checksums are kept verbatim across upgr
     const auto early =
         kicad::SymbolLibrary::parse(library("(symbol \"A\" (embedded_files (file (name \"f\") (type font) (data | QUJD |) (checksum \"1\"))))", "20240818"));
     REQUIRE_OK(early);
-    CHECK(early->upgradeBlockers().empty());
     const auto text = early->serialize();
     REQUIRE_OK(text);
     CHECK(text->find("(checksum \"1\")") != std::string::npos);
@@ -903,11 +898,10 @@ TEST_CASE("symbol library: legacy arcs in a schematic's cache are selected by th
         "(arc (start 1 0) (end 1 0) (radius (at 0 0) (length 1) (angles 0 0)) (stroke (width 0) (type default)))))))");
     REQUIRE_OK(sch);
     const auto& cached = body(std::get<kicad::Symbol>(sch->librarySymbols().at(0)), 0);
+    REQUIRE(cached.items.size() == 1U);  // the degenerate one is dropped
     const auto arcs = all_of<kicad::schematic::Graphic>(cached.items);
     REQUIRE(arcs.size() == 1U);
     CHECK((*arcs[0].mid == kicad::Point2d{0.707107, 0.707107}));
-    CHECK_EQ(rawLists(cached.items, "arc").size(), 1U);  // the degenerate one, kept
-    CHECK_EQ(sch->upgradeBlockers().size(), 1U);
 }
 
 TEST_CASE("symbol library: writer policy") {

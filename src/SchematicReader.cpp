@@ -159,11 +159,6 @@ namespace kicad::detail::sch {
             return name;
         }
 
-        /// Record a conversion an older file needs that cannot be carried out.
-        void blockUpgrade(Ctx& c, const std::string& path, sexpr::Position position, const std::string& detail) {
-            c.blockers.push_back(Error{ErrorCode::ConversionRefused, where(path, position) + ": " + detail});
-        }
-
         /// A Value field's text from an older file.
         std::string valueText(const Ctx& c, std::string text) {
             return overbarText(c, untilde(c, std::move(text)));
@@ -1567,8 +1562,8 @@ namespace kicad::detail::sch {
         }
 
         /// Graphics, text, text boxes and pins, appended to `items` in order.  A
-        /// legacy library arc is converted to the current representation; one that
-        /// cannot be is kept verbatim and blocks writing.
+        /// legacy library arc is converted to the current representation; one whose
+        /// centre and endpoints define no arc is dropped.
         template <class Item>
         void drawItemMembers(Ctx& c, Members& m, std::vector<Item>& items) {
             static constexpr std::array<std::string_view, 7> shapes = {"polyline", "arc", "circle", "rectangle", "bezier", "ellipse", "ellipse_arc"};
@@ -1579,11 +1574,7 @@ namespace kicad::detail::sch {
                         if (legacyArc(c, v)) {
                             const auto upgraded = upgradeLegacyArc(v);
                             if (!upgraded) {
-                                blockUpgrade(c, at, v.position,
-                                             "a legacy arc (before format " + std::to_string(symbolLibrary::versions::modernArcs) +
-                                                 ") whose centre and endpoints define no arc");
-                                items.push_back(keptAs<Item>(Node(v)));
-                                return true;
+                                return true;  // KiCad could not draw it either
                             }
                             bindItem<Item, schematic::Graphic>(c, items, Node(v), [&] { return libraryShape(c, *upgraded, at, schematic::Shape::Arc); });
                             return true;
@@ -2448,7 +2439,6 @@ namespace kicad::detail::sch {
         }
         // Instance stores are moved once the root UUID is known.
         upgradeInstances(c, s);
-        s.upgradeBlockers() = std::move(c.blockers);
         return s;
     }
 
@@ -2576,7 +2566,6 @@ namespace kicad::detail::sch {
         if (c.pc.failed()) {
             return std::nullopt;
         }
-        library.upgradeBlockers() = std::move(c.blockers);
         return library;
     }
 

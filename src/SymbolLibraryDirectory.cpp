@@ -543,7 +543,6 @@ namespace kicad {
         };
         for (const auto& member : library.members()) {
             packed.version() = std::max(packed.version(), member.library.version());
-            packed.upgradeBlockers().insert(packed.upgradeBlockers().end(), member.library.upgradeBlockers().begin(), member.library.upgradeBlockers().end());
             packed.leadingComments().insert(packed.leadingComments().end(), member.library.leadingComments().begin(), member.library.leadingComments().end());
             packed.trailingComments().insert(packed.trailingComments().end(), member.library.trailingComments().begin(),
                                              member.library.trailingComments().end());
@@ -584,7 +583,6 @@ namespace kicad {
             }
             symbolLibraryDirectory::Member member{std::move(fileName), detail::blank<SymbolLibrary>(), std::nullopt};
             member.library.version() = library.version();
-            member.library.upgradeBlockers() = library.upgradeBlockers();
             member.library.symbols() = std::move(pending);
             pending.clear();
             member.library.symbols().push_back(entry);
