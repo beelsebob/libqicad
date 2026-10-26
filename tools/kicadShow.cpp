@@ -36,6 +36,10 @@ namespace {
 
     // --- value formatting --------------------------------------------------------
 
+    std::string fmt(const kicad::Generator& g) {
+        return std::format("\"{}\"{}", g.name, g.version ? " version \"" + *g.version + "\"" : std::string());
+    }
+
     std::string fmt(bool v) {
         return v ? "yes" : "no";
     }
@@ -1476,7 +1480,6 @@ namespace {
                 std::format("format version: {}{}", b.version(),
                             b.version() != kicad::board::versions::current ? std::format(" (converted; written as {})", kicad::board::versions::current) : ""));
             p.field("generator", b.generator());
-            p.field("generator_version", b.generatorVersion());
             p.group("General", b.general(), [&](const kicad::board::GeneralSettings& g) {
                 p.field("thickness", g.thickness, "mm");
                 p.field("legacy_teardrops", g.legacyTeardrops);
@@ -1889,7 +1892,6 @@ namespace {
                 p.line("[cannot be written] " + blocker.message);
             }
             p.field("generator", s.generator());
-            p.field("generator_version", s.generatorVersion());
             p.field("uuid", s.uuid());
             p.field("embedded_fonts", s.embeddedFonts());
             if (s.paper()) {
@@ -2107,7 +2109,6 @@ namespace {
                 p.line("[cannot be written] " + blocker.message);
             }
             p.field("generator", l.generator());
-            p.field("generator_version", l.generatorVersion());
             if (l._legacy().host()) {
                 p.line("host (historical): " + fmt(l._legacy().host()->name) + (l._legacy().host()->version ? " " + fmt(*l._legacy().host()->version) : ""));
             }
@@ -2329,7 +2330,6 @@ namespace {
             p.line(std::format("root: {}", worksheetRootName(w.root())));
             p.line(std::format("format version: {}", w.version()));
             p.field("generator", w.generator());
-            p.field("generator version", w.generatorVersion());
             p.section("Setup", [&] {
                 const auto& s = w.setup();
                 p.line(std::format("text size: {} x {} mm", fmt(s.textSize.width), fmt(s.textSize.height)));

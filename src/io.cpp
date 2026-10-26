@@ -103,6 +103,8 @@ namespace kicad {
         return out;
     }
 
+    constinit const Generator Generator::currentLibKiCadRw{.name = "kicad_rw", .version = KICAD_RW_VERSION};
+
     // The members the specification lists for a minimal interoperable writer.
     Project::Project()
         : _metadata(Metadata{.version = project::versions::current, .filename = std::nullopt, .extra = Json::object()}),
@@ -111,9 +113,9 @@ namespace kicad {
         _netSettings->metadata = Metadata{.version = project::versions::netSettings, .filename = std::nullopt, .extra = Json::object()};
     }
 
-    Footprint::Footprint(std::string name) : _libId(std::move(name)), _version(board::footprintVersions::current), _generator("kicad_rw") {}
+    Footprint::Footprint(std::string name) : _libId(std::move(name)), _version(board::footprintVersions::current), _generator(Generator::currentLibKiCadRw) {}
 
-    Board::Board() : _generator("kicad_rw") {}
+    Board::Board() : _generator(Generator::currentLibKiCadRw) {}
 
     LocalState::LocalState() : _metadata(Metadata{.version = localState::versions::current, .filename = std::nullopt, .extra = Json::object()}) {}
 
@@ -699,7 +701,7 @@ namespace kicad {
 
     // --- .kicad_sch ------------------------------------------------------------------
 
-    Schematic::Schematic() : _generator("kicad_rw"), _uuid(newUuid()) {}
+    Schematic::Schematic() : _generator(Generator::currentLibKiCadRw), _uuid(newUuid()) {}
 
     Result<ReadResult<Schematic>> schematicFromSexpr(const std::vector<sexpr::Node>& document, const ReadOptions& options) {
         const auto root = singleRoot(document, "kicad_sch");
@@ -868,7 +870,7 @@ namespace kicad {
 
     // --- .kicad_sym ------------------------------------------------------------------
 
-    SymbolLibrary::SymbolLibrary() : _generator("kicad_rw") {}
+    SymbolLibrary::SymbolLibrary() : _generator(Generator::currentLibKiCadRw) {}
 
     const Symbol* SymbolLibrary::find(std::string_view name) const {
         for (const auto& entry : symbols()) {

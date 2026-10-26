@@ -197,6 +197,19 @@ namespace kicad {
 
     [[nodiscard]] std::string_view toString(Severity severity) noexcept;
 
+    /// The program that produced an S-expression document: `(generator NAME)`
+    /// and, in formats that have it, `(generator_version VERSION)`.
+    struct Generator {
+        std::string name;
+        std::optional<std::string> version;
+
+        /// This library, "kicad_rw" with its version: what a new document names,
+        /// and what a writer that must identify itself writes.
+        static const Generator currentLibKiCadRw;
+
+        friend bool operator==(const Generator&, const Generator&) = default;
+    };
+
     /// The `meta` object present at the root of a document and in versioned
     /// setting groups.
     struct Metadata {

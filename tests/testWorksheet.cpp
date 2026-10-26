@@ -111,8 +111,7 @@ TEST_CASE("worksheet: full fixture is read") {
     const auto& w = *parsed;
     CHECK(w.root() == kicad::worksheet::Root::KicadWks);
     CHECK_EQ(w.version(), 20231118);
-    CHECK(w.generator() == std::optional<std::string>("pl_editor"));
-    CHECK(w.generatorVersion() == std::optional<std::string>("8.0"));
+    CHECK((w.generator() == kicad::Generator{.name = "pl_editor", .version = "8.0"}));
     CHECK_EQ(w.setup().lineWidth, 0.15);
     CHECK_EQ(w.setup().textSize.width, 1.5);
     REQUIRE(w.items().size() == 10);
@@ -180,7 +179,7 @@ TEST_CASE("worksheet: canonical round trip") {
     REQUIRE_OK(again);
     CHECK(again->setup() == parsed->setup());
     CHECK(again->items() == parsed->items());
-    CHECK(again->generator() == std::optional<std::string>("kicad_rw"));
+    CHECK(again->generator() == kicad::Generator::currentLibKiCadRw);
     CHECK_EQ(serialize(*again), text);
 }
 
@@ -437,7 +436,7 @@ TEST_CASE("worksheet: repeated members: the last one wins") {
     REQUIRE_OK(parsed);
     const auto& w = *parsed;
     CHECK_EQ(w.version(), 20231118);
-    CHECK(w.generator() == std::optional<std::string>("b"));
+    CHECK(w.generator() == kicad::Generator{.name = "b"});
     // Setup records anywhere apply in order, setting by setting.
     CHECK_EQ(w.setup().leftMargin, 8.0);
     CHECK_EQ(w.setup().rightMargin, 7.0);

@@ -88,9 +88,10 @@ Each document type (`Board`, `Schematic`, `Project`, ...), and the top-level
 symbol's body, pins and fields), is a class whose members are reached through
 accessors: `board.items()` gives a reference to
 edit in place, and `board.setItems(...)` replaces the member. A
-default-constructed document is a new one, ready to be written: `Board()` and
-`SymbolLibrary()` are at the current format version with `kicad_rw` as the
-generator, `Schematic()` also has a fresh root UUID, `Project()` and
+default-constructed document is a new one, ready to be written: `Board()`,
+`SymbolLibrary()` and `Worksheet()` are at the current format version with this
+library as the generator (`Generator::currentLibKiCadRw`: `kicad_rw` and its
+version), `Schematic()` also has a fresh root UUID, `Project()` and
 `LocalState()` hold what a minimal writer emits, and `Footprint(name)` and
 `LibraryTable(kind)` take what a new one needs. The structs inside them
 (`board::Pad`, `schematic::SymbolBody`, ...) stay plain aggregates, among them
@@ -403,7 +404,8 @@ for (const auto& item : file->items())
     assignments; any other write refuses it, since `(net 3)` in the written
     format names a net "3".
 * **Writer policy:** a single `footprint` root at the current version, a
-  quoted `generator` (`kicad_rw` when none is set), current spellings,
+  quoted `generator` and `generator_version` (`Generator::currentLibKiCadRw`
+  when none is set), current spellings,
   `yes`/`no` booleans, `hide` as a text sibling. Like KiCad's standard library
   serialization, it omits UUIDs on typed objects (a group keeps its own and
   its members'; UUIDs inside verbatim forms are untouched) and `net`,

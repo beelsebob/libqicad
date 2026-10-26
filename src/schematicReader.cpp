@@ -2329,7 +2329,9 @@ namespace kicad::detail::sch {
                     continue;
                 }
                 auto value = singleString(c, l, at);
-                (l.head == "generator" ? s.generator() : s.generatorVersion()) = value;
+                if (value) {
+                    generatorMember(s.generator(), l.head, std::move(*value));
+                }
                 keepIfFailed(value.has_value());
                 continue;
             }
@@ -2543,7 +2545,7 @@ namespace kicad::detail::sch {
                     }
                     continue;
                 }
-                (l.head == "generator" ? lib.generator() : lib.generatorVersion()) = std::move(value);
+                generatorMember(lib.generator(), l.head, std::move(*value));
                 continue;
             }
             if (l.head != "symbol") {

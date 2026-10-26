@@ -73,7 +73,7 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     const auto& fp = *file;
     CHECK_EQ(fp.libId(), std::string("SOIC-8_Test"));
     CHECK_EQ(*fp.version(), std::int64_t{20260206});
-    CHECK_EQ(*fp.generator(), std::string("pcbnew"));
+    CHECK_EQ(fp.generator()->name, std::string("pcbnew"));
     CHECK_EQ(*fp.descr(), std::string("SOIC, 8 pins, \"test\" footprint"));
     CHECK((fp.attributes() == kicad::StringList{"smd", "exclude_from_bom"}));
     CHECK((fp.privateLayers() == kicad::StringList{"User.1"}));
@@ -231,7 +231,7 @@ TEST_CASE("footprint: library writing omits board-instance data") {
     const auto reread = kicad::Footprint::parse(*instance);
     REQUIRE_OK(reread);
     auto expected = *file;
-    expected.generator() = "kicad_rw";  // the writer names itself when no generator is given
+    expected.generator() = kicad::Generator::currentLibKiCadRw;  // the writer names itself when no generator is given
     CHECK(*reread == expected);
 }
 

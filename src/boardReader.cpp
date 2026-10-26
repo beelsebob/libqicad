@@ -1785,8 +1785,7 @@ namespace kicad::detail::pcb {
             // Member forms of the footprint itself.
             Members m(c, l, path);
             m.integer("version", f.version());
-            m.string("generator", f.generator());
-            m.string("generator_version", f.generatorVersion());
+            m.generator(f.generator());
             m.string("layer", instance.layer);
             m.uuid(instance.uuid);
             m.on("at", [&](const List& v, const std::string& at) {
@@ -2797,7 +2796,9 @@ namespace kicad::detail::pcb {
                     continue;
                 }
                 auto value = singleString(c, l, at);
-                (l.head == "generator" ? board.generator() : board.generatorVersion()) = value;
+                if (value) {
+                    generatorMember(board.generator(), l.head, std::move(*value));
+                }
                 keepIfFailed(value.has_value());
                 continue;
             }

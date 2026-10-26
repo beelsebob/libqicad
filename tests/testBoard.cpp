@@ -66,7 +66,7 @@ TEST_CASE("board: full fixture parses with typed values") {
     const kicad::Board& b = *parsed;
 
     CHECK_EQ(b.version(), 20260206);
-    CHECK_EQ(*b.generator(), std::string("pcbnew"));
+    CHECK_EQ(b.generator()->name, std::string("pcbnew"));
     CHECK_EQ(*b.general()->thickness, 1.6);
     CHECK_EQ(b.paper()->name, std::string("A4"));
     CHECK_EQ(*b.titleBlock()->title, std::string("Test \"board\""));

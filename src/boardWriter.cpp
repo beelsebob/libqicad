@@ -537,8 +537,7 @@ namespace kicad::detail::pcb {
                 if (standalone) {
                     optInteger(l, "version", f.version());
                 }
-                optString(l, "generator", f.generator());
-                optString(l, "generator_version", f.generatorVersion());
+                generator(l, f.generator());
                 optString(l, "layer", instance.layer);
                 uuid(l, instance.uuid);
                 if (instance.transform) {
@@ -1192,7 +1191,7 @@ namespace kicad::detail::pcb {
         board::FootprintInstance file{.footprint = boardInstanceData ? footprint : withoutBoardInstanceData(footprint), .layer = "F.Cu"};
         file.footprint.version() = version;
         if (!file.footprint.generator()) {
-            file.footprint.generator() = "kicad_rw";
+            file.footprint.generator() = Generator::currentLibKiCadRw;
         }
         Encoder e;
         List root = e.footprint(file, /*standalone=*/true);
@@ -1210,8 +1209,7 @@ namespace kicad::detail::pcb {
             v.integer(version);
             root.add(std::move(v));
         }
-        Encoder::optString(root, "generator", board.generator());
-        Encoder::optString(root, "generator_version", board.generatorVersion());
+        Encoder::generator(root, board.generator());
         if (board.general()) {
             List g("general");
             e.optNumber(g, "thickness", board.general()->thickness);

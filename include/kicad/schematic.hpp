@@ -59,17 +59,13 @@ namespace kicad {
 
         void setVersion(std::int64_t value) noexcept { _version = value; }
 
-        [[nodiscard]] const std::optional<std::string>& generator() const noexcept { return _generator; }
+        /// The program that wrote the document, as read; a new document names
+        /// this library (Generator::currentLibKiCadRw).
+        [[nodiscard]] const std::optional<Generator>& generator() const noexcept { return _generator; }
 
-        [[nodiscard]] std::optional<std::string>& generator() noexcept { return _generator; }
+        [[nodiscard]] std::optional<Generator>& generator() noexcept { return _generator; }
 
-        void setGenerator(std::optional<std::string> value) { _generator = std::move(value); }
-
-        [[nodiscard]] const std::optional<std::string>& generatorVersion() const noexcept { return _generatorVersion; }
-
-        [[nodiscard]] std::optional<std::string>& generatorVersion() noexcept { return _generatorVersion; }
-
-        void setGeneratorVersion(std::optional<std::string> value) { _generatorVersion = std::move(value); }
+        void setGenerator(std::optional<Generator> value) { _generator = std::move(value); }
 
         /// Root sheet UUID; required in current files.
         [[nodiscard]] const std::optional<Uuid>& uuid() const noexcept { return _uuid; }
@@ -180,8 +176,7 @@ namespace kicad {
         explicit Schematic(detail::Blank) {}
 
         std::int64_t _version = schematic::versions::current;
-        std::optional<std::string> _generator;
-        std::optional<std::string> _generatorVersion;
+        std::optional<Generator> _generator;
         std::optional<Uuid> _uuid;
         std::optional<Paper> _paper;
         std::optional<TitleBlock> _titleBlock;

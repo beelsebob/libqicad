@@ -46,7 +46,9 @@ namespace kicad {
     class Worksheet {
     public:
         /// An empty worksheet with the default setup.
-        Worksheet() = default;
+        /// A new, empty worksheet with the default setup, naming this library as
+        /// its generator.
+        Worksheet();
 
         /// The root it was read from (always written as `kicad_wks`).
         [[nodiscard]] worksheet::Root root() const noexcept { return _root; }
@@ -64,18 +66,12 @@ namespace kicad {
         void setVersion(std::int64_t value) noexcept { _version = value; }
 
         /// The producer recorded in the file read.  A writer must identify
-        /// itself, so "kicad_rw" and this library's version are always written.
-        [[nodiscard]] const std::optional<std::string>& generator() const noexcept { return _generator; }
+        /// itself, so Generator::currentLibKiCadRw is always written.
+        [[nodiscard]] const std::optional<Generator>& generator() const noexcept { return _generator; }
 
-        [[nodiscard]] std::optional<std::string>& generator() noexcept { return _generator; }
+        [[nodiscard]] std::optional<Generator>& generator() noexcept { return _generator; }
 
-        void setGenerator(std::optional<std::string> value) { _generator = std::move(value); }
-
-        [[nodiscard]] const std::optional<std::string>& generatorVersion() const noexcept { return _generatorVersion; }
-
-        [[nodiscard]] std::optional<std::string>& generatorVersion() noexcept { return _generatorVersion; }
-
-        void setGeneratorVersion(std::optional<std::string> value) { _generatorVersion = std::move(value); }
+        void setGenerator(std::optional<Generator> value) { _generator = std::move(value); }
 
         [[nodiscard]] const worksheet::Setup& setup() const noexcept { return _setup; }
 
@@ -136,8 +132,7 @@ namespace kicad {
 
         worksheet::Root _root = worksheet::Root::KicadWks;
         std::int64_t _version = worksheet::versions::current;
-        std::optional<std::string> _generator;
-        std::optional<std::string> _generatorVersion;
+        std::optional<Generator> _generator;
         worksheet::Setup _setup;
         std::vector<worksheet::Item> _items;
 

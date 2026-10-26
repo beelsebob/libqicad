@@ -16,6 +16,7 @@
 #include <variant>
 #include <vector>
 
+#include "detail/documentAccess.hpp"
 #include "detail/files.hpp"
 #include "detail/imageResolution.hpp"
 #include "detail/layout.hpp"
@@ -75,6 +76,8 @@ namespace kicad {
     std::string_view worksheet::toString(worksheet::Pages pages) noexcept {
         return spellingOf(pageOptions, pages);
     }
+
+    Worksheet::Worksheet() : _generator(Generator::currentLibKiCadRw) {}
 
     Point worksheet::resolveCoordinate(const worksheet::Coordinate& coordinate, const worksheet::Setup& setup, const Size& page, std::int64_t copy,
                                        double incrementX, double incrementY) {
@@ -255,7 +258,7 @@ namespace kicad {
                 if (!found) {
                     return std::unexpected(Error{ErrorCode::MissingRequiredField, "(document): the document has no root list"});
                 }
-                Worksheet out;
+                auto out = detail::blank<Worksheet>();
                 if (found->head == "kicad_wks") {
                     out.root() = worksheet::Root::KicadWks;
                 } else if (found->head == "drawing_sheet") {
@@ -329,7 +332,7 @@ namespace kicad {
                     }
                     if (l.head == "generator" || l.head == "generator_version") {
                         if (auto v = sx::singleString(_c, l, _root + "/" + l.head)) {
-                            (l.head == "generator" ? out.generator() : out.generatorVersion()) = std::move(*v);
+                            detail::sx::generatorMember(out.generator(), l.head, std::move(*v));
                         }
                         continue;
                     }
@@ -850,8 +853,7 @@ namespace kicad {
                 List root("kicad_wks");
                 root.add(List("version").integer(worksheet::versions::current));
                 // A writer identifies itself, whoever produced the file read.
-                root.add(stringForm("generator", "kicad_rw"));
-                root.add(stringForm("generator_version", KICAD_RW_VERSION));
+                Encoder::generator(root, Generator::currentLibKiCadRw);
                 root.add(setup(w.setup()));
                 std::size_t index = 0;
                 for (const auto& item : w.items()) {

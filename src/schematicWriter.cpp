@@ -13,10 +13,6 @@
 #include "kicad/schematic.hpp"
 #include "kicad/symbolLibrary.hpp"
 
-#ifndef KICAD_RW_VERSION
-#define KICAD_RW_VERSION "0"
-#endif
-
 namespace kicad::detail::sch {
 
     using sexpr::List;
@@ -724,8 +720,7 @@ namespace kicad::detail::sch {
             v.integer(version);
             root.add(std::move(v));
         }
-        Encoder::optString(root, "generator", schematic.generator());
-        Encoder::optString(root, "generator_version", schematic.generatorVersion());
+        Encoder::generator(root, schematic.generator());
         Encoder::uuid(root, schematic.uuid());
         if (schematic.paper()) {
             root.add(e.paper(*schematic.paper()));
@@ -832,12 +827,7 @@ namespace kicad::detail::sch {
         }
         // A current writer identifies itself; this library does when no other
         // producer is recorded.
-        root.add(Encoder::stringForm("generator", library.generator().value_or("kicad_rw")));
-        if (library.generatorVersion()) {
-            root.add(Encoder::stringForm("generator_version", *library.generatorVersion()));
-        } else if (!library.generator()) {
-            root.add(Encoder::stringForm("generator_version", KICAD_RW_VERSION));
-        }
+        Encoder::generator(root, library.generator().value_or(Generator::currentLibKiCadRw));
         for (const auto& entry : library.symbols()) {
             if (const auto* s = std::get_if<Symbol>(&entry)) {
                 root.add(e.libSymbol(*s));

@@ -61,18 +61,12 @@ namespace kicad {
 
         void setVersion(std::int64_t value) noexcept { _version = value; }
 
-        /// Written as `kicad_rw` (with this library's version) when unset.
-        [[nodiscard]] const std::optional<std::string>& generator() const noexcept { return _generator; }
+        /// Written as Generator::currentLibKiCadRw when unset.
+        [[nodiscard]] const std::optional<Generator>& generator() const noexcept { return _generator; }
 
-        [[nodiscard]] std::optional<std::string>& generator() noexcept { return _generator; }
+        [[nodiscard]] std::optional<Generator>& generator() noexcept { return _generator; }
 
-        void setGenerator(std::optional<std::string> value) { _generator = std::move(value); }
-
-        [[nodiscard]] const std::optional<std::string>& generatorVersion() const noexcept { return _generatorVersion; }
-
-        [[nodiscard]] std::optional<std::string>& generatorVersion() noexcept { return _generatorVersion; }
-
-        void setGeneratorVersion(std::optional<std::string> value) { _generatorVersion = std::move(value); }
+        void setGenerator(std::optional<Generator> value) { _generator = std::move(value); }
 
         /// Symbols in file order (a parent precedes every symbol extending it).
         /// Names must be unique.
@@ -160,8 +154,7 @@ namespace kicad {
         explicit SymbolLibrary(detail::Blank) {}
 
         std::int64_t _version = symbolLibrary::versions::current;
-        std::optional<std::string> _generator;
-        std::optional<std::string> _generatorVersion;
+        std::optional<Generator> _generator;
         std::vector<symbolLibrary::Entry> _symbols;
         std::vector<Error> _upgradeBlockers;
         std::vector<Comment> _leadingComments;

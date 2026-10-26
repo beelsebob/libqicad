@@ -99,8 +99,8 @@ TEST_CASE("symbol library: full fixture parses with typed values") {
     REQUIRE_OK(parsed);
     const kicad::SymbolLibrary& l = *parsed;
     CHECK_EQ(l.version(), 20261015);
-    CHECK_EQ(*l.generator(), std::string("kicad_symbol_editor"));
-    CHECK_EQ(*l.generatorVersion(), std::string("10.99"));
+    CHECK_EQ(l.generator()->name, std::string("kicad_symbol_editor"));
+    CHECK_EQ(*l.generator()->version, std::string("10.99"));
     CHECK(l.upgradeBlockers().empty());
     CHECK_EQ(l.leadingComments().size(), 1U);
     CHECK_EQ(l.trailingComments().at(0).text, std::string(" trailing comment"));

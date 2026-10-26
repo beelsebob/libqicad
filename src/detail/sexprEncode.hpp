@@ -101,6 +101,20 @@ namespace kicad::detail::sx {
             }
         }
 
+        /// `(generator NAME)` and, when known, `(generator_version VERSION)`.
+        static void generator(List& l, const Generator& g) {
+            l.add(stringForm("generator", g.name));
+            if (g.version) {
+                l.add(stringForm("generator_version", *g.version));
+            }
+        }
+
+        static void generator(List& l, const std::optional<Generator>& g) {
+            if (g) {
+                generator(l, *g);
+            }
+        }
+
         static void optString(List& parent, std::string head, const std::optional<std::string>& v) {
             if (v) {
                 parent.add(stringForm(std::move(head), *v));

@@ -53,17 +53,13 @@ namespace kicad {
 
         void setVersion(std::optional<std::int64_t> value) { _version = std::move(value); }
 
-        [[nodiscard]] const std::optional<std::string>& generator() const noexcept { return _generator; }
+        /// The program that wrote the document, as read; a new document names
+        /// this library (Generator::currentLibKiCadRw).
+        [[nodiscard]] const std::optional<Generator>& generator() const noexcept { return _generator; }
 
-        [[nodiscard]] std::optional<std::string>& generator() noexcept { return _generator; }
+        [[nodiscard]] std::optional<Generator>& generator() noexcept { return _generator; }
 
-        void setGenerator(std::optional<std::string> value) { _generator = std::move(value); }
-
-        [[nodiscard]] const std::optional<std::string>& generatorVersion() const noexcept { return _generatorVersion; }
-
-        [[nodiscard]] std::optional<std::string>& generatorVersion() noexcept { return _generatorVersion; }
-
-        void setGeneratorVersion(std::optional<std::string> value) { _generatorVersion = std::move(value); }
+        void setGenerator(std::optional<Generator> value) { _generator = std::move(value); }
 
         [[nodiscard]] const std::optional<std::string>& descr() const noexcept { return _descr; }
 
@@ -258,8 +254,7 @@ namespace kicad {
 
         std::string _libId;
         std::optional<std::int64_t> _version;
-        std::optional<std::string> _generator;
-        std::optional<std::string> _generatorVersion;
+        std::optional<Generator> _generator;
         std::optional<std::string> _descr;
         std::optional<std::string> _tags;
         StringList _attributes;

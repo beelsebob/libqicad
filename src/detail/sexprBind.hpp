@@ -289,6 +289,15 @@ namespace kicad::detail::sx {
     /// Dispatches the children of one list to member handlers.  Children with
     /// no handler, and (in lenient mode) children whose handler failed, go to
     /// `extra` in their original order.
+    /// Store a `(generator NAME)` or `(generator_version VERSION)` value in
+    /// `out`, creating it when the document has named neither yet.
+    inline void generatorMember(std::optional<Generator>& out, std::string_view head, std::string value) {
+        if (!out) {
+            out.emplace();
+        }
+        (head == "generator" ? out->name : out->version.emplace()) = std::move(value);
+    }
+
     /// Store a parsed value in `out`; whether there was one (parsing succeeded).
     template <class T>
     bool assign(T& out, std::optional<T> parsed) {
@@ -353,6 +362,19 @@ namespace kicad::detail::sx {
                 out = stringList(_c, l, path);
                 return out.has_value();
             });
+        }
+
+        /// `generator` and `generator_version`.
+        void generator(std::optional<Generator>& out) {
+            for (const char* head : {"generator", "generator_version"}) {
+                on(head, [this, &out, head](const List& l, const std::string& path) {
+                    auto value = singleString(_c, l, path);
+                    if (value) {
+                        generatorMember(out, head, std::move(*value));
+                    }
+                    return value.has_value();
+                });
+            }
         }
 
         void strings(std::string name, StringList& out) {
