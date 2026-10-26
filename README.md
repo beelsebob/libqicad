@@ -24,14 +24,16 @@ Supported formats (the only ones currently specified):
 | `*.kicad_block` (design block directory: schematic, board, JSON metadata) | `kicad::DesignBlock` | none (each payload has its own) |
 | `*.kicad_blocks` (design-block library directory of `.kicad_block` blocks) | `kicad::DesignBlockLibrary` | none |
 
-The board, footprint, schematic, symbol-library, design-rules and worksheet
-codecs share an internal, lossless S-expression layer; it is not part of the
-API, which deals only in typed structs. Value types shared by these formats
-(points, strokes, text effects, paper, title blocks, groups, tables, embedded
-files) are in `KiCad/Drawing.hpp` and `KiCad/EmbeddedFiles.hpp`. A form the
-library does not type is held as an opaque `kicad::Unrecognized` (its keyword
-and its text are readable) and a `#` comment line as `kicad::Comment`
-(`KiCad/Unrecognized.hpp`); both are written back as they were read.
+Each file type provides a strongly typed API. Value types shared by these
+formats (points, strokes, text effects, paper, title blocks, groups, tables,
+embedded files) are in `KiCad/Drawing.hpp` and `KiCad/EmbeddedFiles.hpp`.
+
+There are currently no known parts of any format that the parser cannot
+handle. `kicad::Unrecognized` (`KiCad/Unrecognized.hpp`) is there just in case:
+if a file turns out to contain something the library does not understand, that
+part is held as an opaque `kicad::Unrecognized` (its keyword and its text are
+readable) and written back exactly as it was read, so it is preserved. A `#`
+comment line is kept the same way, as a `kicad::Comment`.
 
 ## Building
 
