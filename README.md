@@ -192,29 +192,3 @@ could only be read in part are reported and not written):
     chunks, long lists of references) one atom per line.
   - `normalize = true` asks for an explicit reformat to that canonical text.
 * No raw pointers or manual memory management.
-
-## Specification status
-
-Implemented from the current `Project File Format.md`, including every member it
-names. Notes:
-
-* `net_colors`, `netclass_assignments`, `net_chain_classes` and `net_chain_netclasses`
-  may be `null`, meaning empty. Such a map reads as an empty map and is recorded in
-  `NetSettings::nullMaps`; it is written back as `null` until it gains entries. Any
-  other non-object value for these maps is a type error.
-* Unknown members are preserved at every level, including unknown `td_*` teardrop
-  members of any type.
-* Constraints still enforced because the specification states them: `erc.pin_map`
-  is 12×12; severity strings are `ignore`/`warning`/`error`; `ALL`/`ANY`; condition
-  kinds and decimal suffixes; non-empty bus alias names and members; two-element
-  legacy `sheets`/`boards` entries; `visible_items` is an array whose `none` element
-  must be its only element.
-* `visible_layers` is a `LayerSet` (`std::bitset<128>`, bit N = layer ID N). It is
-  read from hexadecimal in either case, with underscores ignored and no `0x`
-  prefix, and written as 32 lowercase digits grouped by eight with underscores
-  (e.g. `00000000_00000000_00000008_82002663`).
-
-**Still unnamed:** the specification says the intersheet-reference prefix and suffix
-in `schematic.drawing` are strings but does not give their member names, and the
-members of `defaults.zones` and `defaults.dimensions` are described only by kind
-(they are read as `ScalarGroup`). These are preserved, not typed.
