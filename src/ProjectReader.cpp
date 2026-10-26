@@ -100,6 +100,8 @@ namespace kicad {
             r.optional("intersheets_ref_show", v.intersheetsReferenceShow, boolean);
             r.optional("intersheets_ref_own_page", v.intersheetsReferenceOwnPage, boolean);
             r.optional("intersheets_ref_short", v.intersheetsReferenceShort, boolean);
+            r.optional("intersheets_ref_prefix", v.intersheetsReferencePrefix, anyString);
+            r.optional("intersheets_ref_suffix", v.intersheetsReferenceSuffix, anyString);
             r.optional("show_dnp_markers", v.showDnpMarkers, boolean);
             r.optional("dashed_lines_dash_length_ratio", v.dashedLinesDashLengthRatio, anyReal);
             r.optional("dashed_lines_gap_length_ratio", v.dashedLinesGapLengthRatio, anyReal);
@@ -453,7 +455,34 @@ namespace kicad {
             r.prefixed("min_", v.minLimits, anyReal);
         });
 
-        const auto scalarGroup = objectOf<project::ScalarGroup>([](ObjectReader& r, project::ScalarGroup& v) { r.remaining(v.values, ScalarParser{}); });
+        const auto zoneDefaults = objectOf<project::ZoneDefaults>([](ObjectReader& r, project::ZoneDefaults& v) {
+            r.optional("min_clearance", v.minClearance, anyReal);
+            r.optional("min_thickness", v.minThickness, anyReal);
+            r.optional("fill_mode", v.fillMode, anyInteger);
+            r.optional("hatch_thickness", v.hatchThickness, anyReal);
+            r.optional("hatch_gap", v.hatchGap, anyReal);
+            r.optional("hatch_orientation", v.hatchOrientation, anyReal);
+            r.optional("hatch_smoothing_level", v.hatchSmoothingLevel, anyInteger);
+            r.optional("hatch_smoothing_value", v.hatchSmoothingValue, anyReal);
+            r.optional("border_display_style", v.borderDisplayStyle, anyInteger);
+            r.optional("border_hatch_pitch", v.borderHatchPitch, anyReal);
+            r.optional("pad_connection", v.padConnection, anyInteger);
+            r.optional("thermal_relief_gap", v.thermalReliefGap, anyReal);
+            r.optional("thermal_relief_spoke_width", v.thermalReliefSpokeWidth, anyReal);
+            r.optional("corner_smoothing", v.cornerSmoothing, anyInteger);
+            r.optional("corner_radius", v.cornerRadius, anyReal);
+            r.optional("remove_islands", v.removeIslands, anyInteger);
+            r.optional("min_island_area", v.minIslandArea, anyReal);
+        });
+
+        const auto dimensionDefaults = objectOf<project::DimensionDefaults>([](ObjectReader& r, project::DimensionDefaults& v) {
+            r.optional("units_format", v.unitsFormat, anyInteger);
+            r.optional("text_position", v.textPosition, anyInteger);
+            r.optional("suppress_zeroes", v.suppressZeroes, boolean);
+            r.optional("keep_text_aligned", v.keepTextAligned, boolean);
+            r.optional("arrow_length", v.arrowLength, anyInteger);
+            r.optional("extension_offset", v.extensionOffset, anyInteger);
+        });
 
         const auto padDefaults = objectOf<project::PadDefaults>([](ObjectReader& r, project::PadDefaults& v) {
             r.optional("width", v.width, anyReal);
@@ -487,8 +516,10 @@ namespace kicad {
             r.optional("apply_defaults_to_fp_dimensions", v.applyDefaultsToFootprintDimensions, boolean);
             r.optional("apply_defaults_to_fp_barcodes", v.applyDefaultsToFootprintBarcodes, boolean);
             r.optional("pads", v.pads, padDefaults);
-            r.optional("zones", v.zones, scalarGroup);
-            r.optional("dimensions", v.dimensions, scalarGroup);
+            r.optional("zones", v.zones, zoneDefaults);
+            r.optional("dimensions", v.dimensions, dimensionDefaults);
+            r.optional("dimension_units", v.dimensionUnits, anyInteger);
+            r.optional("dimension_precision", v.dimensionPrecision, anyInteger);
         });
 
         const auto teardropOptions = objectOf<project::TeardropOptions>([](ObjectReader& r, project::TeardropOptions& v) {

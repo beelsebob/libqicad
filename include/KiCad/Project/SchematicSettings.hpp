@@ -36,14 +36,14 @@ namespace kicad::project {
     /// Current list form, or the single-string form written by older producers.
     using FieldNames = std::variant<std::vector<FieldNameTemplate>, std::string>;
 
-    /// `schematic.drawing`.  The intersheet-reference prefix and suffix strings,
-    /// whose member names the format specification does not give, are kept in
-    /// `extra`.
+    /// `schematic.drawing`
     struct SchematicDrawing {
         std::optional<FieldNames> fieldNames;
         std::optional<bool> intersheetsReferenceShow;
         std::optional<bool> intersheetsReferenceOwnPage;
         std::optional<bool> intersheetsReferenceShort;
+        std::optional<std::string> intersheetsReferencePrefix;
+        std::optional<std::string> intersheetsReferenceSuffix;
         std::optional<bool> showDnpMarkers;
         std::optional<double> dashedLinesDashLengthRatio;
         std::optional<double> dashedLinesGapLengthRatio;

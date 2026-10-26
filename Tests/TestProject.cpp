@@ -47,8 +47,11 @@ TEST_CASE("project: full fixture parses with typed values") {
     CHECK_EQ(*drawing.labelSizeRatio, 0.375);
     CHECK_EQ(*drawing.operatingPointOverlayVPrecision, 3);
     CHECK_EQ(*drawing.operatingPointOverlayIRange, std::string("~A"));
-    // Member with no documented name is preserved, not interpreted.
-    CHECK(drawing.extra.at("an_unnamed_prefix") == "[");
+    CHECK_EQ(*drawing.intersheetsReferencePrefix, std::string("["));
+    CHECK_EQ(*drawing.intersheetsReferenceSuffix, std::string("]"));
+    CHECK(!drawing.extra.contains("intersheets_ref_prefix"));
+    // Unknown members are preserved, not interpreted.
+    CHECK(drawing.extra.at("future_drawing_member") == "kept");
     CHECK_EQ(*p.schematicSettings()->subpartFirstId, 65);
     CHECK(p.schematicSettings()->extra.contains("ngspice"));
     CHECK_EQ(p.schematicSettings()->busAliases->at("DATA").size(), 3U);
@@ -108,9 +111,23 @@ TEST_CASE("project: full fixture parses with typed values") {
     CHECK_EQ(*ds.defaults->applyDefaultsToFootprintBarcodes, false);
     CHECK(ds.defaults->extra.contains("future_default"));
     REQUIRE(ds.defaults && ds.defaults->zones);
-    CHECK(std::holds_alternative<bool>(ds.defaults->zones->values.at("thermal_relief")));
-    CHECK(std::holds_alternative<std::int64_t>(ds.defaults->zones->values.at("fill_mode")));
-    CHECK(std::holds_alternative<double>(ds.defaults->zones->values.at("min_clearance")));
+    const auto& zones = *ds.defaults->zones;
+    CHECK_EQ(*zones.minClearance, 0.5);
+    CHECK_EQ(*zones.fillMode, 0);
+    CHECK_EQ(*zones.hatchOrientation, 45.0);
+    CHECK_EQ(*zones.padConnection, 1);
+    CHECK_EQ(*zones.minIslandArea, 10.0);
+    CHECK(zones.extra.at("thermal_relief") == true);
+    REQUIRE(ds.defaults->dimensions);
+    const auto& dimensions = *ds.defaults->dimensions;
+    CHECK_EQ(*dimensions.arrowLength, 1270000);
+    CHECK_EQ(*dimensions.extensionOffset, 500000);
+    CHECK_EQ(*dimensions.unitsFormat, 1);
+    CHECK_EQ(*dimensions.suppressZeroes, false);
+    CHECK_EQ(*dimensions.keepTextAligned, true);
+    CHECK(dimensions.extra.empty());
+    CHECK_EQ(*ds.defaults->dimensionUnits, 3);
+    CHECK_EQ(*ds.defaults->dimensionPrecision, 4);
     REQUIRE(ds.teardropOptions);
     const auto& td = (*ds.teardropOptions)[0];
     CHECK_EQ(*td.curveSegmentCount, 5);

@@ -151,9 +151,6 @@ namespace kicad {
     using StringList = std::vector<std::string>;
     using StringMap = std::map<std::string, std::string>;
 
-    /// A JSON scalar whose exact kind (boolean, integer or real) is preserved.
-    using Scalar = std::variant<bool, std::int64_t, double>;
-
     /// Whether `id` is a canonical UUID: 36 characters, lower-case hexadecimal
     /// digits in 8-4-4-4-12 groups separated by hyphens.
     [[nodiscard]] bool isCanonicalUuid(std::string_view id) noexcept;

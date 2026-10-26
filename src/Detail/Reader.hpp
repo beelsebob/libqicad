@@ -99,11 +99,6 @@ namespace kicad::detail {
         std::optional<Uuid> operator()(ParseContext& ctx, const Json& value, const std::string& path) const;
     };
 
-    /// Boolean or number, preserving integer vs real.
-    struct ScalarParser {
-        std::optional<Scalar> operator()(ParseContext& ctx, const Json& value, const std::string& path) const;
-    };
-
     /// Any JSON value, retained verbatim.
     struct AnyParser {
         std::optional<Json> operator()(ParseContext&, const Json& value, const std::string&) const { return value; }

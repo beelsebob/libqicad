@@ -228,11 +228,10 @@ names. Notes:
   read from hexadecimal in either case, with underscores ignored and no `0x`
   prefix, and written as 32 lowercase digits grouped by eight with underscores
   (e.g. `00000000_00000000_00000008_82002663`).
-
-**Still unnamed:** the specification says the intersheet-reference prefix and suffix
-in `schematic.drawing` are strings but does not give their member names, and the
-members of `defaults.zones` and `defaults.dimensions` are described only by kind
-(they are read as `ScalarGroup`). These are preserved, not typed.
+* `schematic.drawing.intersheets_ref_prefix` and `intersheets_ref_suffix` are typed
+  strings. `board.design_settings.defaults.zones` and `defaults.dimensions` are typed
+  as `ZoneDefaults` and `DimensionDefaults`; the dimension `arrow_length` and
+  `extension_offset` are integer nanometres, so a real value is a type error.
 
 ## Board format (`.kicad_pcb`) notes
 
