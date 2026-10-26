@@ -1188,7 +1188,9 @@ namespace kicad::detail::pcb {
                                              "cannot contain one"});
         }
         // A footprint file holds the definition alone, always on the front.
-        board::FootprintInstance file{.footprint = boardInstanceData ? footprint : withoutBoardInstanceData(footprint), .layer = "F.Cu"};
+        board::FootprintInstance file;
+        file.footprint = boardInstanceData ? footprint : withoutBoardInstanceData(footprint);
+        file.layer = "F.Cu";
         file.footprint.version() = version;
         if (!file.footprint.generator()) {
             file.footprint.generator() = Generator::currentLibKiCadRw;

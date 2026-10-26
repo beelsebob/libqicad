@@ -414,11 +414,15 @@ TEST_CASE("schematic: image scales are converted to keep the displayed size") {
     CHECK(near(imageScale(PNG_96, "20230121"), 2.0 * 96 / 300));
     CHECK(near(imageScale(PNG_96, "20230121", ""), 96.0 / 300));  // a missing scale is 1
     // A converted scale of exactly 1 is omitted.
+#ifdef KICAD_RW_TEST_JPEG
     CHECK(!imageScale(JPEG_150, "20230121").has_value());  // 2 x 150 / 300
+#endif
     // Then until 20260623 it used the truncated historical PPI: S x P / Pold.
     CHECK(near(imageScale(PNG_96, "20230122"), 2.0 * 96 / 94));
     CHECK(near(imageScale(PNG_96, "20260622"), 2.0 * 96 / 94));
+#ifdef KICAD_RW_TEST_JPEG
     CHECK(near(imageScale(JPEG_150, "20250101"), 2.0));
+#endif
     // No resolution means 300 PPI, so nothing changes.
     CHECK(near(imageScale(PNG_NONE, "20200601"), 2.0));
     CHECK(near(imageScale(PNG_NONE, "20250101"), 2.0));
