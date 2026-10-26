@@ -2,7 +2,7 @@
 
 A clean-room C++23 library for reading, validating and writing KiCad files,
 implemented solely from the format specification in
-`~/Documents/KiCad Format` (no KiCad source code was consulted).
+[`docs/`](docs/) (no KiCad source code was consulted).
 
 Supported formats (the only ones currently specified):
 
@@ -32,13 +32,6 @@ files) are in `KiCad/Drawing.hpp` and `KiCad/EmbeddedFiles.hpp`. A form the
 library does not type is held as an opaque `kicad::Unrecognized` (its keyword
 and its text are readable) and a `#` comment line as `kicad::Comment`
 (`KiCad/Unrecognized.hpp`); both are written back as they were read.
-
-`KiCad/Vector.hpp` provides `kicad::Vector<N, T>`, a fixed-size vector of `N`
-elements of arithmetic type `T` with element access by index or by name (`x()`
-… `w()`, `r()` … `a()`, `red()` … `alpha()`), scalar and piecewise arithmetic,
-dot and cross products, magnitude, normalising, angles, hashing and
-`toString`, and the common `Vector2f` … `Vector4d`, `Point2f` … `Point4d`,
-`Color3u8` … `Color4f` aliases.
 
 ## Building
 
