@@ -28,7 +28,7 @@
 #include <vector>
 
 #include "Detail/Files.hpp"
-#include "Detail/Sexpr.hpp"
+#include "Detail/SExpression.hpp"
 #include "KiCad/Common.hpp"
 
 namespace kicad::detail::layout {

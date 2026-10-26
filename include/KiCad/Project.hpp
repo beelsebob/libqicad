@@ -27,7 +27,7 @@
 #include "KiCad/Project/BoardViewSettings.hpp"
 #include "KiCad/Project/ComponentClassSettings.hpp"
 #include "KiCad/Project/DesignSettings.hpp"
-#include "KiCad/Project/ErcSettings.hpp"
+#include "KiCad/Project/ERCSettings.hpp"
 #include "KiCad/Project/Legacy.hpp"
 #include "KiCad/Project/LibrarySettings.hpp"
 #include "KiCad/Project/NetSettings.hpp"

@@ -4,7 +4,7 @@ add_executable(kicad_rw_tests
     TestLocalState.cpp
     TestValidation.cpp
     TestFiles.cpp
-    TestSexpr.cpp
+    TestSExpression.cpp
     TestBoard.cpp
     TestFootprint.cpp
     TestFootprintLibrary.cpp

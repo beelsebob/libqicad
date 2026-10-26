@@ -6,7 +6,7 @@
 #include <utility>
 #include <variant>
 
-#include "Detail/Sexpr.hpp"
+#include "Detail/SExpression.hpp"
 #include "KiCad/Drawing.hpp"
 #include "KiCad/Unrecognized.hpp"
 

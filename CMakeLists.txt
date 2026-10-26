@@ -42,7 +42,7 @@ add_library(kicad_rw
     src/CustomRulesWriter.cpp
     src/DatabaseLibrary.cpp
     src/DesignBlock.cpp
-    src/DrcExpression.cpp
+    src/DRCExpression.cpp
     src/FootprintLibrary.cpp
     src/LibraryTable.cpp
     src/Detail/Files.cpp
@@ -51,7 +51,7 @@ add_library(kicad_rw
     src/Detail/Reader.cpp
     src/Detail/Unicode.cpp
     src/Detail/Writer.cpp
-    src/Io.cpp
+    src/IO.cpp
     src/Jobset.cpp
     src/LocalStateReader.cpp
     src/LocalStateWriter.cpp
@@ -59,10 +59,10 @@ add_library(kicad_rw
     src/ProjectWriter.cpp
     src/SchematicReader.cpp
     src/SchematicWriter.cpp
-    src/Sexpr.cpp
+    src/SExpression.cpp
     src/Unrecognized.cpp
     src/SymbolLibraryDirectory.cpp
-    src/Uuid.cpp
+    src/UUID.cpp
     src/Worksheet.cpp)
 add_library(kicad_rw::kicad_rw ALIAS kicad_rw)
 
@@ -130,7 +130,7 @@ install(FILES
 # --- tool and tests -----------------------------------------------------------
 
 if(KICAD_RW_BUILD_TOOLS)
-    add_executable(kicad_rw_tool Tools/KiCadRwTool.cpp)
+    add_executable(kicad_rw_tool Tools/KiCadRWTool.cpp)
     target_link_libraries(kicad_rw_tool PRIVATE kicad_rw::kicad_rw)
     kicad_rw_set_warnings(kicad_rw_tool)
 

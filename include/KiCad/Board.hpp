@@ -50,7 +50,7 @@
 #include "KiCad/Board/Image.hpp"
 #include "KiCad/Board/Item.hpp"
 #include "KiCad/Board/Layers.hpp"
-#include "KiCad/Board/Model3d.hpp"
+#include "KiCad/Board/Model3D.hpp"
 #include "KiCad/Board/Nets.hpp"
 #include "KiCad/Board/Pad.hpp"
 #include "KiCad/Board/ReferencePoint.hpp"

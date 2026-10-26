@@ -17,7 +17,7 @@
 #include "Detail/DocumentAccess.hpp"
 #include "Detail/ImageResolution.hpp"
 #include "Detail/Reader.hpp"
-#include "Detail/SexprBind.hpp"
+#include "Detail/SExpressionBind.hpp"
 #include "Detail/Unrecognized.hpp"
 #include "KiCad/Board.hpp"
 

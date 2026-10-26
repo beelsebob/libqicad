@@ -7,8 +7,8 @@
 #include <variant>
 #include <vector>
 
+#include "Detail/SExpressionEncode.hpp"
 #include "Detail/Schematic.hpp"
-#include "Detail/SexprEncode.hpp"
 #include "Detail/Unrecognized.hpp"
 #include "KiCad/Schematic.hpp"
 #include "KiCad/SymbolLibrary.hpp"

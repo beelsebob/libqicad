@@ -3,7 +3,7 @@
 #include <string_view>
 #include <vector>
 
-#include "Detail/Sexpr.hpp"
+#include "Detail/SExpression.hpp"
 #include "KiCad/KiCad.hpp"
 #include "TestFramework.hpp"
 

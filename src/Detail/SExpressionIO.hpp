@@ -4,7 +4,7 @@
 
 #include <vector>
 
-#include "Detail/Sexpr.hpp"
+#include "Detail/SExpression.hpp"
 #include "KiCad/Board.hpp"
 #include "KiCad/CustomRules.hpp"
 #include "KiCad/Footprint.hpp"

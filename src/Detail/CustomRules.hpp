@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "Detail/Reader.hpp"
-#include "Detail/Sexpr.hpp"
+#include "Detail/SExpression.hpp"
 #include "KiCad/CustomRules.hpp"
 
 namespace kicad::detail::dru {

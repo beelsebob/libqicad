@@ -10,7 +10,7 @@
 #include <variant>
 
 #include "Detail/Board.hpp"
-#include "Detail/SexprEncode.hpp"
+#include "Detail/SExpressionEncode.hpp"
 #include "KiCad/Board.hpp"
 
 namespace kicad::detail::pcb {

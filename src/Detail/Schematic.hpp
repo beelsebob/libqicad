@@ -7,8 +7,8 @@
 #include <utility>
 #include <vector>
 
-#include "Detail/Sexpr.hpp"
-#include "Detail/SexprBind.hpp"
+#include "Detail/SExpression.hpp"
+#include "Detail/SExpressionBind.hpp"
 #include "KiCad/Schematic.hpp"
 #include "KiCad/SymbolLibrary.hpp"
 

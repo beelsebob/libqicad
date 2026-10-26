@@ -14,7 +14,7 @@
 #include <vector>
 
 #include "Detail/CustomRules.hpp"
-#include "Detail/SexprBind.hpp"
+#include "Detail/SExpressionBind.hpp"
 #include "Detail/Unrecognized.hpp"
 
 namespace kicad {

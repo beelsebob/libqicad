@@ -12,7 +12,7 @@
 #include <variant>
 #include <vector>
 
-#include "Detail/Sexpr.hpp"
+#include "Detail/SExpression.hpp"
 #include "Detail/Unrecognized.hpp"
 #include "KiCad/Drawing.hpp"
 #include "KiCad/EmbeddedFiles.hpp"

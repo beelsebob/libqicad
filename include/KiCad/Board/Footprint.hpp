@@ -13,7 +13,7 @@
 #include "KiCad/Board/FootprintVariant.hpp"
 #include "KiCad/Board/Graphic.hpp"
 #include "KiCad/Board/Image.hpp"
-#include "KiCad/Board/Model3d.hpp"
+#include "KiCad/Board/Model3D.hpp"
 #include "KiCad/Board/Pad.hpp"
 #include "KiCad/Board/ReferencePoint.hpp"
 #include "KiCad/Board/Table.hpp"

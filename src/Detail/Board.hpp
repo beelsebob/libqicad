@@ -8,8 +8,8 @@
 #include <string>
 
 #include "Detail/Reader.hpp"
-#include "Detail/Sexpr.hpp"
-#include "Detail/SexprBind.hpp"
+#include "Detail/SExpression.hpp"
+#include "Detail/SExpressionBind.hpp"
 #include "KiCad/Board.hpp"
 
 namespace kicad::detail::pcb {

@@ -14,8 +14,8 @@
 
 #include "Detail/DocumentAccess.hpp"
 #include "Detail/ImageResolution.hpp"
+#include "Detail/SExpressionBind.hpp"
 #include "Detail/Schematic.hpp"
-#include "Detail/SexprBind.hpp"
 #include "Detail/Unrecognized.hpp"
 #include "KiCad/Schematic.hpp"
 #include "KiCad/SymbolLibrary.hpp"
