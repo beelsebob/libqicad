@@ -60,17 +60,23 @@ old schematics keep their stored scale). The library installs a CMake package:
 ```cpp
 #include <KiCad/KiCad.hpp>
 
-auto project = kicad::Project::read("board.kicad_pro");  // Result<Project>
+kicad::Result<kicad::Project> project = kicad::Project::read("board.kicad_pro");
 if (!project) {
     std::println("{}: {}", kicad::toString(project.error().code), project.error().message);
     return;
 }
-for (const auto& cls : project->netSettings()->classes.value_or({})) {
-    std::println("{} clearance={}", cls.name, cls.clearance.value_or(0.0));
+if (const std::optional<kicad::project::NetSettings>& netSettings = project->netSettings()) {
+    for (const kicad::project::NetClass& netClass : netSettings->classes) {
+        std::println("{} clearance={}", netClass.name, netClass.clearance.value_or(0.0));
+    }
 }
 
-project->textVariables().emplace()["REV"] = "C";
-if (auto written = project->write("board.kicad_pro"); !written) {
+std::optional<kicad::StringMap>& textVariables = project->textVariables();
+if (!textVariables) {
+    textVariables.emplace();
+}
+(*textVariables)["REV"] = "C";
+if (kicad::Result<void> written = project->write("board.kicad_pro"); !written) {
     // written.error()
 }
 ```
@@ -78,11 +84,11 @@ if (auto written = project->write("board.kicad_pro"); !written) {
 Boards work the same way:
 
 ```cpp
-auto board = kicad::Board::read("board.kicad_pcb");  // Result<Board>
-for (const auto& item : board->items()) {
+kicad::Result<kicad::Board> board = kicad::Board::read("board.kicad_pcb");
+for (const kicad::board::Item& item : board->items()) {
     if (std::holds_alternative<kicad::board::Via>(item)) {  // typed objects...
-        const auto& via = std::get<kicad::board::Via>(item);
-        std::println("via at {} {}", via.at.x, via.at.y);
+        const kicad::board::Via& via = std::get<kicad::board::Via>(item);
+        std::println("via at {} {}", via.at.x(), via.at.y());
     }
 }
 // ...and forms the library does not type are kicad::Unrecognized items.
