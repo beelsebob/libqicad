@@ -195,10 +195,11 @@ could only be read in part are reported and not written):
 
 ## Clean-room approach
 
-The library was written in two separate steps, so that no KiCad source code
-went into it:
+The library was written in three steps, keeping KiCad's source code out of it:
 
 1. ChatGPT generated the file-format documentation in [`docs/`](docs/) by
    looking at KiCad.
 2. Claude then implemented the library from that documentation alone,
    completely independently of KiCad's original source.
+3. A lot of cleanup was then done to make the library into something
+   consistent, C++ish and usable.
