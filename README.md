@@ -1103,3 +1103,7 @@ if (auto written = kicad::write_design_block("Blocks.kicad_blocks", "Divider", b
   writing refuses a block with neither payload. `delete_design_block` refuses
   a block directory holding unrelated entries unless explicitly asked to
   remove them too.
+
+## License
+
+kicad_rw is released under the MIT License; see [LICENSE](LICENSE).
