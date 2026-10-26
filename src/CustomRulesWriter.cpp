@@ -63,6 +63,9 @@ namespace kicad::detail::dru {
                     }
                     out.emplace_back(std::move(*rule));
                 }
+                for (const auto& c : rules.trailingComments()) {
+                    out.push_back(nodeOf(c));
+                }
                 return out;
             }
 

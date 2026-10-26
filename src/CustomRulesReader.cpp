@@ -284,6 +284,16 @@ namespace kicad {
                     if (!haveVersion && ruleIndex == 0) {
                         report(ErrorCode::MissingRequiredField, "(document root)", "the (version ...) list is missing");
                     }
+                    // Comments after the last rule are the file's trailing comments.
+                    auto& items = out.items();
+                    auto trailing = items.end();
+                    while (trailing != items.begin() && std::holds_alternative<Comment>(*std::prev(trailing))) {
+                        --trailing;
+                    }
+                    for (auto it = trailing; it != items.end(); ++it) {
+                        out.trailingComments().push_back(std::get<Comment>(std::move(*it)));
+                    }
+                    items.erase(trailing, items.end());
                     if (_pc.failed()) {
                         return std::nullopt;
                     }

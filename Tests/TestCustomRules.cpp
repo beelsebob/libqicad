@@ -165,9 +165,39 @@ TEST_CASE("dru: fixture is read with every clause typed") {
             unexpanded = u;
         }
     }
-    CHECK_EQ(comments, std::size_t{2});
+    CHECK_EQ(comments, std::size_t{1});
+    // A comment after the last rule is the file's trailing comment.
+    REQUIRE(doc.trailingComments().size() == 1U);
+    CHECK_EQ(doc.trailingComments()[0].text, std::string(" end of file"));
     REQUIRE(unexpanded != nullptr);
     CHECK((unexpanded->variables == std::vector<std::string>{"POWER_NET", "MIN_POWER_WIDTH"}));
+}
+
+TEST_CASE("dru: leading and trailing comments") {
+    const auto doc = kicad::CustomRules::parse(
+        "# before\n(version 1)\n(rule a (constraint clearance (min 1mm)))\n# between\n"
+        "(rule b (constraint clearance (min 2mm)))\n# after\n# the end\n");
+    REQUIRE_OK(doc);
+    REQUIRE(doc->leadingComments().size() == 1U);
+    CHECK_EQ(doc->leadingComments()[0].text, std::string(" before"));
+    CHECK_EQ(doc->items().size(), std::size_t{3});  // a, the comment between, b
+    CHECK(std::holds_alternative<kicad::Comment>(doc->items()[1]));
+    REQUIRE(doc->trailingComments().size() == 2U);
+    CHECK_EQ(doc->trailingComments()[1].text, std::string(" the end"));
+
+    const auto text = doc->serialize();
+    REQUIRE_OK(text);
+    CHECK(text->starts_with("# before\n(version 2)"));
+    CHECK(text->ends_with("# after\n# the end\n"));
+    auto expected = *doc;
+    expected.setVersion(kicad::customRules::versions::current);  // always written as current
+    CHECK((kicad::CustomRules::parse(*text).value() == expected));
+
+    // With no rules, comments after the version are trailing too.
+    const auto empty = kicad::CustomRules::parse("(version 1)\n# nothing yet\n");
+    REQUIRE_OK(empty);
+    CHECK(empty->items().empty());
+    CHECK_EQ(empty->trailingComments().size(), std::size_t{1});
 }
 
 TEST_CASE("dru: write then read is lossless and stable") {

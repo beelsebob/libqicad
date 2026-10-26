@@ -8,19 +8,20 @@
 
 namespace kicad {
 
-    /// Base of the documents read from one S-expression file with a single root
-    /// list (Board, Schematic, Footprint, SymbolLibrary): the whole-line `#`
-    /// comments outside that list, which are written back where they were.
+    /// Base of the documents read from one S-expression file (Board, Schematic,
+    /// Footprint, SymbolLibrary, CustomRules): the whole-line `#` comments
+    /// before and after the document's content (its root list, or for custom
+    /// rules the version and rules), which are written back where they were.
     class KiCadFile {
     public:
-        /// Comments before the root list.
+        /// Comments before the content.
         [[nodiscard]] const std::vector<Comment>& leadingComments() const noexcept { return _leadingComments; }
 
         [[nodiscard]] std::vector<Comment>& leadingComments() noexcept { return _leadingComments; }
 
         void setLeadingComments(std::vector<Comment> value) { _leadingComments = std::move(value); }
 
-        /// Comments after the root list.
+        /// Comments after the content.
         [[nodiscard]] const std::vector<Comment>& trailingComments() const noexcept { return _trailingComments; }
 
         [[nodiscard]] std::vector<Comment>& trailingComments() noexcept { return _trailingComments; }

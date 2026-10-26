@@ -9,7 +9,9 @@
 //  * KiCad expands project text variables before it parses the file.  Given
 //    ReadOptions::textVariables, the reader does the same; otherwise a rule
 //    that uses one is kept as written, unvalidated (customRules::UnexpandedRule).
-//  * `CustomRules::items` keeps rules and comments in document order.  Other
+//  * Comments before the `(version ...)` list and after the last rule are the
+//    file's leading and trailing comments (KiCadFile); `CustomRules::items`
+//    keeps the rules and the comments between them in document order.  Other
 //    typed objects keep comments (and, when read leniently, clauses that
 //    could not be interpreted) in `extra`, written after the typed members.
 //  * Deprecated spellings (`mechanical_clearance`, `mechanical_hole_clearance`,
@@ -29,13 +31,14 @@
 #include "KiCad/CustomRules/Expressions.hpp"
 #include "KiCad/CustomRules/Rule.hpp"
 #include "KiCad/CustomRules/Versions.hpp"
+#include "KiCad/KiCadFile.hpp"
 #include "KiCad/Unrecognized.hpp"
 
 namespace kicad {
 
     /// A whole `.kicad_dru` document.  Rules apply in item order: a later
     /// matching rule replaces the values supplied by an earlier one.
-    class CustomRules {
+    class CustomRules : public KiCadFile {
     public:
         /// A document with no rules: `(version 2)`.
         CustomRules() = default;
@@ -46,13 +49,6 @@ namespace kicad {
         [[nodiscard]] std::int64_t& version() noexcept { return _version; }
 
         void setVersion(std::int64_t value) noexcept { _version = value; }
-
-        /// Comments before the `(version ...)` list.
-        [[nodiscard]] const std::vector<Comment>& leadingComments() const noexcept { return _leadingComments; }
-
-        [[nodiscard]] std::vector<Comment>& leadingComments() noexcept { return _leadingComments; }
-
-        void setLeadingComments(std::vector<Comment> value) { _leadingComments = std::move(value); }
 
         [[nodiscard]] const std::vector<customRules::Item>& items() const noexcept { return _items; }
 
@@ -98,7 +94,6 @@ namespace kicad {
         explicit CustomRules(detail::Blank) {}
 
         std::int64_t _version = customRules::versions::current;
-        std::vector<Comment> _leadingComments;
         std::vector<customRules::Item> _items;
 
         friend struct detail::DocumentAccess;
