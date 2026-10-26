@@ -24,123 +24,135 @@
 
 namespace kicad::sexpr {
 
-/// 1-based source position; line 0 means "not read from text".
-struct Position {
-    std::size_t line = 0;
-    std::size_t column = 0;
-};
+    /// 1-based source position; line 0 means "not read from text".
+    struct Position {
+        std::size_t line = 0;
+        std::size_t column = 0;
+    };
 
-/// An atom or quoted string.  `value` is the decoded text.  Whether it was
-/// quoted is kept so that untouched data is written back the same way.
-struct Atom {
-    std::string value;
-    bool quoted = false;
-    Position position{};
+    /// An atom or quoted string.  `value` is the decoded text.  Whether it was
+    /// quoted is kept so that untouched data is written back the same way.
+    struct Atom {
+        std::string value;
+        bool quoted = false;
+        Position position{};
 
-    [[nodiscard]] static Atom symbol(std::string text) { return Atom{std::move(text), false, {}}; }
-    [[nodiscard]] static Atom string(std::string text) { return Atom{std::move(text), true, {}}; }
+        [[nodiscard]] static Atom symbol(std::string text) { return Atom{std::move(text), false, {}}; }
 
-    friend bool operator==(const Atom& a, const Atom& b) { return a.value == b.value && a.quoted == b.quoted; }
-};
+        [[nodiscard]] static Atom string(std::string text) { return Atom{std::move(text), true, {}}; }
 
-/// A whole-line `#` comment.  `text` is everything after the `#`.
-struct Comment {
-    std::string text;
-    Position position{};
+        friend bool operator==(const Atom& a, const Atom& b) { return a.value == b.value && a.quoted == b.quoted; }
+    };
 
-    friend bool operator==(const Comment& a, const Comment& b) { return a.text == b.text; }
-};
+    /// A whole-line `#` comment.  `text` is everything after the `#`.
+    struct Comment {
+        std::string text;
+        Position position{};
 
-struct Node;
+        friend bool operator==(const Comment& a, const Comment& b) { return a.text == b.text; }
+    };
 
-/// A list: its head atom and its arguments (atoms, lists and comments).
-struct List {
-    std::string head;
-    std::vector<Node> args;
-    Position position{};
+    struct Node;
 
-    List() = default;
-    explicit List(std::string head_);
+    /// A list: its head atom and its arguments (atoms, lists and comments).
+    struct List {
+        std::string head;
+        std::vector<Node> args;
+        Position position{};
 
-    // Builders for writing.
-    List& add(Node node);
-    List& symbol(std::string text);
-    List& string(std::string text);
-    List& number(double value);
-    List& integer(std::int64_t value);
+        List() = default;
+        explicit List(std::string head_);
 
-    friend bool operator==(const List& a, const List& b);
-};
+        // Builders for writing.
+        List& add(Node node);
+        List& symbol(std::string text);
+        List& string(std::string text);
+        List& number(double value);
+        List& integer(std::int64_t value);
 
-struct Node {
-    std::variant<Atom, List, Comment> value;
+        friend bool operator==(const List& a, const List& b);
+    };
 
-    Node() = default;
-    Node(Atom atom) : value(std::move(atom)) {}       // NOLINT(google-explicit-constructor)
-    Node(List list) : value(std::move(list)) {}       // NOLINT(google-explicit-constructor)
-    Node(Comment comment) : value(std::move(comment)) {} // NOLINT(google-explicit-constructor)
+    struct Node {
+        std::variant<Atom, List, Comment> value;
 
-    [[nodiscard]] bool is_atom() const noexcept { return std::holds_alternative<Atom>(value); }
-    [[nodiscard]] bool is_list() const noexcept { return std::holds_alternative<List>(value); }
-    [[nodiscard]] bool is_comment() const noexcept { return std::holds_alternative<Comment>(value); }
-    [[nodiscard]] const Atom& atom() const { return std::get<Atom>(value); }
-    [[nodiscard]] const List& list() const { return std::get<List>(value); }
-    [[nodiscard]] const Comment& comment() const { return std::get<Comment>(value); }
-    [[nodiscard]] Position position() const;
+        Node() = default;
 
-    friend bool operator==(const Node&, const Node&) = default;
-};
+        Node(Atom atom) : value(std::move(atom)) {}  // NOLINT(google-explicit-constructor)
 
-// Defined here, where Node is complete.
-inline List::List(std::string head_) : head(std::move(head_)) {}
+        Node(List list) : value(std::move(list)) {}  // NOLINT(google-explicit-constructor)
 
-inline bool operator==(const List& a, const List& b) { return a.head == b.head && a.args == b.args; }
+        Node(Comment comment) : value(std::move(comment)) {}  // NOLINT(google-explicit-constructor)
 
-/// Lexical variations; the defaults are the board and schematic rules.  The
-/// custom design-rules format sets all of them.
-struct ParseOptions {
-    /// A backslash that does not begin one of the listed escapes (including
-    /// `\x` without a hexadecimal digit) is kept as data, and the character
-    /// after it is read normally.  Otherwise such a sequence is an error.
-    bool keep_unknown_escapes = false;
-    /// An octal escape above \377 keeps its low eight bits.  Otherwise it is
-    /// an error.
-    bool wrap_octal_escapes = false;
-    /// A list may begin with `(`, `)` or a quoted string instead of a head
-    /// atom; it is read with an empty `head`.  Otherwise that is an error.
-    bool allow_headless_lists = false;
-};
+        [[nodiscard]] bool is_atom() const noexcept { return std::holds_alternative<Atom>(value); }
 
-/// Parse a whole document: the top-level nodes (lists and comments).
-/// Syntax errors are reported with ErrorCode::InvalidSyntax or
-/// ErrorCode::InvalidEncoding and a "line L, column C" location.
-[[nodiscard]] Result<std::vector<Node>> parse(std::string_view text);
-[[nodiscard]] Result<std::vector<Node>> parse(std::string_view text, const ParseOptions& options);
+        [[nodiscard]] bool is_list() const noexcept { return std::holds_alternative<List>(value); }
 
-/// True if `text` is a number per the format grammar: optional sign, digits
-/// with an optional decimal point (at least one digit overall), optional
-/// exponent.
-[[nodiscard]] bool is_number(std::string_view text) noexcept;
-/// True if `text` is an integer: optional sign and one or more digits.
-[[nodiscard]] bool is_integer(std::string_view text) noexcept;
-/// Shortest decimal (never exponent) form that reads back as `value`.
-[[nodiscard]] std::string format_number(double value);
+        [[nodiscard]] bool is_comment() const noexcept { return std::holds_alternative<Comment>(value); }
 
-/// The layout is structurally readable: a list that contains child lists (or
-/// comments) puts each child list on its own indented line, with the atoms
-/// before its first child list on the head line.  A leaf list (atoms only)
-/// stays on one line when that fits in `line_width` columns or it has a
-/// single atom; otherwise each atom is on its own line.
-struct WriteStyle {
-    /// Spaces per nesting level; -1 writes each top-level node on one line.
-    int indent = 2;
-    /// The widest line a leaf list may take up before it is broken.
-    std::size_t line_width = 100;
-};
+        [[nodiscard]] const Atom& atom() const { return std::get<Atom>(value); }
 
-/// Serialize nodes.  Fails if an unquoted atom is not a valid atom, a
-/// comment contains a line break, or a list head is neither empty nor a
-/// valid atom.  A list with an empty head is written as `(ARGS ...)`.
-[[nodiscard]] Result<std::string> write(const std::vector<Node>& nodes, const WriteStyle& style = {});
+        [[nodiscard]] const List& list() const { return std::get<List>(value); }
 
-} // namespace kicad::sexpr
+        [[nodiscard]] const Comment& comment() const { return std::get<Comment>(value); }
+
+        [[nodiscard]] Position position() const;
+
+        friend bool operator==(const Node&, const Node&) = default;
+    };
+
+    // Defined here, where Node is complete.
+    inline List::List(std::string head_) : head(std::move(head_)) {}
+
+    inline bool operator==(const List& a, const List& b) {
+        return a.head == b.head && a.args == b.args;
+    }
+
+    /// Lexical variations; the defaults are the board and schematic rules.  The
+    /// custom design-rules format sets all of them.
+    struct ParseOptions {
+        /// A backslash that does not begin one of the listed escapes (including
+        /// `\x` without a hexadecimal digit) is kept as data, and the character
+        /// after it is read normally.  Otherwise such a sequence is an error.
+        bool keep_unknown_escapes = false;
+        /// An octal escape above \377 keeps its low eight bits.  Otherwise it is
+        /// an error.
+        bool wrap_octal_escapes = false;
+        /// A list may begin with `(`, `)` or a quoted string instead of a head
+        /// atom; it is read with an empty `head`.  Otherwise that is an error.
+        bool allow_headless_lists = false;
+    };
+
+    /// Parse a whole document: the top-level nodes (lists and comments).
+    /// Syntax errors are reported with ErrorCode::InvalidSyntax or
+    /// ErrorCode::InvalidEncoding and a "line L, column C" location.
+    [[nodiscard]] Result<std::vector<Node>> parse(std::string_view text);
+    [[nodiscard]] Result<std::vector<Node>> parse(std::string_view text, const ParseOptions& options);
+
+    /// True if `text` is a number per the format grammar: optional sign, digits
+    /// with an optional decimal point (at least one digit overall), optional
+    /// exponent.
+    [[nodiscard]] bool is_number(std::string_view text) noexcept;
+    /// True if `text` is an integer: optional sign and one or more digits.
+    [[nodiscard]] bool is_integer(std::string_view text) noexcept;
+    /// Shortest decimal (never exponent) form that reads back as `value`.
+    [[nodiscard]] std::string format_number(double value);
+
+    /// The layout is structurally readable: a list that contains child lists (or
+    /// comments) puts each child list on its own indented line, with the atoms
+    /// before its first child list on the head line.  A leaf list (atoms only)
+    /// stays on one line when that fits in `line_width` columns or it has a
+    /// single atom; otherwise each atom is on its own line.
+    struct WriteStyle {
+        /// Spaces per nesting level; -1 writes each top-level node on one line.
+        int indent = 2;
+        /// The widest line a leaf list may take up before it is broken.
+        std::size_t line_width = 100;
+    };
+
+    /// Serialize nodes.  Fails if an unquoted atom is not a valid atom, a
+    /// comment contains a line break, or a list head is neither empty nor a
+    /// valid atom.  A list with an empty head is written as `(ARGS ...)`.
+    [[nodiscard]] Result<std::string> write(const std::vector<Node>& nodes, const WriteStyle& style = {});
+
+}  // namespace kicad::sexpr

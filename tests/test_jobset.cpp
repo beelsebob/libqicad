@@ -12,23 +12,23 @@
 
 namespace {
 
-namespace fs = std::filesystem;
-using kicad::ErrorCode;
-using kicad::Json;
-using kicad::Validation;
+    namespace fs = std::filesystem;
+    using kicad::ErrorCode;
+    using kicad::Json;
+    using kicad::Validation;
 
-std::string fixture(const std::string& name) {
-    std::ifstream in(std::string(KICAD_RW_TEST_DATA_DIR) + "/" + name, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-}
+    std::string fixture(const std::string& name) {
+        std::ifstream in(std::string(KICAD_RW_TEST_DATA_DIR) + "/" + name, std::ios::binary);
+        return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    }
 
-constexpr std::string_view job_a = "11111111-1111-4111-8111-111111111111";
-constexpr std::string_view job_b = "22222222-2222-4222-8222-222222222222";
-constexpr std::string_view output_a = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    constexpr std::string_view job_a = "11111111-1111-4111-8111-111111111111";
+    constexpr std::string_view job_b = "22222222-2222-4222-8222-222222222222";
+    constexpr std::string_view output_a = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
-/// A valid document with two jobs and one folder output, as JSON to modify.
-Json minimal() {
-    return Json::parse(R"({
+    /// A valid document with two jobs and one folder output, as JSON to modify.
+    Json minimal() {
+        return Json::parse(R"({
         "meta": {"version": 1},
         "jobs": [
             {"id": "11111111-1111-4111-8111-111111111111", "type": "pcb_drc", "description": "",
@@ -41,58 +41,62 @@ Json minimal() {
              "settings": {"output_path": "out"}}
         ]
     })");
-}
-
-kicad::Result<kicad::Jobset> strict(const Json& document) {
-    return kicad::parse_jobset(document.dump());
-}
-
-kicad::ReadResult<kicad::Jobset> lenient(const Json& document) {
-    auto result = kicad::parse_jobset(document.dump(), kicad::ReadOptions{.validation = Validation::Lenient});
-    REQUIRE_OK(result);
-    return std::move(*result);
-}
-
-void check_refused(const Json& document, ErrorCode code, std::string_view location) {
-    const auto result = strict(document);
-    REQUIRE(!result);
-    CHECK(result.error().code == code);
-    if (!result.error().message.starts_with(location)) {
-        test::fail(__FILE__, __LINE__, "unexpected location in: " + result.error().message);
     }
-}
 
-template <class T>
-const T& entry(const auto& entries, std::size_t index) {
-    REQUIRE(index < entries.size());
-    REQUIRE(std::holds_alternative<T>(entries[index]));
-    return std::get<T>(entries[index]);
-}
-
-class TempDirectory {
-public:
-    TempDirectory() {
-        path_ = fs::temp_directory_path() / ("kicad_rw_jobset_test_" + std::to_string(counter()++));
-        fs::remove_all(path_);
-        fs::create_directories(path_);
+    kicad::Result<kicad::Jobset> strict(const Json& document) {
+        return kicad::parse_jobset(document.dump());
     }
-    ~TempDirectory() {
-        std::error_code ignored;
-        fs::remove_all(path_, ignored);
-    }
-    TempDirectory(const TempDirectory&) = delete;
-    TempDirectory& operator=(const TempDirectory&) = delete;
-    [[nodiscard]] const fs::path& path() const { return path_; }
 
-private:
-    static int& counter() {
-        static int value = 0;
-        return value;
+    kicad::ReadResult<kicad::Jobset> lenient(const Json& document) {
+        auto result = kicad::parse_jobset(document.dump(), kicad::ReadOptions{.validation = Validation::Lenient});
+        REQUIRE_OK(result);
+        return std::move(*result);
     }
-    fs::path path_;
-};
 
-} // namespace
+    void check_refused(const Json& document, ErrorCode code, std::string_view location) {
+        const auto result = strict(document);
+        REQUIRE(!result);
+        CHECK(result.error().code == code);
+        if (!result.error().message.starts_with(location)) {
+            test::fail(__FILE__, __LINE__, "unexpected location in: " + result.error().message);
+        }
+    }
+
+    template <class T>
+    const T& entry(const auto& entries, std::size_t index) {
+        REQUIRE(index < entries.size());
+        REQUIRE(std::holds_alternative<T>(entries[index]));
+        return std::get<T>(entries[index]);
+    }
+
+    class TempDirectory {
+    public:
+        TempDirectory() {
+            path_ = fs::temp_directory_path() / ("kicad_rw_jobset_test_" + std::to_string(counter()++));
+            fs::remove_all(path_);
+            fs::create_directories(path_);
+        }
+
+        ~TempDirectory() {
+            std::error_code ignored;
+            fs::remove_all(path_, ignored);
+        }
+
+        TempDirectory(const TempDirectory&) = delete;
+        TempDirectory& operator=(const TempDirectory&) = delete;
+
+        [[nodiscard]] const fs::path& path() const { return path_; }
+
+    private:
+        static int& counter() {
+            static int value = 0;
+            return value;
+        }
+
+        fs::path path_;
+    };
+
+}  // namespace
 
 // --- reading ---------------------------------------------------------------------
 
@@ -141,9 +145,9 @@ TEST_CASE("jobset: selection follows only") {
 
     // Unknown ids are ignored; repeated ids repeat the job.
     kicad::JobsetOutput output = entry<kicad::JobsetOutput>(jobset->outputs, 1);
-    output.only = {kicad::Uuid("3f0c2a1e-8b7d-4c55-9a21-0d6e4f9b1c03"),
-                   kicad::Uuid("00000000-0000-4000-8000-000000000000"),
-                   kicad::Uuid("3f0c2a1e-8b7d-4c55-9a21-0d6e4f9b1c03")};
+    output.only = {
+        kicad::Uuid("3f0c2a1e-8b7d-4c55-9a21-0d6e4f9b1c03"), kicad::Uuid("00000000-0000-4000-8000-000000000000"),
+        kicad::Uuid("3f0c2a1e-8b7d-4c55-9a21-0d6e4f9b1c03")};
     const auto repeated = kicad::selected_jobs(*jobset, output);
     REQUIRE(repeated.size() == 2U);
     CHECK(repeated[0] == repeated[1]);
@@ -190,7 +194,7 @@ TEST_CASE("jobset: header errors") {
     check_refused(doc, ErrorCode::MissingRequiredField, "(document root)");
     doc = minimal();
     doc["outputs"].push_back(doc["outputs"][0]);
-    doc["outputs"][1]["only"] = Json::array({job_a, job_a}); // repeats are accepted on reading
+    doc["outputs"][1]["only"] = Json::array({job_a, job_a});  // repeats are accepted on reading
     check_refused(doc, ErrorCode::DuplicateEntry, "/outputs/1/id");
 }
 
@@ -235,12 +239,9 @@ TEST_CASE("jobset: optional output members") {
     // A missing output path is accepted on reading (the writer refuses it).
     doc["outputs"][0]["settings"].erase("output_path");
     // A missing archive format is zip; any other format string is kept.
-    doc["outputs"].push_back(Json{{"id", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"},
-                                  {"type", "archive"},
-                                  {"settings", Json{{"output_path", "a.zip"}}}});
-    doc["outputs"].push_back(Json{{"id", "cccccccc-cccc-4ccc-8ccc-cccccccccccc"},
-                                  {"type", "archive"},
-                                  {"settings", Json{{"output_path", "b.tar"}, {"format", "tar"}}}});
+    doc["outputs"].push_back(Json{{"id", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}, {"type", "archive"}, {"settings", Json{{"output_path", "a.zip"}}}});
+    doc["outputs"].push_back(
+        Json{{"id", "cccccccc-cccc-4ccc-8ccc-cccccccccccc"}, {"type", "archive"}, {"settings", Json{{"output_path", "b.tar"}, {"format", "tar"}}}});
     // A folder's format is not an archive format: it is an unknown member.
     doc["outputs"][0]["settings"]["format"] = "zip";
     const auto jobset = strict(doc);
@@ -303,20 +304,15 @@ TEST_CASE("jobset: compatibility input") {
 TEST_CASE("jobset: lenient reading keeps what it cannot interpret") {
     Json doc = minimal();
     doc["jobs"][1].erase("id");
-    doc["outputs"].push_back(Json{{"id", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"},
-                                  {"type", "cloud"},
-                                  {"only", Json::array()},
-                                  {"settings", Json{{"bucket", "b"}}}});
+    doc["outputs"].push_back(
+        Json{{"id", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}, {"type", "cloud"}, {"only", Json::array()}, {"settings", Json{{"bucket", "b"}}}});
     doc["outputs"].push_back("not an output");
     // A wrong JSON type in a known output is not extension data: the whole
     // record is kept, not repaired.
-    doc["outputs"].push_back(Json{{"id", "cccccccc-cccc-4ccc-8ccc-cccccccccccc"},
-                                  {"type", "folder"},
-                                  {"only", Json::array({job_a, 7})},
-                                  {"settings", Json{{"output_path", "out"}}}});
-    doc["outputs"].push_back(Json{{"id", "dddddddd-dddd-4ddd-8ddd-dddddddddddd"},
-                                  {"type", "archive"},
-                                  {"settings", Json{{"output_path", "a.zip"}, {"format", 1}}}});
+    doc["outputs"].push_back(Json{
+        {"id", "cccccccc-cccc-4ccc-8ccc-cccccccccccc"}, {"type", "folder"}, {"only", Json::array({job_a, 7})}, {"settings", Json{{"output_path", "out"}}}});
+    doc["outputs"].push_back(
+        Json{{"id", "dddddddd-dddd-4ddd-8ddd-dddddddddddd"}, {"type", "archive"}, {"settings", Json{{"output_path", "a.zip"}, {"format", 1}}}});
     const auto read = lenient(doc);
     CHECK_EQ(read.diagnostics.size(), 5U);
     const auto& kept_job = entry<kicad::KeptJobsetRecord>(read.value.jobs, 1);

@@ -13,92 +13,98 @@
 
 namespace {
 
-namespace fs = std::filesystem;
+    namespace fs = std::filesystem;
 
-const fs::path data = fs::path(KICAD_RW_TEST_DATA_DIR);
+    const fs::path data = fs::path(KICAD_RW_TEST_DATA_DIR);
 
-/// A fresh, empty directory removed when the test ends.
-class TempDir {
-public:
-    TempDir() {
-        path_ = fs::temp_directory_path() / ("kicad_rw_layout_test_" + std::to_string(counter()++));
-        fs::remove_all(path_);
-        fs::create_directories(path_);
-    }
-    ~TempDir() {
-        std::error_code ignored;
-        fs::remove_all(path_, ignored);
-    }
-    TempDir(const TempDir&) = delete;
-    TempDir& operator=(const TempDir&) = delete;
-    [[nodiscard]] fs::path file(const std::string& name) const { return path_ / name; }
-
-private:
-    static int& counter() {
-        static int value = 0;
-        return value;
-    }
-    fs::path path_;
-};
-
-std::string read_file(const fs::path& path) {
-    std::ifstream in(path, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-}
-
-void write_file(const fs::path& path, const std::string& text) { std::ofstream(path, std::ios::binary) << text; }
-
-std::vector<std::string> lines(const std::string& text) {
-    std::vector<std::string> out;
-    std::size_t start = 0;
-    while (start <= text.size()) {
-        const std::size_t end = text.find('\n', start);
-        out.push_back(text.substr(start, end == std::string::npos ? std::string::npos : end - start));
-        if (end == std::string::npos) {
-            break;
+    /// A fresh, empty directory removed when the test ends.
+    class TempDir {
+    public:
+        TempDir() {
+            path_ = fs::temp_directory_path() / ("kicad_rw_layout_test_" + std::to_string(counter()++));
+            fs::remove_all(path_);
+            fs::create_directories(path_);
         }
-        start = end + 1;
-    }
-    return out;
-}
 
-/// Lines removed plus lines added, as a line diff reports them.
-std::size_t changed_lines(const std::string& before, const std::string& after) {
-    const auto a = lines(before);
-    const auto b = lines(after);
-    std::vector<std::vector<std::size_t>> lcs(a.size() + 1, std::vector<std::size_t>(b.size() + 1, 0));
-    for (std::size_t i = a.size(); i-- > 0;) {
-        for (std::size_t j = b.size(); j-- > 0;) {
-            lcs[i][j] = a[i] == b[j] ? lcs[i + 1][j + 1] + 1 : std::max(lcs[i + 1][j], lcs[i][j + 1]);
+        ~TempDir() {
+            std::error_code ignored;
+            fs::remove_all(path_, ignored);
         }
-    }
-    return a.size() + b.size() - 2 * lcs[0][0];
-}
 
-std::string to_crlf(const std::string& text) {
-    std::string out;
-    for (const char c : text) {
-        if (c == '\n') {
-            out += '\r';
+        TempDir(const TempDir&) = delete;
+        TempDir& operator=(const TempDir&) = delete;
+
+        [[nodiscard]] fs::path file(const std::string& name) const { return path_ / name; }
+
+    private:
+        static int& counter() {
+            static int value = 0;
+            return value;
         }
-        out += c;
-    }
-    return out;
-}
 
-/// A copy of a fixture, saved once so that only the writer's own canonical
-/// choices (if any) have been applied to it.
-fs::path saved_board(const TempDir& dir, const std::string& text) {
-    const fs::path path = dir.file("board.kicad_pcb");
-    write_file(path, text);
-    auto board = kicad::read_board(path);
-    if (board) {
-        (void)kicad::write_board(path, *board);
-    }
-    return path;
-}
+        fs::path path_;
+    };
 
-} // namespace
+    std::string read_file(const fs::path& path) {
+        std::ifstream in(path, std::ios::binary);
+        return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    }
+
+    void write_file(const fs::path& path, const std::string& text) {
+        std::ofstream(path, std::ios::binary) << text;
+    }
+
+    std::vector<std::string> lines(const std::string& text) {
+        std::vector<std::string> out;
+        std::size_t start = 0;
+        while (start <= text.size()) {
+            const std::size_t end = text.find('\n', start);
+            out.push_back(text.substr(start, end == std::string::npos ? std::string::npos : end - start));
+            if (end == std::string::npos) {
+                break;
+            }
+            start = end + 1;
+        }
+        return out;
+    }
+
+    /// Lines removed plus lines added, as a line diff reports them.
+    std::size_t changed_lines(const std::string& before, const std::string& after) {
+        const auto a = lines(before);
+        const auto b = lines(after);
+        std::vector<std::vector<std::size_t>> lcs(a.size() + 1, std::vector<std::size_t>(b.size() + 1, 0));
+        for (std::size_t i = a.size(); i-- > 0;) {
+            for (std::size_t j = b.size(); j-- > 0;) {
+                lcs[i][j] = a[i] == b[j] ? lcs[i + 1][j + 1] + 1 : std::max(lcs[i + 1][j], lcs[i][j + 1]);
+            }
+        }
+        return a.size() + b.size() - 2 * lcs[0][0];
+    }
+
+    std::string to_crlf(const std::string& text) {
+        std::string out;
+        for (const char c : text) {
+            if (c == '\n') {
+                out += '\r';
+            }
+            out += c;
+        }
+        return out;
+    }
+
+    /// A copy of a fixture, saved once so that only the writer's own canonical
+    /// choices (if any) have been applied to it.
+    fs::path saved_board(const TempDir& dir, const std::string& text) {
+        const fs::path path = dir.file("board.kicad_pcb");
+        write_file(path, text);
+        auto board = kicad::read_board(path);
+        if (board) {
+            (void)kicad::write_board(path, *board);
+        }
+        return path;
+    }
+
+}  // namespace
 
 TEST_CASE("layout: an unchanged document is written back byte for byte") {
     TempDir dir;
@@ -130,7 +136,7 @@ TEST_CASE("layout: an edit changes only its own line") {
     board->title_block->title = "Renamed";
     REQUIRE_OK(kicad::write_board(path, *board));
     const std::string after = read_file(path);
-    CHECK_EQ(changed_lines(before, after), std::size_t{2}); // one line out, one in
+    CHECK_EQ(changed_lines(before, after), std::size_t{2});  // one line out, one in
     CHECK(after.find("\n\t\t(title \"Renamed\")\n") != std::string::npos);
     CHECK(*kicad::read_board(path) == *board);
 }
@@ -156,8 +162,7 @@ TEST_CASE("layout: new and removed children") {
     CHECK(read_file(path) == before);
 
     // Removing a whole footprint removes only its lines.
-    const auto footprint = std::ranges::find_if(
-        board->items, [](const kicad::BoardItem& item) { return std::holds_alternative<kicad::Footprint>(item); });
+    const auto footprint = std::ranges::find_if(board->items, [](const kicad::BoardItem& item) { return std::holds_alternative<kicad::Footprint>(item); });
     REQUIRE(footprint != board->items.end());
     board->items.erase(footprint);
     REQUIRE_OK(kicad::write_board(path, *board));
@@ -217,14 +222,15 @@ TEST_CASE("layout: newline convention and final newline are kept") {
 TEST_CASE("layout: comments and unknown children stay where they are") {
     TempDir dir;
     const fs::path path = dir.file("b.kicad_pcb");
-    const std::string text = "(kicad_pcb\n"
-                             "\t(version 20260206)\n"
-                             "\t(generator \"pcbnew\")\n"
-                             "# about the nets\n"
-                             "\t(future_thing 1 2)\n"
-                             "\t(net 0 \"\")\n"
-                             "\t(net 1 \"GND\")\n"
-                             ")\n";
+    const std::string text =
+        "(kicad_pcb\n"
+        "\t(version 20260206)\n"
+        "\t(generator \"pcbnew\")\n"
+        "# about the nets\n"
+        "\t(future_thing 1 2)\n"
+        "\t(net 0 \"\")\n"
+        "\t(net 1 \"GND\")\n"
+        ")\n";
     write_file(path, text);
     auto board = kicad::read_board(path);
     REQUIRE_OK(board);
@@ -241,12 +247,13 @@ TEST_CASE("layout: comments and unknown children stay where they are") {
 TEST_CASE("layout: JSON member order, indentation and comments are kept") {
     TempDir dir;
     const fs::path path = dir.file("p.kicad_pro");
-    const std::string text = "{\n"
-                             "    // hand-maintained\n"
-                             "    \"text_variables\": {\"zeta\": \"1\", \"alpha\": \"2\"},\n"
-                             "    \"meta\": {\"version\": 4, \"filename\": \"p.kicad_pro\"},\n"
-                             "    \"x_custom\": {\"b\": 1, \"a\": 2}\n"
-                             "}\n";
+    const std::string text =
+        "{\n"
+        "    // hand-maintained\n"
+        "    \"text_variables\": {\"zeta\": \"1\", \"alpha\": \"2\"},\n"
+        "    \"meta\": {\"version\": 4, \"filename\": \"p.kicad_pro\"},\n"
+        "    \"x_custom\": {\"b\": 1, \"a\": 2}\n"
+        "}\n";
     write_file(path, text);
     auto project = kicad::read_project(path);
     REQUIRE_OK(project);
@@ -290,10 +297,8 @@ TEST_CASE("layout: a reordering in the model is honoured") {
     REQUIRE_OK(board);
     // Move the first via before the first segment: the order of different
     // kinds of item is the board's own, not the file's.
-    const auto segment = std::ranges::find_if(
-        board->items, [](const kicad::BoardItem& item) { return std::holds_alternative<kicad::Segment>(item); });
-    const auto via = std::ranges::find_if(
-        board->items, [](const kicad::BoardItem& item) { return std::holds_alternative<kicad::Via>(item); });
+    const auto segment = std::ranges::find_if(board->items, [](const kicad::BoardItem& item) { return std::holds_alternative<kicad::Segment>(item); });
+    const auto via = std::ranges::find_if(board->items, [](const kicad::BoardItem& item) { return std::holds_alternative<kicad::Via>(item); });
     REQUIRE(segment != board->items.end());
     REQUIRE(via != board->items.end());
     REQUIRE(segment < via);
@@ -339,70 +344,70 @@ TEST_CASE("layout: a file that cannot be parsed is replaced canonically") {
 
 namespace {
 
-/// Whether S-expression text puts each list on its own line: no line holds
-/// more than one opening parenthesis outside quoted strings.
-bool one_list_per_line(const std::string& text) {
-    for (const auto& line : lines(text)) {
-        if (line.find_first_not_of(" \t") != std::string::npos && line[line.find_first_not_of(" \t")] == '#') {
-            continue; // a comment
-        }
-        int opening = 0;
-        bool quoted = false;
-        for (std::size_t i = 0; i < line.size(); ++i) {
-            if (quoted && line[i] == '\\') {
-                ++i;
-            } else if (line[i] == '"') {
-                quoted = !quoted;
-            } else if (!quoted && line[i] == '(') {
-                ++opening;
+    /// Whether S-expression text puts each list on its own line: no line holds
+    /// more than one opening parenthesis outside quoted strings.
+    bool one_list_per_line(const std::string& text) {
+        for (const auto& line : lines(text)) {
+            if (line.find_first_not_of(" \t") != std::string::npos && line[line.find_first_not_of(" \t")] == '#') {
+                continue;  // a comment
             }
-        }
-        if (opening > 1) {
-            test::fail(__FILE__, __LINE__, "more than one list on the line: " + line);
-            return false;
-        }
-    }
-    return true;
-}
-
-/// Whether JSON text puts each member and element on its own line: outside
-/// strings, `{`, `[` and `,` end their line (or the brackets are empty).
-bool one_member_per_line(const std::string& text) {
-    bool quoted = false;
-    for (std::size_t i = 0; i < text.size(); ++i) {
-        const char c = text[i];
-        if (quoted) {
-            if (c == '\\') {
-                ++i;
-            } else if (c == '"') {
-                quoted = false;
+            int opening = 0;
+            bool quoted = false;
+            for (std::size_t i = 0; i < line.size(); ++i) {
+                if (quoted && line[i] == '\\') {
+                    ++i;
+                } else if (line[i] == '"') {
+                    quoted = !quoted;
+                } else if (!quoted && line[i] == '(') {
+                    ++opening;
+                }
             }
-            continue;
-        }
-        if (c == '"') {
-            quoted = true;
-        } else if (c == '{' || c == '[' || c == ',') {
-            const std::size_t next = text.find_first_not_of(" \t\r", i + 1);
-            if (next != std::string::npos && text[next] != '\n' && text[next] != '}' && text[next] != ']') {
-                test::fail(__FILE__, __LINE__, "more than one member on a line at offset " + std::to_string(i));
+            if (opening > 1) {
+                test::fail(__FILE__, __LINE__, "more than one list on the line: " + line);
                 return false;
             }
         }
+        return true;
     }
-    return true;
-}
 
-/// A fixture read and written to a new file, as written.
-template <class Read, class Write>
-std::string written_fresh(const TempDir& dir, const std::string& name, Read read, Write write) {
-    const fs::path path = dir.file("fresh_" + name);
-    auto model = read(data / name);
-    REQUIRE_OK(model);
-    REQUIRE_OK(write(path, *model));
-    return read_file(path);
-}
+    /// Whether JSON text puts each member and element on its own line: outside
+    /// strings, `{`, `[` and `,` end their line (or the brackets are empty).
+    bool one_member_per_line(const std::string& text) {
+        bool quoted = false;
+        for (std::size_t i = 0; i < text.size(); ++i) {
+            const char c = text[i];
+            if (quoted) {
+                if (c == '\\') {
+                    ++i;
+                } else if (c == '"') {
+                    quoted = false;
+                }
+                continue;
+            }
+            if (c == '"') {
+                quoted = true;
+            } else if (c == '{' || c == '[' || c == ',') {
+                const std::size_t next = text.find_first_not_of(" \t\r", i + 1);
+                if (next != std::string::npos && text[next] != '\n' && text[next] != '}' && text[next] != ']') {
+                    test::fail(__FILE__, __LINE__, "more than one member on a line at offset " + std::to_string(i));
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
 
-} // namespace
+    /// A fixture read and written to a new file, as written.
+    template <class Read, class Write>
+    std::string written_fresh(const TempDir& dir, const std::string& name, Read read, Write write) {
+        const fs::path path = dir.file("fresh_" + name);
+        auto model = read(data / name);
+        REQUIRE_OK(model);
+        REQUIRE_OK(write(path, *model));
+        return read_file(path);
+    }
+
+}  // namespace
 
 TEST_CASE("layout: new files put each semantically distinct item on its own line") {
     TempDir dir;
@@ -426,12 +431,10 @@ TEST_CASE("layout: new files put each semantically distinct item on its own line
         dir, "full.kicad_wks", [](const fs::path& p) { return kicad::read_worksheet(p); },
         [](const fs::path& p, const auto& m) { return kicad::write_worksheet(p, m); })));
     CHECK(one_list_per_line(written_fresh(
-        dir, "fp-lib-table",
-        [](const fs::path& p) { return kicad::read_library_table(p, LibraryTableKind::Footprint); },
+        dir, "fp-lib-table", [](const fs::path& p) { return kicad::read_library_table(p, LibraryTableKind::Footprint); },
         [](const fs::path& p, const auto& m) { return kicad::write_library_table(p, m); })));
     CHECK(one_list_per_line(written_fresh(
-        dir, "sym-lib-table",
-        [](const fs::path& p) { return kicad::read_library_table(p, LibraryTableKind::Symbol); },
+        dir, "sym-lib-table", [](const fs::path& p) { return kicad::read_library_table(p, LibraryTableKind::Symbol); },
         [](const fs::path& p, const auto& m) { return kicad::write_library_table(p, m); })));
 
     CHECK(one_member_per_line(written_fresh(
@@ -456,8 +459,7 @@ TEST_CASE("layout: a new item is laid out like its siblings") {
     REQUIRE_OK(board);
     // A moved copy of an existing via takes the layout of the vias beside
     // it (here one line, with the uuid on a second), not the canonical one.
-    const auto via = std::ranges::find_if(
-        board->items, [](const kicad::BoardItem& item) { return std::holds_alternative<kicad::Via>(item); });
+    const auto via = std::ranges::find_if(board->items, [](const kicad::BoardItem& item) { return std::holds_alternative<kicad::Via>(item); });
     REQUIRE(via != board->items.end());
     auto copy = std::get<kicad::Via>(*via);
     copy.at = {42, 43};
@@ -474,11 +476,12 @@ TEST_CASE("layout: a new item is laid out like its siblings") {
 TEST_CASE("layout: a new item of a new kind is readable and takes the file's indentation") {
     TempDir dir;
     const fs::path path = dir.file("t.kicad_pcb");
-    const std::string text = "(kicad_pcb\n"
-                             "\t(version 20260206)\n"
-                             "\t(generator \"pcbnew\")\n"
-                             "\t(net 0 \"\")\n"
-                             ")\n";
+    const std::string text =
+        "(kicad_pcb\n"
+        "\t(version 20260206)\n"
+        "\t(generator \"pcbnew\")\n"
+        "\t(net 0 \"\")\n"
+        ")\n";
     write_file(path, text);
     auto board = kicad::read_board(path);
     REQUIRE_OK(board);
@@ -502,14 +505,15 @@ TEST_CASE("layout: a new item of a new kind is readable and takes the file's ind
 TEST_CASE("layout: a changed comment stays where it was") {
     TempDir dir;
     const fs::path path = dir.file("c.kicad_pcb");
-    const std::string text = "# leading\n"
-                             "(kicad_pcb\n"
-                             "\t(version 20260206)\n"
-                             "\t(generator \"pcbnew\")\n"
-                             "\t(net 0 \"\")\n"
-                             "\t(gr_circle (center 1 1) (end 2 1) (layer \"F.SilkS\"))\n"
-                             ")\n"
-                             "# trailing\n";
+    const std::string text =
+        "# leading\n"
+        "(kicad_pcb\n"
+        "\t(version 20260206)\n"
+        "\t(generator \"pcbnew\")\n"
+        "\t(net 0 \"\")\n"
+        "\t(gr_circle (center 1 1) (end 2 1) (layer \"F.SilkS\"))\n"
+        ")\n"
+        "# trailing\n";
     write_file(path, text);
     // The model of the same file with its leading comment edited.
     std::string edited = text;

@@ -12,90 +12,96 @@
 
 namespace {
 
-namespace fs = std::filesystem;
-using kicad::ErrorCode;
-using kicad::Validation;
-using kicad::WorksheetAnchor;
+    namespace fs = std::filesystem;
+    using kicad::ErrorCode;
+    using kicad::Validation;
+    using kicad::WorksheetAnchor;
 
-constexpr std::string_view png_base64 =
-    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAADklEQVR4nGP4zwAEcAIAGvQC/v0BV80AAAAASUVORK5CYII=";
-/// The signature and header of that PNG, without its image data.
-constexpr std::string_view png_header_base64 = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91Jpz";
+    constexpr std::string_view png_base64 = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAADklEQVR4nGP4zwAEcAIAGvQC/v0BV80AAAAASUVORK5CYII=";
+    /// The signature and header of that PNG, without its image data.
+    constexpr std::string_view png_header_base64 = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91Jpz";
 
-/// How the PNG is written: quoted chunks of 76 characters.
-std::string written_png_data() {
-    return "(data \"" + std::string(png_base64.substr(0, 76)) + "\" \"" + std::string(png_base64.substr(76)) + "\"";
-}
-
-std::string fixture(const std::string& name) {
-    std::ifstream in(std::string(KICAD_RW_TEST_DATA_DIR) + "/" + name, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-}
-
-/// A current worksheet with `body` after the header.
-std::string wks(const std::string& body) {
-    return "(kicad_wks (version 20231118) (generator \"pl_editor\") (generator_version \"8.0\")\n" + body + ")\n";
-}
-
-void expect_error(const std::string& text, ErrorCode code, const std::string& fragment, int line) {
-    const auto result = kicad::parse_worksheet(text);
-    if (result) {
-        test::fail(__FILE__, line, "expected failure for: " + text);
-        return;
+    /// How the PNG is written: quoted chunks of 76 characters.
+    std::string written_png_data() {
+        return "(data \"" + std::string(png_base64.substr(0, 76)) + "\" \"" + std::string(png_base64.substr(76)) + "\"";
     }
-    if (result.error().code != code || result.error().message.find(fragment) == std::string::npos) {
-        test::fail(__FILE__, line,
-                   "unexpected error " + std::string(kicad::to_string(result.error().code)) + ": " +
-                       result.error().message + " (wanted \"" + fragment + "\")");
+
+    std::string fixture(const std::string& name) {
+        std::ifstream in(std::string(KICAD_RW_TEST_DATA_DIR) + "/" + name, std::ios::binary);
+        return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     }
-}
+
+    /// A current worksheet with `body` after the header.
+    std::string wks(const std::string& body) {
+        return "(kicad_wks (version 20231118) (generator \"pl_editor\") (generator_version \"8.0\")\n" + body + ")\n";
+    }
+
+    void expect_error(const std::string& text, ErrorCode code, const std::string& fragment, int line) {
+        const auto result = kicad::parse_worksheet(text);
+        if (result) {
+            test::fail(__FILE__, line, "expected failure for: " + text);
+            return;
+        }
+        if (result.error().code != code || result.error().message.find(fragment) == std::string::npos) {
+            test::fail(
+                __FILE__, line,
+                "unexpected error " + std::string(kicad::to_string(result.error().code)) + ": " + result.error().message + " (wanted \"" + fragment + "\")");
+        }
+    }
+
 #define EXPECT_ERROR(text, code, fragment) expect_error(text, code, fragment, __LINE__)
 
-kicad::ReadResult<kicad::Worksheet> lenient(const std::string& text) {
-    auto result = kicad::parse_worksheet(text, kicad::ReadOptions{.validation = Validation::Lenient});
-    REQUIRE_OK(result);
-    return std::move(*result);
-}
-
-template <class T>
-const T& item(const kicad::Worksheet& w, std::size_t index) {
-    REQUIRE(index < w.items.size());
-    REQUIRE(std::holds_alternative<T>(w.items[index]));
-    return std::get<T>(w.items[index]);
-}
-
-std::string serialize(const kicad::Worksheet& w, Validation validation = Validation::Strict) {
-    const auto text = kicad::serialize_worksheet(w, kicad::WriteOptions{.validation = validation});
-    REQUIRE_OK(text);
-    return *text;
-}
-
-bool contains(const std::string& text, const std::string& fragment) { return text.find(fragment) != std::string::npos; }
-
-class TempDirectory {
-public:
-    TempDirectory() {
-        path_ = fs::temp_directory_path() / ("kicad_rw_worksheet_test_" + std::to_string(counter()++));
-        fs::remove_all(path_);
-        fs::create_directories(path_);
+    kicad::ReadResult<kicad::Worksheet> lenient(const std::string& text) {
+        auto result = kicad::parse_worksheet(text, kicad::ReadOptions{.validation = Validation::Lenient});
+        REQUIRE_OK(result);
+        return std::move(*result);
     }
-    ~TempDirectory() {
-        std::error_code ignored;
-        fs::remove_all(path_, ignored);
-    }
-    TempDirectory(const TempDirectory&) = delete;
-    TempDirectory& operator=(const TempDirectory&) = delete;
-    [[nodiscard]] const fs::path& path() const { return path_; }
 
-private:
-    static int& counter() {
-        static int value = 0;
-        return value;
+    template <class T>
+    const T& item(const kicad::Worksheet& w, std::size_t index) {
+        REQUIRE(index < w.items.size());
+        REQUIRE(std::holds_alternative<T>(w.items[index]));
+        return std::get<T>(w.items[index]);
     }
-    fs::path path_;
-};
 
-} // namespace
+    std::string serialize(const kicad::Worksheet& w, Validation validation = Validation::Strict) {
+        const auto text = kicad::serialize_worksheet(w, kicad::WriteOptions{.validation = validation});
+        REQUIRE_OK(text);
+        return *text;
+    }
+
+    bool contains(const std::string& text, const std::string& fragment) {
+        return text.find(fragment) != std::string::npos;
+    }
+
+    class TempDirectory {
+    public:
+        TempDirectory() {
+            path_ = fs::temp_directory_path() / ("kicad_rw_worksheet_test_" + std::to_string(counter()++));
+            fs::remove_all(path_);
+            fs::create_directories(path_);
+        }
+
+        ~TempDirectory() {
+            std::error_code ignored;
+            fs::remove_all(path_, ignored);
+        }
+
+        TempDirectory(const TempDirectory&) = delete;
+        TempDirectory& operator=(const TempDirectory&) = delete;
+
+        [[nodiscard]] const fs::path& path() const { return path_; }
+
+    private:
+        static int& counter() {
+            static int value = 0;
+            return value;
+        }
+
+        fs::path path_;
+    };
+
+}  // namespace
 
 // --- reading ---------------------------------------------------------------------
 
@@ -184,11 +190,10 @@ TEST_CASE("worksheet: legacy page_layout is converted") {
     const auto& w = *parsed;
     CHECK(w.root == kicad::WorksheetRoot::PageLayout);
     CHECK_EQ(w.version, 0);
-    CHECK_EQ(w.setup.left_margin, 10.0); // defaulted
+    CHECK_EQ(w.setup.left_margin, 10.0);  // defaulted
     CHECK_EQ(item<kicad::WorksheetText>(w, 1).text, std::string("Date: ${ISSUE_DATE}  Rev: ${REVISION}  %"));
-    CHECK_EQ(item<kicad::WorksheetText>(w, 2).text,
-             std::string("${COMPANY} ${TITLE} ${COMMENT1} ${COMMENT9} ${#}/${##} ${FILENAME} ${LAYER} ${SHEETPATH} "
-                         "${KICAD_VERSION} ${PAPER}  "));
+    CHECK_EQ(item<kicad::WorksheetText>(w, 2).text, std::string("${COMPANY} ${TITLE} ${COMMENT1} ${COMMENT9} ${#}/${##} ${FILENAME} ${LAYER} ${SHEETPATH} "
+                                                                "${KICAD_VERSION} ${PAPER}  "));
 
     const auto modern = kicad::parse_worksheet(fixture("full.kicad_wks"));
     REQUIRE_OK(modern);
@@ -241,8 +246,9 @@ TEST_CASE("worksheet: legacy text conversion") {
 }
 
 TEST_CASE("worksheet: setup defaults and comments") {
-    const auto parsed = kicad::parse_worksheet("# a comment\n(kicad_wks (version 20231118)\n"
-                                               "# inside\n(setup (left_margin 5)\n# deeper\n)\n)\n");
+    const auto parsed = kicad::parse_worksheet(
+        "# a comment\n(kicad_wks (version 20231118)\n"
+        "# inside\n(setup (left_margin 5)\n# deeper\n)\n)\n");
     REQUIRE_OK(parsed);
     CHECK_EQ(parsed->setup.left_margin, 5.0);
     CHECK_EQ(parsed->setup.right_margin, 10.0);
@@ -260,11 +266,11 @@ TEST_CASE("worksheet: setup defaults and comments") {
 }
 
 TEST_CASE("worksheet: justification is applied in order") {
-    const auto parsed = kicad::parse_worksheet(
-        wks("(tbtext \"a\" (name \"\") (pos 1 1) (justify top center))\n"
-            "(tbtext \"b\" (name \"\") (pos 1 1) (justify left bottom))\n"
-            "(tbtext \"c\" (name \"\") (pos 1 1) (justify center))\n"
-            "(tbtext \"d\" (name \"\") (pos 1 1) (justify))"));
+    const auto parsed =
+        kicad::parse_worksheet(wks("(tbtext \"a\" (name \"\") (pos 1 1) (justify top center))\n"
+                                   "(tbtext \"b\" (name \"\") (pos 1 1) (justify left bottom))\n"
+                                   "(tbtext \"c\" (name \"\") (pos 1 1) (justify center))\n"
+                                   "(tbtext \"d\" (name \"\") (pos 1 1) (justify))"));
     REQUIRE_OK(parsed);
     const auto& a = item<kicad::WorksheetText>(*parsed, 0);
     CHECK(a.horizontal == kicad::HorizontalJustify::Center);
@@ -280,8 +286,7 @@ TEST_CASE("worksheet: justification is applied in order") {
 }
 
 TEST_CASE("worksheet: the last page option wins") {
-    const auto parsed =
-        kicad::parse_worksheet(wks("(line (name \"\") (start 0 0) (end 1 1) (option page1only) (option notonpage1))"));
+    const auto parsed = kicad::parse_worksheet(wks("(line (name \"\") (start 0 0) (end 1 1) (option page1only) (option notonpage1))"));
     REQUIRE_OK(parsed);
     CHECK(item<kicad::WorksheetLine>(*parsed, 0).pages == kicad::WorksheetPages::AllButFirst);
 }
@@ -299,7 +304,7 @@ TEST_CASE("worksheet: omitted members are compatibility input") {
     CHECK(strict.error().code == ErrorCode::MissingRequiredField);
     CHECK(contains(strict.error().message, "(start ...)"));
     const auto problems = kicad::validate_worksheet(*parsed);
-    CHECK_EQ(problems.size(), std::size_t{4}); // start, text pos, polygon pos and contours
+    CHECK_EQ(problems.size(), std::size_t{4});  // start, text pos, polygon pos and contours
 
     const std::string text = serialize(*parsed, Validation::Lenient);
     CHECK(contains(test::flat(text), "(line (name \"\") (end 1 1))"));
@@ -310,12 +315,10 @@ TEST_CASE("worksheet: omitted members are compatibility input") {
 TEST_CASE("worksheet: header errors") {
     EXPECT_ERROR("(kicad_pcb (version 20231118))", ErrorCode::InvalidValue, "not a worksheet");
     EXPECT_ERROR("", ErrorCode::MissingRequiredField, "no root list");
-    EXPECT_ERROR("(kicad_wks (version 20231118)) (kicad_wks (version 20231118))", ErrorCode::InvalidSyntax,
-                 "more than one root");
+    EXPECT_ERROR("(kicad_wks (version 20231118)) (kicad_wks (version 20231118))", ErrorCode::InvalidSyntax, "more than one root");
     EXPECT_ERROR("(kicad_wks (setup))", ErrorCode::MissingRequiredField, "(version ...)");
     EXPECT_ERROR("(drawing_sheet)", ErrorCode::MissingRequiredField, "(version ...)");
-    EXPECT_ERROR("(kicad_wks (generator \"x\") (version 20231118))", ErrorCode::InvalidValue,
-                 "must immediately follow");
+    EXPECT_ERROR("(kicad_wks (generator \"x\") (version 20231118))", ErrorCode::InvalidValue, "must immediately follow");
     EXPECT_ERROR("(kicad_wks (version 1.5))", ErrorCode::TypeMismatch, "integer");
     EXPECT_ERROR("(kicad_wks (version 20991231))", ErrorCode::UnsupportedVersion, "newer");
     EXPECT_ERROR(wks("(circle (center 0 0))"), ErrorCode::InvalidValue, "unknown record (circle");
@@ -324,43 +327,27 @@ TEST_CASE("worksheet: header errors") {
 }
 
 TEST_CASE("worksheet: item member errors") {
-    EXPECT_ERROR(wks("(line (name \"\") (start 0 0 middle) (end 1 1))"), ErrorCode::InvalidValue,
-                 "not a valid anchor");
+    EXPECT_ERROR(wks("(line (name \"\") (start 0 0 middle) (end 1 1))"), ErrorCode::InvalidValue, "not a valid anchor");
     EXPECT_ERROR(wks("(line (name \"\") (start 0 x) (end 1 1))"), ErrorCode::TypeMismatch, "expected a number");
-    EXPECT_ERROR(wks("(line (name \"\") (start 0 0) (end 1 1) (option allpages))"), ErrorCode::InvalidValue,
-                 "not a valid page option");
+    EXPECT_ERROR(wks("(line (name \"\") (start 0 0) (end 1 1) (option allpages))"), ErrorCode::InvalidValue, "not a valid page option");
     EXPECT_ERROR(wks("(line (name \"\") (start 0 0) (end 1 1) (repeat 0))"), ErrorCode::OutOfRange, "1..100");
     EXPECT_ERROR(wks("(line (name \"\") (start 0 0) (end 1 1) (repeat 101))"), ErrorCode::OutOfRange, "1..100");
     EXPECT_ERROR(wks("(line (name \"\") (start 0 0) (end 1 1) (repeat 2.5))"), ErrorCode::TypeMismatch, "integer");
-    EXPECT_ERROR(wks("(line (name \"\") (start 0 0) (end 1 1) (incrlabel 1))"), ErrorCode::InvalidValue,
-                 "unknown member");
-    EXPECT_ERROR(wks("(line (name \"\") (start 0 0 \"ltcorner\") (end 1 1))"), ErrorCode::InvalidValue,
-                 "not a valid anchor");
-    EXPECT_ERROR(wks("(line (name \"\") (start 0 0) (end 1 1) (option \"page1only\"))"), ErrorCode::InvalidValue,
-                 "not a valid page option");
-    EXPECT_ERROR(wks("(tbtext \"x\" (name \"\") (pos 1 1) (justify \"right\"))"), ErrorCode::InvalidValue,
-                 "not a justification");
-    EXPECT_ERROR(wks("(tbtext \"x\" (name \"\") (pos 1 1) (font \"bold\"))"), ErrorCode::InvalidValue,
-                 "unknown member");
-    EXPECT_ERROR(wks("(polygon (name \"\") (pos 1 1) (pts (xy 0 0) (xy 1 1)))"), ErrorCode::InvalidDimensions,
-                 "at least three points");
-    EXPECT_ERROR(wks("(polygon (name \"\") (pos 1 1) (pts))"), ErrorCode::InvalidDimensions,
-                 "at least three points");
-    EXPECT_ERROR(wks("(tbtext \"x\" (name \"\") (pos 1 1) (font (face \"a\") (size 1)))"), ErrorCode::InvalidDimensions,
-                 "takes 2");
-    EXPECT_ERROR(wks("(tbtext \"x\" (name \"\") (pos 1 1) (linewidth 0.2))"), ErrorCode::InvalidValue,
-                 "unknown member");
-    EXPECT_ERROR(wks("(tbtext \"x\" (name \"\") (pos 1 1) (font (bold yes)))"), ErrorCode::InvalidValue,
-                 "unknown member");
-    EXPECT_ERROR(wks("(tbtext \"x\" (name \"\") (pos 1 1) (font (color 0 0 256 1)))"), ErrorCode::OutOfRange,
-                 "0..255");
-    EXPECT_ERROR(wks("(tbtext \"x\" (name \"\") (pos 1 1) (font (color 0 0 0 1.5)))"), ErrorCode::OutOfRange,
-                 "0..1");
-    EXPECT_ERROR(wks("(tbtext \"x\" (name \"\") (pos 1 1) (justify mirror))"), ErrorCode::InvalidValue,
-                 "not a justification");
+    EXPECT_ERROR(wks("(line (name \"\") (start 0 0) (end 1 1) (incrlabel 1))"), ErrorCode::InvalidValue, "unknown member");
+    EXPECT_ERROR(wks("(line (name \"\") (start 0 0 \"ltcorner\") (end 1 1))"), ErrorCode::InvalidValue, "not a valid anchor");
+    EXPECT_ERROR(wks("(line (name \"\") (start 0 0) (end 1 1) (option \"page1only\"))"), ErrorCode::InvalidValue, "not a valid page option");
+    EXPECT_ERROR(wks("(tbtext \"x\" (name \"\") (pos 1 1) (justify \"right\"))"), ErrorCode::InvalidValue, "not a justification");
+    EXPECT_ERROR(wks("(tbtext \"x\" (name \"\") (pos 1 1) (font \"bold\"))"), ErrorCode::InvalidValue, "unknown member");
+    EXPECT_ERROR(wks("(polygon (name \"\") (pos 1 1) (pts (xy 0 0) (xy 1 1)))"), ErrorCode::InvalidDimensions, "at least three points");
+    EXPECT_ERROR(wks("(polygon (name \"\") (pos 1 1) (pts))"), ErrorCode::InvalidDimensions, "at least three points");
+    EXPECT_ERROR(wks("(tbtext \"x\" (name \"\") (pos 1 1) (font (face \"a\") (size 1)))"), ErrorCode::InvalidDimensions, "takes 2");
+    EXPECT_ERROR(wks("(tbtext \"x\" (name \"\") (pos 1 1) (linewidth 0.2))"), ErrorCode::InvalidValue, "unknown member");
+    EXPECT_ERROR(wks("(tbtext \"x\" (name \"\") (pos 1 1) (font (bold yes)))"), ErrorCode::InvalidValue, "unknown member");
+    EXPECT_ERROR(wks("(tbtext \"x\" (name \"\") (pos 1 1) (font (color 0 0 256 1)))"), ErrorCode::OutOfRange, "0..255");
+    EXPECT_ERROR(wks("(tbtext \"x\" (name \"\") (pos 1 1) (font (color 0 0 0 1.5)))"), ErrorCode::OutOfRange, "0..1");
+    EXPECT_ERROR(wks("(tbtext \"x\" (name \"\") (pos 1 1) (justify mirror))"), ErrorCode::InvalidValue, "not a justification");
     EXPECT_ERROR(wks("(tbtext (name \"\") (pos 1 1))"), ErrorCode::MissingRequiredField, "the text");
-    EXPECT_ERROR(wks("(polygon (name \"\") (pos 1 1) (pts (xy 0 0) (arc 1 1)))"), ErrorCode::InvalidValue,
-                 "only (xy X Y)");
+    EXPECT_ERROR(wks("(polygon (name \"\") (pos 1 1) (pts (xy 0 0) (arc 1 1)))"), ErrorCode::InvalidValue, "only (xy X Y)");
 }
 
 TEST_CASE("worksheet: bitmap data errors") {
@@ -368,8 +355,7 @@ TEST_CASE("worksheet: bitmap data errors") {
     EXPECT_ERROR(wks(head + "(data abc))"), ErrorCode::InvalidValue, "not valid base64");
     EXPECT_ERROR(wks(head + "(data AAAA))"), ErrorCode::InvalidValue, "decodes completely");
     // A valid header is not enough: the whole image must decode.
-    EXPECT_ERROR(wks(head + "(data " + std::string(png_header_base64) + "))"), ErrorCode::InvalidValue,
-                 "decodes completely");
+    EXPECT_ERROR(wks(head + "(data " + std::string(png_header_base64) + "))"), ErrorCode::InvalidValue, "decodes completely");
     EXPECT_ERROR(wks(head + "(data))"), ErrorCode::InvalidValue, "empty");
     EXPECT_ERROR(wks(head + ")"), ErrorCode::MissingRequiredField, "no image data");
     const std::string old = "(kicad_wks (version 20230606) " + head;
@@ -395,14 +381,15 @@ TEST_CASE("worksheet: bitmap compatibility input") {
     }
     // pngdata at any version, a later image record replacing an earlier one,
     // a historical bitmap linewidth (dropped) and a missing scale.
-    const auto parsed = kicad::parse_worksheet(wks("(bitmap (name \"\") (pos 1 1) (linewidth 0.3) (data AAAA)\n"
-                                                   "(pngdata (data \"" + hex + "\")))"));
-    REQUIRE(!parsed); // the first record is not an image
-    const auto later = kicad::parse_worksheet(wks("(bitmap (linewidth 0.3) (data " + std::string(png_header_base64) +
-                                                  "X=) (pngdata (data \"" + hex + "\")))"));
-    REQUIRE(!later); // not valid base64
-    const auto good = kicad::parse_worksheet(wks("(bitmap (name \"\") (pos 1 1) (linewidth 0.3) (data " +
-                                                 std::string(png_base64) + ") (pngdata (data \"" + hex + "\")))"));
+    const auto parsed =
+        kicad::parse_worksheet(wks("(bitmap (name \"\") (pos 1 1) (linewidth 0.3) (data AAAA)\n"
+                                   "(pngdata (data \"" +
+                                   hex + "\")))"));
+    REQUIRE(!parsed);  // the first record is not an image
+    const auto later = kicad::parse_worksheet(wks("(bitmap (linewidth 0.3) (data " + std::string(png_header_base64) + "X=) (pngdata (data \"" + hex + "\")))"));
+    REQUIRE(!later);  // not valid base64
+    const auto good =
+        kicad::parse_worksheet(wks("(bitmap (name \"\") (pos 1 1) (linewidth 0.3) (data " + std::string(png_base64) + ") (pngdata (data \"" + hex + "\")))"));
     REQUIRE_OK(good);
     const auto& bitmap = item<kicad::WorksheetBitmap>(*good, 0);
     CHECK(bitmap.data == png);
@@ -460,7 +447,7 @@ TEST_CASE("worksheet: repeated members: the last one wins") {
     CHECK(line.start == (kicad::WorksheetCoordinate{1, 1, WorksheetAnchor::LeftTop}));
     CHECK(line.repeat == std::optional<std::int64_t>(4));
     const auto& text = item<kicad::WorksheetText>(w, 1);
-    CHECK_EQ(text.text, std::string("%T")); // the last version is the current one
+    CHECK_EQ(text.text, std::string("%T"));  // the last version is the current one
     CHECK(text.font.size == (std::optional<kicad::Size>(kicad::Size{3, 3})));
     CHECK(text.font.line_width == std::optional<double>(0.2));
     CHECK(text.font.bold);
@@ -478,15 +465,16 @@ TEST_CASE("worksheet: repeated members: the last one wins") {
 // --- lenient reading -----------------------------------------------------------------
 
 TEST_CASE("worksheet: lenient reading keeps what it cannot interpret") {
-    const auto result = lenient(wks("(circle (center 0 0))\n"
-                                    "(line (name \"\") (start 0 0) (end 1 1) (repeat 500) (style dashed))\n"
-                                    "(tbtext \"x\" (name \"\") (pos 1 1) (font (color 0 0 999 1)))"));
+    const auto result =
+        lenient(wks("(circle (center 0 0))\n"
+                    "(line (name \"\") (start 0 0) (end 1 1) (repeat 500) (style dashed))\n"
+                    "(tbtext \"x\" (name \"\") (pos 1 1) (font (color 0 0 999 1)))"));
     CHECK_EQ(result.diagnostics.size(), std::size_t{4});
     const auto& w = result.value;
     REQUIRE(w.items.size() == 3);
     CHECK(std::holds_alternative<kicad::sexpr::Node>(w.items[0]));
     const auto& line = item<kicad::WorksheetLine>(w, 1);
-    CHECK(line.repeat == std::optional<std::int64_t>(100)); // clamped
+    CHECK(line.repeat == std::optional<std::int64_t>(100));  // clamped
     REQUIRE(line.extra.size() == 1);
     CHECK(line.extra[0].list().head == "style");
     const auto& text = item<kicad::WorksheetText>(w, 2);
@@ -509,8 +497,7 @@ TEST_CASE("worksheet: future versions are read leniently but not rewritten") {
     const auto refused = kicad::serialize_worksheet(result.value);
     REQUIRE(!refused);
     CHECK(refused.error().code == ErrorCode::UnsupportedVersion);
-    const auto allowed =
-        kicad::serialize_worksheet(result.value, kicad::WriteOptions{.allow_version_downgrade = true});
+    const auto allowed = kicad::serialize_worksheet(result.value, kicad::WriteOptions{.allow_version_downgrade = true});
     REQUIRE_OK(allowed);
     CHECK(contains(*allowed, "(version 20231118)"));
 }
@@ -520,8 +507,7 @@ TEST_CASE("worksheet: undecodable image bytes are kept leniently but never writt
     CHECK_EQ(result.diagnostics.size(), std::size_t{1});
     const auto& bitmap = item<kicad::WorksheetBitmap>(result.value, 0);
     CHECK_EQ(bitmap.data.size(), std::size_t{3});
-    const auto written =
-        kicad::serialize_worksheet(result.value, kicad::WriteOptions{.validation = Validation::Lenient});
+    const auto written = kicad::serialize_worksheet(result.value, kicad::WriteOptions{.validation = Validation::Lenient});
     REQUIRE(!written);
     CHECK(contains(written.error().message, "decodes completely"));
 
@@ -554,10 +540,8 @@ TEST_CASE("worksheet: a new worksheet is written canonically") {
     w.items.emplace_back(l);
     const std::string text = serialize(w);
     CHECK(contains(text, "(generator \"kicad_rw\")"));
-    CHECK(contains(test::flat(text),
-                   "(tbtext \"Line one\\nLine \\\"two\\\"\" (name \"\") (pos 5 6 ltcorner) (font (size 2 1)))"));
-    CHECK(contains(test::flat(text),
-                   "(line (name \"edge\") (start 0 0) (end 1.25 -3 rtcorner) (repeat 3) (incry 0.5) (comment \"note\"))"));
+    CHECK(contains(test::flat(text), "(tbtext \"Line one\\nLine \\\"two\\\"\" (name \"\") (pos 5 6 ltcorner) (font (size 2 1)))"));
+    CHECK(contains(test::flat(text), "(line (name \"edge\") (start 0 0) (end 1.25 -3 rtcorner) (repeat 3) (incry 0.5) (comment \"note\"))"));
     const auto again = kicad::parse_worksheet(text);
     REQUIRE_OK(again);
     CHECK(item<kicad::WorksheetText>(*again, 0) == t);

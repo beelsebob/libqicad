@@ -10,16 +10,16 @@
 
 namespace {
 
-std::string fixture(const std::string& name) {
-    std::ifstream in(std::string(KICAD_RW_TEST_DATA_DIR) + "/" + name, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-}
+    std::string fixture(const std::string& name) {
+        std::ifstream in(std::string(KICAD_RW_TEST_DATA_DIR) + "/" + name, std::ios::binary);
+        return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    }
 
-kicad::Json parse_json(const std::string& text) {
-    return kicad::Json::parse(text, nullptr, true, true);
-}
+    kicad::Json parse_json(const std::string& text) {
+        return kicad::Json::parse(text, nullptr, true, true);
+    }
 
-} // namespace
+}  // namespace
 
 TEST_CASE("project: full fixture parses with typed values") {
     const auto project = kicad::parse_project(fixture("full.kicad_pro"));
@@ -205,7 +205,7 @@ TEST_CASE("project: null net_settings maps") {
     const std::string text = R"({"net_settings": {"net_colors": null, "netclass_assignments": null,
                                  "net_chain_classes": null, "net_chain_netclasses": null}})";
     auto project = kicad::parse_project(text);
-    REQUIRE_OK(project); // null is valid for these four maps, even strictly
+    REQUIRE_OK(project);  // null is valid for these four maps, even strictly
     auto& net = *project->net_settings;
     CHECK(net.netclass_assignments && net.netclass_assignments->empty());
     CHECK_EQ(net.null_maps.size(), 4U);
@@ -233,8 +233,7 @@ TEST_CASE("project: null net_settings maps") {
 TEST_CASE("project: building a project from code") {
     kicad::Project project = kicad::Project::make_new();
     kicad::NetSettings net;
-    net.meta = kicad::Meta{.version = kicad::versions::net_settings, .filename = std::nullopt,
-                           .extra = kicad::Json::object()};
+    net.meta = kicad::Meta{.version = kicad::versions::net_settings, .filename = std::nullopt, .extra = kicad::Json::object()};
     kicad::NetClass cls;
     cls.name = "Default";
     cls.clearance = 0.2;

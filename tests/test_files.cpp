@@ -9,37 +9,41 @@
 
 namespace {
 
-namespace fs = std::filesystem;
+    namespace fs = std::filesystem;
 
-/// A fresh, empty directory removed when the test ends.
-class TempDir {
-public:
-    TempDir() {
-        path_ = fs::temp_directory_path() / ("kicad_rw_test_" + std::to_string(counter()++));
-        fs::remove_all(path_);
-        fs::create_directories(path_);
+    /// A fresh, empty directory removed when the test ends.
+    class TempDir {
+    public:
+        TempDir() {
+            path_ = fs::temp_directory_path() / ("kicad_rw_test_" + std::to_string(counter()++));
+            fs::remove_all(path_);
+            fs::create_directories(path_);
+        }
+
+        ~TempDir() {
+            std::error_code ignored;
+            fs::remove_all(path_, ignored);
+        }
+
+        TempDir(const TempDir&) = delete;
+        TempDir& operator=(const TempDir&) = delete;
+
+        [[nodiscard]] const fs::path& path() const { return path_; }
+
+    private:
+        static int& counter() {
+            static int value = 0;
+            return value;
+        }
+
+        fs::path path_;
+    };
+
+    void write_file(const fs::path& path, const std::string& text) {
+        std::ofstream(path, std::ios::binary) << text;
     }
-    ~TempDir() {
-        std::error_code ignored;
-        fs::remove_all(path_, ignored);
-    }
-    TempDir(const TempDir&) = delete;
-    TempDir& operator=(const TempDir&) = delete;
-    [[nodiscard]] const fs::path& path() const { return path_; }
 
-private:
-    static int& counter() {
-        static int value = 0;
-        return value;
-    }
-    fs::path path_;
-};
-
-void write_file(const fs::path& path, const std::string& text) {
-    std::ofstream(path, std::ios::binary) << text;
-}
-
-} // namespace
+}  // namespace
 
 TEST_CASE("files: project write then read") {
     TempDir dir;
@@ -48,7 +52,7 @@ TEST_CASE("files: project write then read") {
 
     const fs::path target = dir.path() / "copy.kicad_pro";
     REQUIRE_OK(kicad::write_project(target, *source));
-    CHECK(std::distance(fs::directory_iterator(dir.path()), fs::directory_iterator()) == 1); // no temporary left
+    CHECK(std::distance(fs::directory_iterator(dir.path()), fs::directory_iterator()) == 1);  // no temporary left
 
     const auto reread = kicad::read_project(target);
     REQUIRE_OK(reread);
@@ -109,8 +113,7 @@ TEST_CASE("files: newer file on disk is not overwritten") {
     const std::string kept{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     CHECK_EQ(kept, newer);
 
-    REQUIRE_OK(kicad::write_project(file, kicad::Project::make_new(),
-                                    kicad::WriteOptions{.allow_version_downgrade = true}));
+    REQUIRE_OK(kicad::write_project(file, kicad::Project::make_new(), kicad::WriteOptions{.allow_version_downgrade = true}));
     const auto reread = kicad::read_project(file);
     REQUIRE_OK(reread);
     CHECK_EQ(*reread->meta->version, kicad::versions::project);
@@ -123,23 +126,20 @@ TEST_CASE("files: every writer applies the same overwrite policy") {
     write_file(project, R"({"meta": {"version": 99}})");
     const auto json = kicad::write_project(project, kicad::Project::make_new());
     REQUIRE(!json);
-    CHECK(json.error().message.ends_with(
-        ": refusing to overwrite a project with schema version 99; the newest supported version is " +
-        std::to_string(kicad::versions::project)));
+    CHECK(json.error().message.ends_with(": refusing to overwrite a project with schema version 99; the newest supported version is " +
+                                         std::to_string(kicad::versions::project)));
 
     const fs::path board = dir.path() / "newer.kicad_pcb";
     write_file(board, "(kicad_pcb (version 20990101))");
     const auto sexpr = kicad::write_board(board, kicad::Board{});
     REQUIRE(!sexpr);
     CHECK_EQ(sexpr.error().code, kicad::ErrorCode::UnsupportedVersion);
-    CHECK(sexpr.error().message.ends_with(
-        ": refusing to overwrite a board with format version 20990101; the newest supported version is " +
-        std::to_string(kicad::pcb_versions::current)));
+    CHECK(sexpr.error().message.ends_with(": refusing to overwrite a board with format version 20990101; the newest supported version is " +
+                                          std::to_string(kicad::pcb_versions::current)));
 
     // A version too large for an integer is still newer.
     write_file(project, R"({"meta": {"version": 18446744073709551615}})");
-    CHECK_EQ(kicad::write_project(project, kicad::Project::make_new()).error().code,
-             kicad::ErrorCode::UnsupportedVersion);
+    CHECK_EQ(kicad::write_project(project, kicad::Project::make_new()).error().code, kicad::ErrorCode::UnsupportedVersion);
 
     // A file that declares no usable version, or cannot be read, is not
     // protected: it cannot be preserved anyway.
@@ -151,7 +151,7 @@ TEST_CASE("files: every writer applies the same overwrite policy") {
     const fs::path unreadable = dir.path() / "unreadable.kicad_pro";
     write_file(unreadable, R"({"meta": {"version": 99}})");
     fs::permissions(unreadable, fs::perms::none);
-    const bool readable = std::ifstream(unreadable).good(); // as root, permissions do not apply
+    const bool readable = std::ifstream(unreadable).good();  // as root, permissions do not apply
     const auto replaced = kicad::write_project(unreadable, kicad::Project::make_new());
     fs::permissions(unreadable, fs::perms::owner_all);
     if (!readable) {

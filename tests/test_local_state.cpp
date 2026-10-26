@@ -9,12 +9,12 @@
 
 namespace {
 
-std::string fixture(const std::string& name) {
-    std::ifstream in(std::string(KICAD_RW_TEST_DATA_DIR) + "/" + name, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-}
+    std::string fixture(const std::string& name) {
+        std::ifstream in(std::string(KICAD_RW_TEST_DATA_DIR) + "/" + name, std::ios::binary);
+        return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    }
 
-} // namespace
+}  // namespace
 
 TEST_CASE("local state: full fixture parses with typed values") {
     const auto state = kicad::parse_local_state(fixture("full.kicad_prl"));

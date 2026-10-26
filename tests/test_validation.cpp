@@ -8,25 +8,24 @@
 
 namespace {
 
-/// Parse strictly and expect a failure with `code` whose message begins
-/// with `path` (a JSON Pointer).
-void expect_error(const std::string& text, kicad::ErrorCode code, const std::string& path) {
-    const auto result = kicad::parse_project(text);
-    if (result) {
-        test::fail(__FILE__, __LINE__, "expected failure for: " + text);
-        return;
+    /// Parse strictly and expect a failure with `code` whose message begins
+    /// with `path` (a JSON Pointer).
+    void expect_error(const std::string& text, kicad::ErrorCode code, const std::string& path) {
+        const auto result = kicad::parse_project(text);
+        if (result) {
+            test::fail(__FILE__, __LINE__, "expected failure for: " + text);
+            return;
+        }
+        if (result.error().code != code) {
+            test::fail(__FILE__, __LINE__,
+                       "wrong code " + std::string(kicad::to_string(result.error().code)) + " (" + result.error().message + ") for: " + text);
+        }
+        if (!result.error().message.starts_with(path + ":")) {
+            test::fail(__FILE__, __LINE__, "wrong location in \"" + result.error().message + "\", expected " + path);
+        }
     }
-    if (result.error().code != code) {
-        test::fail(__FILE__, __LINE__,
-                   "wrong code " + std::string(kicad::to_string(result.error().code)) + " (" +
-                       result.error().message + ") for: " + text);
-    }
-    if (!result.error().message.starts_with(path + ":")) {
-        test::fail(__FILE__, __LINE__, "wrong location in \"" + result.error().message + "\", expected " + path);
-    }
-}
 
-} // namespace
+}  // namespace
 
 TEST_CASE("validation: syntax and structure") {
     const auto bad_json = kicad::parse_project("{\"meta\": ");
@@ -42,10 +41,8 @@ TEST_CASE("validation: syntax and structure") {
     REQUIRE(!lenient_root);
     CHECK(lenient_root.error().code == kicad::ErrorCode::TypeMismatch);
 
-    expect_error(R"({"erc": {"rule_severities": {"a": "error", "a": "ignore"}}})", kicad::ErrorCode::DuplicateKey,
-                 "/erc/rule_severities/a");
-    expect_error(R"({"sheets": [["5f1b6c2e-9a4d-4c1e-8b7a-0d2e3f4a5b6c", "x"], {"k": 1, "k": 2}]})",
-                 kicad::ErrorCode::DuplicateKey, "/sheets/1/k");
+    expect_error(R"({"erc": {"rule_severities": {"a": "error", "a": "ignore"}}})", kicad::ErrorCode::DuplicateKey, "/erc/rule_severities/a");
+    expect_error(R"({"sheets": [["5f1b6c2e-9a4d-4c1e-8b7a-0d2e3f4a5b6c", "x"], {"k": 1, "k": 2}]})", kicad::ErrorCode::DuplicateKey, "/sheets/1/k");
 }
 
 TEST_CASE("validation: field types and ranges") {
@@ -54,56 +51,42 @@ TEST_CASE("validation: field types and ranges") {
     expect_error(R"({"meta": {"version": 4.0}})", ErrorCode::TypeMismatch, "/meta/version");
     expect_error(R"({"meta": {"version": 18446744073709551615}})", ErrorCode::OutOfRange, "/meta/version");
     expect_error(R"({"text_variables": {"A": 1}})", ErrorCode::TypeMismatch, "/text_variables/A");
-    expect_error(R"({"schematic": {"drawing": {"junction_size_choice": 1.5}}})", ErrorCode::TypeMismatch,
-                 "/schematic/drawing/junction_size_choice");
-    expect_error(R"({"schematic": {"drawing": {"default_text_size": "50"}}})", ErrorCode::TypeMismatch,
-                 "/schematic/drawing/default_text_size");
+    expect_error(R"({"schematic": {"drawing": {"junction_size_choice": 1.5}}})", ErrorCode::TypeMismatch, "/schematic/drawing/junction_size_choice");
+    expect_error(R"({"schematic": {"drawing": {"default_text_size": "50"}}})", ErrorCode::TypeMismatch, "/schematic/drawing/default_text_size");
     expect_error(R"({"schematic": {"drawing": {"operating_point_overlay_v_range": 1}}})", ErrorCode::TypeMismatch,
                  "/schematic/drawing/operating_point_overlay_v_range");
-    expect_error(R"({"schematic": {"drawing": {"field_names": 3}}})", ErrorCode::TypeMismatch,
-                 "/schematic/drawing/field_names");
-    expect_error(R"({"schematic": {"subpart_first_id": "A"}})", ErrorCode::TypeMismatch,
-                 "/schematic/subpart_first_id");
-    expect_error(R"({"schematic": {"bus_aliases": {"": ["A"]}}})", ErrorCode::InvalidValue,
-                 "/schematic/bus_aliases/");
-    expect_error(R"({"schematic": {"bus_aliases": {"B": [""]}}})", ErrorCode::InvalidValue,
-                 "/schematic/bus_aliases/B/0");
-    expect_error(R"({"schematic": {"top_level_sheets": [{"uuid": 7}]}})", ErrorCode::TypeMismatch,
-                 "/schematic/top_level_sheets/0/uuid");
-    expect_error(R"({"sheets": [["5f1b6c2e-9a4d-4c1e-8b7a-0d2e3f4a5b6c"]]})", ErrorCode::InvalidDimensions,
-                 "/sheets/0");
-    expect_error(R"({"erc": {"rule_severities": {"r": "fatal"}}})", ErrorCode::InvalidValue,
-                 "/erc/rule_severities/r");
-    expect_error(R"({"net_settings": {"classes": [{"name": "Default", "clearance": "0.2"}]}})",
-                 ErrorCode::TypeMismatch, "/net_settings/classes/0/clearance");
+    expect_error(R"({"schematic": {"drawing": {"field_names": 3}}})", ErrorCode::TypeMismatch, "/schematic/drawing/field_names");
+    expect_error(R"({"schematic": {"subpart_first_id": "A"}})", ErrorCode::TypeMismatch, "/schematic/subpart_first_id");
+    expect_error(R"({"schematic": {"bus_aliases": {"": ["A"]}}})", ErrorCode::InvalidValue, "/schematic/bus_aliases/");
+    expect_error(R"({"schematic": {"bus_aliases": {"B": [""]}}})", ErrorCode::InvalidValue, "/schematic/bus_aliases/B/0");
+    expect_error(R"({"schematic": {"top_level_sheets": [{"uuid": 7}]}})", ErrorCode::TypeMismatch, "/schematic/top_level_sheets/0/uuid");
+    expect_error(R"({"sheets": [["5f1b6c2e-9a4d-4c1e-8b7a-0d2e3f4a5b6c"]]})", ErrorCode::InvalidDimensions, "/sheets/0");
+    expect_error(R"({"erc": {"rule_severities": {"r": "fatal"}}})", ErrorCode::InvalidValue, "/erc/rule_severities/r");
+    expect_error(R"({"net_settings": {"classes": [{"name": "Default", "clearance": "0.2"}]}})", ErrorCode::TypeMismatch, "/net_settings/classes/0/clearance");
     expect_error(R"({"net_settings": {"net_colors": [1]}})", ErrorCode::TypeMismatch, "/net_settings/net_colors");
     expect_error(R"({"net_settings": {"classes": null}})", ErrorCode::TypeMismatch, "/net_settings/classes");
-    expect_error(R"({"net_settings": {"netclass_assignments": []}})", ErrorCode::TypeMismatch,
-                 "/net_settings/netclass_assignments");
-    expect_error(R"({"tuning_profiles": {"tuning_profiles_impedance_geometric": [{"type": "0"}]}})",
-                 ErrorCode::TypeMismatch, "/tuning_profiles/tuning_profiles_impedance_geometric/0/type");
-    expect_error(R"({"tuning_profiles": {"tuning_profiles_impedance_geometric": [{"via_overrides": [{"via_layer_from": 1}]}]}})",
-                 ErrorCode::TypeMismatch,
+    expect_error(R"({"net_settings": {"netclass_assignments": []}})", ErrorCode::TypeMismatch, "/net_settings/netclass_assignments");
+    expect_error(R"({"tuning_profiles": {"tuning_profiles_impedance_geometric": [{"type": "0"}]}})", ErrorCode::TypeMismatch,
+                 "/tuning_profiles/tuning_profiles_impedance_geometric/0/type");
+    expect_error(R"({"tuning_profiles": {"tuning_profiles_impedance_geometric": [{"via_overrides": [{"via_layer_from": 1}]}]}})", ErrorCode::TypeMismatch,
                  "/tuning_profiles/tuning_profiles_impedance_geometric/0/via_overrides/0/via_layer_from");
     expect_error(R"({"board": {"design_settings": {"rules": {"min_clearance": true}}}})", ErrorCode::TypeMismatch,
                  "/board/design_settings/rules/min_clearance");
-    expect_error(R"({"board": {"design_settings": {"rules": {"min_resolved_spokes": 1.5}}}})",
-                 ErrorCode::TypeMismatch, "/board/design_settings/rules/min_resolved_spokes");
-    expect_error(R"({"board": {"design_settings": {"teardrop_options": [{"td_curve_segcount": 1.5}]}}})",
-                 ErrorCode::TypeMismatch, "/board/design_settings/teardrop_options/0/td_curve_segcount");
-    expect_error(R"({"board": {"design_settings": {"teardrop_options": [{"td_target_name": 1}]}}})",
-                 ErrorCode::TypeMismatch, "/board/design_settings/teardrop_options/0/td_target_name");
-    expect_error(R"({"board": {"design_settings": {"teardrop_options": [{"td_onvia": 1}]}}})",
-                 ErrorCode::TypeMismatch, "/board/design_settings/teardrop_options/0/td_onvia");
-    expect_error(R"({"board": {"design_settings": {"rules": {"solder_mask_clearance": "0"}}}})",
-                 ErrorCode::TypeMismatch, "/board/design_settings/rules/solder_mask_clearance");
-    expect_error(R"({"board": {"design_settings": {"defaults": {"silk_text_upright": 0}}}})",
-                 ErrorCode::TypeMismatch, "/board/design_settings/defaults/silk_text_upright");
-    expect_error(R"({"board": {"design_settings": {"defaults": {"zones": {"z": []}}}}})", ErrorCode::TypeMismatch,
-                 "/board/design_settings/defaults/zones/z");
+    expect_error(R"({"board": {"design_settings": {"rules": {"min_resolved_spokes": 1.5}}}})", ErrorCode::TypeMismatch,
+                 "/board/design_settings/rules/min_resolved_spokes");
+    expect_error(R"({"board": {"design_settings": {"teardrop_options": [{"td_curve_segcount": 1.5}]}}})", ErrorCode::TypeMismatch,
+                 "/board/design_settings/teardrop_options/0/td_curve_segcount");
+    expect_error(R"({"board": {"design_settings": {"teardrop_options": [{"td_target_name": 1}]}}})", ErrorCode::TypeMismatch,
+                 "/board/design_settings/teardrop_options/0/td_target_name");
+    expect_error(R"({"board": {"design_settings": {"teardrop_options": [{"td_onvia": 1}]}}})", ErrorCode::TypeMismatch,
+                 "/board/design_settings/teardrop_options/0/td_onvia");
+    expect_error(R"({"board": {"design_settings": {"rules": {"solder_mask_clearance": "0"}}}})", ErrorCode::TypeMismatch,
+                 "/board/design_settings/rules/solder_mask_clearance");
+    expect_error(R"({"board": {"design_settings": {"defaults": {"silk_text_upright": 0}}}})", ErrorCode::TypeMismatch,
+                 "/board/design_settings/defaults/silk_text_upright");
+    expect_error(R"({"board": {"design_settings": {"defaults": {"zones": {"z": []}}}}})", ErrorCode::TypeMismatch, "/board/design_settings/defaults/zones/z");
     expect_error(R"({"board": {"design_settings": {"tuning_pattern_settings": {"diff_pair_defaults": {"corner_radius_percentage": 1.5}}}}})",
-                 ErrorCode::TypeMismatch,
-                 "/board/design_settings/tuning_pattern_settings/diff_pair_defaults/corner_radius_percentage");
+                 ErrorCode::TypeMismatch, "/board/design_settings/tuning_pattern_settings/diff_pair_defaults/corner_radius_percentage");
     expect_error(R"({"board": {"3dviewports": [{"xx": "1"}]}})", ErrorCode::TypeMismatch, "/board/3dviewports/0/xx");
     expect_error(R"({"board": {"viewports": [{"w": "5"}]}})", ErrorCode::TypeMismatch, "/board/viewports/0/w");
     expect_error(R"({"time_domain_parameters": []})", ErrorCode::TypeMismatch, "/time_domain_parameters");
@@ -114,10 +97,8 @@ TEST_CASE("validation: field types and ranges") {
 
 TEST_CASE("validation: required members and uniqueness") {
     using kicad::ErrorCode;
-    expect_error(R"({"net_settings": {"classes": [{"priority": 1}]}})", ErrorCode::MissingRequiredField,
-                 "/net_settings/classes/0");
-    expect_error(R"({"net_settings": {"classes": [{"name": "A"}, {"name": "A"}]}})", ErrorCode::DuplicateEntry,
-                 "/net_settings/classes");
+    expect_error(R"({"net_settings": {"classes": [{"priority": 1}]}})", ErrorCode::MissingRequiredField, "/net_settings/classes/0");
+    expect_error(R"({"net_settings": {"classes": [{"name": "A"}, {"name": "A"}]}})", ErrorCode::DuplicateEntry, "/net_settings/classes");
 }
 
 TEST_CASE("validation: pin map dimensions") {
@@ -137,14 +118,14 @@ TEST_CASE("validation: pin map dimensions") {
 
 TEST_CASE("validation: component class conditions") {
     using kicad::ErrorCode;
-    expect_error(R"({"component_class_settings": {"assignments": [{"conditions": {"VALUE": {}}}]}})",
-                 ErrorCode::InvalidValue, "/component_class_settings/assignments/0/conditions/VALUE");
-    expect_error(R"({"component_class_settings": {"assignments": [{"conditions": {"SIDE-x": {}}}]}})",
-                 ErrorCode::InvalidValue, "/component_class_settings/assignments/0/conditions/SIDE-x");
-    expect_error(R"({"component_class_settings": {"assignments": [{"conditions": {"SIDE-": {}}}]}})",
-                 ErrorCode::InvalidValue, "/component_class_settings/assignments/0/conditions/SIDE-");
-    expect_error(R"({"component_class_settings": {"assignments": [{"conditions_operator": "all"}]}})",
-                 ErrorCode::InvalidValue, "/component_class_settings/assignments/0/conditions_operator");
+    expect_error(R"({"component_class_settings": {"assignments": [{"conditions": {"VALUE": {}}}]}})", ErrorCode::InvalidValue,
+                 "/component_class_settings/assignments/0/conditions/VALUE");
+    expect_error(R"({"component_class_settings": {"assignments": [{"conditions": {"SIDE-x": {}}}]}})", ErrorCode::InvalidValue,
+                 "/component_class_settings/assignments/0/conditions/SIDE-x");
+    expect_error(R"({"component_class_settings": {"assignments": [{"conditions": {"SIDE-": {}}}]}})", ErrorCode::InvalidValue,
+                 "/component_class_settings/assignments/0/conditions/SIDE-");
+    expect_error(R"({"component_class_settings": {"assignments": [{"conditions_operator": "all"}]}})", ErrorCode::InvalidValue,
+                 "/component_class_settings/assignments/0/conditions_operator");
 }
 
 TEST_CASE("validation: lenient mode collects diagnostics and preserves values") {
@@ -184,8 +165,7 @@ TEST_CASE("validation: lenient mode collects diagnostics and preserves values") 
 }
 
 TEST_CASE("validation: lenient mode reports duplicate keys") {
-    const auto result = kicad::parse_project(R"({"text_variables": {"A": "1", "A": "2"}})",
-                                             kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    const auto result = kicad::parse_project(R"({"text_variables": {"A": "1", "A": "2"}})", kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(result);
     REQUIRE(result->diagnostics.size() == 1);
     CHECK(result->diagnostics[0].code == kicad::ErrorCode::DuplicateKey);
@@ -261,9 +241,9 @@ TEST_CASE("validation: writer rejects invalid models") {
 
 TEST_CASE("validation: version handling on write") {
     const auto newer = kicad::parse_project(R"({"meta": {"version": 5}})");
-    REQUIRE_OK(newer); // Newer files can be read...
+    REQUIRE_OK(newer);  // Newer files can be read...
     const auto refused = kicad::serialize_project(*newer);
-    REQUIRE(!refused); // ...but not written back without permission.
+    REQUIRE(!refused);  // ...but not written back without permission.
     CHECK(refused.error().code == kicad::ErrorCode::UnsupportedVersion);
     CHECK(kicad::serialize_project(*newer, kicad::WriteOptions{.allow_version_downgrade = true}).has_value());
 
@@ -273,8 +253,7 @@ TEST_CASE("validation: version handling on write") {
     REQUIRE(!group_refused);
     CHECK(group_refused.error().code == kicad::ErrorCode::UnsupportedVersion);
     CHECK(group_refused.error().message.starts_with("/net_settings/meta/version:"));
-    const auto downgraded =
-        kicad::project_to_json(*newer_group, kicad::WriteOptions{.allow_version_downgrade = true});
+    const auto downgraded = kicad::project_to_json(*newer_group, kicad::WriteOptions{.allow_version_downgrade = true});
     REQUIRE_OK(downgraded);
     CHECK((*downgraded)["net_settings"]["meta"]["version"] == kicad::versions::net_settings);
 }
@@ -317,15 +296,14 @@ TEST_CASE("validation: values are not range-checked beyond the specification") {
 }
 
 TEST_CASE("validation: non-object, non-null net_settings maps are preserved in lenient mode") {
-    const std::string text =
-        R"({"meta": {"version": 4}, "net_settings": {"net_colors": null, "netclass_assignments": [], "net_chain_classes": {"c": "x"}}})";
+    const std::string text = R"({"meta": {"version": 4}, "net_settings": {"net_colors": null, "netclass_assignments": [], "net_chain_classes": {"c": "x"}}})";
     CHECK(!kicad::parse_project(text).has_value());
     const auto result = kicad::parse_project(text, kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(result);
     CHECK_EQ(result->diagnostics.size(), 1U);
     const auto& net = *result->value.net_settings;
     CHECK(net.net_colors && net.net_colors->empty());
-    CHECK(!net.netclass_assignments.has_value()); // no assignments
+    CHECK(!net.netclass_assignments.has_value());  // no assignments
     CHECK(net.extra.at("netclass_assignments") == kicad::Json::array());
 
     const auto json = kicad::project_to_json(result->value, kicad::WriteOptions{.validation = kicad::Validation::Lenient});

@@ -14,49 +14,47 @@
 
 namespace kicad::detail::sch {
 
-/// State shared while binding one schematic.
-struct Ctx : sx::BindContext {
-    explicit Ctx(ParseContext& context, std::string project = {})
-        : sx::BindContext(context), project_name(std::move(project)) {
-        version = sch_versions::current;
-        tstamp_is_uuid = false; // schematics have no `tstamp` spelling
-    }
+    /// State shared while binding one schematic.
+    struct Ctx : sx::BindContext {
+        explicit Ctx(ParseContext& context, std::string project = {}) : sx::BindContext(context), project_name(std::move(project)) {
+            version = sch_versions::current;
+            tstamp_is_uuid = false;  // schematics have no `tstamp` spelling
+        }
 
-    /// The project that legacy root instance data is filed under.
-    std::string project_name;
-    /// Binding a symbol library (`kicad_symbol_lib`) rather than a
-    /// schematic: selects that format's version milestones and members.
-    bool library = false;
-    /// Binding a member of a symbol-library directory (`.kicad_symdir`): an
-    /// `extends` parent the file does not define before the symbol may be in
-    /// another member, so it is resolved by the directory reader instead.
-    bool directory_member = false;
-    /// Conversions found while upgrading an older file that cannot be done
-    /// (none of the specified conversions currently refuses).
-    std::vector<Error> blockers;
-};
+        /// The project that legacy root instance data is filed under.
+        std::string project_name;
+        /// Binding a symbol library (`kicad_symbol_lib`) rather than a
+        /// schematic: selects that format's version milestones and members.
+        bool library = false;
+        /// Binding a member of a symbol-library directory (`.kicad_symdir`): an
+        /// `extends` parent the file does not define before the symbol may be in
+        /// another member, so it is resolved by the directory reader instead.
+        bool directory_member = false;
+        /// Conversions found while upgrading an older file that cannot be done
+        /// (none of the specified conversions currently refuses).
+        std::vector<Error> blockers;
+    };
 
-/// Bind a `(kicad_sch ...)` tree.  Returns std::nullopt only after reporting.
-std::optional<Schematic> bind_schematic(Ctx& ctx, const sexpr::List& root);
+    /// Bind a `(kicad_sch ...)` tree.  Returns std::nullopt only after reporting.
+    std::optional<Schematic> bind_schematic(Ctx& ctx, const sexpr::List& root);
 
-/// Encode a schematic as a `(kicad_sch ...)` tree declaring `version`.
-/// Values that cannot be written fail; `violations` receives writer-policy
-/// problems (such as non-cardinal label angles) that strict writing refuses.
-Result<sexpr::List> encode_schematic(const Schematic& schematic, std::int64_t version, std::vector<Error>& violations);
+    /// Encode a schematic as a `(kicad_sch ...)` tree declaring `version`.
+    /// Values that cannot be written fail; `violations` receives writer-policy
+    /// problems (such as non-cardinal label angles) that strict writing refuses.
+    Result<sexpr::List> encode_schematic(const Schematic& schematic, std::int64_t version, std::vector<Error>& violations);
 
-/// Lexical options for symbol libraries: lists without a head are accepted
-/// (and then refused everywhere but in `jumper_pin_groups`).
-inline constexpr sexpr::ParseOptions library_parse_options{.allow_headless_lists = true};
+    /// Lexical options for symbol libraries: lists without a head are accepted
+    /// (and then refused everywhere but in `jumper_pin_groups`).
+    inline constexpr sexpr::ParseOptions library_parse_options{.allow_headless_lists = true};
 
-/// Bind a `(kicad_symbol_lib ...)` tree; `ctx.library` must be set.  Returns
-/// std::nullopt only after reporting.
-std::optional<SymbolLibrary> bind_symbol_library(Ctx& ctx, const sexpr::List& root);
+    /// Bind a `(kicad_symbol_lib ...)` tree; `ctx.library` must be set.  Returns
+    /// std::nullopt only after reporting.
+    std::optional<SymbolLibrary> bind_symbol_library(Ctx& ctx, const sexpr::List& root);
 
-/// Encode a symbol library as a `(kicad_symbol_lib ...)` tree declaring
-/// `version`.  Values that cannot be written fail; `violations` receives
-/// writer-policy problems (non-cardinal pin angles, pins without the
-/// members a current writer emits) that strict writing refuses.
-Result<sexpr::List> encode_symbol_library(const SymbolLibrary& library, std::int64_t version,
-                                          std::vector<Error>& violations);
+    /// Encode a symbol library as a `(kicad_symbol_lib ...)` tree declaring
+    /// `version`.  Values that cannot be written fail; `violations` receives
+    /// writer-policy problems (non-cardinal pin angles, pins without the
+    /// members a current writer emits) that strict writing refuses.
+    Result<sexpr::List> encode_symbol_library(const SymbolLibrary& library, std::int64_t version, std::vector<Error>& violations);
 
-} // namespace kicad::detail::sch
+}  // namespace kicad::detail::sch

@@ -8,35 +8,35 @@
 
 namespace {
 
-kicad::sexpr::List only_list(const std::string& text) {
-    auto nodes = kicad::sexpr::parse(text);
-    if (!nodes) {
-        test::fail(__FILE__, __LINE__, "parse failed: " + nodes.error().message);
+    kicad::sexpr::List only_list(const std::string& text) {
+        auto nodes = kicad::sexpr::parse(text);
+        if (!nodes) {
+            test::fail(__FILE__, __LINE__, "parse failed: " + nodes.error().message);
+            throw test::Abort{};
+        }
+        for (auto& n : *nodes) {
+            if (n.is_list()) {
+                return n.list();
+            }
+        }
+        test::fail(__FILE__, __LINE__, "no list in: " + text);
         throw test::Abort{};
     }
-    for (auto& n : *nodes) {
-        if (n.is_list()) {
-            return n.list();
+
+    void expect_syntax_error(const std::string& text, kicad::ErrorCode code, const std::string& fragment) {
+        const auto result = kicad::sexpr::parse(text);
+        if (result) {
+            test::fail(__FILE__, __LINE__, "expected a syntax error for: " + text);
+            return;
+        }
+        if (result.error().code != code || result.error().message.find(fragment) == std::string::npos) {
+            test::fail(
+                __FILE__, __LINE__,
+                "unexpected error " + std::string(kicad::to_string(result.error().code)) + ": " + result.error().message + " (wanted \"" + fragment + "\")");
         }
     }
-    test::fail(__FILE__, __LINE__, "no list in: " + text);
-    throw test::Abort{};
-}
 
-void expect_syntax_error(const std::string& text, kicad::ErrorCode code, const std::string& fragment) {
-    const auto result = kicad::sexpr::parse(text);
-    if (result) {
-        test::fail(__FILE__, __LINE__, "expected a syntax error for: " + text);
-        return;
-    }
-    if (result.error().code != code || result.error().message.find(fragment) == std::string::npos) {
-        test::fail(__FILE__, __LINE__,
-                   "unexpected error " + std::string(kicad::to_string(result.error().code)) + ": " +
-                       result.error().message + " (wanted \"" + fragment + "\")");
-    }
-}
-
-} // namespace
+}  // namespace
 
 TEST_CASE("sexpr: lists, atoms, strings and positions") {
     const auto l = only_list("(a b \"c d\" (e 1.5) (f))");
@@ -148,29 +148,26 @@ TEST_CASE("sexpr: writer layout is structurally readable") {
     // Leaves stay on one line; each child list gets its own line, however
     // short the whole would be, and the atoms before the first child list
     // stay on the head line.
-    CHECK_EQ(write("(property \"Value\" \"10k\" (at 1 2 0) (effects (font (size 1 1)) (hide yes)))"),
-             std::string("(property \"Value\" \"10k\"\n"
-                         "  (at 1 2 0)\n"
-                         "  (effects\n"
-                         "    (font\n"
-                         "      (size 1 1)\n"
-                         "    )\n"
-                         "    (hide yes)\n"
-                         "  )\n"
-                         ")\n"));
+    CHECK_EQ(write("(property \"Value\" \"10k\" (at 1 2 0) (effects (font (size 1 1)) (hide yes)))"), std::string("(property \"Value\" \"10k\"\n"
+                                                                                                                  "  (at 1 2 0)\n"
+                                                                                                                  "  (effects\n"
+                                                                                                                  "    (font\n"
+                                                                                                                  "      (size 1 1)\n"
+                                                                                                                  "    )\n"
+                                                                                                                  "    (hide yes)\n"
+                                                                                                                  "  )\n"
+                                                                                                                  ")\n"));
     // Geometry points are one per line; flags after a child list too.
     CHECK_EQ(write("(pts (xy 0 0) (xy 1 0))"), std::string("(pts\n  (xy 0 0)\n  (xy 1 0)\n)\n"));
     CHECK_EQ(write("(font (size 1 1) bold italic)"), std::string("(font\n  (size 1 1)\n  bold\n  italic\n)\n"));
     // A leaf too wide for a line has one atom per line (encoded chunks, long
     // lists of references); a single atom is never broken from its head.
     const std::string chunk(60, 'A');
-    CHECK_EQ(write("(data \"" + chunk + "\" \"" + chunk + "\")"),
-             "(data\n  \"" + chunk + "\"\n  \"" + chunk + "\"\n)\n");
+    CHECK_EQ(write("(data \"" + chunk + "\" \"" + chunk + "\")"), "(data\n  \"" + chunk + "\"\n  \"" + chunk + "\"\n)\n");
     const std::string long_text(120, 'x');
     CHECK_EQ(write("(text \"" + long_text + "\")"), "(text \"" + long_text + "\")\n");
     // Compact output is still one line per top-level node.
-    CHECK_EQ(write("(a (b 1) (c (d 2)))", kicad::sexpr::WriteStyle{.indent = -1}),
-             std::string("(a (b 1) (c (d 2)))\n"));
+    CHECK_EQ(write("(a (b 1) (c (d 2)))", kicad::sexpr::WriteStyle{.indent = -1}), std::string("(a (b 1) (c (d 2)))\n"));
 }
 
 TEST_CASE("sexpr: writer rejects unrepresentable atoms") {

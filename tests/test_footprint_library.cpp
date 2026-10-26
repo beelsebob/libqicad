@@ -10,80 +10,85 @@
 
 namespace {
 
-namespace fs = std::filesystem;
-using kicad::ErrorCode;
+    namespace fs = std::filesystem;
+    using kicad::ErrorCode;
 
-/// A fresh, empty `NAME.pretty` directory removed when the test ends.
-class TempLibrary {
-public:
-    TempLibrary() {
-        root_ = fs::temp_directory_path() / ("kicad_rw_lib_test_" + std::to_string(counter()++));
-        fs::remove_all(root_);
-        path_ = root_ / "Test.pretty";
-        fs::create_directories(path_);
-    }
-    ~TempLibrary() {
-        std::error_code ignored;
-        fs::remove_all(root_, ignored);
-    }
-    TempLibrary(const TempLibrary&) = delete;
-    TempLibrary& operator=(const TempLibrary&) = delete;
-    [[nodiscard]] const fs::path& root() const { return root_; }
-    [[nodiscard]] const fs::path& path() const { return path_; }
-
-private:
-    static int& counter() {
-        static int value = 0;
-        return value;
-    }
-    fs::path root_;
-    fs::path path_;
-};
-
-void write_file(const fs::path& path, const std::string& text) {
-    std::ofstream(path, std::ios::binary) << text;
-}
-
-std::string read_file(const fs::path& path) {
-    std::ifstream in(path, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-}
-
-std::string footprint(const std::string& name, const std::string& body = "") {
-    return "(footprint \"" + name + "\" (version 20260206) (layer \"F.Cu\")" + body + ")";
-}
-
-std::vector<std::string> member_names(const fs::path& directory) {
-    std::vector<std::string> names;
-    if (auto members = kicad::list_footprint_library(directory)) {
-        for (const auto& member : *members) {
-            names.push_back(member.name);
+    /// A fresh, empty `NAME.pretty` directory removed when the test ends.
+    class TempLibrary {
+    public:
+        TempLibrary() {
+            root_ = fs::temp_directory_path() / ("kicad_rw_lib_test_" + std::to_string(counter()++));
+            fs::remove_all(root_);
+            path_ = root_ / "Test.pretty";
+            fs::create_directories(path_);
         }
+
+        ~TempLibrary() {
+            std::error_code ignored;
+            fs::remove_all(root_, ignored);
+        }
+
+        TempLibrary(const TempLibrary&) = delete;
+        TempLibrary& operator=(const TempLibrary&) = delete;
+
+        [[nodiscard]] const fs::path& root() const { return root_; }
+
+        [[nodiscard]] const fs::path& path() const { return path_; }
+
+    private:
+        static int& counter() {
+            static int value = 0;
+            return value;
+        }
+
+        fs::path root_;
+        fs::path path_;
+    };
+
+    void write_file(const fs::path& path, const std::string& text) {
+        std::ofstream(path, std::ios::binary) << text;
     }
-    return names;
-}
 
-/// Whether the directory's filesystem treats names differing only by case as
-/// the same file.
-bool case_insensitive(const fs::path& directory) {
-    const fs::path probe = directory / "CaseProbe";
-    write_file(probe, "");
-    const bool result = fs::exists(directory / "caseprobe");
-    fs::remove(probe);
-    return result;
-}
-
-/// Every entry name in a directory, sorted.
-std::vector<std::string> entries(const fs::path& directory) {
-    std::vector<std::string> names;
-    for (const auto& entry : fs::directory_iterator(directory)) {
-        names.push_back(entry.path().filename().string());
+    std::string read_file(const fs::path& path) {
+        std::ifstream in(path, std::ios::binary);
+        return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     }
-    std::ranges::sort(names);
-    return names;
-}
 
-} // namespace
+    std::string footprint(const std::string& name, const std::string& body = "") {
+        return "(footprint \"" + name + "\" (version 20260206) (layer \"F.Cu\")" + body + ")";
+    }
+
+    std::vector<std::string> member_names(const fs::path& directory) {
+        std::vector<std::string> names;
+        if (auto members = kicad::list_footprint_library(directory)) {
+            for (const auto& member : *members) {
+                names.push_back(member.name);
+            }
+        }
+        return names;
+    }
+
+    /// Whether the directory's filesystem treats names differing only by case as
+    /// the same file.
+    bool case_insensitive(const fs::path& directory) {
+        const fs::path probe = directory / "CaseProbe";
+        write_file(probe, "");
+        const bool result = fs::exists(directory / "caseprobe");
+        fs::remove(probe);
+        return result;
+    }
+
+    /// Every entry name in a directory, sorted.
+    std::vector<std::string> entries(const fs::path& directory) {
+        std::vector<std::string> names;
+        for (const auto& entry : fs::directory_iterator(directory)) {
+            names.push_back(entry.path().filename().string());
+        }
+        std::ranges::sort(names);
+        return names;
+    }
+
+}  // namespace
 
 TEST_CASE("footprint library: only immediate .kicad_mod files are members") {
     TempLibrary lib;
@@ -152,8 +157,7 @@ TEST_CASE("footprint library: a bad member fails strictly and is reported in len
     REQUIRE(!strict);
     CHECK(strict.error().message.find("Bad.kicad_mod") != std::string::npos);
 
-    const auto lenient =
-        kicad::read_footprint_library(lib.path(), kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    const auto lenient = kicad::read_footprint_library(lib.path(), kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(lenient);
     const auto& library = lenient->value;
     REQUIRE(library.items.size() == 2);
@@ -205,7 +209,7 @@ TEST_CASE("footprint library: item lookup") {
 TEST_CASE("footprint library: names differing only by case are diagnosed in lenient mode") {
     TempLibrary lib;
     if (case_insensitive(lib.path())) {
-        return; // The two cannot coexist.
+        return;  // The two cannot coexist.
     }
     write_file(lib.path() / "Ab.kicad_mod", footprint("Ab"));
     write_file(lib.path() / "aB.kicad_mod", footprint("aB"));
@@ -213,8 +217,7 @@ TEST_CASE("footprint library: names differing only by case are diagnosed in leni
     const auto strict = kicad::read_footprint_library(lib.path());
     REQUIRE_OK(strict);
     CHECK(strict->items.size() == 3);
-    const auto lenient =
-        kicad::read_footprint_library(lib.path(), kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    const auto lenient = kicad::read_footprint_library(lib.path(), kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(lenient);
     CHECK(lenient->value.items.size() == 3);
     REQUIRE(lenient->diagnostics.size() == 1);
@@ -260,10 +263,26 @@ TEST_CASE("footprint library: write refusals") {
     write_file(lib.path() / "Part.kicad_mod", footprint("Part"));
     const auto file = kicad::FootprintFile::make_new("X");
 
-    const std::vector<std::string> unportable{"",    ".",   "..",  "a/b", "a\\b",      "a:b",
-                                              "a*b", "a?b", "a\"b", "a<b", "a>b",       "a|b",
-                                              "tab\there", std::string("nul\0", 4), "CON", "con.x", "Lpt1", "\xff",
-                                              std::string(246, 'x')};
+    const std::vector<std::string> unportable{
+        "",
+        ".",
+        "..",
+        "a/b",
+        "a\\b",
+        "a:b",
+        "a*b",
+        "a?b",
+        "a\"b",
+        "a<b",
+        "a>b",
+        "a|b",
+        "tab\there",
+        std::string("nul\0", 4),
+        "CON",
+        "con.x",
+        "Lpt1",
+        "\xff",
+        std::string(246, 'x')};
     for (const auto& bad : unportable) {
         const auto written = kicad::write_footprint_library_item(lib.path(), bad, file);
         REQUIRE(!written);
@@ -284,35 +303,29 @@ TEST_CASE("footprint library: write refusals") {
         CHECK(kicad::read_footprint_library_item(lib.path(), "PART")->footprint.lib_id == "PART");
     }
 
-    const auto instance = kicad::write_footprint_library_item(lib.path(), "Y", file,
-                                                              kicad::WriteOptions{.keep_board_instance_data = true});
+    const auto instance = kicad::write_footprint_library_item(lib.path(), "Y", file, kicad::WriteOptions{.keep_board_instance_data = true});
     REQUIRE(!instance);
     CHECK(instance.error().code == ErrorCode::InvalidArgument);
 
-    CHECK(kicad::write_footprint_library_item(lib.path() / "missing.pretty", "Y", file).error().code ==
-          ErrorCode::IoError);
+    CHECK(kicad::write_footprint_library_item(lib.path() / "missing.pretty", "Y", file).error().code == ErrorCode::IoError);
 
     // An existing member from a newer format is not downgraded silently.
     write_file(lib.path() / "Future.kicad_mod", "(footprint \"Future\" (version 99999999) (layer \"F.Cu\"))");
-    CHECK(kicad::write_footprint_library_item(lib.path(), "Future", file).error().code ==
-          ErrorCode::UnsupportedVersion);
-    CHECK(kicad::write_footprint_library_item(lib.path(), "Future", file,
-                                              kicad::WriteOptions{.allow_version_downgrade = true})
-              .has_value());
+    CHECK(kicad::write_footprint_library_item(lib.path(), "Future", file).error().code == ErrorCode::UnsupportedVersion);
+    CHECK(kicad::write_footprint_library_item(lib.path(), "Future", file, kicad::WriteOptions{.allow_version_downgrade = true}).has_value());
 }
 
 TEST_CASE("footprint library: dot-prefixed files are candidate members") {
     TempLibrary lib;
     write_file(lib.path() / "Good.kicad_mod", footprint("Good"));
-    write_file(lib.path() / "._Good.kicad_mod", std::string("\0\5\26\7", 4)); // AppleDouble-style metadata
+    write_file(lib.path() / "._Good.kicad_mod", std::string("\0\5\26\7", 4));  // AppleDouble-style metadata
     CHECK((member_names(lib.path()) == std::vector<std::string>{"._Good", "Good"}));
 
     const auto strict = kicad::read_footprint_library(lib.path());
     REQUIRE(!strict);
     CHECK(strict.error().message.find("._Good.kicad_mod") != std::string::npos);
 
-    const auto lenient =
-        kicad::read_footprint_library(lib.path(), kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    const auto lenient = kicad::read_footprint_library(lib.path(), kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(lenient);
     REQUIRE(lenient->value.items.size() == 1);
     CHECK_EQ(lenient->value.items[0].name, std::string("Good"));
@@ -339,7 +352,7 @@ TEST_CASE("footprint library: the extension is exactly lower-case .kicad_mod") {
 
 TEST_CASE("footprint library: existing members are read whatever their names") {
     TempLibrary lib;
-    const std::string long_name(244, 'x'); // 254 bytes with the extension
+    const std::string long_name(244, 'x');  // 254 bytes with the extension
     write_file(lib.path() / "CON.kicad_mod", footprint("CON"));
     write_file(lib.path() / (long_name + ".kicad_mod"), footprint("X"));
     write_file(lib.path() / "a:b.kicad_mod", footprint("a"));
@@ -352,14 +365,12 @@ TEST_CASE("footprint library: existing members are read whatever their names") {
     CHECK(kicad::read_footprint_library_item(lib.path(), "CON").has_value());
     CHECK(kicad::read_footprint_library_item(lib.path(), long_name).has_value());
     // Writing them back under those names is refused by the write policy.
-    CHECK(kicad::write_footprint_library_item(lib.path(), "CON", library->find("CON")->file).error().code ==
-          ErrorCode::InvalidFileName);
+    CHECK(kicad::write_footprint_library_item(lib.path(), "CON", library->find("CON")->file).error().code == ErrorCode::InvalidFileName);
     REQUIRE_OK(kicad::delete_footprint_library_item(lib.path(), "CON"));
 }
 
 TEST_CASE("footprint library: portable item names") {
-    for (const std::string_view good : {"SOIC-8", "A.B", "R_0603 (1608 Metric)", "µ-part", "CONN", "COM", "LPTX",
-                                        "x.CON", "...", "a."}) {
+    for (const std::string_view good : {"SOIC-8", "A.B", "R_0603 (1608 Metric)", "µ-part", "CONN", "COM", "LPTX", "x.CON", "...", "a."}) {
         CHECK(kicad::is_portable_footprint_item_name(good));
     }
     for (const std::string_view bad : {"", ".", "..", "a/b", "a:b", "nul", "COM7", "aux.part", "a\x7f"}) {
@@ -402,7 +413,7 @@ TEST_CASE("footprint library: creating a library") {
     const fs::path created = lib.root() / "deep" / "New.pretty";
     REQUIRE_OK(kicad::create_footprint_library(created));
     CHECK(fs::is_directory(created));
-    REQUIRE_OK(kicad::create_footprint_library(created)); // already exists
+    REQUIRE_OK(kicad::create_footprint_library(created));  // already exists
     REQUIRE_OK(kicad::create_footprint_library(lib.root() / "Slash.pretty/"));
     CHECK(kicad::create_footprint_library(lib.root() / "NoSuffix").error().code == ErrorCode::InvalidFileName);
     CHECK(!fs::exists(lib.root() / "NoSuffix"));

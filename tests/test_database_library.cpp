@@ -12,19 +12,19 @@
 
 namespace {
 
-namespace fs = std::filesystem;
-using kicad::ErrorCode;
-using kicad::Json;
-using kicad::Validation;
+    namespace fs = std::filesystem;
+    using kicad::ErrorCode;
+    using kicad::Json;
+    using kicad::Validation;
 
-std::string fixture(const std::string& name) {
-    std::ifstream in(std::string(KICAD_RW_TEST_DATA_DIR) + "/" + name, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-}
+    std::string fixture(const std::string& name) {
+        std::ifstream in(std::string(KICAD_RW_TEST_DATA_DIR) + "/" + name, std::ios::binary);
+        return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    }
 
-/// A valid descriptor with one table and one field, as JSON to modify.
-Json minimal() {
-    return Json::parse(R"({
+    /// A valid descriptor with one table and one field, as JSON to modify.
+    Json minimal() {
+        return Json::parse(R"({
         "meta": {"version": 1},
         "name": "Parts",
         "source": {"type": "odbc", "dsn": "parts"},
@@ -34,67 +34,70 @@ Json minimal() {
         ],
         "cache": {"max_size": 256, "max_age": 60}
     })");
-}
-
-kicad::Result<kicad::DatabaseLibrary> strict(const Json& document) {
-    return kicad::parse_database_library(document.dump());
-}
-
-kicad::ReadResult<kicad::DatabaseLibrary> lenient(const Json& document) {
-    auto result =
-        kicad::parse_database_library(document.dump(), kicad::ReadOptions{.validation = Validation::Lenient});
-    REQUIRE_OK(result);
-    return std::move(*result);
-}
-
-void check_refused(const Json& document, ErrorCode code, std::string_view location) {
-    const auto result = strict(document);
-    REQUIRE(!result);
-    CHECK(result.error().code == code);
-    if (!result.error().message.starts_with(location)) {
-        test::fail(__FILE__, __LINE__, "unexpected location in: " + result.error().message);
     }
-}
 
-void check_write_refused(const kicad::DatabaseLibrary& library, ErrorCode code, std::string_view location) {
-    const auto result = kicad::database_library_to_json(library);
-    REQUIRE(!result);
-    CHECK(result.error().code == code);
-    if (!result.error().message.starts_with(location)) {
-        test::fail(__FILE__, __LINE__, "unexpected location in: " + result.error().message);
+    kicad::Result<kicad::DatabaseLibrary> strict(const Json& document) {
+        return kicad::parse_database_library(document.dump());
     }
-}
 
-kicad::Json written(const kicad::DatabaseLibrary& library, const kicad::WriteOptions& options = {}) {
-    auto document = kicad::database_library_to_json(library, options);
-    REQUIRE_OK(document);
-    return std::move(*document);
-}
-
-class TempDirectory {
-public:
-    TempDirectory() {
-        path_ = fs::temp_directory_path() / ("kicad_rw_dbl_test_" + std::to_string(counter()++));
-        fs::remove_all(path_);
-        fs::create_directories(path_);
+    kicad::ReadResult<kicad::DatabaseLibrary> lenient(const Json& document) {
+        auto result = kicad::parse_database_library(document.dump(), kicad::ReadOptions{.validation = Validation::Lenient});
+        REQUIRE_OK(result);
+        return std::move(*result);
     }
-    ~TempDirectory() {
-        std::error_code ignored;
-        fs::remove_all(path_, ignored);
-    }
-    TempDirectory(const TempDirectory&) = delete;
-    TempDirectory& operator=(const TempDirectory&) = delete;
-    [[nodiscard]] const fs::path& path() const { return path_; }
 
-private:
-    static int& counter() {
-        static int value = 0;
-        return value;
+    void check_refused(const Json& document, ErrorCode code, std::string_view location) {
+        const auto result = strict(document);
+        REQUIRE(!result);
+        CHECK(result.error().code == code);
+        if (!result.error().message.starts_with(location)) {
+            test::fail(__FILE__, __LINE__, "unexpected location in: " + result.error().message);
+        }
     }
-    fs::path path_;
-};
 
-} // namespace
+    void check_write_refused(const kicad::DatabaseLibrary& library, ErrorCode code, std::string_view location) {
+        const auto result = kicad::database_library_to_json(library);
+        REQUIRE(!result);
+        CHECK(result.error().code == code);
+        if (!result.error().message.starts_with(location)) {
+            test::fail(__FILE__, __LINE__, "unexpected location in: " + result.error().message);
+        }
+    }
+
+    kicad::Json written(const kicad::DatabaseLibrary& library, const kicad::WriteOptions& options = {}) {
+        auto document = kicad::database_library_to_json(library, options);
+        REQUIRE_OK(document);
+        return std::move(*document);
+    }
+
+    class TempDirectory {
+    public:
+        TempDirectory() {
+            path_ = fs::temp_directory_path() / ("kicad_rw_dbl_test_" + std::to_string(counter()++));
+            fs::remove_all(path_);
+            fs::create_directories(path_);
+        }
+
+        ~TempDirectory() {
+            std::error_code ignored;
+            fs::remove_all(path_, ignored);
+        }
+
+        TempDirectory(const TempDirectory&) = delete;
+        TempDirectory& operator=(const TempDirectory&) = delete;
+
+        [[nodiscard]] const fs::path& path() const { return path_; }
+
+    private:
+        static int& counter() {
+            static int value = 0;
+            return value;
+        }
+
+        fs::path path_;
+    };
+
+}  // namespace
 
 // --- reading ---------------------------------------------------------------------
 
@@ -286,9 +289,7 @@ TEST_CASE("database library: duplicate sub-library names") {
     CHECK(result.diagnostics[0].code == ErrorCode::DuplicateEntry);
     CHECK_EQ(result.value.libraries.size(), 4U);
     const auto problems = kicad::database_mapping_problems(result.value);
-    CHECK(std::ranges::count_if(problems, [](const kicad::Error& e) {
-              return e.code == ErrorCode::DuplicateEntry;
-          }) == 1);
+    CHECK(std::ranges::count_if(problems, [](const kicad::Error& e) { return e.code == ErrorCode::DuplicateEntry; }) == 1);
     // Names compare exactly.
     doc["libraries"][1]["name"] = "resistors";
     CHECK(strict(doc).has_value());
@@ -319,7 +320,7 @@ TEST_CASE("database library: lenient reading keeps wrongly typed members") {
     CHECK(library.source.extra.at("timeout_seconds") == "soon");
     CHECK(library.libraries[0].table.empty());
     CHECK(library.libraries[0].extra.at("table") == 42);
-    REQUIRE(library.libraries[0].fields.size() == 1U); // the non-object entry is dropped
+    REQUIRE(library.libraries[0].fields.size() == 1U);  // the non-object entry is dropped
     CHECK(library.libraries[0].fields[0].extra.at("visible_on_add") == "yes");
     CHECK(library.extra.at("cache") == "big");
 
@@ -336,9 +337,7 @@ TEST_CASE("database library: lenient reading keeps wrongly typed members") {
     // A typed value set later replaces the kept one.
     auto repaired = library;
     repaired.libraries[0].table = "resistors";
-    CHECK(written(repaired, kicad::WriteOptions{.validation = Validation::Lenient})
-              .at("libraries")[0]
-              .at("table") == "resistors");
+    CHECK(written(repaired, kicad::WriteOptions{.validation = Validation::Lenient}).at("libraries")[0].at("table") == "resistors");
 }
 
 // --- versions --------------------------------------------------------------------
@@ -412,8 +411,7 @@ TEST_CASE("database library: a newer version is read but not rewritten") {
     // A downgrade needs the caller's permission and a provably lossless result:
     // material this library does not interpret makes that unprovable.
     check_write_refused(*library, ErrorCode::UnsupportedVersion, "/meta/version");
-    const auto unprovable =
-        kicad::database_library_to_json(*library, kicad::WriteOptions{.allow_version_downgrade = true});
+    const auto unprovable = kicad::database_library_to_json(*library, kicad::WriteOptions{.allow_version_downgrade = true});
     REQUIRE(!unprovable);
     CHECK(unprovable.error().code == ErrorCode::ConversionRefused);
     auto plain = *library;
@@ -430,8 +428,8 @@ TEST_CASE("database library: a newer version is read but not rewritten") {
     retyped["meta"]["version"] = 2;
     retyped["cache"]["max_age"] = "1 minute";
     const auto kept = lenient(retyped);
-    const auto retyped_write = kicad::database_library_to_json(
-        kept.value, kicad::WriteOptions{.validation = Validation::Lenient, .allow_version_downgrade = true});
+    const auto retyped_write =
+        kicad::database_library_to_json(kept.value, kicad::WriteOptions{.validation = Validation::Lenient, .allow_version_downgrade = true});
     REQUIRE(!retyped_write);
     CHECK(retyped_write.error().code == ErrorCode::ConversionRefused);
 
@@ -442,8 +440,7 @@ TEST_CASE("database library: a newer version is read but not rewritten") {
     const auto refused = kicad::write_database_library(path, kicad::DatabaseLibrary::make_new());
     REQUIRE(!refused);
     CHECK(refused.error().code == ErrorCode::UnsupportedVersion);
-    REQUIRE_OK(kicad::write_database_library(path, kicad::DatabaseLibrary::make_new(),
-                                             kicad::WriteOptions{.allow_version_downgrade = true}));
+    REQUIRE_OK(kicad::write_database_library(path, kicad::DatabaseLibrary::make_new(), kicad::WriteOptions{.allow_version_downgrade = true}));
 }
 
 // --- writing ---------------------------------------------------------------------
@@ -492,8 +489,7 @@ TEST_CASE("database library: strict writing refuses non-canonical values") {
     auto slash = *library;
     slash.libraries[0].name = "Passives/Resistors";
     check_write_refused(slash, ErrorCode::InvalidValue, "/libraries/0/name");
-    CHECK(written(slash, kicad::WriteOptions{.validation = Validation::Lenient}).at("libraries")[0].at("name") ==
-          "Passives/Resistors");
+    CHECK(written(slash, kicad::WriteOptions{.validation = Validation::Lenient}).at("libraries")[0].at("name") == "Passives/Resistors");
 
     auto negative = *library;
     negative.cache.max_size = -1;
