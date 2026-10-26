@@ -317,10 +317,10 @@ namespace kicad::detail {
                 using eventT = typename J::parse_event_t;
                 switch (event) {
                     case eventT::object_start:
-                        _frames.push_back(Frame{.is_object = true});
+                        _frames.emplace_back().is_object = true;
                         break;
                     case eventT::array_start:
-                        _frames.push_back(Frame{.is_object = false});
+                        _frames.emplace_back();
                         break;
                     case eventT::key: {
                         auto& top = _frames.back();

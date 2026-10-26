@@ -208,7 +208,7 @@ TEST_CASE("library table: canonical writing") {
         .hidden = true,
         .disabled = true});
     table.rows().push_back(kicad::libraryTable::Row{.name = "Web", .type = "HTTP", .uri = "a\\b", .options = "k=v", .description = ""});
-    table.rows().push_back(kicad::libraryTable::Row{.name = "More", .type = "TABLE", .uri = "sub\\fp-lib-table"});
+    table.rows().push_back(kicad::libraryTable::Row{.name = "More", .type = "TABLE", .uri = "sub\\fp-lib-table", .options = "", .description = ""});
     const auto text = table.serialize();
     REQUIRE_OK(text);
     // One row member per line.
@@ -247,7 +247,7 @@ TEST_CASE("library table: canonical writing") {
 
     // Symbol types are exact: "kicad" is some other backend, kept as is.
     auto symbols = kicad::LibraryTable(Kind::Symbol);
-    symbols.rows().push_back(kicad::libraryTable::Row{.name = "S", .type = "kicad", .uri = "x\\y.kicad_sym"});
+    symbols.rows().push_back(kicad::libraryTable::Row{.name = "S", .type = "kicad", .uri = "x\\y.kicad_sym", .options = "", .description = ""});
     const auto symbolText = symbols.serialize();
     REQUIRE_OK(symbolText);
     CHECK(symbolText->starts_with("(sym_lib_table\n"));
@@ -269,14 +269,14 @@ TEST_CASE("library table: round trip keeps rows") {
 
 TEST_CASE("library table: strict and lenient writing") {
     auto table = kicad::LibraryTable(Kind::Footprint);
-    table.rows().push_back(kicad::libraryTable::Row{.name = "a:b", .type = "KiCad", .uri = "x"});
+    table.rows().push_back(kicad::libraryTable::Row{.name = "a:b", .type = "KiCad", .uri = "x", .options = "", .description = ""});
     auto strict = table.serialize();
     REQUIRE(!strict);
     CHECK(strict.error().code == ErrorCode::InvalidValue);
     const kicad::WriteOptions lenient{.validation = kicad::Validation::Lenient};
     CHECK(table.serialize(lenient));
 
-    table.rows()[0] = kicad::libraryTable::Row{.name = std::nullopt, .type = "KiCad", .uri = "x"};
+    table.rows()[0] = kicad::libraryTable::Row{.name = std::nullopt, .type = "KiCad", .uri = "x", .options = "", .description = ""};
     strict = table.serialize();
     REQUIRE(!strict);
     CHECK(strict.error().code == ErrorCode::MissingRequiredField);
@@ -284,7 +284,7 @@ TEST_CASE("library table: strict and lenient writing") {
     REQUIRE_OK(partial);
     CHECK(test::flat(*partial).find("(lib (type \"KiCad\")") != std::string::npos);
 
-    table.rows()[0] = kicad::libraryTable::Row{.name = "A", .type = "KiCad", .uri = "x"};
+    table.rows()[0] = kicad::libraryTable::Row{.name = "A", .type = "KiCad", .uri = "x", .options = "", .description = ""};
     table.rows().push_back(table.rows()[0]);
     strict = table.serialize();
     REQUIRE(!strict);
@@ -336,7 +336,7 @@ TEST_CASE("library table: files") {
     CHECK(missing.error().code == ErrorCode::IoError);
 
     auto table = kicad::LibraryTable(Kind::Footprint);
-    table.rows().push_back(kicad::libraryTable::Row{.name = "R", .type = "KiCad", .uri = "${KIPRJMOD}/R.pretty"});
+    table.rows().push_back(kicad::libraryTable::Row{.name = "R", .type = "KiCad", .uri = "${KIPRJMOD}/R.pretty", .options = "", .description = ""});
     REQUIRE_OK(table.write(path));
     const auto reread = kicad::LibraryTable::read(path, Kind::Footprint);
     REQUIRE_OK(reread);

@@ -436,7 +436,7 @@ TEST_CASE("worksheet: repeated members: the last one wins") {
     REQUIRE_OK(parsed);
     const auto& w = *parsed;
     CHECK_EQ(w.version(), 20231118);
-    CHECK(w.generator() == kicad::Generator{.name = "b"});
+    CHECK((w.generator() == kicad::Generator{.name = "b", .version = std::nullopt}));
     // Setup records anywhere apply in order, setting by setting.
     CHECK_EQ(w.setup().leftMargin, 8.0);
     CHECK_EQ(w.setup().rightMargin, 7.0);
