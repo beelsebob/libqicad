@@ -158,7 +158,7 @@ namespace kicad::detail {
         w.optional("legacy_lib_dir", v._legacy.libraryDirectory);
         w.optional("legacy_lib_list", v._legacy.libraryList);
         w.optional("annotate_start_num", v.annotateStartNumber);
-        w.optional("annotation", v.annotation);
+        w.optional("annotation", v.annotationSettings);
         w.optional("subpart_id_separator", v.subpartIdSeparator);
         w.optional("subpart_first_id", v.subpartFirstId);
         w.optional("compare_symbols", v.compareSymbols);
@@ -571,8 +571,8 @@ namespace kicad::detail {
         w.optional("viewports", v.viewports);
         w.optional("3dviewports", v.viewports3d);
         w.optional("layer_pairs", v.layerPairs);
-        w.optional("ipc2581", v.ipc2581);
-        w.optional("idf_export", v.idfExport);
+        w.optional("ipc2581", v.ipc2581Settings);
+        w.optional("idf_export", v.idfExportSettings);
         return w.take();
     }
 
@@ -611,16 +611,16 @@ namespace kicad::detail {
         w.optional("sheets", v._legacy().sheets());
         w.optional("boards", v._legacy().boards());
         w.optional("text_variables", v.textVariables());
-        w.optional("libraries", v.libraries());
-        w.optional("cvpcb", v.cvpcb());
-        w.optional("schematic", v.schematic());
-        w.optional("erc", v.erc());
+        w.optional("libraries", v.librarySettings());
+        w.optional("cvpcb", v.cvpcbSettings());
+        w.optional("schematic", v.schematicSettings());
+        w.optional("erc", v.ercSettings());
         w.optional("net_settings", v.netSettings());
         w.optional("component_class_settings", v.componentClassSettings());
         w.optional("tuning_profiles", v.tuningProfiles());
         w.optional("time_domain_parameters", v._legacy().timeDomainParameters());
-        w.optional("board", v.board());
-        w.optional("pcbnew", v.pcbnew());
+        w.optional("board", v.boardSettings());
+        w.optional("pcbnew", v.pcbnewSettings());
         return w.take();
     }
 
@@ -636,11 +636,11 @@ namespace kicad::detail {
         const auto metadataOf = [](const auto& group) -> const std::optional<Metadata>& {
             return group ? group->metadata : none;
         };
-        const std::optional<Metadata>& design = p.board() && p.board()->designSettings ? p.board()->designSettings->metadata : none;
+        const std::optional<Metadata>& design = p.boardSettings() && p.boardSettings()->designSettings ? p.boardSettings()->designSettings->metadata : none;
         return {
             {metadataOf(p.netSettings()), "/net_settings/meta", project::versions::netSettings},
             {design, "/board/design_settings/meta", project::versions::designSettings},
-            {metadataOf(p.erc()), "/erc/meta", project::versions::erc},
+            {metadataOf(p.ercSettings()), "/erc/meta", project::versions::erc},
             {metadataOf(p.tuningProfiles()), "/tuning_profiles/meta", project::versions::tuningProfiles},
             {metadataOf(p.componentClassSettings()), "/component_class_settings/meta", project::versions::componentClassSettings},
         };

@@ -92,11 +92,11 @@ namespace kicad {
 
         void setGenerator(std::optional<Generator> value) { _generator = std::move(value); }
 
-        [[nodiscard]] const std::optional<board::GeneralSettings>& general() const noexcept { return _general; }
+        [[nodiscard]] const std::optional<board::GeneralSettings>& generalSettings() const noexcept { return _generalSettings; }
 
-        [[nodiscard]] std::optional<board::GeneralSettings>& general() noexcept { return _general; }
+        [[nodiscard]] std::optional<board::GeneralSettings>& generalSettings() noexcept { return _generalSettings; }
 
-        void setGeneral(std::optional<board::GeneralSettings> value) { _general = std::move(value); }
+        void setGeneralSettings(std::optional<board::GeneralSettings> value) { _generalSettings = std::move(value); }
 
         [[nodiscard]] const std::optional<Paper>& paper() const noexcept { return _paper; }
 
@@ -191,7 +191,7 @@ namespace kicad {
 
         std::int64_t _version = board::versions::current;
         std::optional<Generator> _generator;
-        std::optional<board::GeneralSettings> _general;
+        std::optional<board::GeneralSettings> _generalSettings;
         std::optional<Paper> _paper;
         std::optional<TitleBlock> _titleBlock;
         std::vector<board::LayerDefinition> _layers;

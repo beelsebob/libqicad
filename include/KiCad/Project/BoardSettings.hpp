@@ -20,8 +20,8 @@ namespace kicad::project {
         std::vector<Viewport> viewports;
         std::vector<Viewport3D> viewports3d;  ///< JSON: 3dviewports
         std::vector<LayerPair> layerPairs;
-        std::optional<Ipc2581Settings> ipc2581;
-        std::optional<IdfExportSettings> idfExport;
+        std::optional<Ipc2581Settings> ipc2581Settings;
+        std::optional<IdfExportSettings> idfExportSettings;
         Json extra = Json::object();
 
         friend bool operator==(const BoardSettings&, const BoardSettings&) = default;

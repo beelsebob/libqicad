@@ -33,9 +33,9 @@ TEST_CASE("local state: full fixture parses with typed values") {
     REQUIRE(s.project() && !s.project()->files.empty());
     CHECK_EQ(*(s.project()->files)[0].window->positionX, -10);
     CHECK_EQ(s.openJobsets().size(), 1U);
-    REQUIRE(s.git());
-    CHECK_EQ(s.git()->preferences.at("repo_username"), std::string("someone"));
-    CHECK_EQ(*s.git()->integrationDisabled, false);
+    REQUIRE(s.gitSettings());
+    CHECK_EQ(s.gitSettings()->preferences.at("repo_username"), std::string("someone"));
+    CHECK_EQ(*s.gitSettings()->integrationDisabled, false);
     CHECK(s.netInspectorPanel()->contains("col_order"));
 }
 

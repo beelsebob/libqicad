@@ -201,7 +201,7 @@ TEST_CASE("layout: changed numbers, unchanged spellings") {
 
     auto board = kicad::Board::read(path);
     REQUIRE_OK(board);
-    board->general()->thickness = 0.8;
+    board->generalSettings()->thickness = 0.8;
     REQUIRE_OK(board->write(path));
     CHECK(readFile(path).find("(thickness 0.8)") != std::string::npos);
 }

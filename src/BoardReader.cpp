@@ -2806,8 +2806,8 @@ namespace kicad::detail::pcb {
                 if (!once("general")) {
                     continue;
                 }
-                board.general() = general(c, l, at);
-                keepIfFailed(board.general().has_value());
+                board.generalSettings() = general(c, l, at);
+                keepIfFailed(board.generalSettings().has_value());
                 continue;
             }
             if (l.head == "paper") {

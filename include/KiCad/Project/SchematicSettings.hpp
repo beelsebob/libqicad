@@ -109,7 +109,7 @@ namespace kicad::project {
         std::optional<std::map<std::string, StringList>> busAliases;
 
         std::optional<std::int64_t> annotateStartNumber;
-        std::optional<AnnotationSettings> annotation;
+        std::optional<AnnotationSettings> annotationSettings;
         std::optional<std::int64_t> subpartIdSeparator;  ///< Historical integer character code.
         std::optional<std::int64_t> subpartFirstId;      ///< Historical integer character code.
 

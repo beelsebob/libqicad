@@ -144,7 +144,7 @@ namespace kicad {
             r.optional("legacy_lib_dir", v._legacy.libraryDirectory, anyJson);
             r.optional("legacy_lib_list", v._legacy.libraryList, anyJson);
             r.optional("annotate_start_num", v.annotateStartNumber, anyInteger);
-            r.optional("annotation", v.annotation, annotationSettings);
+            r.optional("annotation", v.annotationSettings, annotationSettings);
             r.optional("subpart_id_separator", v.subpartIdSeparator, anyInteger);
             r.optional("subpart_first_id", v.subpartFirstId, anyInteger);
             r.optional("compare_symbols", v.compareSymbols, symbolComparison);
@@ -600,8 +600,8 @@ namespace kicad {
             r.optional("viewports", v.viewports, arrayOf(viewport));
             r.optional("3dviewports", v.viewports3d, arrayOf(viewport3d));
             r.optional("layer_pairs", v.layerPairs, arrayOf(layerPair));
-            r.optional("ipc2581", v.ipc2581, ipc2581Settings);
-            r.optional("idf_export", v.idfExport, idfExportSettings);
+            r.optional("ipc2581", v.ipc2581Settings, ipc2581Settings);
+            r.optional("idf_export", v.idfExportSettings, idfExportSettings);
         });
 
         // --- pcbnew ------------------------------------------------------------------
@@ -631,16 +631,16 @@ namespace kicad {
             r.optional("sheets", v._legacy().sheets(), arrayOf(LegacyEntryParser{}));
             r.optional("boards", v._legacy().boards(), arrayOf(LegacyEntryParser{}));
             r.optional("text_variables", v.textVariables(), mapOf(anyString));
-            r.optional("libraries", v.libraries(), librarySettings);
-            r.optional("cvpcb", v.cvpcb(), cvpcbSettings);
-            r.optional("schematic", v.schematic(), schematicSettings);
-            r.optional("erc", v.erc(), ercSettings);
+            r.optional("libraries", v.librarySettings(), librarySettings);
+            r.optional("cvpcb", v.cvpcbSettings(), cvpcbSettings);
+            r.optional("schematic", v.schematicSettings(), schematicSettings);
+            r.optional("erc", v.ercSettings(), ercSettings);
             r.optional("net_settings", v.netSettings(), netSettings);
             r.optional("component_class_settings", v.componentClassSettings(), componentClassSettings);
             r.optional("tuning_profiles", v.tuningProfiles(), tuningProfiles);
             r.optional("time_domain_parameters", v._legacy().timeDomainParameters(), AnyObjectParser{});
-            r.optional("board", v.board(), boardSettings);
-            r.optional("pcbnew", v.pcbnew(), pcbnewSettings);
+            r.optional("board", v.boardSettings(), boardSettings);
+            r.optional("pcbnew", v.pcbnewSettings(), pcbnewSettings);
         });
 
     }  // namespace

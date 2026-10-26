@@ -174,7 +174,7 @@ namespace kicad {
             r.optional("project", v.project(), localProjectState);
             r.optional("open_jobsets", v.openJobsets(), stringList);
             r.optional("net_inspector_panel", v.netInspectorPanel(), AnyObjectParser{});
-            r.optional("git", v.git(), gitSettings);
+            r.optional("git", v.gitSettings(), gitSettings);
         });
 
     }  // namespace

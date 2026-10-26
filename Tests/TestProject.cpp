@@ -37,8 +37,8 @@ TEST_CASE("project: full fixture parses with typed values") {
     REQUIRE(p.textVariables());
     CHECK_EQ(p.textVariables()->at("path/with/slash"), std::string("ok"));
 
-    REQUIRE(p.schematic() && p.schematic()->drawing);
-    const auto& drawing = *p.schematic()->drawing;
+    REQUIRE(p.schematicSettings() && p.schematicSettings()->drawing);
+    const auto& drawing = *p.schematicSettings()->drawing;
     CHECK_EQ(*drawing.junctionSizeChoice, 3);
     REQUIRE(drawing.fieldNames);
     REQUIRE(std::holds_alternative<std::vector<kicad::project::FieldNameTemplate>>(*drawing.fieldNames));
@@ -49,15 +49,15 @@ TEST_CASE("project: full fixture parses with typed values") {
     CHECK_EQ(*drawing.operatingPointOverlayIRange, std::string("~A"));
     // Member with no documented name is preserved, not interpreted.
     CHECK(drawing.extra.at("an_unnamed_prefix") == "[");
-    CHECK_EQ(*p.schematic()->subpartFirstId, 65);
-    CHECK(p.schematic()->extra.contains("ngspice"));
-    CHECK_EQ(p.schematic()->busAliases->at("DATA").size(), 3U);
+    CHECK_EQ(*p.schematicSettings()->subpartFirstId, 65);
+    CHECK(p.schematicSettings()->extra.contains("ngspice"));
+    CHECK_EQ(p.schematicSettings()->busAliases->at("DATA").size(), 3U);
 
-    REQUIRE(p.erc() && p.erc()->pinMap);
-    CHECK(p.erc()->conflict(kicad::project::PinType::Output, kicad::project::PinType::Output) == kicad::project::PinConflict::Error);
-    CHECK(p.erc()->conflict(kicad::project::PinType::Input, kicad::project::PinType::Unspecified) == kicad::project::PinConflict::Warning);
-    CHECK(p.erc()->ruleSeverities->at("future_rule") == kicad::Severity::Ignore);
-    CHECK_EQ(p.erc()->ercExclusions.size(), 3U);
+    REQUIRE(p.ercSettings() && p.ercSettings()->pinMap);
+    CHECK(p.ercSettings()->conflict(kicad::project::PinType::Output, kicad::project::PinType::Output) == kicad::project::PinConflict::Error);
+    CHECK(p.ercSettings()->conflict(kicad::project::PinType::Input, kicad::project::PinType::Unspecified) == kicad::project::PinConflict::Warning);
+    CHECK(p.ercSettings()->ruleSeverities->at("future_rule") == kicad::Severity::Ignore);
+    CHECK_EQ(p.ercSettings()->ercExclusions.size(), 3U);
 
     REQUIRE(p.netSettings() && !p.netSettings()->classes.empty());
     CHECK_EQ(p.netSettings()->classes.size(), 2U);
@@ -91,8 +91,8 @@ TEST_CASE("project: full fixture parses with typed values") {
     CHECK_EQ(*(profile.viaOverrides)[0].viaLayerTo, std::string("B.Cu"));
     CHECK_EQ(*(profile.viaOverrides)[0].delay, 20);
 
-    REQUIRE(p.board() && p.board()->designSettings);
-    const auto& ds = *p.board()->designSettings;
+    REQUIRE(p.boardSettings() && p.boardSettings()->designSettings);
+    const auto& ds = *p.boardSettings()->designSettings;
     CHECK_EQ(ds.trackWidths.size(), 3U);
     REQUIRE(ds.rules);
     CHECK_EQ(ds.rules->minLimits.size(), 2U);
@@ -124,13 +124,13 @@ TEST_CASE("project: full fixture parses with typed values") {
     CHECK_EQ(*params.allowUseTwoTracks, true);
     CHECK(params.extra.at("td_future") == kicad::Json::array({1}));
 
-    REQUIRE(!p.board()->viewports3d.empty());
-    CHECK_EQ(*(p.board()->viewports3d)[0].matrix[14], -10.5);
-    CHECK_EQ(*(p.board()->layerPresets)[0].activeLayer, 0);
-    CHECK(!(p.board()->layerPairs)[1].name.has_value());
+    REQUIRE(!p.boardSettings()->viewports3d.empty());
+    CHECK_EQ(*(p.boardSettings()->viewports3d)[0].matrix[14], -10.5);
+    CHECK_EQ(*(p.boardSettings()->layerPresets)[0].activeLayer, 0);
+    CHECK(!(p.boardSettings()->layerPairs)[1].name.has_value());
 
-    REQUIRE(p.pcbnew() && p.pcbnew()->lastPaths);
-    CHECK_EQ(*p.pcbnew()->lastPaths->step, std::string("out.step"));
+    REQUIRE(p.pcbnewSettings() && p.pcbnewSettings()->lastPaths);
+    CHECK_EQ(*p.pcbnewSettings()->lastPaths->step, std::string("out.step"));
 
     CHECK(p.extra().contains("future_root_member"));
 }
@@ -249,7 +249,7 @@ TEST_CASE("project: building a project from code") {
     kicad::project::PinMap map{};
     map[1][1] = kicad::project::PinConflict::Error;
     erc.pinMap = map;
-    project.erc() = erc;
+    project.ercSettings() = erc;
 
     kicad::project::ComponentClassAssignment assignment;
     assignment.conditionsOperator = kicad::project::ConditionsOperator::All;
@@ -276,7 +276,7 @@ TEST_CASE("project: building a project from code") {
 TEST_CASE("project: legacy single-string field_names form") {
     const auto project = kicad::Project::parse(R"({"schematic": {"drawing": {"field_names": "legacy"}}})");
     REQUIRE_OK(project);
-    CHECK(std::get<std::string>(*project->schematic()->drawing->fieldNames) == "legacy");
+    CHECK(std::get<std::string>(*project->schematicSettings()->drawing->fieldNames) == "legacy");
     const auto json = project->toJson();
     REQUIRE_OK(json);
     CHECK((*json)["schematic"]["drawing"]["field_names"] == "legacy");

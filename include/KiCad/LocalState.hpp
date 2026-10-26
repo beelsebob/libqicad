@@ -62,11 +62,11 @@ namespace kicad {
 
         void setNetInspectorPanel(std::optional<Json> value) { _netInspectorPanel = std::move(value); }
 
-        [[nodiscard]] const std::optional<localState::GitSettings>& git() const noexcept { return _git; }
+        [[nodiscard]] const std::optional<localState::GitSettings>& gitSettings() const noexcept { return _gitSettings; }
 
-        [[nodiscard]] std::optional<localState::GitSettings>& git() noexcept { return _git; }
+        [[nodiscard]] std::optional<localState::GitSettings>& gitSettings() noexcept { return _gitSettings; }
 
-        void setGit(std::optional<localState::GitSettings> value) { _git = std::move(value); }
+        void setGitSettings(std::optional<localState::GitSettings> value) { _gitSettings = std::move(value); }
 
         [[nodiscard]] const Json& extra() const noexcept { return _extra; }
 
@@ -99,7 +99,7 @@ namespace kicad {
         std::optional<localState::ProjectState> _project;
         StringList _openJobsets;
         std::optional<Json> _netInspectorPanel;
-        std::optional<localState::GitSettings> _git;
+        std::optional<localState::GitSettings> _gitSettings;
         Json _extra = Json::object();
 
         friend struct detail::DocumentAccess;

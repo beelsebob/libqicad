@@ -1210,11 +1210,11 @@ namespace kicad::detail::pcb {
             root.add(std::move(v));
         }
         Encoder::generator(root, board.generator());
-        if (board.general()) {
+        if (board.generalSettings()) {
             List g("general");
-            e.optNumber(g, "thickness", board.general()->thickness);
-            Encoder::optBool(g, "legacy_teardrops", board.general()->legacyTeardrops);
-            Encoder::extra(g, board.general()->extra);
+            e.optNumber(g, "thickness", board.generalSettings()->thickness);
+            Encoder::optBool(g, "legacy_teardrops", board.generalSettings()->legacyTeardrops);
+            Encoder::extra(g, board.generalSettings()->extra);
             root.add(std::move(g));
         }
         if (board.paper()) {

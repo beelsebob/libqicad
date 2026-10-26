@@ -150,7 +150,7 @@ namespace kicad::detail {
         w.optional("project", v.project());
         w.optional("open_jobsets", v.openJobsets());
         w.optional("net_inspector_panel", v.netInspectorPanel());
-        w.optional("git", v.git());
+        w.optional("git", v.gitSettings());
         Json document = w.take();
         if (omitGit) {
             document.erase("git");

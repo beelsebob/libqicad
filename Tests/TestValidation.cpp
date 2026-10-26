@@ -142,14 +142,14 @@ TEST_CASE("validation: lenient mode collects diagnostics and preserves values") 
     const kicad::Project& p = result->value;
 
     // Invalid member: dropped from the typed field, preserved in `extra`.
-    CHECK(!p.schematic()->drawing->junctionSizeChoice.has_value());
-    CHECK(p.schematic()->drawing->extra.at("junction_size_choice") == "9");
-    CHECK_EQ(*p.schematic()->drawing->showDnpMarkers, true);
+    CHECK(!p.schematicSettings()->drawing->junctionSizeChoice.has_value());
+    CHECK(p.schematicSettings()->drawing->extra.at("junction_size_choice") == "9");
+    CHECK_EQ(*p.schematicSettings()->drawing->showDnpMarkers, true);
     // Element missing a required member: dropped.
     CHECK_EQ(p.netSettings()->classes.size(), 2U);
     CHECK(p.netSettings()->classes.at(1).extra.at("clearance") == "x");
     // Invalid primitive array element: dropped.
-    CHECK_EQ(p.board()->designSettings->trackWidths.size(), 2U);
+    CHECK_EQ(p.boardSettings()->designSettings->trackWidths.size(), 2U);
 
     // Strict writing refuses the preserved invalid values; lenient writing keeps them.
     const auto strict = p.serialize();
@@ -185,9 +185,9 @@ TEST_CASE("validation: writer rejects invalid models") {
     }
     {
         kicad::Project p;
-        p.board() = kicad::project::BoardSettings{};
-        p.board()->viewports = std::vector<kicad::project::Viewport>(1);
-        p.board()->viewports.at(0).x = std::numeric_limits<double>::quiet_NaN();
+        p.boardSettings() = kicad::project::BoardSettings{};
+        p.boardSettings()->viewports = std::vector<kicad::project::Viewport>(1);
+        p.boardSettings()->viewports.at(0).x = std::numeric_limits<double>::quiet_NaN();
         // Non-finite numbers cannot be written even leniently.
         const auto r = p.serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient});
         REQUIRE(!r);
@@ -223,10 +223,10 @@ TEST_CASE("validation: writer rejects invalid models") {
     }
     {
         kicad::Project p;
-        p.board() = kicad::project::BoardSettings{};
-        p.board()->designSettings = kicad::project::DesignSettings{};
-        p.board()->designSettings->rules = kicad::project::DesignRules{};
-        p.board()->designSettings->rules->minLimits["clearance"] = 0.1;
+        p.boardSettings() = kicad::project::BoardSettings{};
+        p.boardSettings()->designSettings = kicad::project::DesignSettings{};
+        p.boardSettings()->designSettings->rules = kicad::project::DesignRules{};
+        p.boardSettings()->designSettings->rules->minLimits["clearance"] = 0.1;
         const auto r = p.serialize();
         REQUIRE(!r);
         CHECK(r.error().code == kicad::ErrorCode::InvalidValue);
@@ -279,10 +279,10 @@ TEST_CASE("validation: values are not range-checked beyond the specification") {
                       "tuning_pattern_settings": {"diff_pair_defaults": {"corner_radius_percentage": 250}}}}
     })");
     REQUIRE_OK(project);
-    CHECK_EQ(*project->schematic()->subpartFirstId, 55296);
+    CHECK_EQ(*project->schematicSettings()->subpartFirstId, 55296);
     CHECK_EQ((project->_legacy().sheets())[0].uuid, kicad::Uuid("not-a-uuid"));
     // Numeric enumerations keep values outside the defined set.
-    CHECK(static_cast<std::int64_t>((*project->erc()->pinMap)[0][0]) == 3);
+    CHECK(static_cast<std::int64_t>((*project->ercSettings()->pinMap)[0][0]) == 3);
     CHECK(static_cast<std::int64_t>(*(project->tuningProfiles()->tuningProfilesImpedanceGeometric)[0].type) == 7);
     // The writer retains everything, including the root version.
     const auto json = project->toJson();

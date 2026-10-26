@@ -299,7 +299,7 @@ namespace {
         p.field("legacy_lib_dir", s._legacy.libraryDirectory);
         p.field("legacy_lib_list", s._legacy.libraryList);
         p.field("annotate_start_num", s.annotateStartNumber);
-        p.group("Annotation", s.annotation, [&](const kicad::project::AnnotationSettings& a) {
+        p.group("Annotation", s.annotationSettings, [&](const kicad::project::AnnotationSettings& a) {
             p.field("sort_order", a.sortOrder);
             p.field("method", a.method);
             p.unknown(a.extra);
@@ -670,7 +670,7 @@ namespace {
                 }
             });
         }
-        p.group("IPC-2581", b.ipc2581, [&](const kicad::project::Ipc2581Settings& i) {
+        p.group("IPC-2581", b.ipc2581Settings, [&](const kicad::project::Ipc2581Settings& i) {
             p.field("internal_id", i.internalId);
             p.field("mpn", i.manufacturerPartNumber);
             p.field("mfg", i.manufacturer);
@@ -685,7 +685,7 @@ namespace {
             p.field("custom_sections", i.customSections);
             p.unknown(i.extra);
         });
-        p.group("IDF export", b.idfExport, [&](const kicad::project::IdfExportSettings& i) {
+        p.group("IDF export", b.idfExportSettings, [&](const kicad::project::IdfExportSettings& i) {
             p.field("units", i.units);
             p.field("origin_mode", i.originMode);
             p.field("user_origin_x", i.userOriginX);
@@ -732,25 +732,25 @@ namespace {
             legacy("Legacy sheets", project._legacy().sheets());
             legacy("Legacy boards", project._legacy().boards());
             p.entries("Text variables", project.textVariables());
-            p.group("Libraries", project.libraries(), [&](const kicad::project::LibrarySettings& l) {
+            p.group("Libraries", project.librarySettings(), [&](const kicad::project::LibrarySettings& l) {
                 p.field("pinned_symbol_libs", l.pinnedSymbolLibraries);
                 p.field("pinned_footprint_libs", l.pinnedFootprintLibraries);
                 p.field("pinned_design_block_libs", l.pinnedDesignBlockLibraries);
                 p.unknown(l.extra);
             });
-            p.group("CvPcb", project.cvpcb(), [&](const kicad::project::CvpcbSettings& c) {
+            p.group("CvPcb", project.cvpcbSettings(), [&](const kicad::project::CvpcbSettings& c) {
                 p.field("equivalence_files", c.equivalenceFiles);
                 p.unknown(c.extra);
             });
-            p.group("Schematic", project.schematic(), [&](const kicad::project::SchematicSettings& s) { showSchematic(p, s); });
-            p.group("ERC", project.erc(), [&](const kicad::project::ErcSettings& e) { showErc(p, e); });
+            p.group("Schematic", project.schematicSettings(), [&](const kicad::project::SchematicSettings& s) { showSchematic(p, s); });
+            p.group("ERC", project.ercSettings(), [&](const kicad::project::ErcSettings& e) { showErc(p, e); });
             p.group("Net settings", project.netSettings(), [&](const kicad::project::NetSettings& n) { showNetSettings(p, n); });
             p.group("Component classes", project.componentClassSettings(),
                     [&](const kicad::project::ComponentClassSettings& c) { showComponentClasses(p, c); });
             p.group("Tuning profiles", project.tuningProfiles(), [&](const kicad::project::TuningProfiles& t) { showTuningProfiles(p, t); });
             p.field("time_domain_parameters (obsolete)", project._legacy().timeDomainParameters());
-            p.group("Board", project.board(), [&](const kicad::project::BoardSettings& b) { showBoard(p, b); });
-            p.group("PCB editor", project.pcbnew(), [&](const kicad::project::PcbnewSettings& s) { showPcbnew(p, s); });
+            p.group("Board", project.boardSettings(), [&](const kicad::project::BoardSettings& b) { showBoard(p, b); });
+            p.group("PCB editor", project.pcbnewSettings(), [&](const kicad::project::PcbnewSettings& s) { showPcbnew(p, s); });
             p.unknown(project.extra());
         });
     }
@@ -1478,7 +1478,7 @@ namespace {
                 std::format("format version: {}{}", b.version(),
                             b.version() != kicad::board::versions::current ? std::format(" (converted; written as {})", kicad::board::versions::current) : ""));
             p.field("generator", b.generator());
-            p.group("General", b.general(), [&](const kicad::board::GeneralSettings& g) {
+            p.group("General", b.generalSettings(), [&](const kicad::board::GeneralSettings& g) {
                 p.field("thickness", g.thickness, "mm");
                 p.field("legacy_teardrops", g.legacyTeardrops);
                 showVerbatim(p, g.extra);

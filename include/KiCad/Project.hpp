@@ -57,29 +57,29 @@ namespace kicad {
 
         void setTextVariables(std::optional<StringMap> value) { _textVariables = std::move(value); }
 
-        [[nodiscard]] const std::optional<project::LibrarySettings>& libraries() const noexcept { return _libraries; }
+        [[nodiscard]] const std::optional<project::LibrarySettings>& librarySettings() const noexcept { return _librarySettings; }
 
-        [[nodiscard]] std::optional<project::LibrarySettings>& libraries() noexcept { return _libraries; }
+        [[nodiscard]] std::optional<project::LibrarySettings>& librarySettings() noexcept { return _librarySettings; }
 
-        void setLibraries(std::optional<project::LibrarySettings> value) { _libraries = std::move(value); }
+        void setLibrarySettings(std::optional<project::LibrarySettings> value) { _librarySettings = std::move(value); }
 
-        [[nodiscard]] const std::optional<project::CvpcbSettings>& cvpcb() const noexcept { return _cvpcb; }
+        [[nodiscard]] const std::optional<project::CvpcbSettings>& cvpcbSettings() const noexcept { return _cvpcbSettings; }
 
-        [[nodiscard]] std::optional<project::CvpcbSettings>& cvpcb() noexcept { return _cvpcb; }
+        [[nodiscard]] std::optional<project::CvpcbSettings>& cvpcbSettings() noexcept { return _cvpcbSettings; }
 
-        void setCvpcb(std::optional<project::CvpcbSettings> value) { _cvpcb = std::move(value); }
+        void setCvpcbSettings(std::optional<project::CvpcbSettings> value) { _cvpcbSettings = std::move(value); }
 
-        [[nodiscard]] const std::optional<project::SchematicSettings>& schematic() const noexcept { return _schematic; }
+        [[nodiscard]] const std::optional<project::SchematicSettings>& schematicSettings() const noexcept { return _schematicSettings; }
 
-        [[nodiscard]] std::optional<project::SchematicSettings>& schematic() noexcept { return _schematic; }
+        [[nodiscard]] std::optional<project::SchematicSettings>& schematicSettings() noexcept { return _schematicSettings; }
 
-        void setSchematic(std::optional<project::SchematicSettings> value) { _schematic = std::move(value); }
+        void setSchematicSettings(std::optional<project::SchematicSettings> value) { _schematicSettings = std::move(value); }
 
-        [[nodiscard]] const std::optional<project::ErcSettings>& erc() const noexcept { return _erc; }
+        [[nodiscard]] const std::optional<project::ErcSettings>& ercSettings() const noexcept { return _ercSettings; }
 
-        [[nodiscard]] std::optional<project::ErcSettings>& erc() noexcept { return _erc; }
+        [[nodiscard]] std::optional<project::ErcSettings>& ercSettings() noexcept { return _ercSettings; }
 
-        void setErc(std::optional<project::ErcSettings> value) { _erc = std::move(value); }
+        void setErcSettings(std::optional<project::ErcSettings> value) { _ercSettings = std::move(value); }
 
         [[nodiscard]] const std::optional<project::NetSettings>& netSettings() const noexcept { return _netSettings; }
 
@@ -99,17 +99,17 @@ namespace kicad {
 
         void setTuningProfiles(std::optional<project::TuningProfiles> value) { _tuningProfiles = std::move(value); }
 
-        [[nodiscard]] const std::optional<project::BoardSettings>& board() const noexcept { return _board; }
+        [[nodiscard]] const std::optional<project::BoardSettings>& boardSettings() const noexcept { return _boardSettings; }
 
-        [[nodiscard]] std::optional<project::BoardSettings>& board() noexcept { return _board; }
+        [[nodiscard]] std::optional<project::BoardSettings>& boardSettings() noexcept { return _boardSettings; }
 
-        void setBoard(std::optional<project::BoardSettings> value) { _board = std::move(value); }
+        void setBoardSettings(std::optional<project::BoardSettings> value) { _boardSettings = std::move(value); }
 
-        [[nodiscard]] const std::optional<project::PcbnewSettings>& pcbnew() const noexcept { return _pcbnew; }
+        [[nodiscard]] const std::optional<project::PcbnewSettings>& pcbnewSettings() const noexcept { return _pcbnewSettings; }
 
-        [[nodiscard]] std::optional<project::PcbnewSettings>& pcbnew() noexcept { return _pcbnew; }
+        [[nodiscard]] std::optional<project::PcbnewSettings>& pcbnewSettings() noexcept { return _pcbnewSettings; }
 
-        void setPcbnew(std::optional<project::PcbnewSettings> value) { _pcbnew = std::move(value); }
+        void setPcbnewSettings(std::optional<project::PcbnewSettings> value) { _pcbnewSettings = std::move(value); }
 
         [[nodiscard]] const Json& extra() const noexcept { return _extra; }
 
@@ -159,15 +159,15 @@ namespace kicad {
 
         std::optional<Metadata> _metadata;
         std::optional<StringMap> _textVariables;
-        std::optional<project::LibrarySettings> _libraries;
-        std::optional<project::CvpcbSettings> _cvpcb;
-        std::optional<project::SchematicSettings> _schematic;
-        std::optional<project::ErcSettings> _erc;
+        std::optional<project::LibrarySettings> _librarySettings;
+        std::optional<project::CvpcbSettings> _cvpcbSettings;
+        std::optional<project::SchematicSettings> _schematicSettings;
+        std::optional<project::ErcSettings> _ercSettings;
         std::optional<project::NetSettings> _netSettings;
         std::optional<project::ComponentClassSettings> _componentClassSettings;
         std::optional<project::TuningProfiles> _tuningProfiles;
-        std::optional<project::BoardSettings> _board;
-        std::optional<project::PcbnewSettings> _pcbnew;
+        std::optional<project::BoardSettings> _boardSettings;
+        std::optional<project::PcbnewSettings> _pcbnewSettings;
         Json _extra = Json::object();
 
         project::Legacy _legacyFields;
