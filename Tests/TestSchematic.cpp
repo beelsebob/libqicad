@@ -91,7 +91,6 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     CHECK_EQ(*s.rootSheetId(), kicad::Uuid("a0000000-0000-4000-8000-000000000001"));
     CHECK_EQ(s.paper()->name, std::string("A4"));
     CHECK_EQ(*s.embeddedFonts(), false);
-    CHECK(s.upgradeBlockers().empty());
 
     // Library cache.
     REQUIRE(!s.librarySymbols().empty() && s.librarySymbols().size() == 1U);
@@ -401,7 +400,6 @@ namespace {
             test::fail(__FILE__, __LINE__, s.error().message);
             return std::nullopt;
         }
-        CHECK(s->upgradeBlockers().empty());
         return all_of<kicad::schematic::Image>(s->items()).at(0).scale;
     }
 
@@ -439,7 +437,6 @@ TEST_CASE("schematic: image scales are converted to keep the displayed size") {
     // fixture image is a truncated PNG, so its scale is kept.
     const auto old = kicad::Schematic::parse(fixture("full.kicad_sch").replace(fixture("full.kicad_sch").find("(version 20261015)"), 18, "(version 20210701)"));
     REQUIRE_OK(old);
-    CHECK(old->upgradeBlockers().empty());
     CHECK_EQ(*all_of<kicad::schematic::Image>(old->items()).at(0).scale, 1.5);
     CHECK(old->validate().empty());
     const auto written = old->serialize();
@@ -551,7 +548,6 @@ TEST_CASE("schematic: legacy symbol_instances move into each symbol") {
     const auto read = kicad::Schematic::parse(text, kicad::ReadOptions{.projectName = "proj"});
     REQUIRE_OK(read);
     const kicad::Schematic& s = read->value;
-    CHECK(s.upgradeBlockers().empty());
     const auto symbol = all_of<kicad::schematic::SymbolInstance>(s.items()).at(0);
     REQUIRE(!symbol.instances.empty() && symbol.instances.size() == 1U);
     CHECK_EQ(symbol.instances.at(0).name, std::string("proj"));
@@ -583,7 +579,6 @@ TEST_CASE("schematic: legacy symbol_instances move into each symbol") {
     // A current file keeps its store as it is.
     const auto current = kicad::Schematic::parse(sch(symbolWithUuid(SYM) + "(symbol_instances (path \"/" + SYM + "\" (reference \"R1\")))"));
     REQUIRE_OK(current);
-    CHECK(current->upgradeBlockers().empty());
     CHECK_EQ(current->_legacy().symbolInstances().size(), 1U);
     CHECK(all_of<kicad::schematic::SymbolInstance>(current->items()).at(0).instances.empty());
 }
@@ -655,7 +650,6 @@ TEST_CASE("schematic: variant in_bom is inverted before 20260306") {
     };
     const auto old = kicad::Schematic::parse(sch(body, "20260101"));
     REQUIRE_OK(old);
-    CHECK(old->upgradeBlockers().empty());
     const auto v = variantOf(*old);
     // in_bom inverted; dnp and symbol_override kept.
     CHECK_EQ(v.name, std::string("A"));

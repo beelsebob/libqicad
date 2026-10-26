@@ -7,10 +7,7 @@
 // Comments, so a read/write cycle loses nothing.
 //
 // Libraries are always written in the current format (symbolLibrary::versions::current)
-// and older files are converted while they are read.  A conversion that cannot
-// be carried out would be recorded in `SymbolLibrary::upgradeBlockers`, making
-// writing fail with ErrorCode::ConversionRefused; every conversion the
-// specification currently requires is implemented, so the list stays empty.
+// and older files are converted while they are read.
 //
 // Names are local: a qualified `Lib:Part` is read as `Part`.  Derived symbols
 // keep their `extends` relationship: inherited bodies, pins and fields are
@@ -77,15 +74,6 @@ namespace kicad {
 
         void setSymbols(std::vector<symbolLibrary::Entry> value) { _symbols = std::move(value); }
 
-        /// Conversions an older file needs that cannot be carried out.  While
-        /// non-empty the library cannot be written; an application that has
-        /// resolved them itself may clear the list.
-        [[nodiscard]] const std::vector<Error>& upgradeBlockers() const noexcept { return _upgradeBlockers; }
-
-        [[nodiscard]] std::vector<Error>& upgradeBlockers() noexcept { return _upgradeBlockers; }
-
-        void setUpgradeBlockers(std::vector<Error> value) { _upgradeBlockers = std::move(value); }
-
         /// The typed symbol with this name, or nullptr.
         [[nodiscard]] const Symbol* find(std::string_view name) const;
         [[nodiscard]] Symbol* find(std::string_view name);
@@ -99,10 +87,8 @@ namespace kicad {
 
         // --- reading and writing --------------------------------------------------
         //
-        // Versions up to symbolLibrary::versions::current are read, older ones converted where
-        // the specification defines a conversion (conversions it requires but does
-        // not define are recorded in SymbolLibrary::upgradeBlockers, which make
-        // writing fail).  A newer version fails strictly and is read with a
+        // Versions up to symbolLibrary::versions::current are read and older ones
+        // converted.  A newer version fails strictly and is read with a
         // diagnostic in lenient mode.  Writing always declares symbolLibrary::versions::current.
 
         [[nodiscard]] static Result<SymbolLibrary> parse(std::string_view text);
@@ -131,7 +117,7 @@ namespace kicad {
         /// symbolLibraryMemberFileName.  Comments and kept material between
         /// symbols go with the symbol that follows them (after the last symbol, with
         /// that one), comments outside the root with the first and last members, and
-        /// the version and upgrade blockers with every member.  Refused, with
+        /// the version with every member.  Refused, with
         /// ErrorCode::DuplicateEntry, when two symbols map to the same file name,
         /// and with ErrorCode::ConversionRefused when the library holds kept
         /// material but no symbol to store it with.
@@ -145,7 +131,6 @@ namespace kicad {
         std::int64_t _version = symbolLibrary::versions::current;
         std::optional<Generator> _generator;
         std::vector<symbolLibrary::Entry> _symbols;
-        std::vector<Error> _upgradeBlockers;
 
         symbolLibrary::Legacy _legacyFields;
 

@@ -2439,7 +2439,6 @@ namespace kicad::detail::sch {
         }
         // Instance stores are moved once the root UUID is known.
         upgradeInstances(c, s);
-        s.upgradeBlockers() = std::move(c.blockers);
         return s;
     }
 
@@ -2567,7 +2566,6 @@ namespace kicad::detail::sch {
         if (c.pc.failed()) {
             return std::nullopt;
         }
-        library.upgradeBlockers() = std::move(c.blockers);
         return library;
     }
 

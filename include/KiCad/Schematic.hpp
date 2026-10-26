@@ -7,10 +7,7 @@
 // objects keep unrecognised members in `extra`.
 //
 // Schematics are always written in the current format (schematic::versions::current)
-// and older files are converted while they are read.  A conversion that cannot
-// be carried out would be recorded in `Schematic::upgradeBlockers`, making
-// writing fail with ErrorCode::ConversionRefused; every conversion the
-// specification currently requires is implemented, so the list stays empty.
+// and older files are converted while they are read.
 #pragma once
 
 #include <cstdint>
@@ -122,15 +119,6 @@ namespace kicad {
 
         void setEmbeddedFiles(std::vector<EmbeddedFileEntry> value) { _embeddedFiles = std::move(value); }
 
-        /// Conversions an older file needs that cannot be carried out.  While
-        /// non-empty the schematic cannot be written; an application that has
-        /// resolved them itself may clear the list.
-        [[nodiscard]] const std::vector<Error>& upgradeBlockers() const noexcept { return _upgradeBlockers; }
-
-        [[nodiscard]] std::vector<Error>& upgradeBlockers() noexcept { return _upgradeBlockers; }
-
-        void setUpgradeBlockers(std::vector<Error> value) { _upgradeBlockers = std::move(value); }
-
         /// Members kept only for older files: read and written back as the
         /// format requires, but not to be created by new code.  The leading
         /// underscore marks them as legacy.
@@ -174,7 +162,6 @@ namespace kicad {
         std::vector<schematic::SheetInstance> _sheetInstances;
         std::optional<bool> _embeddedFonts;
         std::vector<EmbeddedFileEntry> _embeddedFiles;
-        std::vector<Error> _upgradeBlockers;
 
         schematic::Legacy _legacyFields;
 

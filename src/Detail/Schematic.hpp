@@ -30,10 +30,6 @@ namespace kicad::detail::sch {
         /// `extends` parent the file does not define before the symbol may be in
         /// another member, so it is resolved by the directory reader instead.
         bool directoryMember = false;
-        /// Conversions found while upgrading an older file that cannot be done
-        /// (none of the specified conversions currently refuses; a degenerate
-        /// legacy arc is dropped instead).
-        std::vector<Error> blockers;
     };
 
     /// Bind a `(kicad_sch ...)` tree.  Returns std::nullopt only after reporting.

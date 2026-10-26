@@ -544,9 +544,8 @@ specification still needs.
     resolution. A missing scale counts as 1, and a converted scale of exactly 1
     is omitted. An image neither library can read keeps its stored scale.
 
-  Every conversion the specification requires is implemented, so
-  `Schematic::upgradeBlockers` stays empty and old files write in the
-  current format.
+  Every conversion the specification requires is implemented, so old files
+  write in the current format.
 * **Writer policy:** the version is always 20261015. Labels, placed symbols and
   library pins must have cardinal angles; non-cardinal angles are kept on read
   but rejected by strict writing.
@@ -639,8 +638,6 @@ if (const kicad::Symbol* r = library->find("R"))
     again (an exact half away from zero), and is at least two units;
   - a historical `(host eeschema [VERSION])` is kept in
     `SymbolLibrary::_legacy().host()` but not written.
-* **Refused conversions:** none. Every conversion the specification requires
-  is implemented, so `SymbolLibrary::upgradeBlockers` stays empty.
 * **Writer policy:** always version 20261015, `generator` (and, when this
   library is the producer, `generator_version`), symbols in model order,
   names and strings quoted, keywords bare, `yes`/`no` booleans; footprint
