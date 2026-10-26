@@ -191,12 +191,6 @@ could only be read in part are reported and not written):
     `(xy 0 0)` on one line, and a leaf too wide for a line (encoded data
     chunks, long lists of references) one atom per line.
   - `normalize = true` asks for an explicit reformat to that canonical text.
-* **UUIDs** are shared vocabulary (`KiCad/Common.hpp`): every UUID in a model
-  (object identities, group members, jobset ids) is a `kicad::Uuid`, which
-  holds the text exactly as read; `newUuid()` makes a version-4 one and
-  `Uuid::isCanonical()` (or `isCanonicalUuid()` on raw text) checks the
-  lower-case 8-4-4-4-12 shape. UUID text is otherwise opaque and compared byte
-  for byte. Instance paths (`/UUID/UUID...`) remain strings.
 * No raw pointers or manual memory management.
 
 ## Specification status
