@@ -60,23 +60,25 @@ old schematics keep their stored scale). The library installs a CMake package:
 ```cpp
 #include <KiCad/KiCad.hpp>
 
-kicad::Result<kicad::Project> project = kicad::Project::read("board.kicad_pro");
+using namespace kicad;
+
+Result<Project> project = Project::read("board.kicad_pro");
 if (!project) {
-    std::println("{}: {}", kicad::toString(project.error().code), project.error().message);
+    std::println("{}: {}", toString(project.error().code), project.error().message);
     return;
 }
-if (const std::optional<kicad::project::NetSettings>& netSettings = project->netSettings()) {
-    for (const kicad::project::NetClass& netClass : netSettings->classes) {
+if (const std::optional<project::NetSettings>& netSettings = project->netSettings()) {
+    for (const project::NetClass& netClass : netSettings->classes) {
         std::println("{} clearance={}", netClass.name, netClass.clearance.value_or(0.0));
     }
 }
 
-std::optional<kicad::StringMap>& textVariables = project->textVariables();
+std::optional<StringMap>& textVariables = project->textVariables();
 if (!textVariables) {
     textVariables.emplace();
 }
 (*textVariables)["REV"] = "C";
-if (kicad::Result<void> written = project->write("board.kicad_pro"); !written) {
+if (Result<void> written = project->write("board.kicad_pro"); !written) {
     // written.error()
 }
 ```
@@ -84,10 +86,10 @@ if (kicad::Result<void> written = project->write("board.kicad_pro"); !written) {
 Boards work the same way:
 
 ```cpp
-kicad::Result<kicad::Board> board = kicad::Board::read("board.kicad_pcb");
-for (const kicad::board::Item& item : board->items()) {
-    if (std::holds_alternative<kicad::board::Via>(item)) {  // typed objects...
-        const kicad::board::Via& via = std::get<kicad::board::Via>(item);
+Result<Board> board = Board::read("board.kicad_pcb");
+for (const board::Item& item : board->items()) {
+    if (std::holds_alternative<board::Via>(item)) {  // typed objects...
+        const board::Via& via = std::get<board::Via>(item);
         std::println("via at {} {}", via.at.x(), via.at.y());
     }
 }
