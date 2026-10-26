@@ -546,7 +546,7 @@ namespace kicad::detail::pcb {
                 }
                 optBool(l, "locked", instance.locked);
                 optBool(l, "placed", instance.placed);
-                optString(l, "descr", f.descr());
+                optString(l, "descr", f.description());
                 optString(l, "tags", f.tags());
                 optString(l, "path", instance.path);
                 optString(l, "sheetname", instance.sheetname);

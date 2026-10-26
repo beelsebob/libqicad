@@ -74,7 +74,7 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     CHECK_EQ(footprint.libraryId(), std::string("SOIC-8_Test"));
     CHECK_EQ(*footprint.version(), std::int64_t{20260206});
     CHECK_EQ(footprint.generator()->name, std::string("pcbnew"));
-    CHECK_EQ(*footprint.descr(), std::string("SOIC, 8 pins, \"test\" footprint"));
+    CHECK_EQ(*footprint.description(), std::string("SOIC, 8 pins, \"test\" footprint"));
     CHECK((footprint.attributes() == kicad::StringList{"smd", "exclude_from_bom"}));
     CHECK((footprint.privateLayers() == kicad::StringList{"User.1"}));
     CHECK((footprint.netTiePadGroups() == kicad::StringList{"1,2"}));

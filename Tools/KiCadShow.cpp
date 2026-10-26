@@ -1335,7 +1335,7 @@ namespace {
                 p.field("locked", placed->locked);
                 p.field("placed", placed->placed);
             }
-            p.field("descr", f.descr());
+            p.field("descr", f.description());
             p.field("tags", f.tags());
             if (placed != nullptr) {
                 p.field("path", placed->path);

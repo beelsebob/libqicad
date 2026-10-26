@@ -1802,7 +1802,7 @@ namespace kicad::detail::pcb {
             });
             m.boolean("locked", instance.locked, /*legacy=*/true);
             m.boolean("placed", instance.placed, /*legacy=*/true);
-            m.string("descr", f.descr());
+            m.string("descr", f.description());
             m.string("tags", f.tags());
             m.string("path", instance.path);
             m.string("sheetname", instance.sheetname);

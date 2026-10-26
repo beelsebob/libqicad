@@ -65,9 +65,9 @@ namespace kicad {
 
         void setGenerator(std::optional<Generator> value) { _generator = std::move(value); }
 
-        [[nodiscard]] const std::optional<std::string>& descr() const noexcept { return _description; }
+        [[nodiscard]] const std::optional<std::string>& description() const noexcept { return _description; }
 
-        [[nodiscard]] std::optional<std::string>& descr() noexcept { return _description; }
+        [[nodiscard]] std::optional<std::string>& description() noexcept { return _description; }
 
         void setDescription(std::optional<std::string> value) { _description = std::move(value); }
 

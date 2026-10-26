@@ -251,9 +251,9 @@ TEST_CASE("footprint library: writing an item") {
     CHECK_EQ(reread->find("New.Part")->file.libraryId(), std::string("New.Part"));
 
     // Saving again replaces only that member.
-    file->descr() = "updated";
+    file->description() = "updated";
     REQUIRE_OK(file->writeToLibrary(temporaryLibrary.path(), "New.Part"));
-    CHECK(kicad::FootprintLibrary::readItem(temporaryLibrary.path(), "New.Part")->descr() == "updated");
+    CHECK(kicad::FootprintLibrary::readItem(temporaryLibrary.path(), "New.Part")->description() == "updated");
     CHECK_EQ(readFile(temporaryLibrary.path() / "Other.kicad_mod"), otherBefore);
     CHECK(entries(temporaryLibrary.path()).size() == 3);
 }
