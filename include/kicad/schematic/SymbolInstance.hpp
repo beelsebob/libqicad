@@ -35,18 +35,18 @@ namespace kicad::schematic {
     /// (kicad::Symbol) by `lib_id`.  In current files `unit`, `body_style`, the five
     /// assembly flags and `uuid` are required; the angle must be cardinal.
     struct SymbolInstance {
-        std::optional<std::string> libName;
-        std::string libId;
+        std::optional<std::string> libraryName;
+        std::string libraryId;
         Placement at;
         /// 0 selects common artwork.
         std::optional<std::int64_t> unit;
         /// 1 is normal, 2 the De Morgan alternative when present.
         std::optional<std::int64_t> bodyStyle;
         std::optional<Mirror> mirror;
-        std::optional<bool> excludeFromSim;
+        std::optional<bool> excludeFromSimulation;
         std::optional<bool> inBom;
         std::optional<bool> onBoard;
-        std::optional<bool> inPosFiles;
+        std::optional<bool> inPositionFiles;
         std::optional<bool> dnp;
         std::optional<bool> fieldsAutoplaced;
         std::optional<Uuid> uuid;

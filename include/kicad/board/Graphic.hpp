@@ -30,19 +30,19 @@ namespace kicad::board {
 
     enum class GraphicShape {
         Line,
-        Rect,
+        Rectangle,
         Circle,
         Arc,
-        Poly,
+        Polygon,
         Curve,
         Ellipse,
         EllipseArc
     };
 
     /// A graphic primitive.  Required members by shape:
-    ///   Line: start, end            Rect: start, end (radius optional)
+    ///   Line: start, end            Rectangle: start, end (radius optional)
     ///   Circle: center, end         Arc: start, mid, end
-    ///   Poly: pts                   Curve: pts with exactly four xy points
+    ///   Polygon: pts                   Curve: pts with exactly four xy points
     ///   Ellipse: center, major_radius, minor_radius, rotation_angle
     ///   EllipseArc: as Ellipse plus start_angle and end_angle
     struct Graphic {
@@ -52,7 +52,7 @@ namespace kicad::board {
         std::optional<Point> end;
         std::optional<Point> center;
         std::optional<double> radius;
-        std::vector<PathElement> pts;
+        std::vector<PathElement> points;
         std::optional<double> majorRadius;
         std::optional<double> minorRadius;
         std::optional<double> rotationAngle;
@@ -65,7 +65,7 @@ namespace kicad::board {
         /// (refused by the written format).
         std::optional<LineEnding> startShape;
         std::optional<LineEnding> endShape;
-        std::optional<NetRef> net;
+        std::optional<NetReference> net;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
         Extra extra;

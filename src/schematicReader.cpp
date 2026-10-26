@@ -42,7 +42,7 @@ namespace kicad {
 
     std::optional<std::pair<std::int64_t, std::int64_t>> schematic::bodyUnitAndStyle(const Symbol& symbol, const schematic::SymbolBody& body) {
         // LIBRARY-ID_UNIT_STYLE with decimal UNIT and STYLE.
-        const std::string prefix = symbol.libId() + "_";
+        const std::string prefix = symbol.libraryId() + "_";
         if (!body.name.starts_with(prefix)) {
             return std::nullopt;
         }
@@ -201,7 +201,7 @@ namespace kicad::detail::sch {
             m.invalidate();
         }
 
-        std::optional<schematic::Fill> schFill(Ctx& c, const List& l, const std::string& path) {
+        std::optional<schematic::Fill> schematicFill(Ctx& c, const List& l, const std::string& path) {
             schematic::Fill f;
             Members m(c, l, path);
             m.on("type", [&](const List& t, const std::string& at) {
@@ -275,7 +275,7 @@ namespace kicad::detail::sch {
 
         void fillMember(Ctx& c, Members& m, std::optional<schematic::Fill>& out) {
             m.on("fill", [&c, &out](const List& s, const std::string& at) {
-                out = schFill(c, s, at);
+                out = schematicFill(c, s, at);
                 return out.has_value();
             });
         }
@@ -300,7 +300,7 @@ namespace kicad::detail::sch {
         /// The assembly/simulation booleans, always explicit yes/no.
         template <class T>
         void assemblyFlags(Members& m, T& t) {
-            m.boolean("exclude_from_sim", t.excludeFromSim, /*legacy=*/false);
+            m.boolean("exclude_from_sim", t.excludeFromSimulation, /*legacy=*/false);
             m.boolean("in_bom", t.inBom, /*legacy=*/false);
             m.boolean("on_board", t.onBoard, /*legacy=*/false);
             m.boolean("dnp", t.dnp, /*legacy=*/false);
@@ -370,8 +370,8 @@ namespace kicad::detail::sch {
             return std::nullopt;
         }
 
-        std::size_t xyCount(const std::vector<PathElement>& pts) {
-            return static_cast<std::size_t>(std::ranges::count_if(pts, [](const PathElement& e) { return std::holds_alternative<Point>(e); }));
+        std::size_t xyCount(const std::vector<PathElement>& points) {
+            return static_cast<std::size_t>(std::ranges::count_if(points, [](const PathElement& e) { return std::holds_alternative<Point>(e); }));
         }
 
         std::optional<schematic::Graphic> graphic(Ctx& c, const List& l, const std::string& path, schematic::Shape shape, Context _where) {
@@ -385,7 +385,7 @@ namespace kicad::detail::sch {
                     return out.has_value();
                 });
             };
-            m.on("pts", [&](const List& p, const std::string& at) { return assign(g.pts, pts(c, p, at)); });
+            m.on("pts", [&](const List& p, const std::string& at) { return assign(g.points, points(c, p, at)); });
             pointMember("start", g.start);
             pointMember("mid", g.mid);
             pointMember("end", g.end);
@@ -413,14 +413,14 @@ namespace kicad::detail::sch {
             switch (shape) {
                 case schematic::Shape::Polyline:
                     m.require("pts");
-                    if (!g.pts.empty() && xyCount(g.pts) < 2) {
+                    if (!g.points.empty() && xyCount(g.points) < 2) {
                         c.pc.report(ErrorCode::InvalidDimensions, where(path, l.position), "a polyline needs two or more points");
                         m.invalidate();
                     }
                     break;
                 case schematic::Shape::Bezier:
                     m.require("pts");
-                    if (!g.pts.empty() && xyCount(g.pts) != 4) {
+                    if (!g.points.empty() && xyCount(g.points) != 4) {
                         c.pc.report(ErrorCode::InvalidDimensions, where(path, l.position), "a bezier has exactly four points (start, two controls, end)");
                         m.invalidate();
                     }
@@ -465,7 +465,7 @@ namespace kicad::detail::sch {
             w.bus = l.head == "bus";
             Members m(c, l, path);
             m.on("pts", [&](const List& p, const std::string& at) {
-                auto v = pts(c, p, at);
+                auto v = points(c, p, at);
                 if (!v) {
                     return false;
                 }
@@ -474,7 +474,7 @@ namespace kicad::detail::sch {
                                 "a " + l.head + " needs two xy points, found " + std::to_string(xyCount(*v)));
                     return false;
                 }
-                w.pts = std::move(*v);
+                w.points = std::move(*v);
                 return true;
             });
             strokeMember(c, m, w.stroke);
@@ -595,7 +595,7 @@ namespace kicad::detail::sch {
             const bool shaped =
                 kind == schematic::TextKind::GlobalLabel || kind == schematic::TextKind::HierarchicalLabel || kind == schematic::TextKind::DirectiveLabel;
             Members m(c, l, path);
-            m.boolean("exclude_from_sim", t.excludeFromSim, /*legacy=*/false);
+            m.boolean("exclude_from_sim", t.excludeFromSimulation, /*legacy=*/false);
             atMember(c, m, t.at, withAngle);
             if (shaped) {
                 m.on("shape", [&](const List& s, const std::string& at) {
@@ -638,7 +638,7 @@ namespace kicad::detail::sch {
         /// legacy form has no rotation), size = end - start.
         template <class T>
         void boxMembers(Ctx& c, Members& m, T& b, std::optional<Point>& legacyStart, std::optional<Point>& legacyEnd) {
-            m.boolean("exclude_from_sim", b.excludeFromSim, /*legacy=*/false);
+            m.boolean("exclude_from_sim", b.excludeFromSimulation, /*legacy=*/false);
             atMember(c, m, b.at, withAngle);
             sizeMember(c, m, b.size);
             marginsMember(c, m, b.margins);
@@ -947,10 +947,10 @@ namespace kicad::detail::sch {
             Members m(c, l, path);
             m.string("name", name);
             m.boolean("dnp", v.dnp, /*legacy=*/false);
-            m.boolean("exclude_from_sim", v.excludeFromSim, /*legacy=*/false);
+            m.boolean("exclude_from_sim", v.excludeFromSimulation, /*legacy=*/false);
             m.boolean("in_bom", v.inBom, /*legacy=*/false);
             m.boolean("on_board", v.onBoard, /*legacy=*/false);
-            m.boolean("in_pos_files", v.inPosFiles, /*legacy=*/false);
+            m.boolean("in_pos_files", v.inPositionFiles, /*legacy=*/false);
             m.on(
                 "field",
                 [&](const List& f, const std::string& at) {
@@ -1139,11 +1139,11 @@ namespace kicad::detail::sch {
         std::optional<schematic::SymbolInstance> symbol(Ctx& c, const List& l, const std::string& path) {
             schematic::SymbolInstance s;
             Members m(c, l, path);
-            m.string("lib_name", s.libName);
+            m.string("lib_name", s.libraryName);
             m.on("lib_id", [&](const List& v, const std::string& at) {
                 auto id = singleString(c, v, at);
                 if (id) {
-                    s.libId = std::move(*id);
+                    s.libraryId = std::move(*id);
                 }
                 return id.has_value();
             });
@@ -1171,7 +1171,7 @@ namespace kicad::detail::sch {
                 return true;
             });
             assemblyFlags(m, s);
-            m.boolean("in_pos_files", s.inPosFiles, /*legacy=*/false);
+            m.boolean("in_pos_files", s.inPositionFiles, /*legacy=*/false);
             m.boolean("fields_autoplaced", s.fieldsAutoplaced, /*legacy=*/true);
             m.uuid(s.uuid);
             propertyMembers(c, m, s.properties);
@@ -1380,11 +1380,11 @@ namespace kicad::detail::sch {
             return out;
         }
 
-        std::optional<schematic::LibPin> libPin(Ctx& c, const List& l, const std::string& path) {
+        std::optional<schematic::LibraryPin> libraryPin(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "an electrical type") || !positional(c, l, path, 1, "a graphical style")) {
                 return std::nullopt;
             }
-            schematic::LibPin pin;
+            schematic::LibraryPin pin;
             const auto type = pinType(c, l.args[0], path);
             const auto style = pinStyle(c, l.args[1], path);
             if (!type || !style) {
@@ -1617,7 +1617,7 @@ namespace kicad::detail::sch {
             m.on(
                 "pin",
                 [&c, &items](const List& v, const std::string& at) {
-                    bindItem<Item, schematic::LibPin>(c, items, Node(v), [&] { return libPin(c, v, at); });
+                    bindItem<Item, schematic::LibraryPin>(c, items, Node(v), [&] { return libraryPin(c, v, at); });
                     return true;
                 },
                 true);
@@ -1790,21 +1790,21 @@ namespace kicad::detail::sch {
             return false;
         }
 
-        std::optional<Symbol> libSymbol(Ctx& c, const List& l, const std::string& path) {
+        std::optional<Symbol> librarySymbol(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "a library identifier")) {
                 return std::nullopt;
             }
             Symbol s;
-            s.libId() = symbolName(c, l.args[0].atom().value);
+            s.libraryId() = symbolName(c, l.args[0].atom().value);
             // A library reads a qualified `Lib:Part` as its local name `Part`; `Lib:`
             // is an external lookup nickname.  Bodies named after the qualified name
             // are renamed with it.
             std::string qualified;
-            if (const auto colon = s.libId().find(':'); c.library && colon != std::string::npos) {
-                qualified = s.libId();
-                s.libId().erase(0, colon + 1);
+            if (const auto colon = s.libraryId().find(':'); c.library && colon != std::string::npos) {
+                qualified = s.libraryId();
+                s.libraryId().erase(0, colon + 1);
             }
-            if (c.library && !checkSymbolName(c, s.libId(), "symbol name", l, path)) {
+            if (c.library && !checkSymbolName(c, s.libraryId(), "symbol name", l, path)) {
                 return std::nullopt;
             }
             const bool derived = c.library && childIndex(l, "extends").has_value();
@@ -1828,10 +1828,10 @@ namespace kicad::detail::sch {
                 true);
             // The assembly and simulation flags have their ordinary meaning on a
             // derived symbol too.
-            m.boolean("exclude_from_sim", s.excludeFromSim(), /*legacy=*/false);
+            m.boolean("exclude_from_sim", s.excludeFromSimulation(), /*legacy=*/false);
             m.boolean("in_bom", s.inBom(), /*legacy=*/false);
             m.boolean("on_board", s.onBoard(), /*legacy=*/false);
-            m.boolean("in_pos_files", s.inPosFiles(), /*legacy=*/false);
+            m.boolean("in_pos_files", s.inPositionFiles(), /*legacy=*/false);
             std::vector<schematic::SymbolBodyItem> rootItems;
             if (c.library) {
                 libraryMembers(c, m, s, derived);
@@ -1911,7 +1911,7 @@ namespace kicad::detail::sch {
                 for (auto& item : s.items()) {
                     if (auto* b = std::get_if<schematic::SymbolBody>(&item); b && b->name.starts_with(qualified + "_")) {
                         schematic::SymbolBody renamed = *b;
-                        renamed.name = s.libId() + b->name.substr(qualified.size());
+                        renamed.name = s.libraryId() + b->name.substr(qualified.size());
                         if (schematic::bodyUnitAndStyle(s, renamed)) {
                             b->name = std::move(renamed.name);
                         }
@@ -1922,7 +1922,7 @@ namespace kicad::detail::sch {
             // libraries and caches: they move into that body (created after the
             // others when missing).
             if (!rootItems.empty()) {
-                const std::string name = s.libId() + "_1_1";
+                const std::string name = s.libraryId() + "_1_1";
                 auto it = std::ranges::find_if(s.items(), [&](const schematic::SymbolItem& item) {
                     const auto* b = std::get_if<schematic::SymbolBody>(&item);
                     return b != nullptr && b->name == name;
@@ -1949,7 +1949,7 @@ namespace kicad::detail::sch {
             return s;
         }
 
-        std::optional<std::vector<schematic::LibraryEntry>> libSymbols(Ctx& c, const List& l, const std::string& path) {
+        std::optional<std::vector<schematic::LibraryEntry>> librarySymbols(Ctx& c, const List& l, const std::string& path) {
             std::vector<schematic::LibraryEntry> out;
             std::set<std::string> ids;
             std::size_t index = 0;
@@ -1962,15 +1962,15 @@ namespace kicad::detail::sch {
                     continue;
                 }
                 const std::string at = path + "/symbol[" + std::to_string(index++) + "]";
-                auto s = libSymbol(c, n.list(), at);
+                auto s = librarySymbol(c, n.list(), at);
                 if (!s) {
                     if (!c.pc.failed()) {
                         out.push_back(keptAs<schematic::LibraryEntry>(n));
                     }
                     continue;
                 }
-                if (!ids.insert(s->libId()).second) {
-                    c.pc.report(ErrorCode::DuplicateEntry, where(at, n.position()), "library symbol \"" + s->libId() + "\" is defined more than once");
+                if (!ids.insert(s->libraryId()).second) {
+                    c.pc.report(ErrorCode::DuplicateEntry, where(at, n.position()), "library symbol \"" + s->libraryId() + "\" is defined more than once");
                     out.push_back(keptAs<schematic::LibraryEntry>(n));
                     continue;
                 }
@@ -2220,9 +2220,9 @@ namespace kicad::detail::sch {
             if (!rendered) {
                 return;
             }
-            const auto pos = thickness.position;
+            const auto position = thickness.position;
             thickness = List("thickness");
-            thickness.position = pos;
+            thickness.position = position;
             // In internal units the base is exactly rendered * 5 / 8: rounded to the
             // nearest unit (an exact half away from zero), then at least two units.
             const auto units = static_cast<std::int64_t>(std::llround(*rendered * 1e6));
@@ -2358,7 +2358,7 @@ namespace kicad::detail::sch {
             }
             if (l.head == "lib_symbols") {
                 if (once("lib_symbols")) {
-                    keepIfFailed(assign(s.libSymbols(), libSymbols(c, l, at)));
+                    keepIfFailed(assign(s.librarySymbols(), librarySymbols(c, l, at)));
                 }
                 continue;
             }
@@ -2500,8 +2500,8 @@ namespace kicad::detail::sch {
             }
         }
 
-        auto lib = blank<SymbolLibrary>();
-        lib.version() = *version;
+        auto library = blank<SymbolLibrary>();
+        library.version() = *version;
         std::set<std::string> headerSeen;
         std::set<std::string> names;  // symbols defined so far
         std::size_t index = 0;
@@ -2510,7 +2510,7 @@ namespace kicad::detail::sch {
                 return std::nullopt;
             }
             if (!n.isList()) {
-                lib.symbols().push_back(keptAs<symbolLibrary::Entry>(n));  // comments
+                library.symbols().push_back(keptAs<symbolLibrary::Entry>(n));  // comments
                 continue;
             }
             const List& l = n.list();
@@ -2521,63 +2521,63 @@ namespace kicad::detail::sch {
                 const std::string at = path + "/" + l.head;
                 if (!headerSeen.insert(l.head).second) {
                     c.pc.report(ErrorCode::DuplicateEntry, where(at, l.position), "(" + l.head + " ...) may appear only once");
-                    lib.symbols().push_back(keptAs<symbolLibrary::Entry>(n));
+                    library.symbols().push_back(keptAs<symbolLibrary::Entry>(n));
                     continue;
                 }
                 if (l.head == "host") {
                     // (host eeschema [HOST-VERSION]): kept, not written
                     if (!arity(c, l, at, 1, 2)) {
                         if (!c.pc.failed()) {
-                            lib.symbols().push_back(keptAs<symbolLibrary::Entry>(n));
+                            library.symbols().push_back(keptAs<symbolLibrary::Entry>(n));
                         }
                         continue;
                     }
-                    lib._legacy().host() = symbolLibrary::LegacyHost{l.args[0].atom().value, std::nullopt};
+                    library._legacy().host() = symbolLibrary::LegacyHost{l.args[0].atom().value, std::nullopt};
                     if (l.args.size() == 2) {
-                        lib._legacy().host()->version = l.args[1].atom().value;
+                        library._legacy().host()->version = l.args[1].atom().value;
                     }
                     continue;
                 }
                 auto value = singleString(c, l, at);
                 if (!value) {
                     if (!c.pc.failed()) {
-                        lib.symbols().push_back(keptAs<symbolLibrary::Entry>(n));
+                        library.symbols().push_back(keptAs<symbolLibrary::Entry>(n));
                     }
                     continue;
                 }
-                generatorMember(lib.generator(), l.head, std::move(*value));
+                generatorMember(library.generator(), l.head, std::move(*value));
                 continue;
             }
             if (l.head != "symbol") {
-                lib.symbols().push_back(keptAs<symbolLibrary::Entry>(n));  // forms this library does not type
+                library.symbols().push_back(keptAs<symbolLibrary::Entry>(n));  // forms this library does not type
                 continue;
             }
             const std::string at = path + "/symbol[" + std::to_string(index++) + "]";
-            auto s = libSymbol(c, l, at);
+            auto s = librarySymbol(c, l, at);
             if (!s) {
                 if (!c.pc.failed()) {
-                    lib.symbols().push_back(keptAs<symbolLibrary::Entry>(n));
+                    library.symbols().push_back(keptAs<symbolLibrary::Entry>(n));
                 }
                 continue;
             }
-            if (names.contains(s->libId())) {
-                c.pc.report(ErrorCode::DuplicateEntry, where(at, l.position), "symbol \"" + s->libId() + "\" is defined more than once");
-                lib.symbols().push_back(keptAs<symbolLibrary::Entry>(n));
+            if (names.contains(s->libraryId())) {
+                c.pc.report(ErrorCode::DuplicateEntry, where(at, l.position), "symbol \"" + s->libraryId() + "\" is defined more than once");
+                library.symbols().push_back(keptAs<symbolLibrary::Entry>(n));
                 continue;
             }
             if (s->extends() && !names.contains(*s->extends()) && !c.directoryMember) {
                 // Kept typed (leniently): the relationship is data, not something to repair.
                 c.pc.report(ErrorCode::InvalidValue, where(at + "/extends", l.position),
-                            "symbol \"" + s->libId() + "\" extends \"" + *s->extends() + "\", which is not defined before it in this library");
+                            "symbol \"" + s->libraryId() + "\" extends \"" + *s->extends() + "\", which is not defined before it in this library");
             }
-            names.insert(s->libId());
-            lib.symbols().emplace_back(std::move(*s));
+            names.insert(s->libraryId());
+            library.symbols().emplace_back(std::move(*s));
         }
         if (c.pc.failed()) {
             return std::nullopt;
         }
-        lib.upgradeBlockers() = std::move(c.blockers);
-        return lib;
+        library.upgradeBlockers() = std::move(c.blockers);
+        return library;
     }
 
 }  // namespace kicad::detail::sch

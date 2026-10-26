@@ -22,9 +22,9 @@ namespace kicad::project {
         std::optional<std::string> signalLayer;
         std::optional<std::string> topReferenceLayer;
         std::optional<std::string> bottomReferenceLayer;
-        std::optional<std::int64_t> width;        ///< Internal PCB units
-        std::optional<std::int64_t> diffPairGap;  ///< Internal PCB units
-        std::optional<std::int64_t> delay;        ///< Picoseconds
+        std::optional<std::int64_t> width;                ///< Internal PCB units
+        std::optional<std::int64_t> differentialPairGap;  ///< Internal PCB units
+        std::optional<std::int64_t> delay;                ///< Picoseconds
         Json extra = Json::object();
 
         friend bool operator==(const TuningLayerEntry&, const TuningLayerEntry&) = default;
@@ -50,8 +50,8 @@ namespace kicad::project {
         std::optional<double> frequency;  ///< Hz
         std::optional<bool> modelSolderMask;
         std::optional<bool> enableTimeDomainTuning;
-        std::optional<std::int64_t> viaPropDelay;             ///< Picoseconds
-        std::optional<std::int64_t> netChainBridgePropDelay;  ///< Picoseconds
+        std::optional<std::int64_t> viaPropagationDelay;             ///< Picoseconds
+        std::optional<std::int64_t> netChainBridgePropagationDelay;  ///< Picoseconds
         std::vector<TuningLayerEntry> layerEntries;
         std::vector<TuningViaOverride> viaOverrides;
         Json extra = Json::object();

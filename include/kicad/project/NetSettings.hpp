@@ -20,17 +20,17 @@ namespace kicad::project {
         std::optional<std::int64_t> priority;
         std::optional<std::string> schematicColor;
         std::optional<std::string> pcbColor;
-        std::optional<double> clearance;         ///< mm
-        std::optional<double> trackWidth;        ///< mm
-        std::optional<double> viaDiameter;       ///< mm
-        std::optional<double> viaDrill;          ///< mm
-        std::optional<double> microviaDiameter;  ///< mm
-        std::optional<double> microviaDrill;     ///< mm
-        std::optional<double> diffPairWidth;     ///< mm
-        std::optional<double> diffPairGap;       ///< mm
-        std::optional<double> diffPairViaGap;    ///< mm
-        std::optional<double> wireWidth;         ///< mils
-        std::optional<double> busWidth;          ///< mils
+        std::optional<double> clearance;               ///< mm
+        std::optional<double> trackWidth;              ///< mm
+        std::optional<double> viaDiameter;             ///< mm
+        std::optional<double> viaDrill;                ///< mm
+        std::optional<double> microviaDiameter;        ///< mm
+        std::optional<double> microviaDrill;           ///< mm
+        std::optional<double> differentialPairWidth;   ///< mm
+        std::optional<double> differentialPairGap;     ///< mm
+        std::optional<double> differentialPairViaGap;  ///< mm
+        std::optional<double> wireWidth;               ///< mils
+        std::optional<double> busWidth;                ///< mils
         std::optional<std::int64_t> lineStyle;
         std::optional<std::string> tuningProfile;
         Json extra = Json::object();

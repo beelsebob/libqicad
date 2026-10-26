@@ -362,36 +362,36 @@ TEST_CASE("design block: reading selected payloads") {
     CHECK_EQ(result->value.block.metadata().fields.size(), std::size_t{3});
 
     // A broken payload that is not asked for is not read.
-    TempLibrary lib;
-    lib.block("Broken", {{"Broken.kicad_sch", "(kicad_sch"}, {"Broken.kicad_pcb", boardText}});
-    const auto library = kicad::DesignBlockLibrary::read(lib.path(), kicad::ReadOptions{}, kicad::designBlock::Parts{.schematic = false});
+    TempLibrary temporaryLibrary;
+    temporaryLibrary.block("Broken", {{"Broken.kicad_sch", "(kicad_sch"}, {"Broken.kicad_pcb", boardText}});
+    const auto library = kicad::DesignBlockLibrary::read(temporaryLibrary.path(), kicad::ReadOptions{}, kicad::designBlock::Parts{.schematic = false});
     REQUIRE_OK(library);
     REQUIRE(library->value.items().size() == 1);
     CHECK(library->value.items()[0].hasSchematic);
     CHECK(library->value.items()[0].block.board().has_value());
-    CHECK(!kicad::DesignBlockLibrary::read(lib.path()).has_value());
+    CHECK(!kicad::DesignBlockLibrary::read(temporaryLibrary.path()).has_value());
 }
 
 TEST_CASE("design block: strict and best-effort reading of bad blocks") {
-    TempLibrary lib;
-    lib.block("Good", {{"Good.kicad_sch", schematicText}});
-    lib.block("Empty", {{"Empty.json", "{}"}, {"Other.kicad_sch", schematicText}});
-    lib.block("BadMeta", {{"BadMeta.kicad_pcb", boardText}, {"BadMeta.json", "{\"fields\": [1]}"}});
-    lib.block("BadBoard", {{"BadBoard.kicad_sch", schematicText}, {"BadBoard.kicad_pcb", "(kicad_pcb (version"}});
-    lib.block("Bad:Name", {{"Bad:Name.kicad_sch", schematicText}});
-    fs::create_directories(lib.path() / ".kicad_block");
+    TempLibrary temporaryLibrary;
+    temporaryLibrary.block("Good", {{"Good.kicad_sch", schematicText}});
+    temporaryLibrary.block("Empty", {{"Empty.json", "{}"}, {"Other.kicad_sch", schematicText}});
+    temporaryLibrary.block("BadMeta", {{"BadMeta.kicad_pcb", boardText}, {"BadMeta.json", "{\"fields\": [1]}"}});
+    temporaryLibrary.block("BadBoard", {{"BadBoard.kicad_sch", schematicText}, {"BadBoard.kicad_pcb", "(kicad_pcb (version"}});
+    temporaryLibrary.block("Bad:Name", {{"Bad:Name.kicad_sch", schematicText}});
+    fs::create_directories(temporaryLibrary.path() / ".kicad_block");
 
     const kicad::ReadOptions lenient{.validation = kicad::Validation::Lenient};
     for (const auto* name : {"Empty", "BadMeta", "BadBoard", "Bad:Name"}) {
-        CHECK(!kicad::DesignBlock::read(lib.path() / (std::string(name) + ".kicad_block")).has_value());
+        CHECK(!kicad::DesignBlock::read(temporaryLibrary.path() / (std::string(name) + ".kicad_block")).has_value());
     }
-    CHECK_EQ(kicad::DesignBlock::read(lib.path() / "Empty.kicad_block").error().code, ErrorCode::MissingRequiredField);
-    CHECK_EQ(kicad::DesignBlock::read(lib.path() / "BadMeta.kicad_block").error().code, ErrorCode::TypeMismatch);
-    CHECK(kicad::DesignBlock::read(lib.path() / "BadMeta.kicad_block").error().message.find("BadMeta.json") != std::string::npos);
-    CHECK_EQ(kicad::DesignBlock::read(lib.path() / "Bad:Name.kicad_block").error().code, ErrorCode::InvalidValue);
-    CHECK(!kicad::DesignBlockLibrary::read(lib.path()).has_value());
+    CHECK_EQ(kicad::DesignBlock::read(temporaryLibrary.path() / "Empty.kicad_block").error().code, ErrorCode::MissingRequiredField);
+    CHECK_EQ(kicad::DesignBlock::read(temporaryLibrary.path() / "BadMeta.kicad_block").error().code, ErrorCode::TypeMismatch);
+    CHECK(kicad::DesignBlock::read(temporaryLibrary.path() / "BadMeta.kicad_block").error().message.find("BadMeta.json") != std::string::npos);
+    CHECK_EQ(kicad::DesignBlock::read(temporaryLibrary.path() / "Bad:Name.kicad_block").error().code, ErrorCode::InvalidValue);
+    CHECK(!kicad::DesignBlockLibrary::read(temporaryLibrary.path()).has_value());
 
-    const auto result = kicad::DesignBlockLibrary::read(lib.path(), lenient);
+    const auto result = kicad::DesignBlockLibrary::read(temporaryLibrary.path(), lenient);
     REQUIRE_OK(result);
     const auto& library = result->value;
     REQUIRE(library.failures().size() == 2);
@@ -428,8 +428,8 @@ TEST_CASE("design block: strict and best-effort reading of bad blocks") {
     CHECK(badBoard->block.schematic().has_value());
 
     // Metadata whose syntax is broken is a problem even leniently.
-    lib.block("Unparsable", {{"Unparsable.kicad_pcb", boardText}, {"Unparsable.json", "{"}});
-    const auto unparsable = kicad::DesignBlock::read(lib.path() / "Unparsable.kicad_block", lenient);
+    temporaryLibrary.block("Unparsable", {{"Unparsable.kicad_pcb", boardText}, {"Unparsable.json", "{"}});
+    const auto unparsable = kicad::DesignBlock::read(temporaryLibrary.path() / "Unparsable.kicad_block", lenient);
     REQUIRE_OK(unparsable);
     REQUIRE(unparsable->value.problems.size() == 1);
     CHECK_EQ(unparsable->value.problems[0].part, Part::Metadata);
@@ -438,31 +438,31 @@ TEST_CASE("design block: strict and best-effort reading of bad blocks") {
 }
 
 TEST_CASE("design block library: lenient payload diagnostics name their file") {
-    TempLibrary lib;
-    lib.block("Future", {{"Future.kicad_pcb", "(kicad_pcb (version 20990101))"}});
-    CHECK(!kicad::DesignBlockLibrary::read(lib.path()).has_value());
-    const auto result = kicad::DesignBlockLibrary::read(lib.path(), {.validation = kicad::Validation::Lenient});
+    TempLibrary temporaryLibrary;
+    temporaryLibrary.block("Future", {{"Future.kicad_pcb", "(kicad_pcb (version 20990101))"}});
+    CHECK(!kicad::DesignBlockLibrary::read(temporaryLibrary.path()).has_value());
+    const auto result = kicad::DesignBlockLibrary::read(temporaryLibrary.path(), {.validation = kicad::Validation::Lenient});
     REQUIRE_OK(result);
     REQUIRE(!result->diagnostics.empty());
     CHECK(result->diagnostics[0].message.find("Future.kicad_pcb") != std::string::npos);
 }
 
 TEST_CASE("design block library: names differing only by case are warned about") {
-    TempLibrary lib;
-    if (caseInsensitive(lib.path())) {
+    TempLibrary temporaryLibrary;
+    if (caseInsensitive(temporaryLibrary.path())) {
         return;  // The two directories cannot coexist here.
     }
-    lib.block("Led", {{"Led.kicad_pcb", boardText}});
-    lib.block("LED", {{"LED.kicad_pcb", boardText}});
-    lib.block("Other", {{"Other.kicad_pcb", boardText}});
+    temporaryLibrary.block("Led", {{"Led.kicad_pcb", boardText}});
+    temporaryLibrary.block("LED", {{"LED.kicad_pcb", boardText}});
+    temporaryLibrary.block("Other", {{"Other.kicad_pcb", boardText}});
     // Distinct blocks, with a warning even when reading strictly.
-    const auto strict = kicad::DesignBlockLibrary::read(lib.path());
+    const auto strict = kicad::DesignBlockLibrary::read(temporaryLibrary.path());
     REQUIRE_OK(strict);
     CHECK_EQ(strict->items().size(), std::size_t{3});
     REQUIRE(strict->portabilityWarnings().size() == 1);
     CHECK_EQ(strict->portabilityWarnings()[0].code, ErrorCode::DuplicateEntry);
     CHECK(strict->portabilityWarnings()[0].message.find("\"LED\", \"Led\"") != std::string::npos);
-    const auto lenient = kicad::DesignBlockLibrary::read(lib.path(), {.validation = kicad::Validation::Lenient});
+    const auto lenient = kicad::DesignBlockLibrary::read(temporaryLibrary.path(), {.validation = kicad::Validation::Lenient});
     REQUIRE_OK(lenient);
     CHECK(lenient->diagnostics.empty());
     CHECK_EQ(lenient->value.portabilityWarnings().size(), std::size_t{1});
@@ -480,14 +480,14 @@ TEST_CASE("design block metadata: lenient reading of duplicate members uses the 
 }
 
 TEST_CASE("design block: only regular files are payloads") {
-    TempLibrary lib;
+    TempLibrary temporaryLibrary;
     const kicad::ReadOptions lenient{.validation = kicad::Validation::Lenient};
 
     // A directory at a payload name is an error, even when that payload is
     // not asked for.
-    const fs::path odd = lib.block("Odd", {{"Odd.kicad_pcb", boardText}});
+    const fs::path odd = temporaryLibrary.block("Odd", {{"Odd.kicad_pcb", boardText}});
     fs::create_directories(odd / "Odd.kicad_sch");
-    const auto members = kicad::DesignBlockLibrary::list(lib.path());
+    const auto members = kicad::DesignBlockLibrary::list(temporaryLibrary.path());
     REQUIRE_OK(members);
     REQUIRE(members->size() == 1);
     CHECK(!(*members)[0].hasSchematic);
@@ -505,12 +505,12 @@ TEST_CASE("design block: only regular files are payloads") {
     CHECK(bestEffort->value.block.board().has_value());
 
     // So is a directory at the metadata name.
-    const fs::path oddMetadata = lib.block("OddMeta", {{"OddMeta.kicad_pcb", boardText}});
+    const fs::path oddMetadata = temporaryLibrary.block("OddMeta", {{"OddMeta.kicad_pcb", boardText}});
     fs::create_directories(oddMetadata / "OddMeta.json");
     CHECK_EQ(kicad::DesignBlock::read(oddMetadata).error().code, ErrorCode::IoError);
 
     // A dangling link is absent; a link to a file is present.
-    const fs::path linked = lib.block("Linked", {{"target.pcb", boardText}});
+    const fs::path linked = temporaryLibrary.block("Linked", {{"target.pcb", boardText}});
     std::error_code ec;
     fs::create_symlink("target.pcb", linked / "Linked.kicad_pcb", ec);
     REQUIRE(!ec);
@@ -523,7 +523,7 @@ TEST_CASE("design block: only regular files are payloads") {
     CHECK(read->block.board().has_value());
 
     // Neither payload, best-effort: kept, but it offers nothing to place.
-    const fs::path dangling = lib.block("Dangling", {{"Dangling.json", "{}"}});
+    const fs::path dangling = temporaryLibrary.block("Dangling", {{"Dangling.json", "{}"}});
     fs::create_symlink("missing.pcb", dangling / "Dangling.kicad_pcb", ec);
     REQUIRE(!ec);
     CHECK_EQ(kicad::DesignBlock::read(dangling).error().code, ErrorCode::MissingRequiredField);
@@ -537,13 +537,13 @@ TEST_CASE("design block: only regular files are payloads") {
 // --- writing -----------------------------------------------------------------------
 
 TEST_CASE("design block: writing a new block") {
-    TempLibrary lib;
+    TempLibrary temporaryLibrary;
     const auto block = sampleBlock();
     REQUIRE(block.schematic().has_value());
-    REQUIRE_OK(block.writeToLibrary(lib.path(), "Led"));
+    REQUIRE_OK(block.writeToLibrary(temporaryLibrary.path(), "Led"));
     // Only the block: the staging directory is gone.
-    CHECK_EQ(entries(lib.path()), std::vector<std::string>{"Led.kicad_block"});
-    const fs::path directory = lib.path() / "Led.kicad_block";
+    CHECK_EQ(entries(temporaryLibrary.path()), std::vector<std::string>{"Led.kicad_block"});
+    const fs::path directory = temporaryLibrary.path() / "Led.kicad_block";
     CHECK_EQ(entries(directory), (std::vector<std::string>{"Led.json", "Led.kicad_pcb", "Led.kicad_sch"}));
     CHECK_EQ(readFile(directory / "Led.json"), std::string("{\n"
                                                            "  \"description\": \"LED with resistor\",\n"
@@ -556,26 +556,27 @@ TEST_CASE("design block: writing a new block") {
     CHECK_EQ(readFile(directory / "Led.kicad_sch"), *block.schematic()->serialize());
     CHECK_EQ(readFile(directory / "Led.kicad_pcb"), *block.board()->serialize());
 
-    const auto reread = kicad::DesignBlockLibrary::readItem(lib.path(), "Led");
+    const auto reread = kicad::DesignBlockLibrary::readItem(temporaryLibrary.path(), "Led");
     REQUIRE_OK(reread);
     CHECK(reread->block == block);
 
     // Metadata is written even when empty; a missing payload is not written.
     kicad::DesignBlock boardOnly;
     boardOnly.board() = block.board();
-    REQUIRE_OK(boardOnly.writeToLibrary(lib.path(), "Pins"));
-    CHECK_EQ(entries(lib.path() / "Pins.kicad_block"), (std::vector<std::string>{"Pins.json", "Pins.kicad_pcb"}));
-    CHECK_EQ(readFile(lib.path() / "Pins.kicad_block" / "Pins.json"), std::string("{\n  \"description\": \"\",\n  \"keywords\": \"\",\n  \"fields\": {}\n}\n"));
+    REQUIRE_OK(boardOnly.writeToLibrary(temporaryLibrary.path(), "Pins"));
+    CHECK_EQ(entries(temporaryLibrary.path() / "Pins.kicad_block"), (std::vector<std::string>{"Pins.json", "Pins.kicad_pcb"}));
+    CHECK_EQ(readFile(temporaryLibrary.path() / "Pins.kicad_block" / "Pins.json"),
+             std::string("{\n  \"description\": \"\",\n  \"keywords\": \"\",\n  \"fields\": {}\n}\n"));
 }
 
 TEST_CASE("design block: rewriting an existing block") {
-    TempLibrary lib;
-    const fs::path directory = lib.block("Led", {{"Led.kicad_sch", schematicText}, {"Led.kicad_pcb", boardText}, {"notes.txt", "mine"}});
+    TempLibrary temporaryLibrary;
+    const fs::path directory = temporaryLibrary.block("Led", {{"Led.kicad_sch", schematicText}, {"Led.kicad_pcb", boardText}, {"notes.txt", "mine"}});
     fs::create_directories(directory / "3d");
 
     kicad::DesignBlock schematicOnly = sampleBlock();
     schematicOnly.board().reset();
-    REQUIRE_OK(schematicOnly.writeToLibrary(lib.path(), "Led"));
+    REQUIRE_OK(schematicOnly.writeToLibrary(temporaryLibrary.path(), "Led"));
     // The board the new block lacks is removed; unrelated entries remain.
     CHECK_EQ(entries(directory), (std::vector<std::string>{"3d", "Led.json", "Led.kicad_sch", "notes.txt"}));
     CHECK_EQ(readFile(directory / "notes.txt"), std::string("mine"));
@@ -585,13 +586,13 @@ TEST_CASE("design block: rewriting an existing block") {
 }
 
 TEST_CASE("design block: newer payloads are not overwritten or removed") {
-    TempLibrary lib;
+    TempLibrary temporaryLibrary;
     const std::string newer = "(kicad_pcb (version 20990101))";
-    const fs::path directory = lib.block("Led", {{"Led.kicad_sch", schematicText}, {"Led.kicad_pcb", newer}});
+    const fs::path directory = temporaryLibrary.block("Led", {{"Led.kicad_sch", schematicText}, {"Led.kicad_pcb", newer}});
     kicad::DesignBlock block = sampleBlock();
     block.metadata().description = "changed";
 
-    const auto refused = block.writeToLibrary(lib.path(), "Led");
+    const auto refused = block.writeToLibrary(temporaryLibrary.path(), "Led");
     REQUIRE(!refused);
     CHECK_EQ(refused.error().code, ErrorCode::UnsupportedVersion);
     // Nothing was changed, not even the files checked first.
@@ -599,47 +600,47 @@ TEST_CASE("design block: newer payloads are not overwritten or removed") {
     CHECK_EQ(readFile(directory / "Led.kicad_sch"), schematicText);
 
     block.board().reset();
-    CHECK_EQ(block.writeToLibrary(lib.path(), "Led").error().code, ErrorCode::UnsupportedVersion);
+    CHECK_EQ(block.writeToLibrary(temporaryLibrary.path(), "Led").error().code, ErrorCode::UnsupportedVersion);
     CHECK_EQ(readFile(directory / "Led.kicad_pcb"), newer);
 
-    REQUIRE_OK(block.writeToLibrary(lib.path(), "Led", {.allowVersionDowngrade = true}));
+    REQUIRE_OK(block.writeToLibrary(temporaryLibrary.path(), "Led", {.allowVersionDowngrade = true}));
     CHECK(!fs::exists(directory / "Led.kicad_pcb"));
 }
 
 TEST_CASE("design block: writing refuses invalid blocks before touching the disk") {
-    TempLibrary lib;
+    TempLibrary temporaryLibrary;
     const auto block = sampleBlock();
     for (const auto* name : {"", "a/b", "a:b", "a\\b", "x\ny", "a?b", "end.", "COM1", "nul"}) {
-        CHECK_EQ(block.writeToLibrary(lib.path(), name).error().code, ErrorCode::InvalidFileName);
+        CHECK_EQ(block.writeToLibrary(temporaryLibrary.path(), name).error().code, ErrorCode::InvalidFileName);
     }
-    CHECK_EQ(block.writeToLibrary(lib.root() / "Missing.kicad_blocks", "Led").error().code, ErrorCode::IoError);
+    CHECK_EQ(block.writeToLibrary(temporaryLibrary.root() / "Missing.kicad_blocks", "Led").error().code, ErrorCode::IoError);
 
     // Neither payload: refused strictly, written leniently.
     kicad::DesignBlock empty;
-    CHECK_EQ(empty.writeToLibrary(lib.path(), "Empty").error().code, ErrorCode::MissingRequiredField);
-    REQUIRE_OK(empty.writeToLibrary(lib.path(), "Empty", {.validation = kicad::Validation::Lenient}));
-    CHECK_EQ(entries(lib.path() / "Empty.kicad_block"), std::vector<std::string>{"Empty.json"});
+    CHECK_EQ(empty.writeToLibrary(temporaryLibrary.path(), "Empty").error().code, ErrorCode::MissingRequiredField);
+    REQUIRE_OK(empty.writeToLibrary(temporaryLibrary.path(), "Empty", {.validation = kicad::Validation::Lenient}));
+    CHECK_EQ(entries(temporaryLibrary.path() / "Empty.kicad_block"), std::vector<std::string>{"Empty.json"});
 
     // Invalid metadata fails the whole write.
     auto duplicates = block;
     duplicates.metadata().fields.push_back({"Zeta", "again"});
-    CHECK_EQ(duplicates.writeToLibrary(lib.path(), "Dup").error().code, ErrorCode::DuplicateEntry);
-    CHECK(!fs::exists(lib.path() / "Dup.kicad_block"));
-    CHECK_EQ(entries(lib.path()), std::vector<std::string>{"Empty.kicad_block"});
+    CHECK_EQ(duplicates.writeToLibrary(temporaryLibrary.path(), "Dup").error().code, ErrorCode::DuplicateEntry);
+    CHECK(!fs::exists(temporaryLibrary.path() / "Dup.kicad_block"));
+    CHECK_EQ(entries(temporaryLibrary.path()), std::vector<std::string>{"Empty.kicad_block"});
 
     // A regular file in the way is not replaced.
-    std::ofstream(lib.path() / "File.kicad_block") << "x";
-    CHECK_EQ(block.writeToLibrary(lib.path(), "File").error().code, ErrorCode::IoError);
+    std::ofstream(temporaryLibrary.path() / "File.kicad_block") << "x";
+    CHECK_EQ(block.writeToLibrary(temporaryLibrary.path(), "File").error().code, ErrorCode::IoError);
 }
 
 TEST_CASE("design block: writing a name differing only by case") {
-    TempLibrary lib;
-    if (!caseInsensitive(lib.path())) {
+    TempLibrary temporaryLibrary;
+    if (!caseInsensitive(temporaryLibrary.path())) {
         return;
     }
     const auto block = sampleBlock();
-    REQUIRE_OK(block.writeToLibrary(lib.path(), "Led"));
-    CHECK_EQ(block.writeToLibrary(lib.path(), "LED").error().code, ErrorCode::DuplicateEntry);
+    REQUIRE_OK(block.writeToLibrary(temporaryLibrary.path(), "Led"));
+    CHECK_EQ(block.writeToLibrary(temporaryLibrary.path(), "LED").error().code, ErrorCode::DuplicateEntry);
 }
 
 TEST_CASE("design block: validation") {
@@ -656,31 +657,31 @@ TEST_CASE("design block: validation") {
 // --- libraries and deleting --------------------------------------------------------
 
 TEST_CASE("design block library: creating") {
-    TempLibrary lib;
-    REQUIRE_OK(kicad::DesignBlockLibrary::create(lib.root() / "a" / "New.kicad_blocks"));
-    CHECK(fs::is_directory(lib.root() / "a" / "New.kicad_blocks"));
-    REQUIRE_OK(kicad::DesignBlockLibrary::create(lib.path()));
-    CHECK_EQ(kicad::DesignBlockLibrary::create(lib.root() / "New.pretty").error().code, ErrorCode::InvalidFileName);
+    TempLibrary temporaryLibrary;
+    REQUIRE_OK(kicad::DesignBlockLibrary::create(temporaryLibrary.root() / "a" / "New.kicad_blocks"));
+    CHECK(fs::is_directory(temporaryLibrary.root() / "a" / "New.kicad_blocks"));
+    REQUIRE_OK(kicad::DesignBlockLibrary::create(temporaryLibrary.path()));
+    CHECK_EQ(kicad::DesignBlockLibrary::create(temporaryLibrary.root() / "New.pretty").error().code, ErrorCode::InvalidFileName);
     // Reading accepts any directory.
-    fs::create_directories(lib.root() / "plain");
-    CHECK(kicad::DesignBlockLibrary::read(lib.root() / "plain").has_value());
-    CHECK_EQ(kicad::DesignBlockLibrary::read(lib.root() / "missing").error().code, ErrorCode::IoError);
+    fs::create_directories(temporaryLibrary.root() / "plain");
+    CHECK(kicad::DesignBlockLibrary::read(temporaryLibrary.root() / "plain").has_value());
+    CHECK_EQ(kicad::DesignBlockLibrary::read(temporaryLibrary.root() / "missing").error().code, ErrorCode::IoError);
 }
 
 TEST_CASE("design block: deleting") {
-    TempLibrary lib;
-    lib.block("Plain", {{"Plain.kicad_sch", schematicText}, {"Plain.json", "{}"}});
-    const fs::path busy = lib.block("Busy", {{"Busy.kicad_pcb", boardText}, {"notes.txt", "mine"}});
+    TempLibrary temporaryLibrary;
+    temporaryLibrary.block("Plain", {{"Plain.kicad_sch", schematicText}, {"Plain.json", "{}"}});
+    const fs::path busy = temporaryLibrary.block("Busy", {{"Busy.kicad_pcb", boardText}, {"notes.txt", "mine"}});
 
-    REQUIRE_OK(kicad::DesignBlockLibrary::deleteItem(lib.path(), "Plain"));
-    CHECK(!fs::exists(lib.path() / "Plain.kicad_block"));
-    CHECK_EQ(kicad::DesignBlockLibrary::deleteItem(lib.path(), "Plain").error().code, ErrorCode::IoError);
+    REQUIRE_OK(kicad::DesignBlockLibrary::deleteItem(temporaryLibrary.path(), "Plain"));
+    CHECK(!fs::exists(temporaryLibrary.path() / "Plain.kicad_block"));
+    CHECK_EQ(kicad::DesignBlockLibrary::deleteItem(temporaryLibrary.path(), "Plain").error().code, ErrorCode::IoError);
 
-    const auto refused = kicad::DesignBlockLibrary::deleteItem(lib.path(), "Busy");
+    const auto refused = kicad::DesignBlockLibrary::deleteItem(temporaryLibrary.path(), "Busy");
     REQUIRE(!refused);
     CHECK_EQ(refused.error().code, ErrorCode::InvalidArgument);
     CHECK(refused.error().message.find("notes.txt") != std::string::npos);
     CHECK(fs::exists(busy / "Busy.kicad_pcb"));
-    REQUIRE_OK(kicad::DesignBlockLibrary::deleteItem(lib.path(), "Busy", /*removeUnrelated=*/true));
-    CHECK(entries(lib.path()).empty());
+    REQUIRE_OK(kicad::DesignBlockLibrary::deleteItem(temporaryLibrary.path(), "Busy", /*removeUnrelated=*/true));
+    CHECK(entries(temporaryLibrary.path()).empty());
 }

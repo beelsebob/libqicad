@@ -134,10 +134,10 @@ TEST_CASE("jobset: selection follows only") {
     const auto jobset = kicad::Jobset::parse(fixture("full.kicad_jobset"));
     REQUIRE_OK(jobset);
     // A nonempty only: listed jobs in only order.
-    const auto fab = kicad::selectedJobs(*jobset, entry<kicad::jobset::Output>(jobset->outputs(), 0));
-    REQUIRE(fab.size() == 2U);
-    CHECK_EQ(fab[0]->type, std::string("pcb_export_drill"));
-    CHECK_EQ(fab[1]->type, std::string("pcb_export_gerbers"));
+    const auto fabrication = kicad::selectedJobs(*jobset, entry<kicad::jobset::Output>(jobset->outputs(), 0));
+    REQUIRE(fabrication.size() == 2U);
+    CHECK_EQ(fabrication[0]->type, std::string("pcb_export_drill"));
+    CHECK_EQ(fabrication[1]->type, std::string("pcb_export_gerbers"));
     // An empty only: every job in jobs order.
     const auto all = kicad::selectedJobs(*jobset, entry<kicad::jobset::Output>(jobset->outputs(), 1));
     REQUIRE(all.size() == 4U);
@@ -476,22 +476,22 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
 // --- files ---------------------------------------------------------------------------------
 
 TEST_CASE("jobset: files") {
-    const TempDirectory dir;
+    const TempDirectory directory;
     const auto source = kicad::Jobset::read(fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_jobset");
     REQUIRE_OK(source);
-    const fs::path out = dir.path() / "copy.kicad_jobset";
+    const fs::path out = directory.path() / "copy.kicad_jobset";
     REQUIRE_OK(source->write(out));
     const auto copy = kicad::Jobset::read(out);
     REQUIRE_OK(copy);
     CHECK(*copy == *source);
 
-    const auto wrong = source->write(dir.path() / "copy.json");
+    const auto wrong = source->write(directory.path() / "copy.json");
     REQUIRE(!wrong);
     CHECK(wrong.error().code == ErrorCode::InvalidFileName);
-    CHECK(!kicad::Jobset::read(dir.path() / "missing.kicad_jobset"));
+    CHECK(!kicad::Jobset::read(directory.path() / "missing.kicad_jobset"));
 
     // A file declaring a newer version is not overwritten by default.
-    const fs::path newer = dir.path() / "newer.kicad_jobset";
+    const fs::path newer = directory.path() / "newer.kicad_jobset";
     std::ofstream(newer) << R"({"meta": {"version": 9}, "jobs": [], "outputs": []})" << '\n';
     const auto refused = source->write(newer);
     REQUIRE(!refused);

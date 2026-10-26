@@ -15,7 +15,7 @@ namespace kicad::board {
         std::string name;
         std::optional<bool> dnp;
         std::optional<bool> excludeFromBom;
-        std::optional<bool> excludeFromPosFiles;
+        std::optional<bool> excludeFromPositionFiles;
         std::vector<VariantField> fields;
         Extra extra;
 

@@ -27,11 +27,11 @@ namespace kicad {
     public:
         Symbol() = default;
 
-        [[nodiscard]] const std::string& libId() const noexcept { return _libId; }
+        [[nodiscard]] const std::string& libraryId() const noexcept { return _libraryId; }
 
-        [[nodiscard]] std::string& libId() noexcept { return _libId; }
+        [[nodiscard]] std::string& libraryId() noexcept { return _libraryId; }
 
-        void setLibId(std::string value) { _libId = std::move(value); }
+        void setLibraryId(std::string value) { _libraryId = std::move(value); }
 
         [[nodiscard]] const std::optional<std::string>& extends() const noexcept { return _extends; }
 
@@ -64,11 +64,11 @@ namespace kicad {
 
         void setBodyStyles(std::optional<schematic::BodyStyles> value) { _bodyStyles = std::move(value); }
 
-        [[nodiscard]] const std::optional<bool>& excludeFromSim() const noexcept { return _excludeFromSim; }
+        [[nodiscard]] const std::optional<bool>& excludeFromSimulation() const noexcept { return _excludeFromSimulation; }
 
-        [[nodiscard]] std::optional<bool>& excludeFromSim() noexcept { return _excludeFromSim; }
+        [[nodiscard]] std::optional<bool>& excludeFromSimulation() noexcept { return _excludeFromSimulation; }
 
-        void setExcludeFromSim(std::optional<bool> value) { _excludeFromSim = std::move(value); }
+        void setExcludeFromSimulation(std::optional<bool> value) { _excludeFromSimulation = std::move(value); }
 
         [[nodiscard]] const std::optional<bool>& inBom() const noexcept { return _inBom; }
 
@@ -82,11 +82,11 @@ namespace kicad {
 
         void setOnBoard(std::optional<bool> value) { _onBoard = std::move(value); }
 
-        [[nodiscard]] const std::optional<bool>& inPosFiles() const noexcept { return _inPosFiles; }
+        [[nodiscard]] const std::optional<bool>& inPositionFiles() const noexcept { return _inPositionFiles; }
 
-        [[nodiscard]] std::optional<bool>& inPosFiles() noexcept { return _inPosFiles; }
+        [[nodiscard]] std::optional<bool>& inPositionFiles() noexcept { return _inPositionFiles; }
 
-        void setInPosFiles(std::optional<bool> value) { _inPosFiles = std::move(value); }
+        void setInPositionFiles(std::optional<bool> value) { _inPositionFiles = std::move(value); }
 
         [[nodiscard]] const std::optional<bool>& duplicatePinNumbersAreJumpers() const noexcept { return _duplicatePinNumbersAreJumpers; }
 
@@ -138,16 +138,16 @@ namespace kicad {
     private:
         explicit Symbol(detail::Blank) {}
 
-        std::string _libId;
+        std::string _libraryId;
         std::optional<std::string> _extends;
         std::optional<schematic::PowerKind> _power;
         std::optional<schematic::PinNames> _pinNames;
         std::optional<schematic::PinNumbers> _pinNumbers;
         std::optional<schematic::BodyStyles> _bodyStyles;
-        std::optional<bool> _excludeFromSim;
+        std::optional<bool> _excludeFromSimulation;
         std::optional<bool> _inBom;
         std::optional<bool> _onBoard;
-        std::optional<bool> _inPosFiles;
+        std::optional<bool> _inPositionFiles;
         std::optional<bool> _duplicatePinNumbersAreJumpers;
         std::vector<schematic::SymbolItem> _items;
         std::vector<StringList> _jumperPinGroups;

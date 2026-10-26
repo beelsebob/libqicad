@@ -107,7 +107,7 @@ namespace kicad {
         /// The index in `library.symbols` of the typed symbol named `name`.
         std::optional<std::size_t> entryIndex(const SymbolLibrary& library, std::string_view name) {
             for (std::size_t i = 0; i < library.symbols().size(); ++i) {
-                if (const auto* s = typedSymbol(library.symbols()[i]); s && s->libId() == name) {
+                if (const auto* s = typedSymbol(library.symbols()[i]); s && s->libraryId() == name) {
                     return i;
                 }
             }
@@ -124,8 +124,8 @@ namespace kicad {
             for (const auto& member : library.members()) {
                 std::set<std::string_view> inMember;
                 for (const auto& entry : member.library.symbols()) {
-                    if (const auto* s = typedSymbol(entry); s && inMember.insert(s->libId()).second) {
-                        definedIn[s->libId()].push_back(member.fileName);
+                    if (const auto* s = typedSymbol(entry); s && inMember.insert(s->libraryId()).second) {
+                        definedIn[s->libraryId()].push_back(member.fileName);
                     }
                 }
             }
@@ -151,7 +151,7 @@ namespace kicad {
                     if (!s || !s->extends()) {
                         continue;
                     }
-                    const std::string where = quotedName(member.fileName) + ": symbol " + quotedName(s->libId()) + " extends " + quotedName(*s->extends());
+                    const std::string where = quotedName(member.fileName) + ": symbol " + quotedName(s->libraryId()) + " extends " + quotedName(*s->extends());
                     if (const auto j = entryIndex(member.library, *s->extends())) {
                         if (*j > i) {
                             problems.push_back(Error{ErrorCode::InvalidValue, where + ", which this member defines after it"});
@@ -174,7 +174,7 @@ namespace kicad {
                     if (!current) {
                         break;
                     }
-                    chain += " -> " + quotedName(current->libId());
+                    chain += " -> " + quotedName(current->libraryId());
                     if (current == start) {
                         if (least) {
                             problems.push_back(Error{
@@ -183,7 +183,7 @@ namespace kicad {
                         }
                         break;
                     }
-                    least = least && name < current->libId();
+                    least = least && name < current->libraryId();
                 }
             }
             return problems;
@@ -271,7 +271,7 @@ namespace kicad {
         for (const auto& member : members()) {
             for (const auto& entry : member.library.symbols()) {
                 if (const auto* s = typedSymbol(entry)) {
-                    names.insert(s->libId());
+                    names.insert(s->libraryId());
                 }
             }
         }
@@ -279,18 +279,18 @@ namespace kicad {
     }
 
     Result<void> SymbolLibraryDirectory::addSymbol(Symbol symbol) {
-        if (const auto* member = memberOf(symbol.libId())) {
+        if (const auto* member = memberOf(symbol.libraryId())) {
             return std::unexpected(
-                Error{ErrorCode::DuplicateEntry, "symbol " + quotedName(symbol.libId()) + " is already defined in member " + quotedName(member->fileName)});
+                Error{ErrorCode::DuplicateEntry, "symbol " + quotedName(symbol.libraryId()) + " is already defined in member " + quotedName(member->fileName)});
         }
-        std::string fileName = symbolLibraryMemberFileName(symbol.libId());
+        std::string fileName = symbolLibraryMemberFileName(symbol.libraryId());
         if (auto error = checkMemberFileName(fileName)) {
             return std::unexpected(*error);
         }
         if (hasFileName(members(), fileName) || hasFileName(failures(), fileName)) {
             return std::unexpected(Error{
                 ErrorCode::DuplicateEntry,
-                "symbol " + quotedName(symbol.libId()) + " would be stored as " + quotedName(fileName) + ", which is another member's file"});
+                "symbol " + quotedName(symbol.libraryId()) + " would be stored as " + quotedName(fileName) + ", which is another member's file"});
         }
         symbolLibraryDirectory::Member member{std::move(fileName), SymbolLibrary(), std::nullopt};
         member.library.symbols().emplace_back(std::move(symbol));
@@ -534,8 +534,8 @@ namespace kicad {
                 if (!s) {
                     continue;
                 }
-                emitted.insert(s->libId());
-                if (const auto it = waiting.find(s->libId()); it != waiting.end()) {
+                emitted.insert(s->libraryId());
+                if (const auto it = waiting.find(s->libraryId()); it != waiting.end()) {
                     pending.insert(pending.end(), it->second.rbegin(), it->second.rend());
                     waiting.erase(it);
                 }
@@ -573,14 +573,14 @@ namespace kicad {
                 pending.push_back(entry);
                 continue;
             }
-            std::string fileName = symbolLibraryMemberFileName(s->libId());
+            std::string fileName = symbolLibraryMemberFileName(s->libraryId());
             if (auto error = checkMemberFileName(fileName)) {
                 return std::unexpected(*error);
             }
-            if (const auto [it, inserted] = storedAs.emplace(fileName, s->libId()); !inserted) {
+            if (const auto [it, inserted] = storedAs.emplace(fileName, s->libraryId()); !inserted) {
                 return std::unexpected(Error{
                     ErrorCode::DuplicateEntry,
-                    "symbols " + quotedName(it->second) + " and " + quotedName(s->libId()) + " would both be stored as " + quotedName(fileName)});
+                    "symbols " + quotedName(it->second) + " and " + quotedName(s->libraryId()) + " would both be stored as " + quotedName(fileName)});
             }
             symbolLibraryDirectory::Member member{std::move(fileName), detail::blank<SymbolLibrary>(), std::nullopt};
             member.library.version() = library.version();

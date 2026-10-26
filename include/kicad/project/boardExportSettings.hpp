@@ -13,16 +13,16 @@ namespace kicad::project {
     /// `board.ipc2581`
     struct Ipc2581Settings {
         std::optional<std::string> internalId;
-        std::optional<std::string> mpn;
-        std::optional<std::string> mfg;
-        std::optional<std::string> distpn;
+        std::optional<std::string> manufacturerPartNumber;
+        std::optional<std::string> manufacturer;
+        std::optional<std::string> distributorPartNumber;
         std::optional<std::string> dist;
-        std::optional<std::string> bomRev;
-        std::optional<std::string> schRevision;
+        std::optional<std::string> bomRevision;
+        std::optional<std::string> schematicRevision;
         std::optional<std::string> mode;
         std::optional<std::string> sections;
         std::optional<std::string> netNames;
-        std::optional<std::string> refDes;
+        std::optional<std::string> referenceDesignator;
         std::optional<bool> customSections;
         Json extra = Json::object();
 

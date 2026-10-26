@@ -57,7 +57,7 @@ namespace {
         return "(lib (name \"" + name + "\")(type \"" + type + "\")(uri \"" + uri + "\")(options \"\")(descr \"\")" + flags + ")";
     }
 
-    std::string fpTable(const std::string& rows) {
+    std::string footprintTable(const std::string& rows) {
         return "(fp_lib_table\n  (version 7)\n" + rows + ")\n";
     }
 
@@ -172,7 +172,7 @@ TEST_CASE("library table: syntax errors") {
 }
 
 TEST_CASE("library table: semantic checks, strict and lenient") {
-    const std::string missing = fpTable("  (lib (name A)(type KiCad))\n");
+    const std::string missing = footprintTable("  (lib (name A)(type KiCad))\n");
     auto strict = kicad::LibraryTable::parse(missing, Kind::Footprint);
     REQUIRE(!strict);
     CHECK(strict.error().code == ErrorCode::MissingRequiredField);
@@ -181,7 +181,7 @@ TEST_CASE("library table: semantic checks, strict and lenient") {
     CHECK(lenient->diagnostics.size() == 1);
     CHECK(!lenient->value.rows()[0].uri);
 
-    const std::string duplicate = fpTable(row("A", "KiCad", "a.pretty") + row("A", "KiCad", "b.pretty"));
+    const std::string duplicate = footprintTable(row("A", "KiCad", "a.pretty") + row("A", "KiCad", "b.pretty"));
     strict = kicad::LibraryTable::parse(duplicate, Kind::Footprint);
     REQUIRE(!strict);
     CHECK(strict.error().code == ErrorCode::DuplicateEntry);
@@ -194,7 +194,7 @@ TEST_CASE("library table: semantic checks, strict and lenient") {
 
     // Names differing only by case are distinct; nicknames are not checked
     // for canonical form when read.
-    CHECK(kicad::LibraryTable::parse(fpTable(row("A", "KiCad", "a") + row("a", "KiCad", "b") + row("x:y", "KiCad", "c")), Kind::Footprint));
+    CHECK(kicad::LibraryTable::parse(footprintTable(row("A", "KiCad", "a") + row("a", "KiCad", "b") + row("x:y", "KiCad", "c")), Kind::Footprint));
 }
 
 TEST_CASE("library table: canonical writing") {
@@ -255,8 +255,8 @@ TEST_CASE("library table: canonical writing") {
 }
 
 TEST_CASE("library table: round trip keeps rows") {
-    const std::string text = fpTable(row("B", "KiCad", "/b.pretty", "(hidden)") + row("A", "Legacy", "/a.mod") +
-                                     "  (lib (name C)(type Database)(uri x)(options \"a\\\\|b=c\")(descr \"d\"))\n");
+    const std::string text = footprintTable(row("B", "KiCad", "/b.pretty", "(hidden)") + row("A", "Legacy", "/a.mod") +
+                                            "  (lib (name C)(type Database)(uri x)(options \"a\\\\|b=c\")(descr \"d\"))\n");
     const auto table = kicad::LibraryTable::parse(text, Kind::Footprint);
     REQUIRE_OK(table);
     const auto written = table->serialize();
@@ -308,8 +308,8 @@ TEST_CASE("library table: newer versions are not downgraded silently") {
     REQUIRE_OK(text);
     CHECK(text->find("(version 7)") != std::string::npos);
 
-    const TempDirectory dir;
-    const auto path = dir.path() / "sym-lib-table";
+    const TempDirectory directory;
+    const auto path = directory.path() / "sym-lib-table";
     writeFile(path, "(sym_lib_table (version 9))");
     table.version() = 7;
     auto written = table.write(path);
@@ -325,11 +325,11 @@ TEST_CASE("library table: newer versions are not downgraded silently") {
 }
 
 TEST_CASE("library table: files") {
-    const TempDirectory dir;
-    const auto path = dir.path() / "fp-lib-table";
+    const TempDirectory directory;
+    const auto path = directory.path() / "fp-lib-table";
     CHECK(kicad::libraryTable::kindOf(path) == Kind::Footprint);
-    CHECK(kicad::libraryTable::kindOf(dir.path() / "sym-lib-table") == Kind::Symbol);
-    CHECK(!kicad::libraryTable::kindOf(dir.path() / "other"));
+    CHECK(kicad::libraryTable::kindOf(directory.path() / "sym-lib-table") == Kind::Symbol);
+    CHECK(!kicad::libraryTable::kindOf(directory.path() / "other"));
 
     auto missing = kicad::LibraryTable::read(path, Kind::Footprint);
     REQUIRE(!missing);
@@ -389,17 +389,18 @@ TEST_CASE("library table: variables") {
 }
 
 TEST_CASE("library table: resolving global and project tables") {
-    const TempDirectory dir;
-    const auto global = dir.path() / "config" / "fp-lib-table";
-    const auto project = dir.path() / "project" / "fp-lib-table";
-    writeFile(global, fpTable(row("Shared", "KiCad", "${LIBS}/Shared.pretty") + row("Masked", "KiCad", "/g.pretty") + row("Old", "Legacy", "/old.mod") +
-                              row("Nested", "Table", "extra/fp-lib-table") + row("Off", "Table", "missing-table", "(disabled)") +
-                              row("Quiet", "table", "${KIPRJMOD}/quiet-table", "(hidden)")));
-    writeFile(dir.path() / "config" / "extra" / "fp-lib-table",
-              fpTable(row("FromNested", "KiCad", "/n.pretty") + row("NestedOff", "KiCad", "/no.pretty", "(disabled)")));
-    writeFile(dir.path() / "project" / "quiet-table", fpTable(row("QuietLib", "KiCad", "/q.pretty") + row("QuietOff", "KiCad", "/qo.pretty", "(disabled)")));
-    writeFile(project, fpTable(row("Local", "KiCad", "${KIPRJMOD}/Local.pretty") + row("Masked", "KiCad", "${NOPE}/p.pretty", "(disabled)") +
-                               row("Unknown", "KiCad", "${NOPE}/u.pretty")));
+    const TempDirectory directory;
+    const auto global = directory.path() / "config" / "fp-lib-table";
+    const auto project = directory.path() / "project" / "fp-lib-table";
+    writeFile(global, footprintTable(row("Shared", "KiCad", "${LIBS}/Shared.pretty") + row("Masked", "KiCad", "/g.pretty") + row("Old", "Legacy", "/old.mod") +
+                                     row("Nested", "Table", "extra/fp-lib-table") + row("Off", "Table", "missing-table", "(disabled)") +
+                                     row("Quiet", "table", "${KIPRJMOD}/quiet-table", "(hidden)")));
+    writeFile(directory.path() / "config" / "extra" / "fp-lib-table",
+              footprintTable(row("FromNested", "KiCad", "/n.pretty") + row("NestedOff", "KiCad", "/no.pretty", "(disabled)")));
+    writeFile(directory.path() / "project" / "quiet-table",
+              footprintTable(row("QuietLib", "KiCad", "/q.pretty") + row("QuietOff", "KiCad", "/qo.pretty", "(disabled)")));
+    writeFile(project, footprintTable(row("Local", "KiCad", "${KIPRJMOD}/Local.pretty") + row("Masked", "KiCad", "${NOPE}/p.pretty", "(disabled)") +
+                                      row("Unknown", "KiCad", "${NOPE}/u.pretty")));
 
     const auto result = kicad::LibraryTable::resolve(Kind::Footprint, global, project, kicad::libraryTable::ResolveOptions{.variables = {{"LIBS", "/libs"}}});
     REQUIRE_OK(result);
@@ -418,7 +419,7 @@ TEST_CASE("library table: resolving global and project tables") {
     CHECK(libs.find("Masked")->scope == kicad::libraryTable::Scope::Project);
     CHECK(libs.find("Masked")->availability == kicad::libraryTable::Availability::Disabled);
     CHECK(libs.find("Old")->availability == kicad::libraryTable::Availability::UnsupportedType);
-    CHECK(libs.find("FromNested")->table == dir.path() / "config" / "extra" / "fp-lib-table");
+    CHECK(libs.find("FromNested")->table == directory.path() / "config" / "extra" / "fp-lib-table");
     CHECK(!libs.find("FromNested")->hidden);
     CHECK(libs.find("NestedOff")->availability == kicad::libraryTable::Availability::Disabled);
     // A hidden nested table contributes all its rows, hidden.
@@ -426,7 +427,7 @@ TEST_CASE("library table: resolving global and project tables") {
     CHECK(libs.find("QuietOff")->hidden);
     CHECK(libs.find("QuietOff")->availability == kicad::libraryTable::Availability::Disabled);
     CHECK(libs.find("Nested") == nullptr && libs.find("Quiet") == nullptr);
-    const auto kiprjmod = fs::absolute(dir.path() / "project").generic_string();
+    const auto kiprjmod = fs::absolute(directory.path() / "project").generic_string();
     CHECK_EQ(libs.find("Local")->uri.text, kiprjmod + "/Local.pretty");
     CHECK(libs.find("Unknown")->availability == kicad::libraryTable::Availability::UnresolvedVariable);
     CHECK(libs.find("Unknown")->uri.unresolved == std::vector<std::string>{"NOPE"});
@@ -441,12 +442,12 @@ TEST_CASE("library table: resolving global and project tables") {
 }
 
 TEST_CASE("library table: resolution problems") {
-    const TempDirectory dir;
+    const TempDirectory directory;
     const kicad::libraryTable::ResolveOptions lenient{.validation = kicad::Validation::Lenient};
 
     // A cycle through nested tables.
-    const auto a = dir.path() / "a" / "sym-lib-table";
-    const auto b = dir.path() / "b" / "sym-lib-table";
+    const auto a = directory.path() / "a" / "sym-lib-table";
+    const auto b = directory.path() / "b" / "sym-lib-table";
     const auto symTable = [](const std::string& rows) {
         return "(sym_lib_table (version 7)\n" + rows + ")\n";
     };
@@ -462,9 +463,9 @@ TEST_CASE("library table: resolution problems") {
     CHECK(relaxed->value.libraries.size() == 2);
 
     // A nickname defined twice in one scope, across tables.
-    const auto c = dir.path() / "c" / "sym-lib-table";
+    const auto c = directory.path() / "c" / "sym-lib-table";
     writeFile(c, symTable(row("Dup", "KiCad", "/1.kicad_sym") + row("Sub", "Table", "sub") + row("Other", "KiCad", "/o.kicad_sym")));
-    writeFile(dir.path() / "c" / "sub", symTable(row("Dup", "KiCad", "/2.kicad_sym")));
+    writeFile(directory.path() / "c" / "sub", symTable(row("Dup", "KiCad", "/2.kicad_sym")));
     strict = kicad::LibraryTable::resolve(Kind::Symbol, c, std::nullopt);
     REQUIRE(!strict);
     CHECK(strict.error().code == ErrorCode::DuplicateEntry);
@@ -475,7 +476,7 @@ TEST_CASE("library table: resolution problems") {
     CHECK_EQ(relaxed->value.libraries[0].uri.text, std::string("/2.kicad_sym"));
 
     // A missing nested table, and one named through an undefined variable.
-    const auto d = dir.path() / "d" / "sym-lib-table";
+    const auto d = directory.path() / "d" / "sym-lib-table";
     writeFile(d, symTable(row("Gone", "Table", "nowhere") + row("Var", "Table", "${UNDEFINED}/t") + row("Kept", "KiCad", "/k.kicad_sym")));
     strict = kicad::LibraryTable::resolve(Kind::Symbol, std::nullopt, d);
     REQUIRE(!strict);
@@ -487,11 +488,11 @@ TEST_CASE("library table: resolution problems") {
 
     // A disabled row passed through a visible nested project table masks a
     // usable global library.
-    const auto g = dir.path() / "g" / "sym-lib-table";
-    const auto p = dir.path() / "p" / "sym-lib-table";
+    const auto g = directory.path() / "g" / "sym-lib-table";
+    const auto p = directory.path() / "p" / "sym-lib-table";
     writeFile(g, symTable(row("Before", "KiCad", "/b.kicad_sym") + row("G", "KiCad", "/g.kicad_sym")));
     writeFile(p, symTable(row("Child", "Table", "child")));
-    writeFile(dir.path() / "p" / "child", symTable(row("G", "KiCad", "/p.kicad_sym", "(disabled)")));
+    writeFile(directory.path() / "p" / "child", symTable(row("G", "KiCad", "/p.kicad_sym", "(disabled)")));
     const auto masked = kicad::LibraryTable::resolve(Kind::Symbol, g, p);
     REQUIRE_OK(masked);
     REQUIRE(masked->value.libraries.size() == 2);
@@ -500,9 +501,9 @@ TEST_CASE("library table: resolution problems") {
     CHECK(masked->value.libraries[1].availability == kicad::libraryTable::Availability::Disabled);
 
     // A nested table of the wrong kind.
-    const auto e = dir.path() / "e" / "sym-lib-table";
+    const auto e = directory.path() / "e" / "sym-lib-table";
     writeFile(e, symTable(row("Fp", "Table", "fp-lib-table")));
-    writeFile(dir.path() / "e" / "fp-lib-table", fpTable(""));
+    writeFile(directory.path() / "e" / "fp-lib-table", footprintTable(""));
     strict = kicad::LibraryTable::resolve(Kind::Symbol, e, std::nullopt);
     REQUIRE(!strict);
     CHECK(strict.error().code == ErrorCode::InvalidValue);

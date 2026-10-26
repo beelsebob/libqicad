@@ -31,7 +31,7 @@ TEST_CASE("local state: full fixture parses with typed values") {
     CHECK_EQ(*s.board()->selectionFilter->gridItems, true);
     CHECK_EQ(*s.schematic()->selectionFilter->ruleAreas, true);
     REQUIRE(s.project() && !s.project()->files.empty());
-    CHECK_EQ(*(s.project()->files)[0].window->posX, -10);
+    CHECK_EQ(*(s.project()->files)[0].window->positionX, -10);
     CHECK_EQ(s.openJobsets().size(), 1U);
     REQUIRE(s.git());
     CHECK_EQ(s.git()->preferences.at("repo_username"), std::string("someone"));

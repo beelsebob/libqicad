@@ -119,7 +119,7 @@ namespace kicad::detail::dru {
                 out.symbol(type);
                 const bool numeric = customRules::isNumeric(c.type);
                 unused(tpath, "min, opt and max", !numeric && (c.min || c.opt || c.max));
-                unused(tpath, "within_diff_pairs", c.type != customRules::ConstraintType::Skew && c.withinDiffPairs);
+                unused(tpath, "within_diff_pairs", c.type != customRules::ConstraintType::Skew && c.withinDifferentialPairs);
                 unused(tpath, "resolved_spokes", c.type != customRules::ConstraintType::MinResolvedSpokes && c.resolvedSpokes);
                 unused(tpath, "zone_connection", c.type != customRules::ConstraintType::ZoneConnection && c.zoneConnection);
                 unused(tpath, "disallow", c.type != customRules::ConstraintType::Disallow && !c.disallow.empty());
@@ -140,7 +140,7 @@ namespace kicad::detail::dru {
                         const auto info = customRules::analyzeValue(**value);
                         if (info && kind != customRules::QuantityKind::Unitless &&
                             (info->infersUnits || (info->numeric && info->dimension == customRules::Dimension::None))) {
-                            violation(tpath + "/" + name, c.type == customRules::ConstraintType::SolderPasteRelMargin
+                            violation(tpath + "/" + name, c.type == customRules::ConstraintType::SolderPasteRelativeMargin
                                                               ? "\"" + **value +
                                                                     "\": a relative paste margin cannot be written portably (no "
                                                                     "unit means a relative ratio); write leniently to keep it "
@@ -151,7 +151,7 @@ namespace kicad::detail::dru {
                         }
                         out.add(List(name).add(valueAtom(**value)));
                     }
-                    if (c.withinDiffPairs) {
+                    if (c.withinDifferentialPairs) {
                         out.add(List("within_diff_pairs"));
                     }
                 }

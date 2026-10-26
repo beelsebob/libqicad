@@ -53,8 +53,8 @@ namespace kicad {
             {Type::Creepage, "creepage", MIN, LEN, PAIR},
             {Type::ConnectionWidth, "connection_width", MIN, LEN, PAIR},
             {Type::CourtyardClearance, "courtyard_clearance", MIN, LEN, PAIR},
-            {Type::DiffPairGap, "diff_pair_gap", ALL, LEN, PAIR},
-            {Type::DiffPairUncoupled, "diff_pair_uncoupled", MAX, LEN, PAIR},
+            {Type::DifferentialPairGap, "diff_pair_gap", ALL, LEN, PAIR},
+            {Type::DifferentialPairUncoupled, "diff_pair_uncoupled", MAX, LEN, PAIR},
             {Type::EdgeClearance, "edge_clearance", MIN, LEN, PAIR},
             {Type::HoleClearance, "hole_clearance", MIN, LEN, PAIR},
             {Type::HoleSize, "hole_size", ALL, LEN, ONE},
@@ -66,11 +66,11 @@ namespace kicad {
             {Type::MicroviaStackDepth, "microvia_stack_depth", MAX, U, ONE},
             {Type::PhysicalClearance, "physical_clearance", MIN, LEN, PAIR},
             {Type::PhysicalHoleClearance, "physical_hole_clearance", MIN, LEN, PAIR},
-            {Type::SilkClearance, "silk_clearance", MIN, LEN, PAIR},
+            {Type::SilkscreenClearance, "silk_clearance", MIN, LEN, PAIR},
             {Type::SolderMaskExpansion, "solder_mask_expansion", OPT, LEN, ONE},
             {Type::SolderMaskSliver, "solder_mask_sliver", MIN, LEN, PAIR},
-            {Type::SolderPasteAbsMargin, "solder_paste_abs_margin", OPT, LEN, ONE},
-            {Type::SolderPasteRelMargin, "solder_paste_rel_margin", OPT, customRules::QuantityKind::General, ONE},
+            {Type::SolderPasteAbsoluteMargin, "solder_paste_abs_margin", OPT, LEN, ONE},
+            {Type::SolderPasteRelativeMargin, "solder_paste_rel_margin", OPT, customRules::QuantityKind::General, ONE},
             {Type::TextHeight, "text_height", MIN_MAX, LEN, ONE},
             {Type::TextThickness, "text_thickness", MIN_MAX, LEN, ONE},
             {Type::ThermalReliefGap, "thermal_relief_gap", MIN, LEN, PAIR},
@@ -573,7 +573,7 @@ namespace kicad {
                                 report(ErrorCode::InvalidValue, where(clausePath, clause.position), "only skew takes (within_diff_pairs)");
                                 return false;
                             }
-                            if (out.withinDiffPairs) {
+                            if (out.withinDifferentialPairs) {
                                 report(ErrorCode::DuplicateEntry, where(clausePath, clause.position), "(within_diff_pairs) appears more than once");
                                 return false;
                             }
@@ -581,7 +581,7 @@ namespace kicad {
                                 report(ErrorCode::InvalidDimensions, where(clausePath, clause.position), "(within_diff_pairs) takes no value");
                                 return false;
                             }
-                            out.withinDiffPairs = true;
+                            out.withinDifferentialPairs = true;
                             continue;
                         }
                         std::optional<std::string>* slot = clause.head == "min"   ? &out.min

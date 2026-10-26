@@ -56,7 +56,7 @@ namespace kicad::schematic {
 
     /// `(pin ELECTRICAL-TYPE GRAPHICAL-STYLE ...)` in a library body.  The
     /// angle must be cardinal when written.  Library pins have no UUID.
-    struct LibPin {
+    struct LibraryPin {
         PinElectricalType type = PinElectricalType::Passive;
         PinGraphicStyle style = PinGraphicStyle::Line;
         std::optional<Placement> at;
@@ -68,7 +68,7 @@ namespace kicad::schematic {
         CustomProperties customProperties;
         Extra extra;
 
-        friend bool operator==(const LibPin&, const LibPin&) = default;
+        friend bool operator==(const LibraryPin&, const LibraryPin&) = default;
     };
 
 }  // namespace kicad::schematic

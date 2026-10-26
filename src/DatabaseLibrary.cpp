@@ -196,7 +196,7 @@ namespace kicad {
             r.optional("description", v.description, anyString);
             r.optional("footprint_filters", v.footprintFilters, anyString);
             r.optional("keywords", v.keywords, anyString);
-            r.optional("exclude_from_sim", v.excludeFromSim, anyString);
+            r.optional("exclude_from_sim", v.excludeFromSimulation, anyString);
             r.optional("exclude_from_bom", v.excludeFromBom, anyString);
             r.optional("exclude_from_board", v.excludeFromBoard, anyString);
         });
@@ -386,7 +386,7 @@ namespace kicad {
             w.optional("description", v.description);
             w.optional("footprint_filters", v.footprintFilters);
             w.optional("keywords", v.keywords);
-            w.optional("exclude_from_sim", v.excludeFromSim);
+            w.optional("exclude_from_sim", v.excludeFromSimulation);
             w.optional("exclude_from_bom", v.excludeFromBom);
             w.optional("exclude_from_board", v.excludeFromBoard);
             return w.take();

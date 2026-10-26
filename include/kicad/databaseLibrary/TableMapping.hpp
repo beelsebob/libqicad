@@ -18,9 +18,9 @@ namespace kicad::databaseLibrary {
         std::optional<std::string> description;
         std::optional<std::string> footprintFilters;  ///< Additional footprint filters.
         std::optional<std::string> keywords;
-        std::optional<std::string> excludeFromSim;    ///< Column of boolean-like values.
-        std::optional<std::string> excludeFromBom;    ///< Column of boolean-like values.
-        std::optional<std::string> excludeFromBoard;  ///< Column of boolean-like values.
+        std::optional<std::string> excludeFromSimulation;  ///< Column of boolean-like values.
+        std::optional<std::string> excludeFromBom;         ///< Column of boolean-like values.
+        std::optional<std::string> excludeFromBoard;       ///< Column of boolean-like values.
         Json extra = Json::object();
 
         friend bool operator==(const Properties&, const Properties&) = default;

@@ -15,8 +15,8 @@ namespace kicad::localState {
     struct WindowState {
         std::optional<std::int64_t> sizeX;
         std::optional<std::int64_t> sizeY;
-        std::optional<std::int64_t> posX;
-        std::optional<std::int64_t> posY;
+        std::optional<std::int64_t> positionX;
+        std::optional<std::int64_t> positionY;
         std::optional<std::int64_t> display;
         std::optional<bool> maximized;
         Json extra = Json::object();

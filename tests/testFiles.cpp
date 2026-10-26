@@ -12,21 +12,21 @@ namespace {
     namespace fs = std::filesystem;
 
     /// A fresh, empty directory removed when the test ends.
-    class TempDir {
+    class TempDirectory {
     public:
-        TempDir() {
+        TempDirectory() {
             _path = fs::temp_directory_path() / ("kicad_rw_test_" + std::to_string(counter()++));
             fs::remove_all(_path);
             fs::create_directories(_path);
         }
 
-        ~TempDir() {
+        ~TempDirectory() {
             std::error_code ignored;
             fs::remove_all(_path, ignored);
         }
 
-        TempDir(const TempDir&) = delete;
-        TempDir& operator=(const TempDir&) = delete;
+        TempDirectory(const TempDirectory&) = delete;
+        TempDirectory& operator=(const TempDirectory&) = delete;
 
         [[nodiscard]] const fs::path& path() const { return _path; }
 
@@ -46,13 +46,13 @@ namespace {
 }  // namespace
 
 TEST_CASE("files: project write then read") {
-    TempDir dir;
+    TempDirectory directory;
     const auto source = kicad::Project::read(fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_pro");
     REQUIRE_OK(source);
 
-    const fs::path target = dir.path() / "copy.kicad_pro";
+    const fs::path target = directory.path() / "copy.kicad_pro";
     REQUIRE_OK(source->write(target));
-    CHECK(std::distance(fs::directory_iterator(dir.path()), fs::directory_iterator()) == 1);  // no temporary left
+    CHECK(std::distance(fs::directory_iterator(directory.path()), fs::directory_iterator()) == 1);  // no temporary left
 
     const auto reread = kicad::Project::read(target);
     REQUIRE_OK(reread);
@@ -63,10 +63,10 @@ TEST_CASE("files: project write then read") {
 }
 
 TEST_CASE("files: local state write then read") {
-    TempDir dir;
+    TempDirectory directory;
     const auto source = kicad::LocalState::read(fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_prl");
     REQUIRE_OK(source);
-    const fs::path target = dir.path() / "copy.kicad_prl";
+    const fs::path target = directory.path() / "copy.kicad_prl";
     REQUIRE_OK(source->write(target));
     const auto reread = kicad::LocalState::read(target);
     REQUIRE_OK(reread);
@@ -74,25 +74,25 @@ TEST_CASE("files: local state write then read") {
 }
 
 TEST_CASE("files: extension is checked") {
-    TempDir dir;
-    const auto wrongRead = kicad::Project::read(dir.path() / "project.json");
+    TempDirectory directory;
+    const auto wrongRead = kicad::Project::read(directory.path() / "project.json");
     REQUIRE(!wrongRead);
     CHECK(wrongRead.error().code == kicad::ErrorCode::InvalidFileName);
-    const auto wrongWrite = kicad::LocalState{}.write(dir.path() / "x.kicad_pro");
+    const auto wrongWrite = kicad::LocalState{}.write(directory.path() / "x.kicad_pro");
     REQUIRE(!wrongWrite);
     CHECK(wrongWrite.error().code == kicad::ErrorCode::InvalidFileName);
 }
 
 TEST_CASE("files: missing file is an I/O error") {
-    TempDir dir;
-    const auto result = kicad::Project::read(dir.path() / "absent.kicad_pro");
+    TempDirectory directory;
+    const auto result = kicad::Project::read(directory.path() / "absent.kicad_pro");
     REQUIRE(!result);
     CHECK(result.error().code == kicad::ErrorCode::IoError);
 }
 
 TEST_CASE("files: parse errors name the file") {
-    TempDir dir;
-    const fs::path file = dir.path() / "broken.kicad_pro";
+    TempDirectory directory;
+    const fs::path file = directory.path() / "broken.kicad_pro";
     writeFile(file, R"({"meta": {"version": "x"}})");
     const auto result = kicad::Project::read(file);
     REQUIRE(!result);
@@ -101,8 +101,8 @@ TEST_CASE("files: parse errors name the file") {
 }
 
 TEST_CASE("files: newer file on disk is not overwritten") {
-    TempDir dir;
-    const fs::path file = dir.path() / "newer.kicad_pro";
+    TempDirectory directory;
+    const fs::path file = directory.path() / "newer.kicad_pro";
     const std::string newer = R"({"meta": {"version": 99}})";
     writeFile(file, newer);
 
@@ -120,16 +120,16 @@ TEST_CASE("files: newer file on disk is not overwritten") {
 }
 
 TEST_CASE("files: every writer applies the same overwrite policy") {
-    TempDir dir;
+    TempDirectory directory;
     // One message for every format: the document, the kind of version and both numbers.
-    const fs::path project = dir.path() / "newer.kicad_pro";
+    const fs::path project = directory.path() / "newer.kicad_pro";
     writeFile(project, R"({"meta": {"version": 99}})");
     const auto json = kicad::Project().write(project);
     REQUIRE(!json);
     CHECK(json.error().message.ends_with(": refusing to overwrite a project with schema version 99; the newest supported version is " +
                                          std::to_string(kicad::project::versions::current)));
 
-    const fs::path board = dir.path() / "newer.kicad_pcb";
+    const fs::path board = directory.path() / "newer.kicad_pcb";
     writeFile(board, "(kicad_pcb (version 20990101))");
     const auto sexpr = kicad::Board{}.write(board);
     REQUIRE(!sexpr);
@@ -148,7 +148,7 @@ TEST_CASE("files: every writer applies the same overwrite policy") {
     writeFile(board, "(kicad_pcb (version 2099x))");
     REQUIRE_OK(kicad::Board{}.write(board));
 
-    const fs::path unreadable = dir.path() / "unreadable.kicad_pro";
+    const fs::path unreadable = directory.path() / "unreadable.kicad_pro";
     writeFile(unreadable, R"({"meta": {"version": 99}})");
     fs::permissions(unreadable, fs::perms::none);
     const bool readable = std::ifstream(unreadable).good();  // as root, permissions do not apply

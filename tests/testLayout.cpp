@@ -18,21 +18,21 @@ namespace {
     const fs::path data = fs::path(KICAD_RW_TEST_DATA_DIR);
 
     /// A fresh, empty directory removed when the test ends.
-    class TempDir {
+    class TempDirectory {
     public:
-        TempDir() {
+        TempDirectory() {
             _path = fs::temp_directory_path() / ("kicad_rw_layout_test_" + std::to_string(counter()++));
             fs::remove_all(_path);
             fs::create_directories(_path);
         }
 
-        ~TempDir() {
+        ~TempDirectory() {
             std::error_code ignored;
             fs::remove_all(_path, ignored);
         }
 
-        TempDir(const TempDir&) = delete;
-        TempDir& operator=(const TempDir&) = delete;
+        TempDirectory(const TempDirectory&) = delete;
+        TempDirectory& operator=(const TempDirectory&) = delete;
 
         [[nodiscard]] fs::path file(const std::string& name) const { return _path / name; }
 
@@ -94,8 +94,8 @@ namespace {
 
     /// A copy of a fixture, saved once so that only the writer's own canonical
     /// choices (if any) have been applied to it.
-    fs::path savedBoard(const TempDir& dir, const std::string& text) {
-        const fs::path path = dir.file("board.kicad_pcb");
+    fs::path savedBoard(const TempDirectory& directory, const std::string& text) {
+        const fs::path path = directory.file("board.kicad_pcb");
         writeFile(path, text);
         auto board = kicad::Board::read(path);
         if (board) {
@@ -119,10 +119,10 @@ namespace {
 }  // namespace
 
 TEST_CASE("layout: an unchanged document is written back byte for byte") {
-    TempDir dir;
+    TempDirectory directory;
     for (const char* name : {"full.kicad_sch", "full.kicad_sym", "full.kicad_pro"}) {
         const std::string original = readFile(data / name);
-        const fs::path path = dir.file(name);
+        const fs::path path = directory.file(name);
         writeFile(path, original);
         if (std::string(name).ends_with(".kicad_sch")) {
             REQUIRE_OK(kicad::Schematic::read(path)->write(path));
@@ -140,8 +140,8 @@ TEST_CASE("layout: an unchanged document is written back byte for byte") {
 }
 
 TEST_CASE("layout: an edit changes only its own line") {
-    TempDir dir;
-    const fs::path path = savedBoard(dir, readFile(data / "full.kicad_pcb"));
+    TempDirectory directory;
+    const fs::path path = savedBoard(directory, readFile(data / "full.kicad_pcb"));
     const std::string before = readFile(path);
     // Tabs, as in the fixture, not the canonical two spaces.
     CHECK(before.find("\n\t(version 20260206)\n") != std::string::npos);
@@ -157,8 +157,8 @@ TEST_CASE("layout: an edit changes only its own line") {
 }
 
 TEST_CASE("layout: new and removed children") {
-    TempDir dir;
-    const fs::path path = savedBoard(dir, readFile(data / "full.kicad_pcb"));
+    TempDirectory directory;
+    const fs::path path = savedBoard(directory, readFile(data / "full.kicad_pcb"));
     const std::string before = readFile(path);
     auto board = kicad::Board::read(path);
     REQUIRE_OK(board);
@@ -190,13 +190,13 @@ TEST_CASE("layout: new and removed children") {
 }
 
 TEST_CASE("layout: changed numbers, unchanged spellings") {
-    TempDir dir;
+    TempDirectory directory;
     std::string text = readFile(data / "full.kicad_pcb");
     // An equivalent spelling the canonical writer would not use.
     const std::string from = "(thickness 1.6)";
     REQUIRE(text.find(from) != std::string::npos);
     text.replace(text.find(from), from.size(), "(thickness 1.60)");
-    const fs::path path = savedBoard(dir, text);
+    const fs::path path = savedBoard(directory, text);
     CHECK(readFile(path).find("(thickness 1.60)") != std::string::npos);
 
     auto board = kicad::Board::read(path);
@@ -207,8 +207,8 @@ TEST_CASE("layout: changed numbers, unchanged spellings") {
 }
 
 TEST_CASE("layout: newline convention and final newline are kept") {
-    TempDir dir;
-    const fs::path path = savedBoard(dir, toCrlf(readFile(data / "full.kicad_pcb")));
+    TempDirectory directory;
+    const fs::path path = savedBoard(directory, toCrlf(readFile(data / "full.kicad_pcb")));
     auto board = kicad::Board::read(path);
     REQUIRE_OK(board);
     board->nets().push_back(kicad::board::NetDefinition{3, "/SIG"});
@@ -225,7 +225,7 @@ TEST_CASE("layout: newline convention and final newline are kept") {
 
     // A file without a final newline keeps that.  (The name matches the
     // fixture's meta.filename, which the writer keeps up to date.)
-    const fs::path project = dir.file("full.kicad_pro");
+    const fs::path project = directory.file("full.kicad_pro");
     std::string json = readFile(data / "full.kicad_pro");
     json.pop_back();
     writeFile(project, json);
@@ -236,8 +236,8 @@ TEST_CASE("layout: newline convention and final newline are kept") {
 }
 
 TEST_CASE("layout: comments and unknown children stay where they are") {
-    TempDir dir;
-    const fs::path path = dir.file("b.kicad_pcb");
+    TempDirectory directory;
+    const fs::path path = directory.file("b.kicad_pcb");
     const std::string text =
         "(kicad_pcb\n"
         "\t(version 20260206)\n"
@@ -261,8 +261,8 @@ TEST_CASE("layout: comments and unknown children stay where they are") {
 }
 
 TEST_CASE("layout: JSON member order, indentation and comments are kept") {
-    TempDir dir;
-    const fs::path path = dir.file("p.kicad_pro");
+    TempDirectory directory;
+    const fs::path path = directory.file("p.kicad_pro");
     const std::string text =
         "{\n"
         "    // hand-maintained\n"
@@ -292,8 +292,8 @@ TEST_CASE("layout: JSON member order, indentation and comments are kept") {
 }
 
 TEST_CASE("layout: new JSON members follow the file's indentation") {
-    TempDir dir;
-    const fs::path path = dir.file("j.kicad_jobset");
+    TempDirectory directory;
+    const fs::path path = directory.file("j.kicad_jobset");
     std::string text = readFile(data / "full.kicad_jobset");
     writeFile(path, text);
     auto jobset = kicad::Jobset::read(path);
@@ -307,8 +307,8 @@ TEST_CASE("layout: new JSON members follow the file's indentation") {
 }
 
 TEST_CASE("layout: a reordering in the model is honoured") {
-    TempDir dir;
-    const fs::path path = savedBoard(dir, readFile(data / "full.kicad_pcb"));
+    TempDirectory directory;
+    const fs::path path = savedBoard(directory, readFile(data / "full.kicad_pcb"));
     auto board = kicad::Board::read(path);
     REQUIRE_OK(board);
     // Move the first via before the first segment: the order of different
@@ -327,7 +327,7 @@ TEST_CASE("layout: a reordering in the model is honoured") {
     kicad::DesignBlock block;
     block.board() = kicad::Board{};
     block.metadata().fields = {{"A", "1"}, {"B", "2"}};
-    const fs::path library = dir.file("L.kicad_blocks");
+    const fs::path library = directory.file("L.kicad_blocks");
     fs::create_directories(library);
     REQUIRE_OK(block.writeToLibrary(library, "X"));
     std::ranges::reverse(block.metadata().fields);
@@ -338,21 +338,21 @@ TEST_CASE("layout: a reordering in the model is honoured") {
 }
 
 TEST_CASE("layout: normalize asks for the canonical text") {
-    TempDir dir;
-    const fs::path path = savedBoard(dir, readFile(data / "full.kicad_pcb"));
+    TempDirectory directory;
+    const fs::path path = savedBoard(directory, readFile(data / "full.kicad_pcb"));
     auto board = kicad::Board::read(path);
     REQUIRE_OK(board);
     REQUIRE_OK(board->write(path, kicad::WriteOptions{.normalize = true}));
     CHECK(readFile(path) == *board->serialize());
     // A new file is canonical too.
-    const fs::path fresh = dir.file("fresh.kicad_pcb");
+    const fs::path fresh = directory.file("fresh.kicad_pcb");
     REQUIRE_OK(board->write(fresh));
     CHECK(readFile(fresh) == *board->serialize());
 }
 
 TEST_CASE("layout: a file that cannot be parsed is replaced canonically") {
-    TempDir dir;
-    const fs::path path = dir.file("broken.kicad_pcb");
+    TempDirectory directory;
+    const fs::path path = directory.file("broken.kicad_pcb");
     writeFile(path, "(kicad_pcb (version 20260206)");
     const kicad::Board board{};
     REQUIRE_OK(board.write(path));
@@ -416,8 +416,8 @@ namespace {
 
     /// A fixture read and written to a new file, as written.
     template <class Read, class Write>
-    std::string writtenFresh(const TempDir& dir, const std::string& name, Read read, Write write) {
-        const fs::path path = dir.file("fresh_" + name);
+    std::string writtenFresh(const TempDirectory& directory, const std::string& name, Read read, Write write) {
+        const fs::path path = directory.file("fresh_" + name);
         auto model = read(data / name);
         REQUIRE_OK(model);
         REQUIRE_OK(write(path, *model));
@@ -427,41 +427,48 @@ namespace {
 }  // namespace
 
 TEST_CASE("layout: new files put each semantically distinct item on its own line") {
-    TempDir dir;
+    TempDirectory directory;
     using kicad::libraryTable::Kind;
     CHECK(oneListPerLine(writtenFresh(
-        dir, "full.kicad_pcb", [](const fs::path& p) { return kicad::Board::read(p); }, [](const fs::path& p, const auto& m) { return m.write(p); })));
+        directory, "full.kicad_pcb", [](const fs::path& p) { return kicad::Board::read(p); }, [](const fs::path& p, const auto& m) { return m.write(p); })));
     CHECK(oneListPerLine(writtenFresh(
-        dir, "full.kicad_mod", [](const fs::path& p) { return kicad::Footprint::read(p); }, [](const fs::path& p, const auto& m) { return m.write(p); })));
-    CHECK(oneListPerLine(writtenFresh(
-        dir, "full.kicad_sch", [](const fs::path& p) { return kicad::Schematic::read(p); }, [](const fs::path& p, const auto& m) { return m.write(p); })));
-    CHECK(oneListPerLine(writtenFresh(
-        dir, "full.kicad_sym", [](const fs::path& p) { return kicad::SymbolLibrary::read(p); }, [](const fs::path& p, const auto& m) { return m.write(p); })));
-    CHECK(oneListPerLine(writtenFresh(
-        dir, "full.kicad_dru", [](const fs::path& p) { return kicad::CustomRules::read(p); }, [](const fs::path& p, const auto& m) { return m.write(p); })));
-    CHECK(oneListPerLine(writtenFresh(
-        dir, "full.kicad_wks", [](const fs::path& p) { return kicad::Worksheet::read(p); }, [](const fs::path& p, const auto& m) { return m.write(p); })));
-    CHECK(oneListPerLine(writtenFresh(
-        dir, "fp-lib-table", [](const fs::path& p) { return kicad::LibraryTable::read(p, Kind::Footprint); },
+        directory, "full.kicad_mod", [](const fs::path& p) { return kicad::Footprint::read(p); },
         [](const fs::path& p, const auto& m) { return m.write(p); })));
     CHECK(oneListPerLine(writtenFresh(
-        dir, "sym-lib-table", [](const fs::path& p) { return kicad::LibraryTable::read(p, Kind::Symbol); },
+        directory, "full.kicad_sch", [](const fs::path& p) { return kicad::Schematic::read(p); },
+        [](const fs::path& p, const auto& m) { return m.write(p); })));
+    CHECK(oneListPerLine(writtenFresh(
+        directory, "full.kicad_sym", [](const fs::path& p) { return kicad::SymbolLibrary::read(p); },
+        [](const fs::path& p, const auto& m) { return m.write(p); })));
+    CHECK(oneListPerLine(writtenFresh(
+        directory, "full.kicad_dru", [](const fs::path& p) { return kicad::CustomRules::read(p); },
+        [](const fs::path& p, const auto& m) { return m.write(p); })));
+    CHECK(oneListPerLine(writtenFresh(
+        directory, "full.kicad_wks", [](const fs::path& p) { return kicad::Worksheet::read(p); },
+        [](const fs::path& p, const auto& m) { return m.write(p); })));
+    CHECK(oneListPerLine(writtenFresh(
+        directory, "fp-lib-table", [](const fs::path& p) { return kicad::LibraryTable::read(p, Kind::Footprint); },
+        [](const fs::path& p, const auto& m) { return m.write(p); })));
+    CHECK(oneListPerLine(writtenFresh(
+        directory, "sym-lib-table", [](const fs::path& p) { return kicad::LibraryTable::read(p, Kind::Symbol); },
         [](const fs::path& p, const auto& m) { return m.write(p); })));
 
     CHECK(oneMemberPerLine(writtenFresh(
-        dir, "full.kicad_pro", [](const fs::path& p) { return kicad::Project::read(p); }, [](const fs::path& p, const auto& m) { return m.write(p); })));
+        directory, "full.kicad_pro", [](const fs::path& p) { return kicad::Project::read(p); }, [](const fs::path& p, const auto& m) { return m.write(p); })));
     CHECK(oneMemberPerLine(writtenFresh(
-        dir, "full.kicad_prl", [](const fs::path& p) { return kicad::LocalState::read(p); }, [](const fs::path& p, const auto& m) { return m.write(p); })));
+        directory, "full.kicad_prl", [](const fs::path& p) { return kicad::LocalState::read(p); },
+        [](const fs::path& p, const auto& m) { return m.write(p); })));
     CHECK(oneMemberPerLine(writtenFresh(
-        dir, "full.kicad_jobset", [](const fs::path& p) { return kicad::Jobset::read(p); }, [](const fs::path& p, const auto& m) { return m.write(p); })));
+        directory, "full.kicad_jobset", [](const fs::path& p) { return kicad::Jobset::read(p); },
+        [](const fs::path& p, const auto& m) { return m.write(p); })));
     CHECK(oneMemberPerLine(writtenFresh(
-        dir, "full.kicad_dbl", [](const fs::path& p) { return kicad::DatabaseLibrary::read(p); },
+        directory, "full.kicad_dbl", [](const fs::path& p) { return kicad::DatabaseLibrary::read(p); },
         [](const fs::path& p, const auto& m) { return m.write(p); })));
 }
 
 TEST_CASE("layout: a new item is laid out like its siblings") {
-    TempDir dir;
-    const fs::path path = savedBoard(dir, readFile(data / "full.kicad_pcb"));
+    TempDirectory directory;
+    const fs::path path = savedBoard(directory, readFile(data / "full.kicad_pcb"));
     const std::string before = readFile(path);
     auto board = kicad::Board::read(path);
     REQUIRE_OK(board);
@@ -482,8 +489,8 @@ TEST_CASE("layout: a new item is laid out like its siblings") {
 }
 
 TEST_CASE("layout: a new item of a new kind is readable and takes the file's indentation") {
-    TempDir dir;
-    const fs::path path = dir.file("t.kicad_pcb");
+    TempDirectory directory;
+    const fs::path path = directory.file("t.kicad_pcb");
     const std::string text =
         "(kicad_pcb\n"
         "\t(version 20260206)\n"
@@ -511,8 +518,8 @@ TEST_CASE("layout: a new item of a new kind is readable and takes the file's ind
 }
 
 TEST_CASE("layout: a changed comment stays where it was") {
-    TempDir dir;
-    const fs::path path = dir.file("c.kicad_pcb");
+    TempDirectory directory;
+    const fs::path path = directory.file("c.kicad_pcb");
     const std::string text =
         "# leading\n"
         "(kicad_pcb\n"

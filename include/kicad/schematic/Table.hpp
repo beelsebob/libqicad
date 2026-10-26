@@ -15,7 +15,7 @@ namespace kicad::schematic {
 
     struct TableCell {
         std::string text;
-        std::optional<bool> excludeFromSim;
+        std::optional<bool> excludeFromSimulation;
         Placement at;
         Size size;
         std::optional<Margins> margins;

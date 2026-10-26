@@ -45,11 +45,11 @@ namespace kicad {
         /// version.
         explicit Footprint(std::string name);
 
-        [[nodiscard]] const std::string& libId() const noexcept { return _libId; }
+        [[nodiscard]] const std::string& libraryId() const noexcept { return _libraryId; }
 
-        [[nodiscard]] std::string& libId() noexcept { return _libId; }
+        [[nodiscard]] std::string& libraryId() noexcept { return _libraryId; }
 
-        void setLibId(std::string value) { _libId = std::move(value); }
+        void setLibraryId(std::string value) { _libraryId = std::move(value); }
 
         [[nodiscard]] const std::optional<std::int64_t>& version() const noexcept { return _version; }
 
@@ -65,11 +65,11 @@ namespace kicad {
 
         void setGenerator(std::optional<Generator> value) { _generator = std::move(value); }
 
-        [[nodiscard]] const std::optional<std::string>& descr() const noexcept { return _descr; }
+        [[nodiscard]] const std::optional<std::string>& descr() const noexcept { return _description; }
 
-        [[nodiscard]] std::optional<std::string>& descr() noexcept { return _descr; }
+        [[nodiscard]] std::optional<std::string>& descr() noexcept { return _description; }
 
-        void setDescr(std::optional<std::string> value) { _descr = std::move(value); }
+        void setDescription(std::optional<std::string> value) { _description = std::move(value); }
 
         [[nodiscard]] const std::optional<std::string>& tags() const noexcept { return _tags; }
 
@@ -226,7 +226,7 @@ namespace kicad {
         /// Write one item atomically to `directory/name.kicad_mod`, leaving every
         /// other file in the directory alone.  The directory must exist.  The item
         /// is written in library context: its record is named `name` (whatever
-        /// `file.libId()` holds) and board-instance members are omitted,
+        /// `file.libraryId()` holds) and board-instance members are omitted,
         /// so WriteOptions::keepBoardInstanceData must not be set.  `name` must be
         /// portable (isPortableFootprintItemName; ErrorCode::InvalidFileName
         /// otherwise).  When the host filesystem resolves `name.kicad_mod` to the file
@@ -242,10 +242,10 @@ namespace kicad {
     private:
         explicit Footprint(detail::Blank) {}
 
-        std::string _libId;
+        std::string _libraryId;
         std::optional<std::int64_t> _version;
         std::optional<Generator> _generator;
-        std::optional<std::string> _descr;
+        std::optional<std::string> _description;
         std::optional<std::string> _tags;
         StringList _attributes;
         StringList _privateLayers;

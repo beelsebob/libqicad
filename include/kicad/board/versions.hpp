@@ -57,12 +57,12 @@ namespace kicad::board {
         /// From this version a bold stroke font's `thickness` is its base width (the
         /// rendered width is 1.6 times it); before it, the rendered width.
         inline constexpr std::int64_t fontBaseThickness = 20260826;
-        inline constexpr std::int64_t excludeFromSim = 20260828;    ///< `attr exclude_from_sim`, variant override
-        inline constexpr std::int64_t viaStacks = 20260830;         ///< `generated` of type `via_stack`
-        inline constexpr std::int64_t customProperties = 20260831;  ///< `custom_property`
-        inline constexpr std::int64_t drillCharts = 20260901;       ///< `drill_chart`, `drill_map`
-        inline constexpr std::int64_t footprintHeight = 20261017;   ///< footprint `height`
-        inline constexpr std::int64_t placementLinks = 20261018;    ///< rule-area zone `link`
+        inline constexpr std::int64_t excludeFromSimulation = 20260828;  ///< `attr exclude_from_sim`, variant override
+        inline constexpr std::int64_t viaStacks = 20260830;              ///< `generated` of type `via_stack`
+        inline constexpr std::int64_t customProperties = 20260831;       ///< `custom_property`
+        inline constexpr std::int64_t drillCharts = 20260901;            ///< `drill_chart`, `drill_map`
+        inline constexpr std::int64_t footprintHeight = 20261017;        ///< footprint `height`
+        inline constexpr std::int64_t placementLinks = 20261018;         ///< rule-area zone `link`
     }  // namespace versions
 
     /// Format versions of footprint-library files (`*.kicad_mod`).  Footprints

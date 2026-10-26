@@ -31,7 +31,7 @@
 #include "kicad/schematic/Image.hpp"
 #include "kicad/schematic/Item.hpp"
 #include "kicad/schematic/Legacy.hpp"
-#include "kicad/schematic/LibPin.hpp"
+#include "kicad/schematic/LibraryPin.hpp"
 #include "kicad/schematic/Property.hpp"
 #include "kicad/schematic/RuleArea.hpp"
 #include "kicad/schematic/Sheet.hpp"
@@ -88,11 +88,11 @@ namespace kicad {
         void setTitleBlock(std::optional<TitleBlock> value) { _titleBlock = std::move(value); }
 
         /// Ids must be unique.
-        [[nodiscard]] const std::vector<schematic::LibraryEntry>& libSymbols() const noexcept { return _libSymbols; }
+        [[nodiscard]] const std::vector<schematic::LibraryEntry>& librarySymbols() const noexcept { return _librarySymbols; }
 
-        [[nodiscard]] std::vector<schematic::LibraryEntry>& libSymbols() noexcept { return _libSymbols; }
+        [[nodiscard]] std::vector<schematic::LibraryEntry>& librarySymbols() noexcept { return _librarySymbols; }
 
-        void setLibSymbols(std::vector<schematic::LibraryEntry> value) { _libSymbols = std::move(value); }
+        void setLibrarySymbols(std::vector<schematic::LibraryEntry> value) { _librarySymbols = std::move(value); }
 
         [[nodiscard]] const std::vector<schematic::Item>& items() const noexcept { return _items; }
 
@@ -169,7 +169,7 @@ namespace kicad {
         std::optional<Uuid> _rootSheetId;
         std::optional<Paper> _paper;
         std::optional<TitleBlock> _titleBlock;
-        std::vector<schematic::LibraryEntry> _libSymbols;
+        std::vector<schematic::LibraryEntry> _librarySymbols;
         std::vector<schematic::Item> _items;
         std::vector<schematic::SheetInstance> _sheetInstances;
         std::optional<bool> _embeddedFonts;

@@ -500,8 +500,8 @@ namespace kicad::detail::sx {
     /// Report a bad positional argument and return false.
     inline bool positional(BindContext& c, const List& l, const std::string& path, std::size_t index, std::string_view what) {
         if (l.args.size() <= index || !l.args[index].isAtom()) {
-            const auto pos = l.args.size() > index ? l.args[index].position() : l.position;
-            c.pc.report(ErrorCode::MissingRequiredField, where(path, pos),
+            const auto position = l.args.size() > index ? l.args[index].position() : l.position;
+            c.pc.report(ErrorCode::MissingRequiredField, where(path, position),
                         "(" + l.head + " ...) requires " + std::string(what) + " as argument " + std::to_string(index + 1));
             return false;
         }
@@ -550,7 +550,7 @@ namespace kicad::detail::sx {
         return PathArc{*start, *mid, *end};
     }
 
-    inline std::optional<std::vector<PathElement>> pts(BindContext& c, const List& l, const std::string& path) {
+    inline std::optional<std::vector<PathElement>> points(BindContext& c, const List& l, const std::string& path) {
         std::vector<PathElement> out;
         std::size_t index = 0;
         for (const auto& a : l.args) {
@@ -754,7 +754,7 @@ namespace kicad::detail::sx {
         Members m(c, l, path);
         m.uuid(g.uuid);
         m.boolean("locked", g.locked, presenceLocked);
-        m.string("lib_id", g.libId);
+        m.string("lib_id", g.libraryId);
         m.on("members", [&](const List& v, const std::string& at) {
             auto list = uuidList(c, v, at);
             if (list) {
@@ -818,7 +818,7 @@ namespace kicad::detail::sx {
         Members m(c, l, path);
         m.string("title", t.title);
         m.string("date", t.date);
-        m.string("rev", t.rev);
+        m.string("rev", t.revision);
         m.string("company", t.company);
         m.on(
             "comment",

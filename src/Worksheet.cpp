@@ -260,7 +260,7 @@ namespace kicad {
                 }
                 auto out = detail::blank<Worksheet>();
                 if (found->head == "kicad_wks") {
-                    out.root() = worksheet::Root::KicadWks;
+                    out.root() = worksheet::Root::KicadWorksheet;
                 } else if (found->head == "drawing_sheet") {
                     out.root() = worksheet::Root::DrawingSheet;
                 } else if (found->head == "page_layout") {
@@ -346,7 +346,7 @@ namespace kicad {
                     if (l.head == "line") {
                         item = segment<worksheet::Line>(l, path);
                     } else if (l.head == "rect") {
-                        item = segment<worksheet::Rect>(l, path);
+                        item = segment<worksheet::Rectangle>(l, path);
                     } else if (l.head == "polygon") {
                         item = polygon(l, path);
                     } else if (l.head == "bitmap") {
@@ -611,7 +611,7 @@ namespace kicad {
                 }
                 Members m(_c, l, path);
                 common(m, t);
-                coordinateMember(m, "pos", t.pos);
+                coordinateMember(m, "pos", t.position);
                 m.on("font", [this, &t](const List& f, const std::string& at) {
                     font(f, at, t.font);
                     return true;
@@ -632,13 +632,13 @@ namespace kicad {
                 worksheet::Polygon p;
                 Members m(_c, l, path);
                 common(m, p);
-                coordinateMember(m, "pos", p.pos);
+                coordinateMember(m, "pos", p.position);
                 number(m, "rotate", p.rotation);
                 number(m, "linewidth", p.lineWidth);
-                m.on("pts", [this, &p](const List& pts, const std::string& at) {
+                m.on("pts", [this, &p](const List& points, const std::string& at) {
                     std::vector<Point> contour;
-                    for (std::size_t i = 0; i < pts.args.size(); ++i) {
-                        const Node& a = pts.args[i];
+                    for (std::size_t i = 0; i < points.args.size(); ++i) {
+                        const Node& a = points.args[i];
                         if (!a.isList() || a.list().head != "xy") {
                             _pc.report(ErrorCode::InvalidValue, where(at, a.position()), "(pts ...) contains only (xy X Y) points, found " + describe(a));
                             return false;
@@ -650,7 +650,7 @@ namespace kicad {
                         contour.push_back(*point);
                     }
                     if (contour.size() < 3) {
-                        _pc.report(ErrorCode::InvalidDimensions, where(at, pts.position),
+                        _pc.report(ErrorCode::InvalidDimensions, where(at, points.position),
                                    "a polygon contour needs at least three points, found " + std::to_string(contour.size()));
                         return false;
                     }
@@ -683,7 +683,7 @@ namespace kicad {
                 worksheet::Bitmap b;
                 Members m(_c, l, path);
                 common(m, b);
-                coordinateMember(m, "pos", b.pos);
+                coordinateMember(m, "pos", b.position);
                 number(m, "scale", b.scale);
                 // Historical input with no effect: checked, then dropped.
                 m.on("linewidth", [this](const List& w, const std::string& at) { return sx::singleNumber(_c, w, at).has_value(); });
@@ -845,9 +845,9 @@ namespace kicad {
         /// Base64 chunk length in written `(data ...)` records.
         constexpr std::size_t base64Chunk = 76;
 
-        class WksEncoder : public sx::Encoder {
+        class WorksheetEncoder : public sx::Encoder {
         public:
-            explicit WksEncoder(std::vector<Error>& violations) : _violations(violations) {}
+            explicit WorksheetEncoder(std::vector<Error>& violations) : _violations(violations) {}
 
             Result<std::vector<Node>> document(const Worksheet& w) {
                 List root("kicad_wks");
@@ -866,7 +866,7 @@ namespace kicad {
                                 const std::string path = "kicad_wks/item[" + std::to_string(index) + "]";
                                 if constexpr (std::is_same_v<T, worksheet::Line>) {
                                     root.add(segment("line", v, path));
-                                } else if constexpr (std::is_same_v<T, worksheet::Rect>) {
+                                } else if constexpr (std::is_same_v<T, worksheet::Rectangle>) {
                                     root.add(segment("rect", v, path));
                                 } else if constexpr (std::is_same_v<T, worksheet::Polygon>) {
                                     root.add(polygon(v, path));
@@ -989,7 +989,7 @@ namespace kicad {
                 List l("tbtext");
                 l.string(t.text);
                 l.add(stringForm("name", t.name));
-                required(l, "pos", t.pos, path);
+                required(l, "pos", t.position, path);
                 if (!t.font.empty()) {
                     l.add(font(t.font, path));
                 }
@@ -1018,18 +1018,18 @@ namespace kicad {
             List polygon(const worksheet::Polygon& p, const std::string& path) {
                 List l("polygon");
                 l.add(stringForm("name", p.name));
-                required(l, "pos", p.pos, path);
+                required(l, "pos", p.position, path);
                 optNumber(l, "rotate", p.rotation);
                 optNumber(l, "linewidth", p.lineWidth);
                 if (p.contours.empty()) {
                     violation(path, "(polygon ...) requires at least one (pts ...) contour");
                 }
                 for (const auto& contour : p.contours) {
-                    List pts("pts");
+                    List points("pts");
                     for (const auto& point : contour) {
-                        pts.add(pointForm("xy", point));
+                        points.add(pointForm("xy", point));
                     }
-                    l.add(std::move(pts));
+                    l.add(std::move(points));
                 }
                 tail(l, p, std::nullopt, path);
                 return l;
@@ -1038,7 +1038,7 @@ namespace kicad {
             List bitmap(const worksheet::Bitmap& b, const std::string& path) {
                 List l("bitmap");
                 l.add(stringForm("name", b.name));
-                required(l, "pos", b.pos, path);
+                required(l, "pos", b.position, path);
                 if (b.scale) {
                     l.add(numberForm("scale", *b.scale));
                 } else {
@@ -1083,7 +1083,7 @@ namespace kicad {
             return std::unexpected(*error);
         }
         std::vector<Error> violations;
-        auto nodes = WksEncoder(violations).document(worksheet);
+        auto nodes = WorksheetEncoder(violations).document(worksheet);
         if (!nodes) {
             return std::unexpected(nodes.error());
         }
@@ -1138,7 +1138,7 @@ namespace kicad {
             problems.push_back(*error);
         }
         std::vector<Error> violations;
-        auto nodes = WksEncoder(violations).document(worksheet);
+        auto nodes = WorksheetEncoder(violations).document(worksheet);
         if (!nodes) {
             problems.push_back(nodes.error());
             return problems;

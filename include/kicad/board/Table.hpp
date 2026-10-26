@@ -16,7 +16,7 @@ namespace kicad::board {
         std::string text;
         std::optional<Point> start;
         std::optional<Point> end;
-        std::vector<PathElement> pts;
+        std::vector<PathElement> points;
         std::optional<double> angle;
         std::optional<Margins> margins;
         std::optional<CellSpan> span;

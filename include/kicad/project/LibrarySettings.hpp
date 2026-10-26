@@ -10,9 +10,9 @@ namespace kicad::project {
 
     /// `libraries`: library nicknames in user-preferred order.
     struct LibrarySettings {
-        StringList pinnedSymbolLibs;
-        StringList pinnedFootprintLibs;
-        StringList pinnedDesignBlockLibs;
+        StringList pinnedSymbolLibraries;
+        StringList pinnedFootprintLibraries;
+        StringList pinnedDesignBlockLibraries;
         Json extra = Json::object();
 
         friend bool operator==(const LibrarySettings&, const LibrarySettings&) = default;

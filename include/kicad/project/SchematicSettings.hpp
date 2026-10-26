@@ -41,9 +41,9 @@ namespace kicad::project {
     /// `extra`.
     struct SchematicDrawing {
         std::optional<FieldNames> fieldNames;
-        std::optional<bool> intersheetsRefShow;
-        std::optional<bool> intersheetsRefOwnPage;
-        std::optional<bool> intersheetsRefShort;
+        std::optional<bool> intersheetsReferenceShow;
+        std::optional<bool> intersheetsReferenceOwnPage;
+        std::optional<bool> intersheetsReferenceShort;
         std::optional<bool> showDnpMarkers;
         std::optional<double> dashedLinesDashLengthRatio;
         std::optional<double> dashedLinesGapLengthRatio;
@@ -82,7 +82,7 @@ namespace kicad::project {
         std::optional<bool> fieldStyles;
         std::optional<bool> fieldPositions;
         std::optional<bool> pinNameNumberVisibilities;
-        std::optional<bool> pinAltFunctionDefinitions;
+        std::optional<bool> pinAlternateFunctionDefinitions;
         std::optional<bool> excludeFromBoardFlags;
         std::optional<bool> dnpFlags;
         std::optional<bool> excludeFromBomFlags;
@@ -94,8 +94,8 @@ namespace kicad::project {
 
     /// The legacy members of SchematicSettings (SchematicSettings::_legacy).
     struct SchematicSettingsLegacy {
-        std::optional<Json> libDir;   ///< `legacy_lib_dir`: migration-only; retained uninterpreted.
-        std::optional<Json> libList;  ///< `legacy_lib_list`: migration-only; retained uninterpreted.
+        std::optional<Json> libraryDirectory;  ///< `legacy_lib_dir`: migration-only; retained uninterpreted.
+        std::optional<Json> libraryList;       ///< `legacy_lib_list`: migration-only; retained uninterpreted.
 
         friend bool operator==(const SchematicSettingsLegacy&, const SchematicSettingsLegacy&) = default;
     };
@@ -108,20 +108,20 @@ namespace kicad::project {
         /// Non-empty alias name -> non-empty bus member names.
         std::optional<std::map<std::string, StringList>> busAliases;
 
-        std::optional<std::int64_t> annotateStartNum;
+        std::optional<std::int64_t> annotateStartNumber;
         std::optional<AnnotationSettings> annotation;
         std::optional<std::int64_t> subpartIdSeparator;  ///< Historical integer character code.
         std::optional<std::int64_t> subpartFirstId;      ///< Historical integer character code.
 
         std::optional<SymbolComparison> compareSymbols;
 
-        std::optional<std::string> pageLayoutDescrFile;
+        std::optional<std::string> pageLayoutDescriptionFile;
         std::optional<std::string> plotDirectory;
         std::optional<std::string> bomExportFilename;
-        std::optional<Json> bomSettings;     ///< BOM-dialog persistence; retained verbatim.
-        std::optional<Json> bomPresets;      ///< BOM-dialog persistence; retained verbatim.
-        std::optional<Json> bomFmtSettings;  ///< BOM-dialog persistence; retained verbatim.
-        std::optional<Json> bomFmtPresets;   ///< BOM-dialog persistence; retained verbatim.
+        std::optional<Json> bomSettings;        ///< BOM-dialog persistence; retained verbatim.
+        std::optional<Json> bomPresets;         ///< BOM-dialog persistence; retained verbatim.
+        std::optional<Json> bomFormatSettings;  ///< BOM-dialog persistence; retained verbatim.
+        std::optional<Json> bomFormatPresets;   ///< BOM-dialog persistence; retained verbatim.
         /// Kept only for older files; the leading underscore marks it as legacy.
         SchematicSettingsLegacy _legacy;
         Json extra = Json::object();

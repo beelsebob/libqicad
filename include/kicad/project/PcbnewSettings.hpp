@@ -30,7 +30,7 @@ namespace kicad::project {
     };
 
     struct PcbnewSettings {
-        std::optional<std::string> pageLayoutDescrFile;
+        std::optional<std::string> pageLayoutDescriptionFile;
         std::optional<FindByProperties> findByProperties;
         std::optional<PcbnewLastPaths> lastPaths;
         Json extra = Json::object();

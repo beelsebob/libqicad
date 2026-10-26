@@ -15,7 +15,7 @@ namespace kicad::schematic {
     /// as one polyline, never split.
     struct Wire {
         bool bus = false;
-        std::vector<PathElement> pts;
+        std::vector<PathElement> points;
         std::optional<Stroke> stroke;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;

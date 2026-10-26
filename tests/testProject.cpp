@@ -101,11 +101,11 @@ TEST_CASE("project: full fixture parses with typed values") {
     CHECK_EQ(*ds.rules->solderPasteClearance, -0.01);
     CHECK(ds.rules->extra.contains("future_rule"));
     REQUIRE(ds.defaults);
-    CHECK_EQ(*ds.defaults->silkLineWidth, 0.12);
+    CHECK_EQ(*ds.defaults->silkscreenLineWidth, 0.12);
     CHECK_EQ(*ds.defaults->copperText.thickness, 0.3);
-    CHECK_EQ(*ds.defaults->silkText.italic, true);
-    CHECK(!ds.defaults->fabText.sizeH.has_value());
-    CHECK_EQ(*ds.defaults->applyDefaultsToFpBarcodes, false);
+    CHECK_EQ(*ds.defaults->silkscreenText.italic, true);
+    CHECK(!ds.defaults->fabricationText.horizontalSize.has_value());
+    CHECK_EQ(*ds.defaults->applyDefaultsToFootprintBarcodes, false);
     CHECK(ds.defaults->extra.contains("future_default"));
     REQUIRE(ds.defaults && ds.defaults->zones);
     CHECK(std::holds_alternative<bool>(ds.defaults->zones->values.at("thermal_relief")));
@@ -113,15 +113,15 @@ TEST_CASE("project: full fixture parses with typed values") {
     CHECK(std::holds_alternative<double>(ds.defaults->zones->values.at("min_clearance")));
     REQUIRE(ds.teardropOptions);
     const auto& td = (*ds.teardropOptions)[0];
-    CHECK_EQ(*td.tdCurveSegcount, 5);
-    CHECK_EQ(*td.tdOnvia, true);
-    CHECK_EQ(*td.tdMaxheight, 2.0);
+    CHECK_EQ(*td.curveSegmentCount, 5);
+    CHECK_EQ(*td.onVia, true);
+    CHECK_EQ(*td.maxHeight, 2.0);
     CHECK(td.extra.contains("other"));
     // Unknown td_* members of any type are preserved, not rejected.
     CHECK(td.extra.at("td_extension") == "string-valued");
     const auto& params = (*ds.teardropParameters)[0];
-    CHECK_EQ(*params.tdTargetName, std::string("round"));
-    CHECK_EQ(*params.tdAllowUseTwoTracks, true);
+    CHECK_EQ(*params.targetName, std::string("round"));
+    CHECK_EQ(*params.allowUseTwoTracks, true);
     CHECK(params.extra.at("td_future") == kicad::Json::array({1}));
 
     REQUIRE(!p.board()->viewports3d.empty());

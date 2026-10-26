@@ -109,14 +109,14 @@ TEST_CASE("worksheet: full fixture is read") {
     const auto parsed = kicad::Worksheet::parse(fixture("full.kicad_wks"));
     REQUIRE_OK(parsed);
     const auto& w = *parsed;
-    CHECK(w.root() == kicad::worksheet::Root::KicadWks);
+    CHECK(w.root() == kicad::worksheet::Root::KicadWorksheet);
     CHECK_EQ(w.version(), 20231118);
     CHECK((w.generator() == kicad::Generator{.name = "pl_editor", .version = "8.0"}));
     CHECK_EQ(w.setup().lineWidth, 0.15);
     CHECK_EQ(w.setup().textSize.width, 1.5);
     REQUIRE(w.items().size() == 10);
 
-    const auto& border = item<kicad::worksheet::Rect>(w, 0);
+    const auto& border = item<kicad::worksheet::Rectangle>(w, 0);
     CHECK_EQ(border.name, std::string("border"));
     REQUIRE(border.start && border.end);
     CHECK(border.start->anchor == Anchor::LeftTop);
@@ -512,7 +512,7 @@ TEST_CASE("worksheet: undecodable image bytes are kept leniently but never writt
 
     kicad::Worksheet empty = kicad::Worksheet();
     kicad::worksheet::Bitmap none;
-    none.pos = kicad::worksheet::Coordinate{1, 1};
+    none.position = kicad::worksheet::Coordinate{1, 1};
     none.scale = 1.0;
     empty.items().emplace_back(none);
     const auto refused = empty.serialize(kicad::WriteOptions{.validation = Validation::Lenient});
@@ -526,7 +526,7 @@ TEST_CASE("worksheet: a new worksheet is written canonically") {
     kicad::Worksheet w = kicad::Worksheet();
     kicad::worksheet::Text t;
     t.text = "Line one\nLine \"two\"";
-    t.pos = kicad::worksheet::Coordinate{5, 6, Anchor::LeftTop};
+    t.position = kicad::worksheet::Coordinate{5, 6, Anchor::LeftTop};
     t.font.size = kicad::Size{2, 1};
     w.items().emplace_back(t);
     kicad::worksheet::Line l;
@@ -549,7 +549,7 @@ TEST_CASE("worksheet: a new worksheet is written canonically") {
 
 TEST_CASE("worksheet: strict writing refuses out-of-range values") {
     kicad::Worksheet w = kicad::Worksheet();
-    kicad::worksheet::Rect r;
+    kicad::worksheet::Rectangle r;
     r.start = kicad::worksheet::Coordinate{};
     r.end = kicad::worksheet::Coordinate{};
     r.repeat = 0;
@@ -586,23 +586,23 @@ TEST_CASE("worksheet: coordinates resolve against the margins") {
 // --- files ---------------------------------------------------------------------------------
 
 TEST_CASE("worksheet: files") {
-    const TempDirectory dir;
+    const TempDirectory directory;
     const auto source = kicad::Worksheet::read(fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_wks");
     REQUIRE_OK(source);
-    const fs::path out = dir.path() / "copy.kicad_wks";
+    const fs::path out = directory.path() / "copy.kicad_wks";
     REQUIRE_OK(source->write(out));
     const auto copy = kicad::Worksheet::read(out);
     REQUIRE_OK(copy);
     CHECK(copy->items() == source->items());
     CHECK(copy->setup() == source->setup());
 
-    const auto wrong = source->write(dir.path() / "copy.kicad_sch");
+    const auto wrong = source->write(directory.path() / "copy.kicad_sch");
     REQUIRE(!wrong);
     CHECK(wrong.error().code == ErrorCode::InvalidFileName);
-    CHECK(!kicad::Worksheet::read(dir.path() / "missing.kicad_wks"));
+    CHECK(!kicad::Worksheet::read(directory.path() / "missing.kicad_wks"));
 
     // A file declaring a newer version is not overwritten by default.
-    const fs::path newer = dir.path() / "newer.kicad_wks";
+    const fs::path newer = directory.path() / "newer.kicad_wks";
     std::ofstream(newer) << "(kicad_wks (version 20991231))\n";
     const auto refused = source->write(newer);
     REQUIRE(!refused);

@@ -107,7 +107,7 @@ Members kept only for older files are set apart, so that code using them says
 so: a document's are behind `_legacy()` (`project._legacy().sheets()`,
 `schematic._legacy().symbolInstances()`, `library._legacy().host()`), and a
 plain struct's are in its `_legacy` member (`pad._legacy.dieDelayLength`,
-`net._legacy.code`, `settings._legacy.libDir`). They are read and written back
+`net._legacy.code`, `settings._legacy.libraryDirectory`). They are read and written back
 as the format requires, but new code should not create them.
 
 ### Command-line tools
@@ -403,7 +403,7 @@ for (const auto& item : file->items())
     file has no placement to keep them under;
   - a legacy pad `(net CODE NAME)` keeps the name; a code-only `(net CODE)`
     (before 20251028) is valid but cannot be resolved without a board, so it
-    is kept as `NetRef::_legacy.code`. A library write omits it with the other net
+    is kept as `NetReference::_legacy.code`. A library write omits it with the other net
     assignments; any other write refuses it, since `(net 3)` in the written
     format names a net "3".
 * **Writer policy:** a single `footprint` root at the current version, a
@@ -425,12 +425,12 @@ for (const auto& item : file->items())
 Implemented from `Footprint Library Directory Format.md`.
 
 ```cpp
-auto lib = kicad::FootprintLibrary::read("Package_SO.pretty"); // Result<FootprintLibrary>
-for (const auto& item : lib->items())
+auto library = kicad::FootprintLibrary::read("Package_SO.pretty"); // Result<FootprintLibrary>
+for (const auto& item : library->items())
     std::println("{} ({} pads)", item.name, item.file.items().size());
 
 auto part = kicad::FootprintLibrary::readItem("Package_SO.pretty", "SOIC-8");
-part->setDescr("updated");
+part->setDescription("updated");
 if (auto written = part->writeToLibrary("Package_SO.pretty", "SOIC-8"); !written)
     /* written.error() */;
 ```
@@ -444,7 +444,7 @@ if (auto written = part->writeToLibrary("Package_SO.pretty", "SOIC-8"); !written
   whole library. There is no index or library version.
 * **Item names** are file-name stems with the extension removed once
   (`A.B.kicad_mod` is `A.B`), never the record's own name, which is kept as
-  read in `file.libId()`. Identity is exact and case-sensitive, with
+  read in `file.libraryId()`. Identity is exact and case-sensitive, with
   no case folding: `R` and `r` are distinct items. Items are listed in byte
   order of name.
 * **Reading** a whole library is strict by default: the first member that
@@ -551,8 +551,8 @@ Implemented from `Symbol File Format.md`; see
 questions it still leaves open and the choices made meanwhile.
 
 ```cpp
-auto lib = kicad::SymbolLibrary::read("Device.kicad_sym");  // Result<SymbolLibrary>
-if (const kicad::Symbol* r = lib->find("R"))
+auto library = kicad::SymbolLibrary::read("Device.kicad_sym");  // Result<SymbolLibrary>
+if (const kicad::Symbol* r = library->find("R"))
     for (const auto& item : r->items())
         if (const auto* body = std::get_if<kicad::schematic::SymbolBody>(&item))
             if (auto unitStyle = kicad::schematic::bodyUnitAndStyle(*r, *body))
@@ -648,17 +648,17 @@ if (const kicad::Symbol* r = lib->find("R"))
 Implemented from `Symbol Library Directory Format.md`.
 
 ```cpp
-auto lib = kicad::SymbolLibraryDirectory::read("Device.kicad_symdir"); // Result<SymbolLibraryDirectory>
-for (const auto& name : lib->symbolNames())
-    std::println("{} (in {})", name, lib->memberOf(name)->fileName);
+auto library = kicad::SymbolLibraryDirectory::read("Device.kicad_symdir"); // Result<SymbolLibraryDirectory>
+for (const auto& name : library->symbolNames())
+    std::println("{} (in {})", name, library->memberOf(name)->fileName);
 
-lib->find("R")->inBom = false;          // edited where it is stored
-(void)lib->removeSymbol("R_Old");       // a member left empty is removed
-(void)lib->addSymbol(new_symbol);        // a new member, e.g. "L{slash}Coil.kicad_sym"
-if (auto written = lib->write("Device.kicad_symdir"); !written)
+library->find("R")->inBom = false;          // edited where it is stored
+(void)library->removeSymbol("R_Old");       // a member left empty is removed
+(void)library->addSymbol(new_symbol);        // a new member, e.g. "L{slash}Coil.kicad_sym"
+if (auto written = library->write("Device.kicad_symdir"); !written)
     /* written.error() */;
 
-auto packed = lib->pack();   // Result<SymbolLibrary>
+auto packed = library->pack();   // Result<SymbolLibrary>
 auto unpacked = packed->unpack();      // Result<SymbolLibraryDirectory>
 ```
 
@@ -729,8 +729,8 @@ for (const auto& row : table->rows())
     std::println("{} -> {}", *row.name, *row.uri);
 
 auto libs = kicad::LibraryTable::resolve(kicad::libraryTable::Kind::Symbol, config_dir / "sym-lib-table", project_dir / "sym-lib-table");
-if (const kicad::libraryTable::ResolvedLibrary* lib = libs->value.find("Device"))
-    std::println("{} ({})", lib->uri.text, lib->availability == kicad::libraryTable::Availability::Available);
+if (const kicad::libraryTable::ResolvedLibrary* library = libs->value.find("Device"))
+    std::println("{} ({})", library->uri.text, library->availability == kicad::libraryTable::Availability::Available);
 ```
 
 * **Lexical layer.** The table has its own lexer:
@@ -898,8 +898,8 @@ questions in [docs/worksheet-spec-feedback.md](docs/worksheet-spec-feedback.md).
 ```cpp
 auto sheet = kicad::Worksheet::read("custom.kicad_wks");   // Result<Worksheet>
 for (const auto& item : sheet->items())
-    if (const auto* text = std::get_if<kicad::worksheet::Text>(&item); text && text->pos) {
-        const auto at = kicad::worksheet::resolveCoordinate(*text->pos, sheet->setup(), {297, 210});
+    if (const auto* text = std::get_if<kicad::worksheet::Text>(&item); text && text->position) {
+        const auto at = kicad::worksheet::resolveCoordinate(*text->position, sheet->setup(), {297, 210});
         std::println("{} at ({}, {}) mm on A4", text->text, at.x, at.y);
     }
 ```
@@ -1095,8 +1095,8 @@ the questions in
 [docs/design-block-spec-feedback.md](docs/design-block-spec-feedback.md).
 
 ```cpp
-auto lib = kicad::DesignBlockLibrary::read("Blocks.kicad_blocks"); // Result<DesignBlockLibrary>
-for (const auto& item : lib->items())
+auto library = kicad::DesignBlockLibrary::read("Blocks.kicad_blocks"); // Result<DesignBlockLibrary>
+for (const auto& item : library->items())
     std::println("{}: {} (schematic: {}, board: {})", item.name, item.block.metadata().description,
                  item.hasSchematic, item.hasBoard);
 

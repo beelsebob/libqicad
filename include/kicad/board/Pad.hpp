@@ -16,17 +16,17 @@
 namespace kicad::board {
 
     enum class PadType {
-        ThruHole,
+        ThroughHole,
         Smd,
         Connect,
-        NpThruHole
+        NonPlatedThroughHole
     };
     enum class PadShape {
         Circle,
-        Rect,
+        Rectangle,
         Oval,
         Trapezoid,
-        RoundRect,
+        RoundRectangle,
         Custom
     };
 
@@ -110,7 +110,7 @@ namespace kicad::board {
         std::optional<PadShape> shape;  ///< `(shape SHAPE)`
         std::optional<Size> size;
         std::optional<Point> offset;
-        std::optional<Point> rectDelta;
+        std::optional<Point> rectangleDelta;
         std::optional<double> roundrectRratio;
         std::optional<double> chamferRatio;
         std::optional<ChamferCorners> chamfer;
@@ -157,18 +157,18 @@ namespace kicad::board {
     struct Pad {
         std::string number;
         PadType type = PadType::Smd;
-        PadShape shape = PadShape::Rect;
+        PadShape shape = PadShape::Rectangle;
         std::optional<Placement> at;
         std::optional<Size> size;
         std::optional<Drill> drill;
         StringList layers;
-        std::optional<NetRef> net;
+        std::optional<NetReference> net;
         std::optional<std::string> pinfunction;
         std::optional<std::string> pintype;
         std::optional<double> roundrectRratio;
         std::optional<double> chamferRatio;
         std::optional<ChamferCorners> chamfer;
-        std::optional<Point> rectDelta;  ///< `(rect_delta DX DY)`
+        std::optional<Point> rectangleDelta;  ///< `(rect_delta DX DY)`
         std::optional<double> dieLength;
         std::optional<double> dieDelay;  ///< Picoseconds.
         std::optional<double> clearance;
@@ -194,7 +194,7 @@ namespace kicad::board {
         std::optional<Uuid> uuid;
         std::optional<PadProperty> property;
         CustomProperties customProperties;
-        std::optional<PadSimulationType> simElectricalType;
+        std::optional<PadSimulationType> simulationElectricalType;
         std::vector<PadPrimitive> primitives;  ///< Custom-pad primitives.
         std::optional<Padstack> padstack;
         Extra extra;

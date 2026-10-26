@@ -111,8 +111,8 @@ namespace kicad::detail {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("size_x", v.sizeX);
         w.optional("size_y", v.sizeY);
-        w.optional("pos_x", v.posX);
-        w.optional("pos_y", v.posY);
+        w.optional("pos_x", v.positionX);
+        w.optional("pos_y", v.positionY);
         w.optional("display", v.display);
         w.optional("maximized", v.maximized);
         return w.take();

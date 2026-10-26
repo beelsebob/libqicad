@@ -24,7 +24,7 @@ namespace kicad::detail::pcb {
         /// Board forms on top of the shared list builders.
         class Encoder : public sx::Encoder {
         public:
-            List net(const board::NetRef& n) {
+            List net(const board::NetReference& n) {
                 if (n._legacy.code) {
                     fail(ErrorCode::ConversionRefused,
                          "net code " + std::to_string(*n._legacy.code) + " is an unresolved legacy reference with no current representation (written as (net " +
@@ -78,8 +78,8 @@ namespace kicad::detail::pcb {
                 optPoint(l, "end", g.end);
                 optPoint(l, "center", g.center);
                 optNumber(l, "radius", g.radius);
-                if (!g.pts.empty()) {
-                    l.add(pts(g.pts));
+                if (!g.points.empty()) {
+                    l.add(points(g.points));
                 }
                 optNumber(l, "major_radius", g.majorRadius);
                 optNumber(l, "minor_radius", g.minorRadius);
@@ -155,7 +155,7 @@ namespace kicad::detail::pcb {
                         entry.add(std::move(size));
                     }
                     optPoint(entry, "offset", layer.offset);
-                    optPoint(entry, "rect_delta", layer.rectDelta);
+                    optPoint(entry, "rect_delta", layer.rectangleDelta);
                     optNumber(entry, "roundrect_rratio", layer.roundrectRratio);
                     optNumber(entry, "chamfer_ratio", layer.chamferRatio);
                     if (layer.chamfer) {
@@ -220,7 +220,7 @@ namespace kicad::detail::pcb {
                 }
                 optString(l, "pinfunction", p.pinfunction);
                 optString(l, "pintype", p.pintype);
-                optPoint(l, "rect_delta", p.rectDelta);
+                optPoint(l, "rect_delta", p.rectangleDelta);
                 optNumber(l, "die_length", p.dieLength);
                 optNumber(l, "die_delay", p.dieDelay);
                 if (p._legacy.dieDelayLength) {
@@ -280,9 +280,9 @@ namespace kicad::detail::pcb {
                     prop.symbol(pick(properties, *p.property));
                     l.add(std::move(prop));
                 }
-                if (p.simElectricalType) {
-                    static constexpr std::array<std::string_view, 2> simTypes = {"source", "sink"};
-                    l.add(List("sim_electrical_type").symbol(pick(simTypes, *p.simElectricalType)));
+                if (p.simulationElectricalType) {
+                    static constexpr std::array<std::string_view, 2> simulationTypes = {"source", "sink"};
+                    l.add(List("sim_electrical_type").symbol(pick(simulationTypes, *p.simulationElectricalType)));
                 }
                 custom(l, p.customProperties);
                 if (!p.primitives.empty()) {
@@ -361,18 +361,18 @@ namespace kicad::detail::pcb {
                     l.add(std::move(f));
                 }
                 optBool(l, "locked", z.locked);
-                for (const auto& poly : z.polygons) {
+                for (const auto& polygon : z.polygons) {
                     List pl("polygon");
-                    pl.add(pts(poly.pts));
-                    extra(pl, poly.extra);
+                    pl.add(points(polygon.points));
+                    extra(pl, polygon.extra);
                     l.add(std::move(pl));
                 }
-                for (const auto& poly : z.filledPolygons) {
+                for (const auto& polygon : z.filledPolygons) {
                     List pl("filled_polygon");
-                    optString(pl, "layer", poly.layer);
-                    optBool(pl, "island", poly.island);
-                    pl.add(pts(poly.pts));
-                    extra(pl, poly.extra);
+                    optString(pl, "layer", polygon.layer);
+                    optBool(pl, "island", polygon.island);
+                    pl.add(points(polygon.points));
+                    extra(pl, polygon.extra);
                     l.add(std::move(pl));
                 }
                 extra(l, z.extra);
@@ -442,7 +442,7 @@ namespace kicad::detail::pcb {
             /// possible.
             board::FootprintInstance legacyFrame(board::FootprintInstance instance) {
                 Footprint& f = instance.footprint;
-                const std::string what = "footprint \"" + f.libId() + "\"";
+                const std::string what = "footprint \"" + f.libraryId() + "\"";
                 // Text boxes kept in the legacy frame of the placement they were read
                 // with stay valid only under that same placement.
                 const bool keptFrame = instance.unresolvedFrame.has_value();
@@ -469,14 +469,14 @@ namespace kicad::detail::pcb {
                 };
                 // An outline record other than `xy` or `arc` cannot be mapped: such a
                 // zone is held in the legacy frame when the footprint was read so.
-                const auto mappable = [](const std::vector<PathElement>& pts) {
-                    return std::ranges::none_of(pts, [](const PathElement& e) {
+                const auto mappable = [](const std::vector<PathElement>& points) {
+                    return std::ranges::none_of(points, [](const PathElement& e) {
                         const auto* n = std::get_if<Unrecognized>(&e);
                         return n != nullptr && nodeOf(*n).isList();
                     });
                 };
-                const auto toBoard = [&](std::vector<PathElement>& pts) {
-                    for (auto& e : pts) {
+                const auto toBoard = [&](std::vector<PathElement>& points) {
+                    for (auto& e : points) {
                         if (auto* p = std::get_if<Point>(&e)) {
                             *p = boardPoint(*p);
                         } else if (auto* arc = std::get_if<PathArc>(&e)) {
@@ -496,8 +496,8 @@ namespace kicad::detail::pcb {
                     } else if (auto* property = std::get_if<board::FootprintProperty>(&item)) {
                         absolute(property->attributes);
                     } else if (auto* zone = std::get_if<board::Zone>(&item)) {
-                        const bool allMappable = std::ranges::all_of(zone->polygons, [&](const board::ZonePolygon& p) { return mappable(p.pts); }) &&
-                                                 std::ranges::all_of(zone->filledPolygons, [&](const board::FilledPolygon& p) { return mappable(p.pts); });
+                        const bool allMappable = std::ranges::all_of(zone->polygons, [&](const board::ZonePolygon& p) { return mappable(p.points); }) &&
+                                                 std::ranges::all_of(zone->filledPolygons, [&](const board::FilledPolygon& p) { return mappable(p.points); });
                         if (!allMappable) {
                             if (!keptFrame) {
                                 fail(ErrorCode::ConversionRefused, what +
@@ -506,11 +506,11 @@ namespace kicad::detail::pcb {
                             }
                             continue;  // held in the legacy frame
                         }
-                        for (auto& poly : zone->polygons) {
-                            toBoard(poly.pts);
+                        for (auto& polygon : zone->polygons) {
+                            toBoard(polygon.points);
                         }
-                        for (auto& poly : zone->filledPolygons) {
-                            toBoard(poly.pts);
+                        for (auto& polygon : zone->filledPolygons) {
+                            toBoard(polygon.points);
                         }
                     } else if (auto* point = std::get_if<board::ReferencePoint>(&item)) {
                         const Point turned = rotate(point->at, Point{}, t.rotate);
@@ -527,13 +527,13 @@ namespace kicad::detail::pcb {
             List footprint(const board::FootprintInstance& source, bool standalone) {
                 const board::FootprintInstance instance = legacyFrame(source);
                 const Footprint& f = instance.footprint;
-                if (const auto colon = f.libId().find(':'); colon != std::string::npos && f.libId().find(':', colon + 1) != std::string::npos) {
-                    fail(ErrorCode::InvalidValue, "footprint \"" + f.libId() +
+                if (const auto colon = f.libraryId().find(':'); colon != std::string::npos && f.libraryId().find(':', colon + 1) != std::string::npos) {
+                    fail(ErrorCode::InvalidValue, "footprint \"" + f.libraryId() +
                                                       "\": the first colon separates the library from the item name, "
                                                       "which cannot contain one");
                 }
                 List l("footprint");
-                l.string(f.libId());
+                l.string(f.libraryId());
                 if (standalone) {
                     optInteger(l, "version", f.version());
                 }
@@ -690,7 +690,7 @@ namespace kicad::detail::pcb {
                 optString(l, "material", s.material);
                 optNumber(l, "epsilon_r", s.epsilonR);
                 optNumber(l, "loss_tangent", s.lossTangent);
-                optNumber(l, "spec_frequency", s.specFrequency);
+                optNumber(l, "spec_frequency", s.specificationFrequency);
                 if (s.dielectricModel) {
                     static constexpr std::array<std::string_view, 2> models = {"constant", "djordjevic_sarkar"};
                     l.add(List("dielectric_model").symbol(pick(models, *s.dielectricModel)));
@@ -752,8 +752,8 @@ namespace kicad::detail::pcb {
                 }
                 optBool(l, "capping", s.capping);
                 optBool(l, "filling", s.filling);
-                if (s.auxAxisOrigin) {
-                    l.add(pointForm("aux_axis_origin", *s.auxAxisOrigin));
+                if (s.auxiliaryAxisOrigin) {
+                    l.add(pointForm("aux_axis_origin", *s.auxiliaryAxisOrigin));
                 }
                 if (s.gridOrigin) {
                     l.add(pointForm("grid_origin", *s.gridOrigin));
@@ -793,8 +793,8 @@ namespace kicad::detail::pcb {
             void boxGeometry(List& l, const T& b) {
                 optPoint(l, "start", b.start);
                 optPoint(l, "end", b.end);
-                if (!b.pts.empty()) {
-                    l.add(pts(b.pts));
+                if (!b.points.empty()) {
+                    l.add(points(b.points));
                 }
                 optNumber(l, "angle", b.angle);
                 if (b.margins) {
@@ -892,8 +892,8 @@ namespace kicad::detail::pcb {
                 l.add(List("type").symbol(pick(types, d.type)));
                 optString(l, "layer", d.layer);
                 uuid(l, d.uuid);
-                if (!d.pts.empty()) {
-                    l.add(pts(d.pts));
+                if (!d.points.empty()) {
+                    l.add(points(d.points));
                 }
                 optNumber(l, "height", d.height);
                 optInteger(l, "orientation", d.orientation);
@@ -1016,7 +1016,7 @@ namespace kicad::detail::pcb {
                 l.add(stringForm("name", v.name));
                 optBool(l, "dnp", v.dnp);
                 optBool(l, "exclude_from_bom", v.excludeFromBom);
-                optBool(l, "exclude_from_pos_files", v.excludeFromPosFiles);
+                optBool(l, "exclude_from_pos_files", v.excludeFromPositionFiles);
                 for (const auto& f : v.fields) {
                     List field("field");
                     field.add(stringForm("name", f.name));
@@ -1095,7 +1095,7 @@ namespace kicad::detail::pcb {
             if ((h == "attr" && parent == "footprint" &&
                  std::ranges::any_of(l.args, [](const Node& n) { return n.isAtom() && n.atom().value == "exclude_from_sim"; })) ||
                 (h == "exclude_from_sim" && parent == "variant")) {
-                return refuse("exclude_from_sim", board::versions::excludeFromSim);
+                return refuse("exclude_from_sim", board::versions::excludeFromSimulation);
             }
             for (const auto& a : l.args) {
                 if (a.isList()) {
@@ -1143,8 +1143,8 @@ namespace kicad::detail::pcb {
         /// A group keeps its own UUID and those of its members, so that it stays
         /// meaningful.  UUIDs inside forms kept verbatim are not touched.
         Footprint withoutBoardInstanceData(Footprint f) {
-            if (const auto colon = f.libId().find(':'); colon != std::string::npos) {
-                f.libId().erase(0, colon + 1);
+            if (const auto colon = f.libraryId().find(':'); colon != std::string::npos) {
+                f.libraryId().erase(0, colon + 1);
             }
             std::set<Uuid> referenced;
             for (const auto& item : f.items()) {
@@ -1181,9 +1181,9 @@ namespace kicad::detail::pcb {
     }  // namespace
 
     Result<sexpr::List> encodeFootprintFile(const Footprint& footprint, std::int64_t version, bool boardInstanceData) {
-        if (const auto colon = footprint.libId().find(':'); colon != std::string::npos && footprint.libId().find(':', colon + 1) != std::string::npos) {
+        if (const auto colon = footprint.libraryId().find(':'); colon != std::string::npos && footprint.libraryId().find(':', colon + 1) != std::string::npos) {
             return std::unexpected(Error{
-                ErrorCode::InvalidValue, "footprint \"" + footprint.libId() +
+                ErrorCode::InvalidValue, "footprint \"" + footprint.libraryId() +
                                              "\": the first colon separates the library from the item name, which "
                                              "cannot contain one"});
         }

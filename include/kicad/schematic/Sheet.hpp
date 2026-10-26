@@ -30,7 +30,7 @@ namespace kicad::schematic {
     struct Sheet {
         Placement at;
         Size size;
-        std::optional<bool> excludeFromSim;
+        std::optional<bool> excludeFromSimulation;
         std::optional<bool> inBom;
         std::optional<bool> onBoard;
         std::optional<bool> dnp;

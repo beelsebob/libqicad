@@ -176,10 +176,10 @@ namespace kicad::sexpr {
 
                 while (true) {
                     skipSeparators();
-                    if (_pos >= _text.size()) {
+                    if (_position >= _text.size()) {
                         break;
                     }
-                    const char ch = _text[_pos];
+                    const char ch = _text[_position];
                     if (ch == '#' && _atLineStart) {
                         emit(readComment());
                         spanLeafDone();
@@ -188,15 +188,15 @@ namespace kicad::sexpr {
                     _atLineStart = false;
                     const Position here = position();
                     if (ch == '(') {
-                        const std::size_t openAt = _pos;
-                        ++_pos;
+                        const std::size_t openAt = _position;
+                        ++_position;
                         ++_column;
                         spanOpen(openAt);
                         skipToHead();
-                        if (_pos >= _text.size()) {
+                        if (_position >= _text.size()) {
                             return fail(here, "unterminated list");
                         }
-                        if (_text[_pos] == '(' || _text[_pos] == ')' || _text[_pos] == '"') {
+                        if (_text[_position] == '(' || _text[_position] == ')' || _text[_position] == '"') {
                             if (!_options.allowHeadlessLists) {
                                 return fail(position(), "a list must begin with a head atom");
                             }
@@ -210,7 +210,7 @@ namespace kicad::sexpr {
                             continue;
                         }
                         List list(readAtomText());
-                        spanHead(_pos, list.head);
+                        spanHead(_position, list.head);
                         list.position = here;
                         // Comments seen between "(" and the head belong to the list.
                         list.args = std::move(_pendingComments);
@@ -222,8 +222,8 @@ namespace kicad::sexpr {
                         if (stack.empty()) {
                             return fail(here, "unexpected \")\"");
                         }
-                        spanClose(_pos);
-                        ++_pos;
+                        spanClose(_position);
+                        ++_position;
                         ++_column;
                         List done = std::move(stack.back());
                         stack.pop_back();
@@ -233,7 +233,7 @@ namespace kicad::sexpr {
                     if (stack.empty()) {
                         return fail(here, "atoms and strings must be inside a list");
                     }
-                    const std::size_t tokenAt = _pos;
+                    const std::size_t tokenAt = _position;
                     if (ch == '"') {
                         auto string = readString();
                         if (!string) {
@@ -267,13 +267,13 @@ namespace kicad::sexpr {
             }
 
             void skipSeparators() {
-                while (_pos < _text.size() && isSeparator(_text[_pos])) {
-                    if (_text[_pos] == '\n') {
+                while (_position < _text.size() && isSeparator(_text[_position])) {
+                    if (_text[_position] == '\n') {
                         advanceNewline();
                     } else {
                         ++_column;
                     }
-                    ++_pos;
+                    ++_position;
                 }
             }
 
@@ -281,7 +281,7 @@ namespace kicad::sexpr {
             void skipToHead() {
                 while (true) {
                     skipSeparators();
-                    if (_pos < _text.size() && _text[_pos] == '#' && _atLineStart) {
+                    if (_position < _text.size() && _text[_position] == '#' && _atLineStart) {
                         _pendingComments.push_back(readComment());
                         spanLeafDone();
                         continue;
@@ -293,16 +293,16 @@ namespace kicad::sexpr {
 
             Node readComment() {
                 const Position here = position();
-                const std::size_t hashAt = _pos;
-                const std::size_t start = _pos + 1;
-                while (_pos < _text.size() && _text[_pos] != '\n') {
-                    ++_pos;
+                const std::size_t hashAt = _position;
+                const std::size_t start = _position + 1;
+                while (_position < _text.size() && _text[_position] != '\n') {
+                    ++_position;
                 }
-                std::size_t end = _pos;
+                std::size_t end = _position;
                 if (end > start && _text[end - 1] == '\r') {
                     --end;
                 }
-                _column += _pos - (start - 1);
+                _column += _position - (start - 1);
                 if (_spans) {
                     SpanNode span;
                     span.kind = Kind::Comment;
@@ -362,7 +362,7 @@ namespace kicad::sexpr {
                     }
                     return;
                 }
-                spanAtom(at, atom, _pos);
+                spanAtom(at, atom, _position);
             }
 
             void spanAtom(std::size_t at, const Atom& atom, std::size_t end) {
@@ -392,46 +392,46 @@ namespace kicad::sexpr {
             }
 
             std::string readAtomText() {
-                const std::size_t start = _pos;
-                while (_pos < _text.size() && !isDelimiter(_text[_pos])) {
-                    ++_pos;
+                const std::size_t start = _position;
+                while (_position < _text.size() && !isDelimiter(_text[_position])) {
+                    ++_position;
                 }
-                _column += _pos - start;
-                return std::string(_text.substr(start, _pos - start));
+                _column += _position - start;
+                return std::string(_text.substr(start, _position - start));
             }
 
             Result<Atom> readString() {
                 const Position here = position();
-                ++_pos;  // opening quote
+                ++_position;  // opening quote
                 ++_column;
                 std::string value;
                 while (true) {
-                    if (_pos >= _text.size()) {
+                    if (_position >= _text.size()) {
                         return std::unexpected(Error{ErrorCode::InvalidSyntax, location(here.line, here.column) + ": unterminated string"});
                     }
-                    const char ch = _text[_pos];
+                    const char ch = _text[_position];
                     if (ch == '\n' || ch == '\r') {
                         return std::unexpected(Error{ErrorCode::InvalidSyntax, location(_line, _column) + ": raw line break inside a quoted string"});
                     }
                     if (ch == '"') {
-                        ++_pos;
+                        ++_position;
                         ++_column;
                         break;
                     }
                     if (ch != '\\') {
                         value.push_back(ch);
-                        ++_pos;
+                        ++_position;
                         ++_column;
                         continue;
                     }
                     // Escape sequence.
                     const Position escapeAt = position();
-                    ++_pos;
+                    ++_position;
                     ++_column;
-                    if (_pos >= _text.size()) {
+                    if (_position >= _text.size()) {
                         return std::unexpected(Error{ErrorCode::InvalidSyntax, location(escapeAt.line, escapeAt.column) + ": unterminated escape"});
                     }
-                    const char e = _text[_pos];
+                    const char e = _text[_position];
                     char decoded = 0;
                     bool simple = true;
                     switch (e) {
@@ -468,16 +468,16 @@ namespace kicad::sexpr {
                     }
                     if (simple) {
                         value.push_back(decoded);
-                        ++_pos;
+                        ++_position;
                         ++_column;
                         continue;
                     }
                     if (e >= '0' && e <= '7') {
                         int code = 0;
                         int count = 0;
-                        while (count < 3 && _pos < _text.size() && _text[_pos] >= '0' && _text[_pos] <= '7') {
-                            code = code * 8 + (_text[_pos] - '0');
-                            ++_pos;
+                        while (count < 3 && _position < _text.size() && _text[_position] >= '0' && _text[_position] <= '7') {
+                            code = code * 8 + (_text[_position] - '0');
+                            ++_position;
                             ++_column;
                             ++count;
                         }
@@ -492,13 +492,13 @@ namespace kicad::sexpr {
                         continue;
                     }
                     if (e == 'x') {
-                        ++_pos;
+                        ++_position;
                         ++_column;
                         int code = 0;
                         int count = 0;
-                        while (count < 2 && _pos < _text.size() && hexValue(_text[_pos]) >= 0) {
-                            code = code * 16 + hexValue(_text[_pos]);
-                            ++_pos;
+                        while (count < 2 && _position < _text.size() && hexValue(_text[_position]) >= 0) {
+                            code = code * 16 + hexValue(_text[_position]);
+                            ++_position;
                             ++_column;
                             ++count;
                         }
@@ -520,7 +520,7 @@ namespace kicad::sexpr {
                     return std::unexpected(
                         Error{ErrorCode::InvalidSyntax, location(escapeAt.line, escapeAt.column) + ": unknown escape \"\\" + std::string(1, e) + "\""});
                 }
-                if (_pos < _text.size() && !isDelimiter(_text[_pos])) {
+                if (_position < _text.size() && !isDelimiter(_text[_position])) {
                     return std::unexpected(Error{
                         ErrorCode::InvalidSyntax, location(_line, _column) + ": a quoted string must be followed by a "
                                                                              "separator or parenthesis"});
@@ -530,7 +530,7 @@ namespace kicad::sexpr {
 
             std::string_view _text;
             ParseOptions _options;
-            std::size_t _pos = 0;
+            std::size_t _position = 0;
             std::size_t _line = 1;
             std::size_t _column = 1;
             bool _atLineStart = true;

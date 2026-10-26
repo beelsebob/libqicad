@@ -164,7 +164,7 @@ namespace kicad::detail::sx {
             return l;
         }
 
-        List pts(const std::vector<PathElement>& elements) {
+        List points(const std::vector<PathElement>& elements) {
             List l("pts");
             for (const auto& e : elements) {
                 if (std::holds_alternative<Point>(e)) {
@@ -347,7 +347,7 @@ namespace kicad::detail::sx {
             l.string(g.name);
             uuid(l, g.uuid);
             optBool(l, "locked", g.locked);
-            optString(l, "lib_id", g.libId);
+            optString(l, "lib_id", g.libraryId);
             extra(l, g.extra);
             l.add(uuidsForm("members", g.members));
             return l;
@@ -372,7 +372,7 @@ namespace kicad::detail::sx {
             List tb("title_block");
             optString(tb, "title", t.title);
             optString(tb, "date", t.date);
-            optString(tb, "rev", t.rev);
+            optString(tb, "rev", t.revision);
             optString(tb, "company", t.company);
             for (const auto& [index, text] : t.comments) {
                 List c("comment");

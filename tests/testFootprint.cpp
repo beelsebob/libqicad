@@ -70,63 +70,63 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     REQUIRE_OK(file);
     REQUIRE(file->leadingComments().size() == 1U);
     REQUIRE(file->trailingComments().size() == 1U);
-    const auto& fp = *file;
-    CHECK_EQ(fp.libId(), std::string("SOIC-8_Test"));
-    CHECK_EQ(*fp.version(), std::int64_t{20260206});
-    CHECK_EQ(fp.generator()->name, std::string("pcbnew"));
-    CHECK_EQ(*fp.descr(), std::string("SOIC, 8 pins, \"test\" footprint"));
-    CHECK((fp.attributes() == kicad::StringList{"smd", "exclude_from_bom"}));
-    CHECK((fp.privateLayers() == kicad::StringList{"User.1"}));
-    CHECK((fp.netTiePadGroups() == kicad::StringList{"1,2"}));
-    CHECK_EQ(*fp.duplicatePadNumbersAreJumpers(), false);
-    REQUIRE(!fp.jumperPadGroups().empty());
-    REQUIRE(fp.jumperPadGroups().size() == 2U);
-    CHECK(((fp.jumperPadGroups())[0] == kicad::StringList{"3", "4"}));
-    CHECK(((fp.jumperPadGroups())[1] == kicad::StringList{"A", "B"}));
-    CHECK_EQ(*fp.solderMaskMargin(), 0.05);
-    CHECK_EQ(*fp.solderPasteMargin(), -0.02);
-    CHECK_EQ(*fp.solderPasteMarginRatio(), -0.1);
-    CHECK_EQ(*fp.clearance(), 0.2);
-    CHECK_EQ(*fp.zoneConnect(), std::int64_t{1});
-    CHECK((fp.componentClasses() == kicad::StringList{"Analog", "Power"}));
-    CHECK_EQ(*fp.embeddedFonts(), false);
-    CHECK((fp.stackup() == kicad::StringList{"F.Cu", "B.Cu"}));
-    REQUIRE(!fp.units().empty() && fp.units().size() == 2U);
-    CHECK_EQ((fp.units())[1].name, std::string("B"));
-    CHECK(((fp.units())[1].pins == kicad::StringList{"5", "6", "7"}));
+    const auto& footprint = *file;
+    CHECK_EQ(footprint.libraryId(), std::string("SOIC-8_Test"));
+    CHECK_EQ(*footprint.version(), std::int64_t{20260206});
+    CHECK_EQ(footprint.generator()->name, std::string("pcbnew"));
+    CHECK_EQ(*footprint.descr(), std::string("SOIC, 8 pins, \"test\" footprint"));
+    CHECK((footprint.attributes() == kicad::StringList{"smd", "exclude_from_bom"}));
+    CHECK((footprint.privateLayers() == kicad::StringList{"User.1"}));
+    CHECK((footprint.netTiePadGroups() == kicad::StringList{"1,2"}));
+    CHECK_EQ(*footprint.duplicatePadNumbersAreJumpers(), false);
+    REQUIRE(!footprint.jumperPadGroups().empty());
+    REQUIRE(footprint.jumperPadGroups().size() == 2U);
+    CHECK(((footprint.jumperPadGroups())[0] == kicad::StringList{"3", "4"}));
+    CHECK(((footprint.jumperPadGroups())[1] == kicad::StringList{"A", "B"}));
+    CHECK_EQ(*footprint.solderMaskMargin(), 0.05);
+    CHECK_EQ(*footprint.solderPasteMargin(), -0.02);
+    CHECK_EQ(*footprint.solderPasteMarginRatio(), -0.1);
+    CHECK_EQ(*footprint.clearance(), 0.2);
+    CHECK_EQ(*footprint.zoneConnect(), std::int64_t{1});
+    CHECK((footprint.componentClasses() == kicad::StringList{"Analog", "Power"}));
+    CHECK_EQ(*footprint.embeddedFonts(), false);
+    CHECK((footprint.stackup() == kicad::StringList{"F.Cu", "B.Cu"}));
+    REQUIRE(!footprint.units().empty() && footprint.units().size() == 2U);
+    CHECK_EQ((footprint.units())[1].name, std::string("B"));
+    CHECK(((footprint.units())[1].pins == kicad::StringList{"5", "6", "7"}));
 
-    const auto props = all_of<kicad::board::FootprintProperty>(fp.items());
+    const auto props = all_of<kicad::board::FootprintProperty>(footprint.items());
     REQUIRE(props.size() == 3U);
     CHECK_EQ(props[0].value, std::string("REF**"));
     CHECK_EQ(*props[1].attributes.unlocked, true);
     CHECK_EQ(*props[2].attributes.hide, true);
-    const auto texts = all_of<kicad::board::FootprintText>(fp.items());
+    const auto texts = all_of<kicad::board::FootprintText>(footprint.items());
     REQUIRE(texts.size() == 1U);
     CHECK_EQ(*texts[0].attributes.at->angle, 90.0);
     CHECK_EQ(texts[0].attributes.effects->font.color->b, std::int64_t{30});
     CHECK_EQ(*texts[0].attributes.hide, true);  // read from inside effects
     CHECK(texts[0].attributes.effects->extra.empty());
 
-    const auto graphics = all_of<kicad::board::Graphic>(fp.items());
+    const auto graphics = all_of<kicad::board::Graphic>(footprint.items());
     REQUIRE(graphics.size() == 6U);
-    CHECK(graphics[1].shape == kicad::board::GraphicShape::Rect);
+    CHECK(graphics[1].shape == kicad::board::GraphicShape::Rectangle);
     CHECK_EQ(*graphics[1].radius, 0.1);
     CHECK(graphics[2].fill->type == kicad::board::FillType::Yes);
     CHECK(graphics[3].shape == kicad::board::GraphicShape::Arc);
     CHECK_EQ(graphics[3].mid->y, -1.45);
     CHECK(graphics[5].shape == kicad::board::GraphicShape::Curve);
 
-    const auto pads = all_of<kicad::board::Pad>(fp.items());
+    const auto pads = all_of<kicad::board::Pad>(footprint.items());
     REQUIRE(pads.size() == 4U);
-    CHECK(pads[0].shape == kicad::board::PadShape::RoundRect);
+    CHECK(pads[0].shape == kicad::board::PadShape::RoundRectangle);
     CHECK(pads[0].chamfer->topLeft && pads[0].chamfer->bottomLeft && !pads[0].chamfer->topRight);
     CHECK_EQ(*pads[0].pinfunction, std::string("IN"));
     CHECK_EQ(pads[1].net->name, std::string("GND"));
     CHECK(pads[1].shape == kicad::board::PadShape::Trapezoid);
-    CHECK((*pads[1].rectDelta == kicad::Point{0.1, 0}));
+    CHECK((*pads[1].rectangleDelta == kicad::Point{0.1, 0}));
     CHECK_EQ(*pads[1].dieDelay, 12.5);
     CHECK(!pads[1]._legacy.dieDelayLength);
-    CHECK(pads[2].type == kicad::board::PadType::ThruHole);
+    CHECK(pads[2].type == kicad::board::PadType::ThroughHole);
     CHECK(*pads[2].property == kicad::board::PadProperty::Heatsink);
     CHECK_EQ(pads[2].extra.size(), 1U);  // an unknown member, kept verbatim
     CHECK_EQ(*pads[2].zoneConnect, std::int64_t{2});
@@ -139,35 +139,35 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     CHECK_EQ(*pads[2].frontPostMachining->angle, 90.0);
     CHECK(!pads[2].frontPostMachining->depth);
     CHECK_EQ(pads[2].drill->offset->y, 0.1);
-    CHECK(pads[3].type == kicad::board::PadType::NpThruHole);
+    CHECK(pads[3].type == kicad::board::PadType::NonPlatedThroughHole);
     CHECK(pads[3].drill->oval);
     CHECK_EQ(pads[3].number, std::string(""));
 
-    CHECK_EQ(all_of<kicad::board::Zone>(fp.items()).size(), 1U);
-    CHECK_EQ(all_of<kicad::Group>(fp.items()).size(), 1U);
-    const auto models = all_of<kicad::board::Model3D>(fp.items());
+    CHECK_EQ(all_of<kicad::board::Zone>(footprint.items()).size(), 1U);
+    CHECK_EQ(all_of<kicad::Group>(footprint.items()).size(), 1U);
+    const auto models = all_of<kicad::board::Model3D>(footprint.items());
     REQUIRE(models.size() == 1U);
     CHECK_EQ(*models[0].hide, false);
     CHECK_EQ(*models[0].opacity, 0.8);
     CHECK((*models[0].rotate == kicad::board::Vector3{0, 0, -90}));
-    const auto variants = all_of<kicad::board::FootprintVariant>(fp.items());
+    const auto variants = all_of<kicad::board::FootprintVariant>(footprint.items());
     REQUIRE(variants.size() == 1U);
     CHECK_EQ(variants[0].name, std::string("Lite"));
     CHECK_EQ(*variants[0].dnp, true);
-    CHECK(!variants[0].excludeFromPosFiles);
+    CHECK(!variants[0].excludeFromPositionFiles);
     REQUIRE(variants[0].fields.size() == 1U);
     CHECK_EQ(variants[0].fields[0].value, std::string("SOIC-8_Lite"));
 
-    const auto box = all_of<kicad::board::TextBox>(fp.items()).at(0);
+    const auto box = all_of<kicad::board::TextBox>(footprint.items()).at(0);
     CHECK_EQ(box.text, std::string("box"));
     CHECK((*box.end == kicad::Point{1, 1}));
     CHECK_EQ(*box.layer, std::string("Cmts.User"));
-    REQUIRE(!fp.embeddedFiles().empty() && fp.embeddedFiles().size() == 1U);
-    const auto& model = std::get<kicad::EmbeddedFile>(fp.embeddedFiles().at(0));
+    REQUIRE(!footprint.embeddedFiles().empty() && footprint.embeddedFiles().size() == 1U);
+    const auto& model = std::get<kicad::EmbeddedFile>(footprint.embeddedFiles().at(0));
     CHECK_EQ(model.name, std::string("x.step"));
     CHECK(model.type == kicad::EmbeddedFileType::Model);
     CHECK((*model.data == kicad::StringList{"KLUv/QBY"}));
-    CHECK_EQ(rawLists(fp.items(), "future_extension").size(), 1U);
+    CHECK_EQ(rawLists(footprint.items(), "future_extension").size(), 1U);
 }
 
 TEST_CASE("footprint: lossless round trip") {
@@ -266,17 +266,17 @@ TEST_CASE("footprint: legacy forms are converted") {
     ))";
     const auto file = kicad::Footprint::parse(text);
     REQUIRE_OK(file);
-    const auto& fp = *file;
-    CHECK_EQ(*fp.version(), std::int64_t{20200101});
+    const auto& footprint = *file;
+    CHECK_EQ(*footprint.version(), std::int64_t{20200101});
     // Its board identity (the tstamp) and its identity placement are dropped.
-    CHECK((fp.attributes() == kicad::StringList{"exclude_from_pos_files", "exclude_from_bom", "smd"}));
-    const auto texts = all_of<kicad::board::FootprintText>(fp.items());
+    CHECK((footprint.attributes() == kicad::StringList{"exclude_from_pos_files", "exclude_from_bom", "smd"}));
+    const auto texts = all_of<kicad::board::FootprintText>(footprint.items());
     REQUIRE(texts.size() == 2U);
     CHECK(texts[0].role == kicad::board::TextRole::Reference);
     CHECK_EQ(*texts[0].attributes.hide, true);
     CHECK_EQ(*texts[0].attributes.effects->font.bold, true);
     CHECK(texts[1].role == kicad::board::TextRole::Value);
-    const auto graphics = all_of<kicad::board::Graphic>(fp.items());
+    const auto graphics = all_of<kicad::board::Graphic>(footprint.items());
     REQUIRE(graphics.size() == 2U);
     CHECK_EQ(*graphics[0].stroke->width, 0.12);
     CHECK(*graphics[0].stroke->type == kicad::StrokeType::Solid);
@@ -284,7 +284,7 @@ TEST_CASE("footprint: legacy forms are converted") {
     CHECK((*graphics[1].start == kicad::Point{1, 0}));
     CHECK((*graphics[1].end == kicad::Point{0, 1}));
     CHECK_EQ(graphics[1].mid->x, 0.707107);
-    const auto pads = all_of<kicad::board::Pad>(fp.items());
+    const auto pads = all_of<kicad::board::Pad>(footprint.items());
     REQUIRE(pads.size() == 1U);
     CHECK_EQ(pads[0].net->name, std::string("GND"));  // the name, never the code
     CHECK_EQ(*pads[0].locked, true);
@@ -444,7 +444,7 @@ TEST_CASE("footprint: cached fills map arc records too") {
                                                         "20250101"));
     REQUIRE_OK(file);
     const auto zone = all_of<kicad::board::Zone>(file->items()).at(0);
-    CHECK((std::get<kicad::PathArc>(zone.filledPolygons.at(0).pts.at(1)) == kicad::PathArc{{0, -1}, {1, 0}, {0, 1}}));
+    CHECK((std::get<kicad::PathArc>(zone.filledPolygons.at(0).points.at(1)) == kicad::PathArc{{0, -1}, {1, 0}, {0, 1}}));
     // Written in the footprint's own frame: a footprint file has no placement.
     const auto text = file->serialize(keepInstance);
     REQUIRE_OK(text);
@@ -607,18 +607,18 @@ TEST_CASE("footprint: board footprints share the new members") {
             (duplicate_pad_numbers_are_jumpers yes) (jumper_pad_groups ("1" "2"))
             (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (property pad_prop_testpoint)))))");
     REQUIRE_OK(board);
-    const auto fps = all_of<kicad::board::FootprintInstance>(board->items());
-    REQUIRE(fps.size() == 1U);
-    CHECK(((fps[0].footprint.jumperPadGroups())[0] == kicad::StringList{"1", "2"}));
+    const auto footprints = all_of<kicad::board::FootprintInstance>(board->items());
+    REQUIRE(footprints.size() == 1U);
+    CHECK(((footprints[0].footprint.jumperPadGroups())[0] == kicad::StringList{"1", "2"}));
     const auto text = board->serialize();
     REQUIRE_OK(text);
     CHECK(test::flat(*text).find("(jumper_pad_groups (\"1\" \"2\"))") != std::string::npos);
 }
 
 TEST_CASE("footprint: files") {
-    const auto dir = std::filesystem::temp_directory_path() / "kicad_rw_footprint_test";
-    std::filesystem::create_directories(dir);
-    const auto path = dir / "Part.kicad_mod";
+    const auto directory = std::filesystem::temp_directory_path() / "kicad_rw_footprint_test";
+    std::filesystem::create_directories(directory);
+    const auto path = directory / "Part.kicad_mod";
     std::filesystem::remove(path);
 
     auto file = kicad::Footprint("Part");
@@ -627,7 +627,7 @@ TEST_CASE("footprint: files") {
     REQUIRE_OK(read);
     CHECK(*read == file);
 
-    const auto wrong = kicad::Footprint::read(dir / "Part.kicad_pcb");
+    const auto wrong = kicad::Footprint::read(directory / "Part.kicad_pcb");
     REQUIRE(!wrong);
     CHECK(wrong.error().code == ErrorCode::InvalidFileName);
 
@@ -639,5 +639,5 @@ TEST_CASE("footprint: files") {
     REQUIRE(!refused);
     CHECK(refused.error().code == ErrorCode::UnsupportedVersion);
     CHECK(file.write(path, kicad::WriteOptions{.allowVersionDowngrade = true}).has_value());
-    std::filesystem::remove_all(dir);
+    std::filesystem::remove_all(directory);
 }

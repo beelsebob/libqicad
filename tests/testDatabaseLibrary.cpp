@@ -130,7 +130,7 @@ TEST_CASE("database library: full fixture is read") {
     CHECK_EQ(resistors.properties.description, std::string("Description"));
     CHECK_EQ(resistors.properties.footprintFilters, std::string("Footprint Filters"));
     CHECK_EQ(resistors.properties.keywords, std::string("Keywords"));
-    CHECK_EQ(resistors.properties.excludeFromSim, std::string("No Sim"));
+    CHECK_EQ(resistors.properties.excludeFromSimulation, std::string("No Sim"));
     CHECK_EQ(resistors.properties.excludeFromBom, std::string("No BOM"));
     CHECK_EQ(resistors.properties.excludeFromBoard, std::string("No Board"));
     CHECK(resistors.extra.at("colour") == "red");
@@ -433,8 +433,8 @@ TEST_CASE("database library: a newer version is read but not rewritten") {
     CHECK(retypedWrite.error().code == ErrorCode::ConversionRefused);
 
     // An existing newer file is not overwritten.
-    TempDirectory dir;
-    const auto path = dir.path() / "future.kicad_dbl";
+    TempDirectory directory;
+    const auto path = directory.path() / "future.kicad_dbl";
     std::ofstream(path) << doc.dump();
     const auto refused = kicad::DatabaseLibrary().write(path);
     REQUIRE(!refused);
@@ -554,8 +554,8 @@ TEST_CASE("database library: symbol names") {
 }
 
 TEST_CASE("database library: files") {
-    TempDirectory dir;
-    const auto path = dir.path() / "parts.kicad_dbl";
+    TempDirectory directory;
+    const auto path = directory.path() / "parts.kicad_dbl";
     auto library = kicad::DatabaseLibrary();
     library.name() = "Parts";
     REQUIRE_OK(library.write(path));
@@ -563,9 +563,9 @@ TEST_CASE("database library: files") {
     REQUIRE_OK(reread);
     CHECK(*reread == library);
 
-    const auto wrong = library.write(dir.path() / "parts.json");
+    const auto wrong = library.write(directory.path() / "parts.json");
     REQUIRE(!wrong);
     CHECK(wrong.error().code == ErrorCode::InvalidFileName);
-    CHECK(kicad::DatabaseLibrary::read(dir.path() / "parts.json").error().code == ErrorCode::InvalidFileName);
-    CHECK(kicad::DatabaseLibrary::read(dir.path() / "missing.kicad_dbl").error().code == ErrorCode::IoError);
+    CHECK(kicad::DatabaseLibrary::read(directory.path() / "parts.json").error().code == ErrorCode::InvalidFileName);
+    CHECK(kicad::DatabaseLibrary::read(directory.path() / "missing.kicad_dbl").error().code == ErrorCode::IoError);
 }

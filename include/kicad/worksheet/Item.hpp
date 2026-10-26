@@ -10,6 +10,6 @@
 namespace kicad::worksheet {
 
     /// A typed item, or (when read leniently) an unknown root child kept as it is.
-    using Item = std::variant<Line, Rect, Polygon, Bitmap, Text, Unrecognized>;
+    using Item = std::variant<Line, Rectangle, Polygon, Bitmap, Text, Unrecognized>;
 
 }  // namespace kicad::worksheet

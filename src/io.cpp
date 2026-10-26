@@ -113,7 +113,8 @@ namespace kicad {
         _netSettings->metadata = Metadata{.version = project::versions::netSettings, .filename = std::nullopt, .extra = Json::object()};
     }
 
-    Footprint::Footprint(std::string name) : _libId(std::move(name)), _version(board::footprintVersions::current), _generator(Generator::currentLibKiCadRw) {}
+    Footprint::Footprint(std::string name)
+        : _libraryId(std::move(name)), _version(board::footprintVersions::current), _generator(Generator::currentLibKiCadRw) {}
 
     Board::Board() : _generator(Generator::currentLibKiCadRw) {}
 
@@ -874,7 +875,7 @@ namespace kicad {
 
     const Symbol* SymbolLibrary::find(std::string_view name) const {
         for (const auto& entry : symbols()) {
-            if (const auto* s = std::get_if<Symbol>(&entry); s && s->libId() == name) {
+            if (const auto* s = std::get_if<Symbol>(&entry); s && s->libraryId() == name) {
                 return s;
             }
         }

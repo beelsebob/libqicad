@@ -123,8 +123,8 @@ namespace kicad::detail::sch {
                 if (g.isPrivate) {
                     l.symbol("private");
                 }
-                if (!g.pts.empty()) {
-                    l.add(pts(g.pts));
+                if (!g.points.empty()) {
+                    l.add(points(g.points));
                 }
                 optPoint(l, "start", g.start);
                 optPoint(l, "mid", g.mid);
@@ -156,7 +156,7 @@ namespace kicad::detail::sch {
 
             List wire(const schematic::Wire& w) {
                 List l(w.bus ? "bus" : "wire");
-                l.add(pts(w.pts));
+                l.add(points(w.points));
                 optStroke(l, w.stroke);
                 uuid(l, w.uuid);
                 optBool(l, "locked", w.locked);
@@ -208,7 +208,7 @@ namespace kicad::detail::sch {
                     l.symbol("private");
                 }
                 l.string(t.text);
-                optBool(l, "exclude_from_sim", t.excludeFromSim);
+                optBool(l, "exclude_from_sim", t.excludeFromSimulation);
                 optNumber(l, "length", t.length);
                 if (t.shape) {
                     List s("shape");
@@ -232,7 +232,7 @@ namespace kicad::detail::sch {
             template <class T>
             void boxHead(List& l, const T& b) {
                 l.string(b.text);
-                optBool(l, "exclude_from_sim", b.excludeFromSim);
+                optBool(l, "exclude_from_sim", b.excludeFromSimulation);
                 l.add(atWithAngle(b.at));
                 List size("size");
                 num(size, b.size.width);
@@ -313,7 +313,7 @@ namespace kicad::detail::sch {
 
             template <class T>
             static void assemblyFlags(List& l, const T& t) {
-                optBool(l, "exclude_from_sim", t.excludeFromSim);
+                optBool(l, "exclude_from_sim", t.excludeFromSimulation);
                 optBool(l, "in_bom", t.inBom);
                 optBool(l, "on_board", t.onBoard);
                 optBool(l, "dnp", t.dnp);
@@ -365,10 +365,10 @@ namespace kicad::detail::sch {
                 List l("variant");
                 l.add(stringForm("name", v.name));
                 optBool(l, "dnp", v.dnp);
-                optBool(l, "exclude_from_sim", v.excludeFromSim);
+                optBool(l, "exclude_from_sim", v.excludeFromSimulation);
                 optBool(l, "in_bom", v.inBom);
                 optBool(l, "on_board", v.onBoard);
-                optBool(l, "in_pos_files", v.inPosFiles);
+                optBool(l, "in_pos_files", v.inPositionFiles);
                 for (const auto& f : v.fields) {
                     List field("field");
                     field.add(stringForm("name", f.name));
@@ -408,10 +408,10 @@ namespace kicad::detail::sch {
 
             List symbol(const schematic::SymbolInstance& s) {
                 List l("symbol");
-                optString(l, "lib_name", s.libName);
-                l.add(stringForm("lib_id", s.libId));
+                optString(l, "lib_name", s.libraryName);
+                l.add(stringForm("lib_id", s.libraryId));
                 l.add(atWithAngle(s.at));
-                requireCardinal(s.at, "symbol \"" + s.libId + "\"");
+                requireCardinal(s.at, "symbol \"" + s.libraryId + "\"");
                 optInteger(l, "unit", s.unit);
                 optInteger(l, "body_style", s.bodyStyle);
                 if (s.mirror && (s.mirror->x || s.mirror->y)) {
@@ -424,10 +424,10 @@ namespace kicad::detail::sch {
                     }
                     l.add(std::move(m));
                 }
-                optBool(l, "exclude_from_sim", s.excludeFromSim);
+                optBool(l, "exclude_from_sim", s.excludeFromSimulation);
                 optBool(l, "in_bom", s.inBom);
                 optBool(l, "on_board", s.onBoard);
-                optBool(l, "in_pos_files", s.inPosFiles);
+                optBool(l, "in_pos_files", s.inPositionFiles);
                 optBool(l, "dnp", s.dnp);
                 optBool(l, "fields_autoplaced", s.fieldsAutoplaced);
                 uuid(l, s.uuid);
@@ -493,7 +493,7 @@ namespace kicad::detail::sch {
                 return l;
             }
 
-            List libPin(const schematic::LibPin& pin) {
+            List libraryPin(const schematic::LibraryPin& pin) {
                 if (_library && (!pin.at || !pin.length || !pin.name || !pin.number)) {
                     _violations.push_back(Error{
                         ErrorCode::MissingRequiredField, "symbol \"" + _symbol + "\": a library pin (number " +
@@ -537,8 +537,8 @@ namespace kicad::detail::sch {
                             l.add(text(v));
                         } else if constexpr (std::is_same_v<T, schematic::TextBox>) {
                             l.add(textBox(v));
-                        } else if constexpr (std::is_same_v<T, schematic::LibPin>) {
-                            l.add(libPin(v));
+                        } else if constexpr (std::is_same_v<T, schematic::LibraryPin>) {
+                            l.add(libraryPin(v));
                         } else {
                             l.add(nodeOf(v));
                         }
@@ -549,11 +549,11 @@ namespace kicad::detail::sch {
             static List associatedFootprints(const schematic::AssociatedFootprints& a) {
                 List l("associated_footprints");
                 for (const auto& f : a.footprints) {
-                    List fp("footprint");
-                    fp.string(f.footprint);
-                    optString(fp, "map", f.map);
-                    extra(fp, f.extra);
-                    l.add(std::move(fp));
+                    List footprint("footprint");
+                    footprint.string(f.footprint);
+                    optString(footprint, "map", f.map);
+                    extra(footprint, f.extra);
+                    l.add(std::move(footprint));
                 }
                 extra(l, a.extra);
                 return l;
@@ -581,9 +581,9 @@ namespace kicad::detail::sch {
             /// whose typed members are only its canonical ones.
             void checkLibrarySymbol(const Symbol& s) {
                 const auto refuse = [&](ErrorCode code, const std::string& detail) {
-                    _violations.push_back(Error{code, "symbol \"" + s.libId() + "\": " + detail});
+                    _violations.push_back(Error{code, "symbol \"" + s.libraryId() + "\": " + detail});
                 };
-                if (!isCanonicalSymbolName(s.libId())) {
+                if (!isCanonicalSymbolName(s.libraryId())) {
                     refuse(ErrorCode::InvalidValue, "not a canonical symbol name (nonempty, without < > \" \\ : tab, CR or LF)");
                 }
                 if (!s.extends()) {
@@ -604,13 +604,13 @@ namespace kicad::detail::sch {
                 }
             }
 
-            List libSymbol(const Symbol& s) {
-                _symbol = s.libId();
+            List librarySymbol(const Symbol& s) {
+                _symbol = s.libraryId();
                 if (_library) {
                     checkLibrarySymbol(s);
                 }
                 List l("symbol");
-                l.string(s.libId());
+                l.string(s.libraryId());
                 optString(l, "extends", s.extends());
                 if (s.power()) {
                     List p("power");
@@ -642,10 +642,10 @@ namespace kicad::detail::sch {
                     }
                     l.add(std::move(b));
                 }
-                optBool(l, "exclude_from_sim", s.excludeFromSim());
+                optBool(l, "exclude_from_sim", s.excludeFromSimulation());
                 optBool(l, "in_bom", s.inBom());
                 optBool(l, "on_board", s.onBoard());
-                optBool(l, "in_pos_files", s.inPosFiles());
+                optBool(l, "in_pos_files", s.inPositionFiles());
                 optBool(l, "duplicate_pin_numbers_are_jumpers", s.duplicatePinNumbersAreJumpers());
                 if (!s.jumperPinGroups().empty()) {
                     List groups("jumper_pin_groups");
@@ -731,11 +731,11 @@ namespace kicad::detail::sch {
         if (schematic.embeddedFonts()) {
             root.add(Encoder::boolForm("embedded_fonts", *schematic.embeddedFonts()));
         }
-        if (!schematic.libSymbols().empty()) {
+        if (!schematic.librarySymbols().empty()) {
             List libs("lib_symbols");
-            for (const auto& entry : schematic.libSymbols()) {
+            for (const auto& entry : schematic.librarySymbols()) {
                 if (std::holds_alternative<Symbol>(entry)) {
-                    libs.add(e.libSymbol(std::get<Symbol>(entry)));
+                    libs.add(e.librarySymbol(std::get<Symbol>(entry)));
                 } else {
                     libs.add(nodeOf(entry));
                 }
@@ -830,7 +830,7 @@ namespace kicad::detail::sch {
         Encoder::generator(root, library.generator().value_or(Generator::currentLibKiCadRw));
         for (const auto& entry : library.symbols()) {
             if (const auto* s = std::get_if<Symbol>(&entry)) {
-                root.add(e.libSymbol(*s));
+                root.add(e.librarySymbol(*s));
             } else {
                 root.add(nodeOf(entry));
             }

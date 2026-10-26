@@ -21,7 +21,7 @@ namespace kicad::footprintLibrary {
 
     /// A member that was read.
     struct Item {
-        /// The item name: the file-name stem.  `file.libId()` keeps the
+        /// The item name: the file-name stem.  `file.libraryId()` keeps the
         /// name written in the record, which may differ; this one is the item's
         /// identity, and the one written when the item is saved.
         std::string name;

@@ -33,9 +33,9 @@ namespace kicad::project {
     /// `<layer>_text_size_h`, `<layer>_text_size_v`, `<layer>_text_thickness`,
     /// `<layer>_text_italic` and `<layer>_text_upright`.
     struct TextDefaults {
-        std::optional<double> sizeH;      ///< mm
-        std::optional<double> sizeV;      ///< mm
-        std::optional<double> thickness;  ///< mm
+        std::optional<double> horizontalSize;  ///< mm
+        std::optional<double> verticalSize;    ///< mm
+        std::optional<double> thickness;       ///< mm
         std::optional<bool> italic;
         std::optional<bool> upright;
 
@@ -48,18 +48,18 @@ namespace kicad::project {
         std::optional<double> boardOutlineLineWidth;  ///< mm
         std::optional<double> copperLineWidth;        ///< mm
         std::optional<double> courtyardLineWidth;     ///< mm
-        std::optional<double> fabLineWidth;           ///< mm
+        std::optional<double> fabricationLineWidth;   ///< mm
         std::optional<double> otherLineWidth;         ///< mm
-        std::optional<double> silkLineWidth;          ///< mm
+        std::optional<double> silkscreenLineWidth;    ///< mm
         TextDefaults copperText;                      ///< JSON: copper_text_*
-        TextDefaults fabText;                         ///< JSON: fab_text_*
+        TextDefaults fabricationText;                 ///< JSON: fab_text_*
         TextDefaults otherText;                       ///< JSON: other_text_*
-        TextDefaults silkText;                        ///< JSON: silk_text_*
-        std::optional<bool> applyDefaultsToFpFields;
-        std::optional<bool> applyDefaultsToFpText;
-        std::optional<bool> applyDefaultsToFpShapes;
-        std::optional<bool> applyDefaultsToFpDimensions;
-        std::optional<bool> applyDefaultsToFpBarcodes;
+        TextDefaults silkscreenText;                  ///< JSON: silk_text_*
+        std::optional<bool> applyDefaultsToFootprintFields;
+        std::optional<bool> applyDefaultsToFootprintText;
+        std::optional<bool> applyDefaultsToFootprintShapes;
+        std::optional<bool> applyDefaultsToFootprintDimensions;
+        std::optional<bool> applyDefaultsToFootprintBarcodes;
         std::optional<PadDefaults> pads;
         std::optional<ScalarGroup> zones;       ///< Reals, integer and boolean choices.
         std::optional<ScalarGroup> dimensions;  ///< Integer formats, booleans and lengths.

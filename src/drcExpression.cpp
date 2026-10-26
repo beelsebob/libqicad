@@ -355,12 +355,12 @@ namespace kicad {
         private:
             using Kind = Term::Kind;
 
-            [[nodiscard]] const Token& peek(std::size_t ahead = 0) const { return _tokens[std::min(_pos + ahead, _tokens.size() - 1)]; }
+            [[nodiscard]] const Token& peek(std::size_t ahead = 0) const { return _tokens[std::min(_position + ahead, _tokens.size() - 1)]; }
 
             const Token& next() {
-                const Token& t = _tokens[_pos];
-                if (_pos + 1 < _tokens.size()) {
-                    ++_pos;
+                const Token& t = _tokens[_position];
+                if (_position + 1 < _tokens.size()) {
+                    ++_position;
                 }
                 return t;
             }
@@ -698,7 +698,7 @@ namespace kicad {
             }
 
             std::vector<Token> _tokens;
-            std::size_t _pos = 0;
+            std::size_t _position = 0;
             std::optional<Error> _error;
             customRules::ExpressionInfo _info;
             bool _usesUnits = false;

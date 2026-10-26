@@ -71,20 +71,20 @@ namespace {
     }
 
     /// A fresh, empty directory removed when the test ends.
-    class TempDir {
+    class TempDirectory {
     public:
-        TempDir() : _path(fs::temp_directory_path() / ("kicad_rw_dru_test_" + std::to_string(counter()++))) {
+        TempDirectory() : _path(fs::temp_directory_path() / ("kicad_rw_dru_test_" + std::to_string(counter()++))) {
             fs::remove_all(_path);
             fs::create_directories(_path);
         }
 
-        ~TempDir() {
+        ~TempDirectory() {
             std::error_code ignored;
             fs::remove_all(_path, ignored);
         }
 
-        TempDir(const TempDir&) = delete;
-        TempDir& operator=(const TempDir&) = delete;
+        TempDirectory(const TempDirectory&) = delete;
+        TempDirectory& operator=(const TempDirectory&) = delete;
 
         [[nodiscard]] const fs::path& path() const { return _path; }
 
@@ -141,7 +141,7 @@ TEST_CASE("dru: fixture is read with every clause typed") {
     CHECK(find(thermals, ConstraintType::ZoneConnection)->zoneConnection == kicad::customRules::ZoneConnection::ThermalReliefs);
     CHECK(find(thermals, ConstraintType::MinResolvedSpokes)->resolvedSpokes == std::int64_t{2});
 
-    CHECK(find(*rules[5], ConstraintType::Skew)->withinDiffPairs);
+    CHECK(find(*rules[5], ConstraintType::Skew)->withinDifferentialPairs);
     // Time units, and nested lists as grouping parentheses.
     CHECK_EQ(*find(*rules[6], ConstraintType::Length)->max, std::string("250ps"));
     CHECK_EQ(*find(*rules[6], ConstraintType::Skew)->max, std::string("(2ps + 500fs) * 2"));
@@ -795,7 +795,7 @@ TEST_CASE("dru: vocabulary") {
     CHECK(!kicad::customRules::isNumeric(ConstraintType::ReturnPath));
     CHECK(kicad::customRules::quantityKind(ConstraintType::TrackAngle) == kicad::customRules::QuantityKind::Unitless);
     CHECK(kicad::customRules::quantityKind(ConstraintType::Skew) == kicad::customRules::QuantityKind::LengthOrTime);
-    CHECK(kicad::customRules::quantityKind(ConstraintType::SolderPasteRelMargin) == kicad::customRules::QuantityKind::General);
+    CHECK(kicad::customRules::quantityKind(ConstraintType::SolderPasteRelativeMargin) == kicad::customRules::QuantityKind::General);
     CHECK((kicad::customRules::intendedValueClauses(ConstraintType::HoleSize) == kicad::customRules::ValueClauses{true, true, true}));
     CHECK_EQ(kicad::customRules::toString(kicad::customRules::ItemKind::MicroVia), std::string_view("micro_via"));
     CHECK_EQ(kicad::customRules::toString(kicad::customRules::Severity::Exclusion), std::string_view("exclusion"));
@@ -804,22 +804,22 @@ TEST_CASE("dru: vocabulary") {
 // --- files ---------------------------------------------------------------------
 
 TEST_CASE("dru: files") {
-    TempDir dir;
+    TempDirectory directory;
     const auto source = kicad::CustomRules::read(fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_dru");
     REQUIRE_OK(source);
-    const fs::path target = dir.path() / "board.kicad_dru";
+    const fs::path target = directory.path() / "board.kicad_dru";
     REQUIRE_OK(source->write(target));
-    CHECK(std::distance(fs::directory_iterator(dir.path()), fs::directory_iterator()) == 1);  // no temporary left
+    CHECK(std::distance(fs::directory_iterator(directory.path()), fs::directory_iterator()) == 1);  // no temporary left
     const auto reread = kicad::CustomRules::read(target);
     REQUIRE_OK(reread);
     CHECK(*reread == *source);
 
-    const auto wrong = kicad::CustomRules::read(dir.path() / "board.kicad_pcb");
+    const auto wrong = kicad::CustomRules::read(directory.path() / "board.kicad_pcb");
     REQUIRE(!wrong);
     CHECK(wrong.error().code == ErrorCode::InvalidFileName);
 
     // A file declaring a newer version is not overwritten by default.
-    const fs::path newer = dir.path() / "newer.kicad_dru";
+    const fs::path newer = directory.path() / "newer.kicad_dru";
     std::ofstream(newer) << "(version 7)\n";
     const auto refused = source->write(newer);
     REQUIRE(!refused);
@@ -827,7 +827,7 @@ TEST_CASE("dru: files") {
     REQUIRE_OK(source->write(newer, kicad::WriteOptions{.allowVersionDowngrade = true}));
 
     // Errors name the file and the location.
-    const fs::path broken = dir.path() / "broken.kicad_dru";
+    const fs::path broken = directory.path() / "broken.kicad_dru";
     std::ofstream(broken) << "(version 2)\n(rule x\n  (constraint clearance (min 1qq)))\n";
     const auto failed = kicad::CustomRules::read(broken);
     REQUIRE(!failed);

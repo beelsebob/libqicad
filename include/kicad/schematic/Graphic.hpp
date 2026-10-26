@@ -49,7 +49,7 @@ namespace kicad::schematic {
         Shape shape = Shape::Polyline;
         /// `(SHAPE private ...)`: library-internal artwork (symbol libraries).
         bool isPrivate = false;
-        std::vector<PathElement> pts;
+        std::vector<PathElement> points;
         std::optional<Point> start;
         std::optional<Point> mid;
         std::optional<Point> end;

@@ -32,7 +32,7 @@ namespace kicad::detail::pcb {
 
         // --- shared forms --------------------------------------------------------------
 
-        std::optional<board::NetRef> netRef(Ctx& c, const List& l, const std::string& path) {
+        std::optional<board::NetReference> netReference(Ctx& c, const List& l, const std::string& path) {
             if (c.version < board::versions::nameNetReferences && c.library && l.args.size() == 1 && l.args[0].isAtom() && !l.args[0].atom().quoted &&
                 sexpr::is_integer(l.args[0].atom().value)) {
                 // A code-only reference kept as such: a footprint file cannot resolve it.
@@ -40,7 +40,7 @@ namespace kicad::detail::pcb {
                 if (!code) {
                     return std::nullopt;
                 }
-                return board::NetRef{.name = {}, ._legacy = {.code = code}};
+                return board::NetReference{.name = {}, ._legacy = {.code = code}};
             }
             if (c.version < board::versions::nameNetReferences) {
                 // The upgrade pass has replaced every valid legacy reference with a
@@ -52,7 +52,7 @@ namespace kicad::detail::pcb {
             if (!arity(c, l, path, 1, 1)) {
                 return std::nullopt;
             }
-            return board::NetRef{l.args[0].atom().value};
+            return board::NetReference{l.args[0].atom().value};
         }
 
         std::optional<board::Fill> fill(Ctx& c, const List& l, const std::string& path) {
@@ -199,13 +199,13 @@ namespace kicad::detail::pcb {
             if (kind == "line")
                 return board::GraphicShape::Line;
             if (kind == "rect")
-                return board::GraphicShape::Rect;
+                return board::GraphicShape::Rectangle;
             if (kind == "circle")
                 return board::GraphicShape::Circle;
             if (kind == "arc")
                 return board::GraphicShape::Arc;
             if (kind == "poly")
-                return board::GraphicShape::Poly;
+                return board::GraphicShape::Polygon;
             if (kind == "curve")
                 return board::GraphicShape::Curve;
             if (kind == "ellipse")
@@ -236,7 +236,7 @@ namespace kicad::detail::pcb {
             pointMember("end", g.end);
             pointMember("center", g.center);
             m.number("radius", g.radius);
-            m.on("pts", [&](const List& p, const std::string& at) { return assign(g.pts, pts(c, p, at)); });
+            m.on("pts", [&](const List& p, const std::string& at) { return assign(g.points, points(c, p, at)); });
             m.number("major_radius", g.majorRadius);
             m.number("minor_radius", g.minorRadius);
             m.number("rotation_angle", g.rotationAngle);
@@ -260,7 +260,7 @@ namespace kicad::detail::pcb {
                 return g.endShape.has_value();
             });
             m.on("net", [&](const List& n, const std::string& at) {
-                g.net = netRef(c, n, at);
+                g.net = netReference(c, n, at);
                 return g.net.has_value();
             });
             m.uuid(g.uuid);
@@ -272,7 +272,7 @@ namespace kicad::detail::pcb {
 
             switch (shape) {
                 case board::GraphicShape::Line:
-                case board::GraphicShape::Rect:
+                case board::GraphicShape::Rectangle:
                     m.require("start");
                     m.require("end");
                     break;
@@ -285,12 +285,12 @@ namespace kicad::detail::pcb {
                     m.require("mid");
                     m.require("end");
                     break;
-                case board::GraphicShape::Poly:
+                case board::GraphicShape::Polygon:
                     m.require("pts");
                     break;
                 case board::GraphicShape::Curve:
                     m.require("pts");
-                    if (!g.pts.empty() && std::ranges::count_if(g.pts, [](const PathElement& e) { return std::holds_alternative<Point>(e); }) != 4) {
+                    if (!g.points.empty() && std::ranges::count_if(g.points, [](const PathElement& e) { return std::holds_alternative<Point>(e); }) != 4) {
                         c.pc.report(ErrorCode::InvalidDimensions, where(path, l.position),
                                     "a curve's pts must hold exactly four xy points (start, two controls, end)");
                         m.invalidate();
@@ -422,10 +422,10 @@ namespace kicad::detail::pcb {
         std::optional<board::PadShape> padShape(Ctx& c, const Node& n, const std::string& path) {
             return keyword<board::PadShape>(c, n, path,
                                             {{"circle", board::PadShape::Circle},
-                                             {"rect", board::PadShape::Rect},
+                                             {"rect", board::PadShape::Rectangle},
                                              {"oval", board::PadShape::Oval},
                                              {"trapezoid", board::PadShape::Trapezoid},
-                                             {"roundrect", board::PadShape::RoundRect},
+                                             {"roundrect", board::PadShape::RoundRectangle},
                                              {"custom", board::PadShape::Custom}});
         }
 
@@ -475,8 +475,8 @@ namespace kicad::detail::pcb {
                 return p.offset.has_value();
             });
             m.on("rect_delta", [&](const List& v, const std::string& at) {
-                p.rectDelta = point(c, v, at);
-                return p.rectDelta.has_value();
+                p.rectangleDelta = point(c, v, at);
+                return p.rectangleDelta.has_value();
             });
             m.number("roundrect_rratio", p.roundrectRratio);
             m.number("chamfer_ratio", p.chamferRatio);
@@ -534,10 +534,10 @@ namespace kicad::detail::pcb {
             board::Pad p;
             p.number = l.args[0].atom().value;
             const auto type = keyword<board::PadType>(c, l.args[1], path,
-                                                      {{"thru_hole", board::PadType::ThruHole},
+                                                      {{"thru_hole", board::PadType::ThroughHole},
                                                        {"smd", board::PadType::Smd},
                                                        {"connect", board::PadType::Connect},
-                                                       {"np_thru_hole", board::PadType::NpThruHole}});
+                                                       {"np_thru_hole", board::PadType::NonPlatedThroughHole}});
             const auto shape = padShape(c, l.args[2], path);
             if (!type || !shape) {
                 return std::nullopt;
@@ -563,7 +563,7 @@ namespace kicad::detail::pcb {
             });
             m.strings("layers", p.layers);
             m.on("net", [&](const List& n, const std::string& at) {
-                p.net = netRef(c, n, at);
+                p.net = netReference(c, n, at);
                 return p.net.has_value();
             });
             m.string("pinfunction", p.pinfunction);
@@ -575,8 +575,8 @@ namespace kicad::detail::pcb {
                 return p.chamfer.has_value();
             });
             m.on("rect_delta", [&](const List& v, const std::string& at) {
-                p.rectDelta = point(c, v, at);
-                return p.rectDelta.has_value();
+                p.rectangleDelta = point(c, v, at);
+                return p.rectangleDelta.has_value();
             });
             m.number("die_length", p.dieLength);
             // A length before dieDelayTime, a time from it.
@@ -633,9 +633,9 @@ namespace kicad::detail::pcb {
                 if (!arity(c, v, at, 1, 1)) {
                     return false;
                 }
-                p.simElectricalType = keyword<board::PadSimulationType>(
+                p.simulationElectricalType = keyword<board::PadSimulationType>(
                     c, v.args[0], at, {{"source", board::PadSimulationType::Source}, {"sink", board::PadSimulationType::Sink}});
-                return p.simElectricalType.has_value();
+                return p.simulationElectricalType.has_value();
             });
             m.on("primitives", [&](const List& v, const std::string& at) { return assign(p.primitives, padPrimitives(c, v, at)); });
             m.on("padstack", [&](const List& v, const std::string& at) {
@@ -661,7 +661,7 @@ namespace kicad::detail::pcb {
             if (!l.args.empty() && l.args[0].isAtom()) {
                 cp.mode = keyword<board::PadConnection>(
                     c, l.args[0], path,
-                    {{"yes", board::PadConnection::Yes}, {"no", board::PadConnection::No}, {"thru_hole_only", board::PadConnection::ThruHoleOnly}});
+                    {{"yes", board::PadConnection::Yes}, {"no", board::PadConnection::No}, {"thru_hole_only", board::PadConnection::ThroughHoleOnly}});
                 if (!cp.mode) {
                     return std::nullopt;
                 }
@@ -731,48 +731,48 @@ namespace kicad::detail::pcb {
         }
 
         std::optional<board::ZonePolygon> zonePolygon(Ctx& c, const List& l, const std::string& path) {
-            board::ZonePolygon poly;
+            board::ZonePolygon polygon;
             Members m(c, l, path);
             m.on("pts", [&](const List& p, const std::string& at) {
-                auto v = pts(c, p, at);
+                auto v = points(c, p, at);
                 if (v) {
-                    poly.pts = std::move(*v);
+                    polygon.points = std::move(*v);
                 }
                 return v.has_value();
             });
-            m.run(0, poly.extra);
+            m.run(0, polygon.extra);
             m.require("pts");
             if (!m.valid()) {
                 return std::nullopt;
             }
-            return poly;
+            return polygon;
         }
 
         std::optional<board::FilledPolygon> filledPolygon(Ctx& c, const List& l, const std::string& path) {
-            board::FilledPolygon poly;
+            board::FilledPolygon polygon;
             Members m(c, l, path);
-            m.string("layer", poly.layer);
-            m.boolean("island", poly.island, /*legacy=*/false);
+            m.string("layer", polygon.layer);
+            m.boolean("island", polygon.island, /*legacy=*/false);
             m.on("pts", [&](const List& p, const std::string& at) {
-                auto v = pts(c, p, at);
+                auto v = points(c, p, at);
                 if (v) {
-                    poly.pts = std::move(*v);
+                    polygon.points = std::move(*v);
                 }
                 return v.has_value();
             });
-            m.run(0, poly.extra);
+            m.run(0, polygon.extra);
             m.require("pts");
             if (!m.valid()) {
                 return std::nullopt;
             }
-            return poly;
+            return polygon;
         }
 
         std::optional<board::Zone> zone(Ctx& c, const List& l, const std::string& path) {
             board::Zone z;
             Members m(c, l, path);
             m.on("net", [&](const List& n, const std::string& at) {
-                z.net = netRef(c, n, at);
+                z.net = netReference(c, n, at);
                 return z.net.has_value();
             });
             m.on("layer", [&](const List& n, const std::string& at) {
@@ -854,7 +854,7 @@ namespace kicad::detail::pcb {
             m.number("width", t.width);
             m.string("layer", t.layer);
             m.on("net", [&c, &t](const List& n, const std::string& at) {
-                t.net = netRef(c, n, at);
+                t.net = netReference(c, n, at);
                 return t.net.has_value();
             });
             m.uuid(t.uuid);
@@ -941,7 +941,7 @@ namespace kicad::detail::pcb {
                 return true;
             });
             m.on("net", [&](const List& n, const std::string& at) {
-                v.net = netRef(c, n, at);
+                v.net = netReference(c, n, at);
                 return v.net.has_value();
             });
             m.uuid(v.uuid);
@@ -1385,7 +1385,7 @@ namespace kicad::detail::pcb {
         void boxGeometry(Ctx& c, Members& m, T& b) {
             pointMember(c, m, "start", b.start);
             pointMember(c, m, "end", b.end);
-            m.on("pts", [&c, &b](const List& v, const std::string& at) { return assign(b.pts, pts(c, v, at)); });
+            m.on("pts", [&c, &b](const List& v, const std::string& at) { return assign(b.points, points(c, v, at)); });
             m.number("angle", b.angle);
             m.on("margins", [&c, &b](const List& v, const std::string& at) {
                 b.margins = margins(c, v, at);
@@ -1592,7 +1592,7 @@ namespace kicad::detail::pcb {
             m.boolean("locked", d.locked, /*legacy=*/true);
             m.string("layer", d.layer);
             m.uuid(d.uuid);
-            m.on("pts", [&](const List& v, const std::string& at) { return assign(d.pts, pts(c, v, at)); });
+            m.on("pts", [&](const List& v, const std::string& at) { return assign(d.points, points(c, v, at)); });
             m.number("height", d.height);
             m.integer("orientation", d.orientation);
             m.number("leader_length", d.leaderLength);
@@ -1690,7 +1690,7 @@ namespace kicad::detail::pcb {
             m.string("name", name);
             m.boolean("dnp", v.dnp, /*legacy=*/false);
             m.boolean("exclude_from_bom", v.excludeFromBom, /*legacy=*/false);
-            m.boolean("exclude_from_pos_files", v.excludeFromPosFiles, /*legacy=*/false);
+            m.boolean("exclude_from_pos_files", v.excludeFromPositionFiles, /*legacy=*/false);
             m.on(
                 "field",
                 [&](const List& f, const std::string& at) {
@@ -1780,7 +1780,7 @@ namespace kicad::detail::pcb {
             }
             board::FootprintInstance instance;
             Footprint& f = instance.footprint;
-            f.libId() = l.args[0].atom().value;
+            f.libraryId() = l.args[0].atom().value;
 
             // Member forms of the footprint itself.
             Members m(c, l, path);
@@ -1944,7 +1944,7 @@ namespace kicad::detail::pcb {
             m.string("material", out.material);
             m.number("epsilon_r", out.epsilonR);
             m.number("loss_tangent", out.lossTangent);
-            m.number("spec_frequency", out.specFrequency);
+            m.number("spec_frequency", out.specificationFrequency);
             m.on("dielectric_model", [&](const List& v, const std::string& at) {
                 if (!arity(c, v, at, 1, 1)) {
                     return false;
@@ -2073,8 +2073,8 @@ namespace kicad::detail::pcb {
             m.boolean("capping", s.capping, /*legacy=*/false);
             m.boolean("filling", s.filling, /*legacy=*/false);
             m.on("aux_axis_origin", [&](const List& v, const std::string& at) {
-                s.auxAxisOrigin = point(c, v, at);
-                return s.auxAxisOrigin.has_value();
+                s.auxiliaryAxisOrigin = point(c, v, at);
+                return s.auxiliaryAxisOrigin.has_value();
             });
             m.on("grid_origin", [&](const List& v, const std::string& at) {
                 s.gridOrigin = point(c, v, at);
@@ -2176,10 +2176,10 @@ namespace kicad::detail::pcb {
             }
             const Point mid = rotate(*start, *centre, *sweep / 2.0);
             const Point end = rotate(*start, *centre, *sweep);
-            const auto startPos = arc.args[*si].position();
-            const auto endPos = arc.args[*ei].position();
-            arc.args[*si] = Node(pointList("start", *start, startPos));
-            arc.args[*ei] = Node(pointList("end", end, endPos));
+            const auto startPosition = arc.args[*si].position();
+            const auto endPosition = arc.args[*ei].position();
+            arc.args[*si] = Node(pointList("start", *start, startPosition));
+            arc.args[*ei] = Node(pointList("end", end, endPosition));
             arc.args.erase(arc.args.begin() + static_cast<std::ptrdiff_t>(*ai));
             arc.args.insert(arc.args.begin() + static_cast<std::ptrdiff_t>(*si) + 1, Node(pointList("mid", mid, {})));
         }
@@ -2243,9 +2243,9 @@ namespace kicad::detail::pcb {
             if (!base) {
                 return;
             }
-            const auto pos = thickness.position;
+            const auto position = thickness.position;
             thickness = List("thickness");
-            thickness.position = pos;
+            thickness.position = position;
             thickness.number(std::round(*base * 1.6 * 1e6) / 1e6);
         }
 
@@ -2410,9 +2410,9 @@ namespace kicad::detail::pcb {
                 if (!z.isList() || (z.list().head != "polygon" && z.list().head != "filled_polygon")) {
                     continue;
                 }
-                List& poly = std::get<List>(z.value);
-                if (const auto pi = childIndex(poly, "pts")) {
-                    out.push_back(&std::get<List>(poly.args[*pi].value));
+                List& polygon = std::get<List>(z.value);
+                if (const auto pi = childIndex(polygon, "pts")) {
+                    out.push_back(&std::get<List>(polygon.args[*pi].value));
                 }
             }
             return out;
@@ -2505,9 +2505,9 @@ namespace kicad::detail::pcb {
                         if (!p) {
                             return;
                         }
-                        const auto pos = textAt.position;
+                        const auto position = textAt.position;
                         textAt = List("at");
-                        textAt.position = pos;
+                        textAt.position = position;
                         textAt.number(p->x).number(p->y).number(p->angle.value_or(0.0) - r);
                     }
                 }
@@ -2517,8 +2517,8 @@ namespace kicad::detail::pcb {
                 if (l.head == "zone" && !identity) {
                     std::vector<List*> points;
                     bool mappable = true;
-                    for (List* pts : zoneOutlines(l)) {
-                        for (auto& e : pts->args) {
+                    for (List* outline : zoneOutlines(l)) {
+                        for (auto& e : outline->args) {
                             const auto record = outlinePoints(e);
                             if (!record) {
                                 mappable = false;

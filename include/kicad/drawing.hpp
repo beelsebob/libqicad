@@ -160,7 +160,7 @@ namespace kicad {
         std::string name;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
-        std::optional<std::string> libId;
+        std::optional<std::string> libraryId;
         UuidList members;  ///< Object UUIDs; unresolved references are allowed.
         Extra extra;       ///< Custom properties and other members.
 
@@ -181,7 +181,7 @@ namespace kicad {
     struct TitleBlock {
         std::optional<std::string> title;
         std::optional<std::string> date;
-        std::optional<std::string> rev;
+        std::optional<std::string> revision;
         std::optional<std::string> company;
         std::map<std::int64_t, std::string> comments;  ///< Index 1..9 -> text.
         Extra extra;

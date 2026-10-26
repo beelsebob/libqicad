@@ -254,7 +254,7 @@ namespace kicad {
             }
         }
         Footprint item = file;
-        item.libId() = std::string(name);
+        item.libraryId() = std::string(name);
         return item.write(path, options);
     }
 

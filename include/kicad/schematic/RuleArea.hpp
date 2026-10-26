@@ -11,7 +11,7 @@ namespace kicad::schematic {
     /// `(rule_area FLAGS... [(locked yes)] (polyline ...) ...)`: exactly one
     /// polyline boundary, closed by semantics.
     struct RuleArea {
-        std::optional<bool> excludeFromSim;
+        std::optional<bool> excludeFromSimulation;
         std::optional<bool> inBom;
         std::optional<bool> onBoard;
         std::optional<bool> dnp;

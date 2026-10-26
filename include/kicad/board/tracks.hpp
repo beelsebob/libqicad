@@ -17,7 +17,7 @@ namespace kicad::board {
         Point end;
         std::optional<double> width;
         std::optional<std::string> layer;
-        std::optional<NetRef> net;
+        std::optional<NetReference> net;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
         Extra extra;
@@ -32,7 +32,7 @@ namespace kicad::board {
         Point end;
         std::optional<double> width;
         std::optional<std::string> layer;
-        std::optional<NetRef> net;
+        std::optional<NetReference> net;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
         Extra extra;
@@ -61,7 +61,7 @@ namespace kicad::board {
         std::optional<double> size;   ///< Diameter.
         std::optional<double> drill;  ///< Diameter.
         std::optional<ViaLayers> layers;
-        std::optional<NetRef> net;
+        std::optional<NetReference> net;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
         std::optional<bool> free;

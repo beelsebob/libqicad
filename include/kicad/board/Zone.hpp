@@ -29,7 +29,7 @@ namespace kicad::board {
     enum class PadConnection {
         Yes,
         No,
-        ThruHoleOnly
+        ThroughHoleOnly
     };
 
     /// `(connect_pads [MODE] [(clearance X)])`
@@ -76,7 +76,7 @@ namespace kicad::board {
 
     /// `(polygon (pts ...))`: the authoritative outline.
     struct ZonePolygon {
-        std::vector<PathElement> pts;
+        std::vector<PathElement> points;
         Extra extra;
 
         friend bool operator==(const ZonePolygon&, const ZonePolygon&) = default;
@@ -86,14 +86,14 @@ namespace kicad::board {
     struct FilledPolygon {
         std::optional<std::string> layer;
         std::optional<bool> island;
-        std::vector<PathElement> pts;
+        std::vector<PathElement> points;
         Extra extra;
 
         friend bool operator==(const FilledPolygon&, const FilledPolygon&) = default;
     };
 
     struct Zone {
-        std::optional<NetRef> net;
+        std::optional<NetReference> net;
         /// Written as `(layer L)` when there is one layer, else `(layers ...)`.
         StringList layers;
         std::optional<std::string> name;

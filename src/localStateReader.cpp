@@ -147,8 +147,8 @@ namespace kicad {
         const auto windowState = objectOf<localState::WindowState>([](ObjectReader& r, localState::WindowState& v) {
             r.optional("size_x", v.sizeX, anyInteger);
             r.optional("size_y", v.sizeY, anyInteger);
-            r.optional("pos_x", v.posX, anyInteger);
-            r.optional("pos_y", v.posY, anyInteger);
+            r.optional("pos_x", v.positionX, anyInteger);
+            r.optional("pos_y", v.positionY, anyInteger);
             r.optional("display", v.display, anyInteger);
             r.optional("maximized", v.maximized, boolean);
         });

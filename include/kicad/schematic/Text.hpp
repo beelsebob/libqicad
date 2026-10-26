@@ -50,10 +50,10 @@ namespace kicad::schematic {
         /// `(text private "TEXT" ...)`: library-internal artwork (symbol libraries).
         bool isPrivate = false;
         std::string text;
-        std::optional<bool> excludeFromSim;  ///< `text`
-        Placement at;                        ///< Required, with an angle.
-        std::optional<LabelShape> shape;     ///< Required for global, hierarchical, directive labels.
-        std::optional<double> length;        ///< Directive labels.
+        std::optional<bool> excludeFromSimulation;  ///< `text`
+        Placement at;                               ///< Required, with an angle.
+        std::optional<LabelShape> shape;            ///< Required for global, hierarchical, directive labels.
+        std::optional<double> length;               ///< Directive labels.
         std::optional<bool> fieldsAutoplaced;
         std::optional<Effects> effects;
         std::optional<Uuid> uuid;
@@ -72,7 +72,7 @@ namespace kicad::schematic {
         /// `(text_box private "TEXT" ...)`: library-internal artwork (symbol libraries).
         bool isPrivate = false;
         std::string text;
-        std::optional<bool> excludeFromSim;
+        std::optional<bool> excludeFromSimulation;
         Placement at;
         Size size;
         std::optional<Margins> margins;

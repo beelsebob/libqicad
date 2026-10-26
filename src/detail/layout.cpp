@@ -45,7 +45,7 @@ namespace kicad::detail::layout {
                     return std::nullopt;
                 }
                 auto value = parseValue(0);
-                if (!value || !skipSpace() || _pos != _text.size()) {
+                if (!value || !skipSpace() || _position != _text.size()) {
                     return std::nullopt;
                 }
                 root.children.push_back(std::move(*value));
@@ -58,20 +58,20 @@ namespace kicad::detail::layout {
 
             /// Skips whitespace and, when allowed, comments.  False on a bad comment.
             bool skipSpace() {
-                while (_pos < _text.size()) {
-                    const char c = _text[_pos];
+                while (_position < _text.size()) {
+                    const char c = _text[_position];
                     if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
-                        ++_pos;
-                    } else if (_comments && c == '/' && _pos + 1 < _text.size() && _text[_pos + 1] == '/') {
-                        while (_pos < _text.size() && _text[_pos] != '\n') {
-                            ++_pos;
+                        ++_position;
+                    } else if (_comments && c == '/' && _position + 1 < _text.size() && _text[_position + 1] == '/') {
+                        while (_position < _text.size() && _text[_position] != '\n') {
+                            ++_position;
                         }
-                    } else if (_comments && c == '/' && _pos + 1 < _text.size() && _text[_pos + 1] == '*') {
-                        const auto close = _text.find("*/", _pos + 2);
+                    } else if (_comments && c == '/' && _position + 1 < _text.size() && _text[_position + 1] == '*') {
+                        const auto close = _text.find("*/", _position + 2);
                         if (close == std::string_view::npos) {
                             return false;
                         }
-                        _pos = close + 2;
+                        _position = close + 2;
                     } else {
                         break;
                     }
@@ -80,15 +80,15 @@ namespace kicad::detail::layout {
             }
 
             std::optional<SpanNode> parseValue(int depth) {
-                if (_pos >= _text.size() || depth > maxDepth) {
+                if (_position >= _text.size() || depth > maxDepth) {
                     return std::nullopt;
                 }
-                const char c = _text[_pos];
+                const char c = _text[_position];
                 if (c == '{' || c == '[') {
                     return parseContainer(depth, c == '{');
                 }
                 SpanNode node;
-                node.begin = _pos;
+                node.begin = _position;
                 node.group = "#value";
                 if (c == '"') {
                     auto text = parseString();
@@ -102,9 +102,9 @@ namespace kicad::detail::layout {
                     }
                 } else {
                     for (const std::string_view literal : {"true", "false", "null"}) {
-                        if (_text.substr(_pos).starts_with(literal)) {
+                        if (_text.substr(_position).starts_with(literal)) {
                             node.key = "l" + std::string(literal);
-                            _pos += literal.size();
+                            _position += literal.size();
                             break;
                         }
                     }
@@ -112,41 +112,41 @@ namespace kicad::detail::layout {
                         return std::nullopt;
                     }
                 }
-                node.end = _pos;
+                node.end = _position;
                 return node;
             }
 
             std::optional<SpanNode> parseContainer(int depth, bool object) {
                 SpanNode node;
                 node.kind = Kind::Container;
-                node.begin = _pos;
-                node.openEnd = ++_pos;
+                node.begin = _position;
+                node.openEnd = ++_position;
                 node.key = object ? "{" : "[";
                 node.group = "#value";
                 const char close = object ? '}' : ']';
                 if (!skipSpace()) {
                     return std::nullopt;
                 }
-                if (_pos < _text.size() && _text[_pos] == close) {
-                    node.closeBegin = _pos;
-                    node.end = ++_pos;
+                if (_position < _text.size() && _text[_position] == close) {
+                    node.closeBegin = _position;
+                    node.end = ++_position;
                     return node;
                 }
                 while (true) {
                     auto child = object ? parseMember(depth + 1) : parseValue(depth + 1);
-                    if (!child || !skipSpace() || _pos >= _text.size()) {
+                    if (!child || !skipSpace() || _position >= _text.size()) {
                         return std::nullopt;
                     }
                     node.children.push_back(std::move(*child));
-                    if (_text[_pos] == close) {
-                        node.closeBegin = _pos;
-                        node.end = ++_pos;
+                    if (_text[_position] == close) {
+                        node.closeBegin = _position;
+                        node.end = ++_position;
                         return node;
                     }
-                    if (_text[_pos] != ',') {
+                    if (_text[_position] != ',') {
                         return std::nullopt;
                     }
-                    node.commas.push_back(_pos++);
+                    node.commas.push_back(_position++);
                     if (!skipSpace()) {
                         return std::nullopt;
                     }
@@ -154,21 +154,21 @@ namespace kicad::detail::layout {
             }
 
             std::optional<SpanNode> parseMember(int depth) {
-                if (_pos >= _text.size() || _text[_pos] != '"') {
+                if (_position >= _text.size() || _text[_position] != '"') {
                     return std::nullopt;
                 }
                 SpanNode member;
                 member.kind = Kind::Container;
-                member.begin = _pos;
+                member.begin = _position;
                 auto name = parseString();
-                if (!name || !skipSpace() || _pos >= _text.size() || _text[_pos] != ':') {
+                if (!name || !skipSpace() || _position >= _text.size() || _text[_position] != ':') {
                     return std::nullopt;
                 }
-                ++_pos;
+                ++_position;
                 if (!skipSpace()) {
                     return std::nullopt;
                 }
-                member.openEnd = _pos;
+                member.openEnd = _position;
                 member.key = "m" + *name;
                 member.group = member.key;
                 auto value = parseValue(depth);
@@ -180,12 +180,12 @@ namespace kicad::detail::layout {
                 return member;
             }
 
-            /// The decoded string at _pos (the opening quote).
+            /// The decoded string at _position (the opening quote).
             std::optional<std::string> parseString() {
                 std::string out;
-                ++_pos;
-                while (_pos < _text.size()) {
-                    const char c = _text[_pos++];
+                ++_position;
+                while (_position < _text.size()) {
+                    const char c = _text[_position++];
                     if (c == '"') {
                         return out;
                     }
@@ -196,10 +196,10 @@ namespace kicad::detail::layout {
                         out.push_back(c);
                         continue;
                     }
-                    if (_pos >= _text.size()) {
+                    if (_position >= _text.size()) {
                         return std::nullopt;
                     }
-                    const char e = _text[_pos++];
+                    const char e = _text[_position++];
                     switch (e) {
                         case '"':
                             out.push_back('"');
@@ -232,10 +232,10 @@ namespace kicad::detail::layout {
                             }
                             char32_t cp = *unit;
                             if (cp >= 0xD800 && cp <= 0xDBFF) {
-                                if (_pos + 1 >= _text.size() || _text[_pos] != '\\' || _text[_pos + 1] != 'u') {
+                                if (_position + 1 >= _text.size() || _text[_position] != '\\' || _text[_position + 1] != 'u') {
                                     return std::nullopt;
                                 }
-                                _pos += 2;
+                                _position += 2;
                                 auto low = hex4();
                                 if (!low || *low < 0xDC00 || *low > 0xDFFF) {
                                     return std::nullopt;
@@ -255,15 +255,15 @@ namespace kicad::detail::layout {
             }
 
             std::optional<char32_t> hex4() {
-                if (_text.size() - _pos < 4) {
+                if (_text.size() - _position < 4) {
                     return std::nullopt;
                 }
                 std::uint32_t value = 0;
-                const auto [ptr, ec] = std::from_chars(_text.data() + _pos, _text.data() + _pos + 4, value, 16);
-                if (ec != std::errc{} || ptr != _text.data() + _pos + 4) {
+                const auto [ptr, ec] = std::from_chars(_text.data() + _position, _text.data() + _position + 4, value, 16);
+                if (ec != std::errc{} || ptr != _text.data() + _position + 4) {
                     return std::nullopt;
                 }
-                _pos += 4;
+                _position += 4;
                 return static_cast<char32_t>(value);
             }
 
@@ -289,39 +289,39 @@ namespace kicad::detail::layout {
             /// and `6e0` are the same number.  (Where the kind matters to a format,
             /// reading the merged text back tells.)
             bool parseNumber(SpanNode& node) {
-                const std::size_t start = _pos;
-                if (_text[_pos] == '-') {
-                    ++_pos;
+                const std::size_t start = _position;
+                if (_text[_position] == '-') {
+                    ++_position;
                 }
                 const auto digits = [&] {
-                    const std::size_t from = _pos;
-                    while (_pos < _text.size() && _text[_pos] >= '0' && _text[_pos] <= '9') {
-                        ++_pos;
+                    const std::size_t from = _position;
+                    while (_position < _text.size() && _text[_position] >= '0' && _text[_position] <= '9') {
+                        ++_position;
                     }
-                    return _pos - from;
+                    return _position - from;
                 };
                 if (digits() == 0) {
                     return false;
                 }
                 bool real = false;
-                if (_pos < _text.size() && _text[_pos] == '.') {
-                    ++_pos;
+                if (_position < _text.size() && _text[_position] == '.') {
+                    ++_position;
                     real = true;
                     if (digits() == 0) {
                         return false;
                     }
                 }
-                if (_pos < _text.size() && (_text[_pos] == 'e' || _text[_pos] == 'E')) {
-                    ++_pos;
+                if (_position < _text.size() && (_text[_position] == 'e' || _text[_position] == 'E')) {
+                    ++_position;
                     real = true;
-                    if (_pos < _text.size() && (_text[_pos] == '+' || _text[_pos] == '-')) {
-                        ++_pos;
+                    if (_position < _text.size() && (_text[_position] == '+' || _text[_position] == '-')) {
+                        ++_position;
                     }
                     if (digits() == 0) {
                         return false;
                     }
                 }
-                const std::string_view spelling = _text.substr(start, _pos - start);
+                const std::string_view spelling = _text.substr(start, _position - start);
                 double value = 0;
                 const auto [ptr, ec] = std::from_chars(spelling.data(), spelling.data() + spelling.size(), value);
                 if (ec != std::errc{} && ec != std::errc::result_out_of_range) {
@@ -338,7 +338,7 @@ namespace kicad::detail::layout {
 
             std::string_view _text;
             bool _comments;
-            std::size_t _pos = 0;
+            std::size_t _position = 0;
         };
 
         // --- hashing and comparison -------------------------------------------------------

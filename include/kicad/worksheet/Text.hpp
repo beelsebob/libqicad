@@ -34,7 +34,7 @@ namespace kicad::worksheet {
     struct Text : ItemBase {
         std::string text;
         /// Strict writing requires it; reading accepts it omitted.
-        std::optional<Coordinate> pos;
+        std::optional<Coordinate> position;
         Font font;
         /// `(justify ...)`, resolved: the default is left and vertically centred,
         /// and only the members differing from it are written.

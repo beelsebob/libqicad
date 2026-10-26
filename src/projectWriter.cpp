@@ -39,7 +39,7 @@ namespace kicad::detail {
     static Json encode(WriteContext& ctx, const std::string& path, const project::ImpedanceProfile& v);
     static Json encode(WriteContext& ctx, const std::string& path, const project::TuningProfiles& v);
     static Json encode(WriteContext& ctx, const std::string& path, const project::ViaDimension& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const project::DiffPairDimension& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::DifferentialPairDimension& v);
     static Json encode(WriteContext& ctx, const std::string& path, const project::DesignRules& v);
     static Json encode(WriteContext& ctx, const std::string& path, const project::ScalarGroup& v);
     static Json encode(WriteContext& ctx, const std::string& path, const project::PadDefaults& v);
@@ -68,9 +68,9 @@ namespace kicad::detail {
 
     static Json encode(WriteContext& ctx, const std::string& path, const project::LibrarySettings& v) {
         ObjectWriter w(ctx, path, v.extra);
-        w.optional("pinned_symbol_libs", v.pinnedSymbolLibs);
-        w.optional("pinned_footprint_libs", v.pinnedFootprintLibs);
-        w.optional("pinned_design_block_libs", v.pinnedDesignBlockLibs);
+        w.optional("pinned_symbol_libs", v.pinnedSymbolLibraries);
+        w.optional("pinned_footprint_libs", v.pinnedFootprintLibraries);
+        w.optional("pinned_design_block_libs", v.pinnedDesignBlockLibraries);
         return w.take();
     }
 
@@ -105,9 +105,9 @@ namespace kicad::detail {
     static Json encode(WriteContext& ctx, const std::string& path, const project::SchematicDrawing& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("field_names", v.fieldNames);
-        w.optional("intersheets_ref_show", v.intersheetsRefShow);
-        w.optional("intersheets_ref_own_page", v.intersheetsRefOwnPage);
-        w.optional("intersheets_ref_short", v.intersheetsRefShort);
+        w.optional("intersheets_ref_show", v.intersheetsReferenceShow);
+        w.optional("intersheets_ref_own_page", v.intersheetsReferenceOwnPage);
+        w.optional("intersheets_ref_short", v.intersheetsReferenceShort);
         w.optional("show_dnp_markers", v.showDnpMarkers);
         w.optional("dashed_lines_dash_length_ratio", v.dashedLinesDashLengthRatio);
         w.optional("dashed_lines_gap_length_ratio", v.dashedLinesGapLengthRatio);
@@ -142,7 +142,7 @@ namespace kicad::detail {
         w.optional("field_styles", v.fieldStyles);
         w.optional("field_positions", v.fieldPositions);
         w.optional("pin_name_number_visibilities", v.pinNameNumberVisibilities);
-        w.optional("pin_alt_function_definitions", v.pinAltFunctionDefinitions);
+        w.optional("pin_alt_function_definitions", v.pinAlternateFunctionDefinitions);
         w.optional("exclude_from_board_flags", v.excludeFromBoardFlags);
         w.optional("dnp_flags", v.dnpFlags);
         w.optional("exclude_from_bom_flags", v.excludeFromBomFlags);
@@ -155,20 +155,20 @@ namespace kicad::detail {
         w.optional("top_level_sheets", v.topLevelSheets);
         w.optional("drawing", v.drawing);
         w.optional("bus_aliases", v.busAliases);
-        w.optional("legacy_lib_dir", v._legacy.libDir);
-        w.optional("legacy_lib_list", v._legacy.libList);
-        w.optional("annotate_start_num", v.annotateStartNum);
+        w.optional("legacy_lib_dir", v._legacy.libraryDirectory);
+        w.optional("legacy_lib_list", v._legacy.libraryList);
+        w.optional("annotate_start_num", v.annotateStartNumber);
         w.optional("annotation", v.annotation);
         w.optional("subpart_id_separator", v.subpartIdSeparator);
         w.optional("subpart_first_id", v.subpartFirstId);
         w.optional("compare_symbols", v.compareSymbols);
-        w.optional("page_layout_descr_file", v.pageLayoutDescrFile);
+        w.optional("page_layout_descr_file", v.pageLayoutDescriptionFile);
         w.optional("plot_directory", v.plotDirectory);
         w.optional("bom_export_filename", v.bomExportFilename);
         w.optional("bom_settings", v.bomSettings);
         w.optional("bom_presets", v.bomPresets);
-        w.optional("bom_fmt_settings", v.bomFmtSettings);
-        w.optional("bom_fmt_presets", v.bomFmtPresets);
+        w.optional("bom_fmt_settings", v.bomFormatSettings);
+        w.optional("bom_fmt_presets", v.bomFormatPresets);
         return w.take();
     }
 
@@ -203,9 +203,9 @@ namespace kicad::detail {
         w.optional("via_drill", v.viaDrill);
         w.optional("microvia_diameter", v.microviaDiameter);
         w.optional("microvia_drill", v.microviaDrill);
-        w.optional("diff_pair_width", v.diffPairWidth);
-        w.optional("diff_pair_gap", v.diffPairGap);
-        w.optional("diff_pair_via_gap", v.diffPairViaGap);
+        w.optional("diff_pair_width", v.differentialPairWidth);
+        w.optional("diff_pair_gap", v.differentialPairGap);
+        w.optional("diff_pair_via_gap", v.differentialPairViaGap);
         w.optional("wire_width", v.wireWidth);
         w.optional("bus_width", v.busWidth);
         w.optional("line_style", v.lineStyle);
@@ -321,7 +321,7 @@ namespace kicad::detail {
         w.optional("top_reference_layer", v.topReferenceLayer);
         w.optional("bottom_reference_layer", v.bottomReferenceLayer);
         w.optional("width", v.width);
-        w.optional("diff_pair_gap", v.diffPairGap);
+        w.optional("diff_pair_gap", v.differentialPairGap);
         w.optional("delay", v.delay);
         return w.take();
     }
@@ -344,8 +344,8 @@ namespace kicad::detail {
         w.optional("frequency", v.frequency);
         w.optional("model_solder_mask", v.modelSolderMask);
         w.optional("enable_time_domain_tuning", v.enableTimeDomainTuning);
-        w.optional("via_prop_delay", v.viaPropDelay);
-        w.optional("net_chain_bridge_prop_delay", v.netChainBridgePropDelay);
+        w.optional("via_prop_delay", v.viaPropagationDelay);
+        w.optional("net_chain_bridge_prop_delay", v.netChainBridgePropagationDelay);
         w.optional("layer_entries", v.layerEntries);
         w.optional("via_overrides", v.viaOverrides);
         return w.take();
@@ -367,7 +367,7 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const project::DiffPairDimension& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::DifferentialPairDimension& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("width", v.width);
         w.optional("gap", v.gap);
@@ -391,7 +391,7 @@ namespace kicad::detail {
         w.optional("solder_mask_to_copper_clearance", v.solderMaskToCopperClearance);
         w.optional("solder_paste_clearance", v.solderPasteClearance);
         w.optional("solder_paste_margin_ratio", v.solderPasteMarginRatio);
-        w.optional("use_height_for_length_calcs", v.useHeightForLengthCalcs);
+        w.optional("use_height_for_length_calcs", v.useHeightForLengthCalculations);
         return w.take();
     }
 
@@ -411,8 +411,8 @@ namespace kicad::detail {
 
     static void writeTextDefaults(ObjectWriter& w, std::string_view layer, const project::TextDefaults& t) {
         const std::string prefix = std::string(layer) + "_text_";
-        w.optional(prefix + "size_h", t.sizeH);
-        w.optional(prefix + "size_v", t.sizeV);
+        w.optional(prefix + "size_h", t.horizontalSize);
+        w.optional(prefix + "size_v", t.verticalSize);
         w.optional(prefix + "thickness", t.thickness);
         w.optional(prefix + "italic", t.italic);
         w.optional(prefix + "upright", t.upright);
@@ -423,18 +423,18 @@ namespace kicad::detail {
         w.optional("board_outline_line_width", v.boardOutlineLineWidth);
         w.optional("copper_line_width", v.copperLineWidth);
         w.optional("courtyard_line_width", v.courtyardLineWidth);
-        w.optional("fab_line_width", v.fabLineWidth);
+        w.optional("fab_line_width", v.fabricationLineWidth);
         w.optional("other_line_width", v.otherLineWidth);
-        w.optional("silk_line_width", v.silkLineWidth);
+        w.optional("silk_line_width", v.silkscreenLineWidth);
         writeTextDefaults(w, "copper", v.copperText);
-        writeTextDefaults(w, "fab", v.fabText);
+        writeTextDefaults(w, "fab", v.fabricationText);
         writeTextDefaults(w, "other", v.otherText);
-        writeTextDefaults(w, "silk", v.silkText);
-        w.optional("apply_defaults_to_fp_fields", v.applyDefaultsToFpFields);
-        w.optional("apply_defaults_to_fp_text", v.applyDefaultsToFpText);
-        w.optional("apply_defaults_to_fp_shapes", v.applyDefaultsToFpShapes);
-        w.optional("apply_defaults_to_fp_dimensions", v.applyDefaultsToFpDimensions);
-        w.optional("apply_defaults_to_fp_barcodes", v.applyDefaultsToFpBarcodes);
+        writeTextDefaults(w, "silk", v.silkscreenText);
+        w.optional("apply_defaults_to_fp_fields", v.applyDefaultsToFootprintFields);
+        w.optional("apply_defaults_to_fp_text", v.applyDefaultsToFootprintText);
+        w.optional("apply_defaults_to_fp_shapes", v.applyDefaultsToFootprintShapes);
+        w.optional("apply_defaults_to_fp_dimensions", v.applyDefaultsToFootprintDimensions);
+        w.optional("apply_defaults_to_fp_barcodes", v.applyDefaultsToFootprintBarcodes);
         w.optional("pads", v.pads);
         w.optional("zones", v.zones);
         w.optional("dimensions", v.dimensions);
@@ -443,20 +443,20 @@ namespace kicad::detail {
 
     static Json encode(WriteContext& ctx, const std::string& path, const project::TeardropOptions& v) {
         ObjectWriter w(ctx, path, v.extra);
-        w.optional("td_onpthpad", v.tdOnpthpad);
-        w.optional("td_onsmdpad", v.tdOnsmdpad);
-        w.optional("td_ontrackend", v.tdOntrackend);
-        w.optional("td_onvia", v.tdOnvia);
-        w.optional("td_onroundshapesonly", v.tdOnroundshapesonly);
-        w.optional("td_allow_use_two_tracks", v.tdAllowUseTwoTracks);
-        w.optional("td_on_pad_in_zone", v.tdOnPadInZone);
-        w.optional("td_curve_segcount", v.tdCurveSegcount);
-        w.optional("td_height_ratio", v.tdHeightRatio);
-        w.optional("td_length_ratio", v.tdLengthRatio);
-        w.optional("td_maxheight", v.tdMaxheight);
-        w.optional("td_maxlen", v.tdMaxlen);
-        w.optional("td_width_to_size_filter_ratio", v.tdWidthToSizeFilterRatio);
-        w.optional("td_target_name", v.tdTargetName);
+        w.optional("td_onpthpad", v.onPthPad);
+        w.optional("td_onsmdpad", v.onSmdPad);
+        w.optional("td_ontrackend", v.onTrackEnd);
+        w.optional("td_onvia", v.onVia);
+        w.optional("td_onroundshapesonly", v.onRoundShapesOnly);
+        w.optional("td_allow_use_two_tracks", v.allowUseTwoTracks);
+        w.optional("td_on_pad_in_zone", v.onPadInZone);
+        w.optional("td_curve_segcount", v.curveSegmentCount);
+        w.optional("td_height_ratio", v.heightRatio);
+        w.optional("td_length_ratio", v.lengthRatio);
+        w.optional("td_maxheight", v.maxHeight);
+        w.optional("td_maxlen", v.maxLength);
+        w.optional("td_width_to_size_filter_ratio", v.widthToSizeFilterRatio);
+        w.optional("td_target_name", v.targetName);
         return w.take();
     }
 
@@ -474,8 +474,8 @@ namespace kicad::detail {
     static Json encode(WriteContext& ctx, const std::string& path, const project::TuningPatternSettings& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("single_track_defaults", v.singleTrackDefaults);
-        w.optional("diff_pair_defaults", v.diffPairDefaults);
-        w.optional("diff_pair_skew_defaults", v.diffPairSkewDefaults);
+        w.optional("diff_pair_defaults", v.differentialPairDefaults);
+        w.optional("diff_pair_skew_defaults", v.differentialPairSkewDefaults);
         return w.take();
     }
 
@@ -484,7 +484,7 @@ namespace kicad::detail {
         w.optional("meta", v.metadata);
         w.optional("track_widths", v.trackWidths);
         w.optional("via_dimensions", v.viaDimensions);
-        w.optional("diff_pair_dimensions", v.diffPairDimensions);
+        w.optional("diff_pair_dimensions", v.differentialPairDimensions);
         w.optional("drc_exclusions", v._legacy.drcExclusions);
         w.optional("rule_severities", v.ruleSeverities);
         w.optional("rules", v.rules);
@@ -536,16 +536,16 @@ namespace kicad::detail {
     static Json encode(WriteContext& ctx, const std::string& path, const project::Ipc2581Settings& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("internal_id", v.internalId);
-        w.optional("mpn", v.mpn);
-        w.optional("mfg", v.mfg);
-        w.optional("distpn", v.distpn);
+        w.optional("mpn", v.manufacturerPartNumber);
+        w.optional("mfg", v.manufacturer);
+        w.optional("distpn", v.distributorPartNumber);
         w.optional("dist", v.dist);
-        w.optional("bom_rev", v.bomRev);
-        w.optional("sch_revision", v.schRevision);
+        w.optional("bom_rev", v.bomRevision);
+        w.optional("sch_revision", v.schematicRevision);
         w.optional("mode", v.mode);
         w.optional("sections", v.sections);
         w.optional("net_names", v.netNames);
-        w.optional("ref_des", v.refDes);
+        w.optional("ref_des", v.referenceDesignator);
         w.optional("custom_sections", v.customSections);
         return w.take();
     }
@@ -597,7 +597,7 @@ namespace kicad::detail {
 
     static Json encode(WriteContext& ctx, const std::string& path, const project::PcbnewSettings& v) {
         ObjectWriter w(ctx, path, v.extra);
-        w.optional("page_layout_descr_file", v.pageLayoutDescrFile);
+        w.optional("page_layout_descr_file", v.pageLayoutDescriptionFile);
         w.optional("find_by_properties", v.findByProperties);
         w.optional("last_paths", v.lastPaths);
         return w.take();

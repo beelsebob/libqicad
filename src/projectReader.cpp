@@ -52,9 +52,9 @@ namespace kicad {
         };
 
         const auto librarySettings = objectOf<project::LibrarySettings>([](ObjectReader& r, project::LibrarySettings& v) {
-            r.optional("pinned_symbol_libs", v.pinnedSymbolLibs, stringList);
-            r.optional("pinned_footprint_libs", v.pinnedFootprintLibs, stringList);
-            r.optional("pinned_design_block_libs", v.pinnedDesignBlockLibs, stringList);
+            r.optional("pinned_symbol_libs", v.pinnedSymbolLibraries, stringList);
+            r.optional("pinned_footprint_libs", v.pinnedFootprintLibraries, stringList);
+            r.optional("pinned_design_block_libs", v.pinnedDesignBlockLibraries, stringList);
         });
 
         const auto cvpcbSettings = objectOf<project::CvpcbSettings>(
@@ -97,9 +97,9 @@ namespace kicad {
 
         const auto schematicDrawing = objectOf<project::SchematicDrawing>([](ObjectReader& r, project::SchematicDrawing& v) {
             r.optional("field_names", v.fieldNames, FieldNamesParser{});
-            r.optional("intersheets_ref_show", v.intersheetsRefShow, boolean);
-            r.optional("intersheets_ref_own_page", v.intersheetsRefOwnPage, boolean);
-            r.optional("intersheets_ref_short", v.intersheetsRefShort, boolean);
+            r.optional("intersheets_ref_show", v.intersheetsReferenceShow, boolean);
+            r.optional("intersheets_ref_own_page", v.intersheetsReferenceOwnPage, boolean);
+            r.optional("intersheets_ref_short", v.intersheetsReferenceShort, boolean);
             r.optional("show_dnp_markers", v.showDnpMarkers, boolean);
             r.optional("dashed_lines_dash_length_ratio", v.dashedLinesDashLengthRatio, anyReal);
             r.optional("dashed_lines_gap_length_ratio", v.dashedLinesGapLengthRatio, anyReal);
@@ -130,7 +130,7 @@ namespace kicad {
             r.optional("field_styles", v.fieldStyles, boolean);
             r.optional("field_positions", v.fieldPositions, boolean);
             r.optional("pin_name_number_visibilities", v.pinNameNumberVisibilities, boolean);
-            r.optional("pin_alt_function_definitions", v.pinAltFunctionDefinitions, boolean);
+            r.optional("pin_alt_function_definitions", v.pinAlternateFunctionDefinitions, boolean);
             r.optional("exclude_from_board_flags", v.excludeFromBoardFlags, boolean);
             r.optional("dnp_flags", v.dnpFlags, boolean);
             r.optional("exclude_from_bom_flags", v.excludeFromBomFlags, boolean);
@@ -141,20 +141,20 @@ namespace kicad {
             r.optional("top_level_sheets", v.topLevelSheets, arrayOf(topLevelSheet));
             r.optional("drawing", v.drawing, schematicDrawing);
             r.optional("bus_aliases", v.busAliases, mapOf(arrayOf(StringParser{.format = StringFormat::NonEmpty}), MapKeys::NonEmpty));
-            r.optional("legacy_lib_dir", v._legacy.libDir, anyJson);
-            r.optional("legacy_lib_list", v._legacy.libList, anyJson);
-            r.optional("annotate_start_num", v.annotateStartNum, anyInteger);
+            r.optional("legacy_lib_dir", v._legacy.libraryDirectory, anyJson);
+            r.optional("legacy_lib_list", v._legacy.libraryList, anyJson);
+            r.optional("annotate_start_num", v.annotateStartNumber, anyInteger);
             r.optional("annotation", v.annotation, annotationSettings);
             r.optional("subpart_id_separator", v.subpartIdSeparator, anyInteger);
             r.optional("subpart_first_id", v.subpartFirstId, anyInteger);
             r.optional("compare_symbols", v.compareSymbols, symbolComparison);
-            r.optional("page_layout_descr_file", v.pageLayoutDescrFile, anyString);
+            r.optional("page_layout_descr_file", v.pageLayoutDescriptionFile, anyString);
             r.optional("plot_directory", v.plotDirectory, anyString);
             r.optional("bom_export_filename", v.bomExportFilename, anyString);
             r.optional("bom_settings", v.bomSettings, anyJson);
             r.optional("bom_presets", v.bomPresets, anyJson);
-            r.optional("bom_fmt_settings", v.bomFmtSettings, anyJson);
-            r.optional("bom_fmt_presets", v.bomFmtPresets, anyJson);
+            r.optional("bom_fmt_settings", v.bomFormatSettings, anyJson);
+            r.optional("bom_fmt_presets", v.bomFormatPresets, anyJson);
         });
 
         // --- ERC ---------------------------------------------------------------------
@@ -221,9 +221,9 @@ namespace kicad {
             r.optional("via_drill", v.viaDrill, anyReal);
             r.optional("microvia_diameter", v.microviaDiameter, anyReal);
             r.optional("microvia_drill", v.microviaDrill, anyReal);
-            r.optional("diff_pair_width", v.diffPairWidth, anyReal);
-            r.optional("diff_pair_gap", v.diffPairGap, anyReal);
-            r.optional("diff_pair_via_gap", v.diffPairViaGap, anyReal);
+            r.optional("diff_pair_width", v.differentialPairWidth, anyReal);
+            r.optional("diff_pair_gap", v.differentialPairGap, anyReal);
+            r.optional("diff_pair_via_gap", v.differentialPairViaGap, anyReal);
             r.optional("wire_width", v.wireWidth, anyReal);
             r.optional("bus_width", v.busWidth, anyReal);
             r.optional("line_style", v.lineStyle, anyInteger);
@@ -396,7 +396,7 @@ namespace kicad {
             r.optional("top_reference_layer", v.topReferenceLayer, anyString);
             r.optional("bottom_reference_layer", v.bottomReferenceLayer, anyString);
             r.optional("width", v.width, anyInteger);
-            r.optional("diff_pair_gap", v.diffPairGap, anyInteger);
+            r.optional("diff_pair_gap", v.differentialPairGap, anyInteger);
             r.optional("delay", v.delay, anyInteger);
         });
 
@@ -415,8 +415,8 @@ namespace kicad {
             r.optional("frequency", v.frequency, anyReal);
             r.optional("model_solder_mask", v.modelSolderMask, boolean);
             r.optional("enable_time_domain_tuning", v.enableTimeDomainTuning, boolean);
-            r.optional("via_prop_delay", v.viaPropDelay, anyInteger);
-            r.optional("net_chain_bridge_prop_delay", v.netChainBridgePropDelay, anyInteger);
+            r.optional("via_prop_delay", v.viaPropagationDelay, anyInteger);
+            r.optional("net_chain_bridge_prop_delay", v.netChainBridgePropagationDelay, anyInteger);
             r.optional("layer_entries", v.layerEntries, arrayOf(tuningLayerEntry));
             r.optional("via_overrides", v.viaOverrides, arrayOf(tuningViaOverride));
         });
@@ -433,7 +433,7 @@ namespace kicad {
             r.optional("drill", v.drill, anyReal);
         });
 
-        const auto diffPairDimension = objectOf<project::DiffPairDimension>([](ObjectReader& r, project::DiffPairDimension& v) {
+        const auto differentialPairDimension = objectOf<project::DifferentialPairDimension>([](ObjectReader& r, project::DifferentialPairDimension& v) {
             r.optional("width", v.width, anyReal);
             r.optional("gap", v.gap, anyReal);
             r.optional("via_gap", v.viaGap, anyReal);
@@ -449,7 +449,7 @@ namespace kicad {
             r.optional("solder_mask_to_copper_clearance", v.solderMaskToCopperClearance, anyReal);
             r.optional("solder_paste_clearance", v.solderPasteClearance, anyReal);
             r.optional("solder_paste_margin_ratio", v.solderPasteMarginRatio, anyReal);
-            r.optional("use_height_for_length_calcs", v.useHeightForLengthCalcs, boolean);
+            r.optional("use_height_for_length_calcs", v.useHeightForLengthCalculations, boolean);
             r.prefixed("min_", v.minLimits, anyReal);
         });
 
@@ -463,8 +463,8 @@ namespace kicad {
 
         void readTextDefaults(ObjectReader& r, std::string_view layer, project::TextDefaults& t) {
             const std::string prefix = std::string(layer) + "_text_";
-            r.optional(prefix + "size_h", t.sizeH, anyReal);
-            r.optional(prefix + "size_v", t.sizeV, anyReal);
+            r.optional(prefix + "size_h", t.horizontalSize, anyReal);
+            r.optional(prefix + "size_v", t.verticalSize, anyReal);
             r.optional(prefix + "thickness", t.thickness, anyReal);
             r.optional(prefix + "italic", t.italic, boolean);
             r.optional(prefix + "upright", t.upright, boolean);
@@ -474,38 +474,38 @@ namespace kicad {
             r.optional("board_outline_line_width", v.boardOutlineLineWidth, anyReal);
             r.optional("copper_line_width", v.copperLineWidth, anyReal);
             r.optional("courtyard_line_width", v.courtyardLineWidth, anyReal);
-            r.optional("fab_line_width", v.fabLineWidth, anyReal);
+            r.optional("fab_line_width", v.fabricationLineWidth, anyReal);
             r.optional("other_line_width", v.otherLineWidth, anyReal);
-            r.optional("silk_line_width", v.silkLineWidth, anyReal);
+            r.optional("silk_line_width", v.silkscreenLineWidth, anyReal);
             readTextDefaults(r, "copper", v.copperText);
-            readTextDefaults(r, "fab", v.fabText);
+            readTextDefaults(r, "fab", v.fabricationText);
             readTextDefaults(r, "other", v.otherText);
-            readTextDefaults(r, "silk", v.silkText);
-            r.optional("apply_defaults_to_fp_fields", v.applyDefaultsToFpFields, boolean);
-            r.optional("apply_defaults_to_fp_text", v.applyDefaultsToFpText, boolean);
-            r.optional("apply_defaults_to_fp_shapes", v.applyDefaultsToFpShapes, boolean);
-            r.optional("apply_defaults_to_fp_dimensions", v.applyDefaultsToFpDimensions, boolean);
-            r.optional("apply_defaults_to_fp_barcodes", v.applyDefaultsToFpBarcodes, boolean);
+            readTextDefaults(r, "silk", v.silkscreenText);
+            r.optional("apply_defaults_to_fp_fields", v.applyDefaultsToFootprintFields, boolean);
+            r.optional("apply_defaults_to_fp_text", v.applyDefaultsToFootprintText, boolean);
+            r.optional("apply_defaults_to_fp_shapes", v.applyDefaultsToFootprintShapes, boolean);
+            r.optional("apply_defaults_to_fp_dimensions", v.applyDefaultsToFootprintDimensions, boolean);
+            r.optional("apply_defaults_to_fp_barcodes", v.applyDefaultsToFootprintBarcodes, boolean);
             r.optional("pads", v.pads, padDefaults);
             r.optional("zones", v.zones, scalarGroup);
             r.optional("dimensions", v.dimensions, scalarGroup);
         });
 
         const auto teardropOptions = objectOf<project::TeardropOptions>([](ObjectReader& r, project::TeardropOptions& v) {
-            r.optional("td_onpthpad", v.tdOnpthpad, boolean);
-            r.optional("td_onsmdpad", v.tdOnsmdpad, boolean);
-            r.optional("td_ontrackend", v.tdOntrackend, boolean);
-            r.optional("td_onvia", v.tdOnvia, boolean);
-            r.optional("td_onroundshapesonly", v.tdOnroundshapesonly, boolean);
-            r.optional("td_allow_use_two_tracks", v.tdAllowUseTwoTracks, boolean);
-            r.optional("td_on_pad_in_zone", v.tdOnPadInZone, boolean);
-            r.optional("td_curve_segcount", v.tdCurveSegcount, anyInteger);
-            r.optional("td_height_ratio", v.tdHeightRatio, anyReal);
-            r.optional("td_length_ratio", v.tdLengthRatio, anyReal);
-            r.optional("td_maxheight", v.tdMaxheight, anyReal);
-            r.optional("td_maxlen", v.tdMaxlen, anyReal);
-            r.optional("td_width_to_size_filter_ratio", v.tdWidthToSizeFilterRatio, anyReal);
-            r.optional("td_target_name", v.tdTargetName, anyString);
+            r.optional("td_onpthpad", v.onPthPad, boolean);
+            r.optional("td_onsmdpad", v.onSmdPad, boolean);
+            r.optional("td_ontrackend", v.onTrackEnd, boolean);
+            r.optional("td_onvia", v.onVia, boolean);
+            r.optional("td_onroundshapesonly", v.onRoundShapesOnly, boolean);
+            r.optional("td_allow_use_two_tracks", v.allowUseTwoTracks, boolean);
+            r.optional("td_on_pad_in_zone", v.onPadInZone, boolean);
+            r.optional("td_curve_segcount", v.curveSegmentCount, anyInteger);
+            r.optional("td_height_ratio", v.heightRatio, anyReal);
+            r.optional("td_length_ratio", v.lengthRatio, anyReal);
+            r.optional("td_maxheight", v.maxHeight, anyReal);
+            r.optional("td_maxlen", v.maxLength, anyReal);
+            r.optional("td_width_to_size_filter_ratio", v.widthToSizeFilterRatio, anyReal);
+            r.optional("td_target_name", v.targetName, anyString);
         });
 
         const auto tuningPatternDefaults = objectOf<project::TuningPatternDefaults>([](ObjectReader& r, project::TuningPatternDefaults& v) {
@@ -519,15 +519,15 @@ namespace kicad {
 
         const auto tuningPatternSettings = objectOf<project::TuningPatternSettings>([](ObjectReader& r, project::TuningPatternSettings& v) {
             r.optional("single_track_defaults", v.singleTrackDefaults, tuningPatternDefaults);
-            r.optional("diff_pair_defaults", v.diffPairDefaults, tuningPatternDefaults);
-            r.optional("diff_pair_skew_defaults", v.diffPairSkewDefaults, tuningPatternDefaults);
+            r.optional("diff_pair_defaults", v.differentialPairDefaults, tuningPatternDefaults);
+            r.optional("diff_pair_skew_defaults", v.differentialPairSkewDefaults, tuningPatternDefaults);
         });
 
         const auto designSettings = objectOf<project::DesignSettings>([](ObjectReader& r, project::DesignSettings& v) {
             r.optional("meta", v.metadata, metadata);
             r.optional("track_widths", v.trackWidths, arrayOf(anyReal));
             r.optional("via_dimensions", v.viaDimensions, arrayOf(viaDimension));
-            r.optional("diff_pair_dimensions", v.diffPairDimensions, arrayOf(diffPairDimension));
+            r.optional("diff_pair_dimensions", v.differentialPairDimensions, arrayOf(differentialPairDimension));
             r.optional("drc_exclusions", v._legacy.drcExclusions, anyJson);
             r.optional("rule_severities", v.ruleSeverities, severityMap);
             r.optional("rules", v.rules, designRules);
@@ -569,16 +569,16 @@ namespace kicad {
 
         const auto ipc2581Settings = objectOf<project::Ipc2581Settings>([](ObjectReader& r, project::Ipc2581Settings& v) {
             r.optional("internal_id", v.internalId, anyString);
-            r.optional("mpn", v.mpn, anyString);
-            r.optional("mfg", v.mfg, anyString);
-            r.optional("distpn", v.distpn, anyString);
+            r.optional("mpn", v.manufacturerPartNumber, anyString);
+            r.optional("mfg", v.manufacturer, anyString);
+            r.optional("distpn", v.distributorPartNumber, anyString);
             r.optional("dist", v.dist, anyString);
-            r.optional("bom_rev", v.bomRev, anyString);
-            r.optional("sch_revision", v.schRevision, anyString);
+            r.optional("bom_rev", v.bomRevision, anyString);
+            r.optional("sch_revision", v.schematicRevision, anyString);
             r.optional("mode", v.mode, anyString);
             r.optional("sections", v.sections, anyString);
             r.optional("net_names", v.netNames, anyString);
-            r.optional("ref_des", v.refDes, anyString);
+            r.optional("ref_des", v.referenceDesignator, anyString);
             r.optional("custom_sections", v.customSections, boolean);
         });
 
@@ -619,7 +619,7 @@ namespace kicad {
         });
 
         const auto pcbnewSettings = objectOf<project::PcbnewSettings>([](ObjectReader& r, project::PcbnewSettings& v) {
-            r.optional("page_layout_descr_file", v.pageLayoutDescrFile, anyString);
+            r.optional("page_layout_descr_file", v.pageLayoutDescriptionFile, anyString);
             r.optional("find_by_properties", v.findByProperties, findByProperties);
             r.optional("last_paths", v.lastPaths, pcbnewLastPaths);
         });

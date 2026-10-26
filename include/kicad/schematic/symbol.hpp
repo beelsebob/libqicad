@@ -13,7 +13,7 @@
 #include "kicad/drawing.hpp"
 #include "kicad/embeddedFiles.hpp"
 #include "kicad/schematic/Graphic.hpp"
-#include "kicad/schematic/LibPin.hpp"
+#include "kicad/schematic/LibraryPin.hpp"
 #include "kicad/schematic/Property.hpp"
 #include "kicad/schematic/Text.hpp"
 #include "kicad/schematic/footprintAssociation.hpp"
@@ -21,7 +21,7 @@
 namespace kicad::schematic {
 
     /// A child of a library symbol body.
-    using SymbolBodyItem = std::variant<Graphic, Text, TextBox, LibPin, Comment, Unrecognized>;
+    using SymbolBodyItem = std::variant<Graphic, Text, TextBox, LibraryPin, Comment, Unrecognized>;
 
     /// A nested `(symbol BODY-NAME ...)` body.  The name encodes the unit and
     /// body style as `LIBRARY-ID_UNIT_STYLE`, where LIBRARY-ID is the complete

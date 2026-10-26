@@ -29,7 +29,7 @@ namespace kicad::board {
         std::optional<std::string> material;
         std::optional<double> epsilonR;
         std::optional<double> lossTangent;
-        std::optional<double> specFrequency;  ///< Hz
+        std::optional<double> specificationFrequency;  ///< Hz
         std::optional<DielectricModel> dielectricModel;
         Extra extra;
 
@@ -98,7 +98,7 @@ namespace kicad::board {
         std::optional<ViaProtection> plugging;
         std::optional<bool> capping;
         std::optional<bool> filling;
-        std::optional<Point> auxAxisOrigin;
+        std::optional<Point> auxiliaryAxisOrigin;
         std::optional<Point> gridOrigin;
         Extra extra;
 

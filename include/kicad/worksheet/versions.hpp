@@ -13,11 +13,11 @@ namespace kicad::worksheet {
         inline constexpr std::int64_t current = 20231118;         ///< `generator_version`; the version written
     }  // namespace versions
 
-    /// The root record a worksheet was read from.  Writing always uses KicadWks.
+    /// The root record a worksheet was read from.  Writing always uses KicadWorksheet.
     enum class Root {
-        KicadWks,      ///< `kicad_wks`
-        DrawingSheet,  ///< `drawing_sheet`: legacy versioned spelling
-        PageLayout,    ///< `page_layout`: legacy unversioned worksheet (version 0)
+        KicadWorksheet,  ///< `kicad_wks`
+        DrawingSheet,    ///< `drawing_sheet`: legacy versioned spelling
+        PageLayout,      ///< `page_layout`: legacy unversioned worksheet (version 0)
     };
 
 }  // namespace kicad::worksheet

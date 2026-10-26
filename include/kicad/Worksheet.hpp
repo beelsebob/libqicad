@@ -130,7 +130,7 @@ namespace kicad {
     private:
         explicit Worksheet(detail::Blank) {}
 
-        worksheet::Root _root = worksheet::Root::KicadWks;
+        worksheet::Root _root = worksheet::Root::KicadWorksheet;
         std::int64_t _version = worksheet::versions::current;
         std::optional<Generator> _generator;
         worksheet::Setup _setup;

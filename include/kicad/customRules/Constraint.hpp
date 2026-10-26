@@ -20,8 +20,8 @@ namespace kicad::customRules {
         Creepage,
         ConnectionWidth,
         CourtyardClearance,
-        DiffPairGap,
-        DiffPairUncoupled,
+        DifferentialPairGap,
+        DifferentialPairUncoupled,
         EdgeClearance,
         HoleClearance,
         HoleSize,
@@ -33,11 +33,11 @@ namespace kicad::customRules {
         MicroviaStackDepth,
         PhysicalClearance,
         PhysicalHoleClearance,
-        SilkClearance,
+        SilkscreenClearance,
         SolderMaskExpansion,
         SolderMaskSliver,
-        SolderPasteAbsMargin,
-        SolderPasteRelMargin,
+        SolderPasteAbsoluteMargin,
+        SolderPasteRelativeMargin,
         TextHeight,
         TextThickness,
         ThermalReliefGap,
@@ -136,7 +136,7 @@ namespace kicad::customRules {
         std::optional<std::string> min;
         std::optional<std::string> opt;
         std::optional<std::string> max;
-        bool withinDiffPairs = false;
+        bool withinDifferentialPairs = false;
         std::optional<std::int64_t> resolvedSpokes;
         std::optional<ZoneConnection> zoneConnection;
         std::vector<ItemKind> disallow;
