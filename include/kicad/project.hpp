@@ -25,7 +25,7 @@
 #include "kicad/project/componentClassSettings.hpp"
 #include "kicad/project/designSettings.hpp"
 #include "kicad/project/ercSettings.hpp"
-#include "kicad/project/legacyEntry.hpp"
+#include "kicad/project/legacy.hpp"
 #include "kicad/project/librarySettings.hpp"
 #include "kicad/project/netSettings.hpp"
 #include "kicad/project/pcbnewSettings.hpp"
@@ -47,20 +47,6 @@ namespace kicad {
         [[nodiscard]] std::optional<Meta>& meta() noexcept { return _meta; }
 
         void setMeta(std::optional<Meta> value) { _meta = std::move(value); }
-
-        /// Legacy; retain, need not create.
-        [[nodiscard]] const std::vector<project::LegacyEntry>& sheets() const noexcept { return _sheets; }
-
-        [[nodiscard]] std::vector<project::LegacyEntry>& sheets() noexcept { return _sheets; }
-
-        void setSheets(std::vector<project::LegacyEntry> value) { _sheets = std::move(value); }
-
-        /// Legacy; retain, need not create.
-        [[nodiscard]] const std::vector<project::LegacyEntry>& boards() const noexcept { return _boards; }
-
-        [[nodiscard]] std::vector<project::LegacyEntry>& boards() noexcept { return _boards; }
-
-        void setBoards(std::vector<project::LegacyEntry> value) { _boards = std::move(value); }
 
         [[nodiscard]] const std::optional<StringMap>& textVariables() const noexcept { return _textVariables; }
 
@@ -110,13 +96,6 @@ namespace kicad {
 
         void setTuningProfiles(std::optional<project::TuningProfiles> value) { _tuningProfiles = std::move(value); }
 
-        /// Obsolete; retained verbatim.
-        [[nodiscard]] const std::optional<Json>& timeDomainParameters() const noexcept { return _timeDomainParameters; }
-
-        [[nodiscard]] std::optional<Json>& timeDomainParameters() noexcept { return _timeDomainParameters; }
-
-        void setTimeDomainParameters(std::optional<Json> value) { _timeDomainParameters = std::move(value); }
-
         [[nodiscard]] const std::optional<project::BoardSettings>& board() const noexcept { return _board; }
 
         [[nodiscard]] std::optional<project::BoardSettings>& board() noexcept { return _board; }
@@ -135,14 +114,19 @@ namespace kicad {
 
         void setExtra(Json value) { _extra = std::move(value); }
 
+        /// Members kept only for older files: read and written back as the
+        /// format requires, but not to be created by new code.  The leading
+        /// underscore marks them as legacy.
+        [[nodiscard]] const project::Legacy& _legacy() const noexcept { return _legacyFields; }
+
+        [[nodiscard]] project::Legacy& _legacy() noexcept { return _legacyFields; }
+
         friend bool operator==(const Project&, const Project&) = default;
 
     private:
         explicit Project(detail::Blank) {}
 
         std::optional<Meta> _meta;
-        std::vector<project::LegacyEntry> _sheets;
-        std::vector<project::LegacyEntry> _boards;
         std::optional<StringMap> _textVariables;
         std::optional<project::LibrarySettings> _libraries;
         std::optional<project::CvpcbSettings> _cvpcb;
@@ -151,10 +135,11 @@ namespace kicad {
         std::optional<project::NetSettings> _netSettings;
         std::optional<project::ComponentClassSettings> _componentClassSettings;
         std::optional<project::TuningProfiles> _tuningProfiles;
-        std::optional<Json> _timeDomainParameters;
         std::optional<project::BoardSettings> _board;
         std::optional<project::PcbnewSettings> _pcbnew;
         Json _extra = Json::object();
+
+        project::Legacy _legacyFields;
 
         friend struct detail::DocumentAccess;
     };

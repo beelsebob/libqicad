@@ -25,10 +25,10 @@ namespace kicad::detail::pcb {
         class Encoder : public sx::Encoder {
         public:
             List net(const board::NetRef& n) {
-                if (n.code) {
-                    fail(ErrorCode::ConversionRefused, "net code " + std::to_string(*n.code) +
-                                                           " is an unresolved legacy reference with no current representation (written as (net " +
-                                                           std::to_string(*n.code) + ") it would name a net \"" + std::to_string(*n.code) + "\")");
+                if (n._legacy.code) {
+                    fail(ErrorCode::ConversionRefused,
+                         "net code " + std::to_string(*n._legacy.code) + " is an unresolved legacy reference with no current representation (written as (net " +
+                             std::to_string(*n._legacy.code) + ") it would name a net \"" + std::to_string(*n._legacy.code) + "\")");
                 }
                 return stringForm("net", n.name);
             }
@@ -223,7 +223,7 @@ namespace kicad::detail::pcb {
                 optPoint(l, "rect_delta", p.rectDelta);
                 optNumber(l, "die_length", p.dieLength);
                 optNumber(l, "die_delay", p.dieDelay);
-                if (p.legacyDieDelayLength) {
+                if (p._legacy.dieDelayLength) {
                     fail(ErrorCode::ConversionRefused, "pad \"" + p.number + "\" has a die_delay length from a file before format " +
                                                            std::to_string(board::versions::dieDelayTime) +
                                                            ", which has no current representation (the current die_delay is a time)");

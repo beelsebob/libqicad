@@ -2114,9 +2114,9 @@ namespace kicad::detail::sch {
                 }
                 s.sheetInstances() = std::move(kept);
             }
-            if (!s.symbolInstances().empty() && c.version < schematic::versions::current) {
+            if (!s._legacy().symbolInstances().empty() && c.version < schematic::versions::current) {
                 std::vector<schematic::LegacySymbolSheetInstance> kept;
-                for (auto& entry : s.symbolInstances()) {
+                for (auto& entry : s._legacy().symbolInstances()) {
                     auto* symbol = itemWithUuid<schematic::SymbolInstance>(s, finalUuid(entry.path));
                     if (!symbol) {
                         kept.push_back(std::move(entry));
@@ -2137,7 +2137,7 @@ namespace kicad::detail::sch {
                         setField(*symbol, "Footprint", untilde(c, std::move(*entry.footprint)));
                     }
                 }
-                s.symbolInstances() = std::move(kept);
+                s._legacy().symbolInstances() = std::move(kept);
             }
         }
 
@@ -2368,7 +2368,7 @@ namespace kicad::detail::sch {
             }
             if (l.head == "symbol_instances") {
                 if (once("symbol_instances")) {
-                    keepIfFailed(assign(s.symbolInstances(), pathList<schematic::LegacySymbolSheetInstance>(c, l, at, legacySymbolInstance)));
+                    keepIfFailed(assign(s._legacy().symbolInstances(), pathList<schematic::LegacySymbolSheetInstance>(c, l, at, legacySymbolInstance)));
                 }
                 continue;
             }
@@ -2530,9 +2530,9 @@ namespace kicad::detail::sch {
                         }
                         continue;
                     }
-                    lib.host() = symbolLibrary::LegacyHost{l.args[0].atom().value, std::nullopt};
+                    lib._legacy().host() = symbolLibrary::LegacyHost{l.args[0].atom().value, std::nullopt};
                     if (l.args.size() == 2) {
-                        lib.host()->version = l.args[1].atom().value;
+                        lib._legacy().host()->version = l.args[1].atom().value;
                     }
                     continue;
                 }

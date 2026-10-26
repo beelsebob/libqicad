@@ -512,9 +512,9 @@ TEST_CASE("symbol library: older files are converted on read") {
     // host is the historical generator record: kept, not written.
     const auto host = kicad::parseSymbolLibrary("(kicad_symbol_lib (version 20200126) (host eeschema \"5.99\") (symbol \"A\"))");
     REQUIRE_OK(host);
-    REQUIRE(host->host());
-    CHECK_EQ(host->host()->name, std::string("eeschema"));
-    CHECK_EQ(*host->host()->version, std::string("5.99"));
+    REQUIRE(host->_legacy().host());
+    CHECK_EQ(host->_legacy().host()->name, std::string("eeschema"));
+    CHECK_EQ(*host->_legacy().host()->version, std::string("5.99"));
     CHECK(!host->generator());
     const auto hostText = kicad::serializeSymbolLibrary(*host);
     REQUIRE_OK(hostText);

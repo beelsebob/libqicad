@@ -141,8 +141,8 @@ namespace kicad {
             r.optional("top_level_sheets", v.topLevelSheets, arrayOf(topLevelSheet));
             r.optional("drawing", v.drawing, schematicDrawing);
             r.optional("bus_aliases", v.busAliases, mapOf(arrayOf(StringParser{.format = StringFormat::NonEmpty}), MapKeys::NonEmpty));
-            r.optional("legacy_lib_dir", v.legacyLibDir, anyJson);
-            r.optional("legacy_lib_list", v.legacyLibList, anyJson);
+            r.optional("legacy_lib_dir", v._legacy.libDir, anyJson);
+            r.optional("legacy_lib_list", v._legacy.libList, anyJson);
             r.optional("annotate_start_num", v.annotateStartNum, anyInteger);
             r.optional("annotation", v.annotation, annotationSettings);
             r.optional("subpart_id_separator", v.subpartIdSeparator, anyInteger);
@@ -528,7 +528,7 @@ namespace kicad {
             r.optional("track_widths", v.trackWidths, arrayOf(anyReal));
             r.optional("via_dimensions", v.viaDimensions, arrayOf(viaDimension));
             r.optional("diff_pair_dimensions", v.diffPairDimensions, arrayOf(diffPairDimension));
-            r.optional("drc_exclusions", v.drcExclusions, anyJson);
+            r.optional("drc_exclusions", v._legacy.drcExclusions, anyJson);
             r.optional("rule_severities", v.ruleSeverities, severityMap);
             r.optional("rules", v.rules, designRules);
             r.optional("defaults", v.defaults, boardDefaults);
@@ -628,8 +628,8 @@ namespace kicad {
 
         const auto projectDocument = objectOf<Project>([](ObjectReader& r, Project& v) {
             r.optional("meta", v.meta(), meta);
-            r.optional("sheets", v.sheets(), arrayOf(LegacyEntryParser{}));
-            r.optional("boards", v.boards(), arrayOf(LegacyEntryParser{}));
+            r.optional("sheets", v._legacy().sheets(), arrayOf(LegacyEntryParser{}));
+            r.optional("boards", v._legacy().boards(), arrayOf(LegacyEntryParser{}));
             r.optional("text_variables", v.textVariables(), mapOf(anyString));
             r.optional("libraries", v.libraries(), librarySettings);
             r.optional("cvpcb", v.cvpcb(), cvpcbSettings);
@@ -638,7 +638,7 @@ namespace kicad {
             r.optional("net_settings", v.netSettings(), netSettings);
             r.optional("component_class_settings", v.componentClassSettings(), componentClassSettings);
             r.optional("tuning_profiles", v.tuningProfiles(), tuningProfiles);
-            r.optional("time_domain_parameters", v.timeDomainParameters(), AnyObjectParser{});
+            r.optional("time_domain_parameters", v._legacy().timeDomainParameters(), AnyObjectParser{});
             r.optional("board", v.board(), boardSettings);
             r.optional("pcbnew", v.pcbnew(), pcbnewSettings);
         });

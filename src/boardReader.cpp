@@ -40,7 +40,7 @@ namespace kicad::detail::pcb {
                 if (!code) {
                     return std::nullopt;
                 }
-                return board::NetRef{.name = {}, .code = code};
+                return board::NetRef{.name = {}, ._legacy = {.code = code}};
             }
             if (c.version < board::versions::nameNetReferences) {
                 // The upgrade pass has replaced every valid legacy reference with a
@@ -580,7 +580,7 @@ namespace kicad::detail::pcb {
             });
             m.number("die_length", p.dieLength);
             // A length before dieDelayTime, a time from it.
-            m.number("die_delay", c.version < board::versions::dieDelayTime ? p.legacyDieDelayLength : p.dieDelay);
+            m.number("die_delay", c.version < board::versions::dieDelayTime ? p._legacy.dieDelayLength : p.dieDelay);
             m.number("clearance", p.clearance);
             m.number("solder_mask_margin", p.solderMaskMargin);
             m.number("solder_paste_margin", p.solderPasteMargin);

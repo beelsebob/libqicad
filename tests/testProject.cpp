@@ -30,9 +30,9 @@ TEST_CASE("project: full fixture parses with typed values") {
     CHECK_EQ(*p.meta()->version, 4);
     CHECK_EQ(*p.meta()->filename, std::string("full.kicad_pro"));
 
-    REQUIRE(!p.sheets().empty() && p.sheets().size() == 1);
-    CHECK_EQ((p.sheets())[0].name, std::string("Root"));
-    CHECK(p.boards().empty());
+    REQUIRE(!p._legacy().sheets().empty() && p._legacy().sheets().size() == 1);
+    CHECK_EQ((p._legacy().sheets())[0].name, std::string("Root"));
+    CHECK(p._legacy().boards().empty());
 
     REQUIRE(p.textVariables());
     CHECK_EQ(p.textVariables()->at("path/with/slash"), std::string("ok"));

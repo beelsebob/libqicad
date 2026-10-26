@@ -93,19 +93,27 @@ namespace kicad::project {
         friend bool operator==(const TuningPatternSettings&, const TuningPatternSettings&) = default;
     };
 
+    /// The legacy members of DesignSettings (DesignSettings::_legacy).
+    struct DesignSettingsLegacy {
+        std::optional<Json> drcExclusions;  ///< `drc_exclusions`: legacy data; retained verbatim.
+
+        friend bool operator==(const DesignSettingsLegacy&, const DesignSettingsLegacy&) = default;
+    };
+
     /// `board.designSettings`
     struct DesignSettings {
         std::optional<Meta> meta;
         std::vector<double> trackWidths;  ///< mm
         std::vector<ViaDimension> viaDimensions;
         std::vector<DiffPairDimension> diffPairDimensions;
-        std::optional<Json> drcExclusions;  ///< Legacy data; retained verbatim.
         std::optional<std::map<std::string, Severity>> ruleSeverities;
         std::optional<DesignRules> rules;
         std::optional<BoardDefaults> defaults;
         std::optional<std::vector<TeardropOptions>> teardropOptions;
         std::optional<std::vector<TeardropOptions>> teardropParameters;
         std::optional<TuningPatternSettings> tuningPatternSettings;
+        /// Kept only for older files; the leading underscore marks it as legacy.
+        DesignSettingsLegacy _legacy;
         Json extra = Json::object();
 
         friend bool operator==(const DesignSettings&, const DesignSettings&) = default;

@@ -555,8 +555,8 @@ TEST_CASE("schematic: legacy symbol_instances move into each symbol") {
     CHECK_EQ(*footprint->hide, true);
     CHECK((footprint->at == kicad::Placement{10, 20, 0.0}));
     // The entry for a symbol in another file of the hierarchy stays at the root.
-    REQUIRE(!s.symbolInstances().empty() && s.symbolInstances().size() == 1U);
-    CHECK_EQ(*s.symbolInstances().at(0).reference, std::string("R8"));
+    REQUIRE(!s._legacy().symbolInstances().empty() && s._legacy().symbolInstances().size() == 1U);
+    CHECK_EQ(*s._legacy().symbolInstances().at(0).reference, std::string("R8"));
 
     const auto written = kicad::serializeSchematic(s);
     REQUIRE_OK(written);
@@ -572,7 +572,7 @@ TEST_CASE("schematic: legacy symbol_instances move into each symbol") {
     const auto current = kicad::parseSchematic(sch(symbolWithUuid(SYM) + "(symbol_instances (path \"/" + SYM + "\" (reference \"R1\")))"));
     REQUIRE_OK(current);
     CHECK(current->upgradeBlockers().empty());
-    CHECK_EQ(current->symbolInstances().size(), 1U);
+    CHECK_EQ(current->_legacy().symbolInstances().size(), 1U);
     CHECK(all_of<kicad::schematic::SymbolInstance>(current->items()).at(0).instances.empty());
 }
 

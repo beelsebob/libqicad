@@ -155,8 +155,8 @@ namespace kicad::detail {
         w.optional("top_level_sheets", v.topLevelSheets);
         w.optional("drawing", v.drawing);
         w.optional("bus_aliases", v.busAliases);
-        w.optional("legacy_lib_dir", v.legacyLibDir);
-        w.optional("legacy_lib_list", v.legacyLibList);
+        w.optional("legacy_lib_dir", v._legacy.libDir);
+        w.optional("legacy_lib_list", v._legacy.libList);
         w.optional("annotate_start_num", v.annotateStartNum);
         w.optional("annotation", v.annotation);
         w.optional("subpart_id_separator", v.subpartIdSeparator);
@@ -485,7 +485,7 @@ namespace kicad::detail {
         w.optional("track_widths", v.trackWidths);
         w.optional("via_dimensions", v.viaDimensions);
         w.optional("diff_pair_dimensions", v.diffPairDimensions);
-        w.optional("drc_exclusions", v.drcExclusions);
+        w.optional("drc_exclusions", v._legacy.drcExclusions);
         w.optional("rule_severities", v.ruleSeverities);
         w.optional("rules", v.rules);
         w.optional("defaults", v.defaults);
@@ -608,8 +608,8 @@ namespace kicad::detail {
     static Json encode(WriteContext& ctx, const std::string& path, const Project& v) {
         ObjectWriter w(ctx, path, v.extra());
         w.optional("meta", v.meta());
-        w.optional("sheets", v.sheets());
-        w.optional("boards", v.boards());
+        w.optional("sheets", v._legacy().sheets());
+        w.optional("boards", v._legacy().boards());
         w.optional("text_variables", v.textVariables());
         w.optional("libraries", v.libraries());
         w.optional("cvpcb", v.cvpcb());
@@ -618,7 +618,7 @@ namespace kicad::detail {
         w.optional("net_settings", v.netSettings());
         w.optional("component_class_settings", v.componentClassSettings());
         w.optional("tuning_profiles", v.tuningProfiles());
-        w.optional("time_domain_parameters", v.timeDomainParameters());
+        w.optional("time_domain_parameters", v._legacy().timeDomainParameters());
         w.optional("board", v.board());
         w.optional("pcbnew", v.pcbnew());
         return w.take();

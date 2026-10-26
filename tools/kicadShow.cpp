@@ -109,7 +109,7 @@ namespace {
     }
 
     std::string fmt(const kicad::board::NetRef& n) {
-        return n.code ? std::format("code {} (unresolved legacy reference)", *n.code) : fmt(n.name);
+        return n._legacy.code ? std::format("code {} (unresolved legacy reference)", *n._legacy.code) : fmt(n.name);
     }
 
     std::string fmt(const kicad::Size& v) {
@@ -296,8 +296,8 @@ namespace {
                 }
             });
         }
-        p.field("legacy_lib_dir", s.legacyLibDir);
-        p.field("legacy_lib_list", s.legacyLibList);
+        p.field("legacy_lib_dir", s._legacy.libDir);
+        p.field("legacy_lib_list", s._legacy.libList);
         p.field("annotate_start_num", s.annotateStartNum);
         p.group("Annotation", s.annotation, [&](const kicad::project::AnnotationSettings& a) {
             p.field("sort_order", a.sortOrder);
@@ -517,7 +517,7 @@ namespace {
                 }
             });
         }
-        p.field("drc_exclusions", d.drcExclusions);
+        p.field("drc_exclusions", d._legacy.drcExclusions);
         p.entries("Rule severities", d.ruleSeverities);
         p.group("Rules", d.rules, [&](const kicad::project::DesignRules& r) {
             for (const auto& [key, limit] : r.minLimits) {
@@ -729,8 +729,8 @@ namespace {
                     });
                 }
             };
-            legacy("Legacy sheets", project.sheets());
-            legacy("Legacy boards", project.boards());
+            legacy("Legacy sheets", project._legacy().sheets());
+            legacy("Legacy boards", project._legacy().boards());
             p.entries("Text variables", project.textVariables());
             p.group("Libraries", project.libraries(), [&](const kicad::project::LibrarySettings& l) {
                 p.field("pinned_symbol_libs", l.pinnedSymbolLibs);
@@ -748,7 +748,7 @@ namespace {
             p.group("Component classes", project.componentClassSettings(),
                     [&](const kicad::project::ComponentClassSettings& c) { showComponentClasses(p, c); });
             p.group("Tuning profiles", project.tuningProfiles(), [&](const kicad::project::TuningProfiles& t) { showTuningProfiles(p, t); });
-            p.field("time_domain_parameters (obsolete)", project.timeDomainParameters());
+            p.field("time_domain_parameters (obsolete)", project._legacy().timeDomainParameters());
             p.group("Board", project.board(), [&](const kicad::project::BoardSettings& b) { showBoard(p, b); });
             p.group("PCB editor", project.pcbnew(), [&](const kicad::project::PcbnewSettings& s) { showPcbnew(p, s); });
             p.unknown(project.extra());
@@ -1162,7 +1162,7 @@ namespace {
             p.field("rect_delta", pad.rectDelta);
             p.field("die_length", pad.dieLength, "mm");
             p.field("die_delay", pad.dieDelay);
-            p.field("die_delay (legacy length, not writable)", pad.legacyDieDelayLength, "mm");
+            p.field("die_delay (legacy length, not writable)", pad._legacy.dieDelayLength, "mm");
             p.field("clearance", pad.clearance, "mm");
             p.field("solder_mask_margin", pad.solderMaskMargin, "mm");
             p.field("solder_paste_margin", pad.solderPasteMargin, "mm");
@@ -2076,9 +2076,9 @@ namespace {
                     }
                 });
             }
-            if (!s.symbolInstances().empty()) {
+            if (!s._legacy().symbolInstances().empty()) {
                 p.section("Legacy symbol instances", [&] {
-                    for (const auto& e : s.symbolInstances()) {
+                    for (const auto& e : s._legacy().symbolInstances()) {
                         p.line(fmt(e.path) + (e.reference ? " " + fmt(*e.reference) : std::string()));
                     }
                 });
@@ -2108,8 +2108,8 @@ namespace {
             }
             p.field("generator", l.generator());
             p.field("generator_version", l.generatorVersion());
-            if (l.host()) {
-                p.line("host (historical): " + fmt(l.host()->name) + (l.host()->version ? " " + fmt(*l.host()->version) : ""));
+            if (l._legacy().host()) {
+                p.line("host (historical): " + fmt(l._legacy().host()->name) + (l._legacy().host()->version ? " " + fmt(*l._legacy().host()->version) : ""));
             }
             for (const auto& entry : l.symbols()) {
                 if (const auto* s = std::get_if<kicad::Symbol>(&entry)) {

@@ -29,7 +29,7 @@
 #include "kicad/common.hpp"
 #include "kicad/symbol.hpp"
 #include "kicad/symbolLibrary/entry.hpp"
-#include "kicad/symbolLibrary/legacyHost.hpp"
+#include "kicad/symbolLibrary/legacy.hpp"
 #include "kicad/symbolLibrary/versions.hpp"
 #include "kicad/unrecognized.hpp"
 
@@ -71,14 +71,6 @@ namespace kicad {
 
         void setGeneratorVersion(std::optional<std::string> value) { _generatorVersion = std::move(value); }
 
-        /// The historical `host` record, as read.  It is not written: the current
-        /// format identifies the producer with `generator`.
-        [[nodiscard]] const std::optional<symbolLibrary::LegacyHost>& host() const noexcept { return _host; }
-
-        [[nodiscard]] std::optional<symbolLibrary::LegacyHost>& host() noexcept { return _host; }
-
-        void setHost(std::optional<symbolLibrary::LegacyHost> value) { _host = std::move(value); }
-
         /// Symbols in file order (a parent precedes every symbol extending it).
         /// Names must be unique.
         [[nodiscard]] const std::vector<symbolLibrary::Entry>& symbols() const noexcept { return _symbols; }
@@ -112,6 +104,13 @@ namespace kicad {
         [[nodiscard]] const Symbol* find(std::string_view name) const;
         [[nodiscard]] Symbol* find(std::string_view name);
 
+        /// Members kept only for older files: read and written back as the
+        /// format requires, but not to be created by new code.  The leading
+        /// underscore marks them as legacy.
+        [[nodiscard]] const symbolLibrary::Legacy& _legacy() const noexcept { return _legacyFields; }
+
+        [[nodiscard]] symbolLibrary::Legacy& _legacy() noexcept { return _legacyFields; }
+
         friend bool operator==(const SymbolLibrary&, const SymbolLibrary&) = default;
 
     private:
@@ -120,11 +119,12 @@ namespace kicad {
         std::int64_t _version = symbolLibrary::versions::current;
         std::optional<std::string> _generator;
         std::optional<std::string> _generatorVersion;
-        std::optional<symbolLibrary::LegacyHost> _host;
         std::vector<symbolLibrary::Entry> _symbols;
         std::vector<Error> _upgradeBlockers;
         std::vector<Comment> _leadingComments;
         std::vector<Comment> _trailingComments;
+
+        symbolLibrary::Legacy _legacyFields;
 
         friend struct detail::DocumentAccess;
     };

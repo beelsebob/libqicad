@@ -125,7 +125,7 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     CHECK(pads[1].shape == kicad::board::PadShape::Trapezoid);
     CHECK((*pads[1].rectDelta == kicad::Point{0.1, 0}));
     CHECK_EQ(*pads[1].dieDelay, 12.5);
-    CHECK(!pads[1].legacyDieDelayLength);
+    CHECK(!pads[1]._legacy.dieDelayLength);
     CHECK(pads[2].type == kicad::board::PadType::ThruHole);
     CHECK(*pads[2].property == kicad::board::PadProperty::Heatsink);
     CHECK_EQ(pads[2].extra.size(), 1U);  // an unknown member, kept verbatim
@@ -309,7 +309,7 @@ TEST_CASE("footprint: legacy placement and net references without a board") {
     REQUIRE_OK(coded);
     const auto zones = all_of<kicad::board::Zone>(coded->items());
     REQUIRE(zones.size() == 1U);
-    CHECK_EQ(*zones[0].net->code, std::int64_t{3});
+    CHECK_EQ(*zones[0].net->_legacy.code, std::int64_t{3});
     CHECK(zones[0].net->name.empty());
     // A library write omits it with the other net assignments; writing it as
     // board-instance data is refused, since (net 3) would now name net "3".
@@ -425,7 +425,7 @@ TEST_CASE("footprint: die_delay is a length before 20250927") {
     const auto pads = all_of<kicad::board::Pad>(old->items());
     REQUIRE(pads.size() == 1U);
     CHECK(!pads[0].dieDelay);
-    CHECK_EQ(*pads[0].legacyDieDelayLength, 3.0);
+    CHECK_EQ(*pads[0]._legacy.dieDelayLength, 3.0);
     // There is no current representation of a length, even leniently.
     const auto refused = kicad::serializeFootprint(*old, kicad::WriteOptions{.validation = kicad::Validation::Lenient});
     REQUIRE(!refused);

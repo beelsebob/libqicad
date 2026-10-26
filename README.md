@@ -99,6 +99,13 @@ its placement), `schematic::SymbolInstance` (a symbol placed on a sheet,
 naming its definition) and `schematic::SymbolSheetInstance` (a placed
 symbol's annotation in one use of its sheet).
 
+Members kept only for older files are set apart, so that code using them says
+so: a document's are behind `_legacy()` (`project._legacy().sheets()`,
+`schematic._legacy().symbolInstances()`, `library._legacy().host()`), and a
+plain struct's are in its `_legacy` member (`pad._legacy.dieDelayLength`,
+`net._legacy.code`, `settings._legacy.libDir`). They are read and written back
+as the format requires, but new code should not create them.
+
 ### Command-line tools
 
 `kicad_show` reads a project, board, footprint, schematic, symbol-library, design-rules, worksheet, jobset or database-library file, a library table (`fp-lib-table`, `sym-lib-table`), a footprint (`.pretty`) or symbol (`.kicad_symdir`) library directory, or a design block (`.kicad_block`) or design-block library (`.kicad_blocks`), and displays its contents. Every value present is
@@ -283,7 +290,7 @@ members of `defaults.zones` and `defaults.dimensions` are described only by kind
     are mapped through it, and from 20260616 an `at` becomes a `transform`
     without touching the children;
   - pad `die_delay` before 20250927 is a length in mm, kept as
-    `Pad::legacyDieDelayLength`; there is no lossless conversion to the
+    `Pad::_legacy.dieDelayLength`; there is no lossless conversion to the
     current picoseconds, so writing refuses it;
   - from 20260826 a bold stroke font's `thickness` is its base width: it is
     read as the rendered width that the written format stores, the base width
@@ -392,7 +399,7 @@ for (const auto& item : file->items())
     file has no placement to keep them under;
   - a legacy pad `(net CODE NAME)` keeps the name; a code-only `(net CODE)`
     (before 20251028) is valid but cannot be resolved without a board, so it
-    is kept as `NetRef::code`. A library write omits it with the other net
+    is kept as `NetRef::_legacy.code`. A library write omits it with the other net
     assignments; any other write refuses it, since `(net 3)` in the written
     format names a net "3".
 * **Writer policy:** a single `footprint` root at the current version, a
@@ -616,7 +623,7 @@ if (const kicad::Symbol* r = lib->find("R"))
     internal unit (1e-6 mm), divided by 1.6 and rounded to the nearest unit
     again (an exact half away from zero), and is at least two units;
   - a historical `(host eeschema [VERSION])` is kept in
-    `SymbolLibrary::host` but not written.
+    `SymbolLibrary::_legacy().host()` but not written.
 * **Refused conversions** (`SymbolLibrary::upgradeBlockers`, so writing
   fails with `ConversionRefused` until the application clears them): a
   degenerate legacy arc (a missing centre or endpoint, an endpoint at the

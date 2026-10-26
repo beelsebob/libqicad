@@ -799,9 +799,9 @@ namespace kicad::detail::sch {
             }
             root.add(std::move(si));
         }
-        if (!schematic.symbolInstances().empty()) {
+        if (!schematic._legacy().symbolInstances().empty()) {
             List si("symbol_instances");
-            for (const auto& entry : schematic.symbolInstances()) {
+            for (const auto& entry : schematic._legacy().symbolInstances()) {
                 List path("path");
                 path.string(entry.path);
                 Encoder::optString(path, "reference", entry.reference);

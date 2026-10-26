@@ -143,6 +143,16 @@ namespace kicad::board {
         Sink,
     };
 
+    /// The legacy members of a Pad (Pad::_legacy).
+    struct PadLegacy {
+        /// A `die_delay` read from a file before versions::dieDelayTime,
+        /// where it is a length in millimetres.  There is no lossless conversion
+        /// to picoseconds, so a pad holding one cannot be written.
+        std::optional<double> dieDelayLength;
+
+        friend bool operator==(const PadLegacy&, const PadLegacy&) = default;
+    };
+
     /// `(pad NUMBER TYPE SHAPE MEMBER ...)`
     struct Pad {
         std::string number;
@@ -161,10 +171,6 @@ namespace kicad::board {
         std::optional<Point> rectDelta;  ///< `(rect_delta DX DY)`
         std::optional<double> dieLength;
         std::optional<double> dieDelay;  ///< Picoseconds.
-        /// A `die_delay` read from a file before versions::dieDelayTime,
-        /// where it is a length in millimetres.  There is no lossless conversion
-        /// to picoseconds, so a pad holding one cannot be written.
-        std::optional<double> legacyDieDelayLength;
         std::optional<double> clearance;
         std::optional<double> solderMaskMargin;
         std::optional<double> solderPasteMargin;
@@ -192,6 +198,9 @@ namespace kicad::board {
         std::vector<PadPrimitive> primitives;  ///< Custom-pad primitives.
         std::optional<Padstack> padstack;
         Extra extra;
+
+        /// Kept only for older files; the leading underscore marks it as legacy.
+        PadLegacy _legacy;
 
         friend bool operator==(const Pad&, const Pad&) = default;
     };

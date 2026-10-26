@@ -28,6 +28,7 @@
 #include "kicad/schematic/image.hpp"
 #include "kicad/schematic/instances.hpp"
 #include "kicad/schematic/item.hpp"
+#include "kicad/schematic/legacy.hpp"
 #include "kicad/schematic/libPin.hpp"
 #include "kicad/schematic/property.hpp"
 #include "kicad/schematic/ruleArea.hpp"
@@ -110,17 +111,6 @@ namespace kicad {
 
         void setSheetInstances(std::vector<schematic::SheetInstance> value) { _sheetInstances = std::move(value); }
 
-        /// Legacy root annotation store.  In files older than the current format
-        /// each entry naming a placed symbol in this file is moved to that
-        /// symbol's `instances` on read (under ReadOptions::projectName), with
-        /// its value and footprint moved to the symbol's fields; entries naming
-        /// symbols in other files remain here.
-        [[nodiscard]] const std::vector<schematic::LegacySymbolSheetInstance>& symbolInstances() const noexcept { return _symbolInstances; }
-
-        [[nodiscard]] std::vector<schematic::LegacySymbolSheetInstance>& symbolInstances() noexcept { return _symbolInstances; }
-
-        void setSymbolInstances(std::vector<schematic::LegacySymbolSheetInstance> value) { _symbolInstances = std::move(value); }
-
         [[nodiscard]] const std::optional<bool>& embeddedFonts() const noexcept { return _embeddedFonts; }
 
         [[nodiscard]] std::optional<bool>& embeddedFonts() noexcept { return _embeddedFonts; }
@@ -154,6 +144,13 @@ namespace kicad {
 
         void setTrailingComments(std::vector<Comment> value) { _trailingComments = std::move(value); }
 
+        /// Members kept only for older files: read and written back as the
+        /// format requires, but not to be created by new code.  The leading
+        /// underscore marks them as legacy.
+        [[nodiscard]] const schematic::Legacy& _legacy() const noexcept { return _legacyFields; }
+
+        [[nodiscard]] schematic::Legacy& _legacy() noexcept { return _legacyFields; }
+
         friend bool operator==(const Schematic&, const Schematic&) = default;
 
     private:
@@ -168,12 +165,13 @@ namespace kicad {
         std::vector<schematic::LibraryEntry> _libSymbols;
         std::vector<schematic::Item> _items;
         std::vector<schematic::SheetInstance> _sheetInstances;
-        std::vector<schematic::LegacySymbolSheetInstance> _symbolInstances;
         std::optional<bool> _embeddedFonts;
         std::vector<EmbeddedFileEntry> _embeddedFiles;
         std::vector<Error> _upgradeBlockers;
         std::vector<Comment> _leadingComments;
         std::vector<Comment> _trailingComments;
+
+        schematic::Legacy _legacyFields;
 
         friend struct detail::DocumentAccess;
     };

@@ -92,6 +92,14 @@ namespace kicad::project {
         friend bool operator==(const SymbolComparison&, const SymbolComparison&) = default;
     };
 
+    /// The legacy members of SchematicSettings (SchematicSettings::_legacy).
+    struct SchematicSettingsLegacy {
+        std::optional<Json> libDir;   ///< `legacy_lib_dir`: migration-only; retained uninterpreted.
+        std::optional<Json> libList;  ///< `legacy_lib_list`: migration-only; retained uninterpreted.
+
+        friend bool operator==(const SchematicSettingsLegacy&, const SchematicSettingsLegacy&) = default;
+    };
+
     /// `schematic`.  Simulation settings (e.g. `ngspice`) are kept in `extra`, as
     /// are any other members not listed here.
     struct SchematicSettings {
@@ -99,8 +107,6 @@ namespace kicad::project {
         std::optional<SchematicDrawing> drawing;
         /// Non-empty alias name -> non-empty bus member names.
         std::optional<std::map<std::string, StringList>> busAliases;
-        std::optional<Json> legacyLibDir;   ///< Migration-only; retained uninterpreted.
-        std::optional<Json> legacyLibList;  ///< Migration-only; retained uninterpreted.
 
         std::optional<std::int64_t> annotateStartNum;
         std::optional<AnnotationSettings> annotation;
@@ -116,6 +122,8 @@ namespace kicad::project {
         std::optional<Json> bomPresets;      ///< BOM-dialog persistence; retained verbatim.
         std::optional<Json> bomFmtSettings;  ///< BOM-dialog persistence; retained verbatim.
         std::optional<Json> bomFmtPresets;   ///< BOM-dialog persistence; retained verbatim.
+        /// Kept only for older files; the leading underscore marks it as legacy.
+        SchematicSettingsLegacy _legacy;
         Json extra = Json::object();
 
         friend bool operator==(const SchematicSettings&, const SchematicSettings&) = default;
