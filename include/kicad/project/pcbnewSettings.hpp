@@ -10,7 +10,7 @@
 namespace kicad::project {
 
     struct FindByProperties {
-        std::optional<StringList> recentQueries;
+        StringList recentQueries;
         Json extra = Json::object();
 
         friend bool operator==(const FindByProperties&, const FindByProperties&) = default;

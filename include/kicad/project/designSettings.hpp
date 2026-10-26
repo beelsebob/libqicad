@@ -96,9 +96,9 @@ namespace kicad::project {
     /// `board.designSettings`
     struct DesignSettings {
         std::optional<Meta> meta;
-        std::optional<std::vector<double>> trackWidths;  ///< mm
-        std::optional<std::vector<ViaDimension>> viaDimensions;
-        std::optional<std::vector<DiffPairDimension>> diffPairDimensions;
+        std::vector<double> trackWidths;  ///< mm
+        std::vector<ViaDimension> viaDimensions;
+        std::vector<DiffPairDimension> diffPairDimensions;
         std::optional<Json> drcExclusions;  ///< Legacy data; retained verbatim.
         std::optional<std::map<std::string, Severity>> ruleSeverities;
         std::optional<DesignRules> rules;

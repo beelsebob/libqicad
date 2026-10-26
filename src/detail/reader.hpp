@@ -231,6 +231,16 @@ namespace kicad::detail {
             }
         }
 
+        /// A list member, empty when absent.
+        template <class T, class P>
+        void optional(std::string_view key, std::vector<T>& out, const P& parser) {
+            std::optional<std::vector<T>> parsed;
+            optional(key, parsed, parser);
+            if (parsed) {
+                out = std::move(*parsed);
+            }
+        }
+
         template <class T, class P>
         void required(std::string_view key, T& out, const P& parser) {
             if (_ctx.failed()) {

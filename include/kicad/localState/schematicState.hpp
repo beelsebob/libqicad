@@ -27,7 +27,7 @@ namespace kicad::localState {
 
     struct SchematicState {
         std::optional<SchematicSelectionFilter> selectionFilter;
-        std::optional<StringList> hierarchyCollapsed;
+        StringList hierarchyCollapsed;
         Json extra = Json::object();
 
         friend bool operator==(const SchematicState&, const SchematicState&) = default;

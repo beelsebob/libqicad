@@ -35,7 +35,7 @@ namespace kicad::localState {
     };
 
     struct ProjectState {
-        std::optional<std::vector<FileState>> files;
+        std::vector<FileState> files;
         Json extra = Json::object();
 
         friend bool operator==(const ProjectState&, const ProjectState&) = default;

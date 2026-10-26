@@ -10,9 +10,9 @@ namespace kicad::project {
 
     /// `libraries`: library nicknames in user-preferred order.
     struct LibrarySettings {
-        std::optional<StringList> pinnedSymbolLibs;
-        std::optional<StringList> pinnedFootprintLibs;
-        std::optional<StringList> pinnedDesignBlockLibs;
+        StringList pinnedSymbolLibs;
+        StringList pinnedFootprintLibs;
+        StringList pinnedDesignBlockLibs;
         Json extra = Json::object();
 
         friend bool operator==(const LibrarySettings&, const LibrarySettings&) = default;
@@ -20,7 +20,7 @@ namespace kicad::project {
 
     /// `cvpcb`
     struct CvpcbSettings {
-        std::optional<StringList> equivalenceFiles;
+        StringList equivalenceFiles;
         Json extra = Json::object();
 
         friend bool operator==(const CvpcbSettings&, const CvpcbSettings&) = default;

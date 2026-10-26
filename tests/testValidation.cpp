@@ -146,10 +146,10 @@ TEST_CASE("validation: lenient mode collects diagnostics and preserves values") 
     CHECK(p.schematic()->drawing->extra.at("junction_size_choice") == "9");
     CHECK_EQ(*p.schematic()->drawing->showDnpMarkers, true);
     // Element missing a required member: dropped.
-    CHECK_EQ(p.netSettings()->classes->size(), 2U);
-    CHECK(p.netSettings()->classes->at(1).extra.at("clearance") == "x");
+    CHECK_EQ(p.netSettings()->classes.size(), 2U);
+    CHECK(p.netSettings()->classes.at(1).extra.at("clearance") == "x");
     // Invalid primitive array element: dropped.
-    CHECK_EQ(p.board()->designSettings->trackWidths->size(), 2U);
+    CHECK_EQ(p.board()->designSettings->trackWidths.size(), 2U);
 
     // Strict writing refuses the preserved invalid values; lenient writing keeps them.
     const auto strict = kicad::serializeProject(p);
@@ -175,8 +175,8 @@ TEST_CASE("validation: writer rejects invalid models") {
         kicad::Project p;
         p.netSettings() = kicad::project::NetSettings{};
         p.netSettings()->classes = std::vector<kicad::project::NetClass>(2);
-        p.netSettings()->classes->at(0).name = "Default";
-        p.netSettings()->classes->at(1).name = "Default";
+        p.netSettings()->classes.at(0).name = "Default";
+        p.netSettings()->classes.at(1).name = "Default";
         const auto r = kicad::serializeProject(p);
         REQUIRE(!r);
         CHECK(r.error().code == kicad::ErrorCode::DuplicateEntry);
@@ -187,7 +187,7 @@ TEST_CASE("validation: writer rejects invalid models") {
         kicad::Project p;
         p.board() = kicad::project::BoardSettings{};
         p.board()->viewports = std::vector<kicad::project::Viewport>(1);
-        p.board()->viewports->at(0).x = std::numeric_limits<double>::quiet_NaN();
+        p.board()->viewports.at(0).x = std::numeric_limits<double>::quiet_NaN();
         // Non-finite numbers cannot be written even leniently.
         const auto r = kicad::serializeProject(p, kicad::WriteOptions{.validation = kicad::Validation::Lenient});
         REQUIRE(!r);
@@ -280,10 +280,10 @@ TEST_CASE("validation: values are not range-checked beyond the specification") {
     })");
     REQUIRE_OK(project);
     CHECK_EQ(*project->schematic()->subpartFirstId, 55296);
-    CHECK_EQ((*project->sheets())[0].uuid, kicad::Uuid("not-a-uuid"));
+    CHECK_EQ((project->sheets())[0].uuid, kicad::Uuid("not-a-uuid"));
     // Numeric enumerations keep values outside the defined set.
     CHECK(static_cast<std::int64_t>((*project->erc()->pinMap)[0][0]) == 3);
-    CHECK(static_cast<std::int64_t>(*(*project->tuningProfiles()->tuningProfilesImpedanceGeometric)[0].type) == 7);
+    CHECK(static_cast<std::int64_t>(*(project->tuningProfiles()->tuningProfilesImpedanceGeometric)[0].type) == 7);
     // The writer retains everything, including the root version.
     const auto json = kicad::projectToJson(*project);
     REQUIRE_OK(json);

@@ -48,7 +48,7 @@ namespace kicad::project {
         std::optional<std::string> componentClass;
         std::optional<ConditionsOperator> conditionsOperator;
         /// Member keys (see ComponentClassCondition::key) must be unique.
-        std::optional<std::vector<ComponentClassCondition>> conditions;
+        std::vector<ComponentClassCondition> conditions;
         Json extra = Json::object();
 
         friend bool operator==(const ComponentClassAssignment&, const ComponentClassAssignment&) = default;
@@ -64,7 +64,7 @@ namespace kicad::project {
     struct ComponentClassSettings {
         std::optional<Meta> meta;
         std::optional<SheetComponentClasses> sheetComponentClasses;
-        std::optional<std::vector<ComponentClassAssignment>> assignments;
+        std::vector<ComponentClassAssignment> assignments;
         Json extra = Json::object();
 
         friend bool operator==(const ComponentClassSettings&, const ComponentClassSettings&) = default;

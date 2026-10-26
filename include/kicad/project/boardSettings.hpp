@@ -16,10 +16,10 @@ namespace kicad::project {
     struct BoardSettings {
         std::optional<DesignSettings> designSettings;
         std::optional<bool> zonesAllowExternalFillets;
-        std::optional<std::vector<LayerPreset>> layerPresets;
-        std::optional<std::vector<Viewport>> viewports;
-        std::optional<std::vector<Viewport3D>> viewports3d;  ///< JSON: 3dviewports
-        std::optional<std::vector<LayerPair>> layerPairs;
+        std::vector<LayerPreset> layerPresets;
+        std::vector<Viewport> viewports;
+        std::vector<Viewport3D> viewports3d;  ///< JSON: 3dviewports
+        std::vector<LayerPair> layerPairs;
         std::optional<Ipc2581Settings> ipc2581;
         std::optional<IdfExportSettings> idfExport;
         Json extra = Json::object();

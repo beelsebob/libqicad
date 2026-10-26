@@ -101,6 +101,14 @@ namespace kicad::detail {
             }
         }
 
+        /// A list is optional with an empty default: an empty one is not written.
+        template <class T>
+        void optional(std::string_view key, const std::vector<T>& value) {
+            if (!value.empty()) {
+                required(key, value);
+            }
+        }
+
         template <class T>
         void required(std::string_view key, const T& value) {
             const std::string name(key);

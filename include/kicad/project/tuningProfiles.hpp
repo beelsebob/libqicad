@@ -52,8 +52,8 @@ namespace kicad::project {
         std::optional<bool> enableTimeDomainTuning;
         std::optional<std::int64_t> viaPropDelay;             ///< Picoseconds
         std::optional<std::int64_t> netChainBridgePropDelay;  ///< Picoseconds
-        std::optional<std::vector<TuningLayerEntry>> layerEntries;
-        std::optional<std::vector<TuningViaOverride>> viaOverrides;
+        std::vector<TuningLayerEntry> layerEntries;
+        std::vector<TuningViaOverride> viaOverrides;
         Json extra = Json::object();
 
         friend bool operator==(const ImpedanceProfile&, const ImpedanceProfile&) = default;
@@ -61,7 +61,7 @@ namespace kicad::project {
 
     struct TuningProfiles {
         std::optional<Meta> meta;
-        std::optional<std::vector<ImpedanceProfile>> tuningProfilesImpedanceGeometric;
+        std::vector<ImpedanceProfile> tuningProfilesImpedanceGeometric;
         Json extra = Json::object();
 
         friend bool operator==(const TuningProfiles&, const TuningProfiles&) = default;

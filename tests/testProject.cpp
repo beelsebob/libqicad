@@ -30,10 +30,9 @@ TEST_CASE("project: full fixture parses with typed values") {
     CHECK_EQ(*p.meta()->version, 4);
     CHECK_EQ(*p.meta()->filename, std::string("full.kicad_pro"));
 
-    REQUIRE(p.sheets() && p.sheets()->size() == 1);
-    CHECK_EQ((*p.sheets())[0].name, std::string("Root"));
-    REQUIRE(p.boards());
-    CHECK(p.boards()->empty());
+    REQUIRE(!p.sheets().empty() && p.sheets().size() == 1);
+    CHECK_EQ((p.sheets())[0].name, std::string("Root"));
+    CHECK(p.boards().empty());
 
     REQUIRE(p.textVariables());
     CHECK_EQ(p.textVariables()->at("path/with/slash"), std::string("ok"));
@@ -58,24 +57,24 @@ TEST_CASE("project: full fixture parses with typed values") {
     CHECK(p.erc()->conflict(kicad::project::PinType::Output, kicad::project::PinType::Output) == kicad::project::PinConflict::Error);
     CHECK(p.erc()->conflict(kicad::project::PinType::Input, kicad::project::PinType::Unspecified) == kicad::project::PinConflict::Warning);
     CHECK(p.erc()->ruleSeverities->at("future_rule") == kicad::Severity::Ignore);
-    CHECK_EQ(p.erc()->ercExclusions->size(), 3U);
+    CHECK_EQ(p.erc()->ercExclusions.size(), 3U);
 
-    REQUIRE(p.netSettings() && p.netSettings()->classes);
-    CHECK_EQ(p.netSettings()->classes->size(), 2U);
-    CHECK_EQ(*(*p.netSettings()->classes)[0].priority, 2147483647);
-    CHECK_EQ(*(*p.netSettings()->classes)[0].wireWidth, 6.0);
+    REQUIRE(p.netSettings() && !p.netSettings()->classes.empty());
+    CHECK_EQ(p.netSettings()->classes.size(), 2U);
+    CHECK_EQ(*(p.netSettings()->classes)[0].priority, 2147483647);
+    CHECK_EQ(*(p.netSettings()->classes)[0].wireWidth, 6.0);
     // null is read as an empty map and remembered.
     REQUIRE(p.netSettings()->netColors);
     CHECK(p.netSettings()->netColors->empty());
     CHECK((p.netSettings()->nullMaps == std::set<std::string>{"net_colors", "net_chain_netclasses"}));
     CHECK_EQ(p.netSettings()->netChainClasses->at("chain"), std::string("Passives"));
 
-    REQUIRE(p.componentClassSettings() && p.componentClassSettings()->assignments);
-    const auto& assignment = (*p.componentClassSettings()->assignments)[0];
+    REQUIRE(p.componentClassSettings() && !p.componentClassSettings()->assignments.empty());
+    const auto& assignment = (p.componentClassSettings()->assignments)[0];
     CHECK(*assignment.conditionsOperator == kicad::project::ConditionsOperator::Any);
-    REQUIRE(assignment.conditions && assignment.conditions->size() == 3);
+    REQUIRE(!assignment.conditions.empty() && assignment.conditions.size() == 3);
     bool foundSuffixed = false;
-    for (const auto& condition : *assignment.conditions) {
+    for (const auto& condition : assignment.conditions) {
         if (condition.key() == "REFERENCE-1") {
             foundSuffixed = true;
             CHECK(condition.kind == kicad::project::ConditionKind::Reference);
@@ -84,17 +83,17 @@ TEST_CASE("project: full fixture parses with typed values") {
     }
     CHECK(foundSuffixed);
 
-    REQUIRE(p.tuningProfiles() && p.tuningProfiles()->tuningProfilesImpedanceGeometric);
-    const auto& profile = (*p.tuningProfiles()->tuningProfilesImpedanceGeometric)[0];
+    REQUIRE(p.tuningProfiles() && !p.tuningProfiles()->tuningProfilesImpedanceGeometric.empty());
+    const auto& profile = (p.tuningProfiles()->tuningProfilesImpedanceGeometric)[0];
     CHECK(*profile.type == kicad::project::TuningProfileType::SingleEnded);
     CHECK_EQ(*profile.frequency, 1e9);
-    CHECK_EQ(*(*profile.layerEntries)[0].width, 254000);
-    CHECK_EQ(*(*profile.viaOverrides)[0].viaLayerTo, std::string("B.Cu"));
-    CHECK_EQ(*(*profile.viaOverrides)[0].delay, 20);
+    CHECK_EQ(*(profile.layerEntries)[0].width, 254000);
+    CHECK_EQ(*(profile.viaOverrides)[0].viaLayerTo, std::string("B.Cu"));
+    CHECK_EQ(*(profile.viaOverrides)[0].delay, 20);
 
     REQUIRE(p.board() && p.board()->designSettings);
     const auto& ds = *p.board()->designSettings;
-    CHECK_EQ(ds.trackWidths->size(), 3U);
+    CHECK_EQ(ds.trackWidths.size(), 3U);
     REQUIRE(ds.rules);
     CHECK_EQ(ds.rules->minLimits.size(), 2U);
     CHECK_EQ(*ds.rules->minResolvedSpokes, 2);
@@ -125,10 +124,10 @@ TEST_CASE("project: full fixture parses with typed values") {
     CHECK_EQ(*params.tdAllowUseTwoTracks, true);
     CHECK(params.extra.at("td_future") == kicad::Json::array({1}));
 
-    REQUIRE(p.board()->viewports3d);
-    CHECK_EQ(*(*p.board()->viewports3d)[0].matrix[14], -10.5);
-    CHECK_EQ(*(*p.board()->layerPresets)[0].activeLayer, 0);
-    CHECK(!(*p.board()->layerPairs)[1].name.has_value());
+    REQUIRE(!p.board()->viewports3d.empty());
+    CHECK_EQ(*(p.board()->viewports3d)[0].matrix[14], -10.5);
+    CHECK_EQ(*(p.board()->layerPresets)[0].activeLayer, 0);
+    CHECK(!(p.board()->layerPairs)[1].name.has_value());
 
     REQUIRE(p.pcbnew() && p.pcbnew()->lastPaths);
     CHECK_EQ(*p.pcbnew()->lastPaths->step, std::string("out.step"));
@@ -146,7 +145,12 @@ TEST_CASE("project: round trip is lossless") {
     REQUIRE_OK(second);
     CHECK(*first == *second);
 
-    CHECK(parseJson(*text) == parseJson(original));
+    // Everything is kept, except empty lists: a list's default is empty, so an
+    // empty one is not written.
+    auto expected = parseJson(original);
+    expected.erase("boards");
+    expected["libraries"].erase("pinned_footprint_libs");
+    CHECK(parseJson(*text) == expected);
 }
 
 TEST_CASE("project: unknown members survive and typed members win") {
@@ -157,10 +161,10 @@ TEST_CASE("project: unknown members survive and typed members win") {
     })");
     REQUIRE_OK(project);
     CHECK((*project).netSettings()->extra.at("x-net") == "kept");
-    CHECK((*project).netSettings()->classes->at(0).extra.at("x-class").at("a") == 1);
+    CHECK((*project).netSettings()->classes.at(0).extra.at("x-class").at("a") == 1);
 
     // A typed member overrides an `extra` member with the same name.
-    project->netSettings()->classes->at(0).extra["name"] = "Shadowed";
+    project->netSettings()->classes.at(0).extra["name"] = "Shadowed";
     const auto json = kicad::projectToJson(*project);
     REQUIRE_OK(json);
     CHECK((*json)["net_settings"]["classes"][0]["name"] == "Default");

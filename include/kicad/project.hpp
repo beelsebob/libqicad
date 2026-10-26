@@ -2,7 +2,9 @@
 //
 // Conventions used throughout the model:
 //  * Every member the format declares optional is a std::optional; an absent
-//    value has the application's default meaning and is not written.
+//    value has the application's default meaning and is not written.  A list
+//    whose default is empty is a plain vector instead: empty when absent, and
+//    not written when empty.
 //  * Every object carries `extra`, a JSON object holding members this library
 //    does not interpret.  They are written back unchanged so that documents
 //    from newer producers survive a read/write cycle.  Typed members take
@@ -47,18 +49,18 @@ namespace kicad {
         void setMeta(std::optional<Meta> value) { _meta = std::move(value); }
 
         /// Legacy; retain, need not create.
-        [[nodiscard]] const std::optional<std::vector<project::LegacyEntry>>& sheets() const noexcept { return _sheets; }
+        [[nodiscard]] const std::vector<project::LegacyEntry>& sheets() const noexcept { return _sheets; }
 
-        [[nodiscard]] std::optional<std::vector<project::LegacyEntry>>& sheets() noexcept { return _sheets; }
+        [[nodiscard]] std::vector<project::LegacyEntry>& sheets() noexcept { return _sheets; }
 
-        void setSheets(std::optional<std::vector<project::LegacyEntry>> value) { _sheets = std::move(value); }
+        void setSheets(std::vector<project::LegacyEntry> value) { _sheets = std::move(value); }
 
         /// Legacy; retain, need not create.
-        [[nodiscard]] const std::optional<std::vector<project::LegacyEntry>>& boards() const noexcept { return _boards; }
+        [[nodiscard]] const std::vector<project::LegacyEntry>& boards() const noexcept { return _boards; }
 
-        [[nodiscard]] std::optional<std::vector<project::LegacyEntry>>& boards() noexcept { return _boards; }
+        [[nodiscard]] std::vector<project::LegacyEntry>& boards() noexcept { return _boards; }
 
-        void setBoards(std::optional<std::vector<project::LegacyEntry>> value) { _boards = std::move(value); }
+        void setBoards(std::vector<project::LegacyEntry> value) { _boards = std::move(value); }
 
         [[nodiscard]] const std::optional<StringMap>& textVariables() const noexcept { return _textVariables; }
 
@@ -139,8 +141,8 @@ namespace kicad {
         explicit Project(detail::Blank) {}
 
         std::optional<Meta> _meta;
-        std::optional<std::vector<project::LegacyEntry>> _sheets;
-        std::optional<std::vector<project::LegacyEntry>> _boards;
+        std::vector<project::LegacyEntry> _sheets;
+        std::vector<project::LegacyEntry> _boards;
         std::optional<StringMap> _textVariables;
         std::optional<project::LibrarySettings> _libraries;
         std::optional<project::CvpcbSettings> _cvpcb;

@@ -18,8 +18,8 @@ namespace kicad::project {
         std::optional<std::string> name;
         std::optional<std::int64_t> activeLayer;  ///< JSON: activeLayer
         std::optional<bool> flipBoard;            ///< JSON: flipBoard
-        std::optional<std::vector<std::int64_t>> layers;
-        std::optional<StringList> renderLayers;  ///< JSON: renderLayers
+        std::vector<std::int64_t> layers;
+        StringList renderLayers;  ///< JSON: renderLayers
         Json extra = Json::object();
 
         friend bool operator==(const LayerPreset&, const LayerPreset&) = default;

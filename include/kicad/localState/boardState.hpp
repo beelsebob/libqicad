@@ -61,8 +61,8 @@ namespace kicad::localState {
         std::optional<std::int64_t> zoneDisplayMode;
         std::optional<bool> autoTrackWidth;
         std::optional<bool> prototypeZoneFills;
-        std::optional<StringList> hiddenNets;
-        std::optional<StringList> hiddenNetclasses;
+        StringList hiddenNets;
+        StringList hiddenNetclasses;
         std::optional<LayerOpacity> opacity;
         std::optional<PcbSelectionFilter> selectionFilter;
         Json extra = Json::object();

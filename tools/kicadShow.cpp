@@ -193,7 +193,8 @@ namespace {
         }
 
         /// A list, shown only when it has entries.
-        void field(std::string_view label, const kicad::StringList& value) {
+        template <class T>
+        void field(std::string_view label, const std::vector<T>& value) {
             if (!value.empty()) {
                 line(std::format("{}: {}", label, fmt(value)));
             }
@@ -366,9 +367,9 @@ namespace {
     void showErc(Printer& p, const kicad::project::ErcSettings& e) {
         p.meta(e.meta);
         p.entries("Rule severities", e.ruleSeverities);
-        if (e.ercExclusions) {
-            p.section(std::format("Exclusions ({})", e.ercExclusions->size()), [&] {
-                for (const auto& exclusion : *e.ercExclusions) {
+        if (!e.ercExclusions.empty()) {
+            p.section(std::format("Exclusions ({})", e.ercExclusions.size()), [&] {
+                for (const auto& exclusion : e.ercExclusions) {
                     p.line(exclusion.dump());
                 }
             });
@@ -381,8 +382,8 @@ namespace {
 
     void showNetSettings(Printer& p, const kicad::project::NetSettings& n) {
         p.meta(n.meta);
-        if (n.classes) {
-            for (const auto& c : *n.classes) {
+        if (!n.classes.empty()) {
+            for (const auto& c : n.classes) {
                 p.section(std::format("Net class {}", fmt(c.name)), [&] {
                     p.field("priority", c.priority);
                     p.field("schematic_color", c.schematicColor);
@@ -413,9 +414,9 @@ namespace {
         };
         nullable("Net colours", "net_colors", n.netColors);
         nullable("Net class assignments", "netclass_assignments", n.netclassAssignments);
-        if (n.netclassPatterns) {
+        if (!n.netclassPatterns.empty()) {
             p.section("Net class patterns", [&] {
-                for (const auto& pattern : *n.netclassPatterns) {
+                for (const auto& pattern : n.netclassPatterns) {
                     p.line(std::format("{} -> {}", pattern.pattern ? fmt(*pattern.pattern) : "(none)", pattern.netclass ? fmt(*pattern.netclass) : "(none)"));
                     p.unknown(pattern.extra);
                 }
@@ -432,12 +433,12 @@ namespace {
             p.field("enabled", s.enabled);
             p.unknown(s.extra);
         });
-        if (c.assignments) {
-            for (const auto& a : *c.assignments) {
+        if (!c.assignments.empty()) {
+            for (const auto& a : c.assignments) {
                 p.section(std::format("Assignment {}", a.componentClass ? fmt(*a.componentClass) : "(unnamed)"), [&] {
                     p.field("conditions_operator", a.conditionsOperator);
-                    if (a.conditions) {
-                        for (const auto& cond : *a.conditions) {
+                    if (!a.conditions.empty()) {
+                        for (const auto& cond : a.conditions) {
                             p.line(std::format("{}: primary {} secondary {}", cond.key(), cond.primary ? fmt(*cond.primary) : "-",
                                                cond.secondary ? fmt(*cond.secondary) : "-"));
                             p.unknown(cond.extra);
@@ -452,8 +453,8 @@ namespace {
 
     void showTuningProfiles(Printer& p, const kicad::project::TuningProfiles& t) {
         p.meta(t.meta);
-        if (t.tuningProfilesImpedanceGeometric) {
-            for (const auto& profile : *t.tuningProfilesImpedanceGeometric) {
+        if (!t.tuningProfilesImpedanceGeometric.empty()) {
+            for (const auto& profile : t.tuningProfilesImpedanceGeometric) {
                 p.section(std::format("Impedance profile {}", profile.profileName ? fmt(*profile.profileName) : "(unnamed)"), [&] {
                     p.field("type", profile.type);
                     p.field("target_impedance", profile.targetImpedance, "ohm");
@@ -462,8 +463,8 @@ namespace {
                     p.field("enable_time_domain_tuning", profile.enableTimeDomainTuning);
                     p.field("via_prop_delay", profile.viaPropDelay, "ps");
                     p.field("net_chain_bridge_prop_delay", profile.netChainBridgePropDelay, "ps");
-                    if (profile.layerEntries) {
-                        for (const auto& e : *profile.layerEntries) {
+                    if (!profile.layerEntries.empty()) {
+                        for (const auto& e : profile.layerEntries) {
                             p.section("Layer entry", [&] {
                                 p.field("signal_layer", e.signalLayer);
                                 p.field("top_reference_layer", e.topReferenceLayer);
@@ -475,8 +476,8 @@ namespace {
                             });
                         }
                     }
-                    if (profile.viaOverrides) {
-                        for (const auto& o : *profile.viaOverrides) {
+                    if (!profile.viaOverrides.empty()) {
+                        for (const auto& o : profile.viaOverrides) {
                             p.section("Via override", [&] {
                                 p.field("signal_layer_from", o.signalLayerFrom);
                                 p.field("signal_layer_to", o.signalLayerTo);
@@ -496,20 +497,20 @@ namespace {
 
     void showDesignSettings(Printer& p, const kicad::project::DesignSettings& d) {
         p.meta(d.meta);
-        if (d.trackWidths) {
-            p.line(std::format("track_widths: {} mm", fmt(*d.trackWidths)));
+        if (!d.trackWidths.empty()) {
+            p.line(std::format("track_widths: {} mm", fmt(d.trackWidths)));
         }
-        if (d.viaDimensions) {
+        if (!d.viaDimensions.empty()) {
             p.section("Via dimensions", [&] {
-                for (const auto& v : *d.viaDimensions) {
+                for (const auto& v : d.viaDimensions) {
                     p.line(std::format("diameter {} mm, drill {} mm", v.diameter ? fmt(*v.diameter) : "-", v.drill ? fmt(*v.drill) : "-"));
                     p.unknown(v.extra);
                 }
             });
         }
-        if (d.diffPairDimensions) {
+        if (!d.diffPairDimensions.empty()) {
             p.section("Differential pair dimensions", [&] {
-                for (const auto& v : *d.diffPairDimensions) {
+                for (const auto& v : d.diffPairDimensions) {
                     p.line(std::format("width {} mm, gap {} mm, via gap {} mm", v.width ? fmt(*v.width) : "-", v.gap ? fmt(*v.gap) : "-",
                                        v.viaGap ? fmt(*v.viaGap) : "-"));
                     p.unknown(v.extra);
@@ -623,8 +624,8 @@ namespace {
     void showBoard(Printer& p, const kicad::project::BoardSettings& b) {
         p.group("Design settings", b.designSettings, [&](const kicad::project::DesignSettings& d) { showDesignSettings(p, d); });
         p.field("zones_allow_external_fillets", b.zonesAllowExternalFillets);
-        if (b.layerPresets) {
-            for (const auto& l : *b.layerPresets) {
+        if (!b.layerPresets.empty()) {
+            for (const auto& l : b.layerPresets) {
                 p.section(std::format("Layer preset {}", l.name ? fmt(*l.name) : "(unnamed)"), [&] {
                     p.field("activeLayer", l.activeLayer);
                     p.field("flipBoard", l.flipBoard);
@@ -634,8 +635,8 @@ namespace {
                 });
             }
         }
-        if (b.viewports) {
-            for (const auto& v : *b.viewports) {
+        if (!b.viewports.empty()) {
+            for (const auto& v : b.viewports) {
                 p.section(std::format("Viewport {}", v.name ? fmt(*v.name) : "(unnamed)"), [&] {
                     p.field("x", v.x);
                     p.field("y", v.y);
@@ -645,8 +646,8 @@ namespace {
                 });
             }
         }
-        if (b.viewports3d) {
-            for (const auto& v : *b.viewports3d) {
+        if (!b.viewports3d.empty()) {
+            for (const auto& v : b.viewports3d) {
                 p.section(std::format("3D viewport {}", v.name ? fmt(*v.name) : "(unnamed)"), [&] {
                     for (std::size_t row = 0; row < 4; ++row) {
                         std::string text;
@@ -660,9 +661,9 @@ namespace {
                 });
             }
         }
-        if (b.layerPairs) {
+        if (!b.layerPairs.empty()) {
             p.section("Layer pairs", [&] {
-                for (const auto& l : *b.layerPairs) {
+                for (const auto& l : b.layerPairs) {
                     p.line(std::format("{}: {} / {}, enabled {}", l.name ? fmt(*l.name) : "(unnamed)", l.topLayer ? fmt(*l.topLayer) : "-",
                                        l.bottomLayer ? fmt(*l.bottomLayer) : "-", l.enabled ? fmt(*l.enabled) : "-"));
                     p.unknown(l.extra);

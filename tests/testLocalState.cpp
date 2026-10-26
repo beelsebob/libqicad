@@ -30,9 +30,9 @@ TEST_CASE("local state: full fixture parses with typed values") {
     CHECK_EQ(*s.board()->opacity->zones, 0.6);
     CHECK_EQ(*s.board()->selectionFilter->gridItems, true);
     CHECK_EQ(*s.schematic()->selectionFilter->ruleAreas, true);
-    REQUIRE(s.project() && s.project()->files);
-    CHECK_EQ(*(*s.project()->files)[0].window->posX, -10);
-    CHECK_EQ(s.openJobsets()->size(), 1U);
+    REQUIRE(s.project() && !s.project()->files.empty());
+    CHECK_EQ(*(s.project()->files)[0].window->posX, -10);
+    CHECK_EQ(s.openJobsets().size(), 1U);
     REQUIRE(s.git());
     CHECK_EQ(s.git()->preferences.at("repo_username"), std::string("someone"));
     CHECK_EQ(*s.git()->integrationDisabled, false);
@@ -48,7 +48,11 @@ TEST_CASE("local state: round trip is lossless") {
     const auto second = kicad::parseLocalState(*text);
     REQUIRE_OK(second);
     CHECK(*first == *second);
-    CHECK(kicad::Json::parse(*text) == kicad::Json::parse(original));
+    // Everything is kept, except empty lists, which are not written.
+    auto expected = kicad::Json::parse(original);
+    expected["board"].erase("hidden_netclasses");
+    expected["schematic"].erase("hierarchy_collapsed");
+    CHECK(kicad::Json::parse(*text) == expected);
 }
 
 TEST_CASE("local state: git settings can be omitted") {

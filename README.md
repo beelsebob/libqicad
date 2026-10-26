@@ -148,8 +148,10 @@ could only be read in part are reported and not written):
   array element or map entry is dropped.
 * **Lossless.** Every model object has an `extra` JSON object holding members the
   library does not interpret, and they are written back. Optional members are
-  `std::optional`, so absent stays absent; lists included, since KiCad reads an
-  absent member as its default, which an empty list overrides.
+  `std::optional`, so absent stays absent. A list whose default is empty is a
+  plain vector instead: an absent list reads as empty, and an empty one is not
+  written. The lists with other defaults (`visible_items`, `top_level_sheets`,
+  and the teardrop option lists) stay `std::optional`, as do maps.
 * **Validated writes.** The writer re-validates the JSON it produces with the same
   rules as the reader. It always writes standard JSON (comments are accepted on read),
   retains an existing root `meta.version` (writing the current version only when it

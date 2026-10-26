@@ -45,11 +45,11 @@ namespace kicad {
 
         void setProject(std::optional<localState::ProjectState> value) { _project = std::move(value); }
 
-        [[nodiscard]] const std::optional<StringList>& openJobsets() const noexcept { return _openJobsets; }
+        [[nodiscard]] const StringList& openJobsets() const noexcept { return _openJobsets; }
 
-        [[nodiscard]] std::optional<StringList>& openJobsets() noexcept { return _openJobsets; }
+        [[nodiscard]] StringList& openJobsets() noexcept { return _openJobsets; }
 
-        void setOpenJobsets(std::optional<StringList> value) { _openJobsets = std::move(value); }
+        void setOpenJobsets(StringList value) { _openJobsets = std::move(value); }
 
         /// UI state with no stable schema; retained verbatim (must be an object).
         [[nodiscard]] const std::optional<Json>& netInspectorPanel() const noexcept { return _netInspectorPanel; }
@@ -79,7 +79,7 @@ namespace kicad {
         std::optional<localState::BoardState> _board;
         std::optional<localState::SchematicState> _schematic;
         std::optional<localState::ProjectState> _project;
-        std::optional<StringList> _openJobsets;
+        StringList _openJobsets;
         std::optional<Json> _netInspectorPanel;
         std::optional<localState::GitSettings> _git;
         Json _extra = Json::object();

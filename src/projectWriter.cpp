@@ -289,8 +289,8 @@ namespace kicad::detail {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("component_class", v.componentClass);
         w.optional("conditions_operator", v.conditionsOperator);
-        if (v.conditions) {
-            w.required("conditions", encodeConditions(ctx, childPath(path, "conditions"), *v.conditions));
+        if (!v.conditions.empty()) {
+            w.required("conditions", encodeConditions(ctx, childPath(path, "conditions"), v.conditions));
         }
         return w.take();
     }

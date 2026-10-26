@@ -47,7 +47,7 @@ namespace kicad::project {
         std::optional<std::map<std::string, Severity>> ruleSeverities;
         /// Exclusion records retained verbatim (their representation is not a
         /// stable hand-authored schema).
-        std::optional<std::vector<Json>> ercExclusions;
+        std::vector<Json> ercExclusions;
         std::optional<PinMap> pinMap;
         Json extra = Json::object();
 

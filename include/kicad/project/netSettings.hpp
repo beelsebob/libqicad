@@ -56,11 +56,11 @@ namespace kicad::project {
         static constexpr std::array<std::string_view, 4> nullableMaps = {"net_colors", "netclass_assignments", "net_chain_classes", "net_chain_netclasses"};
 
         std::optional<Meta> meta;
-        std::optional<std::vector<NetClass>> classes;  ///< Names must be unique.
-        std::optional<StringMap> netColors;            ///< Net name -> colour string.
+        std::vector<NetClass> classes;       ///< Names must be unique.
+        std::optional<StringMap> netColors;  ///< Net name -> colour string.
         /// Net or hierarchical net name -> net-class names.
         std::optional<std::map<std::string, StringList>> netclassAssignments;
-        std::optional<std::vector<NetClassPattern>> netclassPatterns;
+        std::vector<NetClassPattern> netclassPatterns;
         std::optional<StringMap> netChainClasses;     ///< Net chain -> component-class name.
         std::optional<StringMap> netChainNetclasses;  ///< Net chain -> net-class name.
         /// Map members read as `null` (each one of nullableMaps).
