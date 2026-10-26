@@ -16,17 +16,17 @@
 #include <variant>
 #include <vector>
 
-#include "detail/DocumentAccess.hpp"
-#include "detail/ImageResolution.hpp"
-#include "detail/Unrecognized.hpp"
-#include "detail/files.hpp"
-#include "detail/layout.hpp"
-#include "detail/paths.hpp"
-#include "detail/sexprBind.hpp"
-#include "detail/sexprEncode.hpp"
-#include "detail/sexprIo.hpp"
-#include "detail/writer.hpp"
-#include "kicad/kicad.hpp"
+#include "Detail/DocumentAccess.hpp"
+#include "Detail/Files.hpp"
+#include "Detail/ImageResolution.hpp"
+#include "Detail/Layout.hpp"
+#include "Detail/Paths.hpp"
+#include "Detail/SexprBind.hpp"
+#include "Detail/SexprEncode.hpp"
+#include "Detail/SexprIo.hpp"
+#include "Detail/Unrecognized.hpp"
+#include "Detail/Writer.hpp"
+#include "KiCad/KiCad.hpp"
 
 namespace kicad {
 

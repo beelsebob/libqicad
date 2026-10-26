@@ -1,0 +1,179 @@
+// Internal: model-to-JSON encoding helpers.
+//
+// Encoding never silently loses information: problems that would make the
+// output unrepresentable (an `extra` that is not an object, an enumerator
+// with no JSON spelling, colliding member names) are recorded in the
+// WriteContext.  Value-level validation is done afterwards by re-reading the
+// produced JSON with the same parsers used for reading.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+#include "Detail/Reader.hpp"
+#include "KiCad/Common.hpp"
+
+namespace kicad::detail {
+
+    class WriteContext {
+    public:
+        void fail(ErrorCode code, std::string_view path, std::string_view detail) {
+            if (!_error) {
+                _error = Error{code, displayPath(path) + ": " + std::string(detail)};
+            }
+        }
+
+        [[nodiscard]] bool failed() const noexcept { return _error.has_value(); }
+
+        [[nodiscard]] const std::optional<Error>& error() const noexcept { return _error; }
+
+    private:
+        std::optional<Error> _error;
+    };
+
+    // Primitive encoders.  Model-specific overloads (declared by each format's
+    // writer before use) follow the same signature.
+    inline Json encode(WriteContext&, const std::string&, bool value) {
+        return value;
+    }
+
+    inline Json encode(WriteContext&, const std::string&, std::int64_t value) {
+        return value;
+    }
+
+    inline Json encode(WriteContext&, const std::string&, double value) {
+        return value;
+    }
+
+    inline Json encode(WriteContext&, const std::string&, const std::string& value) {
+        return value;
+    }
+
+    inline Json encode(WriteContext&, const std::string&, const Uuid& value) {
+        return value.str();
+    }
+
+    inline Json encode(WriteContext&, const std::string&, const Json& value) {
+        return value;
+    }
+
+    inline Json encode(WriteContext&, const std::string&, const Scalar& value) {
+        return std::visit([](const auto& v) { return Json(v); }, value);
+    }
+
+    Json encode(WriteContext& ctx, const std::string& path, Severity value);
+    Json encode(WriteContext& ctx, const std::string& path, const Metadata& value);
+
+    template <class T>
+    Json encode(WriteContext& ctx, const std::string& path, const std::vector<T>& values);
+    template <class T>
+    Json encode(WriteContext& ctx, const std::string& path, const std::map<std::string, T>& values);
+    template <class T, std::size_t N>
+    Json encode(WriteContext& ctx, const std::string& path, const std::array<T, N>& values);
+
+    /// Starting point for an object: a copy of `extra`, which must be an object
+    /// (null is treated as empty).
+    Json beginObject(WriteContext& ctx, const std::string& path, const Json& extra);
+
+    /// Builds one JSON object on top of the model's `extra`.
+    class ObjectWriter {
+    public:
+        ObjectWriter(WriteContext& ctx, std::string path, const Json& extra) : _ctx(ctx), _path(std::move(path)), _object(beginObject(_ctx, _path, extra)) {}
+
+        ObjectWriter(const ObjectWriter&) = delete;
+        ObjectWriter& operator=(const ObjectWriter&) = delete;
+
+        [[nodiscard]] WriteContext& context() noexcept { return _ctx; }
+
+        [[nodiscard]] const std::string& path() const noexcept { return _path; }
+
+        template <class T>
+        void optional(std::string_view key, const std::optional<T>& value) {
+            if (value) {
+                required(key, *value);
+            }
+        }
+
+        /// A list is optional with an empty default: an empty one is not written.
+        template <class T>
+        void optional(std::string_view key, const std::vector<T>& value) {
+            if (!value.empty()) {
+                required(key, value);
+            }
+        }
+
+        template <class T>
+        void required(std::string_view key, const T& value) {
+            const std::string name(key);
+            _object[name] = encode(_ctx, childPath(_path, key), value);
+        }
+
+        /// Writes map entries as members of this object (prefix-keyed members).
+        template <class T>
+        void entries(const std::map<std::string, T>& values) {
+            for (const auto& [key, value] : values) {
+                _object[key] = encode(_ctx, childPath(_path, key), value);
+            }
+        }
+
+        [[nodiscard]] Json take() { return std::move(_object); }
+
+    private:
+        WriteContext& _ctx;
+        std::string _path;
+        Json _object;
+    };
+
+    template <class T>
+    Json encode(WriteContext& ctx, const std::string& path, const std::vector<T>& values) {
+        Json out = Json::array();
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            out.push_back(encode(ctx, indexPath(path, i), values[i]));
+        }
+        return out;
+    }
+
+    template <class T>
+    Json encode(WriteContext& ctx, const std::string& path, const std::map<std::string, T>& values) {
+        Json out = Json::object();
+        for (const auto& [key, value] : values) {
+            out[key] = encode(ctx, childPath(path, key), value);
+        }
+        return out;
+    }
+
+    template <class T, std::size_t N>
+    Json encode(WriteContext& ctx, const std::string& path, const std::array<T, N>& values) {
+        Json out = Json::array();
+        for (std::size_t i = 0; i < N; ++i) {
+            out.push_back(encode(ctx, indexPath(path, i), values[i]));
+        }
+        return out;
+    }
+
+    /// Checks a finished document for values JSON cannot represent: non-finite
+    /// numbers and strings or member names that are not valid UTF-8.
+    std::optional<Error> checkRepresentable(const Json& document);
+
+    /// Dump to text; `indent` must already be validated.
+    Result<std::string> dumpDocument(const Json& document, int indent);
+
+    /// Validate WriteOptions shared by every format.
+    std::optional<Error> checkWriteOptions(const WriteOptions& options);
+
+    /// Root `meta.version` policy: an existing version is retained (lossless
+    /// editing); a missing one is set to `current`; with `allowDowngrade`, a
+    /// version newer than `current` is replaced by it.
+    void stampRootVersion(Json& document, std::int64_t current, bool allowDowngrade);
+
+    /// Check a stored schema version against the supported one.
+    std::optional<Error> checkVersion(const std::optional<Metadata>& metadata, std::int64_t supported, const std::string& path, bool allowDowngrade);
+
+}  // namespace kicad::detail

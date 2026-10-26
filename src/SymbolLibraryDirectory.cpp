@@ -15,11 +15,11 @@
 #include <variant>
 #include <vector>
 
-#include "detail/DocumentAccess.hpp"
-#include "detail/paths.hpp"
-#include "detail/reader.hpp"
-#include "detail/symbolLibraryMember.hpp"
-#include "kicad/kicad.hpp"
+#include "Detail/DocumentAccess.hpp"
+#include "Detail/Paths.hpp"
+#include "Detail/Reader.hpp"
+#include "Detail/SymbolLibraryMember.hpp"
+#include "KiCad/KiCad.hpp"
 
 namespace kicad {
 

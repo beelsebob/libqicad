@@ -6,7 +6,7 @@
 #include <string_view>
 #include <utility>
 
-#include "kicad/common.hpp"
+#include "KiCad/Common.hpp"
 
 namespace kicad {
 

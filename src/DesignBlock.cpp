@@ -16,15 +16,15 @@
 #include <utility>
 #include <vector>
 
-#include "detail/board.hpp"
-#include "detail/files.hpp"
-#include "detail/layout.hpp"
-#include "detail/paths.hpp"
-#include "detail/reader.hpp"
-#include "detail/unicode.hpp"
-#include "detail/writer.hpp"
-#include "kicad/DesignBlock.hpp"
-#include "kicad/kicad.hpp"
+#include "Detail/Board.hpp"
+#include "Detail/Files.hpp"
+#include "Detail/Layout.hpp"
+#include "Detail/Paths.hpp"
+#include "Detail/Reader.hpp"
+#include "Detail/Unicode.hpp"
+#include "Detail/Writer.hpp"
+#include "KiCad/DesignBlock.hpp"
+#include "KiCad/KiCad.hpp"
 
 namespace kicad {
     namespace {

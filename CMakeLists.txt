@@ -35,31 +35,31 @@ endif()
 # --- library ------------------------------------------------------------------
 
 add_library(kicad_rw
-    src/boardReader.cpp
-    src/boardWriter.cpp
-    src/customRulesDiagnostics.cpp
-    src/customRulesReader.cpp
-    src/customRulesWriter.cpp
+    src/BoardReader.cpp
+    src/BoardWriter.cpp
+    src/CustomRulesDiagnostics.cpp
+    src/CustomRulesReader.cpp
+    src/CustomRulesWriter.cpp
     src/DatabaseLibrary.cpp
     src/DesignBlock.cpp
-    src/drcExpression.cpp
+    src/DrcExpression.cpp
     src/FootprintLibrary.cpp
     src/LibraryTable.cpp
-    src/detail/files.cpp
-    src/detail/ImageResolution.cpp
-    src/detail/layout.cpp
-    src/detail/reader.cpp
-    src/detail/unicode.cpp
-    src/detail/writer.cpp
-    src/io.cpp
+    src/Detail/Files.cpp
+    src/Detail/ImageResolution.cpp
+    src/Detail/Layout.cpp
+    src/Detail/Reader.cpp
+    src/Detail/Unicode.cpp
+    src/Detail/Writer.cpp
+    src/Io.cpp
     src/Jobset.cpp
-    src/localStateReader.cpp
-    src/localStateWriter.cpp
-    src/projectReader.cpp
-    src/projectWriter.cpp
-    src/schematicReader.cpp
-    src/schematicWriter.cpp
-    src/sexpr.cpp
+    src/LocalStateReader.cpp
+    src/LocalStateWriter.cpp
+    src/ProjectReader.cpp
+    src/ProjectWriter.cpp
+    src/SchematicReader.cpp
+    src/SchematicWriter.cpp
+    src/Sexpr.cpp
     src/Unrecognized.cpp
     src/SymbolLibraryDirectory.cpp
     src/Uuid.cpp
@@ -130,11 +130,11 @@ install(FILES
 # --- tool and tests -----------------------------------------------------------
 
 if(KICAD_RW_BUILD_TOOLS)
-    add_executable(kicad_rw_tool tools/kicadRwTool.cpp)
+    add_executable(kicad_rw_tool Tools/KiCadRwTool.cpp)
     target_link_libraries(kicad_rw_tool PRIVATE kicad_rw::kicad_rw)
     kicad_rw_set_warnings(kicad_rw_tool)
 
-    add_executable(kicad_show tools/kicadShow.cpp)
+    add_executable(kicad_show Tools/KiCadShow.cpp)
     target_link_libraries(kicad_show PRIVATE kicad_rw::kicad_rw)
     kicad_rw_set_warnings(kicad_show)
     install(TARGETS kicad_show kicad_rw_tool RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
@@ -142,37 +142,37 @@ endif()
 
 if(KICAD_RW_BUILD_TESTS)
     enable_testing()
-    add_subdirectory(tests)
+    add_subdirectory(Tests)
     if(KICAD_RW_BUILD_TOOLS)
-        set(fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_pro)
+        set(fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_pro)
         add_test(NAME kicad_show_text COMMAND kicad_show ${fixture})
         set_tests_properties(kicad_show_text PROPERTIES PASS_REGULAR_EXPRESSION "Net class \"Default\"")
         add_test(NAME kicad_show_json COMMAND kicad_show --json ${fixture})
         set_tests_properties(kicad_show_json PROPERTIES PASS_REGULAR_EXPRESSION "\"net_settings\"")
-        set(board_fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_pcb)
+        set(board_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_pcb)
         add_test(NAME kicad_show_board COMMAND kicad_show ${board_fixture})
         set_tests_properties(kicad_show_board PROPERTIES PASS_REGULAR_EXPRESSION "Pad \"2\" \\(thru_hole circle\\)")
         add_test(NAME kicad_show_board_normalized COMMAND kicad_show --normalized ${board_fixture})
         set_tests_properties(kicad_show_board_normalized PROPERTIES PASS_REGULAR_EXPRESSION "\\(kicad_pcb")
         add_test(NAME kicad_rw_tool_board COMMAND kicad_rw_tool validate ${board_fixture}
-                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/legacy.kicad_pcb)
-        set(footprint_fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_mod)
+                 ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/legacy.kicad_pcb)
+        set(footprint_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_mod)
         add_test(NAME kicad_show_footprint COMMAND kicad_show ${footprint_fixture})
         set_tests_properties(kicad_show_footprint PROPERTIES PASS_REGULAR_EXPRESSION "Pad \"9\" \\(thru_hole circle\\)")
         add_test(NAME kicad_show_footprint_normalized COMMAND kicad_show --normalized ${footprint_fixture})
         set_tests_properties(kicad_show_footprint_normalized PROPERTIES PASS_REGULAR_EXPRESSION "\\(version 20260206\\)")
         add_test(NAME kicad_rw_tool_footprint COMMAND kicad_rw_tool validate ${footprint_fixture})
-        set(schematic_fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_sch)
+        set(schematic_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_sch)
         add_test(NAME kicad_show_schematic COMMAND kicad_show ${schematic_fixture})
         set_tests_properties(kicad_show_schematic PROPERTIES PASS_REGULAR_EXPRESSION "Library symbol \"Device:R\"")
         add_test(NAME kicad_rw_tool_schematic COMMAND kicad_rw_tool validate ${schematic_fixture})
-        set(symbol_fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_sym)
+        set(symbol_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_sym)
         add_test(NAME kicad_show_symbol_library COMMAND kicad_show ${symbol_fixture})
         set_tests_properties(kicad_show_symbol_library PROPERTIES PASS_REGULAR_EXPRESSION "Library symbol \"R_Small\"")
         add_test(NAME kicad_show_symbol_library_normalized COMMAND kicad_show --normalized ${symbol_fixture})
         set_tests_properties(kicad_show_symbol_library_normalized PROPERTIES PASS_REGULAR_EXPRESSION "\\(version 20261015\\)")
         add_test(NAME kicad_rw_tool_symbol_library COMMAND kicad_rw_tool validate ${symbol_fixture})
-        set(symbol_directory_fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_symdir)
+        set(symbol_directory_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_symdir)
         add_test(NAME kicad_show_symbol_library_directory COMMAND kicad_show ${symbol_directory_fixture})
         set_tests_properties(kicad_show_symbol_library_directory PROPERTIES PASS_REGULAR_EXPRESSION
                              "4 symbol\\(s\\) in 3 member\\(s\\)")
@@ -183,40 +183,40 @@ if(KICAD_RW_BUILD_TESTS)
         add_test(NAME kicad_rw_tool_symbol_library_directory COMMAND kicad_rw_tool validate ${symbol_directory_fixture})
         set_tests_properties(kicad_rw_tool_symbol_library_directory PROPERTIES PASS_REGULAR_EXPRESSION
                              "4 symbol\\(s\\) in 3 member\\(s\\)")
-        set(rules_fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_dru)
+        set(rules_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_dru)
         add_test(NAME kicad_show_custom_rules COMMAND kicad_show ${rules_fixture})
         set_tests_properties(kicad_show_custom_rules PROPERTIES PASS_REGULAR_EXPRESSION "Rule \"HV\"")
         add_test(NAME kicad_show_custom_rules_normalized COMMAND kicad_show --normalized ${rules_fixture})
         set_tests_properties(kicad_show_custom_rules_normalized PROPERTIES PASS_REGULAR_EXPRESSION "\\(version 2\\)")
         add_test(NAME kicad_rw_tool_custom_rules COMMAND kicad_rw_tool validate ${rules_fixture})
-        set(fp_table_fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/fp-lib-table)
+        set(fp_table_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/fp-lib-table)
         add_test(NAME kicad_show_fp_lib_table COMMAND kicad_show ${fp_table_fixture})
         set_tests_properties(kicad_show_fp_lib_table PROPERTIES PASS_REGULAR_EXPRESSION
                              "type: \"Table\" \\(nested table\\)")
         add_test(NAME kicad_show_fp_lib_table_normalized COMMAND kicad_show --normalized ${fp_table_fixture})
         set_tests_properties(kicad_show_fp_lib_table_normalized PROPERTIES PASS_REGULAR_EXPRESSION
                              "\\(name \"Connectors\"\\)\n +\\(type \"KiCad\"\\)")
-        set(sym_table_fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/sym-lib-table)
+        set(sym_table_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/sym-lib-table)
         add_test(NAME kicad_rw_tool_lib_tables COMMAND kicad_rw_tool validate ${fp_table_fixture} ${sym_table_fixture})
         add_test(NAME kicad_show_sym_lib_table COMMAND kicad_show ${sym_table_fixture})
         set_tests_properties(kicad_show_sym_lib_table PROPERTIES PASS_REGULAR_EXPRESSION "Library \"Unpacked\"")
-        set(worksheet_fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_wks)
+        set(worksheet_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_wks)
         add_test(NAME kicad_show_worksheet COMMAND kicad_show ${worksheet_fixture})
         set_tests_properties(kicad_show_worksheet PROPERTIES PASS_REGULAR_EXPRESSION "Polygon with 2 contour\\(s\\)")
         add_test(NAME kicad_show_worksheet_normalized COMMAND kicad_show --normalized
-                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/legacy.kicad_wks)
+                 ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/legacy.kicad_wks)
         set_tests_properties(kicad_show_worksheet_normalized PROPERTIES PASS_REGULAR_EXPRESSION
                              "\\(version 20231118\\)")
         add_test(NAME kicad_rw_tool_worksheet COMMAND kicad_rw_tool validate ${worksheet_fixture}
-                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/legacy.kicad_wks)
-        set(jobset_fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_jobset)
+                 ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/legacy.kicad_wks)
+        set(jobset_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_jobset)
         add_test(NAME kicad_show_jobset COMMAND kicad_show ${jobset_fixture})
         set_tests_properties(kicad_show_jobset PROPERTIES PASS_REGULAR_EXPRESSION
                              "runs: pcb_export_drill, pcb_export_gerbers")
         add_test(NAME kicad_show_jobset_normalized COMMAND kicad_show --normalized ${jobset_fixture})
         set_tests_properties(kicad_show_jobset_normalized PROPERTIES PASS_REGULAR_EXPRESSION "\"format\": \"zip\"")
         add_test(NAME kicad_rw_tool_jobset COMMAND kicad_rw_tool validate ${jobset_fixture})
-        set(dbl_fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_dbl)
+        set(dbl_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_dbl)
         add_test(NAME kicad_show_database_library COMMAND kicad_show ${dbl_fixture})
         set_tests_properties(kicad_show_database_library PROPERTIES PASS_REGULAR_EXPRESSION
                              "Field \"Footprint\" from column \"Footprints\" \\(ignored")
@@ -224,7 +224,7 @@ if(KICAD_RW_BUILD_TESTS)
         set_tests_properties(kicad_show_database_library_normalized PROPERTIES PASS_REGULAR_EXPRESSION
                              "\"timeout_seconds\": 5")
         add_test(NAME kicad_rw_tool_database_library COMMAND kicad_rw_tool validate ${dbl_fixture})
-        set(block_library_fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_blocks)
+        set(block_library_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_blocks)
         add_test(NAME kicad_show_design_block_library COMMAND kicad_show ${block_library_fixture})
         set_tests_properties(kicad_show_design_block_library PROPERTIES PASS_REGULAR_EXPRESSION
                              "\"Alpha\" = \"listed after Author\"")
@@ -236,7 +236,7 @@ if(KICAD_RW_BUILD_TESTS)
                  ${block_library_fixture}/Header_Pins.kicad_block)
         set_tests_properties(kicad_rw_tool_design_block_library PROPERTIES PASS_REGULAR_EXPRESSION
                              "OK \\(2 design block\\(s\\)\\)")
-        add_test(NAME kicad_show_wrong_type COMMAND kicad_show ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/full.kicad_prl)
+        add_test(NAME kicad_show_wrong_type COMMAND kicad_show ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_prl)
         set_tests_properties(kicad_show_wrong_type PROPERTIES WILL_FAIL TRUE)
     endif()
 endif()

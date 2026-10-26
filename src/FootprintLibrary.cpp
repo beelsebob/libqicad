@@ -12,9 +12,9 @@
 #include <utility>
 #include <vector>
 
-#include "detail/paths.hpp"
-#include "detail/reader.hpp"
-#include "kicad/kicad.hpp"
+#include "Detail/Paths.hpp"
+#include "Detail/Reader.hpp"
+#include "KiCad/KiCad.hpp"
 
 namespace kicad {
 

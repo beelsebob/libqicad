@@ -13,13 +13,13 @@
 #include <variant>
 #include <vector>
 
-#include "detail/files.hpp"
-#include "detail/layout.hpp"
-#include "detail/paths.hpp"
-#include "detail/reader.hpp"
-#include "detail/writer.hpp"
-#include "kicad/Jobset.hpp"
-#include "kicad/kicad.hpp"
+#include "Detail/Files.hpp"
+#include "Detail/Layout.hpp"
+#include "Detail/Paths.hpp"
+#include "Detail/Reader.hpp"
+#include "Detail/Writer.hpp"
+#include "KiCad/Jobset.hpp"
+#include "KiCad/KiCad.hpp"
 
 namespace kicad {
     namespace {

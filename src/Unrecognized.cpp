@@ -1,6 +1,6 @@
-#include "kicad/Unrecognized.hpp"
+#include "KiCad/Unrecognized.hpp"
 
-#include "detail/Unrecognized.hpp"
+#include "Detail/Unrecognized.hpp"
 
 namespace kicad {
 
