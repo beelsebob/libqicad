@@ -136,6 +136,9 @@ namespace kicad {
         std::vector<Error> diagnostics;
     };
 
+    using StringList = std::vector<std::string>;
+    using StringMap = std::map<std::string, std::string>;
+
     /// A JSON scalar whose exact kind (boolean, integer or real) is preserved.
     using Scalar = std::variant<bool, std::int64_t, double>;
 

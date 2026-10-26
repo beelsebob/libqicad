@@ -11,7 +11,6 @@
 #include <vector>
 
 #include "kicad/common.hpp"
-#include "kicad/project.hpp"
 #include "kicad/sexpr.hpp"
 
 namespace kicad {

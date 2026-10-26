@@ -22,6 +22,8 @@
 #include "kicad/custom_rules.hpp"
 #include "kicad/database_library.hpp"
 #include "kicad/design_block.hpp"
+#include "kicad/design_block_library.hpp"
+#include "kicad/footprint_file.hpp"
 #include "kicad/footprint_library.hpp"
 #include "kicad/jobset.hpp"
 #include "kicad/library_table.hpp"

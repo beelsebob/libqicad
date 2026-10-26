@@ -19,13 +19,10 @@
 // read whatever their names.
 #pragma once
 
-#include <filesystem>
-#include <string>
 #include <string_view>
 #include <vector>
 
-#include "kicad/board.hpp"
-#include "kicad/common.hpp"
+#include "kicad/footprint_library/members.hpp"
 
 namespace kicad {
 
@@ -46,37 +43,6 @@ namespace kicad {
     /// policy for new output, not a format rule: members are read whatever their
     /// names.
     [[nodiscard]] bool is_portable_footprint_item_name(std::string_view name) noexcept;
-
-    /// A member file of a footprint library, as listed (not yet read).
-    struct FootprintLibraryMember {
-        /// The item name: the file-name stem.
-        std::string name;
-        std::filesystem::path path;
-
-        friend bool operator==(const FootprintLibraryMember&, const FootprintLibraryMember&) = default;
-    };
-
-    /// A member that was read.
-    struct FootprintLibraryItem {
-        /// The item name: the file-name stem.  `file.footprint.lib_id` keeps the
-        /// name written in the record, which may differ; this one is the item's
-        /// identity, and the one written when the item is saved.
-        std::string name;
-        std::filesystem::path path;
-        FootprintFile file;
-
-        friend bool operator==(const FootprintLibraryItem&, const FootprintLibraryItem&) = default;
-    };
-
-    /// A member that could not be read (best-effort reading only).  It provides
-    /// no item: no other footprint stands in for it.
-    struct FootprintLibraryFailure {
-        std::string name;
-        std::filesystem::path path;
-        Error error;
-
-        friend bool operator==(const FootprintLibraryFailure&, const FootprintLibraryFailure&) = default;
-    };
 
     /// The contents of a footprint-library directory when it was read.
     struct FootprintLibrary {
