@@ -58,6 +58,10 @@ namespace kicad {
                 return "InvalidFileName";
             case ErrorCode::InvalidArgument:
                 return "InvalidArgument";
+            case ErrorCode::FontNotFound:
+                return "FontNotFound";
+            case ErrorCode::RenderingFailed:
+                return "RenderingFailed";
         }
         return "Unknown";
     }

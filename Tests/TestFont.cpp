@@ -1,0 +1,188 @@
+#include <cmath>
+#include <filesystem>
+#include <string>
+
+#include "KiCad/Drawing.hpp"
+#include "TestFramework.hpp"
+
+using kicad::ErrorCode;
+using kicad::Font;
+using kicad::Vector2d;
+
+namespace {
+
+    // The fonts in Tests/Data/fonts are made by Tools/GenerateTestFonts.py: a
+    // regular and a bold face of "KiCad RW Test" with 1000 units per em, an
+    // ascender of 800, a descender of -200 and a line height of 1200.
+    const std::filesystem::path fontDirectory = std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "fonts";
+
+    Font testFont(double height) {
+        Font font;
+        font.face = "KiCad RW Test";
+        font.height = height;
+        return font;
+    }
+
+}  // namespace
+
+#if KICAD_RW_TEST_FONTS
+
+namespace {
+
+    const std::filesystem::path regularFile = fontDirectory / "KiCadRWTest-Regular.ttf";
+
+    bool near(double a, double b) {
+        return std::abs(a - b) < 1e-9;
+    }
+
+    bool near(const Vector2d& size, double width, double height) {
+        return near(size.x(), width) && near(size.y(), height);
+    }
+
+}  // namespace
+
+TEST_CASE("measureText measures one line in millimetres") {
+    const auto size = testFont(2.0).measureText("AB", {fontDirectory}, false);
+    REQUIRE_OK(size);
+    // A (600) + B (700) wide and ascender (800) to descender (-200) tall, at 2 mm per 1000 units.
+    CHECK(near(*size, 2.6, 2.0));
+}
+
+TEST_CASE("measureText applies kerning") {
+    const auto size = testFont(1.0).measureText("AV", {fontDirectory}, false);
+    REQUIRE_OK(size);
+    CHECK(near(size->x(), 1.1));
+}
+
+TEST_CASE("measureText scales the em square to the font width and height") {
+    auto font = testFont(2.0);
+    font.width = 1.0;
+    const auto size = font.measureText("AB", {fontDirectory}, false);
+    REQUIRE_OK(size);
+    CHECK(near(*size, 1.3, 2.0));
+
+    font.height.reset();
+    const auto widthOnly = font.measureText("AB", {fontDirectory}, false);
+    REQUIRE_OK(widthOnly);
+    CHECK(near(*widthOnly, 1.3, 1.0));
+}
+
+TEST_CASE("measureText spaces lines by the line height and line spacing") {
+    auto font = testFont(1.0);
+    font.lineSpacing = 1.5;
+    const auto size = font.measureText("A\r\nBB", {fontDirectory}, false);
+    REQUIRE_OK(size);
+    // The widest line is BB (1400); the second baseline is 1.5 * 1200 below the first.
+    CHECK(near(*size, 1.4, 2.8));
+
+    const auto empty = testFont(1.0).measureText("", {fontDirectory}, false);
+    REQUIRE_OK(empty);
+    CHECK(near(*empty, 0.0, 1.0));
+}
+
+TEST_CASE("measureText picks the face closest to the style asked for") {
+    auto font = testFont(1.0);
+    font.bold = true;
+    const auto bold = font.measureText("AB", {fontDirectory}, false);
+    REQUIRE_OK(bold);
+    CHECK(near(bold->x(), 1.5));
+
+    // There is no italic face: the regular one stands in, unslanted.
+    font.bold = false;
+    font.italic = true;
+    const auto italic = font.measureText("AB", {fontDirectory}, false);
+    REQUIRE_OK(italic);
+    CHECK(near(italic->x(), 1.3));
+}
+
+TEST_CASE("measureText matches family and full names ignoring case") {
+    auto font = testFont(1.0);
+    font.face = "kicad rw TEST";
+    const auto family = font.measureText("AB", {fontDirectory}, false);
+    REQUIRE_OK(family);
+    CHECK(near(family->x(), 1.3));
+
+    font.face = "KiCad RW Test Bold";
+    const auto fullName = font.measureText("AB", {fontDirectory}, false);
+    REQUIRE_OK(fullName);
+    CHECK(near(fullName->x(), 1.5));
+}
+
+TEST_CASE("measureText searches the font paths in order") {
+    auto font = testFont(1.0);
+    font.bold = true;
+    // The regular file is listed first, so its face is used despite the bold one later.
+    const auto first = font.measureText("AB", {"/no/such/directory", regularFile, fontDirectory}, false);
+    REQUIRE_OK(first);
+    CHECK(near(first->x(), 1.3));
+
+    const auto directory = font.measureText("AB", {fontDirectory, regularFile}, false);
+    REQUIRE_OK(directory);
+    CHECK(near(directory->x(), 1.5));
+}
+
+TEST_CASE("measureText reports a face that cannot be found") {
+    auto font = testFont(1.0);
+    font.face = "No Such Font Face For kicad_rw";
+    const auto local = font.measureText("AB", {fontDirectory}, false);
+    REQUIRE(!local);
+    CHECK_EQ(local.error().code, ErrorCode::FontNotFound);
+
+    // Fontconfig substitutes another family, which is not taken for the one asked for.
+    const auto system = font.measureText("AB", {}, true);
+    REQUIRE(!system);
+    CHECK_EQ(system.error().code, ErrorCode::FontNotFound);
+
+    const auto nowhere = testFont(1.0).measureText("AB", {}, false);
+    REQUIRE(!nowhere);
+    CHECK_EQ(nowhere.error().code, ErrorCode::FontNotFound);
+}
+
+TEST_CASE("measureText reports a character the face has no glyph for") {
+    const auto size = testFont(1.0).measureText("AZ", {fontDirectory}, false);
+    REQUIRE(!size);
+    CHECK_EQ(size.error().code, ErrorCode::RenderingFailed);
+    CHECK(size.error().message.find("U+005A") != std::string::npos);
+
+    const auto nonAscii = testFont(1.0).measureText("A\xC3\xA9", {fontDirectory}, false);
+    REQUIRE(!nonAscii);
+    CHECK(nonAscii.error().message.find("U+00E9") != std::string::npos);
+}
+
+#else
+
+TEST_CASE("measureText fails without font support") {
+    const auto size = testFont(1.0).measureText("AB", {fontDirectory}, false);
+    REQUIRE(!size);
+    CHECK_EQ(size.error().code, ErrorCode::RenderingFailed);
+}
+
+#endif
+
+TEST_CASE("measureText refuses stroke fonts, missing sizes and invalid text") {
+    Font stroke;
+    stroke.height = 1.0;
+    const auto noFace = stroke.measureText("AB", {fontDirectory}, false);
+    REQUIRE(!noFace);
+    CHECK_EQ(noFace.error().code, ErrorCode::InvalidArgument);
+
+    stroke.face = "KiCad Font";
+    const auto kicadFont = stroke.measureText("AB", {fontDirectory}, false);
+    REQUIRE(!kicadFont);
+    CHECK_EQ(kicadFont.error().code, ErrorCode::InvalidArgument);
+
+    auto font = testFont(1.0);
+    font.height.reset();
+    const auto noSize = font.measureText("AB", {fontDirectory}, false);
+    REQUIRE(!noSize);
+    CHECK_EQ(noSize.error().code, ErrorCode::InvalidArgument);
+
+    font.height = -1.0;
+    const auto negative = font.measureText("AB", {fontDirectory}, false);
+    REQUIRE(!negative);
+    CHECK_EQ(negative.error().code, ErrorCode::InvalidArgument);
+
+    const auto invalid = testFont(1.0).measureText("A\xFF", {fontDirectory}, false);
+    REQUIRE(!invalid);
+    CHECK_EQ(invalid.error().code, ErrorCode::InvalidEncoding);
+}

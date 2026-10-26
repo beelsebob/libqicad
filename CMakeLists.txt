@@ -10,6 +10,7 @@ option(KICAD_RW_BUILD_TOOLS "Build the kicad_rw command-line tool" ${PROJECT_IS_
 option(KICAD_RW_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(KICAD_RW_FETCH_JSON "Download nlohmann_json if it is not installed" ON)
 option(KICAD_RW_WITH_JPEG "Read JPEG image resolution with libjpeg (schematic image-scale upgrades)" ON)
+option(KICAD_RW_WITH_FONTS "Measure outline-font text with FreeType, HarfBuzz and Fontconfig" ON)
 
 # --- dependencies -------------------------------------------------------------
 
@@ -32,6 +33,20 @@ if(KICAD_RW_WITH_JPEG)
     find_package(JPEG REQUIRED)
 endif()
 
+# Finding outline fonts and measuring text in them.
+if(KICAD_RW_WITH_FONTS)
+    find_package(Freetype REQUIRED)
+    find_package(Fontconfig REQUIRED)
+    find_package(harfbuzz CONFIG QUIET)
+    if(TARGET harfbuzz::harfbuzz)
+        set(KICAD_RW_HARFBUZZ_TARGET harfbuzz::harfbuzz)
+    else()
+        find_package(PkgConfig REQUIRED)
+        pkg_check_modules(harfbuzz REQUIRED IMPORTED_TARGET harfbuzz)
+        set(KICAD_RW_HARFBUZZ_TARGET PkgConfig::harfbuzz)
+    endif()
+endif()
+
 # --- library ------------------------------------------------------------------
 
 add_library(kicad_rw
@@ -43,6 +58,7 @@ add_library(kicad_rw
     src/DatabaseLibrary.cpp
     src/DesignBlock.cpp
     src/DRCExpression.cpp
+    src/Font.cpp
     src/FootprintLibrary.cpp
     src/LibraryTable.cpp
     src/Detail/Files.cpp
@@ -84,6 +100,10 @@ target_compile_definitions(kicad_rw PRIVATE KICAD_RW_VERSION="${PROJECT_VERSION}
 if(KICAD_RW_WITH_JPEG)
     target_link_libraries(kicad_rw PRIVATE JPEG::JPEG)
     target_compile_definitions(kicad_rw PRIVATE KICAD_RW_WITH_JPEG=1)
+endif()
+if(KICAD_RW_WITH_FONTS)
+    target_link_libraries(kicad_rw PRIVATE Freetype::Freetype Fontconfig::Fontconfig ${KICAD_RW_HARFBUZZ_TARGET})
+    target_compile_definitions(kicad_rw PRIVATE KICAD_RW_WITH_FONTS=1)
 endif()
 
 function(kicad_rw_set_warnings target)

@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <string>
@@ -88,6 +89,34 @@ namespace kicad {
         std::optional<bool> italic;
         std::optional<Color4f> color;
         Extra extra;
+
+        /// The size of `text` when set in this font's outline face, in
+        /// millimetres: its width in x and its height in y.
+        ///
+        /// The face named `face` is looked for first in `fontPaths`, in order
+        /// (each a font file, or a directory searched with its subdirectories),
+        /// then, when `useSystemFonts` is set, among the fonts installed on the
+        /// system (through Fontconfig).  Of the faces with that family or full
+        /// name in the first place that has any, the one closest to `bold` and
+        /// `italic` is used; a regular face stands in for a missing bold or
+        /// italic one, and is measured as it is.
+        ///
+        /// The face's em square is `height` tall and `width` wide (either stands
+        /// in for the other when absent).  Lines, separated by `\n`, are laid out
+        /// with HarfBuzz (so kerning applies) and are the face's line height
+        /// times `lineSpacing` (by default 1) apart.  The width is the advance of
+        /// the widest line, and the height runs from the face's ascender above
+        /// the first line's baseline to its descender below the last line's.
+        ///
+        /// Fails with ErrorCode::FontNotFound when no face of that name is
+        /// found; ErrorCode::InvalidArgument for a stroke font (no face, `KiCad
+        /// Font` or `Default Font`) or a font with no positive size;
+        /// ErrorCode::InvalidEncoding when `text` is not valid UTF-8; and
+        /// ErrorCode::RenderingFailed when the face found cannot be read or is
+        /// not an outline font, when it has no glyph for a character of `text`,
+        /// or when this library was built without font support.
+        [[nodiscard]] Result<Vector2d> measureText(const std::string& text, const std::vector<std::filesystem::path>& fontPaths = {},
+                                                   bool useSystemFonts = true) const;
 
         friend bool operator==(const Font&, const Font&) = default;
     };

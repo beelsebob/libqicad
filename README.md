@@ -42,7 +42,8 @@ comment line is kept the same way, as a `kicad::Comment`.
 Requires CMake ≥ 3.25, a C++23 compiler with `<expected>`, nlohmann_json ≥ 3.11
 (found with `find_package`, or downloaded when `KICAD_RW_FETCH_JSON=ON`), libpng
 and libjpeg (used only to read image resolution when old schematics are
-upgraded).
+upgraded), and FreeType, HarfBuzz and Fontconfig (used only by
+`Font::measureText`).
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -54,7 +55,8 @@ cmake --build build && ctest --test-dir build
 
 Options: `KICAD_RW_BUILD_TESTS`, `KICAD_RW_BUILD_TOOLS`, `KICAD_RW_WARNINGS_AS_ERRORS`,
 `KICAD_RW_FETCH_JSON`, `KICAD_RW_WITH_JPEG` (default on; when off, JPEG images in
-old schematics keep their stored scale). The library installs a CMake package:
+old schematics keep their stored scale), `KICAD_RW_WITH_FONTS` (default on; when
+off, `Font::measureText` fails with `RenderingFailed`). The library installs a CMake package:
 `find_package(kicad_rw)` → `kicad_rw::kicad_rw`.
 
 ## Usage

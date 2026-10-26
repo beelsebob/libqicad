@@ -53,6 +53,8 @@ namespace kicad {
         InvalidEncoding,       ///< A string or member name is not valid UTF-8.
         InvalidFileName,       ///< A path does not carry the extension the file type requires.
         InvalidArgument,       ///< An option or argument passed to the library is not valid.
+        FontNotFound,          ///< No font with the requested face name could be found.
+        RenderingFailed,       ///< Text could not be laid out in a font (a missing glyph, an unreadable font, ...).
     };
 
     /// Stable, human-readable name of an error code (e.g. "TypeMismatch").
