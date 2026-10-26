@@ -67,7 +67,9 @@ if (!project) {
     std::println("{}: {}", toString(project.error().code), project.error().message);
     return;
 }
-if (const std::optional<project::NetSettings>& netSettings = project->netSettings()) {
+
+const std::optional<project::NetSettings>& netSettings = project->netSettings();
+if (netSettings) {
     for (const project::NetClass& netClass : netSettings->classes) {
         std::println("{} clearance={}", netClass.name, netClass.clearance.value_or(0.0));
     }
@@ -78,7 +80,9 @@ if (!textVariables) {
     textVariables.emplace();
 }
 (*textVariables)["REV"] = "C";
-if (Result<void> written = project->write("board.kicad_pro"); !written) {
+
+Result<void> written = project->write("board.kicad_pro");
+if (!written) {
     // written.error()
 }
 ```
