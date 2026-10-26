@@ -1,5 +1,5 @@
 // The footprint associations and pin-to-pad maps of library symbols.  The
-// conventions of schematic.hpp apply.
+// conventions of Schematic.hpp apply.
 #pragma once
 
 #include <optional>

@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "kicad/common.hpp"
-#include "kicad/customRules/constraint.hpp"
+#include "kicad/customRules/Constraint.hpp"
 
 namespace kicad::customRules {
 

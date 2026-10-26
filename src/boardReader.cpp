@@ -13,13 +13,13 @@
 #include <utility>
 #include <vector>
 
+#include "detail/DocumentAccess.hpp"
+#include "detail/ImageResolution.hpp"
+#include "detail/Unrecognized.hpp"
 #include "detail/board.hpp"
-#include "detail/documentAccess.hpp"
-#include "detail/imageResolution.hpp"
 #include "detail/reader.hpp"
 #include "detail/sexprBind.hpp"
-#include "detail/unrecognized.hpp"
-#include "kicad/board.hpp"
+#include "kicad/Board.hpp"
 
 namespace kicad::detail::pcb {
 

@@ -1,5 +1,5 @@
 // Resolution of global and project library tables into the libraries an
-// application sees.  The conventions of libraryTable.hpp apply.
+// application sees.  The conventions of LibraryTable.hpp apply.
 #pragma once
 
 #include <filesystem>
@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "kicad/common.hpp"
-#include "kicad/libraryTable/row.hpp"
+#include "kicad/libraryTable/Row.hpp"
 #include "kicad/libraryTable/variables.hpp"
 
 namespace kicad::libraryTable {

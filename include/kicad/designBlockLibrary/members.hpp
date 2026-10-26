@@ -1,13 +1,13 @@
 // The members of a design-block library directory.  The conventions of
-// designBlockLibrary.hpp apply.
+// DesignBlockLibrary.hpp apply.
 #pragma once
 
 #include <filesystem>
 #include <string>
 #include <vector>
 
+#include "kicad/DesignBlock.hpp"
 #include "kicad/common.hpp"
-#include "kicad/designBlock.hpp"
 #include "kicad/designBlock/reading.hpp"
 
 namespace kicad::designBlockLibrary {

@@ -5,8 +5,8 @@
 #include <utility>
 
 #include "detail/reader.hpp"
+#include "kicad/LocalState.hpp"
 #include "kicad/kicad.hpp"
-#include "kicad/localState.hpp"
 
 namespace kicad {
     namespace {

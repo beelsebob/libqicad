@@ -1,5 +1,5 @@
 // The database connection and cache policy of a database library descriptor.
-// The conventions of databaseLibrary.hpp apply.
+// The conventions of DatabaseLibrary.hpp apply.
 #pragma once
 
 #include <cstdint>

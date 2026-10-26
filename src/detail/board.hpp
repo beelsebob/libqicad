@@ -10,7 +10,7 @@
 #include "detail/reader.hpp"
 #include "detail/sexpr.hpp"
 #include "detail/sexprBind.hpp"
-#include "kicad/board.hpp"
+#include "kicad/Board.hpp"
 
 namespace kicad::detail::pcb {
 

@@ -1,4 +1,4 @@
-// Parts of symbol definitions (kicad::Symbol).  The conventions of schematic.hpp apply.
+// Parts of symbol definitions (kicad::Symbol).  The conventions of Schematic.hpp apply.
 #pragma once
 
 #include <cstdint>
@@ -8,15 +8,15 @@
 #include <variant>
 #include <vector>
 
+#include "kicad/Unrecognized.hpp"
 #include "kicad/common.hpp"
 #include "kicad/drawing.hpp"
 #include "kicad/embeddedFiles.hpp"
+#include "kicad/schematic/Graphic.hpp"
+#include "kicad/schematic/LibPin.hpp"
+#include "kicad/schematic/Property.hpp"
+#include "kicad/schematic/Text.hpp"
 #include "kicad/schematic/footprintAssociation.hpp"
-#include "kicad/schematic/graphic.hpp"
-#include "kicad/schematic/libPin.hpp"
-#include "kicad/schematic/property.hpp"
-#include "kicad/schematic/text.hpp"
-#include "kicad/unrecognized.hpp"
 
 namespace kicad::schematic {
 

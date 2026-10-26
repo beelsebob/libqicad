@@ -1,11 +1,11 @@
-// The job and output entries of a jobset.  The conventions of jobset.hpp apply.
+// The job and output entries of a jobset.  The conventions of Jobset.hpp apply.
 #pragma once
 
 #include <variant>
 
-#include "kicad/jobset/job.hpp"
-#include "kicad/jobset/keptRecord.hpp"
-#include "kicad/jobset/output.hpp"
+#include "kicad/jobset/Job.hpp"
+#include "kicad/jobset/KeptRecord.hpp"
+#include "kicad/jobset/Output.hpp"
 
 namespace kicad::jobset {
 

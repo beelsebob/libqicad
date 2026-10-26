@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-#include "detail/documentAccess.hpp"
+#include "detail/DocumentAccess.hpp"
 #include "kicad/common.hpp"
 
 namespace kicad::detail {

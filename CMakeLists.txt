@@ -40,19 +40,19 @@ add_library(kicad_rw
     src/customRulesDiagnostics.cpp
     src/customRulesReader.cpp
     src/customRulesWriter.cpp
-    src/databaseLibrary.cpp
-    src/designBlock.cpp
+    src/DatabaseLibrary.cpp
+    src/DesignBlock.cpp
     src/drcExpression.cpp
-    src/footprintLibrary.cpp
-    src/libraryTable.cpp
+    src/FootprintLibrary.cpp
+    src/LibraryTable.cpp
     src/detail/files.cpp
-    src/detail/imageResolution.cpp
+    src/detail/ImageResolution.cpp
     src/detail/layout.cpp
     src/detail/reader.cpp
     src/detail/unicode.cpp
     src/detail/writer.cpp
     src/io.cpp
-    src/jobset.cpp
+    src/Jobset.cpp
     src/localStateReader.cpp
     src/localStateWriter.cpp
     src/projectReader.cpp
@@ -60,10 +60,10 @@ add_library(kicad_rw
     src/schematicReader.cpp
     src/schematicWriter.cpp
     src/sexpr.cpp
-    src/unrecognized.cpp
-    src/symbolLibraryDirectory.cpp
-    src/uuid.cpp
-    src/worksheet.cpp)
+    src/Unrecognized.cpp
+    src/SymbolLibraryDirectory.cpp
+    src/Uuid.cpp
+    src/Worksheet.cpp)
 add_library(kicad_rw::kicad_rw ALIAS kicad_rw)
 
 target_compile_features(kicad_rw PUBLIC cxx_std_23)

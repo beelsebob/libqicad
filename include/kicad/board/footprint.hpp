@@ -1,4 +1,4 @@
-// Footprints, on a board or in a footprint file.  The conventions of board.hpp
+// Footprints, on a board or in a footprint file.  The conventions of Board.hpp
 // apply.
 #pragma once
 
@@ -8,21 +8,21 @@
 #include <variant>
 #include <vector>
 
-#include "kicad/board/dimension.hpp"
-#include "kicad/board/footprintText.hpp"
-#include "kicad/board/footprintVariant.hpp"
-#include "kicad/board/graphic.hpp"
-#include "kicad/board/image.hpp"
+#include "kicad/Unrecognized.hpp"
+#include "kicad/board/Dimension.hpp"
+#include "kicad/board/FootprintText.hpp"
+#include "kicad/board/FootprintVariant.hpp"
+#include "kicad/board/Graphic.hpp"
+#include "kicad/board/Image.hpp"
+#include "kicad/board/Pad.hpp"
+#include "kicad/board/ReferencePoint.hpp"
+#include "kicad/board/Table.hpp"
+#include "kicad/board/Text.hpp"
+#include "kicad/board/Zone.hpp"
 #include "kicad/board/model3d.hpp"
-#include "kicad/board/pad.hpp"
-#include "kicad/board/referencePoint.hpp"
-#include "kicad/board/table.hpp"
-#include "kicad/board/text.hpp"
-#include "kicad/board/zone.hpp"
 #include "kicad/common.hpp"
 #include "kicad/drawing.hpp"
 #include "kicad/embeddedFiles.hpp"
-#include "kicad/unrecognized.hpp"
 
 namespace kicad::board {
 

@@ -1,4 +1,4 @@
-// The board layer table.  The conventions of board.hpp apply.
+// The board layer table.  The conventions of Board.hpp apply.
 #pragma once
 
 #include <cstdint>

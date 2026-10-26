@@ -6,9 +6,9 @@
 #include <string>
 #include <variant>
 
+#include "kicad/Unrecognized.hpp"
 #include "kicad/common.hpp"
 #include "kicad/drawing.hpp"
-#include "kicad/unrecognized.hpp"
 
 namespace kicad {
 

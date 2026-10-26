@@ -11,8 +11,8 @@
 #include <vector>
 
 #include "detail/files.hpp"
+#include "kicad/SymbolLibrary.hpp"
 #include "kicad/common.hpp"
-#include "kicad/symbolLibrary.hpp"
 
 namespace kicad::detail {
 

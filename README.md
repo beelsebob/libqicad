@@ -31,7 +31,7 @@ API, which deals only in typed structs. Value types shared by these formats
 files) are in `kicad/drawing.hpp` and `kicad/embeddedFiles.hpp`. A form the
 library does not type is held as an opaque `kicad::Unrecognized` (its keyword
 and its text are readable) and a `#` comment line as `kicad::Comment`
-(`kicad/unrecognized.hpp`); both are written back as they were read.
+(`kicad/Unrecognized.hpp`); both are written back as they were read.
 
 ## Building
 

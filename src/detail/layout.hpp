@@ -63,7 +63,7 @@ namespace kicad::detail::layout {
     };
 
     /// The library tables' S-expressions have a lexical profile of their own (see
-    /// libraryTable.cpp), so their span trees come from their own lexer.
+    /// LibraryTable.cpp), so their span trees come from their own lexer.
     enum class Syntax {
         Sexpr,
         Json,

@@ -6,8 +6,8 @@
 #include <variant>
 
 #include "detail/writer.hpp"
+#include "kicad/Project.hpp"
 #include "kicad/kicad.hpp"
-#include "kicad/project.hpp"
 
 // Encoders live in kicad::detail (the namespace of WriteContext) so that the
 // container templates in writer.hpp find them through argument-dependent

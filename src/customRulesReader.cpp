@@ -13,9 +13,9 @@
 #include <utility>
 #include <vector>
 
+#include "detail/Unrecognized.hpp"
 #include "detail/customRules.hpp"
 #include "detail/sexprBind.hpp"
-#include "detail/unrecognized.hpp"
 
 namespace kicad {
 

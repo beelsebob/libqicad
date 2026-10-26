@@ -7,11 +7,11 @@
 #include <variant>
 #include <vector>
 
+#include "detail/Unrecognized.hpp"
 #include "detail/schematic.hpp"
 #include "detail/sexprEncode.hpp"
-#include "detail/unrecognized.hpp"
-#include "kicad/schematic.hpp"
-#include "kicad/symbolLibrary.hpp"
+#include "kicad/Schematic.hpp"
+#include "kicad/SymbolLibrary.hpp"
 
 namespace kicad::detail::sch {
 

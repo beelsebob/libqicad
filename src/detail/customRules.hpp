@@ -9,7 +9,7 @@
 
 #include "detail/reader.hpp"
 #include "detail/sexpr.hpp"
-#include "kicad/customRules.hpp"
+#include "kicad/CustomRules.hpp"
 
 namespace kicad::detail::dru {
 

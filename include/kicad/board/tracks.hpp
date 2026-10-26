@@ -1,4 +1,4 @@
-// Routed tracks (segments and arcs) and vias.  The conventions of board.hpp
+// Routed tracks (segments and arcs) and vias.  The conventions of Board.hpp
 // apply.
 #pragma once
 

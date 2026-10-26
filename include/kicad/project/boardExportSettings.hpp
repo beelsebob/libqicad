@@ -1,5 +1,5 @@
 // Board export settings of the project file (`board.ipc2581`,
-// `board.idf_export`).  The conventions of project.hpp apply.
+// `board.idf_export`).  The conventions of Project.hpp apply.
 #pragma once
 
 #include <cstdint>

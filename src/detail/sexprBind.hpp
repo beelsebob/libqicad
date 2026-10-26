@@ -16,9 +16,9 @@
 #include <utility>
 #include <vector>
 
+#include "detail/Unrecognized.hpp"
 #include "detail/reader.hpp"
 #include "detail/sexpr.hpp"
-#include "detail/unrecognized.hpp"
 #include "kicad/drawing.hpp"
 #include "kicad/embeddedFiles.hpp"
 

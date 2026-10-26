@@ -1,12 +1,12 @@
 // The members of a footprint library directory.  The conventions of
-// footprintLibrary.hpp apply.
+// FootprintLibrary.hpp apply.
 #pragma once
 
 #include <filesystem>
 #include <string>
 
+#include "kicad/Footprint.hpp"
 #include "kicad/common.hpp"
-#include "kicad/footprint.hpp"
 
 namespace kicad::footprintLibrary {
 

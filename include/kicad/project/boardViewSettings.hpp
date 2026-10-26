@@ -1,5 +1,5 @@
 // Saved board views of the project file: layer presets, viewports and layer
-// pairs.  The conventions of project.hpp apply.
+// pairs.  The conventions of Project.hpp apply.
 #pragma once
 
 #include <array>

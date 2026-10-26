@@ -9,8 +9,8 @@
 #include <vector>
 
 #include "detail/reader.hpp"
+#include "kicad/Project.hpp"
 #include "kicad/kicad.hpp"
-#include "kicad/project.hpp"
 
 namespace kicad {
     namespace {

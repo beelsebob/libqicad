@@ -1,5 +1,5 @@
 // Board nets: the net table and the net references of board objects.  The
-// conventions of board.hpp apply.
+// conventions of Board.hpp apply.
 #pragma once
 
 #include <cstdint>

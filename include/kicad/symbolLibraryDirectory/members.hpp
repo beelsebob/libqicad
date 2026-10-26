@@ -1,13 +1,13 @@
 // The member files of a symbol-library directory.  The conventions of
-// symbolLibraryDirectory.hpp apply.
+// SymbolLibraryDirectory.hpp apply.
 #pragma once
 
 #include <filesystem>
 #include <optional>
 #include <string>
 
+#include "kicad/SymbolLibrary.hpp"
 #include "kicad/common.hpp"
-#include "kicad/symbolLibrary.hpp"
 
 namespace kicad::symbolLibraryDirectory {
 

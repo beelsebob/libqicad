@@ -9,8 +9,8 @@
 
 #include "detail/sexpr.hpp"
 #include "detail/sexprBind.hpp"
-#include "kicad/schematic.hpp"
-#include "kicad/symbolLibrary.hpp"
+#include "kicad/Schematic.hpp"
+#include "kicad/SymbolLibrary.hpp"
 
 namespace kicad::detail::sch {
 

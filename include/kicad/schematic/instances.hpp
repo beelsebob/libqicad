@@ -1,4 +1,4 @@
-// Symbol and sheet instance data.  The conventions of schematic.hpp apply.
+// Symbol and sheet instance data.  The conventions of Schematic.hpp apply.
 #pragma once
 
 #include <cstdint>

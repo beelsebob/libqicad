@@ -1,5 +1,5 @@
 // What design-block reading is asked for, and what it could not use.  The
-// conventions of designBlock.hpp apply.
+// conventions of DesignBlock.hpp apply.
 #pragma once
 
 #include <string_view>

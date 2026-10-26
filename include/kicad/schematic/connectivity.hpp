@@ -1,5 +1,5 @@
 // Schematic connectivity: wires, buses, junctions, no-connect markers, bus
-// entries, bus aliases and net chains.  The conventions of schematic.hpp apply.
+// entries, bus aliases and net chains.  The conventions of Schematic.hpp apply.
 #pragma once
 
 #include <optional>

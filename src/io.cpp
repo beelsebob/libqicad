@@ -8,9 +8,10 @@
 #include <system_error>
 #include <utility>
 
+#include "detail/DocumentAccess.hpp"
+#include "detail/Unrecognized.hpp"
 #include "detail/board.hpp"
 #include "detail/customRules.hpp"
-#include "detail/documentAccess.hpp"
 #include "detail/files.hpp"
 #include "detail/layout.hpp"
 #include "detail/paths.hpp"
@@ -18,7 +19,6 @@
 #include "detail/schematic.hpp"
 #include "detail/sexprIo.hpp"
 #include "detail/symbolLibraryMember.hpp"
-#include "detail/unrecognized.hpp"
 #include "detail/writer.hpp"
 #include "kicad/kicad.hpp"
 

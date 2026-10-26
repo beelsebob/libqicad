@@ -1,5 +1,5 @@
 // Worksheet lines, rectangles, polygons and bitmaps.  The conventions of
-// worksheet.hpp apply.
+// Worksheet.hpp apply.
 #pragma once
 
 #include <cstdint>
@@ -7,8 +7,8 @@
 #include <vector>
 
 #include "kicad/drawing.hpp"
-#include "kicad/worksheet/coordinate.hpp"
-#include "kicad/worksheet/itemBase.hpp"
+#include "kicad/worksheet/Coordinate.hpp"
+#include "kicad/worksheet/ItemBase.hpp"
 
 namespace kicad::worksheet {
 

@@ -5,13 +5,13 @@
 #include <vector>
 
 #include "detail/sexpr.hpp"
-#include "kicad/board.hpp"
-#include "kicad/customRules.hpp"
-#include "kicad/footprint.hpp"
+#include "kicad/Board.hpp"
+#include "kicad/CustomRules.hpp"
+#include "kicad/Footprint.hpp"
+#include "kicad/Schematic.hpp"
+#include "kicad/SymbolLibrary.hpp"
+#include "kicad/Worksheet.hpp"
 #include "kicad/kicad.hpp"
-#include "kicad/schematic.hpp"
-#include "kicad/symbolLibrary.hpp"
-#include "kicad/worksheet.hpp"
 
 namespace kicad {
 

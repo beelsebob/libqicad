@@ -12,13 +12,13 @@
 #include <utility>
 #include <vector>
 
-#include "detail/documentAccess.hpp"
-#include "detail/imageResolution.hpp"
+#include "detail/DocumentAccess.hpp"
+#include "detail/ImageResolution.hpp"
+#include "detail/Unrecognized.hpp"
 #include "detail/schematic.hpp"
 #include "detail/sexprBind.hpp"
-#include "detail/unrecognized.hpp"
-#include "kicad/schematic.hpp"
-#include "kicad/symbolLibrary.hpp"
+#include "kicad/Schematic.hpp"
+#include "kicad/SymbolLibrary.hpp"
 
 namespace kicad {
 

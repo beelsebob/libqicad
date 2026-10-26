@@ -1,5 +1,5 @@
 // General board settings and board-level properties.  The conventions of
-// board.hpp apply.
+// Board.hpp apply.
 #pragma once
 
 #include <optional>

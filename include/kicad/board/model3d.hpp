@@ -1,5 +1,5 @@
 // 3D models of footprints: external model files and typed (extruded)
-// bodies.  The conventions of board.hpp apply.
+// bodies.  The conventions of Board.hpp apply.
 #pragma once
 
 #include <optional>

@@ -4,8 +4,8 @@
 #include <vector>
 
 #include "detail/writer.hpp"
+#include "kicad/LocalState.hpp"
 #include "kicad/kicad.hpp"
-#include "kicad/localState.hpp"
 
 // See projectWriter.cpp for why encoders live in kicad::detail.
 namespace kicad::detail {

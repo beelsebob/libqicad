@@ -7,7 +7,7 @@
 #include <variant>
 #include <vector>
 
-#include "kicad/customRules.hpp"
+#include "kicad/CustomRules.hpp"
 
 namespace kicad {
 
