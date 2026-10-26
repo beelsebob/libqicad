@@ -422,7 +422,7 @@ TEST_CASE("design block: strict and best-effort reading of bad blocks") {
     REQUIRE(badBoard != nullptr);
     REQUIRE(badBoard->problems.size() == 1);
     CHECK_EQ(badBoard->problems[0].part, Part::Board);
-    CHECK_EQ(kicad::designBlock::toString(badBoard->problems[0].part), std::string_view("board"));
+    CHECK_EQ(kicad::designBlock::to_string(badBoard->problems[0].part), std::string_view("board"));
     CHECK(badBoard->hasBoard);
     CHECK(!badBoard->block.board().has_value());
     CHECK(badBoard->block.schematic().has_value());

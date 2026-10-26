@@ -18,7 +18,7 @@ namespace {
         }
         if (result.error().code != code) {
             test::fail(__FILE__, __LINE__,
-                       "wrong code " + std::string(kicad::toString(result.error().code)) + " (" + result.error().message + ") for: " + text);
+                       "wrong code " + std::string(kicad::to_string(result.error().code)) + " (" + result.error().message + ") for: " + text);
         }
         if (!result.error().message.starts_with(path + ":")) {
             test::fail(__FILE__, __LINE__, "wrong location in \"" + result.error().message + "\", expected " + path);

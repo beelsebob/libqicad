@@ -15,7 +15,7 @@ namespace kicad::jobset {
         Archive,  ///< "archive": package each selected job's output tree into a ZIP archive.
     };
 
-    [[nodiscard]] std::string_view toString(OutputType type) noexcept;
+    [[nodiscard]] std::string_view to_string(OutputType type) noexcept;
 
     /// One `outputs[]` record of a known type.
     struct Output {

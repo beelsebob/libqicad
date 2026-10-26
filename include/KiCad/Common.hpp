@@ -56,7 +56,7 @@ namespace kicad {
     };
 
     /// Stable, human-readable name of an error code (e.g. "TypeMismatch").
-    [[nodiscard]] std::string_view toString(ErrorCode code) noexcept;
+    [[nodiscard]] std::string_view to_string(ErrorCode code) noexcept;
 
     /// An error: what kind of problem occurred and a detailed description.
     struct Error {
@@ -195,7 +195,7 @@ namespace kicad {
         Error,    ///< "error"
     };
 
-    [[nodiscard]] std::string_view toString(Severity severity) noexcept;
+    [[nodiscard]] std::string_view to_string(Severity severity) noexcept;
 
     /// The program that produced an S-expression document: `(generator NAME)`
     /// and, in formats that have it, `(generator_version VERSION)`.

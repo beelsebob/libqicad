@@ -26,7 +26,7 @@ namespace kicad {
 
     // --- vocabulary ----------------------------------------------------------------
 
-    std::string_view toString(ErrorCode code) noexcept {
+    std::string_view to_string(ErrorCode code) noexcept {
         switch (code) {
             case ErrorCode::IoError:
                 return "IoError";
@@ -62,7 +62,7 @@ namespace kicad {
         return "Unknown";
     }
 
-    std::string_view toString(Severity severity) noexcept {
+    std::string_view to_string(Severity severity) noexcept {
         switch (severity) {
             case Severity::Ignore:
                 return "ignore";
@@ -74,7 +74,7 @@ namespace kicad {
         return "";
     }
 
-    std::string_view project::toString(project::ConditionKind kind) noexcept {
+    std::string_view project::to_string(project::ConditionKind kind) noexcept {
         switch (kind) {
             case project::ConditionKind::Reference:
                 return "REFERENCE";
@@ -95,7 +95,7 @@ namespace kicad {
     }
 
     std::string project::ComponentClassCondition::key() const {
-        std::string out(toString(kind));
+        std::string out(to_string(kind));
         if (!suffix.empty()) {
             out.push_back('-');
             out += suffix;

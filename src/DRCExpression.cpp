@@ -771,7 +771,7 @@ namespace kicad {
         };
         if (kind == customRules::QuantityKind::Unitless) {
             if (info->usesUnits) {
-                return reject(std::string(toString(type)) + " is unitless; its values cannot use units");
+                return reject(std::string(to_string(type)) + " is unitless; its values cannot use units");
             }
             return info;
         }
@@ -806,7 +806,7 @@ namespace kicad {
         if (kind != customRules::QuantityKind::Unitless && d == customRules::Dimension::None) {
             out.emplace_back("the value has no unit; give every dimensional operand an explicit unit");
         } else if (length && d != customRules::Dimension::Length && !(kind == customRules::QuantityKind::LengthOrTime && d == customRules::Dimension::Time)) {
-            out.push_back("the value is " + std::string(dimensionName(d)) + ", but " + std::string(toString(type)) + " is " +
+            out.push_back("the value is " + std::string(dimensionName(d)) + ", but " + std::string(to_string(type)) + " is " +
                           (kind == customRules::QuantityKind::LengthOrTime ? "a length or a time" : "a length"));
         }
         return out;

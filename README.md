@@ -37,7 +37,7 @@ and its text are readable) and a `#` comment line as `kicad::Comment`
 elements of arithmetic type `T` with element access by index or by name (`x()`
 … `w()`, `r()` … `a()`, `red()` … `alpha()`), scalar and piecewise arithmetic,
 dot and cross products, magnitude, normalising, angles, hashing and
-`toString`, and the common `Vector2f` … `Vector4d`, `Point2f` … `Point4d`,
+`to_string`, and the common `Vector2f` … `Vector4d`, `Point2f` … `Point4d`,
 `Color3u8` … `Color4f` aliases.
 
 ## Building
@@ -67,7 +67,7 @@ old schematics keep their stored scale). The library installs a CMake package:
 
 auto project = kicad::Project::read("board.kicad_pro");      // Result<Project>
 if (!project) {
-    std::println("{}: {}", kicad::toString(project.error().code), project.error().message);
+    std::println("{}: {}", kicad::to_string(project.error().code), project.error().message);
     return;
 }
 for (const auto& cls : project->netSettings()->classes.value_or({}))

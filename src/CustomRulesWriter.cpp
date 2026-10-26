@@ -104,7 +104,7 @@ namespace kicad::detail::dru {
                     out.add(std::move(*c));
                 }
                 if (rule.severity) {
-                    out.add(List("severity").symbol(std::string(toString(*rule.severity))));
+                    out.add(List("severity").symbol(std::string(to_string(*rule.severity))));
                 }
                 for (const auto& n : rule.extra) {
                     out.add(nodeOf(n));
@@ -113,7 +113,7 @@ namespace kicad::detail::dru {
             }
 
             Result<List> constraint(const customRules::Constraint& c, const std::string& path) {
-                const std::string type(toString(c.type));
+                const std::string type(to_string(c.type));
                 if (type.empty()) {
                     return std::unexpected(Error{ErrorCode::InvalidValue, path + ": the constraint type has no spelling"});
                 }
@@ -172,11 +172,11 @@ namespace kicad::detail::dru {
                         if (!c.zoneConnection) {
                             return std::unexpected(Error{ErrorCode::MissingRequiredField, tpath + ": the connection style is missing"});
                         }
-                        out.symbol(std::string(toString(*c.zoneConnection)));
+                        out.symbol(std::string(to_string(*c.zoneConnection)));
                         break;
                     case customRules::ConstraintType::Disallow:
                         for (const auto kind : c.disallow) {
-                            out.symbol(std::string(toString(kind)));
+                            out.symbol(std::string(to_string(kind)));
                         }
                         break;
                     case customRules::ConstraintType::Assertion:

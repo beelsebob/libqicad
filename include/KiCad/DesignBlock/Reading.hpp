@@ -16,7 +16,7 @@ namespace kicad::designBlock {
         Board,      ///< `NAME.kicad_pcb`.
     };
 
-    [[nodiscard]] std::string_view toString(Part part) noexcept;
+    [[nodiscard]] std::string_view to_string(Part part) noexcept;
 
     /// Something best-effort reading could not use.  The message names the file.
     struct Problem {

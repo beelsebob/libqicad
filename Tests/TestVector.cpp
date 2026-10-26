@@ -170,7 +170,7 @@ TEST_CASE("vector: equality, hashing and text") {
     CHECK_EQ(set.size(), std::size_t{2});
     CHECK_EQ(std::hash<Vector2f>{}(Vector2f(1, 2)), std::hash<Vector2f>{}(Vector2f(1, 2)));
 
-    CHECK_EQ(kicad::toString(Vector3f(1, 2.5f, -3)), std::string("(1, 2.5, -3)"));
-    CHECK_EQ(kicad::toString(Color4u8(255, 0, 128, 7)), std::string("(255, 0, 128, 7)"));  // numbers, not characters
-    CHECK_EQ(kicad::toString(Vector<1, int>(5)), std::string("(5)"));
+    CHECK_EQ(kicad::to_string(Vector3f(1, 2.5f, -3)), std::string("(1, 2.5, -3)"));
+    CHECK_EQ(kicad::to_string(Color4u8(255, 0, 128, 7)), std::string("(255, 0, 128, 7)"));  // numbers, not characters
+    CHECK_EQ(kicad::to_string(Vector<1, int>(5)), std::string("(5)"));
 }

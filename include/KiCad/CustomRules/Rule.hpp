@@ -35,7 +35,7 @@ namespace kicad::customRules {
         Ignore,
         Exclusion
     };
-    [[nodiscard]] std::string_view toString(Severity value) noexcept;
+    [[nodiscard]] std::string_view to_string(Severity value) noexcept;
 
     /// `(rule NAME CLAUSE ...)`.  The name is a diagnostic label, not an
     /// identifier (duplicates are allowed).  A missing condition means the rule

@@ -63,7 +63,7 @@ namespace {
         if (result.error().code != code || result.error().message.find(fragment) == std::string::npos) {
             test::fail(
                 __FILE__, __LINE__,
-                "unexpected error " + std::string(kicad::toString(result.error().code)) + ": " + result.error().message + " (wanted \"" + fragment + "\")");
+                "unexpected error " + std::string(kicad::to_string(result.error().code)) + ": " + result.error().message + " (wanted \"" + fragment + "\")");
         }
     }
 

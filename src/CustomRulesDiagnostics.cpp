@@ -52,7 +52,7 @@ namespace kicad {
                     expression(path + "/condition", *rule.condition);
                 }
                 for (std::size_t i = 0; i < rule.constraints.size(); ++i) {
-                    constraint(rule.constraints[i], path + "/constraint[" + std::to_string(i) + "] " + std::string(toString(rule.constraints[i].type)));
+                    constraint(rule.constraints[i], path + "/constraint[" + std::to_string(i) + "] " + std::string(to_string(rule.constraints[i].type)));
                 }
             }
 
@@ -78,7 +78,7 @@ namespace kicad {
                     }
                     const std::string vpath = path + "/" + name;
                     if (!used) {
-                        add(vpath, "(" + std::string(name) + " ...) is not used by " + std::string(toString(c.type)));
+                        add(vpath, "(" + std::string(name) + " ...) is not used by " + std::string(to_string(c.type)));
                     }
                     if (const auto info = customRules::analyzeValue(**value)) {
                         for (const auto& d : customRules::valueDiagnostics(c.type, *info)) {

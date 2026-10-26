@@ -26,7 +26,7 @@ namespace kicad::project {
         SheetName,       ///< "SHEET_NAME"
     };
 
-    [[nodiscard]] std::string_view toString(ConditionKind kind) noexcept;
+    [[nodiscard]] std::string_view to_string(ConditionKind kind) noexcept;
 
     /// One member of an assignment's `conditions` object.  The member name is
     /// the kind, optionally followed by "-" and a decimal suffix used to

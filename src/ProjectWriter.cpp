@@ -265,7 +265,7 @@ namespace kicad::detail {
         for (const auto& condition : conditions) {
             const std::string key = condition.key();
             const std::string itemPath = childPath(path, key);
-            if (toString(condition.kind).empty()) {
+            if (to_string(condition.kind).empty()) {
                 ctx.fail(ErrorCode::InvalidValue, path, "condition kind enumerator has no JSON representation");
                 continue;
             }

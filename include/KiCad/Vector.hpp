@@ -385,7 +385,7 @@ namespace kicad {
     /// `(x, y, ...)`.  Integer elements are written as numbers, 8-bit ones
     /// included; floating-point ones in their shortest exact form.
     template <std::size_t N, class T>
-    [[nodiscard]] std::string toString(const Vector<N, T>& v) {
+    [[nodiscard]] std::string to_string(const Vector<N, T>& v) {
         std::string out = "(";
         for (std::size_t i = 0; i < N; ++i) {
             if (i != 0) {

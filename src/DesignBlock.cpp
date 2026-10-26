@@ -316,7 +316,7 @@ namespace kicad {
                 if (presence(path) != Presence::Other) {
                     continue;
                 }
-                Error error{ErrorCode::IoError, quoted(path) + ": not a regular file, so it cannot be the design block's " + std::string(toString(part))};
+                Error error{ErrorCode::IoError, quoted(path) + ": not a regular file, so it cannot be the design block's " + std::string(to_string(part))};
                 if (!problem(part, error)) {
                     return std::unexpected(std::move(error));
                 }
@@ -535,7 +535,7 @@ namespace kicad {
         return portabilityKey(a) == portabilityKey(b);
     }
 
-    std::string_view designBlock::toString(designBlock::Part part) noexcept {
+    std::string_view designBlock::to_string(designBlock::Part part) noexcept {
         switch (part) {
             case designBlock::Part::Directory:
                 return "directory";
