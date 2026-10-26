@@ -57,6 +57,11 @@ old schematics keep their stored scale). The library installs a CMake package:
 
 ## Usage
 
+Each file type is represented by a class (`Project`, `Board`, `Schematic`,
+...) that provides accessors to get at the various things stored in that file.
+A project file, for example, is read, inspected, edited and written back like
+this:
+
 ```cpp
 #include <KiCad/KiCad.hpp>
 
@@ -99,33 +104,6 @@ for (const board::Item& item : board->items()) {
 }
 // ...and forms the library does not type are kicad::Unrecognized items.
 ```
-
-Each document type (`Board`, `Schematic`, `Project`, ...), and the top-level
-`Footprint` and `Symbol` (the definitions: a footprint's pads and graphics, a
-symbol's body, pins and fields), is a class whose members are reached through
-accessors: `board.items()` gives a reference to
-edit in place, and `board.setItems(...)` replaces the member. `Board`,
-`Schematic`, `Footprint`, `SymbolLibrary` and `CustomRules` derive from
-`KiCadFile`, which holds the `#` comment lines before and after the file's
-content (`leadingComments()`, `trailingComments()`). A
-default-constructed document is a new one, ready to be written: `Board()`,
-`SymbolLibrary()` and `Worksheet()` are at the current format version with this
-library as the generator (`Generator::currentLibKiCadRw`: `kicad_rw` and its
-version), `Schematic()` also has a fresh root UUID, `Project()` and
-`LocalState()` hold what a minimal writer emits, and `Footprint(name)` and
-`LibraryTable(kind)` take what a new one needs. The structs inside them
-(`board::Pad`, `schematic::SymbolBody`, ...) stay plain aggregates, among them
-the placed forms: `board::FootprintInstance` (a board's copy of a footprint and
-its placement), `schematic::SymbolInstance` (a symbol placed on a sheet,
-naming its definition) and `schematic::SymbolSheetInstance` (a placed
-symbol's annotation in one use of its sheet).
-
-Members kept only for older files are set apart, so that code using them says
-so: a document's are behind `_legacy()` (`project._legacy().sheets()`,
-`schematic._legacy().symbolInstances()`, `library._legacy().host()`), and a
-plain struct's are in its `_legacy` member (`pad._legacy.dieDelayLength`,
-`net._legacy.code`, `settings._legacy.libraryDirectory`). They are read and written back
-as the format requires, but new code should not create them.
 
 ### Command-line tools
 
