@@ -150,8 +150,8 @@ namespace kicad::detail::pcb {
                     }
                     if (layer.size) {
                         List size("size");
-                        num(size, layer.size->width);
-                        num(size, layer.size->height);
+                        num(size, layer.size->x());
+                        num(size, layer.size->y());
                         entry.add(std::move(size));
                     }
                     optPoint(entry, "offset", layer.offset);
@@ -188,8 +188,8 @@ namespace kicad::detail::pcb {
                 }
                 if (p.size) {
                     List s("size");
-                    num(s, p.size->width);
-                    num(s, p.size->height);
+                    num(s, p.size->x());
+                    num(s, p.size->y());
                     l.add(std::move(s));
                 }
                 if (p.drill) {
@@ -456,16 +456,16 @@ namespace kicad::detail::pcb {
                     return instance;
                 }
                 const board::FootprintTransform t = *instance.transform;
-                if (t.scale != Point{1.0, 1.0}) {
+                if (t.scale != Point2d{1.0, 1.0}) {
                     fail(ErrorCode::ConversionRefused, what + " has a non-unit transform scale, which (at X Y [ANGLE]) placement cannot express");
                     return instance;
                 }
-                if (t.translate == Point{} && t.rotate == 0.0) {
+                if (t.translate == Point2d{} && t.rotate == 0.0) {
                     return instance;  // the frames coincide
                 }
-                const auto boardPoint = [&t](const Point& p) {
-                    const Point turned = rotate(p, Point{}, t.rotate);
-                    return Point{turned.x + t.translate.x, turned.y + t.translate.y};
+                const auto boardPoint = [&t](const Point2d& p) {
+                    const Point2d turned = rotate(p, Point2d{}, t.rotate);
+                    return Point2d{turned.x() + t.translate.x(), turned.y() + t.translate.y()};
                 };
                 // An outline record other than `xy` or `arc` cannot be mapped: such a
                 // zone is held in the legacy frame when the footprint was read so.
@@ -477,7 +477,7 @@ namespace kicad::detail::pcb {
                 };
                 const auto toBoard = [&](std::vector<PathElement>& points) {
                     for (auto& e : points) {
-                        if (auto* p = std::get_if<Point>(&e)) {
+                        if (auto* p = std::get_if<Point2d>(&e)) {
                             *p = boardPoint(*p);
                         } else if (auto* arc = std::get_if<PathArc>(&e)) {
                             *arc = PathArc{boardPoint(arc->start), boardPoint(arc->mid), boardPoint(arc->end)};
@@ -513,8 +513,8 @@ namespace kicad::detail::pcb {
                             toBoard(polygon.points);
                         }
                     } else if (auto* point = std::get_if<board::ReferencePoint>(&item)) {
-                        const Point turned = rotate(point->at, Point{}, t.rotate);
-                        point->at = Point{turned.x + t.translate.x, turned.y + t.translate.y};
+                        const Point2d turned = rotate(point->at, Point2d{}, t.rotate);
+                        point->at = Point2d{turned.x() + t.translate.x(), turned.y() + t.translate.y()};
                     } else if (std::holds_alternative<board::TextBox>(item) && !keptFrame) {
                         fail(ErrorCode::ConversionRefused, what + " contains (fp_text_box ...), whose frame under (at ...) placement is not specified");
                     }
@@ -542,7 +542,7 @@ namespace kicad::detail::pcb {
                 uuid(l, instance.uuid);
                 if (instance.transform) {
                     const auto& t = *instance.transform;
-                    l.add(placement(Placement{t.translate.x, t.translate.y, t.rotate == 0.0 ? std::optional<double>{} : std::optional<double>{t.rotate}}));
+                    l.add(placement(Placement{t.translate.x(), t.translate.y(), t.rotate == 0.0 ? std::optional<double>{} : std::optional<double>{t.rotate}}));
                 }
                 optBool(l, "locked", instance.locked);
                 optBool(l, "placed", instance.placed);
@@ -667,11 +667,11 @@ namespace kicad::detail::pcb {
                 }
             }
 
-            List vector3(std::string head, const board::Vector3& v) {
+            List vector3(std::string head, const Vector3d& v) {
                 List xyz("xyz");
-                num(xyz, v.x);
-                num(xyz, v.y);
-                num(xyz, v.z);
+                num(xyz, v.x());
+                num(xyz, v.y());
+                num(xyz, v.z());
                 List l(std::move(head));
                 l.add(std::move(xyz));
                 return l;

@@ -113,7 +113,7 @@ TEST_CASE("worksheet: full fixture is read") {
     CHECK_EQ(w.version(), 20231118);
     CHECK((w.generator() == kicad::Generator{.name = "pl_editor", .version = "8.0"}));
     CHECK_EQ(w.setup().lineWidth, 0.15);
-    CHECK_EQ(w.setup().textSize.width, 1.5);
+    CHECK_EQ(w.setup().textSize.x(), 1.5);
     REQUIRE(w.items().size() == 10);
 
     const auto& border = item<kicad::worksheet::Rectangle>(w, 0);
@@ -128,12 +128,12 @@ TEST_CASE("worksheet: full fixture is read") {
     CHECK_EQ(title.text, std::string("${TITLE}"));
     CHECK(title.font.face == std::optional<std::string>("KiCad Font"));
     REQUIRE(title.font.size);
-    CHECK_EQ(title.font.size->width, 2.0);
+    CHECK_EQ(title.font.size->x(), 2.0);
     CHECK(title.font.lineWidth == std::optional<double>(0.4));
     CHECK(title.font.bold);
     CHECK(title.font.italic);
     REQUIRE(title.font.color);
-    CHECK_EQ(title.font.color->b, 132);
+    CHECK_EQ(title.font.color->b(), 132);
     CHECK(title.horizontal == kicad::HorizontalJustify::Center);
     CHECK(title.vertical == kicad::VerticalJustify::Top);
     CHECK(title.rotation == std::optional<double>(90.0));
@@ -152,7 +152,7 @@ TEST_CASE("worksheet: full fixture is read") {
     CHECK(logo.rotation == std::optional<double>(15.0));
     REQUIRE(logo.contours.size() == 2);
     CHECK_EQ(logo.contours[0].size(), std::size_t{3});
-    CHECK(logo.contours[1][2] == (kicad::Point{2, 2}));
+    CHECK(logo.contours[1][2] == (kicad::Point2d{2, 2}));
 
     const auto& image = item<kicad::worksheet::Bitmap>(w, 9);
     CHECK(image.scale == std::optional<double>(2.0));
@@ -251,7 +251,7 @@ TEST_CASE("worksheet: setup defaults and comments") {
     REQUIRE_OK(parsed);
     CHECK_EQ(parsed->setup().leftMargin, 5.0);
     CHECK_EQ(parsed->setup().rightMargin, 10.0);
-    CHECK_EQ(parsed->setup().textSize.height, 1.5);
+    CHECK_EQ(parsed->setup().textSize.y(), 1.5);
     CHECK_EQ(parsed->setup().lineWidth, 0.0);
     CHECK(parsed->setup().extra.empty());
     CHECK(!parsed->generator());
@@ -440,14 +440,14 @@ TEST_CASE("worksheet: repeated members: the last one wins") {
     // Setup records anywhere apply in order, setting by setting.
     CHECK_EQ(w.setup().leftMargin, 8.0);
     CHECK_EQ(w.setup().rightMargin, 7.0);
-    CHECK_EQ(w.setup().textSize.width, 2.0);
+    CHECK_EQ(w.setup().textSize.x(), 2.0);
     const auto& line = item<kicad::worksheet::Line>(w, 0);
     CHECK_EQ(line.name, std::string("two"));
     CHECK(line.start == (kicad::worksheet::Coordinate{1, 1, Anchor::LeftTop}));
     CHECK(line.repeat == std::optional<std::int64_t>(4));
     const auto& text = item<kicad::worksheet::Text>(w, 1);
     CHECK_EQ(text.text, std::string("%T"));  // the last version is the current one
-    CHECK(text.font.size == (std::optional<kicad::Size>(kicad::Size{3, 3})));
+    CHECK(text.font.size == (std::optional<kicad::Vector2d>(kicad::Vector2d{3, 3})));
     CHECK(text.font.lineWidth == std::optional<double>(0.2));
     CHECK(text.font.bold);
     CHECK(text.font.italic);
@@ -527,7 +527,7 @@ TEST_CASE("worksheet: a new worksheet is written canonically") {
     kicad::worksheet::Text t;
     t.text = "Line one\nLine \"two\"";
     t.position = kicad::worksheet::Coordinate{5, 6, Anchor::LeftTop};
-    t.font.size = kicad::Size{2, 1};
+    t.font.size = kicad::Vector2d{2, 1};
     w.items().emplace_back(t);
     kicad::worksheet::Line l;
     l.name = "edge";
@@ -573,14 +573,14 @@ TEST_CASE("worksheet: coordinates resolve against the margins") {
     setup.topMargin = 20;
     setup.rightMargin = 30;
     setup.bottomMargin = 40;
-    const kicad::Size page{297, 210};
-    using kicad::Point;
+    const kicad::Vector2d page{297, 210};
+    using kicad::Point2d;
     using C = kicad::worksheet::Coordinate;
-    CHECK(kicad::worksheet::resolveCoordinate(C{1, 2, Anchor::LeftTop}, setup, page) == (Point{11, 22}));
-    CHECK(kicad::worksheet::resolveCoordinate(C{1, 2, Anchor::RightTop}, setup, page) == (Point{266, 22}));
-    CHECK(kicad::worksheet::resolveCoordinate(C{1, 2, Anchor::LeftBottom}, setup, page) == (Point{11, 168}));
-    CHECK(kicad::worksheet::resolveCoordinate(C{1, 2}, setup, page) == (Point{266, 168}));
-    CHECK(kicad::worksheet::resolveCoordinate(C{1, 2}, setup, page, 3, 2, 1) == (Point{260, 165}));
+    CHECK(kicad::worksheet::resolveCoordinate(C{1, 2, Anchor::LeftTop}, setup, page) == (Point2d{11, 22}));
+    CHECK(kicad::worksheet::resolveCoordinate(C{1, 2, Anchor::RightTop}, setup, page) == (Point2d{266, 22}));
+    CHECK(kicad::worksheet::resolveCoordinate(C{1, 2, Anchor::LeftBottom}, setup, page) == (Point2d{11, 168}));
+    CHECK(kicad::worksheet::resolveCoordinate(C{1, 2}, setup, page) == (Point2d{266, 168}));
+    CHECK(kicad::worksheet::resolveCoordinate(C{1, 2}, setup, page, 3, 2, 1) == (Point2d{260, 165}));
 }
 
 // --- files ---------------------------------------------------------------------------------

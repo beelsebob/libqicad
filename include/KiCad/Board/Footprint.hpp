@@ -29,9 +29,9 @@ namespace kicad::board {
     /// `(transform (translate X Y) (rotate DEGREES) (scale SX SY))`.  Child
     /// geometry is in the footprint's own coordinate system.
     struct FootprintTransform {
-        Point translate;
+        Point2d translate;
         double rotate = 0.0;
-        Point scale{1.0, 1.0};
+        Point2d scale{1.0, 1.0};
 
         friend bool operator==(const FootprintTransform&, const FootprintTransform&) = default;
     };

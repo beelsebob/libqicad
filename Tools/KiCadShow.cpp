@@ -86,16 +86,16 @@ namespace {
         return std::format("{} (undefined)", static_cast<std::int64_t>(v));
     }
 
-    std::string fmt(const kicad::Point& p) {
-        return std::format("({}, {})", fmt(p.x), fmt(p.y));
+    std::string fmt(const kicad::Point2d& p) {
+        return std::format("({}, {})", fmt(p.x()), fmt(p.y()));
     }
 
     std::string fmt(const kicad::Placement& p) {
         return std::format("({}, {}){}", fmt(p.x), fmt(p.y), p.angle ? std::format(" rotated {}°", fmt(*p.angle)) : "");
     }
 
-    std::string fmt(const kicad::board::Vector3& v) {
-        return std::format("({}, {}, {})", v.x, v.y, v.z);
+    std::string fmt(const kicad::Vector3d& v) {
+        return std::format("({}, {}, {})", v.x(), v.y(), v.z());
     }
 
     std::string fmt(const kicad::board::ChamferCorners& c) {
@@ -116,16 +116,12 @@ namespace {
         return n._legacy.code ? std::format("code {} (unresolved legacy reference)", *n._legacy.code) : fmt(n.name);
     }
 
-    std::string fmt(const kicad::Size& v) {
-        return std::format("{} x {}", fmt(v.width), fmt(v.height));
-    }
-
     std::string fmt(const kicad::Margins& m) {
         return std::format("{} {} {} {}", fmt(m.left), fmt(m.top), fmt(m.right), fmt(m.bottom));
     }
 
-    std::string fmt(const kicad::Color& c) {
-        return std::format("rgba({}, {}, {}, {})", c.r, c.g, c.b, fmt(c.a));
+    std::string fmt(const kicad::Color4f& c) {
+        return std::format("rgba({}, {}, {}, {})", c.r(), c.g(), c.b(), fmt(c.a()));
     }
 
     std::string fmt(const kicad::Unrecognized& u) {
@@ -1145,7 +1141,7 @@ namespace {
         p.section(std::format("Pad {} ({} {})", fmt(pad.number), nameOf(types, pad.type), nameOf(shapes, pad.shape)), [&] {
             p.field("at", pad.at);
             if (pad.size) {
-                p.line(std::format("size: {} x {} mm", fmt(pad.size->width), fmt(pad.size->height)));
+                p.line(std::format("size: {} x {} mm", fmt(pad.size->x()), fmt(pad.size->y())));
             }
             if (pad.drill) {
                 if (pad.drill->oval) {
@@ -1224,7 +1220,9 @@ namespace {
                         if (layer.shape) {
                             p.line("shape: " + nameOf(shapes, *layer.shape));
                         }
-                        p.field("size", layer.size);
+                        if (layer.size) {
+                            p.line(std::format("size: {} x {}", fmt(layer.size->x()), fmt(layer.size->y())));
+                        }
                         p.field("offset", layer.offset);
                         p.field("rect_delta", layer.rectangleDelta);
                         p.field("roundrect_rratio", layer.roundrectRratio);
@@ -1680,7 +1678,7 @@ namespace {
 
     template <class Box>
     void showBox(Printer& p, const Box& b) {
-        p.line(std::format("at: {}, size {} x {} mm", fmt(b.at), fmt(b.size.width), fmt(b.size.height)));
+        p.line(std::format("at: {}, size {} x {} mm", fmt(b.at), fmt(b.size.x()), fmt(b.size.y())));
         p.field("exclude_from_sim", b.excludeFromSimulation);
         if (b.margins) {
             p.line(std::format("margins: {} {} {} {} mm", fmt(b.margins->left), fmt(b.margins->top), fmt(b.margins->right), fmt(b.margins->bottom)));
@@ -2038,7 +2036,7 @@ namespace {
                             p.section(std::format("Sheet {} -> {}", v.sheetName() ? fmt(*v.sheetName()) : "(unnamed)",
                                                   v.sheetFile() ? fmt(*v.sheetFile()) : "(no file)"),
                                       [&] {
-                                          p.line(std::format("at {} size {} x {} mm", fmt(v.at), fmt(v.size.width), fmt(v.size.height)));
+                                          p.line(std::format("at {} size {} x {} mm", fmt(v.at), fmt(v.size.x()), fmt(v.size.y())));
                                           showAssemblyFlags(p, v);
                                           p.field("fields_autoplaced", v.fieldsAutoplaced);
                                           showStroke(p, v.stroke);
@@ -2333,7 +2331,7 @@ namespace {
             p.field("generator", w.generator());
             p.section("Setup", [&] {
                 const auto& s = w.setup();
-                p.line(std::format("text size: {} x {} mm", fmt(s.textSize.width), fmt(s.textSize.height)));
+                p.line(std::format("text size: {} x {} mm", fmt(s.textSize.x()), fmt(s.textSize.y())));
                 p.line(std::format("line width: {} mm, text line width: {} mm", fmt(s.lineWidth), fmt(s.textLineWidth)));
                 p.line(std::format("margins: left {}, right {}, top {}, bottom {} mm", fmt(s.leftMargin), fmt(s.rightMargin), fmt(s.topMargin),
                                    fmt(s.bottomMargin)));
@@ -2360,7 +2358,7 @@ namespace {
                                 p.field("position", v.position);
                                 p.field("font face", v.font.face);
                                 if (v.font.size) {
-                                    p.line(std::format("font size: {} x {} mm", fmt(v.font.size->width), fmt(v.font.size->height)));
+                                    p.line(std::format("font size: {} x {} mm", fmt(v.font.size->x()), fmt(v.font.size->y())));
                                 }
                                 p.field("font line width", v.font.lineWidth, "mm");
                                 if (v.font.bold || v.font.italic) {

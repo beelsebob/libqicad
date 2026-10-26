@@ -98,8 +98,8 @@ namespace kicad::board {
         std::optional<ViaProtection> plugging;
         std::optional<bool> capping;
         std::optional<bool> filling;
-        std::optional<Point> auxiliaryAxisOrigin;
-        std::optional<Point> gridOrigin;
+        std::optional<Point2d> auxiliaryAxisOrigin;
+        std::optional<Point2d> gridOrigin;
         Extra extra;
 
         friend bool operator==(const Setup&, const Setup&) = default;

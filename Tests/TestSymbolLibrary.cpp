@@ -167,7 +167,7 @@ TEST_CASE("symbol library: full fixture parses with typed values") {
     CHECK(graphics[1].endShape->style == kicad::LineEndingStyle::Circle);
     CHECK(graphics[1].stroke->type == kicad::StrokeType::Dash);
     CHECK(graphics[2].shape == kicad::schematic::Shape::Arc);
-    CHECK((*graphics[2].mid == kicad::Point{1, 0}));
+    CHECK((*graphics[2].mid == kicad::Point2d{1, 0}));
     CHECK(graphics[3].fill->type == kicad::schematic::FillType::Color);
     CHECK(graphics[4].shape == kicad::schematic::Shape::Bezier);
     CHECK(graphics[5].shape == kicad::schematic::Shape::Ellipse);
@@ -489,7 +489,7 @@ TEST_CASE("symbol library: older files are converted on read") {
     REQUIRE_OK(box);
     const auto tb = all_of<kicad::schematic::TextBox>(body(symbol(*box, "A"), 0).items).at(0);
     CHECK((tb.at == kicad::Placement{1, 2, 0.0}));
-    CHECK((tb.size == kicad::Size{3, 4}));
+    CHECK((tb.size == kicad::Vector2d{3, 4}));
 
     // Field ids are ignored at every version and never written.
     const std::string ids = "(symbol \"A\" (property \"Reference\" \"U\" (id 0) (at 0 0 0)))";
@@ -591,29 +591,29 @@ TEST_CASE("symbol library: legacy arcs are converted to start/mid/end") {
     // The sweep from E to S is 270 degrees, so S to E is used: the quarter arc.
     const auto quarter = legacyArcUpgrade(legacyArc("1 0", "0 1", "0 0"));
     CHECK(quarter.shape == kicad::schematic::Shape::Arc);
-    CHECK((*quarter.start == kicad::Point{1, 0}));
-    CHECK((*quarter.mid == kicad::Point{0.707107, 0.707107}));  // rounded to 1e-6 mm
-    CHECK((*quarter.end == kicad::Point{0, 1}));
+    CHECK((*quarter.start == kicad::Point2d{1, 0}));
+    CHECK((*quarter.mid == kicad::Point2d{0.707107, 0.707107}));  // rounded to 1e-6 mm
+    CHECK((*quarter.end == kicad::Point2d{0, 1}));
     CHECK(!quarter.radius);
     // The sweep from E to S is 90 degrees: the same quarter arc.
-    CHECK((*legacyArcUpgrade(legacyArc("0 1", "1 0", "0 0")).mid == kicad::Point{0.707107, 0.707107}));
+    CHECK((*legacyArcUpgrade(legacyArc("0 1", "1 0", "0 0")).mid == kicad::Point2d{0.707107, 0.707107}));
     // Exactly 180 degrees: E to S in the positive direction.
-    CHECK((*legacyArcUpgrade(legacyArc("-1 0", "1 0", "0 0")).mid == kicad::Point{0, 1}));
-    CHECK((*legacyArcUpgrade(legacyArc("1 0", "-1 0", "0 0")).mid == kicad::Point{0, -1}));
+    CHECK((*legacyArcUpgrade(legacyArc("-1 0", "1 0", "0 0")).mid == kicad::Point2d{0, 1}));
+    CHECK((*legacyArcUpgrade(legacyArc("1 0", "-1 0", "0 0")).mid == kicad::Point2d{0, -1}));
     // Off the origin; length and angles play no part.
     CHECK((*legacyArcUpgrade("(arc (start 12 10) (end 10 12) (radius (at 10 10) (length 99) (angles 180 0)) "
                              "(stroke (width 0) (type default)))")
-                .mid == kicad::Point{11.414214, 11.414214}));
+                .mid == kicad::Point2d{11.414214, 11.414214}));
     // From 20211014 the modern form is required.
     expectError(library("(symbol \"A\" (symbol \"A_1_1\" " + legacyArc("1 0", "0 1", "0 0") + "))", "20211014"), ErrorCode::InvalidValue, "radius");
 
     // The radius is |CE|; the radii are not compared.
-    CHECK((*legacyArcUpgrade(legacyArc("1 0", "0 2", "0 0")).mid == kicad::Point{1.414214, 1.414214}));
+    CHECK((*legacyArcUpgrade(legacyArc("1 0", "0 2", "0 0")).mid == kicad::Point2d{1.414214, 1.414214}));
     // Coordinates are rounded to 1e-6 mm first.
     const auto rounded = legacyArcUpgrade(legacyArc("1.0000004 0", "0 1.0000004", "0.0000001 0"));
-    CHECK((*rounded.start == kicad::Point{1, 0}));
-    CHECK((*rounded.end == kicad::Point{0, 1}));
-    CHECK((*rounded.mid == kicad::Point{0.707107, 0.707107}));
+    CHECK((*rounded.start == kicad::Point2d{1, 0}));
+    CHECK((*rounded.end == kicad::Point2d{0, 1}));
+    CHECK((*rounded.mid == kicad::Point2d{0.707107, 0.707107}));
 
     // A degenerate construction is kept and blocks writing: no sweep, S or
     // E at the centre, or a missing endpoint.
@@ -905,7 +905,7 @@ TEST_CASE("symbol library: legacy arcs in a schematic's cache are selected by th
     const auto& cached = body(std::get<kicad::Symbol>(sch->librarySymbols().at(0)), 0);
     const auto arcs = all_of<kicad::schematic::Graphic>(cached.items);
     REQUIRE(arcs.size() == 1U);
-    CHECK((*arcs[0].mid == kicad::Point{0.707107, 0.707107}));
+    CHECK((*arcs[0].mid == kicad::Point2d{0.707107, 0.707107}));
     CHECK_EQ(rawLists(cached.items, "arc").size(), 1U);  // the degenerate one, kept
     CHECK_EQ(sch->upgradeBlockers().size(), 1U);
 }

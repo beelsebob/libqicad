@@ -13,8 +13,8 @@ namespace kicad::board {
 
     /// `segment`: a straight track.
     struct Segment {
-        Point start;
-        Point end;
+        Point2d start;
+        Point2d end;
         std::optional<double> width;
         std::optional<std::string> layer;
         std::optional<NetReference> net;
@@ -27,9 +27,9 @@ namespace kicad::board {
 
     /// `arc`: a routed arc (start, mid, end).
     struct TrackArc {
-        Point start;
-        Point mid;
-        Point end;
+        Point2d start;
+        Point2d mid;
+        Point2d end;
         std::optional<double> width;
         std::optional<std::string> layer;
         std::optional<NetReference> net;
@@ -57,7 +57,7 @@ namespace kicad::board {
     /// `(via [blind|buried|micro] MEMBER ...)`
     struct Via {
         ViaType type = ViaType::Through;
-        Point at;
+        Point2d at;
         std::optional<double> size;   ///< Diameter.
         std::optional<double> drill;  ///< Diameter.
         std::optional<ViaLayers> layers;

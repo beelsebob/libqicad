@@ -21,4 +21,5 @@
 #include "KiCad/SymbolLibrary.hpp"
 #include "KiCad/SymbolLibraryDirectory.hpp"
 #include "KiCad/Unrecognized.hpp"
+#include "KiCad/Vector.hpp"
 #include "KiCad/Worksheet.hpp"

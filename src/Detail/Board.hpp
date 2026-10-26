@@ -18,16 +18,16 @@ namespace kicad::detail::pcb {
     /// x' = x cos a - y sin a, y' = x sin a + y cos a on the stored coordinates,
     /// so with Y growing downward a positive angle is clockwise on screen.
     /// Results are rounded to 1e-6 mm to drop floating-point noise.
-    inline Point rotate(const Point& p, const Point& centre, double degrees) {
+    inline Point2d rotate(const Point2d& p, const Point2d& centre, double degrees) {
         constexpr double pi = 3.14159265358979323846;
         const double a = degrees * pi / 180.0;
-        const double dx = p.x - centre.x;
-        const double dy = p.y - centre.y;
+        const double dx = p.x() - centre.x();
+        const double dy = p.y() - centre.y();
         const auto snap = [](double v) {
             const double r = std::round(v * 1e6) / 1e6;
             return r == 0.0 ? 0.0 : r;
         };
-        return Point{snap(centre.x + dx * std::cos(a) - dy * std::sin(a)), snap(centre.y + dx * std::sin(a) + dy * std::cos(a))};
+        return Point2d{snap(centre.x() + dx * std::cos(a) - dy * std::sin(a)), snap(centre.y() + dx * std::sin(a) + dy * std::cos(a))};
     }
 
     /// State shared while binding one board.

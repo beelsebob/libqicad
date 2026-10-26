@@ -109,6 +109,18 @@ namespace kicad::sexpr {
         return {buffer.data(), result.ptr};
     }
 
+    std::string formatNumber(float value) {
+        if (value == 0.0f) {
+            return "0";
+        }
+        std::array<char, 64> buffer{};
+        const auto result = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value, std::chars_format::fixed);
+        if (result.ec != std::errc{}) {
+            return "0";
+        }
+        return {buffer.data(), result.ptr};
+    }
+
     // --- parser --------------------------------------------------------------------
 
     namespace {

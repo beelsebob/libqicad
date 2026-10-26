@@ -47,10 +47,10 @@ namespace kicad::board {
     ///   EllipseArc: as Ellipse plus start_angle and end_angle
     struct Graphic {
         GraphicShape shape = GraphicShape::Line;
-        std::optional<Point> start;
-        std::optional<Point> mid;
-        std::optional<Point> end;
-        std::optional<Point> center;
+        std::optional<Point2d> start;
+        std::optional<Point2d> mid;
+        std::optional<Point2d> end;
+        std::optional<Point2d> center;
         std::optional<double> radius;
         std::vector<PathElement> points;
         std::optional<double> majorRadius;

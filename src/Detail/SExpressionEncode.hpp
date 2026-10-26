@@ -52,10 +52,10 @@ namespace kicad::detail::sx {
             return l;
         }
 
-        List pointForm(std::string head, const Point& p) {
+        List pointForm(std::string head, const Point2d& p) {
             List l(std::move(head));
-            num(l, p.x);
-            num(l, p.y);
+            num(l, p.x());
+            num(l, p.y());
             return l;
         }
 
@@ -127,7 +127,7 @@ namespace kicad::detail::sx {
             }
         }
 
-        void optPoint(List& parent, std::string head, const std::optional<Point>& v) {
+        void optPoint(List& parent, std::string head, const std::optional<Point2d>& v) {
             if (v) {
                 parent.add(pointForm(std::move(head), *v));
             }
@@ -155,20 +155,22 @@ namespace kicad::detail::sx {
             return l;
         }
 
-        List color(const Color& c) {
+        /// Red, green and blue as integers (rounded), and alpha in its shortest
+        /// float form, so that what was read is written back unchanged.
+        static List color(const Color4f& c) {
             List l("color");
-            l.integer(c.r);
-            l.integer(c.g);
-            l.integer(c.b);
-            num(l, c.a);
+            for (const float component : {c.r(), c.g(), c.b()}) {
+                l.integer(std::lround(component));
+            }
+            l.add(sexpr::Atom::symbol(sexpr::formatNumber(c.a())));
             return l;
         }
 
         List points(const std::vector<PathElement>& elements) {
             List l("pts");
             for (const auto& e : elements) {
-                if (std::holds_alternative<Point>(e)) {
-                    l.add(pointForm("xy", std::get<Point>(e)));
+                if (std::holds_alternative<Point2d>(e)) {
+                    l.add(pointForm("xy", std::get<Point2d>(e)));
                 } else if (const auto* arc = std::get_if<PathArc>(&e)) {
                     List a("arc");
                     a.add(pointForm("start", arc->start));

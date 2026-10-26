@@ -15,11 +15,11 @@ namespace kicad::worksheet {
     /// `(font ...)` of a text item.  Absent members fall back to the setup.
     struct Font {
         std::optional<std::string> face;  ///< `(face TEXT)`
-        std::optional<Size> size;         ///< `(size WIDTH HEIGHT)`; else setup text size
+        std::optional<Vector2d> size;     ///< `(size WIDTH HEIGHT)`; else setup text size
         std::optional<double> lineWidth;  ///< `(linewidth W)`; else setup text line width
         bool bold = false;                ///< bare `bold` flag
         bool italic = false;              ///< bare `italic` flag
-        std::optional<Color> color;       ///< `(color R G B A)`: 0..255 and opacity 0..1
+        std::optional<Color4f> color;     ///< `(color R G B A)`: 0..255 and opacity 0..1
         Extra extra;
 
         /// True when nothing is set (no `font` list is written).

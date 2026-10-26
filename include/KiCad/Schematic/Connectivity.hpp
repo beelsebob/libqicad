@@ -28,7 +28,7 @@ namespace kicad::schematic {
     struct Junction {
         Placement at;
         std::optional<double> diameter;
-        std::optional<Color> color;
+        std::optional<Color4f> color;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
         CustomProperties customProperties;
@@ -50,7 +50,7 @@ namespace kicad::schematic {
     /// `(bus_entry (at X Y) (size DX DY) ...)`: `size` is a signed displacement.
     struct BusEntry {
         Placement at;
-        std::optional<Point> size;
+        std::optional<Point2d> size;
         std::optional<Stroke> stroke;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
@@ -83,7 +83,7 @@ namespace kicad::schematic {
         std::optional<NetChainEnd> from;
         std::optional<NetChainEnd> to;
         std::optional<std::string> netClass;
-        std::optional<Color> color;
+        std::optional<Color4f> color;
         StringList nets;
         Extra extra;
 

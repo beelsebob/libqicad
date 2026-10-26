@@ -137,6 +137,8 @@ namespace kicad::sexpr {
     [[nodiscard]] bool is_integer(std::string_view text) noexcept;
     /// Shortest decimal (never exponent) form that reads back as `value`.
     [[nodiscard]] std::string formatNumber(double value);
+    /// As for double, with the shortest digits that identify the float.
+    [[nodiscard]] std::string formatNumber(float value);
 
     /// The layout is structurally readable: a list that contains child lists (or
     /// comments) puts each child list on its own indented line, with the atoms

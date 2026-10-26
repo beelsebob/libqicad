@@ -48,7 +48,7 @@ namespace kicad::board {
         std::optional<double> diameter;  ///< Round hole.
         std::optional<double> width;     ///< Oval hole.
         std::optional<double> height;    ///< Oval hole.
-        std::optional<Point> offset;
+        std::optional<Point2d> offset;
         Extra extra;
 
         friend bool operator==(const Drill&, const Drill&) = default;
@@ -108,9 +108,9 @@ namespace kicad::board {
     struct PadstackLayer {
         std::string name;
         std::optional<PadShape> shape;  ///< `(shape SHAPE)`
-        std::optional<Size> size;
-        std::optional<Point> offset;
-        std::optional<Point> rectangleDelta;
+        std::optional<Vector2d> size;
+        std::optional<Point2d> offset;
+        std::optional<Point2d> rectangleDelta;
         std::optional<double> roundrectRratio;
         std::optional<double> chamferRatio;
         std::optional<ChamferCorners> chamfer;
@@ -159,7 +159,7 @@ namespace kicad::board {
         PadType type = PadType::Smd;
         PadShape shape = PadShape::Rectangle;
         std::optional<Placement> at;
-        std::optional<Size> size;
+        std::optional<Vector2d> size;
         std::optional<Drill> drill;
         StringList layers;
         std::optional<NetReference> net;
@@ -168,7 +168,7 @@ namespace kicad::board {
         std::optional<double> roundrectRratio;
         std::optional<double> chamferRatio;
         std::optional<ChamferCorners> chamfer;
-        std::optional<Point> rectangleDelta;  ///< `(rect_delta DX DY)`
+        std::optional<Point2d> rectangleDelta;  ///< `(rect_delta DX DY)`
         std::optional<double> dieLength;
         std::optional<double> dieDelay;  ///< Picoseconds.
         std::optional<double> clearance;

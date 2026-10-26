@@ -33,6 +33,13 @@ library does not type is held as an opaque `kicad::Unrecognized` (its keyword
 and its text are readable) and a `#` comment line as `kicad::Comment`
 (`KiCad/Unrecognized.hpp`); both are written back as they were read.
 
+`KiCad/Vector.hpp` provides `kicad::Vector<N, T>`, a fixed-size vector of `N`
+elements of arithmetic type `T` with element access by index or by name (`x()`
+… `w()`, `r()` … `a()`, `red()` … `alpha()`), scalar and piecewise arithmetic,
+dot and cross products, magnitude, normalising, angles, hashing and
+`toString`, and the common `Vector2f` … `Vector4d`, `Point2f` … `Point4d`,
+`Color3u8` … `Color4f` aliases.
+
 ## Building
 
 Requires CMake ≥ 3.25, a C++23 compiler with `<expected>`, nlohmann_json ≥ 3.11

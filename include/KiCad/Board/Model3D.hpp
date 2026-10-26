@@ -7,17 +7,9 @@
 
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
+#include "KiCad/Vector.hpp"
 
 namespace kicad::board {
-
-    /// `(xyz X Y Z)`: a model-space vector.
-    struct Vector3 {
-        double x = 0.0;
-        double y = 0.0;
-        double z = 0.0;
-
-        friend bool operator==(const Vector3&, const Vector3&) = default;
-    };
 
     /// An external 3D model, `(model PATH [(hide BOOL)] [(opacity NUMBER)]
     /// [(offset (xyz X Y Z))] [(scale (xyz X Y Z))] [(rotate (xyz X Y Z))])`.
@@ -26,9 +18,11 @@ namespace kicad::board {
         std::string path;
         std::optional<bool> hide;
         std::optional<double> opacity;
-        std::optional<Vector3> offset;
-        std::optional<Vector3> scale;
-        std::optional<Vector3> rotate;
+        /// `(offset (xyz X Y Z))`, `(scale (xyz X Y Z))`, `(rotate (xyz X Y Z))`:
+        /// model-space vectors.
+        std::optional<Vector3d> offset;
+        std::optional<Vector3d> scale;
+        std::optional<Vector3d> rotate;
         Extra extra;
 
         friend bool operator==(const Model3D&, const Model3D&) = default;
@@ -43,7 +37,7 @@ namespace kicad::board {
 
     /// `(color unspecified)` or `(color R G B A)` of a typed body.
     struct BodyColor {
-        std::optional<Color> rgba;  ///< std::nullopt: `unspecified`.
+        std::optional<Color4f> rgba;  ///< std::nullopt: `unspecified`.
 
         friend bool operator==(const BodyColor&, const BodyColor&) = default;
     };
@@ -60,9 +54,9 @@ namespace kicad::board {
         std::optional<std::string> layer;
         std::optional<BodyMaterial> material;
         std::optional<BodyColor> color;
-        std::optional<Vector3> offset;
-        std::optional<Vector3> scale;
-        std::optional<Vector3> rotate;
+        std::optional<Vector3d> offset;
+        std::optional<Vector3d> scale;
+        std::optional<Vector3d> rotate;
         std::optional<Uuid> uuid;
         Extra extra;
 

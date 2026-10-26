@@ -13,6 +13,7 @@
 
 #include "KiCad/Common.hpp"
 #include "KiCad/Unrecognized.hpp"
+#include "KiCad/Vector.hpp"
 
 namespace kicad {
 
@@ -26,14 +27,12 @@ namespace kicad {
 
     // ---------------------------------------------------------------------------
     // Shared value types
+    //
+    // Points (`(xy X Y)`, `(start X Y)`, ...) are Point2d, sizes (`(size WIDTH
+    // HEIGHT)`) are Vector2d with the width in x and the height in y, and
+    // colours (`(color R G B A)`) are Color4f: red, green and blue are integers
+    // from 0 to 255 in the file, and alpha a decimal from 0 to 1 (see Vector.hpp).
     // ---------------------------------------------------------------------------
-
-    struct Point {
-        double x = 0.0;
-        double y = 0.0;
-
-        friend bool operator==(const Point&, const Point&) = default;
-    };
 
     /// `(at X Y [ANGLE])`
     struct Placement {
@@ -44,36 +43,18 @@ namespace kicad {
         friend bool operator==(const Placement&, const Placement&) = default;
     };
 
-    /// `(size WIDTH HEIGHT)`
-    struct Size {
-        double width = 0.0;
-        double height = 0.0;
-
-        friend bool operator==(const Size&, const Size&) = default;
-    };
-
-    /// `(color R G B A)`: integer red, green, blue and decimal alpha.
-    struct Color {
-        std::int64_t r = 0;
-        std::int64_t g = 0;
-        std::int64_t b = 0;
-        double a = 0.0;
-
-        friend bool operator==(const Color&, const Color&) = default;
-    };
-
     /// `(arc (start X Y) (mid X Y) (end X Y))`: a circular arc in an outline.
     struct PathArc {
-        Point start;
-        Point mid;
-        Point end;
+        Point2d start;
+        Point2d mid;
+        Point2d end;
 
         friend bool operator==(const PathArc&, const PathArc&) = default;
     };
 
     /// An element of a `pts` list: an `xy` point, an `arc` record, or another
     /// record (or a comment) kept as it is.
-    using PathElement = std::variant<Point, PathArc, Comment, Unrecognized>;
+    using PathElement = std::variant<Point2d, PathArc, Comment, Unrecognized>;
 
     enum class StrokeType {
         Solid,
@@ -88,7 +69,7 @@ namespace kicad {
     struct Stroke {
         std::optional<double> width;
         std::optional<StrokeType> type;
-        std::optional<Color> color;
+        std::optional<Color4f> color;
         Extra extra;
 
         friend bool operator==(const Stroke&, const Stroke&) = default;
@@ -102,7 +83,7 @@ namespace kicad {
         std::optional<double> thickness;
         std::optional<bool> bold;
         std::optional<bool> italic;
-        std::optional<Color> color;
+        std::optional<Color4f> color;
         Extra extra;
 
         friend bool operator==(const Font&, const Font&) = default;

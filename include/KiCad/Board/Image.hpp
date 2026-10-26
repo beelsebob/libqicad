@@ -15,7 +15,7 @@ namespace kicad::board {
     /// file from board::versions::imageScale on it is converted on read to
     /// keep the displayed size (see the specification's PPI correction).
     struct Image {
-        std::optional<Point> at;
+        std::optional<Point2d> at;
         std::optional<std::string> layer;
         std::optional<double> scale;  ///< Absent means 1.
         std::optional<bool> locked;

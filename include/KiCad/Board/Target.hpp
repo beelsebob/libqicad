@@ -18,7 +18,7 @@ namespace kicad::board {
     /// layer-alignment target, a construction aid that is not copper.
     struct Target {
         TargetShape shape = TargetShape::Plus;
-        std::optional<Point> at;
+        std::optional<Point2d> at;
         std::optional<double> size;
         std::optional<double> width;
         std::optional<std::string> layer;

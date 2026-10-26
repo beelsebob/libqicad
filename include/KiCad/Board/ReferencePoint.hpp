@@ -13,7 +13,7 @@ namespace kicad::board {
     /// A reference point, `(point (at X Y) [(size L)] [(layer L)] [(uuid U)]
     /// [(custom_property ...)] ...)`, on a board or in a footprint.
     struct ReferencePoint {
-        Point at;
+        Point2d at;
         std::optional<double> size;
         std::optional<std::string> layer;
         std::optional<Uuid> uuid;

@@ -280,11 +280,11 @@ namespace kicad::detail::sch {
             });
         }
 
-        void sizeMember(Ctx& c, Members& m, Size& out) {
+        void sizeMember(Ctx& c, Members& m, Vector2d& out) {
             m.on("size", [&c, &out](const List& v, const std::string& at) {
                 const auto p = point(c, v, at);
                 if (p) {
-                    out = Size{p->x, p->y};
+                    out = Vector2d{p->x(), p->y()};
                 }
                 return p.has_value();
             });
@@ -371,7 +371,7 @@ namespace kicad::detail::sch {
         }
 
         std::size_t xyCount(const std::vector<PathElement>& points) {
-            return static_cast<std::size_t>(std::ranges::count_if(points, [](const PathElement& e) { return std::holds_alternative<Point>(e); }));
+            return static_cast<std::size_t>(std::ranges::count_if(points, [](const PathElement& e) { return std::holds_alternative<Point2d>(e); }));
         }
 
         std::optional<schematic::Graphic> graphic(Ctx& c, const List& l, const std::string& path, schematic::Shape shape, Context _where) {
@@ -379,7 +379,7 @@ namespace kicad::detail::sch {
             g.shape = shape;
             g.isPrivate = leadingPrivate(c, l);
             Members m(c, l, path);
-            const auto pointMember = [&](std::string name, std::optional<Point>& out) {
+            const auto pointMember = [&](std::string name, std::optional<Point2d>& out) {
                 m.on(std::move(name), [&c, &out](const List& p, const std::string& at) {
                     out = point(c, p, at);
                     return out.has_value();
@@ -637,7 +637,7 @@ namespace kicad::detail::sch {
         /// box used (start X Y) (end X Y); it becomes at = start with angle 0 (the
         /// legacy form has no rotation), size = end - start.
         template <class T>
-        void boxMembers(Ctx& c, Members& m, T& b, std::optional<Point>& legacyStart, std::optional<Point>& legacyEnd) {
+        void boxMembers(Ctx& c, Members& m, T& b, std::optional<Point2d>& legacyStart, std::optional<Point2d>& legacyEnd) {
             m.boolean("exclude_from_sim", b.excludeFromSimulation, /*legacy=*/false);
             atMember(c, m, b.at, withAngle);
             sizeMember(c, m, b.size);
@@ -658,10 +658,10 @@ namespace kicad::detail::sch {
         }
 
         template <class T>
-        bool settleBoxGeometry(Ctx& c, Members& m, T& b, const std::optional<Point>& start, const std::optional<Point>& end) {
+        bool settleBoxGeometry(Ctx& c, Members& m, T& b, const std::optional<Point2d>& start, const std::optional<Point2d>& end) {
             if (start && end) {
-                b.at = Placement{start->x, start->y, 0.0};
-                b.size = Size{end->x - start->x, end->y - start->y};
+                b.at = Placement{start->x(), start->y(), 0.0};
+                b.size = Vector2d{end->x() - start->x(), end->y() - start->y()};
                 return true;
             }
             (void)c;
@@ -679,8 +679,8 @@ namespace kicad::detail::sch {
             b.isPrivate = first == 1;
             b.text = l.args[first].atom().value;
             Members m(c, l, path);
-            std::optional<Point> start;
-            std::optional<Point> end;
+            std::optional<Point2d> start;
+            std::optional<Point2d> end;
             boxMembers(c, m, b, start, end);
             strokeMember(c, m, b.stroke);
             m.boolean("locked", b.locked, /*legacy=*/true);
@@ -703,8 +703,8 @@ namespace kicad::detail::sch {
             schematic::TableCell cell;
             cell.text = l.args[0].atom().value;
             Members m(c, l, path);
-            std::optional<Point> start;
-            std::optional<Point> end;
+            std::optional<Point2d> start;
+            std::optional<Point2d> end;
             boxMembers(c, m, cell, start, end);
             m.on("span", [&](const List& v, const std::string& at) {
                 cell.span = cellSpan(c, v, at);
@@ -1462,7 +1462,7 @@ namespace kicad::detail::sch {
         }
 
         /// `(HEAD X Y)` among the children of `l`, without reporting.
-        std::optional<Point> quietPoint(const List& l, std::string_view head) {
+        std::optional<Point2d> quietPoint(const List& l, std::string_view head) {
             const auto i = childIndex(l, head);
             if (!i) {
                 return std::nullopt;
@@ -1483,7 +1483,7 @@ namespace kicad::detail::sch {
             if (!x || !y) {
                 return std::nullopt;
             }
-            return Point{*x, *y};
+            return Point2d{*x, *y};
         }
 
         /// A legacy library arc in the current representation.  The coordinates are
@@ -1506,13 +1506,13 @@ namespace kicad::detail::sch {
             if (!s || !e || !centre) {
                 return std::nullopt;
             }
-            const Point c{round(centre->x), round(centre->y)};
-            const Point start{round(s->x), round(s->y)};
-            const Point end{round(e->x), round(e->y)};
-            const double sx = start.x - c.x;
-            const double sy = start.y - c.y;
-            const double ex = end.x - c.x;
-            const double ey = end.y - c.y;
+            const Point2d c{round(centre->x()), round(centre->y())};
+            const Point2d start{round(s->x()), round(s->y())};
+            const Point2d end{round(e->x()), round(e->y())};
+            const double sx = start.x() - c.x();
+            const double sy = start.y() - c.y();
+            const double ex = end.x() - c.x();
+            const double ey = end.y() - c.y();
             const double rs = std::hypot(sx, sy);
             const double r = std::hypot(ex, ey);
             if (r == 0.0 || rs == 0.0) {
@@ -1538,20 +1538,20 @@ namespace kicad::detail::sch {
                 my /= n;
             }
             List out = arc;
-            const auto setPoint = [&out](std::string_view head, const Point& p) {
+            const auto setPoint = [&out](std::string_view head, const Point2d& p) {
                 List& l = std::get<List>(out.args[*childIndex(out, head)].value);
                 List rounded(l.head);
                 rounded.position = l.position;
-                rounded.number(p.x);
-                rounded.number(p.y);
+                rounded.number(p.x());
+                rounded.number(p.y());
                 l = std::move(rounded);
             };
             setPoint("start", start);
             setPoint("end", end);
             List mid("mid");
             mid.position = arc.args[*ri].position();
-            mid.number(round(c.x + r * mx));
-            mid.number(round(c.y + r * my));
+            mid.number(round(c.x() + r * mx));
+            mid.number(round(c.y() + r * my));
             out.args[*ri] = Node(std::move(mid));
             return out;
         }

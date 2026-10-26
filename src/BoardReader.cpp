@@ -225,7 +225,7 @@ namespace kicad::detail::pcb {
             if (primitive && !childIndex(l, "stroke")) {
                 m.number("width", width);
             }
-            const auto pointMember = [&](std::string name, std::optional<Point>& out) {
+            const auto pointMember = [&](std::string name, std::optional<Point2d>& out) {
                 m.on(std::move(name), [&c, &out](const List& p, const std::string& at) {
                     out = point(c, p, at);
                     return out.has_value();
@@ -290,7 +290,7 @@ namespace kicad::detail::pcb {
                     break;
                 case board::GraphicShape::Curve:
                     m.require("pts");
-                    if (!g.points.empty() && std::ranges::count_if(g.points, [](const PathElement& e) { return std::holds_alternative<Point>(e); }) != 4) {
+                    if (!g.points.empty() && std::ranges::count_if(g.points, [](const PathElement& e) { return std::holds_alternative<Point2d>(e); }) != 4) {
                         c.pc.report(ErrorCode::InvalidDimensions, where(path, l.position),
                                     "a curve's pts must hold exactly four xy points (start, two controls, end)");
                         m.invalidate();
@@ -466,7 +466,7 @@ namespace kicad::detail::pcb {
             m.on("size", [&](const List& v, const std::string& at) {
                 const auto size = point(c, v, at);
                 if (size) {
-                    p.size = Size{size->x, size->y};
+                    p.size = Vector2d{size->x(), size->y()};
                 }
                 return size.has_value();
             });
@@ -553,7 +553,7 @@ namespace kicad::detail::pcb {
             m.on("size", [&](const List& s, const std::string& at) {
                 const auto v = point(c, s, at);
                 if (v) {
-                    p.size = Size{v->x, v->y};
+                    p.size = Vector2d{v->x(), v->y()};
                 }
                 return v.has_value();
             });
@@ -864,7 +864,7 @@ namespace kicad::detail::pcb {
         std::optional<board::Segment> segment(Ctx& c, const List& l, const std::string& path) {
             board::Segment s;
             Members m(c, l, path);
-            const auto pointMember = [&](std::string name, Point& out) {
+            const auto pointMember = [&](std::string name, Point2d& out) {
                 m.on(std::move(name), [&c, &out](const List& p, const std::string& at) {
                     const auto v = point(c, p, at);
                     if (v) {
@@ -888,7 +888,7 @@ namespace kicad::detail::pcb {
         std::optional<board::TrackArc> trackArc(Ctx& c, const List& l, const std::string& path) {
             board::TrackArc a;
             Members m(c, l, path);
-            const auto pointMember = [&](std::string name, Point& out) {
+            const auto pointMember = [&](std::string name, Point2d& out) {
                 m.on(std::move(name), [&c, &out](const List& p, const std::string& at) {
                     const auto v = point(c, p, at);
                     if (v) {
@@ -1212,7 +1212,7 @@ namespace kicad::detail::pcb {
         }
 
         /// `(NAME (xyz X Y Z))` inside a model.
-        std::optional<board::Vector3> modelVector(Ctx& c, const List& l, const std::string& path) {
+        std::optional<Vector3d> modelVector(Ctx& c, const List& l, const std::string& path) {
             if (l.args.size() != 1 || !l.args[0].isList() || l.args[0].list().head != "xyz") {
                 c.pc.report(ErrorCode::InvalidValue, where(path, l.position), "(" + l.head + " ...) contains exactly one (xyz X Y Z)");
                 return std::nullopt;
@@ -1227,7 +1227,7 @@ namespace kicad::detail::pcb {
             if (!x || !y || !z) {
                 return std::nullopt;
             }
-            return board::Vector3{*x, *y, *z};
+            return Vector3d{*x, *y, *z};
         }
 
         std::optional<board::Model3D> model(Ctx& c, const List& l, const std::string& path) {
@@ -1239,7 +1239,7 @@ namespace kicad::detail::pcb {
             Members m(c, l, path);
             m.boolean("hide", model.hide, /*legacy=*/true);
             m.number("opacity", model.opacity);
-            const auto vector = [&](std::string name, std::optional<board::Vector3>& out) {
+            const auto vector = [&](std::string name, std::optional<Vector3d>& out) {
                 m.on(std::move(name), [&c, &out](const List& v, const std::string& at) {
                     out = modelVector(c, v, at);
                     return out.has_value();
@@ -1249,7 +1249,7 @@ namespace kicad::detail::pcb {
             vector("scale", model.scale);
             vector("rotate", model.rotate);
             // Legacy offset, in inches.
-            std::optional<board::Vector3> legacyOffset;
+            std::optional<Vector3d> legacyOffset;
             vector("at", legacyOffset);
             m.run(1, model.extra);
             if (m.valid() && legacyOffset) {
@@ -1261,7 +1261,7 @@ namespace kicad::detail::pcb {
                 for (std::size_t i = 0; i < 3; ++i) {
                     mm[i] = inchesToMm(*decimal(xyz("at")[i].atom().value));
                 }
-                const std::optional<board::Vector3> legacyMm = board::Vector3{toDouble(mm[0]), toDouble(mm[1]), toDouble(mm[2])};
+                const std::optional<Vector3d> legacyMm = Vector3d{toDouble(mm[0]), toDouble(mm[1]), toDouble(mm[2])};
                 bool agree = false;
                 if (model.offset) {
                     const auto offset = xyz("offset");
@@ -1311,7 +1311,7 @@ namespace kicad::detail::pcb {
                 }
                 return rgba.has_value();
             });
-            const auto vector = [&](std::string name, std::optional<board::Vector3>& out) {
+            const auto vector = [&](std::string name, std::optional<Vector3d>& out) {
                 m.on(std::move(name), [&c, &out](const List& v, const std::string& at) {
                     out = modelVector(c, v, at);
                     return out.has_value();
@@ -1350,7 +1350,7 @@ namespace kicad::detail::pcb {
             });
         }
 
-        void pointMember(Ctx& c, Members& m, std::string name, std::optional<Point>& out) {
+        void pointMember(Ctx& c, Members& m, std::string name, std::optional<Point2d>& out) {
             m.on(std::move(name), [&c, &out](const List& v, const std::string& at) {
                 out = point(c, v, at);
                 return out.has_value();
@@ -2174,8 +2174,8 @@ namespace kicad::detail::pcb {
             if (!centre || !start || !sweep) {
                 return;
             }
-            const Point mid = rotate(*start, *centre, *sweep / 2.0);
-            const Point end = rotate(*start, *centre, *sweep);
+            const Point2d mid = rotate(*start, *centre, *sweep / 2.0);
+            const Point2d end = rotate(*start, *centre, *sweep);
             const auto startPosition = arc.args[*si].position();
             const auto endPosition = arc.args[*ei].position();
             arc.args[*si] = Node(pointList("start", *start, startPosition));
@@ -2455,14 +2455,14 @@ namespace kicad::detail::pcb {
             std::int64_t _saved;
         };
 
-        List transformList(const Point& translate, double rotate, sexpr::Position position) {
+        List transformList(const Point2d& translate, double rotate, sexpr::Position position) {
             List t("transform");
             t.position = position;
             t.add(pointList("translate", translate, {}));
             List rotateForm("rotate");
             rotateForm.number(rotate);
             t.add(std::move(rotateForm));
-            t.add(pointList("scale", Point{1.0, 1.0}, {}));
+            t.add(pointList("scale", Point2d{1.0, 1.0}, {}));
             return t;
         }
 
@@ -2475,9 +2475,9 @@ namespace kicad::detail::pcb {
         };
 
         /// Board coordinates -> the footprint frame: the full inverse transform.
-        Point toFootprintFrame(const Point& p, const board::FootprintTransform& t) {
-            const Point turned = rotate(Point{p.x - t.translate.x, p.y - t.translate.y}, Point{}, -t.rotate);
-            return Point{turned.x / t.scale.x, turned.y / t.scale.y};
+        Point2d toFootprintFrame(const Point2d& p, const board::FootprintTransform& t) {
+            const Point2d turned = rotate(Point2d{p.x() - t.translate.x(), p.y() - t.translate.y()}, Point2d{}, -t.rotate);
+            return Point2d{turned.x() / t.scale.x(), turned.y() / t.scale.y()};
         }
 
         /// Read a legacy footprint's children into its own frame.  `placement` is
@@ -2485,11 +2485,11 @@ namespace kicad::detail::pcb {
         /// `transform` (kept exactly, scale included).  Children that cannot be
         /// mapped stay as they are, and the placement is recorded in `out`.
         void convertLegacyChildren(Ctx& c, List& f, const std::string& path, std::size_t placement, const board::FootprintTransform& t, Placed& out) {
-            const Point translate = t.translate;
+            const Point2d translate = t.translate;
             const double r = t.rotate;
             // An identity placement leaves every coordinate frame unchanged, so the
             // contents convert exactly whatever their legacy frame.
-            const bool identity = translate == Point{} && r == 0.0 && t.scale == Point{1.0, 1.0};
+            const bool identity = translate == Point2d{} && r == 0.0 && t.scale == Point2d{1.0, 1.0};
 
             // Text keeps its footprint-relative position, but its legacy angle is
             // absolute: express it relative to the footprint's rotation.
@@ -2576,7 +2576,7 @@ namespace kicad::detail::pcb {
                 if (!at) {
                     return;
                 }
-                t = board::FootprintTransform{Point{at->x, at->y}, at->angle.value_or(0.0), Point{1.0, 1.0}};
+                t = board::FootprintTransform{Point2d{at->x, at->y}, at->angle.value_or(0.0), Point2d{1.0, 1.0}};
             } else if (ti) {
                 t = transform(c, f.args[*ti].list(), path + "/transform");
                 if (!t) {
@@ -3016,7 +3016,7 @@ namespace kicad::detail::pcb {
             const auto& t = instance->transform;
             note(instance->layer && *instance->layer != "F.Cu", "layer");
             note(instance->uuid.has_value(), "uuid");
-            note(t && (t->translate != Point{} || t->rotate != 0.0 || t->scale != Point{1.0, 1.0}), "placement");
+            note(t && (t->translate != Point2d{} || t->rotate != 0.0 || t->scale != Point2d{1.0, 1.0}), "placement");
             note(instance->locked.has_value(), "locked");
             note(instance->placed.has_value(), "placed");
             note(instance->path.has_value(), "path");

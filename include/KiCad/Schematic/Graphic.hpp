@@ -23,7 +23,7 @@ namespace kicad::schematic {
     /// `(fill [(type TYPE)] [(color R G B A)])`.  A missing type means none.
     struct Fill {
         std::optional<FillType> type;
-        std::optional<Color> color;
+        std::optional<Color4f> color;
         Extra extra;
 
         friend bool operator==(const Fill&, const Fill&) = default;
@@ -50,10 +50,10 @@ namespace kicad::schematic {
         /// `(SHAPE private ...)`: library-internal artwork (symbol libraries).
         bool isPrivate = false;
         std::vector<PathElement> points;
-        std::optional<Point> start;
-        std::optional<Point> mid;
-        std::optional<Point> end;
-        std::optional<Point> center;
+        std::optional<Point2d> start;
+        std::optional<Point2d> mid;
+        std::optional<Point2d> end;
+        std::optional<Point2d> center;
         std::optional<double> radius;
         std::optional<double> majorRadius;
         std::optional<double> minorRadius;

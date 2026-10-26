@@ -212,7 +212,7 @@ namespace kicad::detail::sx {
         return out;
     }
 
-    inline std::optional<Point> point(BindContext& c, const List& l, const std::string& path) {
+    inline std::optional<Point2d> point(BindContext& c, const List& l, const std::string& path) {
         if (!arity(c, l, path, 2, 2)) {
             return std::nullopt;
         }
@@ -221,7 +221,7 @@ namespace kicad::detail::sx {
         if (!x || !y) {
             return std::nullopt;
         }
-        return Point{*x, *y};
+        return Point2d{*x, *y};
     }
 
     inline std::optional<Placement> placement(BindContext& c, const List& l, const std::string& path) {
@@ -243,7 +243,7 @@ namespace kicad::detail::sx {
         return Placement{*x, *y, angle};
     }
 
-    inline std::optional<Color> color(BindContext& c, const List& l, const std::string& path) {
+    inline std::optional<Color4f> color(BindContext& c, const List& l, const std::string& path) {
         if (!arity(c, l, path, 4, 4)) {
             return std::nullopt;
         }
@@ -254,7 +254,7 @@ namespace kicad::detail::sx {
         if (!r || !g || !b || !a) {
             return std::nullopt;
         }
-        return Color{*r, *g, *b, *a};
+        return Color4f(static_cast<float>(*r), static_cast<float>(*g), static_cast<float>(*b), static_cast<float>(*a));
     }
 
     /// `(name yes|no)`; with legacy tolerance also `(name)` and `(name true|false)`.
@@ -529,7 +529,7 @@ namespace kicad::detail::sx {
             }
             return value;
         };
-        const auto at = [&](std::size_t i, std::string_view head) -> std::optional<Point> {
+        const auto at = [&](std::size_t i, std::string_view head) -> std::optional<Point2d> {
             const Node& n = l.args[i];
             if (!n.isList() || n.list().head != head || n.list().args.size() != 2) {
                 return std::nullopt;
@@ -539,7 +539,7 @@ namespace kicad::detail::sx {
             if (!x || !y) {
                 return std::nullopt;
             }
-            return Point{*x, *y};
+            return Point2d{*x, *y};
         };
         const auto start = at(0, "start");
         const auto mid = at(1, "mid");
@@ -607,8 +607,8 @@ namespace kicad::detail::sx {
         m.on("size", [&](const List& s, const std::string& p) {
             const auto size = point(c, s, p);
             if (size) {
-                f.height = size->x;
-                f.width = size->y;
+                f.height = size->x();
+                f.width = size->y();
             }
             return size.has_value();
         });
@@ -1125,10 +1125,10 @@ namespace kicad::detail::sx {
         }
     }
 
-    inline List pointList(std::string head, const Point& p, sexpr::Position position) {
+    inline List pointList(std::string head, const Point2d& p, sexpr::Position position) {
         List l(std::move(head));
-        l.number(p.x);
-        l.number(p.y);
+        l.number(p.x());
+        l.number(p.y());
         l.position = position;
         return l;
     }

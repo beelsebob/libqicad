@@ -14,8 +14,8 @@ namespace kicad::board {
     /// `(table_cell TEXT (start X Y) (end X Y) ...)`: a text box in a table.
     struct TableCell {
         std::string text;
-        std::optional<Point> start;
-        std::optional<Point> end;
+        std::optional<Point2d> start;
+        std::optional<Point2d> end;
         std::vector<PathElement> points;
         std::optional<double> angle;
         std::optional<Margins> margins;

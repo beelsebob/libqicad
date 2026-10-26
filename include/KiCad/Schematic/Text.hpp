@@ -74,7 +74,7 @@ namespace kicad::schematic {
         std::string text;
         std::optional<bool> excludeFromSimulation;
         Placement at;
-        Size size;
+        Vector2d size;
         std::optional<Margins> margins;
         std::optional<Stroke> stroke;
         std::optional<Fill> fill;

@@ -103,7 +103,7 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     const auto texts = all_of<kicad::board::FootprintText>(footprint.items());
     REQUIRE(texts.size() == 1U);
     CHECK_EQ(*texts[0].attributes.at->angle, 90.0);
-    CHECK_EQ(texts[0].attributes.effects->font.color->b, std::int64_t{30});
+    CHECK_EQ(texts[0].attributes.effects->font.color->b(), std::int64_t{30});
     CHECK_EQ(*texts[0].attributes.hide, true);  // read from inside effects
     CHECK(texts[0].attributes.effects->extra.empty());
 
@@ -113,7 +113,7 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     CHECK_EQ(*graphics[1].radius, 0.1);
     CHECK(graphics[2].fill->type == kicad::board::FillType::Yes);
     CHECK(graphics[3].shape == kicad::board::GraphicShape::Arc);
-    CHECK_EQ(graphics[3].mid->y, -1.45);
+    CHECK_EQ(graphics[3].mid->y(), -1.45);
     CHECK(graphics[5].shape == kicad::board::GraphicShape::Curve);
 
     const auto pads = all_of<kicad::board::Pad>(footprint.items());
@@ -123,7 +123,7 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     CHECK_EQ(*pads[0].pinfunction, std::string("IN"));
     CHECK_EQ(pads[1].net->name, std::string("GND"));
     CHECK(pads[1].shape == kicad::board::PadShape::Trapezoid);
-    CHECK((*pads[1].rectangleDelta == kicad::Point{0.1, 0}));
+    CHECK((*pads[1].rectangleDelta == kicad::Point2d{0.1, 0}));
     CHECK_EQ(*pads[1].dieDelay, 12.5);
     CHECK(!pads[1]._legacy.dieDelayLength);
     CHECK(pads[2].type == kicad::board::PadType::ThroughHole);
@@ -138,7 +138,7 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     CHECK(pads[2].frontPostMachining->kind == kicad::board::PostMachiningKind::Countersink);
     CHECK_EQ(*pads[2].frontPostMachining->angle, 90.0);
     CHECK(!pads[2].frontPostMachining->depth);
-    CHECK_EQ(pads[2].drill->offset->y, 0.1);
+    CHECK_EQ(pads[2].drill->offset->y(), 0.1);
     CHECK(pads[3].type == kicad::board::PadType::NonPlatedThroughHole);
     CHECK(pads[3].drill->oval);
     CHECK_EQ(pads[3].number, std::string(""));
@@ -149,7 +149,7 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     REQUIRE(models.size() == 1U);
     CHECK_EQ(*models[0].hide, false);
     CHECK_EQ(*models[0].opacity, 0.8);
-    CHECK((*models[0].rotate == kicad::board::Vector3{0, 0, -90}));
+    CHECK((*models[0].rotate == kicad::Vector3d{0, 0, -90}));
     const auto variants = all_of<kicad::board::FootprintVariant>(footprint.items());
     REQUIRE(variants.size() == 1U);
     CHECK_EQ(variants[0].name, std::string("Lite"));
@@ -160,7 +160,7 @@ TEST_CASE("footprint: full fixture parses with typed values") {
 
     const auto box = all_of<kicad::board::TextBox>(footprint.items()).at(0);
     CHECK_EQ(box.text, std::string("box"));
-    CHECK((*box.end == kicad::Point{1, 1}));
+    CHECK((*box.end == kicad::Point2d{1, 1}));
     CHECK_EQ(*box.layer, std::string("Cmts.User"));
     REQUIRE(!footprint.embeddedFiles().empty() && footprint.embeddedFiles().size() == 1U);
     const auto& model = std::get<kicad::EmbeddedFile>(footprint.embeddedFiles().at(0));
@@ -281,9 +281,9 @@ TEST_CASE("footprint: legacy forms are converted") {
     CHECK_EQ(*graphics[0].stroke->width, 0.12);
     CHECK(*graphics[0].stroke->type == kicad::StrokeType::Solid);
     // Legacy arc: centre (0 0), start (1 0), 90 degrees.
-    CHECK((*graphics[1].start == kicad::Point{1, 0}));
-    CHECK((*graphics[1].end == kicad::Point{0, 1}));
-    CHECK_EQ(graphics[1].mid->x, 0.707107);
+    CHECK((*graphics[1].start == kicad::Point2d{1, 0}));
+    CHECK((*graphics[1].end == kicad::Point2d{0, 1}));
+    CHECK_EQ(graphics[1].mid->x(), 0.707107);
     const auto pads = all_of<kicad::board::Pad>(footprint.items());
     REQUIRE(pads.size() == 1U);
     CHECK_EQ(pads[0].net->name, std::string("GND"));  // the name, never the code
@@ -387,7 +387,7 @@ TEST_CASE("footprint: reader rejects malformed documents") {
     // The converted offset is the double nearest the exact product.
     const auto inches = kicad::Footprint::parse(footprint("(model \"m\" (at (xyz 0.1 1e-1 -.3)))"));
     REQUIRE_OK(inches);
-    CHECK((*all_of<kicad::board::Model3D>(inches->items()).at(0).offset == kicad::board::Vector3{2.54, 2.54, -7.62}));
+    CHECK((*all_of<kicad::board::Model3D>(inches->items()).at(0).offset == kicad::Vector3d{2.54, 2.54, -7.62}));
     expectError(footprint("(descr (\"headless\"))"), ErrorCode::InvalidSyntax, "head atom");
     expectError(footprint("(model \"m\" (offset (xyz 0 0)))"), ErrorCode::InvalidDimensions, "3");
     expectError(footprint("(variant (dnp yes))"), ErrorCode::MissingRequiredField, "(name ...)");
@@ -459,7 +459,7 @@ TEST_CASE("footprint: typed 3D bodies are read and refused on output") {
         if (type == "extruded") {
             const auto body = all_of<kicad::board::ExtrudedBody>(file->items()).at(0);
             CHECK(!*body.hide);
-            CHECK((*body.offset == kicad::board::Vector3{0, 0, 0}));
+            CHECK((*body.offset == kicad::Vector3d{0, 0, 0}));
         } else {
             CHECK_EQ(rawLists(file->items(), "model").size(), 1U);  // an unknown type is kept
         }
@@ -495,7 +495,7 @@ TEST_CASE("footprint: legacy model offsets are inches") {
     REQUIRE_OK(file);
     const auto models = all_of<kicad::board::Model3D>(file->items());
     REQUIRE(models.size() == 1U);
-    CHECK((*models[0].offset == kicad::board::Vector3{25.4, 0, -12.7}));
+    CHECK((*models[0].offset == kicad::Vector3d{25.4, 0, -12.7}));
     CHECK_EQ(*models[0].hide, true);
     CHECK(!models[0].scale);
     const auto text = file->serialize();
@@ -541,10 +541,10 @@ TEST_CASE("footprint: legacy spellings given twice - the later one wins") {
 
     lenient = kicad::Footprint::parse(footprint("(model \"m\" (offset (xyz 1 2 3)) (at (xyz 1 0 0)))"), lenientRead);
     REQUIRE_OK(lenient);
-    CHECK((*all_of<kicad::board::Model3D>(lenient->value.items()).at(0).offset == kicad::board::Vector3{25.4, 0, 0}));
+    CHECK((*all_of<kicad::board::Model3D>(lenient->value.items()).at(0).offset == kicad::Vector3d{25.4, 0, 0}));
     lenient = kicad::Footprint::parse(footprint("(model \"m\" (at (xyz 1 0 0)) (offset (xyz 1 2 3)))"), lenientRead);
     REQUIRE_OK(lenient);
-    CHECK((*all_of<kicad::board::Model3D>(lenient->value.items()).at(0).offset == kicad::board::Vector3{1, 2, 3}));
+    CHECK((*all_of<kicad::board::Model3D>(lenient->value.items()).at(0).offset == kicad::Vector3d{1, 2, 3}));
 }
 
 TEST_CASE("footprint: zone_connect values") {
@@ -570,7 +570,7 @@ TEST_CASE("footprint: versions") {
     const auto old = kicad::Footprint::parse(R"((module "Old" (layer F.Cu)
         (fp_arc (start 0 0) (end 1 0) (angle 90) (layer F.SilkS) (width 0.1))))");
     REQUIRE_OK(old);
-    CHECK((*all_of<kicad::board::Graphic>(old->items()).at(0).end == kicad::Point{0, 1}));
+    CHECK((*all_of<kicad::board::Graphic>(old->items()).at(0).end == kicad::Point2d{0, 1}));
 
     // The transform milestone is read, but writing it is a downgrade.
     const auto newer =

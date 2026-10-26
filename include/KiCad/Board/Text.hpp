@@ -32,8 +32,8 @@ namespace kicad::board {
     /// to `end`, or given by its four corners in `pts` (with `angle`).
     struct TextBox {
         std::string text;
-        std::optional<Point> start;
-        std::optional<Point> end;
+        std::optional<Point2d> start;
+        std::optional<Point2d> end;
         std::vector<PathElement> points;
         std::optional<double> angle;
         std::optional<Margins> margins;

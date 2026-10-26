@@ -79,14 +79,14 @@ namespace kicad {
 
     Worksheet::Worksheet() : _generator(Generator::currentLibKiCadRw) {}
 
-    Point worksheet::resolveCoordinate(const worksheet::Coordinate& coordinate, const worksheet::Setup& setup, const Size& page, std::int64_t copy,
-                                       double incrementX, double incrementY) {
+    Point2d worksheet::resolveCoordinate(const worksheet::Coordinate& coordinate, const worksheet::Setup& setup, const Vector2d& page, std::int64_t copy,
+                                         double incrementX, double incrementY) {
         const double x = coordinate.x + static_cast<double>(copy) * incrementX;
         const double y = coordinate.y + static_cast<double>(copy) * incrementY;
         const double left = setup.leftMargin;
         const double top = setup.topMargin;
-        const double right = page.width - setup.rightMargin;
-        const double bottom = page.height - setup.bottomMargin;
+        const double right = page.x() - setup.rightMargin;
+        const double bottom = page.y() - setup.bottomMargin;
         switch (coordinate.anchor) {
             case worksheet::Anchor::LeftTop:
                 return {left + x, top + y};
@@ -420,7 +420,7 @@ namespace kicad {
                 m.on(std::move(head), [this, &out](const List& l, const std::string& path) {
                     const auto v = sx::point(_c, l, path);
                     if (v) {
-                        out = Size{v->x, v->y};
+                        out = Vector2d{v->x(), v->y()};
                     }
                     return v.has_value();
                 });
@@ -524,20 +524,20 @@ namespace kicad {
                 return item;
             }
 
-            std::optional<Color> color(const List& l, const std::string& path) {
+            std::optional<Color4f> color(const List& l, const std::string& path) {
                 const auto c = sx::color(_c, l, path);
                 if (!c) {
                     return std::nullopt;
                 }
-                for (const auto component : {c->r, c->g, c->b}) {
+                for (const auto component : {c->r(), c->g(), c->b()}) {
                     if (component < 0 || component > 255) {
                         _pc.report(ErrorCode::OutOfRange, where(path, l.position),
-                                   "colour component " + std::to_string(component) + " is not in the range 0..255");
+                                   "colour component " + sexpr::formatNumber(component) + " is not in the range 0..255");
                         return std::nullopt;
                     }
                 }
-                if (c->a < 0.0 || c->a > 1.0) {
-                    _pc.report(ErrorCode::OutOfRange, where(path, l.position), "opacity " + sexpr::formatNumber(c->a) + " is not in the range 0..1");
+                if (c->a() < 0.0 || c->a() > 1.0) {
+                    _pc.report(ErrorCode::OutOfRange, where(path, l.position), "opacity " + sexpr::formatNumber(c->a()) + " is not in the range 0..1");
                     return std::nullopt;
                 }
                 return c;
@@ -636,7 +636,7 @@ namespace kicad {
                 number(m, "rotate", p.rotation);
                 number(m, "linewidth", p.lineWidth);
                 m.on("pts", [this, &p](const List& points, const std::string& at) {
-                    std::vector<Point> contour;
+                    std::vector<Point2d> contour;
                     for (std::size_t i = 0; i < points.args.size(); ++i) {
                         const Node& a = points.args[i];
                         if (!a.isList() || a.list().head != "xy") {
@@ -938,8 +938,8 @@ namespace kicad {
             List setup(const worksheet::Setup& s) {
                 List l("setup");
                 List size("textsize");
-                num(size, s.textSize.width);
-                num(size, s.textSize.height);
+                num(size, s.textSize.x());
+                num(size, s.textSize.y());
                 l.add(std::move(size));
                 l.add(numberForm("linewidth", s.lineWidth));
                 l.add(numberForm("textlinewidth", s.textLineWidth));
@@ -967,8 +967,8 @@ namespace kicad {
                 optString(l, "face", f.face);
                 if (f.size) {
                     List size("size");
-                    num(size, f.size->width);
-                    num(size, f.size->height);
+                    num(size, f.size->x());
+                    num(size, f.size->y());
                     l.add(std::move(size));
                 }
                 optNumber(l, "linewidth", f.lineWidth);

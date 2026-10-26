@@ -41,7 +41,7 @@ namespace kicad::worksheet {
         std::optional<double> rotation;
         /// `(linewidth W)`: the outline; absent means 0 (no setup default).
         std::optional<double> lineWidth;
-        std::vector<std::vector<Point>> contours;
+        std::vector<std::vector<Point2d>> contours;
 
         friend bool operator==(const Polygon&, const Polygon&) = default;
     };

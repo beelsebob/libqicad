@@ -126,10 +126,10 @@ TEST_CASE("schematic: full fixture parses with typed values") {
 
     // Sheet content.
     const auto junction = all_of<kicad::schematic::Junction>(s.items()).at(0);
-    CHECK_EQ(junction.color->a, 0.0);
+    CHECK_EQ(junction.color->a(), 0.0);
     CHECK_EQ(*junction.locked, true);
     CHECK_EQ(junction.customProperties.at(0).value, std::string("tee"));
-    CHECK((*all_of<kicad::schematic::BusEntry>(s.items()).at(0).size == kicad::Point{2.54, -2.54}));  // signed displacement
+    CHECK((*all_of<kicad::schematic::BusEntry>(s.items()).at(0).size == kicad::Point2d{2.54, -2.54}));  // signed displacement
     const auto wires = all_of<kicad::schematic::Wire>(s.items());
     REQUIRE(wires.size() == 2U);
     CHECK_EQ(wires[0].customProperties.at(0).name, std::string("net"));
@@ -156,7 +156,7 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     CHECK_EQ(*texts[4].length, 2.54);
 
     const auto box = all_of<kicad::schematic::TextBox>(s.items()).at(0);
-    CHECK((box.size == kicad::Size{10, 5}));
+    CHECK((box.size == kicad::Vector2d{10, 5}));
     CHECK((*box.margins == kicad::Margins{1, 1, 1, 1}));
     const auto table = all_of<kicad::schematic::Table>(s.items()).at(0);
     CHECK_EQ(*table.columnCount, 2);
@@ -249,6 +249,18 @@ TEST_CASE("schematic: an empty list is the same as none") {
     CHECK(text->find("(sheet_instances") == std::string::npos);
 }
 
+TEST_CASE("schematic: colours round-trip their digits") {
+    // Alpha is held as a float; it is written in its shortest form, so a value
+    // with no exact binary form reads back and writes out as it was.
+    const auto s = kicad::Schematic::parse(sch("(junction (at 0 0) (diameter 0) (color 12 34 56 0.6) " + U + ")"));
+    REQUIRE_OK(s);
+    const auto junction = std::get<kicad::schematic::Junction>(s->items().at(0));
+    CHECK((*junction.color == kicad::Color4f(12, 34, 56, 0.6f)));
+    const auto text = s->serialize();
+    REQUIRE_OK(text);
+    CHECK(text->find("(color 12 34 56 0.6)") != std::string::npos);
+}
+
 TEST_CASE("schematic: field validation") {
     using kicad::ErrorCode;
     expectError(sch("(junction (diameter 1) " + U + ")"), ErrorCode::MissingRequiredField, "(at ...)");
@@ -322,7 +334,7 @@ TEST_CASE("schematic: defined upgrades are applied on read") {
     CHECK_EQ(pin.name->text, std::string(""));
     const auto box = all_of<kicad::schematic::TextBox>(s->items()).at(0);
     CHECK((box.at == kicad::Placement{1, 2, 0.0}));
-    CHECK((box.size == kicad::Size{10, 5}));
+    CHECK((box.size == kicad::Vector2d{10, 5}));
 
     // The first format's sheet fields are the sheet name and file.
     const auto first =
@@ -766,7 +778,7 @@ TEST_CASE("schematic: building a schematic from code") {
     REQUIRE(s.rootSheetId().has_value());
     CHECK(canonicalUuid(*s.rootSheetId()));
     kicad::schematic::Wire w;
-    w.points = {kicad::Point{0, 0}, kicad::Point{10, 0}};
+    w.points = {kicad::Point2d{0, 0}, kicad::Point2d{10, 0}};
     w.uuid = kicad::newUuid();
     s.items().emplace_back(w);
     kicad::schematic::Text label;
@@ -807,7 +819,7 @@ TEST_CASE("schematic: building a schematic from code") {
     // Required members are enforced on write.
     kicad::Schematic bad = kicad::Schematic();
     kicad::schematic::Wire nameless;
-    nameless.points = {kicad::Point{0, 0}, kicad::Point{1, 0}};
+    nameless.points = {kicad::Point2d{0, 0}, kicad::Point2d{1, 0}};
     bad.items().emplace_back(nameless);
     const auto refused = bad.serialize();
     REQUIRE(!refused);

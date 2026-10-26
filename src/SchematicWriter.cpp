@@ -235,8 +235,8 @@ namespace kicad::detail::sch {
                 optBool(l, "exclude_from_sim", b.excludeFromSimulation);
                 l.add(atWithAngle(b.at));
                 List size("size");
-                num(size, b.size.width);
-                num(size, b.size.height);
+                num(size, b.size.x());
+                num(size, b.size.y());
                 l.add(std::move(size));
                 if (b.margins) {
                     l.add(margins(*b.margins));
@@ -455,8 +455,8 @@ namespace kicad::detail::sch {
                 List l("sheet");
                 l.add(atWithoutAngle(s.at));
                 List size("size");
-                num(size, s.size.width);
-                num(size, s.size.height);
+                num(size, s.size.x());
+                num(size, s.size.y());
                 l.add(std::move(size));
                 assemblyFlags(l, s);
                 optBool(l, "fields_autoplaced", s.fieldsAutoplaced);
