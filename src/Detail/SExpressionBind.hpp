@@ -666,35 +666,48 @@ namespace kicad::detail::sx {
         return j;
     }
 
-    /// `schematic`: also type the schematic and symbol-library members `hide`
-    /// and `href`; `bareHide`: a bare `hide` atom means hidden.
-    inline std::optional<Effects> effects(BindContext& c, const List& l, const std::string& path, bool schematic = false, bool bareHide = false) {
-        Effects e;
+    /// `(effects ...)`, read into `text` (its font and justification, and with
+    /// `schematic` the schematic and symbol-library members `hide` and `href`)
+    /// and `extra` (the other members).  `bareHide`: a bare `hide` atom means
+    /// hidden.  Nothing is changed when the record is invalid.
+    inline bool effects(BindContext& c, const List& l, const std::string& path, Text& text, Extra& extra, bool schematic = false, bool bareHide = false) {
+        Font f;
+        std::optional<Justification> justification;
+        std::optional<bool> hide;
+        std::optional<std::string> hyperlink;
+        Extra rest;
         Members m(c, l, path);
         if (schematic) {
-            m.boolean("hide", e.hide, /*legacy=*/false);
+            m.boolean("hide", hide, /*legacy=*/false);
             if (bareHide) {
-                m.onAtom("hide", [&e] { e.hide = true; });
+                m.onAtom("hide", [&hide] { hide = true; });
             }
-            m.string("href", e.hyperlink);
+            m.string("href", hyperlink);
         }
-        m.on("font", [&](const List& f, const std::string& p) {
-            auto v = font(c, f, p);
-            if (v) {
-                e.font = std::move(*v);
+        m.on("font", [&](const List& v, const std::string& p) {
+            auto parsed = font(c, v, p);
+            if (parsed) {
+                f = std::move(*parsed);
             }
-            return v.has_value();
+            return parsed.has_value();
         });
         m.on("justify", [&](const List& j, const std::string& p) {
-            e.justify = justify(c, j, p);
-            return e.justify.has_value();
+            justification = justify(c, j, p);
+            return justification.has_value();
         });
-        m.run(0, e.extra);
+        m.run(0, rest);
         m.require("font");
         if (!m.valid()) {
-            return std::nullopt;
+            return false;
         }
-        return e;
+        text.font = std::move(f);
+        text.justification = justification;
+        if (schematic) {
+            text.hidden = hide;
+            text.hyperlink = std::move(hyperlink);
+        }
+        extra = std::move(rest);
+        return true;
     }
 
     /// `(start_shape|end_shape STYLE [(length L)] [(width W)] [(stroke ...)])`

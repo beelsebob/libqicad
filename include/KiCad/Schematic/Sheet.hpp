@@ -15,12 +15,13 @@
 namespace kicad::schematic {
 
     /// `(pin "TEXT" SHAPE (at X Y ANGLE) (uuid U) (effects ...))` on a sheet.
+    /// `text` holds the text, its placement and its effects (see kicad::Text).
     struct SheetPin {
-        std::string text;
+        kicad::Text text;
+        /// Members of `(effects ...)` other than the typed ones.
+        Extra effectsExtra;
         LabelShape shape = LabelShape::Input;  ///< One of the first five shapes.
-        Placement at;
         std::optional<Uuid> uuid;
-        std::optional<Effects> effects;
         Extra extra;
 
         friend bool operator==(const SheetPin&, const SheetPin&) = default;

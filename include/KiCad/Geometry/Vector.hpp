@@ -1,6 +1,7 @@
 // A fixed-size vector of numbers, templated on its dimensionality and the
 // type its elements are stored as, and the common vector, point and colour
-// types built on it.
+// types built on it.  The common types (and Vector and to_string) are also
+// available in the kicad namespace.
 #pragma once
 
 #include <algorithm>
@@ -16,7 +17,7 @@
 #include <string>
 #include <type_traits>
 
-namespace kicad {
+namespace kicad::geometry {
 
     /// An `N`-dimensional vector whose elements are stored as `T`.
     ///
@@ -423,13 +424,41 @@ namespace kicad {
     using Color4u16 = Vector<4, std::uint16_t>;
     using Color4f = Vector<4, float>;
 
+}  // namespace kicad::geometry
+
+namespace kicad {
+
+    using geometry::to_string;
+    using geometry::Vector;
+
+    using geometry::Vector2d;
+    using geometry::Vector2f;
+    using geometry::Vector3d;
+    using geometry::Vector3f;
+    using geometry::Vector4d;
+    using geometry::Vector4f;
+
+    using geometry::Point2d;
+    using geometry::Point2f;
+    using geometry::Point3d;
+    using geometry::Point3f;
+    using geometry::Point4d;
+    using geometry::Point4f;
+
+    using geometry::Color3f;
+    using geometry::Color3u16;
+    using geometry::Color3u8;
+    using geometry::Color4f;
+    using geometry::Color4u16;
+    using geometry::Color4u8;
+
 }  // namespace kicad
 
 /// Vectors hash by their elements, so they can key unordered containers.
 template <std::size_t N, class T>
     requires(N >= 1 && std::is_arithmetic_v<T>)
-struct std::hash<kicad::Vector<N, T>> {
-    [[nodiscard]] std::size_t operator()(const kicad::Vector<N, T>& v) const noexcept {
+struct std::hash<kicad::geometry::Vector<N, T>> {
+    [[nodiscard]] std::size_t operator()(const kicad::geometry::Vector<N, T>& v) const noexcept {
         std::size_t seed = N;
         for (std::size_t i = 0; i < N; ++i) {
             seed ^= std::hash<T>{}(v[i]) + static_cast<std::size_t>(0x9e3779b97f4a7c15ULL) + (seed << 6) + (seed >> 2);

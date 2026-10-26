@@ -86,11 +86,7 @@ namespace kicad::detail::sch {
                 }
             }
 
-            void optEffects(List& l, const std::optional<Effects>& e) {
-                if (e) {
-                    l.add(effects(*e));
-                }
-            }
+            void optEffects(List& l, const Text& text, const Extra& effectsExtra) { sx::Encoder::optEffects(l, text, effectsExtra, /*schematic=*/true); }
 
             List property(const schematic::Property& p) {
                 List l("property");
@@ -98,12 +94,12 @@ namespace kicad::detail::sch {
                     l.symbol("private");
                 }
                 l.string(p.name);
-                l.string(p.value);
-                l.add(atWithAngle(p.at));
+                l.string(p.text.text);
+                l.add(atWithAngle(p.text.placement));
                 optBool(l, "hide", p.hide);
                 optBool(l, "show_name", p.showName);
                 optBool(l, "do_not_autoplace", p.doNotAutoplace);
-                optEffects(l, p.effects);
+                optEffects(l, p.text, p.effectsExtra);
                 custom(l, p.customProperties);
                 extra(l, p.extra);
                 return l;
@@ -201,13 +197,13 @@ namespace kicad::detail::sch {
                 return l;
             }
 
-            List text(const schematic::Text& t) {
+            List text(const schematic::TextItem& t) {
                 static constexpr std::array<std::string_view, 5> heads = {"text", "label", "global_label", "hierarchical_label", "directive_label"};
                 List l(pick(heads, t.kind));
                 if (t.isPrivate) {
                     l.symbol("private");
                 }
-                l.string(t.text);
+                l.string(t.text.text);
                 optBool(l, "exclude_from_sim", t.excludeFromSimulation);
                 optNumber(l, "length", t.length);
                 if (t.shape) {
@@ -215,12 +211,12 @@ namespace kicad::detail::sch {
                     s.symbol(pick(labelShapes, *t.shape));
                     l.add(std::move(s));
                 }
-                l.add(atWithAngle(t.at));
+                l.add(atWithAngle(t.text.placement));
                 if (t.kind != schematic::TextKind::Text) {
-                    requireCardinal(t.at, "label \"" + t.text + "\"");
+                    requireCardinal(t.text.placement, "label \"" + t.text.text + "\"");
                 }
                 optBool(l, "fields_autoplaced", t.fieldsAutoplaced);
-                optEffects(l, t.effects);
+                optEffects(l, t.text, t.effectsExtra);
                 uuid(l, t.uuid);
                 properties(l, t.properties);
                 optBool(l, "locked", t.locked);
@@ -231,9 +227,9 @@ namespace kicad::detail::sch {
 
             template <class T>
             void boxHead(List& l, const T& b) {
-                l.string(b.text);
+                l.string(b.text.text);
                 optBool(l, "exclude_from_sim", b.excludeFromSimulation);
-                l.add(atWithAngle(b.at));
+                l.add(atWithAngle(b.text.placement));
                 List size("size");
                 num(size, b.size.x());
                 num(size, b.size.y());
@@ -243,7 +239,7 @@ namespace kicad::detail::sch {
                 }
             }
 
-            List textBox(const schematic::TextBox& b) {
+            List textBox(const schematic::TextBoxItem& b) {
                 List l("text_box");
                 if (b.isPrivate) {
                     l.symbol("private");
@@ -251,7 +247,7 @@ namespace kicad::detail::sch {
                 boxHead(l, b);
                 optStroke(l, b.stroke);
                 optFill(l, b.fill);
-                optEffects(l, b.effects);
+                optEffects(l, b.text, b.effectsExtra);
                 uuid(l, b.uuid);
                 optBool(l, "locked", b.locked);
                 custom(l, b.customProperties);
@@ -283,7 +279,7 @@ namespace kicad::detail::sch {
                         c.add(span(*cell.span));
                     }
                     optFill(c, cell.fill);
-                    optEffects(c, cell.effects);
+                    optEffects(c, cell.text, cell.effectsExtra);
                     uuid(c, cell.uuid);
                     extra(c, cell.extra);
                     cells.add(std::move(c));
@@ -466,11 +462,11 @@ namespace kicad::detail::sch {
                 properties(l, s.properties);
                 for (const auto& pin : s.pins) {
                     List p("pin");
-                    p.string(pin.text);
+                    p.string(pin.text.text);
                     p.symbol(pick(labelShapes, pin.shape));
-                    p.add(atWithAngle(pin.at));
+                    p.add(atWithAngle(pin.text.placement));
                     uuid(p, pin.uuid);
-                    optEffects(p, pin.effects);
+                    optEffects(p, pin.text, pin.effectsExtra);
                     extra(p, pin.extra);
                     l.add(std::move(p));
                 }
@@ -487,8 +483,8 @@ namespace kicad::detail::sch {
 
             List pinText(std::string head, const schematic::PinText& t) {
                 List l(std::move(head));
-                l.string(t.text);
-                optEffects(l, t.effects);
+                l.string(t.text.text);
+                optEffects(l, t.text, t.effectsExtra);
                 extra(l, t.extra);
                 return l;
             }
@@ -497,7 +493,7 @@ namespace kicad::detail::sch {
                 if (_library && (!pin.at || !pin.length || !pin.name || !pin.number)) {
                     _violations.push_back(Error{
                         ErrorCode::MissingRequiredField, "symbol \"" + _symbol + "\": a library pin (number " +
-                                                             (pin.number ? "\"" + pin.number->text + "\"" : std::string("missing")) +
+                                                             (pin.number ? "\"" + pin.number->text.text + "\"" : std::string("missing")) +
                                                              ") is written with (at ...), (length ...), (name ...) and (number ...)"});
                 }
                 List l("pin");
@@ -533,9 +529,9 @@ namespace kicad::detail::sch {
                         using T = std::decay_t<decltype(v)>;
                         if constexpr (std::is_same_v<T, schematic::Graphic>) {
                             l.add(graphic(v, /*libraryShape=*/true));
-                        } else if constexpr (std::is_same_v<T, schematic::Text>) {
+                        } else if constexpr (std::is_same_v<T, schematic::TextItem>) {
                             l.add(text(v));
-                        } else if constexpr (std::is_same_v<T, schematic::TextBox>) {
+                        } else if constexpr (std::is_same_v<T, schematic::TextBoxItem>) {
                             l.add(textBox(v));
                         } else if constexpr (std::is_same_v<T, schematic::LibraryPin>) {
                             l.add(libraryPin(v));
@@ -758,9 +754,9 @@ namespace kicad::detail::sch {
                         root.add(e.noConnect(v));
                     } else if constexpr (std::is_same_v<T, schematic::BusEntry>) {
                         root.add(e.busEntry(v));
-                    } else if constexpr (std::is_same_v<T, schematic::Text>) {
+                    } else if constexpr (std::is_same_v<T, schematic::TextItem>) {
                         root.add(e.text(v));
-                    } else if constexpr (std::is_same_v<T, schematic::TextBox>) {
+                    } else if constexpr (std::is_same_v<T, schematic::TextBoxItem>) {
                         root.add(e.textBox(v));
                     } else if constexpr (std::is_same_v<T, schematic::Table>) {
                         root.add(e.table(v));

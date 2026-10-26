@@ -1,7 +1,8 @@
 // Value types shared by KiCad's S-expression formats (boards and
-// schematics): points, outlines, placement, colours, strokes, text effects,
+// schematics): points, outlines, placement, colours, strokes, fonts,
 // paper and title blocks, groups, text-box margins, table frames, line
-// endings and variant fields.
+// endings, variant fields, text, and simple geometry (lines, rectangles,
+// polygons and bitmaps).
 #pragma once
 
 #include <cstdint>
@@ -12,8 +13,11 @@
 #include <vector>
 
 #include "KiCad/Common.hpp"
+#include "KiCad/Geometry/Box.hpp"
+#include "KiCad/Geometry/Line.hpp"
+#include "KiCad/Geometry/Polygon.hpp"
+#include "KiCad/Geometry/Vector.hpp"
 #include "KiCad/Unrecognized.hpp"
-#include "KiCad/Vector.hpp"
 
 namespace kicad {
 
@@ -31,7 +35,7 @@ namespace kicad {
     // Points (`(xy X Y)`, `(start X Y)`, ...) are Point2d, sizes (`(size WIDTH
     // HEIGHT)`) are Vector2d with the width in x and the height in y, and
     // colours (`(color R G B A)`) are Color4f: red, green and blue are integers
-    // from 0 to 255 in the file, and alpha a decimal from 0 to 1 (see Vector.hpp).
+    // from 0 to 255 in the file, and alpha a decimal from 0 to 1 (see Geometry/Vector.hpp).
     // ---------------------------------------------------------------------------
 
     /// `(at X Y [ANGLE])`
@@ -108,21 +112,27 @@ namespace kicad {
         friend bool operator==(const Justification&, const Justification&) = default;
     };
 
-    /// `(effects (font ...) [(justify ...)] [(hide yes|no)] [(href URL)] ...)`.
-    /// Other members are kept in `extra`.
-    struct Effects {
+    /// Text drawn at a placement: the text with its font, justification,
+    /// visibility and link.  The owner says which of these its format can hold,
+    /// what an absent one means, and how the placement is measured.
+    ///
+    /// In boards, footprints, schematics and symbol libraries the font,
+    /// justification, visibility and link are the members of `(effects (font
+    /// ...) [(justify ...)] [(hide yes|no)] [(href URL)] ...)`.  Owners keep the
+    /// other members of `effects` in their `effectsExtra`, and write `effects`
+    /// when any of them, or anything in it, is set.  `hide` and `href` are
+    /// typed effects members in schematics and symbol libraries; on boards
+    /// `hidden` is the text's sibling `hide` where it has one, and a link is
+    /// not typed (an `href` stays in `effectsExtra`).
+    struct Text {
+        std::string text;
+        Placement placement;
         Font font;
-        std::optional<Justification> justify;
-        /// `(hide yes|no)`: hides graphic text.  Typed for schematics and symbol
-        /// libraries (fields use their sibling `hide`); on boards `hide` is not
-        /// an effects member.
-        std::optional<bool> hide;
-        /// `(href URL)`: typed for schematics and symbol libraries, whose
-        /// specifications give the layout (kept in `extra` on boards).
+        std::optional<Justification> justification;
+        std::optional<bool> hidden;
         std::optional<std::string> hyperlink;
-        Extra extra;
 
-        friend bool operator==(const Effects&, const Effects&) = default;
+        friend bool operator==(const Text&, const Text&) = default;
     };
 
     /// `(custom_property NAME VALUE)`: a small metadata pair.
@@ -234,6 +244,50 @@ namespace kicad {
         Extra extra;
 
         friend bool operator==(const VariantField&, const VariantField&) = default;
+    };
+
+    // ---------------------------------------------------------------------------
+    // Drawn geometry
+    //
+    // The shapes of geometry/ with what drawing them needs.  The owner says how
+    // their positions are measured, and what an absent line width means.
+    // ---------------------------------------------------------------------------
+
+    /// A segment drawn with a line width.
+    struct Line {
+        geometry::Line2d line;
+        std::optional<double> lineWidth;
+
+        friend bool operator==(const Line&, const Line&) = default;
+    };
+
+    /// An axis-aligned rectangle drawn with a line width.
+    struct Rectangle {
+        geometry::Box2d box;
+        std::optional<double> lineWidth;
+
+        friend bool operator==(const Rectangle&, const Rectangle&) = default;
+    };
+
+    /// Filled contours with an optional outline.  Each contour's points are
+    /// relative to the placement's position, rotated about it by its angle.
+    struct Polygon {
+        std::optional<Placement> placement;
+        /// The outline width.
+        std::optional<double> lineWidth;
+        std::vector<geometry::Polygon2d> contours;
+
+        friend bool operator==(const Polygon&, const Polygon&) = default;
+    };
+
+    /// An embedded image.  `data` holds the encoded image bytes, whichever
+    /// encoding they use (a PNG, or a JPEG).
+    struct Bitmap {
+        std::optional<Vector2d> position;
+        std::optional<double> scale;
+        std::vector<std::uint8_t> data;
+
+        friend bool operator==(const Bitmap&, const Bitmap&) = default;
     };
 
 }  // namespace kicad

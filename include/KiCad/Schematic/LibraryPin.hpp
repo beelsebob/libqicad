@@ -45,10 +45,13 @@ namespace kicad::schematic {
         friend bool operator==(const PinAlternate&, const PinAlternate&) = default;
     };
 
-    /// `(name STRING [(effects ...)])` / `(number STRING [(effects ...)])`
+    /// `(name STRING [(effects ...)])` / `(number STRING [(effects ...)])`.
+    /// `text` holds the string and its effects (see kicad::Text); its placement
+    /// is unused, the pin placing it.
     struct PinText {
-        std::string text;
-        std::optional<Effects> effects;
+        kicad::Text text;
+        /// Members of `(effects ...)` other than the typed ones.
+        Extra effectsExtra;
         Extra extra;
 
         friend bool operator==(const PinText&, const PinText&) = default;

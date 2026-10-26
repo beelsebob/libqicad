@@ -22,7 +22,7 @@ namespace kicad::board {
     /// A top-level object: typed, or kept as it is (comments, and forms whose
     /// layout the specification does not give: barcodes, constraints, grid
     /// items, drill charts and maps, board variants, net chains, ...).
-    using Item = std::variant<FootprintInstance, Graphic, Text, TextBox, Table, Image, Dimension, Target, Generated, Segment, TrackArc, Via, Zone, Group,
-                              ReferencePoint, Comment, Unrecognized>;
+    using Item = std::variant<FootprintInstance, Graphic, TextItem, TextBoxItem, Table, Image, Dimension, Target, Generated, Segment, TrackArc, Via, Zone,
+                              Group, ReferencePoint, Comment, Unrecognized>;
 
 }  // namespace kicad::board

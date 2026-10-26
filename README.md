@@ -25,8 +25,10 @@ Supported formats (the only ones currently specified):
 | `*.kicad_blocks` (design-block library directory of `.kicad_block` blocks) | `kicad::DesignBlockLibrary` | none |
 
 Each file type provides a strongly typed API. Value types shared by these
-formats (points, strokes, text effects, paper, title blocks, groups, tables,
-embedded files) are in `KiCad/Drawing.hpp` and `KiCad/EmbeddedFiles.hpp`.
+formats (text, strokes, drawn shapes, paper, title blocks, groups, tables,
+embedded files) are in `KiCad/Drawing.hpp` and `KiCad/EmbeddedFiles.hpp`, and
+the `kicad::geometry` vectors, lines, boxes and polygons they are built on in
+`KiCad/Geometry/`.
 
 There are currently no known parts of any format that the parser cannot
 handle. `kicad::Unrecognized` (`KiCad/Unrecognized.hpp`) is there just in case:

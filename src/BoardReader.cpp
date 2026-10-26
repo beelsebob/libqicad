@@ -81,16 +81,16 @@ namespace kicad::detail::pcb {
         /// Register the members shared by footprint text and properties.
         void textMembers(Ctx& c, Members& m, board::TextAttributes& t) {
             m.on("at", [&c, &t](const List& l, const std::string& p) {
-                t.at = placement(c, l, p);
-                return t.at.has_value();
+                const auto v = placement(c, l, p);
+                if (v) {
+                    t.text.placement = *v;
+                }
+                return v.has_value();
             });
             m.string("layer", t.layer);
-            m.on("effects", [&c, &t](const List& l, const std::string& p) {
-                t.effects = effects(c, l, p);
-                return t.effects.has_value();
-            });
+            m.on("effects", [&c, &t](const List& l, const std::string& p) { return effects(c, l, p, t.text, t.effectsExtra); });
             m.uuid(t.uuid);
-            m.boolean("hide", t.hide, /*legacy=*/true);
+            m.boolean("hide", t.text.hidden, /*legacy=*/true);
             // Text `locked` and `unlocked` never had a presence-only form.
             m.boolean("locked", t.locked, /*legacy=*/false);
             m.boolean("unlocked", t.unlocked, /*legacy=*/false);
@@ -139,9 +139,6 @@ namespace kicad::detail::pcb {
         /// sibling.  Move it to the sibling member.  When both are given the later
         /// one in the file wins, and contradictory values are reported.
         void settleEffectsHide(Ctx& c, board::TextAttributes& t, const List& l, const std::string& path) {
-            if (!t.effects) {
-                return;
-            }
             std::optional<std::size_t> sibling;
             for (std::size_t i = 0; i < l.args.size(); ++i) {
                 const Node& n = l.args[i];
@@ -150,7 +147,7 @@ namespace kicad::detail::pcb {
                 }
             }
             const auto effectsIndex = childIndex(l, "effects");
-            Extra& extra = t.effects->extra;
+            Extra& extra = t.effectsExtra;
             for (std::size_t i = 0; i < extra.size(); ++i) {
                 const Node n = nodeOf(extra[i]);
                 std::optional<bool> hide;
@@ -164,14 +161,14 @@ namespace kicad::detail::pcb {
                 } else {
                     continue;
                 }
-                if (!t.hide || !sibling) {
-                    t.hide = hide;
-                } else if (*t.hide != *hide) {
+                if (!t.text.hidden || !sibling) {
+                    t.text.hidden = hide;
+                } else if (*t.text.hidden != *hide) {
                     c.pc.report(ErrorCode::DuplicateEntry, where(path, l.position),
                                 "hide is given beside the text and inside effects with different values (the later one is "
                                 "used)");
                     if (effectsIndex && *effectsIndex > *sibling) {
-                        t.hide = hide;
+                        t.text.hidden = hide;
                     }
                 }
                 extra.erase(extra.begin() + static_cast<std::ptrdiff_t>(i--));
@@ -1343,11 +1340,8 @@ namespace kicad::detail::pcb {
             });
         }
 
-        void effectsMember(Ctx& c, Members& m, std::optional<Effects>& out) {
-            m.on("effects", [&c, &out](const List& v, const std::string& at) {
-                out = effects(c, v, at);
-                return out.has_value();
-            });
+        void effectsMember(Ctx& c, Members& m, Text& text, Extra& extra) {
+            m.on("effects", [&c, &text, &extra](const List& v, const std::string& at) { return effects(c, v, at, text, extra); });
         }
 
         void pointMember(Ctx& c, Members& m, std::string name, std::optional<Point2d>& out) {
@@ -1358,21 +1352,24 @@ namespace kicad::detail::pcb {
         }
 
         /// `(gr_text TEXT MEMBER...)`
-        std::optional<board::Text> boardText(Ctx& c, const List& l, const std::string& path) {
+        std::optional<board::TextItem> boardText(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "the text")) {
                 return std::nullopt;
             }
-            board::Text t;
-            t.text = l.args[0].atom().value;
+            board::TextItem t;
+            t.text.text = l.args[0].atom().value;
             Members m(c, l, path);
             m.on("at", [&](const List& v, const std::string& at) {
-                t.at = placement(c, v, at);
-                return t.at.has_value();
+                const auto p = placement(c, v, at);
+                if (p) {
+                    t.text.placement = *p;
+                }
+                return p.has_value();
             });
             layerWithKnockout(c, m, t.layer, t.knockout);
             m.uuid(t.uuid);
             m.boolean("locked", t.locked, /*legacy=*/true);
-            effectsMember(c, m, t.effects);
+            effectsMember(c, m, t.text, t.effectsExtra);
             m.run(1, t.extra);
             if (!m.valid()) {
                 return std::nullopt;
@@ -1380,13 +1377,20 @@ namespace kicad::detail::pcb {
             return t;
         }
 
-        /// The geometry members text boxes and table cells share.
+        /// The geometry members text boxes and table cells share: the start and
+        /// angle are the text's placement.
         template <class T>
         void boxGeometry(Ctx& c, Members& m, T& b) {
-            pointMember(c, m, "start", b.start);
+            m.on("start", [&c, &b](const List& v, const std::string& at) {
+                const auto p = point(c, v, at);
+                if (p) {
+                    b.text.placement.position = *p;
+                }
+                return p.has_value();
+            });
             pointMember(c, m, "end", b.end);
             m.on("pts", [&c, &b](const List& v, const std::string& at) { return assign(b.points, points(c, v, at)); });
-            m.number("angle", b.angle);
+            m.number("angle", b.text.placement.angle);
             m.on("margins", [&c, &b](const List& v, const std::string& at) {
                 b.margins = margins(c, v, at);
                 return b.margins.has_value();
@@ -1394,18 +1398,18 @@ namespace kicad::detail::pcb {
         }
 
         /// `(gr_text_box TEXT MEMBER...)` and `(fp_text_box TEXT MEMBER...)`
-        std::optional<board::TextBox> textBox(Ctx& c, const List& l, const std::string& path) {
+        std::optional<board::TextBoxItem> textBox(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "the text")) {
                 return std::nullopt;
             }
-            board::TextBox b;
-            b.text = l.args[0].atom().value;
+            board::TextBoxItem b;
+            b.text.text = l.args[0].atom().value;
             Members m(c, l, path);
             boxGeometry(c, m, b);
             layerWithKnockout(c, m, b.layer, b.knockout);
             m.uuid(b.uuid);
             m.boolean("locked", b.locked, /*legacy=*/true);
-            effectsMember(c, m, b.effects);
+            effectsMember(c, m, b.text, b.effectsExtra);
             m.boolean("border", b.border, /*legacy=*/false);
             m.on("stroke", [&](const List& v, const std::string& at) {
                 b.stroke = stroke(c, v, at);
@@ -1423,7 +1427,7 @@ namespace kicad::detail::pcb {
                 return std::nullopt;
             }
             board::TableCell cell;
-            cell.text = l.args[0].atom().value;
+            cell.text.text = l.args[0].atom().value;
             Members m(c, l, path);
             boxGeometry(c, m, cell);
             m.on("span", [&](const List& v, const std::string& at) {
@@ -1432,7 +1436,7 @@ namespace kicad::detail::pcb {
             });
             m.string("layer", cell.layer);
             m.uuid(cell.uuid);
-            effectsMember(c, m, cell.effects);
+            effectsMember(c, m, cell.text, cell.effectsExtra);
             m.boolean("knockout", cell.knockout, /*legacy=*/false);
             m.run(1, cell.extra);
             if (!m.valid()) {
@@ -1744,7 +1748,7 @@ namespace kicad::detail::pcb {
                 return std::nullopt;
             }
             t.role = *role;
-            t.text = l.args[1].atom().value;
+            t.attributes.text.text = l.args[1].atom().value;
             Members m(c, l, path);
             textMembers(c, m, t.attributes);
             m.run(2, t.extra);
@@ -1761,7 +1765,7 @@ namespace kicad::detail::pcb {
             }
             board::FootprintProperty p;
             p.name = l.args[0].atom().value;
-            p.value = l.args[1].atom().value;
+            p.attributes.text.text = l.args[1].atom().value;
             Members m(c, l, path);
             textMembers(c, m, p.attributes);
             m.run(2, p.extra);
@@ -2890,11 +2894,11 @@ namespace kicad::detail::pcb {
                 continue;
             }
             if (l.head == "gr_text") {
-                bindItem<board::Item, board::Text>(c, board.items(), n, [&] { return boardText(c, l, at); });
+                bindItem<board::Item, board::TextItem>(c, board.items(), n, [&] { return boardText(c, l, at); });
                 continue;
             }
             if (l.head == "gr_text_box") {
-                bindItem<board::Item, board::TextBox>(c, board.items(), n, [&] { return textBox(c, l, at); });
+                bindItem<board::Item, board::TextBoxItem>(c, board.items(), n, [&] { return textBox(c, l, at); });
                 continue;
             }
             if (l.head == "table") {

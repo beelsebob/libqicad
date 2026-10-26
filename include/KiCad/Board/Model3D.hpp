@@ -7,7 +7,7 @@
 
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
-#include "KiCad/Vector.hpp"
+#include "KiCad/Geometry/Vector.hpp"
 
 namespace kicad::board {
 

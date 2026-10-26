@@ -55,17 +55,13 @@ namespace kicad::detail::pcb {
             }
 
             void textAttributes(List& l, const board::TextAttributes& t) {
-                if (t.at) {
-                    l.add(placement(*t.at));
-                }
+                l.add(placement(t.text.placement));
                 optString(l, "layer", t.layer);
-                optBool(l, "hide", t.hide);
+                optBool(l, "hide", t.text.hidden);
                 optBool(l, "locked", t.locked);
                 optBool(l, "unlocked", t.unlocked);
                 uuid(l, t.uuid);
-                if (t.effects) {
-                    l.add(effects(*t.effects));
-                }
+                optEffects(l, t.text, t.effectsExtra, /*schematic=*/false);
             }
 
             /// `primitive`: a custom pad's primitive, whose line width is written as a
@@ -485,9 +481,9 @@ namespace kicad::detail::pcb {
                     }
                 };
                 const auto absolute = [&](board::TextAttributes& a) {
-                    if (a.at && t.rotate != 0.0) {
-                        const double angle = a.at->angle.value_or(0.0) + t.rotate;
-                        a.at->angle = angle == 0.0 ? std::optional<double>{} : std::optional<double>{angle};
+                    if (t.rotate != 0.0) {
+                        const double angle = a.text.placement.angle.value_or(0.0) + t.rotate;
+                        a.text.placement.angle = angle == 0.0 ? std::optional<double>{} : std::optional<double>{angle};
                     }
                 };
                 for (auto& item : f.items()) {
@@ -515,7 +511,7 @@ namespace kicad::detail::pcb {
                     } else if (auto* point = std::get_if<board::ReferencePoint>(&item)) {
                         const Point2d turned = rotate(point->at, Point2d{}, t.rotate);
                         point->at = Point2d{turned.x() + t.translate.x(), turned.y() + t.translate.y()};
-                    } else if (std::holds_alternative<board::TextBox>(item) && !keptFrame) {
+                    } else if (std::holds_alternative<board::TextBoxItem>(item) && !keptFrame) {
                         fail(ErrorCode::ConversionRefused, what + " contains (fp_text_box ...), whose frame under (at ...) placement is not specified");
                     }
                 }
@@ -615,7 +611,7 @@ namespace kicad::detail::pcb {
                             if constexpr (std::is_same_v<T, board::FootprintProperty>) {
                                 List p("property");
                                 p.string(v.name);
-                                p.string(v.value);
+                                p.string(v.attributes.text.text);
                                 textAttributes(p, v.attributes);
                                 extra(p, v.extra);
                                 l.add(std::move(p));
@@ -623,7 +619,7 @@ namespace kicad::detail::pcb {
                                 static constexpr std::array<std::string_view, 3> roles = {"reference", "value", "user"};
                                 List t("fp_text");
                                 t.symbol(pick(roles, v.role));
-                                t.string(v.text);
+                                t.string(v.attributes.text.text);
                                 textAttributes(t, v.attributes);
                                 extra(t, v.extra);
                                 l.add(std::move(t));
@@ -641,7 +637,7 @@ namespace kicad::detail::pcb {
                                 l.add(variant(v));
                             } else if constexpr (std::is_same_v<T, board::ReferencePoint>) {
                                 l.add(referencePoint(v));
-                            } else if constexpr (std::is_same_v<T, board::TextBox>) {
+                            } else if constexpr (std::is_same_v<T, board::TextBoxItem>) {
                                 l.add(textBox(v, "fp_"));
                             } else if constexpr (std::is_same_v<T, board::Table>) {
                                 l.add(table(v));
@@ -773,45 +769,43 @@ namespace kicad::detail::pcb {
                 }
             }
 
-            List boardText(const board::Text& t) {
+            List boardText(const board::TextItem& t) {
                 List l("gr_text");
-                l.string(t.text);
-                if (t.at) {
-                    l.add(placement(*t.at));
-                }
+                l.string(t.text.text);
+                l.add(placement(t.text.placement));
                 layerWithKnockout(l, t.layer, t.knockout);
                 uuid(l, t.uuid);
                 optBool(l, "locked", t.locked);
-                if (t.effects) {
-                    l.add(effects(*t.effects));
-                }
+                optEffects(l, t.text, t.effectsExtra, /*schematic=*/false);
                 extra(l, t.extra);
                 return l;
             }
 
+            /// The start (the text's position) is written when there are no corner
+            /// points.
             template <class T>
             void boxGeometry(List& l, const T& b) {
-                optPoint(l, "start", b.start);
+                if (b.points.empty()) {
+                    l.add(pointForm("start", b.text.placement.position));
+                }
                 optPoint(l, "end", b.end);
                 if (!b.points.empty()) {
                     l.add(points(b.points));
                 }
-                optNumber(l, "angle", b.angle);
+                optNumber(l, "angle", b.text.placement.angle);
                 if (b.margins) {
                     l.add(margins(*b.margins));
                 }
             }
 
-            List textBox(const board::TextBox& b, std::string_view prefix) {
+            List textBox(const board::TextBoxItem& b, std::string_view prefix) {
                 List l(std::string(prefix) + "text_box");
-                l.string(b.text);
+                l.string(b.text.text);
                 boxGeometry(l, b);
                 layerWithKnockout(l, b.layer, b.knockout);
                 uuid(l, b.uuid);
                 optBool(l, "locked", b.locked);
-                if (b.effects) {
-                    l.add(effects(*b.effects));
-                }
+                optEffects(l, b.text, b.effectsExtra, /*schematic=*/false);
                 optBool(l, "border", b.border);
                 if (b.stroke) {
                     l.add(stroke(*b.stroke));
@@ -840,16 +834,14 @@ namespace kicad::detail::pcb {
                 List cells("cells");
                 for (const auto& cell : t.cells) {
                     List c("table_cell");
-                    c.string(cell.text);
+                    c.string(cell.text.text);
                     boxGeometry(c, cell);
                     if (cell.span) {
                         c.add(span(*cell.span));
                     }
                     optString(c, "layer", cell.layer);
                     uuid(c, cell.uuid);
-                    if (cell.effects) {
-                        c.add(effects(*cell.effects));
-                    }
+                    optEffects(c, cell.text, cell.effectsExtra, /*schematic=*/false);
                     optBool(c, "knockout", cell.knockout);
                     extra(c, cell.extra);
                     cells.add(std::move(c));
@@ -1276,9 +1268,9 @@ namespace kicad::detail::pcb {
                         root.add(Encoder::group(v));
                     } else if constexpr (std::is_same_v<T, board::ReferencePoint>) {
                         root.add(e.referencePoint(v));
-                    } else if constexpr (std::is_same_v<T, board::Text>) {
+                    } else if constexpr (std::is_same_v<T, board::TextItem>) {
                         root.add(e.boardText(v));
-                    } else if constexpr (std::is_same_v<T, board::TextBox>) {
+                    } else if constexpr (std::is_same_v<T, board::TextBoxItem>) {
                         root.add(e.textBox(v, "gr_"));
                     } else if constexpr (std::is_same_v<T, board::Table>) {
                         root.add(e.table(v));

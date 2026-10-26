@@ -1,4 +1,4 @@
-// Worksheet text and its font.  The conventions of Worksheet.hpp apply.
+// Worksheet text.  The conventions of Worksheet.hpp apply.
 #pragma once
 
 #include <cstdint>
@@ -12,36 +12,31 @@
 
 namespace kicad::worksheet {
 
-    /// `(font ...)` of a text item.  Absent members fall back to the setup.
-    struct Font {
-        std::optional<std::string> face;  ///< `(face TEXT)`
-        std::optional<Vector2d> size;     ///< `(size WIDTH HEIGHT)`; else setup text size
-        std::optional<double> lineWidth;  ///< `(linewidth W)`; else setup text line width
-        bool bold = false;                ///< bare `bold` flag
-        bool italic = false;              ///< bare `italic` flag
-        std::optional<Color4f> color;     ///< `(color R G B A)`: 0..255 and opacity 0..1
-        Extra extra;
-
-        /// True when nothing is set (no `font` list is written).
-        [[nodiscard]] bool empty() const noexcept { return !face && !size && !lineWidth && !bold && !italic && !color && extra.empty(); }
-
-        friend bool operator==(const Font&, const Font&) = default;
-    };
-
     /// `(tbtext TEXT ...)`.  Text holds `${VARIABLE}` references (ISSUE_DATE,
     /// REVISION, TITLE, COMMENT1..COMMENT9, #, ##, ...) which the consuming
     /// document expands; they are kept as written.
-    struct Text : ItemBase {
-        std::string text;
-        /// Strict writing requires it; reading accepts it omitted.
-        std::optional<Coordinate> position;
-        Font font;
-        /// `(justify ...)`, resolved: the default is left and vertically centred,
-        /// and only the members differing from it are written.
-        HorizontalJustification horizontal = HorizontalJustification::Left;
-        VerticalJustification vertical = VerticalJustification::Center;
-        /// `(rotate ANGLE)`: clockwise on the displayed page.
-        std::optional<double> rotation;
+    ///
+    /// `text` holds:
+    ///  * the placement: `(pos X Y [ANCHOR])`, measured from the page corner
+    ///    `anchor` names (see Coordinate), and `(rotate ANGLE)`, clockwise on
+    ///    the displayed page.  An omitted position is (0 0 rbcorner).
+    ///  * the font, `(font ...)`, whose absent members fall back to the setup:
+    ///    `(face TEXT)`; `(size WIDTH HEIGHT)` as width and height (strict
+    ///    writing requires both or neither; lenient writing takes a missing one
+    ///    from the setup text size); `(linewidth W)` as thickness;
+    ///    the bare `bold` and `italic` flags, read as true and written when
+    ///    true; and `(color R G B A)`: 0..255 and opacity 0..1.  A worksheet
+    ///    font has no line spacing.  No `font` list is written when nothing in
+    ///    it is set.
+    ///  * the justification, `(justify ...)`: absent means left and vertically
+    ///    centred.  Reading stores it only when it differs from that; it is
+    ///    never mirrored.
+    /// Worksheet text cannot be hidden or carry a hyperlink.  Strict writing
+    /// refuses a hidden or linked text, a mirrored justification and a line
+    /// spacing; lenient writing drops them.
+    struct TextItem : ItemBase {
+        kicad::Text text;
+        Anchor anchor = Anchor::RightBottom;
         /// `(maxlen D)`, `(maxheight D)`: nonzero limits the text is shrunk to fit.
         std::optional<double> maxLength;
         std::optional<double> maxHeight;
@@ -49,7 +44,7 @@ namespace kicad::worksheet {
         /// absent means 1.
         std::optional<std::int64_t> incrementLabel;
 
-        friend bool operator==(const Text&, const Text&) = default;
+        friend bool operator==(const TextItem&, const TextItem&) = default;
     };
 
     /// Text from before 20210606 converted to the current notation.  First the

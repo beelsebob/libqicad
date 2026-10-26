@@ -100,16 +100,16 @@ TEST_CASE("board: full fixture parses with typed values") {
     CHECK((footprint.footprint.attributes() == kicad::StringList{"smd", "future_attr"}));
     const auto props = all_of<kicad::board::FootprintProperty>(footprint.footprint.items());
     REQUIRE(props.size() == 2U);
-    CHECK_EQ(props[1].value, std::string("10k"));
-    CHECK_EQ(*props[1].attributes.hide, true);
-    CHECK(*props[1].attributes.effects->font.bold);
-    CHECK(props[1].attributes.effects->justify->horizontal == kicad::HorizontalJustification::Left);
-    CHECK(props[1].attributes.effects->justify->vertical == kicad::VerticalJustification::Bottom);
+    CHECK_EQ(props[1].attributes.text.text, std::string("10k"));
+    CHECK_EQ(*props[1].attributes.text.hidden, true);
+    CHECK(*props[1].attributes.text.font.bold);
+    CHECK(props[1].attributes.text.justification->horizontal == kicad::HorizontalJustification::Left);
+    CHECK(props[1].attributes.text.justification->vertical == kicad::VerticalJustification::Bottom);
     const auto texts = all_of<kicad::board::FootprintText>(footprint.footprint.items());
     REQUIRE(texts.size() == 1U);
     CHECK(texts[0].role == kicad::board::TextRole::User);
-    CHECK_EQ(*texts[0].attributes.effects->font.face, std::string("KiCad Font"));
-    CHECK_EQ(*texts[0].attributes.effects->font.height, 0.4);
+    CHECK_EQ(*texts[0].attributes.text.font.face, std::string("KiCad Font"));
+    CHECK_EQ(*texts[0].attributes.text.font.height, 0.4);
     const auto graphics = all_of<kicad::board::Graphic>(footprint.footprint.items());
     REQUIRE(graphics.size() == 2U);
     CHECK(graphics[1].stroke->type == kicad::StrokeType::DashDot);
@@ -143,11 +143,11 @@ TEST_CASE("board: full fixture parses with typed values") {
     CHECK_EQ(boardGraphics[1].stroke->color->r(), 255);
     CHECK(boardGraphics[2].shape == kicad::board::GraphicShape::Arc);
     CHECK_EQ(boardGraphics[3].points.size(), 3U);
-    const auto text = all_of<kicad::board::Text>(b.items()).at(0);
-    CHECK_EQ(text.text, std::string("Hello"));
-    CHECK((*text.at == kicad::Placement{{10, 10}, std::nullopt}));
+    const auto text = all_of<kicad::board::TextItem>(b.items()).at(0);
+    CHECK_EQ(text.text.text, std::string("Hello"));
+    CHECK((text.text.placement == kicad::Placement{{10, 10}, std::nullopt}));
     CHECK_EQ(*text.layer, std::string("F.SilkS"));
-    CHECK_EQ(*text.effects->font.height, 1.0);
+    CHECK_EQ(*text.text.font.height, 1.0);
     const auto target = all_of<kicad::board::Target>(b.items()).at(0);
     CHECK(target.shape == kicad::board::TargetShape::Plus);
     CHECK_EQ(*target.size, 5.0);
@@ -315,11 +315,11 @@ TEST_CASE("board: text, tables, images, dimensions and other board items") {
         (embedded_files (file (name "f.ttf") (type font) (data |AAAA|) (checksum "ABCD"))))";
     const auto b = kicad::Board::parse(board(body));
     REQUIRE_OK(b);
-    const auto text = all_of<kicad::board::Text>(b->items()).at(0);
+    const auto text = all_of<kicad::board::TextItem>(b->items()).at(0);
     CHECK(text.knockout);
-    CHECK_EQ(*text.at->angle, 90.0);
+    CHECK_EQ(*text.text.placement.angle, 90.0);
     CHECK_EQ(text.extra.size(), 1U);  // the render cache is kept
-    const auto box = all_of<kicad::board::TextBox>(b->items()).at(0);
+    const auto box = all_of<kicad::board::TextBoxItem>(b->items()).at(0);
     CHECK((*box.end == kicad::Point2d{10, 5}));
     CHECK((*box.margins == kicad::Margins{0.5, 0.5, 0.5, 0.5}));
     CHECK(*box.border);
@@ -329,7 +329,7 @@ TEST_CASE("board: text, tables, images, dimensions and other board items") {
     CHECK(!*table.separators->cols);
     CHECK((table.columnWidths == std::vector<double>{10, 20}));
     REQUIRE(table.cells.size() == 2U);
-    CHECK_EQ(table.cells[1].text, std::string("b"));
+    CHECK_EQ(table.cells[1].text.text, std::string("b"));
     CHECK((*table.cells[0].span == kicad::CellSpan{1, 1}));
     const auto image = all_of<kicad::board::Image>(b->items()).at(0);
     CHECK_EQ(*image.scale, 0.5);
@@ -339,7 +339,7 @@ TEST_CASE("board: text, tables, images, dimensions and other board items") {
     REQUIRE(dims.size() == 1U);
     CHECK(dims[0].type == kicad::board::DimensionType::Aligned);
     CHECK_EQ(*dims[0].height, 2.0);
-    CHECK_EQ(dims[0].text->text, std::string("10 mm"));
+    CHECK_EQ(dims[0].text->text.text, std::string("10 mm"));
     CHECK_EQ(*dims[0].format->precision, 4);
     CHECK(dims[0].style->arrowDirection == kicad::board::ArrowDirection::Outward);
     CHECK_EQ(rawLists(b->items(), "dimension").size(), 1U);  // the pre-typed form is kept
@@ -407,10 +407,10 @@ TEST_CASE("board: a 2022 board is converted to the current format") {
     // relative to the footprint rotation.
     const auto texts = all_of<kicad::board::FootprintText>(footprint.footprint.items());
     REQUIRE(texts.size() == 2U);
-    CHECK((*texts[0].attributes.at == kicad::Placement{{1, 0}, -180.0}));
-    CHECK((*texts[1].attributes.at == kicad::Placement{{0, 2}, -90.0}));
-    CHECK_EQ(*texts[0].attributes.hide, true);
-    CHECK_EQ(*texts[0].attributes.effects->font.bold, true);
+    CHECK((texts[0].attributes.text.placement == kicad::Placement{{1, 0}, -180.0}));
+    CHECK((texts[1].attributes.text.placement == kicad::Placement{{0, 2}, -90.0}));
+    CHECK_EQ(*texts[0].attributes.text.hidden, true);
+    CHECK_EQ(*texts[0].attributes.text.font.bold, true);
     // Other children keep their local coordinates.
     CHECK((*all_of<kicad::board::Graphic>(footprint.footprint.items()).at(0).start == kicad::Point2d{-1, 0}));
     // A footprint zone is mapped from board coordinates into the footprint frame.
@@ -527,7 +527,7 @@ TEST_CASE("board: legacy forms are selected by the declared version") {
     REQUIRE_OK(currentAt);
     const auto currentFootprint = all_of<kicad::board::FootprintInstance>(currentAt->items()).at(0);
     CHECK((currentFootprint.transform->translate == kicad::Point2d{1, 2}));
-    CHECK_EQ(*all_of<kicad::board::FootprintText>(currentFootprint.footprint.items()).at(0).attributes.at->angle, 90.0);  // unchanged
+    CHECK_EQ(*all_of<kicad::board::FootprintText>(currentFootprint.footprint.items()).at(0).attributes.text.placement.angle, 90.0);  // unchanged
     const auto legacyTransform =
         kicad::Board::parse(board("(footprint \"L:F\" (transform (translate 1 2) (rotate 90) (scale 1 1)) (fp_text user \"t\" (at 0 0 90) "
                                   "(layer \"F.Fab\")))",
@@ -535,7 +535,7 @@ TEST_CASE("board: legacy forms are selected by the declared version") {
     REQUIRE_OK(legacyTransform);
     const auto legacyFootprint = all_of<kicad::board::FootprintInstance>(legacyTransform->items()).at(0);
     CHECK_EQ(legacyFootprint.transform->rotate, 90.0);
-    CHECK_EQ(*all_of<kicad::board::FootprintText>(legacyFootprint.footprint.items()).at(0).attributes.at->angle, 0.0);  // made relative
+    CHECK_EQ(*all_of<kicad::board::FootprintText>(legacyFootprint.footprint.items()).at(0).attributes.text.placement.angle, 0.0);  // made relative
     // A legacy footprint's transform is kept exactly, scale included...
     const auto scaled = kicad::Board::parse(board("(footprint \"L:F\" (transform (translate 0 0) (rotate 0) (scale 2 2)))", "20250101"));
     REQUIRE_OK(scaled);
@@ -690,7 +690,7 @@ TEST_CASE("board: legacy text boxes stay in their frame") {
     const auto footprint = all_of<kicad::board::FootprintInstance>(b->items()).at(0);  // typed, not verbatim
     REQUIRE(footprint.unresolvedFrame.has_value());
     CHECK(*footprint.unresolvedFrame == *footprint.transform);
-    CHECK_EQ(*all_of<kicad::board::FootprintText>(footprint.footprint.items()).at(0).attributes.at->angle, 0.0);
+    CHECK_EQ(*all_of<kicad::board::FootprintText>(footprint.footprint.items()).at(0).attributes.text.placement.angle, 0.0);
     CHECK((all_of<kicad::board::ReferencePoint>(footprint.footprint.items()).at(0).at == kicad::Point2d{0, -1}));  // full inverse transform
     // Written with the same placement, the text box is unchanged and the
     // other children are mapped back.
@@ -799,13 +799,13 @@ TEST_CASE("board: bold stroke-font thickness from 20260826") {
     const auto b = kicad::Board::parse(board(text, "20260826"));
     REQUIRE_OK(b);
     const auto texts = all_of<kicad::board::FootprintText>(all_of<kicad::board::FootprintInstance>(b->items()).at(0).footprint.items());
-    CHECK_EQ(*texts.at(0).attributes.effects->font.thickness, 0.24);  // rendered width: 0.15 x 1.6
+    CHECK_EQ(*texts.at(0).attributes.text.font.thickness, 0.24);  // rendered width: 0.15 x 1.6
     // The KiCad stroke font named explicitly converts too.
     const auto named = kicad::Board::parse(
         board(R"((gr_text "d" (at 0 0) (layer "F.SilkS") (effects (font (face "KiCad Font") (size 1 1) (thickness 0.1) (bold yes)))))", "20260826"));
     REQUIRE_OK(named);
     CHECK(named->serialize(kicad::WriteOptions{.allowVersionDowngrade = true}).value_or("").find("(thickness 0.16)") != std::string::npos);
-    CHECK_EQ(*texts.at(1).attributes.effects->font.thickness, 0.15);  // not bold
+    CHECK_EQ(*texts.at(1).attributes.text.font.thickness, 0.15);  // not bold
     const auto out = b->serialize(kicad::WriteOptions{.allowVersionDowngrade = true});
     REQUIRE_OK(out);
     CHECK(out->find("(thickness 0.24)") != std::string::npos);
@@ -816,7 +816,7 @@ TEST_CASE("board: bold stroke-font thickness from 20260826") {
     REQUIRE_OK(old);
     CHECK_EQ(*all_of<kicad::board::FootprintText>(all_of<kicad::board::FootprintInstance>(old->items()).at(0).footprint.items())
                   .at(0)
-                  .attributes.effects->font.thickness,
+                  .attributes.text.font.thickness,
              0.15);
 }
 

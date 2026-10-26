@@ -13,15 +13,17 @@
 
 namespace kicad::schematic {
 
+    /// `(table_cell "TEXT" ...)`: a text box in a table.  `text` holds the
+    /// text, its placement and its effects (see kicad::Text).
     struct TableCell {
-        std::string text;
+        kicad::Text text;
+        /// Members of `(effects ...)` other than the typed ones.
+        Extra effectsExtra;
         std::optional<bool> excludeFromSimulation;
-        Placement at;
         Vector2d size;
         std::optional<Margins> margins;
         std::optional<CellSpan> span;
         std::optional<Fill> fill;
-        std::optional<Effects> effects;
         std::optional<Uuid> uuid;
         Extra extra;
 

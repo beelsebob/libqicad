@@ -97,15 +97,15 @@ TEST_CASE("footprint: full fixture parses with typed values") {
 
     const auto props = all_of<kicad::board::FootprintProperty>(footprint.items());
     REQUIRE(props.size() == 3U);
-    CHECK_EQ(props[0].value, std::string("REF**"));
+    CHECK_EQ(props[0].attributes.text.text, std::string("REF**"));
     CHECK_EQ(*props[1].attributes.unlocked, true);
-    CHECK_EQ(*props[2].attributes.hide, true);
+    CHECK_EQ(*props[2].attributes.text.hidden, true);
     const auto texts = all_of<kicad::board::FootprintText>(footprint.items());
     REQUIRE(texts.size() == 1U);
-    CHECK_EQ(*texts[0].attributes.at->angle, 90.0);
-    CHECK_EQ(texts[0].attributes.effects->font.color->b(), std::int64_t{30});
-    CHECK_EQ(*texts[0].attributes.hide, true);  // read from inside effects
-    CHECK(texts[0].attributes.effects->extra.empty());
+    CHECK_EQ(*texts[0].attributes.text.placement.angle, 90.0);
+    CHECK_EQ(texts[0].attributes.text.font.color->b(), std::int64_t{30});
+    CHECK_EQ(*texts[0].attributes.text.hidden, true);  // read from inside effects
+    CHECK(texts[0].attributes.effectsExtra.empty());
 
     const auto graphics = all_of<kicad::board::Graphic>(footprint.items());
     REQUIRE(graphics.size() == 6U);
@@ -158,8 +158,8 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     REQUIRE(variants[0].fields.size() == 1U);
     CHECK_EQ(variants[0].fields[0].value, std::string("SOIC-8_Lite"));
 
-    const auto box = all_of<kicad::board::TextBox>(footprint.items()).at(0);
-    CHECK_EQ(box.text, std::string("box"));
+    const auto box = all_of<kicad::board::TextBoxItem>(footprint.items()).at(0);
+    CHECK_EQ(box.text.text, std::string("box"));
     CHECK((*box.end == kicad::Point2d{1, 1}));
     CHECK_EQ(*box.layer, std::string("Cmts.User"));
     REQUIRE(!footprint.embeddedFiles().empty() && footprint.embeddedFiles().size() == 1U);
@@ -273,8 +273,8 @@ TEST_CASE("footprint: legacy forms are converted") {
     const auto texts = all_of<kicad::board::FootprintText>(footprint.items());
     REQUIRE(texts.size() == 2U);
     CHECK(texts[0].role == kicad::board::TextRole::Reference);
-    CHECK_EQ(*texts[0].attributes.hide, true);
-    CHECK_EQ(*texts[0].attributes.effects->font.bold, true);
+    CHECK_EQ(*texts[0].attributes.text.hidden, true);
+    CHECK_EQ(*texts[0].attributes.text.font.bold, true);
     CHECK(texts[1].role == kicad::board::TextRole::Value);
     const auto graphics = all_of<kicad::board::Graphic>(footprint.items());
     REQUIRE(graphics.size() == 2U);
@@ -345,16 +345,16 @@ TEST_CASE("footprint: legacy placement and net references without a board") {
     REQUIRE_OK(placed);
     const auto texts = all_of<kicad::board::FootprintText>(placed->items());
     REQUIRE(texts.size() == 1U);
-    CHECK_EQ(*texts[0].attributes.at->angle, 0.0);  // absolute 90 relative to a 90 footprint
+    CHECK_EQ(*texts[0].attributes.text.placement.angle, 0.0);  // absolute 90 relative to a 90 footprint
     // From 20260616 the children are already footprint-relative, whichever
     // placement form is used.
     const auto current = kicad::Footprint::parse(footprint("(at 5 5 90) " + text, "20260616"));
     REQUIRE_OK(current);
-    CHECK_EQ(*all_of<kicad::board::FootprintText>(current->items()).at(0).attributes.at->angle, 90.0);
+    CHECK_EQ(*all_of<kicad::board::FootprintText>(current->items()).at(0).attributes.text.placement.angle, 90.0);
     // Before it, a transform is read as the equivalent legacy placement.
     const auto recovered = kicad::Footprint::parse(footprint("(transform (translate 5 5) (rotate 90) (scale 1 1)) " + text, "20250101"));
     REQUIRE_OK(recovered);
-    CHECK_EQ(*all_of<kicad::board::FootprintText>(recovered->items()).at(0).attributes.at->angle, 0.0);
+    CHECK_EQ(*all_of<kicad::board::FootprintText>(recovered->items()).at(0).attributes.text.placement.angle, 0.0);
 
     expectError(footprint("(at 0 0) (transform (translate 0 0) (rotate 0) (scale 1 1))"), ErrorCode::DuplicateEntry, "not both");
 }
@@ -511,8 +511,8 @@ TEST_CASE("footprint: hide inside effects moves to the text") {
     REQUIRE_OK(file);
     const auto texts = all_of<kicad::board::FootprintText>(file->items());
     REQUIRE(texts.size() == 2U);
-    CHECK_EQ(*texts[0].attributes.hide, true);
-    CHECK_EQ(*texts[1].attributes.hide, true);  // agreeing duplicates are fine
+    CHECK_EQ(*texts[0].attributes.text.hidden, true);
+    CHECK_EQ(*texts[1].attributes.text.hidden, true);  // agreeing duplicates are fine
     const auto text = file->serialize();
     REQUIRE_OK(text);
     CHECK(test::flat(*text).find("(effects (font (size 1 1)))") != std::string::npos);
@@ -526,10 +526,10 @@ TEST_CASE("footprint: hide inside effects moves to the text") {
     const auto first = kicad::Footprint::parse(footprint(laterEffects), lenientRead);
     REQUIRE_OK(first);
     CHECK_EQ(first->diagnostics.size(), 1U);
-    CHECK_EQ(*all_of<kicad::board::FootprintText>(first->value.items()).at(0).attributes.hide, true);
+    CHECK_EQ(*all_of<kicad::board::FootprintText>(first->value.items()).at(0).attributes.text.hidden, true);
     const auto second = kicad::Footprint::parse(footprint(laterSibling), lenientRead);
     REQUIRE_OK(second);
-    CHECK_EQ(*all_of<kicad::board::FootprintText>(second->value.items()).at(0).attributes.hide, false);
+    CHECK_EQ(*all_of<kicad::board::FootprintText>(second->value.items()).at(0).attributes.text.hidden, false);
 }
 
 TEST_CASE("footprint: legacy spellings given twice - the later one wins") {

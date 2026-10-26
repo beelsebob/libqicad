@@ -57,6 +57,9 @@ namespace kicad {
             {"notonpage1", worksheet::Pages::AllButFirst},
         }};
 
+        /// The justification of text without a `(justify ...)` record.
+        constexpr Justification defaultJustification{HorizontalJustification::Left, VerticalJustification::Center};
+
         template <class E, std::size_t N>
         std::string_view spellingOf(const std::array<std::pair<std::string_view, E>, N>& table, E value) {
             for (const auto& [name, v] : table) {
@@ -344,9 +347,9 @@ namespace kicad {
                     const std::string path = _root + "/" + l.head + "[" + std::to_string(itemIndex) + "]";
                     std::optional<worksheet::Item> item;
                     if (l.head == "line") {
-                        item = segment<worksheet::Line>(l, path);
+                        item = segment<Line>(l, path);
                     } else if (l.head == "rect") {
-                        item = segment<worksheet::Rectangle>(l, path);
+                        item = segment<Rectangle>(l, path);
                     } else if (l.head == "polygon") {
                         item = polygon(l, path);
                     } else if (l.head == "bitmap") {
@@ -446,11 +449,14 @@ namespace kicad {
                 return out;
             }
 
-            void coordinateMember(Members& m, std::string head, std::optional<worksheet::Coordinate>& out) {
-                m.on(std::move(head), [this, &out](const List& l, const std::string& path) {
+            /// A coordinate member stored as its position and anchor.
+            template <class P>
+            void pointMember(Members& m, std::string head, P& out, worksheet::Anchor& anchor) {
+                m.on(std::move(head), [this, &out, &anchor](const List& l, const std::string& path) {
                     const auto v = coordinate(l, path);
                     if (v) {
-                        out = *v;
+                        out = Vector2d{v->x, v->y};
+                        anchor = v->anchor;
                     }
                     return v.has_value();
                 });
@@ -509,14 +515,20 @@ namespace kicad {
                 number(m, "incry", item.incrementY);
             }
 
+            static geometry::Line2d& segmentEnds(Line& line) { return line.line; }
+
+            static geometry::Box2d& segmentEnds(Rectangle& rectangle) { return rectangle.box; }
+
             template <class T>
-            std::optional<T> segment(const List& l, const std::string& path) {
-                T item;
+            std::optional<worksheet::GeometryItem> segment(const List& l, const std::string& path) {
+                worksheet::GeometryItem item;
+                auto& shape = item.geometry.emplace<T>();
                 Members m(_c, l, path);
                 common(m, item);
-                coordinateMember(m, "start", item.start);
-                coordinateMember(m, "end", item.end);
-                number(m, "linewidth", item.lineWidth);
+                auto& ends = segmentEnds(shape);
+                pointMember(m, "start", ends.start, item.anchor);
+                pointMember(m, "end", ends.end, item.endAnchor);
+                number(m, "linewidth", shape.lineWidth);
                 run(m, 0, item.extra, l.head);
                 if (!m.valid()) {
                     return std::nullopt;
@@ -544,12 +556,19 @@ namespace kicad {
             }
 
             /// A `(font ...)` record, applied on top of `f`.
-            void font(const List& l, const std::string& path, worksheet::Font& f) {
+            void font(const List& l, const std::string& path, Font& f) {
                 Members m(_c, l, path);
                 m.allowRepeats();
                 string(m, "face", f.face);
-                size(m, "size", f.size);
-                number(m, "linewidth", f.lineWidth);
+                m.on("size", [this, &f](const List& s, const std::string& at) {
+                    const auto v = sx::point(_c, s, at);
+                    if (v) {
+                        f.width = v->x();
+                        f.height = v->y();
+                    }
+                    return v.has_value();
+                });
+                number(m, "linewidth", f.thickness);
                 m.onAtom("bold", [&f] { f.bold = true; });
                 m.onAtom("italic", [&f] { f.italic = true; });
                 m.on("color", [this, &f](const List& s, const std::string& at) {
@@ -562,14 +581,14 @@ namespace kicad {
                 run(m, 0, f.extra, "font");
             }
 
-            /// A `(justify ...)` record, applied in order on top of the text's
-            /// alignment: `center` centres both axes.
-            bool justify(const List& l, const std::string& path, worksheet::Text& t) {
+            /// A `(justify ...)` record, applied in order on top of the
+            /// alignment `j`: `center` centres both axes.
+            bool justify(const List& l, const std::string& path, Justification& j) {
                 if (!sx::arity(_c, l, path, 0, l.args.size())) {
                     return false;
                 }
-                auto horizontal = t.horizontal;
-                auto vertical = t.vertical;
+                auto horizontal = j.horizontal;
+                auto vertical = j.vertical;
                 for (const auto& a : l.args) {
                     const std::string& v = a.atom().value;
                     if (a.atom().quoted) {
@@ -595,29 +614,37 @@ namespace kicad {
                                describe(a) + " is not a justification (expected left, center, right, top or bottom, unquoted)");
                     return false;
                 }
-                t.horizontal = horizontal;
-                t.vertical = vertical;
+                j.horizontal = horizontal;
+                j.vertical = vertical;
                 return true;
             }
 
-            std::optional<worksheet::Text> text(const List& l, const std::string& path) {
+            std::optional<worksheet::TextItem> text(const List& l, const std::string& path) {
                 if (!sx::positional(_c, l, path, 0, "the text")) {
                     return std::nullopt;
                 }
-                worksheet::Text t;
-                t.text = l.args[0].atom().value;
+                worksheet::TextItem t;
+                t.text.text = l.args[0].atom().value;
                 if (_c.version < worksheet::versions::firstVersioned) {
-                    t.text = worksheet::convertLegacyText(t.text);
+                    t.text.text = worksheet::convertLegacyText(t.text.text);
                 }
                 Members m(_c, l, path);
                 common(m, t);
-                coordinateMember(m, "pos", t.position);
+                m.on("pos", [this, &t](const List& pos, const std::string& at) {
+                    const auto v = coordinate(pos, at);
+                    if (v) {
+                        t.text.placement.position = Point2d{v->x, v->y};
+                        t.anchor = v->anchor;
+                    }
+                    return v.has_value();
+                });
                 m.on("font", [this, &t](const List& f, const std::string& at) {
-                    font(f, at, t.font);
+                    font(f, at, t.text.font);
                     return true;
                 });
-                m.on("justify", [this, &t](const List& j, const std::string& at) { return justify(j, at, t); });
-                number(m, "rotate", t.rotation);
+                Justification justification = defaultJustification;
+                m.on("justify", [this, &justification](const List& j, const std::string& at) { return justify(j, at, justification); });
+                number(m, "rotate", t.text.placement.angle);
                 number(m, "maxlen", t.maxLength);
                 number(m, "maxheight", t.maxHeight);
                 integer(m, "incrlabel", t.incrementLabel);
@@ -625,15 +652,33 @@ namespace kicad {
                 if (!m.valid()) {
                     return std::nullopt;
                 }
+                if (justification != defaultJustification) {
+                    t.text.justification = justification;
+                }
                 return t;
             }
 
-            std::optional<worksheet::Polygon> polygon(const List& l, const std::string& path) {
-                worksheet::Polygon p;
+            std::optional<worksheet::GeometryItem> polygon(const List& l, const std::string& path) {
+                worksheet::GeometryItem item;
+                auto& p = item.geometry.emplace<Polygon>();
                 Members m(_c, l, path);
-                common(m, p);
-                coordinateMember(m, "pos", p.position);
-                number(m, "rotate", p.rotation);
+                common(m, item);
+                // A rotation without a position is placed at the omitted position, (0 0).
+                m.on("pos", [this, &p, &item](const List& pos, const std::string& at) {
+                    const auto v = coordinate(pos, at);
+                    if (v) {
+                        p.placement.emplace(Placement{{v->x, v->y}, p.placement ? p.placement->angle : std::nullopt});
+                        item.anchor = v->anchor;
+                    }
+                    return v.has_value();
+                });
+                m.on("rotate", [this, &p](const List& rotate, const std::string& at) {
+                    const auto v = sx::singleNumber(_c, rotate, at);
+                    if (v) {
+                        p.placement.emplace(Placement{p.placement ? p.placement->position : Point2d{}, *v});
+                    }
+                    return v.has_value();
+                });
                 number(m, "linewidth", p.lineWidth);
                 m.on("pts", [this, &p](const List& points, const std::string& at) {
                     std::vector<Point2d> contour;
@@ -654,19 +699,19 @@ namespace kicad {
                                    "a polygon contour needs at least three points, found " + std::to_string(contour.size()));
                         return false;
                     }
-                    p.contours.push_back(std::move(contour));
+                    p.contours.push_back(geometry::Polygon2d{std::move(contour)});
                     return true;
                 });
-                run(m, 0, p.extra, "polygon");
+                run(m, 0, item.extra, "polygon");
                 if (!m.valid()) {
                     return std::nullopt;
                 }
-                return p;
+                return item;
             }
 
             /// Store image bytes that decode completely; others are reported (and,
             /// leniently, still kept).  A later image replaces an earlier one.
-            bool setImage(worksheet::Bitmap& b, std::vector<std::uint8_t> bytes, const List& l, const std::string& path) {
+            bool setImage(Bitmap& b, std::vector<std::uint8_t> bytes, const List& l, const std::string& path) {
                 if (!detail::decodeImage(bytes)) {
                     _pc.report(ErrorCode::InvalidValue, where(path, l.position),
                                bytes.empty() ? std::string("the image data is empty")
@@ -679,11 +724,12 @@ namespace kicad {
                 return true;
             }
 
-            std::optional<worksheet::Bitmap> bitmap(const List& l, const std::string& path) {
-                worksheet::Bitmap b;
+            std::optional<worksheet::GeometryItem> bitmap(const List& l, const std::string& path) {
+                worksheet::GeometryItem item;
+                auto& b = item.geometry.emplace<Bitmap>();
                 Members m(_c, l, path);
-                common(m, b);
-                coordinateMember(m, "pos", b.position);
+                common(m, item);
+                pointMember(m, "pos", b.position, item.anchor);
                 number(m, "scale", b.scale);
                 // Historical input with no effect: checked, then dropped.
                 m.on("linewidth", [this](const List& w, const std::string& at) { return sx::singleNumber(_c, w, at).has_value(); });
@@ -707,7 +753,7 @@ namespace kicad {
                     auto bytes = hexImage(d, at);
                     return bytes && setImage(b, std::move(*bytes), d, at);
                 });
-                run(m, 0, b.extra, "bitmap");
+                run(m, 0, item.extra, "bitmap");
                 if (!m.valid()) {
                     return std::nullopt;
                 }
@@ -717,7 +763,7 @@ namespace kicad {
                         return std::nullopt;
                     }
                 }
-                return b;
+                return item;
             }
 
             /// `(pngdata (data HEX-BYTE-TEXT ...) ...)`: the bytes of every data
@@ -864,16 +910,10 @@ namespace kicad {
                                 root.add(nodeOf(v));
                             } else {
                                 const std::string path = "kicad_wks/item[" + std::to_string(index) + "]";
-                                if constexpr (std::is_same_v<T, worksheet::Line>) {
-                                    root.add(segment("line", v, path));
-                                } else if constexpr (std::is_same_v<T, worksheet::Rectangle>) {
-                                    root.add(segment("rect", v, path));
-                                } else if constexpr (std::is_same_v<T, worksheet::Polygon>) {
-                                    root.add(polygon(v, path));
-                                } else if constexpr (std::is_same_v<T, worksheet::Bitmap>) {
-                                    root.add(bitmap(v, path));
+                                if constexpr (std::is_same_v<T, worksheet::GeometryItem>) {
+                                    root.add(geometry(v, path));
                                 } else {
-                                    root.add(text(v, path));
+                                    root.add(text(v, w.setup(), path));
                                 }
                             }
                         },
@@ -887,8 +927,8 @@ namespace kicad {
             }
 
         private:
-            void violation(const std::string& path, const std::string& detail) {
-                _violations.push_back(Error{ErrorCode::MissingRequiredField, path + ": " + detail});
+            void violation(const std::string& path, const std::string& detail, ErrorCode code = ErrorCode::MissingRequiredField) {
+                _violations.push_back(Error{code, path + ": " + detail});
             }
 
             /// Kept material: written back as it is, except comments, which a
@@ -917,6 +957,14 @@ namespace kicad {
                     l.add(coordinate(head, *c));
                 } else {
                     violation(path, "(" + l.head + " ...) requires a (" + head + " ...) member");
+                }
+            }
+
+            void required(List& l, std::string head, const std::optional<Vector2d>& p, worksheet::Anchor anchor, const std::string& path) {
+                if (p) {
+                    required(l, std::move(head), worksheet::Coordinate{p->x(), p->y(), anchor}, path);
+                } else {
+                    required(l, std::move(head), std::optional<worksheet::Coordinate>(), path);
                 }
             }
 
@@ -951,94 +999,141 @@ namespace kicad {
                 return l;
             }
 
+            List geometry(const worksheet::GeometryItem& item, const std::string& path) {
+                return std::visit(
+                    [&](const auto& g) {
+                        using T = std::decay_t<decltype(g)>;
+                        if constexpr (std::is_same_v<T, Line>) {
+                            return segment("line", item, g, path);
+                        } else if constexpr (std::is_same_v<T, Rectangle>) {
+                            return segment("rect", item, g, path);
+                        } else if constexpr (std::is_same_v<T, Polygon>) {
+                            return polygon(item, g, path);
+                        } else {
+                            return bitmap(item, g, path);
+                        }
+                    },
+                    item.geometry);
+            }
+
+            static const geometry::Line2d& segmentEnds(const Line& line) { return line.line; }
+
+            static const geometry::Box2d& segmentEnds(const Rectangle& rectangle) { return rectangle.box; }
+
             template <class T>
-            List segment(std::string head, const T& item, const std::string& path) {
+            List segment(std::string head, const worksheet::GeometryItem& item, const T& shape, const std::string& path) {
                 List l(std::move(head));
                 l.add(stringForm("name", item.name));
-                required(l, "start", item.start, path);
-                required(l, "end", item.end, path);
-                optNumber(l, "linewidth", item.lineWidth);
+                const auto& ends = segmentEnds(shape);
+                l.add(coordinate("start", worksheet::Coordinate{ends.start.x(), ends.start.y(), item.anchor}));
+                l.add(coordinate("end", worksheet::Coordinate{ends.end.x(), ends.end.y(), item.endAnchor}));
+                optNumber(l, "linewidth", shape.lineWidth);
                 tail(l, item, std::nullopt, path);
                 return l;
             }
 
-            List font(const worksheet::Font& f, const std::string& path) {
+            /// The `(font ...)` list, if anything in it is set.
+            std::optional<List> font(const Font& f, const worksheet::Setup& setup, const std::string& path) {
                 List l("font");
                 optString(l, "face", f.face);
-                if (f.size) {
+                if (f.width || f.height) {
+                    if (!f.width || !f.height) {
+                        violation(path + "/font", "(size ...) requires both a width and a height");
+                    }
                     List size("size");
-                    num(size, f.size->x());
-                    num(size, f.size->y());
+                    num(size, f.width.value_or(setup.textSize.x()));
+                    num(size, f.height.value_or(setup.textSize.y()));
                     l.add(std::move(size));
                 }
-                optNumber(l, "linewidth", f.lineWidth);
-                if (f.bold) {
+                optNumber(l, "linewidth", f.thickness);
+                if (f.lineSpacing) {
+                    violation(path + "/font", "a worksheet font has no line spacing", ErrorCode::InvalidValue);
+                }
+                if (f.bold.value_or(false)) {
                     l.symbol("bold");
                 }
-                if (f.italic) {
+                if (f.italic.value_or(false)) {
                     l.symbol("italic");
                 }
                 if (f.color) {
                     l.add(color(*f.color));
                 }
                 extras(l, f.extra, path + "/font");
+                if (l.args.empty()) {
+                    return std::nullopt;
+                }
                 return l;
             }
 
-            List text(const worksheet::Text& t, const std::string& path) {
+            List text(const worksheet::TextItem& t, const worksheet::Setup& setup, const std::string& path) {
                 List l("tbtext");
-                l.string(t.text);
+                l.string(t.text.text);
                 l.add(stringForm("name", t.name));
-                required(l, "pos", t.position, path);
-                if (!t.font.empty()) {
-                    l.add(font(t.font, path));
+                const auto& position = t.text.placement.position;
+                l.add(coordinate("pos", worksheet::Coordinate{position.x(), position.y(), t.anchor}));
+                if (auto f = font(t.text.font, setup, path)) {
+                    l.add(std::move(*f));
                 }
-                if (t.horizontal != HorizontalJustification::Left || t.vertical != VerticalJustification::Center) {
+                const auto justification = t.text.justification.value_or(defaultJustification);
+                if (justification.horizontal != HorizontalJustification::Left || justification.vertical != VerticalJustification::Center) {
                     List j("justify");
                     // `center` centres both axes, so the vertical alignment follows it.
-                    if (t.horizontal == HorizontalJustification::Center) {
+                    if (justification.horizontal == HorizontalJustification::Center) {
                         j.symbol("center");
-                    } else if (t.horizontal == HorizontalJustification::Right) {
+                    } else if (justification.horizontal == HorizontalJustification::Right) {
                         j.symbol("right");
                     }
-                    if (t.vertical == VerticalJustification::Top) {
+                    if (justification.vertical == VerticalJustification::Top) {
                         j.symbol("top");
-                    } else if (t.vertical == VerticalJustification::Bottom) {
+                    } else if (justification.vertical == VerticalJustification::Bottom) {
                         j.symbol("bottom");
                     }
                     l.add(std::move(j));
                 }
-                optNumber(l, "rotate", t.rotation);
+                if (justification.mirror) {
+                    violation(path, "worksheet text cannot be mirrored", ErrorCode::InvalidValue);
+                }
+                if (t.text.hidden.value_or(false)) {
+                    violation(path, "worksheet text cannot be hidden", ErrorCode::InvalidValue);
+                }
+                if (t.text.hyperlink) {
+                    violation(path, "worksheet text cannot carry a hyperlink", ErrorCode::InvalidValue);
+                }
+                optNumber(l, "rotate", t.text.placement.angle);
                 optNumber(l, "maxlen", t.maxLength);
                 optNumber(l, "maxheight", t.maxHeight);
                 tail(l, t, t.incrementLabel, path);
                 return l;
             }
 
-            List polygon(const worksheet::Polygon& p, const std::string& path) {
+            List polygon(const worksheet::GeometryItem& item, const Polygon& p, const std::string& path) {
                 List l("polygon");
-                l.add(stringForm("name", p.name));
-                required(l, "pos", p.position, path);
-                optNumber(l, "rotate", p.rotation);
+                l.add(stringForm("name", item.name));
+                if (p.placement) {
+                    required(l, "pos", p.placement->position, item.anchor, path);
+                    optNumber(l, "rotate", p.placement->angle);
+                } else {
+                    required(l, "pos", std::nullopt, item.anchor, path);
+                }
                 optNumber(l, "linewidth", p.lineWidth);
                 if (p.contours.empty()) {
                     violation(path, "(polygon ...) requires at least one (pts ...) contour");
                 }
                 for (const auto& contour : p.contours) {
                     List points("pts");
-                    for (const auto& point : contour) {
+                    for (const auto& point : contour.points) {
                         points.add(pointForm("xy", point));
                     }
                     l.add(std::move(points));
                 }
-                tail(l, p, std::nullopt, path);
+                tail(l, item, std::nullopt, path);
                 return l;
             }
 
-            List bitmap(const worksheet::Bitmap& b, const std::string& path) {
+            List bitmap(const worksheet::GeometryItem& item, const Bitmap& b, const std::string& path) {
                 List l("bitmap");
-                l.add(stringForm("name", b.name));
-                required(l, "pos", b.position, path);
+                l.add(stringForm("name", item.name));
+                required(l, "pos", b.position, item.anchor, path);
                 if (b.scale) {
                     l.add(numberForm("scale", *b.scale));
                 } else {
@@ -1056,7 +1151,7 @@ namespace kicad {
                     data.string(encoded.substr(i, base64Chunk));
                 }
                 l.add(std::move(data));
-                tail(l, b, std::nullopt, path);
+                tail(l, item, std::nullopt, path);
                 return l;
             }
 

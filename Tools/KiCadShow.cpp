@@ -885,43 +885,49 @@ namespace {
         showVerbatim(p, s->extra);
     }
 
-    void showEffects(Printer& p, const kicad::Effects& e) {
+    /// The effects of `t`: its font and justification, and with `schematic` its
+    /// `hide` and `href`.
+    void showEffects(Printer& p, const kicad::Text& t, const kicad::Extra& effectsExtra, bool schematic) {
+        const auto& f = t.font;
         std::string text = "font:";
-        if (e.font.height || e.font.width) {
-            text += std::format(" {} x {} mm", e.font.height ? fmt(*e.font.height) : "-", e.font.width ? fmt(*e.font.width) : "-");
+        if (f.height || f.width) {
+            text += std::format(" {} x {} mm", f.height ? fmt(*f.height) : "-", f.width ? fmt(*f.width) : "-");
         }
-        if (e.font.face) {
-            text += " face " + fmt(*e.font.face);
+        if (f.face) {
+            text += " face " + fmt(*f.face);
         }
-        if (e.font.thickness) {
-            text += " thickness " + fmt(*e.font.thickness) + " mm";
+        if (f.thickness) {
+            text += " thickness " + fmt(*f.thickness) + " mm";
         }
-        if (e.font.bold.value_or(false)) {
+        if (f.bold.value_or(false)) {
             text += " bold";
         }
-        if (e.font.italic.value_or(false)) {
+        if (f.italic.value_or(false)) {
             text += " italic";
         }
         p.line(text);
-        if (e.justify) {
+        if (t.justification) {
             static constexpr std::array<std::string_view, 3> h = {"center", "left", "right"};
             static constexpr std::array<std::string_view, 3> v = {"center", "top", "bottom"};
-            p.line(std::format("justify: {} {}{}", nameOf(h, e.justify->horizontal), nameOf(v, e.justify->vertical), e.justify->mirror ? " mirrored" : ""));
+            p.line(std::format("justify: {} {}{}", nameOf(h, t.justification->horizontal), nameOf(v, t.justification->vertical),
+                               t.justification->mirror ? " mirrored" : ""));
         }
-        showVerbatim(p, e.font.extra);
-        showVerbatim(p, e.extra);
+        if (schematic) {
+            p.field("hide", t.hidden);
+            p.field("href", t.hyperlink);
+        }
+        showVerbatim(p, f.extra);
+        showVerbatim(p, effectsExtra);
     }
 
     void showTextAttributes(Printer& p, const kicad::board::TextAttributes& t) {
-        p.field("at", t.at);
+        p.line("at: " + fmt(t.text.placement));
         p.field("layer", t.layer);
-        p.field("hide", t.hide);
+        p.field("hide", t.text.hidden);
         p.field("locked", t.locked);
         p.field("unlocked", t.unlocked);
         p.field("uuid", t.uuid);
-        if (t.effects) {
-            showEffects(p, *t.effects);
-        }
+        showEffects(p, t.text, t.effectsExtra, /*schematic=*/false);
     }
 
     void showLineEnding(Printer& p, std::string_view label, const std::optional<kicad::LineEnding>& e) {
@@ -978,35 +984,36 @@ namespace {
 
     void showEmbeddedFiles(Printer& p, const std::vector<kicad::EmbeddedFileEntry>& files);
 
-    void showBoardText(Printer& p, const kicad::board::Text& t) {
-        p.section("Text " + fmt(t.text), [&] {
-            p.field("at", t.at);
+    void showBoardText(Printer& p, const kicad::board::TextItem& t) {
+        p.section("Text " + fmt(t.text.text), [&] {
+            p.line("at: " + fmt(t.text.placement));
             p.field("layer", t.layer);
             if (t.knockout) {
                 p.line("knockout");
             }
             p.field("locked", t.locked);
             p.field("uuid", t.uuid);
-            if (t.effects) {
-                showEffects(p, *t.effects);
-            }
+            showEffects(p, t.text, t.effectsExtra, /*schematic=*/false);
             showVerbatim(p, t.extra);
         });
     }
 
     template <class T>
     void showBoxGeometry(Printer& p, const T& b) {
-        p.field("start", b.start);
+        if (b.points.empty()) {
+            p.line("start: " + fmt(b.text.placement.position));
+        }
         p.field("end", b.end);
         if (!b.points.empty()) {
             p.line("pts: " + fmt(b.points));
         }
-        p.field("angle", b.angle, "°");
+        p.field("angle", b.text.placement.angle, "°");
         p.field("margins", b.margins, "mm");
+        showEffects(p, b.text, b.effectsExtra, /*schematic=*/false);
     }
 
-    void showPcbTextBox(Printer& p, const kicad::board::TextBox& b) {
-        p.section("Text box " + fmt(b.text), [&] {
+    void showPcbTextBox(Printer& p, const kicad::board::TextBoxItem& b) {
+        p.section("Text box " + fmt(b.text.text), [&] {
             showBoxGeometry(p, b);
             p.field("layer", b.layer);
             if (b.knockout) {
@@ -1014,9 +1021,6 @@ namespace {
             }
             p.field("locked", b.locked);
             p.field("uuid", b.uuid);
-            if (b.effects) {
-                showEffects(p, *b.effects);
-            }
             p.field("border", b.border);
             showStroke(p, b.stroke);
             showVerbatim(p, b.extra);
@@ -1035,7 +1039,7 @@ namespace {
                 p.line("row heights: " + fmt(t.rowHeights));
             }
             for (const auto& cell : t.cells) {
-                p.section("Cell " + fmt(cell.text), [&] {
+                p.section("Cell " + fmt(cell.text.text), [&] {
                     showBoxGeometry(p, cell);
                     if (cell.span) {
                         p.line(std::format("span: {} x {}", cell.span->columns, cell.span->rows));
@@ -1406,13 +1410,13 @@ namespace {
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
                         if constexpr (std::is_same_v<T, kicad::board::FootprintProperty>) {
-                            p.section(std::format("Property {} = {}", fmt(v.name), fmt(v.value)), [&] {
+                            p.section(std::format("Property {} = {}", fmt(v.name), fmt(v.attributes.text.text)), [&] {
                                 showTextAttributes(p, v.attributes);
                                 showVerbatim(p, v.extra);
                             });
                         } else if constexpr (std::is_same_v<T, kicad::board::FootprintText>) {
                             static constexpr std::array<std::string_view, 3> roles = {"reference", "value", "user"};
-                            p.section(std::format("Text ({}) {}", nameOf(roles, v.role), fmt(v.text)), [&] {
+                            p.section(std::format("Text ({}) {}", nameOf(roles, v.role), fmt(v.attributes.text.text)), [&] {
                                 showTextAttributes(p, v.attributes);
                                 showVerbatim(p, v.extra);
                             });
@@ -1435,7 +1439,7 @@ namespace {
                             });
                         } else if constexpr (std::is_same_v<T, kicad::board::ReferencePoint>) {
                             showPoint(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::TextBox>) {
+                        } else if constexpr (std::is_same_v<T, kicad::board::TextBoxItem>) {
                             showPcbTextBox(p, v);
                         } else if constexpr (std::is_same_v<T, kicad::board::Table>) {
                             showPcbTable(p, v);
@@ -1578,9 +1582,9 @@ namespace {
                             showGroup(p, v);
                         } else if constexpr (std::is_same_v<T, kicad::board::ReferencePoint>) {
                             showPoint(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::Text>) {
+                        } else if constexpr (std::is_same_v<T, kicad::board::TextItem>) {
                             showBoardText(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::TextBox>) {
+                        } else if constexpr (std::is_same_v<T, kicad::board::TextBoxItem>) {
                             showPcbTextBox(p, v);
                         } else if constexpr (std::is_same_v<T, kicad::board::Table>) {
                             showPcbTable(p, v);
@@ -1621,21 +1625,13 @@ namespace {
         showVerbatim(p, f->extra);
     }
 
-    void showEffectsLine(Printer& p, const std::optional<kicad::Effects>& e) {
-        if (e) {
-            showEffects(p, *e);
-            p.field("hide", e->hide);
-            p.field("href", e->hyperlink);
-        }
-    }
-
     void showSchematicProperty(Printer& p, const kicad::schematic::Property& prop) {
-        p.section(std::format("Property {}{} = {}", prop.isPrivate ? "(private) " : "", fmt(prop.name), fmt(prop.value)), [&] {
-            p.line("at: " + fmt(prop.at));
+        p.section(std::format("Property {}{} = {}", prop.isPrivate ? "(private) " : "", fmt(prop.name), fmt(prop.text.text)), [&] {
+            p.line("at: " + fmt(prop.text.placement));
             p.field("hide", prop.hide);
             p.field("show_name", prop.showName);
             p.field("do_not_autoplace", prop.doNotAutoplace);
-            showEffectsLine(p, prop.effects);
+            showEffects(p, prop.text, prop.effectsExtra, /*schematic=*/true);
             showCustom(p, prop.customProperties);
             showVerbatim(p, prop.extra);
         });
@@ -1672,14 +1668,15 @@ namespace {
                                                              "dot",   "round",  "diamond",       "rectangle"};
 
     /// `tenths`: the angle is stored in tenths of a degree (symbol-library text).
-    void showSchematicText(Printer& p, const kicad::schematic::Text& t, bool tenths = false) {
+    void showSchematicText(Printer& p, const kicad::schematic::TextItem& t, bool tenths = false) {
         static constexpr std::array<std::string_view, 5> kinds = {"Text", "Label", "Global label", "Hierarchical label", "Directive label"};
-        p.section(std::format("{}{} {}", nameOf(kinds, t.kind), t.isPrivate ? " (private)" : "", fmt(t.text)), [&] {
-            if (tenths && t.at.angle) {
-                p.line(std::format("at: ({}, {}) rotated {} tenths of a degree ({}°)", fmt(t.at.position.x()), fmt(t.at.position.y()), fmt(*t.at.angle),
-                                   fmt(*t.at.angle / 10.0)));
+        const auto& at = t.text.placement;
+        p.section(std::format("{}{} {}", nameOf(kinds, t.kind), t.isPrivate ? " (private)" : "", fmt(t.text.text)), [&] {
+            if (tenths && at.angle) {
+                p.line(std::format("at: ({}, {}) rotated {} tenths of a degree ({}°)", fmt(at.position.x()), fmt(at.position.y()), fmt(*at.angle),
+                                   fmt(*at.angle / 10.0)));
             } else {
-                p.line("at: " + fmt(t.at));
+                p.line("at: " + fmt(at));
             }
             p.field("exclude_from_sim", t.excludeFromSimulation);
             if (t.shape) {
@@ -1688,7 +1685,7 @@ namespace {
             p.field("length", t.length, "mm");
             p.field("fields_autoplaced", t.fieldsAutoplaced);
             p.field("uuid", t.uuid);
-            showEffectsLine(p, t.effects);
+            showEffects(p, t.text, t.effectsExtra, /*schematic=*/true);
             for (const auto& prop : t.properties) {
                 showSchematicProperty(p, prop);
             }
@@ -1700,18 +1697,18 @@ namespace {
 
     template <class Box>
     void showBox(Printer& p, const Box& b) {
-        p.line(std::format("at: {}, size {} x {} mm", fmt(b.at), fmt(b.size.x()), fmt(b.size.y())));
+        p.line(std::format("at: {}, size {} x {} mm", fmt(b.text.placement), fmt(b.size.x()), fmt(b.size.y())));
         p.field("exclude_from_sim", b.excludeFromSimulation);
         if (b.margins) {
             p.line(std::format("margins: {} {} {} {} mm", fmt(b.margins->left), fmt(b.margins->top), fmt(b.margins->right), fmt(b.margins->bottom)));
         }
         showSchematicFill(p, b.fill);
-        showEffectsLine(p, b.effects);
+        showEffects(p, b.text, b.effectsExtra, /*schematic=*/true);
         p.field("uuid", b.uuid);
     }
 
-    void showTextBox(Printer& p, const kicad::schematic::TextBox& b) {
-        p.section(std::string("Text box ") + (b.isPrivate ? "(private) " : "") + fmt(b.text), [&] {
+    void showTextBox(Printer& p, const kicad::schematic::TextBoxItem& b) {
+        p.section(std::string("Text box ") + (b.isPrivate ? "(private) " : "") + fmt(b.text.text), [&] {
             showBox(p, b);
             showStroke(p, b.stroke);
             p.field("locked", b.locked);
@@ -1743,8 +1740,8 @@ namespace {
                                                                    "power_in", "power_out", "open_collector", "open_emitter", "free",    "no_connect"};
         static constexpr std::array<std::string_view, 9> styles = {"line",      "inverted",   "clock",           "inverted_clock", "input_low",
                                                                    "clock_low", "output_low", "edge_clock_high", "non_logic"};
-        p.section(std::format("Pin {} {} ({} {})", pin.number ? fmt(pin.number->text) : "-", pin.name ? fmt(pin.name->text) : "-", nameOf(types, pin.type),
-                              nameOf(styles, pin.style)),
+        p.section(std::format("Pin {} {} ({} {})", pin.number ? fmt(pin.number->text.text) : "-", pin.name ? fmt(pin.name->text.text) : "-",
+                              nameOf(types, pin.type), nameOf(styles, pin.style)),
                   [&] {
                       p.field("at", pin.at);
                       p.field("length", pin.length, "mm");
@@ -1766,9 +1763,9 @@ namespace {
                 using T = std::decay_t<decltype(v)>;
                 if constexpr (std::is_same_v<T, kicad::schematic::Graphic>) {
                     showSchematicGraphic(p, v);
-                } else if constexpr (std::is_same_v<T, kicad::schematic::Text>) {
+                } else if constexpr (std::is_same_v<T, kicad::schematic::TextItem>) {
                     showSchematicText(p, v, /*tenths=*/true);
-                } else if constexpr (std::is_same_v<T, kicad::schematic::TextBox>) {
+                } else if constexpr (std::is_same_v<T, kicad::schematic::TextBoxItem>) {
                     showTextBox(p, v);
                 } else if constexpr (std::is_same_v<T, kicad::schematic::LibraryPin>) {
                     showLibraryPin(p, v);
@@ -2002,9 +1999,9 @@ namespace {
                                 showCustom(p, v.customProperties);
                                 showVerbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::schematic::Text>) {
+                        } else if constexpr (std::is_same_v<T, kicad::schematic::TextItem>) {
                             showSchematicText(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::schematic::TextBox>) {
+                        } else if constexpr (std::is_same_v<T, kicad::schematic::TextBoxItem>) {
                             showTextBox(p, v);
                         } else if constexpr (std::is_same_v<T, kicad::schematic::Table>) {
                             p.section(std::format("Table ({} cells)", v.cells.size()), [&] {
@@ -2017,7 +2014,7 @@ namespace {
                                 }
                                 p.field("uuid", v.uuid);
                                 for (const auto& cell : v.cells) {
-                                    p.section("Cell " + fmt(cell.text), [&] {
+                                    p.section("Cell " + fmt(cell.text.text), [&] {
                                         showBox(p, cell);
                                         if (cell.span) {
                                             p.line(std::format("span: {} x {}", cell.span->columns, cell.span->rows));
@@ -2052,27 +2049,27 @@ namespace {
                                 showVerbatim(p, v.extra);
                             });
                         } else if constexpr (std::is_same_v<T, kicad::schematic::Sheet>) {
-                            p.section(std::format("Sheet {} -> {}", v.sheetName() ? fmt(*v.sheetName()) : "(unnamed)",
-                                                  v.sheetFile() ? fmt(*v.sheetFile()) : "(no file)"),
-                                      [&] {
-                                          p.line(std::format("at {} size {} x {} mm", fmt(v.at), fmt(v.size.x()), fmt(v.size.y())));
-                                          showAssemblyFlags(p, v);
-                                          p.field("fields_autoplaced", v.fieldsAutoplaced);
-                                          showStroke(p, v.stroke);
-                                          showSchematicFill(p, v.fill);
-                                          p.field("uuid", v.uuid);
-                                          for (const auto& prop : v.properties) {
-                                              showSchematicProperty(p, prop);
-                                          }
-                                          for (const auto& pin : v.pins) {
-                                              p.line(std::format("pin {} ({}) at {}", fmt(pin.text), nameOf(labelShapes, pin.shape), fmt(pin.at)));
-                                          }
-                                          showInstances(p, v.instances, [](const kicad::schematic::SheetInstance& e) {
-                                              return e.page ? " page " + fmt(*e.page) : std::string();
-                                          });
-                                          showCustom(p, v.customProperties);
-                                          showVerbatim(p, v.extra);
-                                      });
+                            p.section(
+                                std::format("Sheet {} -> {}", v.sheetName() ? fmt(*v.sheetName()) : "(unnamed)",
+                                            v.sheetFile() ? fmt(*v.sheetFile()) : "(no file)"),
+                                [&] {
+                                    p.line(std::format("at {} size {} x {} mm", fmt(v.at), fmt(v.size.x()), fmt(v.size.y())));
+                                    showAssemblyFlags(p, v);
+                                    p.field("fields_autoplaced", v.fieldsAutoplaced);
+                                    showStroke(p, v.stroke);
+                                    showSchematicFill(p, v.fill);
+                                    p.field("uuid", v.uuid);
+                                    for (const auto& prop : v.properties) {
+                                        showSchematicProperty(p, prop);
+                                    }
+                                    for (const auto& pin : v.pins) {
+                                        p.line(std::format("pin {} ({}) at {}", fmt(pin.text.text), nameOf(labelShapes, pin.shape), fmt(pin.text.placement)));
+                                    }
+                                    showInstances(p, v.instances,
+                                                  [](const kicad::schematic::SheetInstance& e) { return e.page ? " page " + fmt(*e.page) : std::string(); });
+                                    showCustom(p, v.customProperties);
+                                    showVerbatim(p, v.extra);
+                                });
                         } else if constexpr (std::is_same_v<T, kicad::Group>) {
                             showGroup(p, v);
                         } else if constexpr (std::is_same_v<T, kicad::schematic::BusAlias>) {
@@ -2340,6 +2337,58 @@ namespace {
         }
     }
 
+    void showWorksheetGeometry(Printer& p, const kicad::worksheet::GeometryItem& item) {
+        const auto at = [](const std::optional<kicad::Vector2d>& position, kicad::worksheet::Anchor anchor) {
+            std::optional<kicad::worksheet::Coordinate> out;
+            if (position) {
+                out = kicad::worksheet::Coordinate{position->x(), position->y(), anchor};
+            }
+            return out;
+        };
+        std::visit(
+            [&](const auto& g) {
+                using T = std::decay_t<decltype(g)>;
+                if constexpr (std::is_same_v<T, kicad::Line> || std::is_same_v<T, kicad::Rectangle>) {
+                    constexpr bool line = std::is_same_v<T, kicad::Line>;
+                    p.section(line ? "Line" : "Rectangle", [&] {
+                        showWorksheetCommon(p, item);
+                        const auto& ends = [&]() -> const auto& {
+                            if constexpr (line) {
+                                return g.line;
+                            } else {
+                                return g.box;
+                            }
+                        }();
+                        p.field("start", at(ends.start, item.anchor));
+                        p.field("end", at(ends.end, item.endAnchor));
+                        p.field("line width", g.lineWidth, "mm");
+                        showVerbatim(p, item.extra);
+                    });
+                } else if constexpr (std::is_same_v<T, kicad::Polygon>) {
+                    p.section(std::format("Polygon with {} contour(s)", g.contours.size()), [&] {
+                        showWorksheetCommon(p, item);
+                        if (g.placement) {
+                            p.field("position", at(g.placement->position, item.anchor));
+                            p.field("rotation", g.placement->angle, "°");
+                        }
+                        p.field("outline width", g.lineWidth, "mm");
+                        for (const auto& contour : g.contours) {
+                            p.line("contour: " + fmt(contour.points));
+                        }
+                        showVerbatim(p, item.extra);
+                    });
+                } else {
+                    p.section(std::format("Bitmap ({} bytes)", g.data.size()), [&] {
+                        showWorksheetCommon(p, item);
+                        p.field("position", at(g.position, item.anchor));
+                        p.field("scale", g.scale);
+                        showVerbatim(p, item.extra);
+                    });
+                }
+            },
+            item.geometry);
+    }
+
     void showWorksheet(Printer& p, const std::filesystem::path& file, const kicad::Worksheet& w) {
         p.section(std::format("Worksheet {}", file.filename().string()), [&] {
             p.line(std::format("root: {}", worksheetRootName(w.root())));
@@ -2359,55 +2408,36 @@ namespace {
                         using T = std::decay_t<decltype(v)>;
                         if constexpr (std::is_same_v<T, kicad::Unrecognized>) {
                             p.line("[kept verbatim] " + fmt(v));
-                        } else if constexpr (std::is_same_v<T, kicad::worksheet::Line> || std::is_same_v<T, kicad::worksheet::Rectangle>) {
-                            constexpr bool line = std::is_same_v<T, kicad::worksheet::Line>;
-                            p.section(line ? "Line" : "Rectangle", [&] {
+                        } else if constexpr (std::is_same_v<T, kicad::worksheet::GeometryItem>) {
+                            showWorksheetGeometry(p, v);
+                        } else {
+                            const auto& text = v.text;
+                            p.section("Text " + fmt(text.text), [&] {
                                 showWorksheetCommon(p, v);
-                                p.field("start", v.start);
-                                p.field("end", v.end);
-                                p.field("line width", v.lineWidth, "mm");
-                                showVerbatim(p, v.extra);
-                            });
-                        } else if constexpr (std::is_same_v<T, kicad::worksheet::Text>) {
-                            p.section("Text " + fmt(v.text), [&] {
-                                showWorksheetCommon(p, v);
-                                p.field("position", v.position);
-                                p.field("font face", v.font.face);
-                                if (v.font.size) {
-                                    p.line(std::format("font size: {} x {} mm", fmt(v.font.size->x()), fmt(v.font.size->y())));
+                                p.line("position: " + fmt(kicad::worksheet::Coordinate{text.placement.position.x(), text.placement.position.y(), v.anchor}));
+                                p.field("font face", text.font.face);
+                                if (text.font.width || text.font.height) {
+                                    p.line(std::format("font size: {} x {} mm", text.font.width ? fmt(*text.font.width) : "(setup)",
+                                                       text.font.height ? fmt(*text.font.height) : "(setup)"));
                                 }
-                                p.field("font line width", v.font.lineWidth, "mm");
-                                if (v.font.bold || v.font.italic) {
-                                    p.line(v.font.bold && v.font.italic ? "bold italic" : v.font.bold ? "bold" : "italic");
+                                p.field("font line width", text.font.thickness, "mm");
+                                const bool bold = text.font.bold.value_or(false);
+                                const bool italic = text.font.italic.value_or(false);
+                                if (bold || italic) {
+                                    p.line(bold && italic ? "bold italic" : bold ? "bold" : "italic");
                                 }
-                                p.field("colour", v.font.color);
-                                showVerbatim(p, v.font.extra);
+                                p.field("colour", text.font.color);
+                                showVerbatim(p, text.font.extra);
                                 static constexpr std::array<std::string_view, 3> horizontal = {"center", "left", "right"};
                                 static constexpr std::array<std::string_view, 3> vertical = {"center", "top", "bottom"};
-                                p.line(std::format("justify: {} {}", horizontal.at(static_cast<std::size_t>(v.horizontal)),
-                                                   vertical.at(static_cast<std::size_t>(v.vertical))));
-                                p.field("rotation", v.rotation, "°");
+                                const auto justification = text.justification.value_or(
+                                    kicad::Justification{kicad::HorizontalJustification::Left, kicad::VerticalJustification::Center});
+                                p.line(std::format("justify: {} {}", horizontal.at(static_cast<std::size_t>(justification.horizontal)),
+                                                   vertical.at(static_cast<std::size_t>(justification.vertical))));
+                                p.field("rotation", text.placement.angle, "°");
                                 p.field("max length", v.maxLength, "mm");
                                 p.field("max height", v.maxHeight, "mm");
                                 p.field("label increment", v.incrementLabel);
-                                showVerbatim(p, v.extra);
-                            });
-                        } else if constexpr (std::is_same_v<T, kicad::worksheet::Polygon>) {
-                            p.section(std::format("Polygon with {} contour(s)", v.contours.size()), [&] {
-                                showWorksheetCommon(p, v);
-                                p.field("position", v.position);
-                                p.field("rotation", v.rotation, "°");
-                                p.field("outline width", v.lineWidth, "mm");
-                                for (const auto& contour : v.contours) {
-                                    p.line("contour: " + fmt(contour));
-                                }
-                                showVerbatim(p, v.extra);
-                            });
-                        } else {
-                            p.section(std::format("Bitmap ({} bytes)", v.data.size()), [&] {
-                                showWorksheetCommon(p, v);
-                                p.field("position", v.position);
-                                p.field("scale", v.scale);
                                 showVerbatim(p, v.extra);
                             });
                         }

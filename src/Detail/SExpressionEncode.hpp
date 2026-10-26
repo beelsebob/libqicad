@@ -309,30 +309,38 @@ namespace kicad::detail::sx {
             return l;
         }
 
-        List effects(const Effects& e) {
-            List l("effects");
-            l.add(font(e.font));
-            if (e.justify) {
+        /// `(effects ...)` for `text` and the other members `effectsExtra`, if
+        /// anything in it is set.  `schematic`: also write `hide` and `href`.
+        void optEffects(List& l, const Text& text, const Extra& effectsExtra, bool schematic) {
+            const bool typed = schematic && (text.hidden || text.hyperlink);
+            if (text.font == Font{} && !text.justification && !typed && effectsExtra.empty()) {
+                return;
+            }
+            List e("effects");
+            e.add(font(text.font));
+            if (text.justification) {
                 List j("justify");
-                if (e.justify->horizontal == HorizontalJustification::Left) {
+                if (text.justification->horizontal == HorizontalJustification::Left) {
                     j.symbol("left");
-                } else if (e.justify->horizontal == HorizontalJustification::Right) {
+                } else if (text.justification->horizontal == HorizontalJustification::Right) {
                     j.symbol("right");
                 }
-                if (e.justify->vertical == VerticalJustification::Top) {
+                if (text.justification->vertical == VerticalJustification::Top) {
                     j.symbol("top");
-                } else if (e.justify->vertical == VerticalJustification::Bottom) {
+                } else if (text.justification->vertical == VerticalJustification::Bottom) {
                     j.symbol("bottom");
                 }
-                if (e.justify->mirror) {
+                if (text.justification->mirror) {
                     j.symbol("mirror");
                 }
-                l.add(std::move(j));
+                e.add(std::move(j));
             }
-            optBool(l, "hide", e.hide);
-            optString(l, "href", e.hyperlink);
-            extra(l, e.extra);
-            return l;
+            if (schematic) {
+                optBool(e, "hide", text.hidden);
+                optString(e, "href", text.hyperlink);
+            }
+            extra(e, effectsExtra);
+            l.add(std::move(e));
         }
 
         static void custom(List& l, const CustomProperties& props) {

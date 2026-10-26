@@ -47,7 +47,7 @@ namespace kicad::board {
 
     /// A child of a footprint: typed, or kept as it is (comments, and forms whose
     /// layout the specification does not give: barcodes, constraints, ...).
-    using FootprintItem = std::variant<FootprintProperty, FootprintText, Graphic, TextBox, Table, Image, Dimension, Pad, Zone, Group, Model3D, ExtrudedBody,
+    using FootprintItem = std::variant<FootprintProperty, FootprintText, Graphic, TextBoxItem, Table, Image, Dimension, Pad, Zone, Group, Model3D, ExtrudedBody,
                                        FootprintVariant, ReferencePoint, Comment, Unrecognized>;
 
 }  // namespace kicad::board

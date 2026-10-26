@@ -35,9 +35,10 @@ namespace kicad::schematic {
         Rectangle
     };
 
-    /// `text` and the labels: `(KIND "TEXT" ...)`.  Label angles must be
-    /// cardinal when written.  Text from files before 20210606 has its `~TEXT~`
-    /// overbars converted to `~{TEXT}`.
+    /// `text` and the labels: `(KIND "TEXT" ...)`.  `text` holds the text, its
+    /// `(at X Y ANGLE)` placement (required, with an angle) and its effects
+    /// (see kicad::Text).  Label angles must be cardinal when written.  Text from files before 20210606
+    /// has its `~TEXT~` overbars converted to `~{TEXT}`.
     ///
     /// In a library symbol (in a symbol library, or cached in a schematic's
     /// `lib_symbols`) the angle of a `text` is stored, and held here, in tenths
@@ -45,46 +46,47 @@ namespace kicad::schematic {
     /// historical bare `hide` there).  Library text carrying `uuid`, `locked`,
     /// `exclude_from_sim`, `fields_autoplaced` or fields is not valid graphic
     /// text and is kept whole, verbatim.
-    struct Text {
+    struct TextItem {
         TextKind kind = TextKind::Text;
         /// `(text private "TEXT" ...)`: library-internal artwork (symbol libraries).
         bool isPrivate = false;
-        std::string text;
+        kicad::Text text;
+        /// Members of `(effects ...)` other than the typed ones.
+        Extra effectsExtra;
         std::optional<bool> excludeFromSimulation;  ///< `text`
-        Placement at;                               ///< Required, with an angle.
         std::optional<LabelShape> shape;            ///< Required for global, hierarchical, directive labels.
         std::optional<double> length;               ///< Directive labels.
         std::optional<bool> fieldsAutoplaced;
-        std::optional<Effects> effects;
         std::optional<Uuid> uuid;
         std::vector<Property> properties;  ///< Label fields.
         std::optional<bool> locked;
         CustomProperties customProperties;
         Extra extra;
 
-        friend bool operator==(const Text&, const Text&) = default;
+        friend bool operator==(const TextItem&, const TextItem&) = default;
     };
 
     /// `(text_box "TEXT" (exclude_from_sim ..) (at X Y A) (size W H) ...)`.
+    /// `text` holds the text, its placement and its effects (see kicad::Text).
     /// Older `(start)`/`(end)` boxes are converted to `at` (angle 0) and `size`
     /// on read.
-    struct TextBox {
+    struct TextBoxItem {
         /// `(text_box private "TEXT" ...)`: library-internal artwork (symbol libraries).
         bool isPrivate = false;
-        std::string text;
+        kicad::Text text;
+        /// Members of `(effects ...)` other than the typed ones.
+        Extra effectsExtra;
         std::optional<bool> excludeFromSimulation;
-        Placement at;
         Vector2d size;
         std::optional<Margins> margins;
         std::optional<Stroke> stroke;
         std::optional<Fill> fill;
-        std::optional<Effects> effects;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
         CustomProperties customProperties;
         Extra extra;
 
-        friend bool operator==(const TextBox&, const TextBox&) = default;
+        friend bool operator==(const TextBoxItem&, const TextBoxItem&) = default;
     };
 
 }  // namespace kicad::schematic

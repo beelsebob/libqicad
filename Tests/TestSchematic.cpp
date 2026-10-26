@@ -114,8 +114,8 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     REQUIRE(pins.size() == 2U);
     CHECK(pins[0].type == kicad::schematic::PinElectricalType::Passive);
     CHECK(pins[0].style == kicad::schematic::PinGraphicStyle::Line);
-    CHECK_EQ(pins[0].name->text, std::string("~"));  // a literal tilde in a current file
-    CHECK_EQ(pins[0].number->text, std::string("1"));
+    CHECK_EQ(pins[0].name->text.text, std::string("~"));  // a literal tilde in a current file
+    CHECK_EQ(pins[0].number->text.text, std::string("1"));
     REQUIRE(pins[0].alternates.size() == 1U);
     CHECK(pins[0].alternates[0].style == kicad::schematic::PinGraphicStyle::Inverted);
     CHECK_EQ(pins[0].customProperties.at(0).value, std::string("test"));
@@ -142,10 +142,10 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     CHECK(graphics[4].shape == kicad::schematic::Shape::EllipseArc);
     CHECK_EQ(*graphics[4].endAngle, 90.0);
 
-    const auto texts = all_of<kicad::schematic::Text>(s.items());
+    const auto texts = all_of<kicad::schematic::TextItem>(s.items());
     REQUIRE(texts.size() == 5U);
     CHECK_EQ(*texts[0].excludeFromSimulation, false);
-    CHECK_EQ(*texts[0].effects->hyperlink, std::string("https://example.com"));
+    CHECK_EQ(*texts[0].text.hyperlink, std::string("https://example.com"));
     CHECK_EQ(*texts[1].fieldsAutoplaced, true);
     CHECK_EQ(*texts[1].locked, true);
     CHECK_EQ(texts[1].customProperties.at(0).name, std::string("bus"));
@@ -154,7 +154,7 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     CHECK(*texts[4].shape == kicad::schematic::LabelShape::Round);
     CHECK_EQ(*texts[4].length, 2.54);
 
-    const auto box = all_of<kicad::schematic::TextBox>(s.items()).at(0);
+    const auto box = all_of<kicad::schematic::TextBoxItem>(s.items()).at(0);
     CHECK((box.size == kicad::Vector2d{10, 5}));
     CHECK((*box.margins == kicad::Margins{1, 1, 1, 1}));
     const auto table = all_of<kicad::schematic::Table>(s.items()).at(0);
@@ -162,7 +162,7 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     CHECK_EQ(*table.border->header, true);
     CHECK((table.columnWidths == std::vector<double>{10, 20}));
     REQUIRE(table.cells.size() == 2U);
-    CHECK_EQ(table.cells[1].text, std::string("B"));
+    CHECK_EQ(table.cells[1].text.text, std::string("B"));
     CHECK((*table.cells[1].span == kicad::CellSpan{1, 1}));
     const auto img = all_of<kicad::schematic::Image>(s.items()).at(0);
     CHECK_EQ(*img.scale, 1.5);
@@ -326,13 +326,13 @@ TEST_CASE("schematic: defined upgrades are applied on read") {
     CHECK_EQ(s->paper()->name, std::string("A3"));
     const auto& library = std::get<kicad::Symbol>(s->librarySymbols().at(0));
     const auto prop = all_of<kicad::schematic::Property>(library.items()).at(0);
-    CHECK_EQ(prop.value, std::string(""));
+    CHECK_EQ(prop.text.text, std::string(""));
     CHECK(prop.extra.empty());  // legacy id dropped
     const auto pin = all_of<kicad::schematic::LibraryPin>(all_of<kicad::schematic::SymbolBody>(library.items()).at(0).items).at(0);
     CHECK(pin.type == kicad::schematic::PinElectricalType::NoConnect);
-    CHECK_EQ(pin.name->text, std::string(""));
-    const auto box = all_of<kicad::schematic::TextBox>(s->items()).at(0);
-    CHECK((box.at == kicad::Placement{{1, 2}, 0.0}));
+    CHECK_EQ(pin.name->text.text, std::string(""));
+    const auto box = all_of<kicad::schematic::TextBoxItem>(s->items()).at(0);
+    CHECK((box.text.placement == kicad::Placement{{1, 2}, 0.0}));
     CHECK((box.size == kicad::Vector2d{10, 5}));
 
     // The first format's sheet fields are the sheet name and file.
@@ -477,33 +477,33 @@ TEST_CASE("schematic: old overbar notation is converted") {
                                         placed("(property \"Reference\" \"~X\" (at 0 0 0)) (property \"Value\" \"~\" (at 0 0 0))"),
                                     "20210101"));
     REQUIRE_OK(s);
-    const auto texts = all_of<kicad::schematic::Text>(s->items());
-    CHECK_EQ(texts[0].text, std::string("~{RESET} and ~{CS}"));
-    CHECK_EQ(texts[1].text, std::string("~{WR}"));
-    CHECK_EQ(texts[2].text, std::string("a~b ~{{x}} ~{A}) ~{B}}"));
-    CHECK_EQ(texts[3].text, std::string("~{done}"));  // already the new notation
-    CHECK_EQ(all_of<kicad::schematic::Sheet>(s->items()).at(0).pins.at(0).text, std::string("~{EN}"));
+    const auto texts = all_of<kicad::schematic::TextItem>(s->items());
+    CHECK_EQ(texts[0].text.text, std::string("~{RESET} and ~{CS}"));
+    CHECK_EQ(texts[1].text.text, std::string("~{WR}"));
+    CHECK_EQ(texts[2].text.text, std::string("a~b ~{{x}} ~{A}) ~{B}}"));
+    CHECK_EQ(texts[3].text.text, std::string("~{done}"));  // already the new notation
+    CHECK_EQ(all_of<kicad::schematic::Sheet>(s->items()).at(0).pins.at(0).text.text, std::string("~{EN}"));
     const auto alias = all_of<kicad::schematic::BusAlias>(s->items()).at(0);
     CHECK_EQ(alias.name, std::string("~{BUS}"));
     CHECK_EQ(alias.members.at(0), std::string("~{D0}"));
 
     const auto& library = std::get<kicad::Symbol>(s->librarySymbols().at(0));
     const auto props = all_of<kicad::schematic::Property>(library.items());
-    CHECK_EQ(props[0].value, std::string("~{Q}"));
-    CHECK_EQ(props[1].value, std::string("~N~"));  // only Value fields
+    CHECK_EQ(props[0].text.text, std::string("~{Q}"));
+    CHECK_EQ(props[1].text.text, std::string("~N~"));  // only Value fields
     const auto body = all_of<kicad::schematic::SymbolBody>(library.items()).at(0);
-    CHECK_EQ(all_of<kicad::schematic::Text>(body.items).at(0).text, std::string("~{T}x"));
+    CHECK_EQ(all_of<kicad::schematic::TextItem>(body.items).at(0).text.text, std::string("~{T}x"));
     const auto pin = all_of<kicad::schematic::LibraryPin>(body.items).at(0);
-    CHECK_EQ(pin.name->text, std::string("~{CLK}"));
-    CHECK_EQ(pin.number->text, std::string(""));  // a lone ~ meant empty
+    CHECK_EQ(pin.name->text.text, std::string("~{CLK}"));
+    CHECK_EQ(pin.number->text.text, std::string(""));  // a lone ~ meant empty
     const auto symbol = all_of<kicad::schematic::SymbolInstance>(s->items()).at(0);
-    CHECK_EQ(symbol.properties[0].value, std::string("~X"));
-    CHECK_EQ(symbol.properties[1].value, std::string(""));
+    CHECK_EQ(symbol.properties[0].text.text, std::string("~X"));
+    CHECK_EQ(symbol.properties[1].text.text, std::string(""));
 
     // Text was already in the new notation at 20210606; bus aliases until 20210621.
     const auto mid = kicad::Schematic::parse(sch("(text \"~A~\" (at 0 0 0) " + U + ") (bus_alias \"~B\" (members \"C\"))", "20210610"));
     REQUIRE_OK(mid);
-    CHECK_EQ(all_of<kicad::schematic::Text>(mid->items()).at(0).text, std::string("~A~"));
+    CHECK_EQ(all_of<kicad::schematic::TextItem>(mid->items()).at(0).text.text, std::string("~A~"));
     CHECK_EQ(all_of<kicad::schematic::BusAlias>(mid->items()).at(0).name, std::string("~{B}"));
     const auto later = kicad::Schematic::parse(sch("(bus_alias \"~B\" (members \"C\"))", "20210621"));
     CHECK_EQ(all_of<kicad::schematic::BusAlias>(later->items()).at(0).name, std::string("~B"));
@@ -560,12 +560,12 @@ TEST_CASE("schematic: legacy symbol_instances move into each symbol") {
     CHECK_EQ(*entry.reference, std::string("R7"));
     CHECK_EQ(*entry.unit, 2);
     CHECK(entry.extra.empty());
-    CHECK_EQ(field(symbol, "Value")->value, std::string("4k7"));
+    CHECK_EQ(field(symbol, "Value")->text.text, std::string("4k7"));
     const auto* footprint = field(symbol, "Footprint");
     REQUIRE(footprint != nullptr);
-    CHECK_EQ(footprint->value, std::string("R_0603"));
+    CHECK_EQ(footprint->text.text, std::string("R_0603"));
     CHECK_EQ(*footprint->hide, true);
-    CHECK((footprint->at == kicad::Placement{{10, 20}, 0.0}));
+    CHECK((footprint->text.placement == kicad::Placement{{10, 20}, 0.0}));
     // The entry for a symbol in another file of the hierarchy stays at the root.
     REQUIRE(!s._legacy().symbolInstances().empty() && s._legacy().symbolInstances().size() == 1U);
     CHECK_EQ(*s._legacy().symbolInstances().at(0).reference, std::string("R8"));
@@ -621,9 +621,9 @@ TEST_CASE("schematic: historical per-symbol instance data") {
     REQUIRE_OK(defaulted);
     const auto symbol = all_of<kicad::schematic::SymbolInstance>(defaulted->items()).at(0);
     CHECK(symbol.extra.empty());
-    CHECK_EQ(field(symbol, "Reference")->value, std::string("U1"));
-    CHECK_EQ(field(symbol, "Value")->value, std::string("LM358"));
-    CHECK_EQ(field(symbol, "Footprint")->value, std::string("SOIC-8"));
+    CHECK_EQ(field(symbol, "Reference")->text.text, std::string("U1"));
+    CHECK_EQ(field(symbol, "Value")->text.text, std::string("LM358"));
+    CHECK_EQ(field(symbol, "Footprint")->text.text, std::string("SOIC-8"));
     CHECK_EQ(*symbol.unit, 3);
     const auto written = defaulted->serialize();
     REQUIRE_OK(written);
@@ -635,14 +635,14 @@ TEST_CASE("schematic: historical per-symbol instance data") {
     REQUIRE_OK(moved);
     const auto m = all_of<kicad::schematic::SymbolInstance>(moved->items()).at(0);
     CHECK(m.instances.at(0).paths.at(0).extra.empty());
-    CHECK_EQ(field(m, "Value")->value, std::string("1k"));
-    CHECK_EQ(field(m, "Footprint")->value, std::string("R_0805"));
+    CHECK_EQ(field(m, "Value")->text.text, std::string("1k"));
+    CHECK_EQ(field(m, "Footprint")->text.text, std::string("R_0805"));
     // From 20221126 they are unknown members, kept.
     const auto kept = kicad::Schematic::parse(sch(symbolWithUuid(SYM, entry), "20221126"));
     REQUIRE_OK(kept);
     const auto k = all_of<kicad::schematic::SymbolInstance>(kept->items()).at(0);
     CHECK_EQ(k.instances.at(0).paths.at(0).extra.size(), 2U);
-    CHECK_EQ(field(k, "Value")->value, std::string("old"));
+    CHECK_EQ(field(k, "Value")->text.text, std::string("old"));
 }
 
 TEST_CASE("schematic: variant in_bom is inverted before 20260306") {
@@ -710,7 +710,7 @@ TEST_CASE("schematic: specification clarifications") {
     // A legacy text box has no rotation: its text angle becomes 0.
     const auto box = kicad::Schematic::parse(sch("(text_box \"T\" (at 5 5 90) (start 1 2) (end 11 7) " + U + ")", "20220101"));
     REQUIRE_OK(box);
-    CHECK((all_of<kicad::schematic::TextBox>(box->items()).at(0).at == kicad::Placement{{1, 2}, 0.0}));
+    CHECK((all_of<kicad::schematic::TextBoxItem>(box->items()).at(0).text.placement == kicad::Placement{{1, 2}, 0.0}));
 
     // Embedded-file data is delimited by | atoms, joined to the chunks or not.
     const auto joined = kicad::Schematic::parse(sch("(embedded_files (file (name \"m\") (type model) (data |AAAA BBBB|) (checksum \"C\")))"));
@@ -725,7 +725,7 @@ TEST_CASE("schematic: writer policy and current-file requirements") {
     // A non-cardinal label angle is retained on read but not written strictly.
     const auto odd = kicad::Schematic::parse(sch("(label \"X\" (at 0 0 45) " + U + ")"));
     REQUIRE_OK(odd);
-    CHECK_EQ(*all_of<kicad::schematic::Text>(odd->items()).at(0).at.angle, 45.0);
+    CHECK_EQ(*all_of<kicad::schematic::TextItem>(odd->items()).at(0).text.placement.angle, 45.0);
     const auto strict = odd->serialize();
     REQUIRE(!strict);
     CHECK(strict.error().code == kicad::ErrorCode::InvalidValue);
@@ -779,11 +779,11 @@ TEST_CASE("schematic: building a schematic from code") {
     w.points = {kicad::Point2d{0, 0}, kicad::Point2d{10, 0}};
     w.uuid = kicad::newUuid();
     s.items().emplace_back(w);
-    kicad::schematic::Text label;
+    kicad::schematic::TextItem label;
     label.kind = kicad::schematic::TextKind::HierarchicalLabel;
-    label.text = "OUT";
+    label.text.text = "OUT";
+    label.text.placement = kicad::Placement{{10, 0}, 180.0};
     label.shape = kicad::schematic::LabelShape::Output;
-    label.at = kicad::Placement{{10, 0}, 180.0};
     label.uuid = kicad::newUuid();
     s.items().emplace_back(label);
     kicad::schematic::SymbolInstance sym;
@@ -800,8 +800,8 @@ TEST_CASE("schematic: building a schematic from code") {
     sym.uuid = kicad::newUuid();
     kicad::schematic::Property reference;
     reference.name = "Reference";
-    reference.value = "R1";
-    reference.at = kicad::Placement{{5, 4}, 0.0};
+    reference.text.text = "R1";
+    reference.text.placement = kicad::Placement{{5, 4}, 0.0};
     sym.properties.push_back(reference);
     sym.pins.push_back(kicad::schematic::SymbolInstancePin{"1", kicad::newUuid(), std::nullopt});
     s.items().emplace_back(sym);
@@ -849,10 +849,10 @@ TEST_CASE("schematic: effects hide and href") {
                                     "(href \"https://example.com\") (hyperlink \"old\")) " +
                                     U + ")"));
     REQUIRE_OK(s);
-    const auto e = *all_of<kicad::schematic::Text>(s->items()).at(0).effects;
-    CHECK_EQ(*e.hide, true);
-    CHECK_EQ(*e.hyperlink, std::string("https://example.com"));
-    CHECK_EQ(e.extra.size(), 1U);  // `hyperlink` is not a schematic spelling: kept as unknown
+    const auto t = all_of<kicad::schematic::TextItem>(s->items()).at(0);
+    CHECK_EQ(*t.text.hidden, true);
+    CHECK_EQ(*t.text.hyperlink, std::string("https://example.com"));
+    CHECK_EQ(t.effectsExtra.size(), 1U);  // `hyperlink` is not a schematic spelling: kept as unknown
     const auto text = s->serialize();
     REQUIRE_OK(text);
     CHECK(test::flat(*text).find("(hide yes) (href \"https://example.com\")") != std::string::npos);

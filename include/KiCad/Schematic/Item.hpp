@@ -18,7 +18,7 @@ namespace kicad::schematic {
 
     /// A top-level object: typed, or kept verbatim (comments and any form this
     /// library does not type).
-    using Item = std::variant<SymbolInstance, Wire, Graphic, Junction, NoConnect, BusEntry, Text, TextBox, Table, Image, RuleArea, Sheet, Group, BusAlias,
-                              NetChain, Comment, Unrecognized>;
+    using Item = std::variant<SymbolInstance, Wire, Graphic, Junction, NoConnect, BusEntry, TextItem, TextBoxItem, Table, Image, RuleArea, Sheet, Group,
+                              BusAlias, NetChain, Comment, Unrecognized>;
 
 }  // namespace kicad::schematic

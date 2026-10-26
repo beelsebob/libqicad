@@ -11,18 +11,18 @@
 
 namespace kicad::board {
 
-    /// `(table_cell TEXT (start X Y) (end X Y) ...)`: a text box in a table.
+    /// `(table_cell TEXT (start X Y) (end X Y) ...)`: a text box in a table,
+    /// whose `text` is held as a TextBoxItem's.
     struct TableCell {
-        std::string text;
-        std::optional<Point2d> start;
+        kicad::Text text;
+        /// Members of `(effects ...)` other than the typed ones.
+        Extra effectsExtra;
         std::optional<Point2d> end;
         std::vector<PathElement> points;
-        std::optional<double> angle;
         std::optional<Margins> margins;
         std::optional<CellSpan> span;
         std::optional<std::string> layer;
         std::optional<Uuid> uuid;
-        std::optional<Effects> effects;
         /// `(knockout B)`, from board::versions::cellKnockout (refused by the
         /// written format).
         std::optional<bool> knockout;

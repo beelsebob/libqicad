@@ -33,11 +33,11 @@
 #include "KiCad/Common.hpp"
 #include "KiCad/Unrecognized.hpp"
 #include "KiCad/Worksheet/Coordinate.hpp"
+#include "KiCad/Worksheet/GeometryItem.hpp"
 #include "KiCad/Worksheet/Item.hpp"
 #include "KiCad/Worksheet/ItemBase.hpp"
 #include "KiCad/Worksheet/Setup.hpp"
-#include "KiCad/Worksheet/Shapes.hpp"
-#include "KiCad/Worksheet/Text.hpp"
+#include "KiCad/Worksheet/TextItem.hpp"
 #include "KiCad/Worksheet/Versions.hpp"
 
 namespace kicad {
@@ -105,7 +105,7 @@ namespace kicad {
         // quoted and bitmaps' image bytes, unchanged, as quoted base64 `(data ...)`
         // chunks.  Strict writing
         // refuses what strict reading refuses, kept material, and an item missing a member the current writer always emits (a line's or
-        // rectangle's start or end; a text's, polygon's or bitmap's pos; a bitmap's
+        // rectangle's start or end; a polygon's or bitmap's pos; a bitmap's
         // scale; a polygon's contours).  A worksheet read from (or a file declaring)
         // a newer version is refused unless options allow the downgrade.
 

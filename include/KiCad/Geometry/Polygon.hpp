@@ -1,0 +1,45 @@
+// A closed polygon in the plane, templated on the type its points' elements
+// are stored as, like Vector.
+#pragma once
+
+#include <cstddef>
+#include <type_traits>
+#include <vector>
+
+#include "KiCad/Geometry/Vector.hpp"
+
+namespace kicad::geometry {
+
+    /// A closed outline in the plane: `points` in order, the last joined back
+    /// to the first, their elements stored as `T`.
+    template <class T>
+        requires(std::is_arithmetic_v<T>)
+    struct Polygon {
+        using value_type = T;
+        /// The type areas are computed in (see Vector).
+        using Real = typename Vector<2, T>::Real;
+
+        static constexpr std::size_t dimensions = 2;
+
+        std::vector<Vector<2, T>> points;
+
+        /// The area enclosed, positive when the points turn from the x axis
+        /// toward the y axis (clockwise as displayed, where y grows downward)
+        /// and negative the other way.  Fewer than three points enclose none.
+        [[nodiscard]] Real signedArea() const noexcept {
+            Real twice{};
+            for (std::size_t i = 0; i < points.size(); ++i) {
+                const auto& a = points[i];
+                const auto& b = points[(i + 1) % points.size()];
+                twice += static_cast<Real>(a.x()) * static_cast<Real>(b.y()) - static_cast<Real>(b.x()) * static_cast<Real>(a.y());
+            }
+            return twice / 2;
+        }
+
+        friend bool operator==(const Polygon&, const Polygon&) = default;
+    };
+
+    using Polygon2f = Polygon<float>;
+    using Polygon2d = Polygon<double>;
+
+}  // namespace kicad::geometry

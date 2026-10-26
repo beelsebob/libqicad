@@ -25,7 +25,7 @@ namespace kicad {
     std::optional<std::string> schematic::Sheet::sheetName() const {
         for (const auto& p : properties) {
             if (p.name == "Sheetname") {
-                return p.value;
+                return p.text.text;
             }
         }
         return std::nullopt;
@@ -34,7 +34,7 @@ namespace kicad {
     std::optional<std::string> schematic::Sheet::sheetFile() const {
         for (const auto& p : properties) {
             if (p.name == "Sheetfile") {
-                return p.value;
+                return p.text.text;
             }
         }
         return std::nullopt;
@@ -169,14 +169,14 @@ namespace kicad::detail::sch {
         void setField(schematic::SymbolInstance& s, std::string_view name, std::string value) {
             for (auto& p : s.properties) {
                 if (p.name == name) {
-                    p.value = std::move(value);
+                    p.text.text = std::move(value);
                     return;
                 }
             }
             schematic::Property p;
             p.name = std::string(name);
-            p.value = std::move(value);
-            p.at = Placement{s.at.position, 0.0};
+            p.text.text = std::move(value);
+            p.text.placement = Placement{s.at.position, 0.0};
             p.hide = true;
             s.properties.push_back(std::move(p));
         }
@@ -254,11 +254,10 @@ namespace kicad::detail::sch {
         constexpr int anyAngle = 0;
         constexpr int withoutAngle = -1;
 
-        void effectsMember(Ctx& c, Members& m, std::optional<Effects>& out) {
-            m.on("effects", [&c, &out](const List& e, const std::string& at) {
-                out = effects(c, e, at, /*schematic=*/true);
-                return out.has_value();
-            });
+        /// `(effects ...)`: `bareHide` accepts the historical bare `hide` there.
+        void effectsMember(Ctx& c, Members& m, Text& text, Extra& extra, bool bareHide = false) {
+            m.on("effects",
+                 [&c, &text, &extra, bareHide](const List& e, const std::string& at) { return effects(c, e, at, text, extra, /*schematic=*/true, bareHide); });
         }
 
         void strokeMember(Ctx& c, Members& m, std::optional<Stroke>& out) {
@@ -312,16 +311,16 @@ namespace kicad::detail::sch {
                 return std::nullopt;
             }
             p.name = l.args[first].atom().value;
-            p.value = untilde(c, l.args[first + 1].atom().value);
+            p.text.text = untilde(c, l.args[first + 1].atom().value);
             if (p.name == "Value") {
-                p.value = overbarText(c, std::move(p.value));
+                p.text.text = overbarText(c, std::move(p.text.text));
             }
             Members m(c, l, path);
-            atMember(c, m, p.at, withAngle);
+            atMember(c, m, p.text.placement, withAngle);
             m.boolean("hide", p.hide, /*legacy=*/false);
             m.boolean("show_name", p.showName, /*legacy=*/true);
             m.boolean("do_not_autoplace", p.doNotAutoplace, /*legacy=*/true);
-            effectsMember(c, m, p.effects);
+            effectsMember(c, m, p.text, p.effectsExtra);
             customProperties(c, m, p.customProperties);
             m.on("id", [](const List&, const std::string&) { return true; });  // inert historical field id: dropped
             m.run(first + 2, p.extra);
@@ -578,20 +577,20 @@ namespace kicad::detail::sch {
                                                    {"passive", schematic::LabelShape::Passive}});
         }
 
-        std::optional<schematic::Text> text(Ctx& c, const List& l, const std::string& path, schematic::TextKind kind, Context _where) {
+        std::optional<schematic::TextItem> text(Ctx& c, const List& l, const std::string& path, schematic::TextKind kind, Context _where) {
             const std::size_t first = leadingPrivate(c, l) ? 1 : 0;
             if (!positional(c, l, path, first, "the text")) {
                 return std::nullopt;
             }
-            schematic::Text t;
+            schematic::TextItem t;
             t.kind = kind;
             t.isPrivate = first == 1;
-            t.text = overbarText(c, l.args[first].atom().value);
+            t.text.text = overbarText(c, l.args[first].atom().value);
             const bool shaped =
                 kind == schematic::TextKind::GlobalLabel || kind == schematic::TextKind::HierarchicalLabel || kind == schematic::TextKind::DirectiveLabel;
             Members m(c, l, path);
             m.boolean("exclude_from_sim", t.excludeFromSimulation, /*legacy=*/false);
-            atMember(c, m, t.at, withAngle);
+            atMember(c, m, t.text.placement, withAngle);
             if (shaped) {
                 m.on("shape", [&](const List& s, const std::string& at) {
                     if (!arity(c, s, at, 1, 1)) {
@@ -605,11 +604,8 @@ namespace kicad::detail::sch {
                 m.number("length", t.length);
             }
             m.boolean("fields_autoplaced", t.fieldsAutoplaced, /*legacy=*/true);
-            m.on("effects", [&](const List& e, const std::string& at) {
-                // In library text a historical bare `hide` in the effects means hidden.
-                t.effects = effects(c, e, at, /*schematic=*/true, /*bareHide=*/_where == Context::Library);
-                return t.effects.has_value();
-            });
+            // In library text a historical bare `hide` in the effects means hidden.
+            effectsMember(c, m, t.text, t.effectsExtra, /*bareHide=*/_where == Context::Library);
             m.uuid(t.uuid);
             propertyMembers(c, m, t.properties);
             m.boolean("locked", t.locked, /*legacy=*/true);
@@ -634,11 +630,11 @@ namespace kicad::detail::sch {
         template <class T>
         void boxMembers(Ctx& c, Members& m, T& b, std::optional<Point2d>& legacyStart, std::optional<Point2d>& legacyEnd) {
             m.boolean("exclude_from_sim", b.excludeFromSimulation, /*legacy=*/false);
-            atMember(c, m, b.at, withAngle);
+            atMember(c, m, b.text.placement, withAngle);
             sizeMember(c, m, b.size);
             marginsMember(c, m, b.margins);
             fillMember(c, m, b.fill);
-            effectsMember(c, m, b.effects);
+            effectsMember(c, m, b.text, b.effectsExtra);
             m.uuid(b.uuid);
             if (c.version < (c.library ? symbolLibrary::versions::textBoxAtSize : schematic::versions::textBoxAtSize)) {
                 m.on("start", [&c, &legacyStart](const List& v, const std::string& at) {
@@ -655,7 +651,7 @@ namespace kicad::detail::sch {
         template <class T>
         bool settleBoxGeometry(Ctx& c, Members& m, T& b, const std::optional<Point2d>& start, const std::optional<Point2d>& end) {
             if (start && end) {
-                b.at = Placement{*start, 0.0};
+                b.text.placement = Placement{*start, 0.0};
                 b.size = Vector2d{end->x() - start->x(), end->y() - start->y()};
                 return true;
             }
@@ -665,14 +661,14 @@ namespace kicad::detail::sch {
             return m.valid();
         }
 
-        std::optional<schematic::TextBox> textBox(Ctx& c, const List& l, const std::string& path, Context _where) {
+        std::optional<schematic::TextBoxItem> textBox(Ctx& c, const List& l, const std::string& path, Context _where) {
             const std::size_t first = leadingPrivate(c, l) ? 1 : 0;
             if (!positional(c, l, path, first, "the text")) {
                 return std::nullopt;
             }
-            schematic::TextBox b;
+            schematic::TextBoxItem b;
             b.isPrivate = first == 1;
-            b.text = l.args[first].atom().value;
+            b.text.text = l.args[first].atom().value;
             Members m(c, l, path);
             std::optional<Point2d> start;
             std::optional<Point2d> end;
@@ -696,7 +692,7 @@ namespace kicad::detail::sch {
                 return std::nullopt;
             }
             schematic::TableCell cell;
-            cell.text = l.args[0].atom().value;
+            cell.text.text = l.args[0].atom().value;
             Members m(c, l, path);
             std::optional<Point2d> start;
             std::optional<Point2d> end;
@@ -1232,16 +1228,16 @@ namespace kicad::detail::sch {
                 return std::nullopt;
             }
             schematic::SheetPin pin;
-            pin.text = overbarText(c, l.args[0].atom().value);
+            pin.text.text = overbarText(c, l.args[0].atom().value);
             const auto shape = labelShape(c, l.args[1], path, /*extended=*/false);
             if (!shape) {
                 return std::nullopt;
             }
             pin.shape = *shape;
             Members m(c, l, path);
-            atMember(c, m, pin.at, withAngle);
+            atMember(c, m, pin.text.placement, withAngle);
             m.uuid(pin.uuid);
-            effectsMember(c, m, pin.effects);
+            effectsMember(c, m, pin.text, pin.effectsExtra);
             m.run(2, pin.extra);
             m.require("at");
             settleUuid(c, m, pin.uuid, schematic::versions::itemUuids, l, path);
@@ -1332,9 +1328,9 @@ namespace kicad::detail::sch {
                 return std::nullopt;
             }
             schematic::PinText t;
-            t.text = overbarText(c, untilde(c, l.args[0].atom().value));
+            t.text.text = overbarText(c, untilde(c, l.args[0].atom().value));
             Members m(c, l, path);
-            effectsMember(c, m, t.effects);
+            effectsMember(c, m, t.text, t.effectsExtra);
             m.run(1, t.extra);
             if (!m.valid()) {
                 return std::nullopt;
@@ -1423,7 +1419,7 @@ namespace kicad::detail::sch {
                 return std::nullopt;
             }
             if (c.library && pin.number) {
-                pin.number->text = upgradePinNumber(c, std::move(pin.number->text));
+                pin.number->text.text = upgradePinNumber(c, std::move(pin.number->text.text));
             }
             return pin;
         }
@@ -1594,14 +1590,14 @@ namespace kicad::detail::sch {
                         items.push_back(keptAs<Item>(Node(v)));
                         return true;
                     }
-                    bindItem<Item, schematic::Text>(c, items, Node(v), [&] { return text(c, v, at, schematic::TextKind::Text, Context::Library); });
+                    bindItem<Item, schematic::TextItem>(c, items, Node(v), [&] { return text(c, v, at, schematic::TextKind::Text, Context::Library); });
                     return true;
                 },
                 true);
             m.on(
                 "text_box",
                 [&c, &items](const List& v, const std::string& at) {
-                    bindItem<Item, schematic::TextBox>(c, items, Node(v), [&] { return textBox(c, v, at, Context::Library); });
+                    bindItem<Item, schematic::TextBoxItem>(c, items, Node(v), [&] { return textBox(c, v, at, Context::Library); });
                     return true;
                 },
                 true);
@@ -2391,9 +2387,9 @@ namespace kicad::detail::sch {
             } else if (l.head == "bus_entry") {
                 bindItem<schematic::Item, schematic::BusEntry>(c, s.items(), n, [&] { return busEntry(c, l, at); });
             } else if (const auto kind = textKind(l.head)) {
-                bindItem<schematic::Item, schematic::Text>(c, s.items(), n, [&] { return text(c, l, at, *kind, Context::Sheet); });
+                bindItem<schematic::Item, schematic::TextItem>(c, s.items(), n, [&] { return text(c, l, at, *kind, Context::Sheet); });
             } else if (l.head == "text_box") {
-                bindItem<schematic::Item, schematic::TextBox>(c, s.items(), n, [&] { return textBox(c, l, at, Context::Sheet); });
+                bindItem<schematic::Item, schematic::TextBoxItem>(c, s.items(), n, [&] { return textBox(c, l, at, Context::Sheet); });
             } else if (l.head == "table") {
                 bindItem<schematic::Item, schematic::Table>(c, s.items(), n, [&] { return table(c, l, at); });
             } else if (l.head == "image") {

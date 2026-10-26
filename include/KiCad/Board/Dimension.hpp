@@ -74,7 +74,7 @@ namespace kicad::board {
         std::optional<double> height;
         std::optional<std::int64_t> orientation;  ///< Orthogonal: 0 horizontal, 1 vertical.
         std::optional<double> leaderLength;       ///< Radial.
-        std::optional<Text> text;                 ///< `(gr_text ...)`
+        std::optional<TextItem> text;             ///< `(gr_text ...)`
         std::optional<DimensionFormat> format;
         std::optional<DimensionStyle> style;
         Extra extra;
