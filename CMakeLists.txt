@@ -52,6 +52,7 @@ endif()
 add_library(kicad_rw
     src/BoardReader.cpp
     src/BoardWriter.cpp
+    src/Bounds.cpp
     src/CustomRulesDiagnostics.cpp
     src/CustomRulesReader.cpp
     src/CustomRulesWriter.cpp

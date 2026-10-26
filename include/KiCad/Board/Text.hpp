@@ -26,6 +26,11 @@ namespace kicad::board {
         std::optional<bool> locked;
         Extra extra;
 
+        /// The smallest axis-aligned box containing the text as placed, from
+        /// kicad::Text::measure (which see for `fontPaths`, `useSystemFonts`
+        /// and the errors).
+        [[nodiscard]] Result<geometry::Box2d> boundingBox(const std::vector<std::filesystem::path>& fontPaths = {}, bool useSystemFonts = true) const;
+
         friend bool operator==(const TextItem&, const TextItem&) = default;
     };
 
@@ -50,6 +55,12 @@ namespace kicad::board {
         std::optional<bool> border;
         std::optional<Stroke> stroke;
         Extra extra;
+
+        /// The smallest axis-aligned box containing the box's frame: its corner
+        /// points when it has them, else its start and end, widened on every
+        /// side by half the stroke width unless `border` is false.  The text
+        /// inside is not measured.
+        [[nodiscard]] geometry::Box2d boundingBox() const;
 
         friend bool operator==(const TextBoxItem&, const TextBoxItem&) = default;
     };

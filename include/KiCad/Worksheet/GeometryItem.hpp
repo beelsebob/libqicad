@@ -7,6 +7,7 @@
 #include "KiCad/Drawing.hpp"
 #include "KiCad/Worksheet/Coordinate.hpp"
 #include "KiCad/Worksheet/ItemBase.hpp"
+#include "KiCad/Worksheet/Setup.hpp"
 
 namespace kicad::worksheet {
 
@@ -39,6 +40,15 @@ namespace kicad::worksheet {
         Anchor anchor = Anchor::RightBottom;
         /// The anchor of a line's or rectangle's end; unused by the others.
         Anchor endAnchor = Anchor::RightBottom;
+
+        /// The smallest axis-aligned box containing the item on a page of size
+        /// `page` laid out by `setup`, over every repeated copy that is drawn
+        /// (see resolveCoordinate(); a copy after the first is drawn when its
+        /// resolved positions lie in the usable page).  Lines and rectangles
+        /// are widened by half their line width (the setup's when absent),
+        /// polygons by half theirs.  A bitmap is centred on its position and
+        /// sized as for board::Image::boundingBox(), whose errors it reports.
+        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Setup& setup, const Vector2d& page) const;
 
         friend bool operator==(const GeometryItem&, const GeometryItem&) = default;
     };

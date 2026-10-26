@@ -23,7 +23,8 @@ add_executable(kicad_rw_tests
     TestMatrix.cpp
     TestTransform.cpp
     TestGeometry.cpp
-    TestFont.cpp)
+    TestFont.cpp
+    TestBounds.cpp)
 
 target_link_libraries(kicad_rw_tests PRIVATE kicad_rw::kicad_rw)
 # The S-expression layer is internal; its unit tests reach it directly.

@@ -20,6 +20,10 @@ namespace kicad::board {
         CustomProperties customProperties;
         Extra extra;
 
+        /// The square of side `size` centred on the point (the point itself
+        /// when it has no size).
+        [[nodiscard]] geometry::Box2d boundingBox() const;
+
         friend bool operator==(const ReferencePoint&, const ReferencePoint&) = default;
     };
 

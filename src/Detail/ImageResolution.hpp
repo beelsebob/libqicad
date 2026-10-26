@@ -1,7 +1,9 @@
 // Internal: the resolution an image decoder (libpng, libjpeg) reports for an
-// embedded image, used to upgrade old schematic image scales.
+// embedded image, used to upgrade old schematic image scales, and its size
+// in pixels.
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
@@ -20,6 +22,9 @@ namespace kicad::detail {
         /// Horizontal resolution, when the image records one with a physical unit.
         std::optional<double> horizontal;
         ResolutionUnit unit = ResolutionUnit::PixelsPerInch;
+        /// The image's size in pixels, from its header.
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
     };
 
     /// Decode base64 text; std::nullopt if it is not valid base64.

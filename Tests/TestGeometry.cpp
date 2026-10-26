@@ -83,6 +83,15 @@ TEST_CASE("geometry: polygon area") {
     CHECK(near(Polygon<int>{{{0, 0}, {3, 0}, {0, 3}}}.signedArea(), 4.5));
 }
 
+TEST_CASE("geometry: bounding boxes") {
+    const Box2d b{{10, 0}, {0, 5}};
+    CHECK((b.boundingBox() == b));
+    CHECK((Line2d{{4, 1}, {1, 5}}.boundingBox() == Box2d{{4, 1}, {1, 5}}));
+    const Polygon2d triangle{{{3, -1}, {-2, 4}, {1, 7}}};
+    CHECK((triangle.boundingBox() == Box2d{{-2, -1}, {3, 7}}));
+    CHECK((Polygon2d{}.boundingBox() == Box2d{}));
+}
+
 TEST_CASE("geometry: transforming lines moves both ends") {
     const Line2d l{{1, 0}, {3, 0}};
     const Line2d turned = l.transformed(rotationMatrix(Angled::radians(pi / 2)));

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <type_traits>
 
+#include "KiCad/Geometry/Box.hpp"
 #include "KiCad/Geometry/Matrix.hpp"
 #include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Geometry/Vector.hpp"
@@ -30,6 +31,10 @@ namespace kicad::geometry {
 
         /// The distance from start to end.
         [[nodiscard]] Real length() const noexcept { return direction().magnitude(); }
+
+        /// The smallest box containing the segment, with start and end as
+        /// its corners.
+        [[nodiscard]] constexpr Box<N, T> boundingBox() const noexcept { return {start, end}; }
 
         /// Move both ends by `matrix` (see Transform.hpp).
         constexpr void transform(const Matrix<N + 1, N + 1, T>& matrix) noexcept {

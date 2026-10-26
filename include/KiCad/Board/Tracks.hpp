@@ -22,6 +22,10 @@ namespace kicad::board {
         std::optional<bool> locked;
         Extra extra;
 
+        /// The smallest axis-aligned box containing the segment, widened on
+        /// every side by half the track width.
+        [[nodiscard]] geometry::Box2d boundingBox() const;
+
         friend bool operator==(const Segment&, const Segment&) = default;
     };
 
@@ -36,6 +40,10 @@ namespace kicad::board {
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
         Extra extra;
+
+        /// The smallest axis-aligned box containing the arc, widened on every
+        /// side by half the track width.
+        [[nodiscard]] geometry::Box2d boundingBox() const;
 
         friend bool operator==(const TrackArc&, const TrackArc&) = default;
     };
@@ -69,6 +77,9 @@ namespace kicad::board {
         std::optional<bool> keepEndLayers;
         std::optional<bool> startEndOnly;
         Extra extra;  ///< Padstack, protection and other members.
+
+        /// The square around the via's diameter, centred on its position.
+        [[nodiscard]] geometry::Box2d boundingBox() const;
 
         friend bool operator==(const Via&, const Via&) = default;
     };

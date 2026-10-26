@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>  // jpeglib.h needs FILE
+#include <cstdlib>
 #include <cstring>
 
 #include <png.h>
@@ -128,6 +129,8 @@ namespace kicad::detail {
             }
             png_set_read_fn(png, &input, pngReadMemory);
             png_read_info(png, info);
+            out.width = png_get_image_width(png, info);
+            out.height = png_get_image_height(png, info);
             png_uint_32 x = 0;
             png_uint_32 y = 0;
             int unit = PNG_RESOLUTION_UNKNOWN;
@@ -198,6 +201,8 @@ namespace kicad::detail {
                 jpeg_destroy_decompress(&info);
                 return false;
             }
+            out.width = info.image_width;
+            out.height = info.image_height;
             if (info.density_unit == 1 || info.density_unit == 2) {  // dots per inch / per centimetre
                 out.horizontal = static_cast<double>(info.X_density);
                 out.unit = info.density_unit == 2 ? ResolutionUnit::PixelsPerCentimetre : ResolutionUnit::PixelsPerInch;
@@ -261,6 +266,10 @@ namespace kicad::detail {
         if (u32(fileHeader) < 40) {
             return false;  // an OS/2 core header records no resolution
         }
+        const auto width = static_cast<std::int32_t>(u32(fileHeader + 4));
+        const auto height = static_cast<std::int32_t>(u32(fileHeader + 8));  // negative for a top-down image
+        out.width = static_cast<std::uint32_t>(std::abs(width));
+        out.height = static_cast<std::uint32_t>(std::abs(height));
         const auto perMetre = static_cast<std::int32_t>(u32(xPelsOffset));
         if (perMetre > 0) {
             out.horizontal = static_cast<double>(perMetre) / 100.0;

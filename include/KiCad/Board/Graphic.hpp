@@ -70,6 +70,11 @@ namespace kicad::board {
         std::optional<bool> locked;
         Extra extra;
 
+        /// The smallest axis-aligned box containing the shape, widened on every
+        /// side by half the stroke width.  Arcs, curves, ellipses and elliptical
+        /// arcs are bounded exactly.  A missing point is taken as the origin.
+        [[nodiscard]] geometry::Box2d boundingBox() const;
+
         friend bool operator==(const Graphic&, const Graphic&) = default;
     };
 

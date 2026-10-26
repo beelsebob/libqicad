@@ -27,6 +27,10 @@ namespace kicad::schematic {
         std::optional<Uuid> uuid;
         Extra extra;
 
+        /// The cell's box, as for TextBoxItem::boundingBox(), without a stroke
+        /// (a cell has none).
+        [[nodiscard]] geometry::Box2d boundingBox() const;
+
         friend bool operator==(const TableCell&, const TableCell&) = default;
     };
 
@@ -41,6 +45,12 @@ namespace kicad::schematic {
         std::optional<bool> locked;
         CustomProperties customProperties;
         Extra extra;
+
+        /// The smallest axis-aligned box containing every cell, widened on
+        /// every side by half the border stroke width unless the external
+        /// border is turned off; the empty box at the origin for a table with
+        /// no cells.
+        [[nodiscard]] geometry::Box2d boundingBox() const;
 
         friend bool operator==(const Table&, const Table&) = default;
     };

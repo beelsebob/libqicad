@@ -26,6 +26,10 @@ namespace kicad::board {
         std::optional<Uuid> uuid;
         Extra extra;
 
+        /// The square of side `size` centred on the position, widened on every
+        /// side by half the line width.
+        [[nodiscard]] geometry::Box2d boundingBox() const;
+
         friend bool operator==(const Target&, const Target&) = default;
     };
 

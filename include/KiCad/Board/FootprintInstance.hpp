@@ -38,6 +38,13 @@ namespace kicad::board {
         /// moved.
         std::optional<FootprintTransform> unresolvedFrame;
 
+        /// The smallest axis-aligned box containing the footprint's graphics,
+        /// text boxes, tables, pads, zones, reference points and visible text,
+        /// moved by `transform`.  Text is measured with kicad::Text::measure
+        /// (which see for `fontPaths`, `useSystemFonts` and the errors).  The
+        /// empty box at the placement for a footprint with none of these.
+        [[nodiscard]] Result<geometry::Box2d> boundingBox(const std::vector<std::filesystem::path>& fontPaths = {}, bool useSystemFonts = true) const;
+
         friend bool operator==(const FootprintInstance&, const FootprintInstance&) = default;
     };
 

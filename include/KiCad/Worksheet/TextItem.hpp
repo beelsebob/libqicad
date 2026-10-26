@@ -9,6 +9,7 @@
 #include "KiCad/Drawing.hpp"
 #include "KiCad/Worksheet/Coordinate.hpp"
 #include "KiCad/Worksheet/ItemBase.hpp"
+#include "KiCad/Worksheet/Setup.hpp"
 
 namespace kicad::worksheet {
 
@@ -43,6 +44,16 @@ namespace kicad::worksheet {
         /// `(incrlabel N)`: added to the final number or letter of each repeat;
         /// absent means 1.
         std::optional<std::int64_t> incrementLabel;
+
+        /// The smallest axis-aligned box containing the text on a page of size
+        /// `page` laid out by `setup`, over every repeated copy that is drawn
+        /// (as for GeometryItem::boundingBox()).  A missing font size is the
+        /// setup text size and a missing justification is left and vertically
+        /// centred; `${VARIABLE}` references are measured as written.  Each
+        /// copy is measured with kicad::Text::measure (which see for
+        /// `fontPaths`, `useSystemFonts` and the errors).
+        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Setup& setup, const Vector2d& page, const std::vector<std::filesystem::path>& fontPaths = {},
+                                                          bool useSystemFonts = true) const;
 
         friend bool operator==(const TextItem&, const TextItem&) = default;
     };

@@ -24,6 +24,11 @@ namespace kicad::schematic {
         std::optional<Uuid> uuid;
         Extra extra;
 
+        /// The smallest axis-aligned box containing the text as placed, from
+        /// kicad::Text::measure (which see for `fontPaths`, `useSystemFonts`
+        /// and the errors).
+        [[nodiscard]] Result<geometry::Box2d> boundingBox(const std::vector<std::filesystem::path>& fontPaths = {}, bool useSystemFonts = true) const;
+
         friend bool operator==(const SheetPin&, const SheetPin&) = default;
     };
 
@@ -48,6 +53,11 @@ namespace kicad::schematic {
         /// The `Sheetname` and `Sheetfile` property values, if present.
         [[nodiscard]] std::optional<std::string> sheetName() const;
         [[nodiscard]] std::optional<std::string> sheetFile() const;
+
+        /// The box from the position to the position plus `size`, widened on
+        /// every side by half the stroke width.  Pins and properties are not
+        /// included.
+        [[nodiscard]] geometry::Box2d boundingBox() const;
 
         friend bool operator==(const Sheet&, const Sheet&) = default;
     };

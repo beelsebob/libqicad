@@ -202,6 +202,12 @@ namespace kicad::board {
         /// Kept only for older files; the leading underscore marks it as legacy.
         PadLegacy _legacy;
 
+        /// The smallest axis-aligned box containing the pad as placed: its
+        /// size (widened by half of a trapezoid's rectangle delta), the size of
+        /// every padstack layer, and its custom primitives, centred on the
+        /// pad's position and turned by its angle.
+        [[nodiscard]] geometry::Box2d boundingBox() const;
+
         friend bool operator==(const Pad&, const Pad&) = default;
     };
 

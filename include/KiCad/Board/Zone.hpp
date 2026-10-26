@@ -110,6 +110,11 @@ namespace kicad::board {
         std::vector<FilledPolygon> filledPolygons;
         Extra extra;  ///< e.g. `fill_segments` and other cache forms.
 
+        /// The smallest axis-aligned box containing every outline polygon (not
+        /// the cached fill); the empty box at the origin for a zone with no
+        /// outline points.
+        [[nodiscard]] geometry::Box2d boundingBox() const;
+
         friend bool operator==(const Zone&, const Zone&) = default;
     };
 

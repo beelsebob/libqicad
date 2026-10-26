@@ -21,6 +21,15 @@ namespace kicad::schematic {
         CustomProperties customProperties;
         Extra extra;
 
+        /// The smallest axis-aligned box containing the image, which is centred
+        /// on its position.  Its size is its pixel size, from the decoded image
+        /// header, at the horizontal resolution the decoder reports (300 pixels
+        /// per inch when there is none), times the scale.
+        /// Fails with ErrorCode::InvalidValue when the data is not base64 or no
+        /// available decoder (PNG, BMP, and JPEG when built with libjpeg) can
+        /// read its header.
+        [[nodiscard]] Result<geometry::Box2d> boundingBox() const;
+
         friend bool operator==(const Image&, const Image&) = default;
     };
 

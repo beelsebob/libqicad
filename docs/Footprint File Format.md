@@ -246,6 +246,19 @@ Footprint graphics use `fp_line`, `fp_rect`, `fp_circle`, `fp_arc`, `fp_poly`,
 | Ellipse | centre, major radius, minor radius, and rotation-angle members |
 | Elliptical arc | ellipse members plus start and end angle members |
 
+The ellipse and elliptical-arc angle convention is the same as the board
+convention: the two radii are semi-axis lengths; start and end are parametric
+degrees in the rotated ellipse's local frame, measured from its positive major
+axis; and positive angles run clockwise on the Y-down canvas.  See [PCB File
+Format — Points, graphics, stroke, and fill](PCB%20File%20Format.md#points-graphics-stroke-and-fill) for the complete endpoint
+construction and sweep rule.
+
+An `image` child uses the board reference-image layout.  Its `at` point is the
+image centre in the footprint's local coordinate frame; it is not a corner.
+Its pixels run rightward and downward, and its displayed size is determined by
+the decoded horizontal PPI and stored scale, with 300 PPI as the fallback.
+See [PCB File Format — Reference images](PCB%20File%20Format.md#reference-images) for the exact sizing rule.
+
 Every ordinary graphic has `(layer LAYER-NAME)`, an identity member, and a
 stroke; closed primitives may also have fill.  Stroke is:
 

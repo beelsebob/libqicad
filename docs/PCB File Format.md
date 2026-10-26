@@ -108,6 +108,23 @@ Every UUID or legacy `tstamp` value is a string token. `uuid` is the current spe
 
 A two-dimensional point is a list headed by one of `start`, `end`, `center`, `mid`, or `xy`, followed by X and Y decimal millimetres. `xy` is used inside a `pts` list. Current geometric layouts are: line (`start`, `end`); rectangle (`start`, `end`, optional `radius`); circle (`center`, `end`); circular arc (`start`, `mid`, `end`); polygon (`pts` containing repeated `xy` points); cubic curve (`pts` containing exactly four `xy` points: start, two controls, end); ellipse (`center`, `major_radius`, `minor_radius`, `rotation_angle`); and elliptical arc (ellipse members plus `start_angle` and `end_angle`).
 
+For an ellipse or elliptical arc, `major_radius` and `minor_radius` are the
+semi-axis lengths.  `rotation_angle` is the direction of the local major axis
+relative to the board X axis.  `start_angle` and `end_angle` are **parametric
+ellipse angles**, not polar angles measured from the centre in board axes.  They
+are decimal degrees in the ellipse's local frame: 0° is the positive local major
+axis, 90° is the positive local minor axis, 180° is the negative major axis, and
+270° is the negative minor axis.  First construct the unrotated ellipse point
+using the major radius multiplied by cosine of the angle and the minor radius
+multiplied by sine of the angle; then rotate that point by `rotation_angle` and
+translate it by `center`.
+
+Angles use KiCad's stored coordinate convention, with X rightward and Y
+downward.  Therefore a positive angle advances clockwise as seen on the board
+canvas.  The arc runs from `start_angle` to `end_angle` in increasing parametric
+angle, wrapping through 360° when necessary.  A full ellipse is conventionally
+represented by 0° through 360°.
+
 `stroke` contains a `width` list with one decimal millimetre, a `type` list, and optionally a `color` list with integer red, green, blue values and decimal alpha. The exact line-type atoms are `solid`, `dash`, `dot`, `dash_dot`, `dash_dot_dot`, and `default`: they use underscores, never hyphens. `fill` is either a compatibility boolean (`yes` or `no`) or one of `hatch`, `reverse_hatch`, or `cross_hatch`. A current writer uses `yes` for solid and `no` for no fill.
 
 Before `20211229`, graphics commonly use a direct `width` member instead of a `stroke` list. On upgrade, convert it to a stroke with the same width and type `solid`; legacy width has no dash-style information. This applies to graphic and footprint graphic shapes, not to unrelated `width` fields such as tracks, pads, or dimensions.
@@ -394,6 +411,35 @@ named binary resources, most commonly models and fonts.  The resource encoding
 and compression container must be retained byte-for-byte when unsupported.
 External resource paths remain strings and are resolved relative to the board
 or through the application's configured search paths.
+
+### Reference images
+
+A board or footprint reference image is `(image (at X Y) (layer LAYER)
+[(scale NUMBER)] (data BASE64-CHUNK...) (uuid U) ...)`.  The `at` point is the
+**centre** of the rendered image, never its upper-left corner.  The displayed
+rectangle is centred on that point.  With displayed width `W` and height `H`,
+its board-space corners are `(X−W/2, Y−H/2)` and `(X+W/2, Y+H/2)`.
+
+The board coordinate system has X increasing rightward and Y increasing
+downward.  Image pixel X likewise runs left-to-right, and image pixel Y runs
+top-to-bottom: the image's top-left pixel is the displayed rectangle's
+top-left corner.  The image format has no stored rotation or corner anchor.
+
+Let `px_w` and `px_h` be decoded pixel dimensions, `P` the selected horizontal
+pixels-per-inch value, and `S` the stored scale (default 1).  The displayed
+size is `px_w × 25.4 × S / P` millimetres by `px_h × 25.4 × S / P`
+millimetres.  Resolution is taken from the decoder's *horizontal* resolution
+metadata only; vertical resolution is ignored.  If its horizontal resolution
+is absent, invalid, or no greater than 1, KiCad uses **300 PPI**.  A decoder
+value marked pixels per centimetre is converted to PPI by multiplying by 2.54
+and rounding to the nearest integer; a value already in pixels per inch is
+rounded to the nearest integer.  A PNG `pHYs` record with unit 0 is aspect-ratio
+information rather than physical resolution and therefore uses the 300-PPI
+default.
+
+The decoded image bytes determine the PPI; the S-expression does not record it
+separately.  A reader unable to decode the image must retain its bytes and
+stored scale verbatim rather than invent dimensions.
 
 ## Compatibility and writer policy
 

@@ -20,6 +20,9 @@ namespace kicad::schematic {
         CustomProperties customProperties;
         Extra extra;
 
+        /// The boundary's bounding box (see Graphic::boundingBox()).
+        [[nodiscard]] geometry::Box2d boundingBox() const;
+
         friend bool operator==(const RuleArea&, const RuleArea&) = default;
     };
 

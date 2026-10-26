@@ -2,10 +2,12 @@
 // are stored as, like Vector.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <type_traits>
 #include <vector>
 
+#include "KiCad/Geometry/Box.hpp"
 #include "KiCad/Geometry/Matrix.hpp"
 #include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Geometry/Vector.hpp"
@@ -36,6 +38,23 @@ namespace kicad::geometry {
                 twice += static_cast<Real>(a.x()) * static_cast<Real>(b.y()) - static_cast<Real>(b.x()) * static_cast<Real>(a.y());
             }
             return twice / 2;
+        }
+
+        /// The smallest box containing every point, with start the smaller
+        /// corner and end the larger.  A polygon with no points gives the
+        /// empty box at the origin.
+        [[nodiscard]] Box<2, T> boundingBox() const noexcept {
+            if (points.empty()) {
+                return {};
+            }
+            Box<2, T> out{points.front(), points.front()};
+            for (const auto& point : points) {
+                for (std::size_t i = 0; i < 2; ++i) {
+                    out.start[i] = std::min(out.start[i], point[i]);
+                    out.end[i] = std::max(out.end[i], point[i]);
+                }
+            }
+            return out;
         }
 
         /// Move every point by `matrix` (see Transform.hpp).  A transform

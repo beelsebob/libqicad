@@ -22,6 +22,10 @@ namespace kicad::schematic {
         CustomProperties customProperties;
         Extra extra;
 
+        /// The smallest axis-aligned box containing the points, widened on
+        /// every side by half the stroke width.
+        [[nodiscard]] geometry::Box2d boundingBox() const;
+
         friend bool operator==(const Wire&, const Wire&) = default;
     };
 
@@ -34,6 +38,10 @@ namespace kicad::schematic {
         CustomProperties customProperties;
         Extra extra;
 
+        /// The square around the junction's diameter, centred on its position
+        /// (the position itself when it has no diameter).
+        [[nodiscard]] geometry::Box2d boundingBox() const;
+
         friend bool operator==(const Junction&, const Junction&) = default;
     };
 
@@ -43,6 +51,9 @@ namespace kicad::schematic {
         std::optional<bool> locked;
         CustomProperties customProperties;
         Extra extra;
+
+        /// The empty box at the position.
+        [[nodiscard]] geometry::Box2d boundingBox() const;
 
         friend bool operator==(const NoConnect&, const NoConnect&) = default;
     };
@@ -56,6 +67,10 @@ namespace kicad::schematic {
         std::optional<bool> locked;
         CustomProperties customProperties;
         Extra extra;
+
+        /// The box from the position to the position plus `size`, widened on
+        /// every side by half the stroke width.
+        [[nodiscard]] geometry::Box2d boundingBox() const;
 
         friend bool operator==(const BusEntry&, const BusEntry&) = default;
     };

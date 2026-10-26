@@ -46,6 +46,10 @@ namespace kicad::geometry {
         /// The extent along each axis, `max() - min()`.
         [[nodiscard]] constexpr Vector<N, T> size() const noexcept { return max() - min(); }
 
+        /// The smallest box containing this one: the box itself, corners as
+        /// given.
+        [[nodiscard]] constexpr Box boundingBox() const noexcept { return *this; }
+
         /// Whether `point` lies inside the box or on its boundary.
         [[nodiscard]] constexpr bool contains(const Vector<N, T>& point) const noexcept {
             const auto low = min();
