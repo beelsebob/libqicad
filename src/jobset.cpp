@@ -265,7 +265,7 @@ namespace kicad {
 
         /// `meta`: exactly a positive integer version, which must not be newer than
         /// the supported one.
-        void readMeta(ParseContext& ctx, const Json& document, Jobset& out) {
+        void readMetadata(ParseContext& ctx, const Json& document, Jobset& out) {
             const auto it = document.find("meta");
             if (it == document.end()) {
                 ctx.report(ErrorCode::MissingRequiredField, "", "required member \"meta\" is missing");
@@ -285,8 +285,8 @@ namespace kicad {
                            "schema version " + std::to_string(out.version()) + " is newer than the newest supported version " +
                                std::to_string(jobset::versions::current));
             }
-            out.metaExtra() = m.finish();
-            out.metaExtra().erase("version");
+            out.metadataExtra() = m.finish();
+            out.metadataExtra().erase("version");
         }
 
     }  // namespace
@@ -297,7 +297,7 @@ namespace kicad {
         }
         ParseContext ctx(options.validation);
         Jobset out;
-        readMeta(ctx, document, out);
+        readMetadata(ctx, document, out);
         ObjectReader r(ctx, document, "");
         r.required("jobs", out.jobs(), arrayOf(JobEntryParser{}));
         r.required("outputs", out.outputs(), arrayOf(OutputEntryParser{}));
@@ -405,8 +405,8 @@ namespace kicad {
 
         Result<Json> encodeJobset(const Jobset& jobset) {
             WriteContext ctx;
-            ObjectWriter meta(ctx, "/meta", jobset.metaExtra());
-            meta.required("version", jobset::versions::current);
+            ObjectWriter metadata(ctx, "/meta", jobset.metadataExtra());
+            metadata.required("version", jobset::versions::current);
             Json jobs = Json::array();
             for (std::size_t i = 0; i < jobset.jobs().size(); ++i) {
                 std::visit(
@@ -434,7 +434,7 @@ namespace kicad {
                     jobset.outputs()[i]);
             }
             ObjectWriter root(ctx, "", jobset.extra());
-            root.required("meta", meta.take());
+            root.required("meta", metadata.take());
             root.required("jobs", jobs);
             root.required("outputs", outputs);
             if (ctx.failed()) {

@@ -196,13 +196,13 @@ namespace kicad {
 
     /// The `meta` object present at the root of a document and in versioned
     /// setting groups.
-    struct Meta {
+    struct Metadata {
         std::optional<std::int64_t> version;
         /// Non-semantic; only meaningful in a document root.
         std::optional<std::string> filename;
         Json extra = Json::object();
 
-        friend bool operator==(const Meta&, const Meta&) = default;
+        friend bool operator==(const Metadata&, const Metadata&) = default;
     };
 
 }  // namespace kicad

@@ -49,7 +49,7 @@ namespace kicad::detail {
                                                std::to_string(*version) + "; the newest supported version is " + std::to_string(supported)};
     }
 
-    std::optional<std::int64_t> jsonMetaVersion(const std::filesystem::path& path) {
+    std::optional<std::int64_t> jsonMetadataVersion(const std::filesystem::path& path) {
         auto text = readFile(path);
         if (!text) {
             return std::nullopt;
@@ -58,12 +58,12 @@ namespace kicad::detail {
         if (!existing.is_object()) {
             return std::nullopt;
         }
-        const auto meta = existing.find("meta");
-        if (meta == existing.end() || !meta->is_object()) {
+        const auto metadata = existing.find("meta");
+        if (metadata == existing.end() || !metadata->is_object()) {
             return std::nullopt;
         }
-        const auto version = meta->find("version");
-        if (version == meta->end() || !version->is_number_integer()) {
+        const auto version = metadata->find("version");
+        if (version == metadata->end() || !version->is_number_integer()) {
             return std::nullopt;
         }
         if (version->is_number_unsigned() && version->get<std::uint64_t>() > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {

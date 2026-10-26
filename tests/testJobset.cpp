@@ -295,7 +295,7 @@ TEST_CASE("jobset: compatibility input") {
     CHECK(output.description.empty());
     CHECK(output.settingsExtra.at("mode") == "mirror");
     CHECK(jobset->extra().at("future") == 7);
-    CHECK(jobset->metaExtra().at("note") == "x");
+    CHECK(jobset->metadataExtra().at("note") == "x");
     // Ids compare byte for byte: "JOB-1" and "missing" are dangling.
     CHECK_EQ(kicad::selectedJobs(*jobset, output).size(), 2U);
     CHECK_EQ(output.only.size(), 4U);

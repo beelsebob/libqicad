@@ -412,11 +412,11 @@ TEST_CASE("design block: strict and best-effort reading of bad blocks") {
     CHECK_EQ(empty->problems[0].error.code, ErrorCode::MissingRequiredField);
 
     // Metadata that cannot be read leaves the defaults; the payload is kept.
-    const auto* badMeta = library.find("BadMeta");
-    REQUIRE(badMeta != nullptr);
-    REQUIRE(badMeta->problems.size() == 0);
-    CHECK(badMeta->block.board().has_value());
-    CHECK(badMeta->block.metadata().extra.contains("fields"));
+    const auto* badMetadata = library.find("BadMeta");
+    REQUIRE(badMetadata != nullptr);
+    REQUIRE(badMetadata->problems.size() == 0);
+    CHECK(badMetadata->block.board().has_value());
+    CHECK(badMetadata->block.metadata().extra.contains("fields"));
 
     // An unreadable payload is unavailable; the other one is offered.
     const auto* badBoard = library.find("BadBoard");
@@ -506,9 +506,9 @@ TEST_CASE("design block: only regular files are payloads") {
     CHECK(bestEffort->value.block.board().has_value());
 
     // So is a directory at the metadata name.
-    const fs::path oddMeta = lib.block("OddMeta", {{"OddMeta.kicad_pcb", boardText}});
-    fs::create_directories(oddMeta / "OddMeta.json");
-    CHECK_EQ(kicad::readDesignBlock(oddMeta).error().code, ErrorCode::IoError);
+    const fs::path oddMetadata = lib.block("OddMeta", {{"OddMeta.kicad_pcb", boardText}});
+    fs::create_directories(oddMetadata / "OddMeta.json");
+    CHECK_EQ(kicad::readDesignBlock(oddMetadata).error().code, ErrorCode::IoError);
 
     // A dangling link is absent; a link to a file is present.
     const fs::path linked = lib.block("Linked", {{"target.pcb", boardText}});

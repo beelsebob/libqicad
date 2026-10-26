@@ -33,7 +33,7 @@ namespace kicad::detail {
 
     /// `meta.version` of a JSON document (comments allowed).  A version too
     /// large for std::int64_t reads as its maximum.
-    std::optional<std::int64_t> jsonMetaVersion(const std::filesystem::path& path);
+    std::optional<std::int64_t> jsonMetadataVersion(const std::filesystem::path& path);
 
     /// `(version N)` directly inside the root list `head` of an S-expression
     /// document.

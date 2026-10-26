@@ -118,8 +118,8 @@ namespace kicad::detail {
         std::optional<Severity> operator()(ParseContext& ctx, const Json& value, const std::string& path) const;
     };
 
-    struct MetaParser {
-        std::optional<Meta> operator()(ParseContext& ctx, const Json& value, const std::string& path) const;
+    struct MetadataParser {
+        std::optional<Metadata> operator()(ParseContext& ctx, const Json& value, const std::string& path) const;
     };
 
     // --- composite parsers -------------------------------------------------------

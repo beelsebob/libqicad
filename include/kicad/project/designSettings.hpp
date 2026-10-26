@@ -102,7 +102,7 @@ namespace kicad::project {
 
     /// `board.designSettings`
     struct DesignSettings {
-        std::optional<Meta> meta;
+        std::optional<Metadata> metadata;
         std::vector<double> trackWidths;  ///< mm
         std::vector<ViaDimension> viaDimensions;
         std::vector<DiffPairDimension> diffPairDimensions;

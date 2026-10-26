@@ -69,7 +69,7 @@ namespace kicad::detail {
     }
 
     Json encode(WriteContext& ctx, const std::string& path, Severity value);
-    Json encode(WriteContext& ctx, const std::string& path, const Meta& value);
+    Json encode(WriteContext& ctx, const std::string& path, const Metadata& value);
 
     template <class T>
     Json encode(WriteContext& ctx, const std::string& path, const std::vector<T>& values);
@@ -174,6 +174,6 @@ namespace kicad::detail {
     void stampRootVersion(Json& document, std::int64_t current, bool allowDowngrade);
 
     /// Check a stored schema version against the supported one.
-    std::optional<Error> checkVersion(const std::optional<Meta>& meta, std::int64_t supported, const std::string& path, bool allowDowngrade);
+    std::optional<Error> checkVersion(const std::optional<Metadata>& metadata, std::int64_t supported, const std::string& path, bool allowDowngrade);
 
 }  // namespace kicad::detail

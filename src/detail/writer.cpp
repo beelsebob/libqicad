@@ -18,7 +18,7 @@ namespace kicad::detail {
         return nullptr;
     }
 
-    Json encode(WriteContext& ctx, const std::string& path, const Meta& value) {
+    Json encode(WriteContext& ctx, const std::string& path, const Metadata& value) {
         ObjectWriter w(ctx, path, value.extra);
         w.optional("version", value.version);
         w.optional("filename", value.filename);
@@ -100,13 +100,13 @@ namespace kicad::detail {
         return std::nullopt;
     }
 
-    std::optional<Error> checkVersion(const std::optional<Meta>& meta, std::int64_t supported, const std::string& path, bool allowDowngrade) {
-        if (!meta || !meta->version || allowDowngrade) {
+    std::optional<Error> checkVersion(const std::optional<Metadata>& metadata, std::int64_t supported, const std::string& path, bool allowDowngrade) {
+        if (!metadata || !metadata->version || allowDowngrade) {
             return std::nullopt;
         }
-        if (*meta->version > supported) {
+        if (*metadata->version > supported) {
             return Error{
-                ErrorCode::UnsupportedVersion, displayPath(path) + ": schema version " + std::to_string(*meta->version) +
+                ErrorCode::UnsupportedVersion, displayPath(path) + ": schema version " + std::to_string(*metadata->version) +
                                                    " is newer than the newest supported version " + std::to_string(supported) +
                                                    "; writing would discard information"};
         }
@@ -114,14 +114,14 @@ namespace kicad::detail {
     }
 
     void stampRootVersion(Json& document, std::int64_t current, bool allowDowngrade) {
-        Json& meta = document["meta"];
-        if (meta.is_null()) {
-            meta = Json::object();
+        Json& metadata = document["meta"];
+        if (metadata.is_null()) {
+            metadata = Json::object();
         }
-        if (!meta.is_object()) {
+        if (!metadata.is_object()) {
             return;  // Left for validation to report.
         }
-        Json& version = meta["version"];
+        Json& version = metadata["version"];
         if (version.is_null()) {
             version = current;
         } else if (allowDowngrade && version.is_number_integer() && version > Json(current)) {

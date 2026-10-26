@@ -21,11 +21,11 @@ namespace kicad {
         /// A new, empty local state stamped with the current schema version.
         LocalState();
 
-        [[nodiscard]] const std::optional<Meta>& meta() const noexcept { return _meta; }
+        [[nodiscard]] const std::optional<Metadata>& metadata() const noexcept { return _metadata; }
 
-        [[nodiscard]] std::optional<Meta>& meta() noexcept { return _meta; }
+        [[nodiscard]] std::optional<Metadata>& metadata() noexcept { return _metadata; }
 
-        void setMeta(std::optional<Meta> value) { _meta = std::move(value); }
+        void setMetadata(std::optional<Metadata> value) { _metadata = std::move(value); }
 
         [[nodiscard]] const std::optional<localState::BoardState>& board() const noexcept { return _board; }
 
@@ -75,7 +75,7 @@ namespace kicad {
     private:
         explicit LocalState(detail::Blank) {}
 
-        std::optional<Meta> _meta;
+        std::optional<Metadata> _metadata;
         std::optional<localState::BoardState> _board;
         std::optional<localState::SchematicState> _schematic;
         std::optional<localState::ProjectState> _project;

@@ -226,7 +226,7 @@ namespace {
             }
         }
 
-        void meta(const std::optional<kicad::Meta>& m) {
+        void metadata(const std::optional<kicad::Metadata>& m) {
             if (!m) {
                 return;
             }
@@ -365,7 +365,7 @@ namespace {
     }
 
     void showErc(Printer& p, const kicad::project::ErcSettings& e) {
-        p.meta(e.meta);
+        p.metadata(e.metadata);
         p.entries("Rule severities", e.ruleSeverities);
         if (!e.ercExclusions.empty()) {
             p.section(std::format("Exclusions ({})", e.ercExclusions.size()), [&] {
@@ -381,7 +381,7 @@ namespace {
     }
 
     void showNetSettings(Printer& p, const kicad::project::NetSettings& n) {
-        p.meta(n.meta);
+        p.metadata(n.metadata);
         if (!n.classes.empty()) {
             for (const auto& c : n.classes) {
                 p.section(std::format("Net class {}", fmt(c.name)), [&] {
@@ -428,7 +428,7 @@ namespace {
     }
 
     void showComponentClasses(Printer& p, const kicad::project::ComponentClassSettings& c) {
-        p.meta(c.meta);
+        p.metadata(c.metadata);
         p.group("Sheet component classes", c.sheetComponentClasses, [&](const kicad::project::SheetComponentClasses& s) {
             p.field("enabled", s.enabled);
             p.unknown(s.extra);
@@ -452,7 +452,7 @@ namespace {
     }
 
     void showTuningProfiles(Printer& p, const kicad::project::TuningProfiles& t) {
-        p.meta(t.meta);
+        p.metadata(t.metadata);
         if (!t.tuningProfilesImpedanceGeometric.empty()) {
             for (const auto& profile : t.tuningProfilesImpedanceGeometric) {
                 p.section(std::format("Impedance profile {}", profile.profileName ? fmt(*profile.profileName) : "(unnamed)"), [&] {
@@ -496,7 +496,7 @@ namespace {
     }
 
     void showDesignSettings(Printer& p, const kicad::project::DesignSettings& d) {
-        p.meta(d.meta);
+        p.metadata(d.metadata);
         if (!d.trackWidths.empty()) {
             p.line(std::format("track_widths: {} mm", fmt(d.trackWidths)));
         }
@@ -719,7 +719,7 @@ namespace {
 
     void showProject(Printer& p, const std::filesystem::path& file, const kicad::Project& project) {
         p.section(std::format("Project {}", file.filename().string()), [&] {
-            p.meta(project.meta());
+            p.metadata(project.metadata());
             const auto legacy = [&](std::string_view title, const std::optional<std::vector<kicad::project::LegacyEntry>>& list) {
                 if (list && !list->empty()) {
                     p.section(title, [&] {
@@ -2405,7 +2405,7 @@ namespace {
     void showJobset(Printer& p, const std::filesystem::path& file, const kicad::Jobset& j) {
         p.section(std::format("Jobset {}", file.filename().string()), [&] {
             p.line(std::format("schema version: {}", j.version()));
-            p.unknown(j.metaExtra());
+            p.unknown(j.metadataExtra());
             p.line(std::format("{} job(s), {} output(s)", j.jobs().size(), j.outputs().size()));
             for (const auto& entry : j.jobs()) {
                 if (const auto* kept = std::get_if<kicad::jobset::KeptRecord>(&entry)) {
@@ -2467,7 +2467,7 @@ namespace {
         p.section(std::format("Database library {}", file.filename().string()), [&] {
             p.line(std::format("schema version: {}{}", d.version(), d.isNewerVersion() ? " (newer than this library understands)" : ""));
             p.field("filename", d.filename());
-            p.unknown(d.metaExtra());
+            p.unknown(d.metadataExtra());
             p.field("name", d.name());
             p.field("description", d.description());
             p.line("globally unique keys: " + fmt(d.globallyUniqueKeys().value_or(false)));

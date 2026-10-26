@@ -182,7 +182,7 @@ namespace kicad::detail {
 
     static Json encode(WriteContext& ctx, const std::string& path, const project::ErcSettings& v) {
         ObjectWriter w(ctx, path, v.extra);
-        w.optional("meta", v.meta);
+        w.optional("meta", v.metadata);
         w.optional("rule_severities", v.ruleSeverities);
         w.optional("erc_exclusions", v.ercExclusions);
         w.optional("pin_map", v.pinMap);
@@ -237,7 +237,7 @@ namespace kicad::detail {
                 w.optional(key, map);
             }
         };
-        w.optional("meta", v.meta);
+        w.optional("meta", v.metadata);
         w.optional("classes", v.classes);
         nullable("net_colors", v.netColors);
         nullable("netclass_assignments", v.netclassAssignments);
@@ -303,7 +303,7 @@ namespace kicad::detail {
 
     static Json encode(WriteContext& ctx, const std::string& path, const project::ComponentClassSettings& v) {
         ObjectWriter w(ctx, path, v.extra);
-        w.optional("meta", v.meta);
+        w.optional("meta", v.metadata);
         w.optional("sheet_component_classes", v.sheetComponentClasses);
         w.optional("assignments", v.assignments);
         return w.take();
@@ -353,7 +353,7 @@ namespace kicad::detail {
 
     static Json encode(WriteContext& ctx, const std::string& path, const project::TuningProfiles& v) {
         ObjectWriter w(ctx, path, v.extra);
-        w.optional("meta", v.meta);
+        w.optional("meta", v.metadata);
         w.optional("tuning_profiles_impedance_geometric", v.tuningProfilesImpedanceGeometric);
         return w.take();
     }
@@ -481,7 +481,7 @@ namespace kicad::detail {
 
     static Json encode(WriteContext& ctx, const std::string& path, const project::DesignSettings& v) {
         ObjectWriter w(ctx, path, v.extra);
-        w.optional("meta", v.meta);
+        w.optional("meta", v.metadata);
         w.optional("track_widths", v.trackWidths);
         w.optional("via_dimensions", v.viaDimensions);
         w.optional("diff_pair_dimensions", v.diffPairDimensions);
@@ -607,7 +607,7 @@ namespace kicad::detail {
 
     static Json encode(WriteContext& ctx, const std::string& path, const Project& v) {
         ObjectWriter w(ctx, path, v.extra());
-        w.optional("meta", v.meta());
+        w.optional("meta", v.metadata());
         w.optional("sheets", v._legacy().sheets());
         w.optional("boards", v._legacy().boards());
         w.optional("text_variables", v.textVariables());
@@ -626,33 +626,33 @@ namespace kicad::detail {
 
     /// Versioned setting groups: (JSON Pointer of the group's meta, supported version).
     struct GroupVersion {
-        const std::optional<Meta>& meta;
+        const std::optional<Metadata>& metadata;
         std::string_view pointer;
         std::int64_t supported;
     };
 
     static std::vector<GroupVersion> groupVersions(const Project& p) {
-        static const std::optional<Meta> none;
-        const auto metaOf = [](const auto& group) -> const std::optional<Meta>& {
-            return group ? group->meta : none;
+        static const std::optional<Metadata> none;
+        const auto metadataOf = [](const auto& group) -> const std::optional<Metadata>& {
+            return group ? group->metadata : none;
         };
-        const std::optional<Meta>& design = p.board() && p.board()->designSettings ? p.board()->designSettings->meta : none;
+        const std::optional<Metadata>& design = p.board() && p.board()->designSettings ? p.board()->designSettings->metadata : none;
         return {
-            {metaOf(p.netSettings()), "/net_settings/meta", project::versions::netSettings},
+            {metadataOf(p.netSettings()), "/net_settings/meta", project::versions::netSettings},
             {design, "/board/design_settings/meta", project::versions::designSettings},
-            {metaOf(p.erc()), "/erc/meta", project::versions::erc},
-            {metaOf(p.tuningProfiles()), "/tuning_profiles/meta", project::versions::tuningProfiles},
-            {metaOf(p.componentClassSettings()), "/component_class_settings/meta", project::versions::componentClassSettings},
+            {metadataOf(p.erc()), "/erc/meta", project::versions::erc},
+            {metadataOf(p.tuningProfiles()), "/tuning_profiles/meta", project::versions::tuningProfiles},
+            {metadataOf(p.componentClassSettings()), "/component_class_settings/meta", project::versions::componentClassSettings},
         };
     }
 
     /// Encode with version handling; returns the document or the first hard error.
     static Result<Json> buildDocument(const Project& project, bool allowDowngrade) {
-        if (auto error = checkVersion(project.meta(), project::versions::current, "/meta/version", allowDowngrade)) {
+        if (auto error = checkVersion(project.metadata(), project::versions::current, "/meta/version", allowDowngrade)) {
             return std::unexpected(*error);
         }
         for (const auto& group : groupVersions(project)) {
-            if (auto error = checkVersion(group.meta, group.supported, std::string(group.pointer) + "/version", allowDowngrade)) {
+            if (auto error = checkVersion(group.metadata, group.supported, std::string(group.pointer) + "/version", allowDowngrade)) {
                 return std::unexpected(*error);
             }
         }
@@ -666,7 +666,7 @@ namespace kicad::detail {
         stampRootVersion(document, project::versions::current, allowDowngrade);
         if (allowDowngrade) {
             for (const auto& group : groupVersions(project)) {
-                if (group.meta && group.meta->version && *group.meta->version > group.supported) {
+                if (group.metadata && group.metadata->version && *group.metadata->version > group.supported) {
                     document[Json::json_pointer(std::string(group.pointer))]["version"] = group.supported;
                 }
             }

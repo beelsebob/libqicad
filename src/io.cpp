@@ -105,17 +105,17 @@ namespace kicad {
 
     // The members the specification lists for a minimal interoperable writer.
     Project::Project()
-        : _meta(Meta{.version = project::versions::current, .filename = std::nullopt, .extra = Json::object()}),
+        : _metadata(Metadata{.version = project::versions::current, .filename = std::nullopt, .extra = Json::object()}),
           _textVariables(StringMap{}),
           _netSettings(project::NetSettings{}) {
-        _netSettings->meta = Meta{.version = project::versions::netSettings, .filename = std::nullopt, .extra = Json::object()};
+        _netSettings->metadata = Metadata{.version = project::versions::netSettings, .filename = std::nullopt, .extra = Json::object()};
     }
 
     Footprint::Footprint(std::string name) : _libId(std::move(name)), _version(board::footprintVersions::current), _generator("kicad_rw") {}
 
     Board::Board() : _generator("kicad_rw") {}
 
-    LocalState::LocalState() : _meta(Meta{.version = localState::versions::current, .filename = std::nullopt, .extra = Json::object()}) {}
+    LocalState::LocalState() : _metadata(Metadata{.version = localState::versions::current, .filename = std::nullopt, .extra = Json::object()}) {}
 
     // --- files ---------------------------------------------------------------------
 
@@ -251,15 +251,15 @@ namespace kicad {
         if (auto error = checkExtension(path, ".kicad_pro")) {
             return std::unexpected(*error);
         }
-        if (auto error =
-                detail::existingVersionProblem(path, "project", "schema", project::versions::current, options.allowVersionDowngrade, detail::jsonMetaVersion)) {
+        if (auto error = detail::existingVersionProblem(path, "project", "schema", project::versions::current, options.allowVersionDowngrade,
+                                                        detail::jsonMetadataVersion)) {
             return std::unexpected(*error);
         }
         Project copy = project;
-        if (!copy.meta()) {
-            copy.meta() = Meta{};
+        if (!copy.metadata()) {
+            copy.metadata() = Metadata{};
         }
-        copy.meta()->filename = path.filename().string();
+        copy.metadata()->filename = path.filename().string();
         auto text = serializeProject(copy, options);
         if (!text) {
             return std::unexpected(text.error());
@@ -313,14 +313,14 @@ namespace kicad {
             return std::unexpected(*error);
         }
         if (auto error = detail::existingVersionProblem(path, "local state file", "schema", localState::versions::current, options.allowVersionDowngrade,
-                                                        detail::jsonMetaVersion)) {
+                                                        detail::jsonMetadataVersion)) {
             return std::unexpected(*error);
         }
         LocalState copy = state;
-        if (!copy.meta()) {
-            copy.meta() = Meta{};
+        if (!copy.metadata()) {
+            copy.metadata() = Metadata{};
         }
-        copy.meta()->filename = path.filename().string();
+        copy.metadata()->filename = path.filename().string();
         auto text = serializeLocalState(copy, options);
         if (!text) {
             return std::unexpected(text.error());

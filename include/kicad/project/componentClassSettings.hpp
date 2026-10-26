@@ -62,7 +62,7 @@ namespace kicad::project {
     };
 
     struct ComponentClassSettings {
-        std::optional<Meta> meta;
+        std::optional<Metadata> metadata;
         std::optional<SheetComponentClasses> sheetComponentClasses;
         std::vector<ComponentClassAssignment> assignments;
         Json extra = Json::object();

@@ -60,7 +60,7 @@ namespace kicad::project {
     };
 
     struct TuningProfiles {
-        std::optional<Meta> meta;
+        std::optional<Metadata> metadata;
         std::vector<ImpedanceProfile> tuningProfilesImpedanceGeometric;
         Json extra = Json::object();
 

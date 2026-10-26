@@ -168,7 +168,7 @@ namespace kicad {
         });
 
         const auto localStateDocument = objectOf<LocalState>([](ObjectReader& r, LocalState& v) {
-            r.optional("meta", v.meta(), MetaParser{});
+            r.optional("meta", v.metadata(), MetadataParser{});
             r.optional("board", v.board(), boardState);
             r.optional("schematic", v.schematic(), schematicState);
             r.optional("project", v.project(), localProjectState);

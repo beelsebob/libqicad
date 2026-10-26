@@ -23,7 +23,7 @@ namespace kicad {
         const StringParser anyString{};
         const IntegerParser anyInteger{};
         const RealParser anyReal{};
-        const MetaParser meta{};
+        const MetadataParser metadata{};
         const AnyParser anyJson{};
         const UuidParser anyUuid{};
         const auto stringList = arrayOf(StringParser{});
@@ -202,7 +202,7 @@ namespace kicad {
         };
 
         const auto ercSettings = objectOf<project::ErcSettings>([](ObjectReader& r, project::ErcSettings& v) {
-            r.optional("meta", v.meta, meta);
+            r.optional("meta", v.metadata, metadata);
             r.optional("rule_severities", v.ruleSeverities, severityMap);
             r.optional("erc_exclusions", v.ercExclusions, arrayOf(anyJson));
             r.optional("pin_map", v.pinMap, PinMapParser{});
@@ -284,7 +284,7 @@ namespace kicad {
                     v.nullMaps.emplace(key);
                 }
             };
-            r.optional("meta", v.meta, meta);
+            r.optional("meta", v.metadata, metadata);
             r.optional("classes", v.classes, NetClassListParser{});
             nullable("net_colors", v.netColors, netStringMap);
             nullable("netclass_assignments", v.netclassAssignments, mapOf(stringList));
@@ -374,7 +374,7 @@ namespace kicad {
             objectOf<project::SheetComponentClasses>([](ObjectReader& r, project::SheetComponentClasses& v) { r.optional("enabled", v.enabled, boolean); });
 
         const auto componentClassSettings = objectOf<project::ComponentClassSettings>([](ObjectReader& r, project::ComponentClassSettings& v) {
-            r.optional("meta", v.meta, meta);
+            r.optional("meta", v.metadata, metadata);
             r.optional("sheet_component_classes", v.sheetComponentClasses, sheetComponentClasses);
             r.optional("assignments", v.assignments, arrayOf(componentClassAssignment));
         });
@@ -422,7 +422,7 @@ namespace kicad {
         });
 
         const auto tuningProfiles = objectOf<project::TuningProfiles>([](ObjectReader& r, project::TuningProfiles& v) {
-            r.optional("meta", v.meta, meta);
+            r.optional("meta", v.metadata, metadata);
             r.optional("tuning_profiles_impedance_geometric", v.tuningProfilesImpedanceGeometric, arrayOf(impedanceProfile));
         });
 
@@ -524,7 +524,7 @@ namespace kicad {
         });
 
         const auto designSettings = objectOf<project::DesignSettings>([](ObjectReader& r, project::DesignSettings& v) {
-            r.optional("meta", v.meta, meta);
+            r.optional("meta", v.metadata, metadata);
             r.optional("track_widths", v.trackWidths, arrayOf(anyReal));
             r.optional("via_dimensions", v.viaDimensions, arrayOf(viaDimension));
             r.optional("diff_pair_dimensions", v.diffPairDimensions, arrayOf(diffPairDimension));
@@ -627,7 +627,7 @@ namespace kicad {
         // --- root --------------------------------------------------------------------
 
         const auto projectDocument = objectOf<Project>([](ObjectReader& r, Project& v) {
-            r.optional("meta", v.meta(), meta);
+            r.optional("meta", v.metadata(), metadata);
             r.optional("sheets", v._legacy().sheets(), arrayOf(LegacyEntryParser{}));
             r.optional("boards", v._legacy().boards(), arrayOf(LegacyEntryParser{}));
             r.optional("text_variables", v.textVariables(), mapOf(anyString));

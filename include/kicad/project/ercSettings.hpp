@@ -42,7 +42,7 @@ namespace kicad::project {
     using PinMap = std::array<std::array<PinConflict, pinTypeCount>, pinTypeCount>;
 
     struct ErcSettings {
-        std::optional<Meta> meta;
+        std::optional<Metadata> metadata;
         /// Stable ERC rule identifier -> severity.  Unrecognised identifiers are kept.
         std::optional<std::map<std::string, Severity>> ruleSeverities;
         /// Exclusion records retained verbatim (their representation is not a

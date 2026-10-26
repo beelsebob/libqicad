@@ -41,11 +41,11 @@ namespace kicad {
         void setVersion(std::int64_t value) noexcept { _version = value; }
 
         /// Unknown members of `meta`.
-        [[nodiscard]] const Json& metaExtra() const noexcept { return _metaExtra; }
+        [[nodiscard]] const Json& metadataExtra() const noexcept { return _metadataExtra; }
 
-        [[nodiscard]] Json& metaExtra() noexcept { return _metaExtra; }
+        [[nodiscard]] Json& metadataExtra() noexcept { return _metadataExtra; }
 
-        void setMetaExtra(Json value) { _metaExtra = std::move(value); }
+        void setMetadataExtra(Json value) { _metadataExtra = std::move(value); }
 
         [[nodiscard]] const std::vector<jobset::JobEntry>& jobs() const noexcept { return _jobs; }
 
@@ -75,7 +75,7 @@ namespace kicad {
         explicit Jobset(detail::Blank) {}
 
         std::int64_t _version = jobset::versions::current;
-        Json _metaExtra = Json::object();
+        Json _metadataExtra = Json::object();
         std::vector<jobset::JobEntry> _jobs;
         std::vector<jobset::OutputEntry> _outputs;
         Json _extra = Json::object();

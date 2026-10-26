@@ -295,8 +295,8 @@ namespace kicad::detail {
         return std::nullopt;
     }
 
-    std::optional<Meta> MetaParser::operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
-        return objectOf<Meta>([](ObjectReader& r, Meta& m) {
+    std::optional<Metadata> MetadataParser::operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
+        return objectOf<Metadata>([](ObjectReader& r, Metadata& m) {
             r.optional("version", m.version, IntegerParser{});
             r.optional("filename", m.filename, StringParser{});
         })(ctx, value, path);

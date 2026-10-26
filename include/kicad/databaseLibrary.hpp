@@ -52,11 +52,11 @@ namespace kicad {
         void setFilename(std::optional<std::string> value) { _filename = std::move(value); }
 
         /// Unknown members of `meta`.
-        [[nodiscard]] const Json& metaExtra() const noexcept { return _metaExtra; }
+        [[nodiscard]] const Json& metadataExtra() const noexcept { return _metadataExtra; }
 
-        [[nodiscard]] Json& metaExtra() noexcept { return _metaExtra; }
+        [[nodiscard]] Json& metadataExtra() noexcept { return _metadataExtra; }
 
-        void setMetaExtra(Json value) { _metaExtra = std::move(value); }
+        void setMetadataExtra(Json value) { _metadataExtra = std::move(value); }
 
         /// Display name; default "".  Not the library-table nickname.
         [[nodiscard]] const std::optional<std::string>& name() const noexcept { return _name; }
@@ -119,7 +119,7 @@ namespace kicad {
 
         std::int64_t _version = databaseLibrary::versions::current;
         std::optional<std::string> _filename;
-        Json _metaExtra = Json::object();
+        Json _metadataExtra = Json::object();
         std::optional<std::string> _name;
         std::optional<std::string> _description;
         databaseLibrary::Source _source;

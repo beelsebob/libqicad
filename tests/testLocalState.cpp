@@ -20,7 +20,7 @@ TEST_CASE("local state: full fixture parses with typed values") {
     const auto state = kicad::parseLocalState(fixture("full.kicad_prl"));
     REQUIRE_OK(state);
     const kicad::LocalState& s = *state;
-    CHECK_EQ(*s.meta()->version, 7);
+    CHECK_EQ(*s.metadata()->version, 7);
     REQUIRE(s.board());
     // 0x...08_82002663: bits 0, 1, 5, 6, 9, 10, 13, 25, 31 and 35.
     const kicad::localState::LayerSet& layers = *s.board()->visibleLayers;

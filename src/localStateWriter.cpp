@@ -144,7 +144,7 @@ namespace kicad::detail {
 
     static Json encode(WriteContext& ctx, const std::string& path, const LocalState& v, bool omitGit) {
         ObjectWriter w(ctx, path, v.extra());
-        w.optional("meta", v.meta());
+        w.optional("meta", v.metadata());
         w.optional("board", v.board());
         w.optional("schematic", v.schematic());
         w.optional("project", v.project());
@@ -159,7 +159,7 @@ namespace kicad::detail {
     }
 
     static Result<Json> buildDocument(const LocalState& state, bool allowDowngrade, bool omitGit) {
-        if (auto error = checkVersion(state.meta(), localState::versions::current, "/meta/version", allowDowngrade)) {
+        if (auto error = checkVersion(state.metadata(), localState::versions::current, "/meta/version", allowDowngrade)) {
             return std::unexpected(*error);
         }
         WriteContext ctx;

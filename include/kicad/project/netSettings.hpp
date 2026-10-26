@@ -55,7 +55,7 @@ namespace kicad::project {
     struct NetSettings {
         static constexpr std::array<std::string_view, 4> nullableMaps = {"net_colors", "netclass_assignments", "net_chain_classes", "net_chain_netclasses"};
 
-        std::optional<Meta> meta;
+        std::optional<Metadata> metadata;
         std::vector<NetClass> classes;       ///< Names must be unique.
         std::optional<StringMap> netColors;  ///< Net name -> colour string.
         /// Net or hierarchical net name -> net-class names.

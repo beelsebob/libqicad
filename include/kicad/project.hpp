@@ -42,11 +42,11 @@ namespace kicad {
         /// current schema version, empty `text_variables`, and `net_settings`.
         Project();
 
-        [[nodiscard]] const std::optional<Meta>& meta() const noexcept { return _meta; }
+        [[nodiscard]] const std::optional<Metadata>& metadata() const noexcept { return _metadata; }
 
-        [[nodiscard]] std::optional<Meta>& meta() noexcept { return _meta; }
+        [[nodiscard]] std::optional<Metadata>& metadata() noexcept { return _metadata; }
 
-        void setMeta(std::optional<Meta> value) { _meta = std::move(value); }
+        void setMetadata(std::optional<Metadata> value) { _metadata = std::move(value); }
 
         [[nodiscard]] const std::optional<StringMap>& textVariables() const noexcept { return _textVariables; }
 
@@ -126,7 +126,7 @@ namespace kicad {
     private:
         explicit Project(detail::Blank) {}
 
-        std::optional<Meta> _meta;
+        std::optional<Metadata> _metadata;
         std::optional<StringMap> _textVariables;
         std::optional<project::LibrarySettings> _libraries;
         std::optional<project::CvpcbSettings> _cvpcb;

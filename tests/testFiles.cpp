@@ -56,9 +56,9 @@ TEST_CASE("files: project write then read") {
 
     const auto reread = kicad::readProject(target);
     REQUIRE_OK(reread);
-    CHECK_EQ(*reread->meta()->filename, std::string("copy.kicad_pro"));
+    CHECK_EQ(*reread->metadata()->filename, std::string("copy.kicad_pro"));
     kicad::Project expected = *source;
-    expected.meta()->filename = "copy.kicad_pro";
+    expected.metadata()->filename = "copy.kicad_pro";
     CHECK(*reread == expected);
 }
 
@@ -70,7 +70,7 @@ TEST_CASE("files: local state write then read") {
     REQUIRE_OK(kicad::writeLocalState(target, *source));
     const auto reread = kicad::readLocalState(target);
     REQUIRE_OK(reread);
-    CHECK_EQ(*reread->meta()->filename, std::string("copy.kicad_prl"));
+    CHECK_EQ(*reread->metadata()->filename, std::string("copy.kicad_prl"));
 }
 
 TEST_CASE("files: extension is checked") {
@@ -116,7 +116,7 @@ TEST_CASE("files: newer file on disk is not overwritten") {
     REQUIRE_OK(kicad::writeProject(file, kicad::Project(), kicad::WriteOptions{.allowVersionDowngrade = true}));
     const auto reread = kicad::readProject(file);
     REQUIRE_OK(reread);
-    CHECK_EQ(*reread->meta()->version, kicad::project::versions::current);
+    CHECK_EQ(*reread->metadata()->version, kicad::project::versions::current);
 }
 
 TEST_CASE("files: every writer applies the same overwrite policy") {

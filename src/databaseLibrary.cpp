@@ -225,8 +225,8 @@ namespace kicad {
         /// A newer version is read (its unknown material is kept like any other) and
         /// marked (isNewerVersion(), and a diagnostic in lenient mode); it is the
         /// writer that refuses it.
-        void readMeta(ParseContext& ctx, const Json& meta, DatabaseLibrary& out) {
-            ObjectReader m(ctx, meta, "/meta");
+        void readMetadata(ParseContext& ctx, const Json& metadata, DatabaseLibrary& out) {
+            ObjectReader m(ctx, metadata, "/meta");
             m.required("version", out.version(), IntegerParser{.min = 0, .max = std::nullopt});
             m.optional("filename", out.filename(), anyString);
             if (ctx.failed()) {
@@ -237,8 +237,8 @@ namespace kicad {
                            "schema version " + std::to_string(out.version()) + " is newer than the newest supported version " +
                                std::to_string(databaseLibrary::versions::current));
             }
-            out.metaExtra() = m.finish();
-            out.metaExtra().erase("version");
+            out.metadataExtra() = m.finish();
+            out.metadataExtra().erase("version");
         }
 
         /// Version 0 named the Description and footprint-filter columns with
@@ -265,10 +265,10 @@ namespace kicad {
         DatabaseLibrary out;
         ObjectReader r(ctx, document, "");
         // The version decides how the tables are read, so meta comes first.
-        Json meta = Json::object();
-        r.required("meta", meta, AnyObjectParser{});
+        Json metadata = Json::object();
+        r.required("meta", metadata, AnyObjectParser{});
         if (r.valid()) {
-            readMeta(ctx, meta, out);
+            readMetadata(ctx, metadata, out);
         }
         r.optional("name", out.name(), anyString);
         r.optional("description", out.description(), anyString);
@@ -424,15 +424,15 @@ namespace kicad {
 
         Result<Json> encodeDatabaseLibrary(const DatabaseLibrary& library, bool omitPassword) {
             WriteContext ctx;
-            ObjectWriter meta(ctx, "/meta", library.metaExtra());
-            meta.required("version", databaseLibrary::versions::current);
-            meta.optional("filename", library.filename());
+            ObjectWriter metadata(ctx, "/meta", library.metadataExtra());
+            metadata.required("version", databaseLibrary::versions::current);
+            metadata.optional("filename", library.filename());
             Json libraries = Json::array();
             for (std::size_t i = 0; i < library.libraries().size(); ++i) {
                 libraries.push_back(encodeTable(ctx, indexPath("/libraries", i), library.libraries()[i]));
             }
             ObjectWriter root(ctx, "", library.extra());
-            root.required("meta", meta.take());
+            root.required("meta", metadata.take());
             root.optional("name", library.name());
             root.optional("description", library.description());
             writeMember(root, library.extra(), "source", library.source() == databaseLibrary::Source{}, encodeSource(ctx, library.source(), omitPassword));
@@ -452,7 +452,7 @@ namespace kicad {
             const auto present = [](const Json& extra) {
                 return !extra.is_null() && !extra.empty();
             };
-            if (present(library.extra()) || present(library.metaExtra()) || present(library.source().extra) || present(library.cache().extra)) {
+            if (present(library.extra()) || present(library.metadataExtra()) || present(library.source().extra) || present(library.cache().extra)) {
                 return true;
             }
             for (const auto& table : library.libraries()) {

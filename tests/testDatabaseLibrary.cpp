@@ -106,7 +106,7 @@ TEST_CASE("database library: full fixture is read") {
     REQUIRE_OK(library);
     CHECK_EQ(library->version(), 1);
     CHECK_EQ(library->filename(), std::string("parts.kicad_dbl"));
-    CHECK(library->metaExtra().at("generator_note") == "kept");
+    CHECK(library->metadataExtra().at("generator_note") == "kept");
     CHECK_EQ(library->name(), std::string("Company parts"));
     CHECK_EQ(library->description(), std::string("Parts from the company database"));
 
@@ -419,9 +419,9 @@ TEST_CASE("database library: a newer version is read but not rewritten") {
     const auto downgraded = written(plain, kicad::WriteOptions{.allowVersionDowngrade = true});
     CHECK(downgraded.at("meta").at("version") == 1);
     CHECK(downgraded.at("libraries")[0].at("name") == "Resistors");
-    auto metaExtension = plain;
-    metaExtension.metaExtra()["schema_hint"] = 2;
-    CHECK(!kicad::databaseLibraryToJson(metaExtension, kicad::WriteOptions{.allowVersionDowngrade = true}));
+    auto metadataExtension = plain;
+    metadataExtension.metadataExtra()["schema_hint"] = 2;
+    CHECK(!kicad::databaseLibraryToJson(metadataExtension, kicad::WriteOptions{.allowVersionDowngrade = true}));
     // A known member without a version-1 value type (kept by lenient reading)
     // also defeats the proof.
     auto retyped = minimal();

@@ -26,9 +26,9 @@ TEST_CASE("project: full fixture parses with typed values") {
     REQUIRE_OK(project);
     const kicad::Project& p = *project;
 
-    REQUIRE(p.meta() && p.meta()->version);
-    CHECK_EQ(*p.meta()->version, 4);
-    CHECK_EQ(*p.meta()->filename, std::string("full.kicad_pro"));
+    REQUIRE(p.metadata() && p.metadata()->version);
+    CHECK_EQ(*p.metadata()->version, 4);
+    CHECK_EQ(*p.metadata()->filename, std::string("full.kicad_pro"));
 
     REQUIRE(!p._legacy().sheets().empty() && p._legacy().sheets().size() == 1);
     CHECK_EQ((p._legacy().sheets())[0].name, std::string("Root"));
@@ -237,7 +237,7 @@ TEST_CASE("project: null net_settings maps") {
 TEST_CASE("project: building a project from code") {
     kicad::Project project = kicad::Project();
     kicad::project::NetSettings net;
-    net.meta = kicad::Meta{.version = kicad::project::versions::netSettings, .filename = std::nullopt, .extra = kicad::Json::object()};
+    net.metadata = kicad::Metadata{.version = kicad::project::versions::netSettings, .filename = std::nullopt, .extra = kicad::Json::object()};
     kicad::project::NetClass cls;
     cls.name = "Default";
     cls.clearance = 0.2;
