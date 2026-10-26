@@ -88,11 +88,11 @@ namespace kicad {
         void setTitleBlock(std::optional<TitleBlock> value) { _titleBlock = std::move(value); }
 
         /// Ids must be unique.
-        [[nodiscard]] const std::optional<std::vector<schematic::LibraryEntry>>& libSymbols() const noexcept { return _libSymbols; }
+        [[nodiscard]] const std::vector<schematic::LibraryEntry>& libSymbols() const noexcept { return _libSymbols; }
 
-        [[nodiscard]] std::optional<std::vector<schematic::LibraryEntry>>& libSymbols() noexcept { return _libSymbols; }
+        [[nodiscard]] std::vector<schematic::LibraryEntry>& libSymbols() noexcept { return _libSymbols; }
 
-        void setLibSymbols(std::optional<std::vector<schematic::LibraryEntry>> value) { _libSymbols = std::move(value); }
+        void setLibSymbols(std::vector<schematic::LibraryEntry> value) { _libSymbols = std::move(value); }
 
         [[nodiscard]] const std::vector<schematic::Item>& items() const noexcept { return _items; }
 
@@ -104,22 +104,22 @@ namespace kicad {
         /// hierarchy: entries naming a sheet in this file are moved to that
         /// sheet's `instances` on read (paths before 20221002 are first prefixed
         /// with the root UUID).
-        [[nodiscard]] const std::optional<std::vector<schematic::SheetInstance>>& sheetInstances() const noexcept { return _sheetInstances; }
+        [[nodiscard]] const std::vector<schematic::SheetInstance>& sheetInstances() const noexcept { return _sheetInstances; }
 
-        [[nodiscard]] std::optional<std::vector<schematic::SheetInstance>>& sheetInstances() noexcept { return _sheetInstances; }
+        [[nodiscard]] std::vector<schematic::SheetInstance>& sheetInstances() noexcept { return _sheetInstances; }
 
-        void setSheetInstances(std::optional<std::vector<schematic::SheetInstance>> value) { _sheetInstances = std::move(value); }
+        void setSheetInstances(std::vector<schematic::SheetInstance> value) { _sheetInstances = std::move(value); }
 
         /// Legacy root annotation store.  In files older than the current format
         /// each entry naming a placed symbol in this file is moved to that
         /// symbol's `instances` on read (under ReadOptions::projectName), with
         /// its value and footprint moved to the symbol's fields; entries naming
         /// symbols in other files remain here.
-        [[nodiscard]] const std::optional<std::vector<schematic::LegacySymbolSheetInstance>>& symbolInstances() const noexcept { return _symbolInstances; }
+        [[nodiscard]] const std::vector<schematic::LegacySymbolSheetInstance>& symbolInstances() const noexcept { return _symbolInstances; }
 
-        [[nodiscard]] std::optional<std::vector<schematic::LegacySymbolSheetInstance>>& symbolInstances() noexcept { return _symbolInstances; }
+        [[nodiscard]] std::vector<schematic::LegacySymbolSheetInstance>& symbolInstances() noexcept { return _symbolInstances; }
 
-        void setSymbolInstances(std::optional<std::vector<schematic::LegacySymbolSheetInstance>> value) { _symbolInstances = std::move(value); }
+        void setSymbolInstances(std::vector<schematic::LegacySymbolSheetInstance> value) { _symbolInstances = std::move(value); }
 
         [[nodiscard]] const std::optional<bool>& embeddedFonts() const noexcept { return _embeddedFonts; }
 
@@ -127,11 +127,11 @@ namespace kicad {
 
         void setEmbeddedFonts(std::optional<bool> value) { _embeddedFonts = std::move(value); }
 
-        [[nodiscard]] const std::optional<std::vector<EmbeddedFileEntry>>& embeddedFiles() const noexcept { return _embeddedFiles; }
+        [[nodiscard]] const std::vector<EmbeddedFileEntry>& embeddedFiles() const noexcept { return _embeddedFiles; }
 
-        [[nodiscard]] std::optional<std::vector<EmbeddedFileEntry>>& embeddedFiles() noexcept { return _embeddedFiles; }
+        [[nodiscard]] std::vector<EmbeddedFileEntry>& embeddedFiles() noexcept { return _embeddedFiles; }
 
-        void setEmbeddedFiles(std::optional<std::vector<EmbeddedFileEntry>> value) { _embeddedFiles = std::move(value); }
+        void setEmbeddedFiles(std::vector<EmbeddedFileEntry> value) { _embeddedFiles = std::move(value); }
 
         /// Conversions an older file needs that cannot be carried out.  While
         /// non-empty the schematic cannot be written; an application that has
@@ -165,12 +165,12 @@ namespace kicad {
         std::optional<Uuid> _uuid;
         std::optional<Paper> _paper;
         std::optional<TitleBlock> _titleBlock;
-        std::optional<std::vector<schematic::LibraryEntry>> _libSymbols;
+        std::vector<schematic::LibraryEntry> _libSymbols;
         std::vector<schematic::Item> _items;
-        std::optional<std::vector<schematic::SheetInstance>> _sheetInstances;
-        std::optional<std::vector<schematic::LegacySymbolSheetInstance>> _symbolInstances;
+        std::vector<schematic::SheetInstance> _sheetInstances;
+        std::vector<schematic::LegacySymbolSheetInstance> _symbolInstances;
         std::optional<bool> _embeddedFonts;
-        std::optional<std::vector<EmbeddedFileEntry>> _embeddedFiles;
+        std::vector<EmbeddedFileEntry> _embeddedFiles;
         std::vector<Error> _upgradeBlockers;
         std::vector<Comment> _leadingComments;
         std::vector<Comment> _trailingComments;

@@ -32,8 +32,8 @@ namespace kicad::schematic {
         std::optional<std::int64_t> columnCount;
         std::optional<TableBorder> border;
         std::optional<TableSeparators> separators;
-        std::optional<std::vector<double>> columnWidths;
-        std::optional<std::vector<double>> rowHeights;
+        std::vector<double> columnWidths;
+        std::vector<double> rowHeights;
         std::optional<Uuid> uuid;
         std::vector<TableCell> cells;
         std::optional<bool> locked;

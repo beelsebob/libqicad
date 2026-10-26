@@ -127,8 +127,8 @@ namespace kicad::detail::sch {
                 if (g.isPrivate) {
                     l.symbol("private");
                 }
-                if (g.pts) {
-                    l.add(pts(*g.pts));
+                if (!g.pts.empty()) {
+                    l.add(pts(g.pts));
                 }
                 optPoint(l, "start", g.start);
                 optPoint(l, "mid", g.mid);
@@ -272,11 +272,11 @@ namespace kicad::detail::sch {
                 if (t.separators) {
                     l.add(tableSeparators(*t.separators));
                 }
-                if (t.columnWidths) {
-                    l.add(numbers("column_widths", *t.columnWidths));
+                if (!t.columnWidths.empty()) {
+                    l.add(numbers("column_widths", t.columnWidths));
                 }
-                if (t.rowHeights) {
-                    l.add(numbers("row_heights", *t.rowHeights));
+                if (!t.rowHeights.empty()) {
+                    l.add(numbers("row_heights", t.rowHeights));
                 }
                 uuid(l, t.uuid);
                 List cells("cells");
@@ -358,8 +358,8 @@ namespace kicad::detail::sch {
                 if (n.color) {
                     l.add(color(*n.color));
                 }
-                if (n.nets) {
-                    l.add(stringsForm("nets", *n.nets));
+                if (!n.nets.empty()) {
+                    l.add(stringsForm("nets", n.nets));
                 }
                 extra(l, n.extra);
                 return l;
@@ -443,8 +443,8 @@ namespace kicad::detail::sch {
                     optString(p, "alternate", pin.alternate);
                     l.add(std::move(p));
                 }
-                if (s.instances) {
-                    l.add(instances(*s.instances, [](List& path, const schematic::SymbolSheetInstance& e) {
+                if (!s.instances.empty()) {
+                    l.add(instances(s.instances, [](List& path, const schematic::SymbolSheetInstance& e) {
                         optString(path, "reference", e.reference);
                         optInteger(path, "unit", e.unit);
                         variants(path, e.variants);
@@ -478,8 +478,8 @@ namespace kicad::detail::sch {
                     extra(p, pin.extra);
                     l.add(std::move(p));
                 }
-                if (s.instances) {
-                    l.add(instances(*s.instances, [](List& path, const schematic::SheetInstance& e) {
+                if (!s.instances.empty()) {
+                    l.add(instances(s.instances, [](List& path, const schematic::SheetInstance& e) {
                         optString(path, "page", e.page);
                         variants(path, e.variants);
                     }));
@@ -598,7 +598,7 @@ namespace kicad::detail::sch {
                 }
                 // The assembly and simulation flags are recognized overrides.
                 const bool typedExtension = s.power() || s.pinNames() || s.pinNumbers() || s.bodyStyles() || s.duplicatePinNumbersAreJumpers() ||
-                                            s.jumperPinGroups() || std::ranges::any_of(s.items(), [](const schematic::SymbolItem& item) {
+                                            !s.jumperPinGroups().empty() || std::ranges::any_of(s.items(), [](const schematic::SymbolItem& item) {
                                                 return !std::holds_alternative<schematic::Property>(item) && !isKept(item);
                                             });
                 if (typedExtension) {
@@ -651,9 +651,9 @@ namespace kicad::detail::sch {
                 optBool(l, "on_board", s.onBoard());
                 optBool(l, "in_pos_files", s.inPosFiles());
                 optBool(l, "duplicate_pin_numbers_are_jumpers", s.duplicatePinNumbersAreJumpers());
-                if (s.jumperPinGroups()) {
+                if (!s.jumperPinGroups().empty()) {
                     List groups("jumper_pin_groups");
-                    for (const auto& group : *s.jumperPinGroups()) {
+                    for (const auto& group : s.jumperPinGroups()) {
                         List g;  // a list without a head: ("1" "2")
                         for (const auto& pin : group) {
                             g.string(pin);
@@ -702,8 +702,8 @@ namespace kicad::detail::sch {
                 if (s.embeddedFonts()) {
                     l.add(boolForm("embedded_fonts", *s.embeddedFonts()));
                 }
-                if (s.embeddedFiles()) {
-                    l.add(embeddedFiles(*s.embeddedFiles()));
+                if (!s.embeddedFiles().empty()) {
+                    l.add(embeddedFiles(s.embeddedFiles()));
                 }
                 return l;
             }
@@ -736,9 +736,9 @@ namespace kicad::detail::sch {
         if (schematic.embeddedFonts()) {
             root.add(Encoder::boolForm("embedded_fonts", *schematic.embeddedFonts()));
         }
-        if (schematic.libSymbols()) {
+        if (!schematic.libSymbols().empty()) {
             List libs("lib_symbols");
-            for (const auto& entry : *schematic.libSymbols()) {
+            for (const auto& entry : schematic.libSymbols()) {
                 if (std::holds_alternative<Symbol>(entry)) {
                     libs.add(e.libSymbol(std::get<Symbol>(entry)));
                 } else {
@@ -787,9 +787,9 @@ namespace kicad::detail::sch {
                 },
                 item);
         }
-        if (schematic.sheetInstances()) {
+        if (!schematic.sheetInstances().empty()) {
             List si("sheet_instances");
-            for (const auto& entry : *schematic.sheetInstances()) {
+            for (const auto& entry : schematic.sheetInstances()) {
                 List path("path");
                 path.string(entry.path);
                 Encoder::optString(path, "page", entry.page);
@@ -799,9 +799,9 @@ namespace kicad::detail::sch {
             }
             root.add(std::move(si));
         }
-        if (schematic.symbolInstances()) {
+        if (!schematic.symbolInstances().empty()) {
             List si("symbol_instances");
-            for (const auto& entry : *schematic.symbolInstances()) {
+            for (const auto& entry : schematic.symbolInstances()) {
                 List path("path");
                 path.string(entry.path);
                 Encoder::optString(path, "reference", entry.reference);
@@ -813,8 +813,8 @@ namespace kicad::detail::sch {
             }
             root.add(std::move(si));
         }
-        if (schematic.embeddedFiles()) {
-            root.add(e.embeddedFiles(*schematic.embeddedFiles()));
+        if (!schematic.embeddedFiles().empty()) {
+            root.add(e.embeddedFiles(schematic.embeddedFiles()));
         }
         if (e.error()) {
             return std::unexpected(*e.error());

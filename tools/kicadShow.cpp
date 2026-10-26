@@ -192,6 +192,13 @@ namespace {
             }
         }
 
+        /// A list, shown only when it has entries.
+        void field(std::string_view label, const kicad::StringList& value) {
+            if (!value.empty()) {
+                line(std::format("{}: {}", label, fmt(value)));
+            }
+        }
+
         template <class T>
         void entries(std::string_view title, const std::optional<std::map<std::string, T>>& map) {
             if (!map) {
@@ -911,8 +918,8 @@ namespace {
             p.field("end", g.end);
             p.field("center", g.center);
             p.field("radius", g.radius, "mm");
-            if (g.pts) {
-                p.line("pts: " + fmt(*g.pts));
+            if (!g.pts.empty()) {
+                p.line("pts: " + fmt(g.pts));
             }
             p.field("major_radius", g.majorRadius, "mm");
             p.field("minor_radius", g.minorRadius, "mm");
@@ -969,8 +976,8 @@ namespace {
     void showBoxGeometry(Printer& p, const T& b) {
         p.field("start", b.start);
         p.field("end", b.end);
-        if (b.pts) {
-            p.line("pts: " + fmt(*b.pts));
+        if (!b.pts.empty()) {
+            p.line("pts: " + fmt(b.pts));
         }
         p.field("angle", b.angle, "°");
         p.field("margins", b.margins, "mm");
@@ -999,11 +1006,11 @@ namespace {
             p.field("column_count", t.columnCount);
             p.field("layer", t.layer);
             p.field("locked", t.locked);
-            if (t.columnWidths) {
-                p.line("column widths: " + fmt(*t.columnWidths));
+            if (!t.columnWidths.empty()) {
+                p.line("column widths: " + fmt(t.columnWidths));
             }
-            if (t.rowHeights) {
-                p.line("row heights: " + fmt(*t.rowHeights));
+            if (!t.rowHeights.empty()) {
+                p.line("row heights: " + fmt(t.rowHeights));
             }
             for (const auto& cell : t.cells) {
                 p.section("Cell " + fmt(cell.text), [&] {
@@ -1023,7 +1030,7 @@ namespace {
 
     void showPcbImage(Printer& p, const kicad::board::Image& img) {
         std::size_t chars = 0;
-        for (const auto& chunk : img.data.value_or(kicad::StringList{})) {
+        for (const auto& chunk : img.data) {
             chars += chunk.size();
         }
         p.section(std::format("Image ({} base64 characters)", chars), [&] {
@@ -1041,8 +1048,8 @@ namespace {
         static constexpr std::array<std::string_view, 5> types = {"aligned", "orthogonal", "leader", "center", "radial"};
         p.section(std::format("Dimension ({})", nameOf(types, d.type)), [&] {
             p.field("layer", d.layer);
-            if (d.pts) {
-                p.line("pts: " + fmt(*d.pts));
+            if (!d.pts.empty()) {
+                p.line("pts: " + fmt(d.pts));
             }
             p.field("height", d.height, "mm");
             p.field("orientation", d.orientation);
@@ -1199,8 +1206,8 @@ namespace {
             if (pad.simElectricalType) {
                 p.line(std::string("simulation type: ") + (*pad.simElectricalType == kicad::board::PadSimulationType::Source ? "source" : "sink"));
             }
-            if (pad.primitives) {
-                showPrimitives(p, *pad.primitives);
+            if (!pad.primitives.empty()) {
+                showPrimitives(p, pad.primitives);
             }
             p.group("Padstack", pad.padstack, [&](const kicad::board::Padstack& stack) {
                 static constexpr std::array<std::string_view, 3> modes = {"normal", "front_inner_back", "custom"};
@@ -1223,8 +1230,8 @@ namespace {
                         p.field("thermal_gap", layer.thermalGap, "mm");
                         p.field("zone_connect", layer.zoneConnect);
                         p.field("clearance", layer.clearance, "mm");
-                        if (layer.primitives) {
-                            showPrimitives(p, *layer.primitives);
+                        if (!layer.primitives.empty()) {
+                            showPrimitives(p, layer.primitives);
                         }
                         showVerbatim(p, layer.extra);
                     });
@@ -1332,10 +1339,10 @@ namespace {
                 p.field("sheetname", placed->sheetname);
                 p.field("sheetfile", placed->sheetfile);
             }
-            if (f.attributes()) {
-                p.line("attr: " + (f.attributes()->empty() ? std::string("(none)") : [&] {
+            if (!f.attributes().empty()) {
+                p.line("attr: " + (f.attributes().empty() ? std::string("(none)") : [&] {
                            std::string out;
-                           for (const auto& a : *f.attributes()) {
+                           for (const auto& a : f.attributes()) {
                                out += (out.empty() ? "" : " ") + a;
                            }
                            return out;
@@ -1345,8 +1352,8 @@ namespace {
             p.field("height", f.height(), "mm");
             p.field("net_tie_pad_groups", f.netTiePadGroups());
             p.field("duplicate_pad_numbers_are_jumpers", f.duplicatePadNumbersAreJumpers());
-            if (f.jumperPadGroups()) {
-                for (const auto& g : *f.jumperPadGroups()) {
+            if (!f.jumperPadGroups().empty()) {
+                for (const auto& g : f.jumperPadGroups()) {
                     p.line("jumper pad group: " + fmt(g));
                 }
             }
@@ -1357,12 +1364,12 @@ namespace {
             p.field("zone_connect", f.zoneConnect());
             p.field("component_classes", f.componentClasses());
             p.field("embedded_fonts", f.embeddedFonts());
-            if (f.embeddedFiles()) {
-                showEmbeddedFiles(p, *f.embeddedFiles());
+            if (!f.embeddedFiles().empty()) {
+                showEmbeddedFiles(p, f.embeddedFiles());
             }
             p.field("stackup layers", f.stackup());
-            if (f.units()) {
-                for (const auto& u : *f.units()) {
+            if (!f.units().empty()) {
+                for (const auto& u : f.units()) {
                     p.section(std::format("Unit {}", fmt(u.name)), [&] {
                         p.line("pins: " + fmt(u.pins));
                         showVerbatim(p, u.extra);
@@ -1489,10 +1496,10 @@ namespace {
                 }
                 showVerbatim(p, t.extra);
             });
-            if (b.layers()) {
+            if (!b.layers().empty()) {
                 static constexpr std::array<std::string_view, 8> types = {"signal", "power", "mixed", "jumper", "auxiliary", "front", "back", "user"};
-                p.section(std::format("Layers ({})", b.layers()->size()), [&] {
-                    for (const auto& l : *b.layers()) {
+                p.section(std::format("Layers ({})", b.layers().size()), [&] {
+                    for (const auto& l : b.layers()) {
                         p.line(std::format("{:>3} {:<12} {}{}{}", l.id, l.name, nameOf(types, l.type), l.displayName ? " " + fmt(*l.displayName) : "",
                                            l.hidden ? " hidden" : ""));
                     }
@@ -1572,8 +1579,8 @@ namespace {
         if (b.embeddedFonts()) {
             p.line("embedded fonts: " + fmt(*b.embeddedFonts()));
         }
-        if (b.embeddedFiles()) {
-            showEmbeddedFiles(p, *b.embeddedFiles());
+        if (!b.embeddedFiles().empty()) {
+            showEmbeddedFiles(p, b.embeddedFiles());
         }
         for (const auto& c : b.trailingComments()) {
             p.line("#" + c.text);
@@ -1614,8 +1621,8 @@ namespace {
     void showSchGraphic(Printer& p, const kicad::schematic::Graphic& g) {
         static constexpr std::array<std::string_view, 7> kinds = {"polyline", "arc", "circle", "rectangle", "bezier", "ellipse", "ellipse_arc"};
         p.section(nameOf(kinds, g.shape) + (g.isPrivate ? " (private)" : ""), [&] {
-            if (g.pts) {
-                p.line("pts: " + fmt(*g.pts));
+            if (!g.pts.empty()) {
+                p.line("pts: " + fmt(g.pts));
             }
             p.field("start", g.start);
             p.field("mid", g.mid);
@@ -1788,8 +1795,8 @@ namespace {
             }
             showAssemblyFlags(p, lib);
             p.field("duplicate_pin_numbers_are_jumpers", lib.duplicatePinNumbersAreJumpers());
-            if (lib.jumperPinGroups()) {
-                for (const auto& group : *lib.jumperPinGroups()) {
+            if (!lib.jumperPinGroups().empty()) {
+                for (const auto& group : lib.jumperPinGroups()) {
                     p.line("jumper pin group: " + fmt(group));
                 }
             }
@@ -1832,8 +1839,8 @@ namespace {
                 showVerbatim(p, lib.pinMaps()->extra);
             }
             p.field("embedded_fonts", lib.embeddedFonts());
-            if (lib.embeddedFiles()) {
-                showEmbeddedFiles(p, *lib.embeddedFiles());
+            if (!lib.embeddedFiles().empty()) {
+                showEmbeddedFiles(p, lib.embeddedFiles());
             }
         });
     }
@@ -1856,11 +1863,8 @@ namespace {
     }
 
     template <class Path, class F>
-    void showInstances(Printer& p, const std::optional<std::vector<kicad::schematic::InstanceProject<Path>>>& projects, F details) {
-        if (!projects) {
-            return;
-        }
-        for (const auto& project : *projects) {
+    void showInstances(Printer& p, const std::vector<kicad::schematic::InstanceProject<Path>>& projects, F details) {
+        for (const auto& project : projects) {
             p.section("Instances for project " + fmt(project.name), [&] {
                 for (const auto& entry : project.paths) {
                     p.line(std::format("{}{}", fmt(entry.path), details(entry)));
@@ -1902,9 +1906,9 @@ namespace {
                 }
                 showVerbatim(p, t.extra);
             });
-            if (s.libSymbols()) {
-                p.section(std::format("Library symbols ({})", s.libSymbols()->size()), [&] {
-                    for (const auto& entry : *s.libSymbols()) {
+            if (!s.libSymbols().empty()) {
+                p.section(std::format("Library symbols ({})", s.libSymbols().size()), [&] {
+                    for (const auto& entry : s.libSymbols()) {
                         if (std::holds_alternative<kicad::Symbol>(entry)) {
                             showLibSymbol(p, std::get<kicad::Symbol>(entry));
                         } else {
@@ -1985,11 +1989,11 @@ namespace {
                         } else if constexpr (std::is_same_v<T, kicad::schematic::Table>) {
                             p.section(std::format("Table ({} cells)", v.cells.size()), [&] {
                                 p.field("column_count", v.columnCount);
-                                if (v.columnWidths) {
-                                    p.line("column widths: " + fmt(*v.columnWidths) + " mm");
+                                if (!v.columnWidths.empty()) {
+                                    p.line("column widths: " + fmt(v.columnWidths) + " mm");
                                 }
-                                if (v.rowHeights) {
-                                    p.line("row heights: " + fmt(*v.rowHeights) + " mm");
+                                if (!v.rowHeights.empty()) {
+                                    p.line("row heights: " + fmt(v.rowHeights) + " mm");
                                 }
                                 p.field("uuid", v.uuid);
                                 for (const auto& cell : v.cells) {
@@ -2021,8 +2025,8 @@ namespace {
                             p.section("Rule area", [&] {
                                 showAssemblyFlags(p, v);
                                 p.field("locked", v.locked);
-                                if (v.boundary.pts) {
-                                    p.line("boundary: " + fmt(*v.boundary.pts));
+                                if (!v.boundary.pts.empty()) {
+                                    p.line("boundary: " + fmt(v.boundary.pts));
                                 }
                                 showCustom(p, v.customProperties);
                                 showVerbatim(p, v.extra);
@@ -2055,30 +2059,31 @@ namespace {
                             p.line(std::format("Bus alias {} = {}", fmt(v.name), fmt(v.members)));
                         } else if constexpr (std::is_same_v<T, kicad::schematic::NetChain>) {
                             p.line(std::format("Net chain {}{}{}{}", fmt(v.name), v.from ? std::format(" from {}.{}", v.from->reference, v.from->pin) : "",
-                                               v.to ? std::format(" to {}.{}", v.to->reference, v.to->pin) : "", v.nets ? " nets " + fmt(*v.nets) : ""));
+                                               v.to ? std::format(" to {}.{}", v.to->reference, v.to->pin) : "",
+                                               !v.nets.empty() ? " nets " + fmt(v.nets) : ""));
                         } else {
                             p.line("[kept verbatim] " + fmt(v));
                         }
                     },
                     item);
             }
-            if (s.sheetInstances()) {
+            if (!s.sheetInstances().empty()) {
                 p.section("Sheet instances", [&] {
-                    for (const auto& e : *s.sheetInstances()) {
+                    for (const auto& e : s.sheetInstances()) {
                         p.line(fmt(e.path) + (e.page ? " page " + fmt(*e.page) : std::string()));
                         showVariants(p, e.variants);
                     }
                 });
             }
-            if (s.symbolInstances()) {
+            if (!s.symbolInstances().empty()) {
                 p.section("Legacy symbol instances", [&] {
-                    for (const auto& e : *s.symbolInstances()) {
+                    for (const auto& e : s.symbolInstances()) {
                         p.line(fmt(e.path) + (e.reference ? " " + fmt(*e.reference) : std::string()));
                     }
                 });
             }
-            if (s.embeddedFiles()) {
-                showEmbeddedFiles(p, *s.embeddedFiles());
+            if (!s.embeddedFiles().empty()) {
+                showEmbeddedFiles(p, s.embeddedFiles());
             }
         });
         for (const auto& c : s.trailingComments()) {

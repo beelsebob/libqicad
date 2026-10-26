@@ -103,11 +103,11 @@ namespace kicad {
 
         /// `(jumper_pin_groups ("1" "2") ...)`: pins that may share a number as
         /// jumpers, one list of pin numbers per group.
-        [[nodiscard]] const std::optional<std::vector<StringList>>& jumperPinGroups() const noexcept { return _jumperPinGroups; }
+        [[nodiscard]] const std::vector<StringList>& jumperPinGroups() const noexcept { return _jumperPinGroups; }
 
-        [[nodiscard]] std::optional<std::vector<StringList>>& jumperPinGroups() noexcept { return _jumperPinGroups; }
+        [[nodiscard]] std::vector<StringList>& jumperPinGroups() noexcept { return _jumperPinGroups; }
 
-        void setJumperPinGroups(std::optional<std::vector<StringList>> value) { _jumperPinGroups = std::move(value); }
+        void setJumperPinGroups(std::vector<StringList> value) { _jumperPinGroups = std::move(value); }
 
         [[nodiscard]] const std::optional<schematic::AssociatedFootprints>& associatedFootprints() const noexcept { return _associatedFootprints; }
 
@@ -127,11 +127,11 @@ namespace kicad {
 
         void setEmbeddedFonts(std::optional<bool> value) { _embeddedFonts = std::move(value); }
 
-        [[nodiscard]] const std::optional<std::vector<EmbeddedFileEntry>>& embeddedFiles() const noexcept { return _embeddedFiles; }
+        [[nodiscard]] const std::vector<EmbeddedFileEntry>& embeddedFiles() const noexcept { return _embeddedFiles; }
 
-        [[nodiscard]] std::optional<std::vector<EmbeddedFileEntry>>& embeddedFiles() noexcept { return _embeddedFiles; }
+        [[nodiscard]] std::vector<EmbeddedFileEntry>& embeddedFiles() noexcept { return _embeddedFiles; }
 
-        void setEmbeddedFiles(std::optional<std::vector<EmbeddedFileEntry>> value) { _embeddedFiles = std::move(value); }
+        void setEmbeddedFiles(std::vector<EmbeddedFileEntry> value) { _embeddedFiles = std::move(value); }
 
         friend bool operator==(const Symbol&, const Symbol&) = default;
 
@@ -150,11 +150,11 @@ namespace kicad {
         std::optional<bool> _inPosFiles;
         std::optional<bool> _duplicatePinNumbersAreJumpers;
         std::vector<schematic::SymbolItem> _items;
-        std::optional<std::vector<StringList>> _jumperPinGroups;
+        std::vector<StringList> _jumperPinGroups;
         std::optional<schematic::AssociatedFootprints> _associatedFootprints;
         std::optional<schematic::SymbolPinMaps> _pinMaps;
         std::optional<bool> _embeddedFonts;
-        std::optional<std::vector<EmbeddedFileEntry>> _embeddedFiles;
+        std::vector<EmbeddedFileEntry> _embeddedFiles;
 
         friend struct detail::DocumentAccess;
     };

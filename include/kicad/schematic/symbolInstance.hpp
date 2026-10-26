@@ -52,7 +52,7 @@ namespace kicad::schematic {
         std::optional<Uuid> uuid;
         std::vector<Property> properties;
         std::vector<SymbolInstancePin> pins;
-        std::optional<std::vector<InstanceProject<SymbolSheetInstance>>> instances;
+        std::vector<InstanceProject<SymbolSheetInstance>> instances;
         CustomProperties customProperties;
         Extra extra;
 

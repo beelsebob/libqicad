@@ -77,17 +77,17 @@ namespace kicad {
 
         /// `(attr ...)` atoms, unknown ones included.  The legacy `virtual` is
         /// read as `exclude_from_pos_files` and `exclude_from_bom`.
-        [[nodiscard]] const std::optional<StringList>& attributes() const noexcept { return _attributes; }
+        [[nodiscard]] const StringList& attributes() const noexcept { return _attributes; }
 
-        [[nodiscard]] std::optional<StringList>& attributes() noexcept { return _attributes; }
+        [[nodiscard]] StringList& attributes() noexcept { return _attributes; }
 
-        void setAttributes(std::optional<StringList> value) { _attributes = std::move(value); }
+        void setAttributes(StringList value) { _attributes = std::move(value); }
 
-        [[nodiscard]] const std::optional<StringList>& privateLayers() const noexcept { return _privateLayers; }
+        [[nodiscard]] const StringList& privateLayers() const noexcept { return _privateLayers; }
 
-        [[nodiscard]] std::optional<StringList>& privateLayers() noexcept { return _privateLayers; }
+        [[nodiscard]] StringList& privateLayers() noexcept { return _privateLayers; }
 
-        void setPrivateLayers(std::optional<StringList> value) { _privateLayers = std::move(value); }
+        void setPrivateLayers(StringList value) { _privateLayers = std::move(value); }
 
         [[nodiscard]] const std::optional<double>& height() const noexcept { return _height; }
 
@@ -95,11 +95,11 @@ namespace kicad {
 
         void setHeight(std::optional<double> value) { _height = std::move(value); }
 
-        [[nodiscard]] const std::optional<StringList>& netTiePadGroups() const noexcept { return _netTiePadGroups; }
+        [[nodiscard]] const StringList& netTiePadGroups() const noexcept { return _netTiePadGroups; }
 
-        [[nodiscard]] std::optional<StringList>& netTiePadGroups() noexcept { return _netTiePadGroups; }
+        [[nodiscard]] StringList& netTiePadGroups() noexcept { return _netTiePadGroups; }
 
-        void setNetTiePadGroups(std::optional<StringList> value) { _netTiePadGroups = std::move(value); }
+        void setNetTiePadGroups(StringList value) { _netTiePadGroups = std::move(value); }
 
         [[nodiscard]] const std::optional<bool>& duplicatePadNumbersAreJumpers() const noexcept { return _duplicatePadNumbersAreJumpers; }
 
@@ -108,11 +108,11 @@ namespace kicad {
         void setDuplicatePadNumbersAreJumpers(std::optional<bool> value) { _duplicatePadNumbersAreJumpers = std::move(value); }
 
         /// `(jumper_pad_groups (PAD-NUMBER ...) ...)`
-        [[nodiscard]] const std::optional<std::vector<StringList>>& jumperPadGroups() const noexcept { return _jumperPadGroups; }
+        [[nodiscard]] const std::vector<StringList>& jumperPadGroups() const noexcept { return _jumperPadGroups; }
 
-        [[nodiscard]] std::optional<std::vector<StringList>>& jumperPadGroups() noexcept { return _jumperPadGroups; }
+        [[nodiscard]] std::vector<StringList>& jumperPadGroups() noexcept { return _jumperPadGroups; }
 
-        void setJumperPadGroups(std::optional<std::vector<StringList>> value) { _jumperPadGroups = std::move(value); }
+        void setJumperPadGroups(std::vector<StringList> value) { _jumperPadGroups = std::move(value); }
 
         [[nodiscard]] const std::optional<double>& solderMaskMargin() const noexcept { return _solderMaskMargin; }
 
@@ -146,11 +146,11 @@ namespace kicad {
         void setZoneConnect(std::optional<std::int64_t> value) { _zoneConnect = std::move(value); }
 
         /// `(component_classes (class NAME) ...)`
-        [[nodiscard]] const std::optional<StringList>& componentClasses() const noexcept { return _componentClasses; }
+        [[nodiscard]] const StringList& componentClasses() const noexcept { return _componentClasses; }
 
-        [[nodiscard]] std::optional<StringList>& componentClasses() noexcept { return _componentClasses; }
+        [[nodiscard]] StringList& componentClasses() noexcept { return _componentClasses; }
 
-        void setComponentClasses(std::optional<StringList> value) { _componentClasses = std::move(value); }
+        void setComponentClasses(StringList value) { _componentClasses = std::move(value); }
 
         [[nodiscard]] const std::optional<bool>& embeddedFonts() const noexcept { return _embeddedFonts; }
 
@@ -158,25 +158,25 @@ namespace kicad {
 
         void setEmbeddedFonts(std::optional<bool> value) { _embeddedFonts = std::move(value); }
 
-        [[nodiscard]] const std::optional<std::vector<EmbeddedFileEntry>>& embeddedFiles() const noexcept { return _embeddedFiles; }
+        [[nodiscard]] const std::vector<EmbeddedFileEntry>& embeddedFiles() const noexcept { return _embeddedFiles; }
 
-        [[nodiscard]] std::optional<std::vector<EmbeddedFileEntry>>& embeddedFiles() noexcept { return _embeddedFiles; }
+        [[nodiscard]] std::vector<EmbeddedFileEntry>& embeddedFiles() noexcept { return _embeddedFiles; }
 
-        void setEmbeddedFiles(std::optional<std::vector<EmbeddedFileEntry>> value) { _embeddedFiles = std::move(value); }
+        void setEmbeddedFiles(std::vector<EmbeddedFileEntry> value) { _embeddedFiles = std::move(value); }
 
         /// `(stackup (layer NAME) ...)`: the inner-layer treatment.
-        [[nodiscard]] const std::optional<StringList>& stackup() const noexcept { return _stackup; }
+        [[nodiscard]] const StringList& stackup() const noexcept { return _stackup; }
 
-        [[nodiscard]] std::optional<StringList>& stackup() noexcept { return _stackup; }
+        [[nodiscard]] StringList& stackup() noexcept { return _stackup; }
 
-        void setStackup(std::optional<StringList> value) { _stackup = std::move(value); }
+        void setStackup(StringList value) { _stackup = std::move(value); }
 
         /// `(units (unit ...) ...)`
-        [[nodiscard]] const std::optional<std::vector<board::FootprintUnit>>& units() const noexcept { return _units; }
+        [[nodiscard]] const std::vector<board::FootprintUnit>& units() const noexcept { return _units; }
 
-        [[nodiscard]] std::optional<std::vector<board::FootprintUnit>>& units() noexcept { return _units; }
+        [[nodiscard]] std::vector<board::FootprintUnit>& units() noexcept { return _units; }
 
-        void setUnits(std::optional<std::vector<board::FootprintUnit>> value) { _units = std::move(value); }
+        void setUnits(std::vector<board::FootprintUnit> value) { _units = std::move(value); }
 
         [[nodiscard]] const CustomProperties& customProperties() const noexcept { return _customProperties; }
 
@@ -215,22 +215,22 @@ namespace kicad {
         std::optional<std::string> _generatorVersion;
         std::optional<std::string> _descr;
         std::optional<std::string> _tags;
-        std::optional<StringList> _attributes;
-        std::optional<StringList> _privateLayers;
+        StringList _attributes;
+        StringList _privateLayers;
         std::optional<double> _height;
-        std::optional<StringList> _netTiePadGroups;
+        StringList _netTiePadGroups;
         std::optional<bool> _duplicatePadNumbersAreJumpers;
-        std::optional<std::vector<StringList>> _jumperPadGroups;
+        std::vector<StringList> _jumperPadGroups;
         std::optional<double> _solderMaskMargin;
         std::optional<double> _solderPasteMargin;
         std::optional<double> _solderPasteMarginRatio;
         std::optional<double> _clearance;
         std::optional<std::int64_t> _zoneConnect;
-        std::optional<StringList> _componentClasses;
+        StringList _componentClasses;
         std::optional<bool> _embeddedFonts;
-        std::optional<std::vector<EmbeddedFileEntry>> _embeddedFiles;
-        std::optional<StringList> _stackup;
-        std::optional<std::vector<board::FootprintUnit>> _units;
+        std::vector<EmbeddedFileEntry> _embeddedFiles;
+        StringList _stackup;
+        std::vector<board::FootprintUnit> _units;
         CustomProperties _customProperties;
         std::vector<board::FootprintItem> _items;
         std::vector<Comment> _leadingComments;

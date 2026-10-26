@@ -119,7 +119,7 @@ namespace kicad::board {
         std::optional<double> thermalGap;
         std::optional<std::int64_t> zoneConnect;  ///< As for Pad::zoneConnect.
         std::optional<double> clearance;
-        std::optional<std::vector<PadPrimitive>> primitives;
+        std::vector<PadPrimitive> primitives;
         Extra extra;
 
         friend bool operator==(const PadstackLayer&, const PadstackLayer&) = default;
@@ -151,7 +151,7 @@ namespace kicad::board {
         std::optional<Placement> at;
         std::optional<Size> size;
         std::optional<Drill> drill;
-        std::optional<StringList> layers;
+        StringList layers;
         std::optional<NetRef> net;
         std::optional<std::string> pinfunction;
         std::optional<std::string> pintype;
@@ -173,7 +173,7 @@ namespace kicad::board {
         /// Other values are refused by strict reading and writing; -1 is not
         /// written.
         std::optional<std::int64_t> zoneConnect;
-        std::optional<StringList> zoneLayerConnections;
+        StringList zoneLayerConnections;
         /// `thermal_bridge_width`; `thermal_width` is read as its legacy spelling.
         std::optional<double> thermalBridgeWidth;
         std::optional<double> thermalBridgeAngle;
@@ -189,7 +189,7 @@ namespace kicad::board {
         std::optional<PadProperty> property;
         CustomProperties customProperties;
         std::optional<PadSimulationType> simElectricalType;
-        std::optional<std::vector<PadPrimitive>> primitives;  ///< Custom-pad primitives.
+        std::vector<PadPrimitive> primitives;  ///< Custom-pad primitives.
         std::optional<Padstack> padstack;
         Extra extra;
 

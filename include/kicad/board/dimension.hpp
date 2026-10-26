@@ -70,7 +70,7 @@ namespace kicad::board {
         std::optional<Uuid> uuid;
         /// The measured points: start and end (aligned and orthogonal), centre
         /// and a point on the circle (radial, center), or the leader's points.
-        std::optional<std::vector<PathElement>> pts;
+        std::vector<PathElement> pts;
         std::optional<double> height;
         std::optional<std::int64_t> orientation;  ///< Orthogonal: 0 horizontal, 1 vertical.
         std::optional<double> leaderLength;       ///< Radial.

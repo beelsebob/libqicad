@@ -95,7 +95,7 @@ namespace kicad::board {
     struct Zone {
         std::optional<NetRef> net;
         /// Written as `(layer L)` when there is one layer, else `(layers ...)`.
-        std::optional<StringList> layers;
+        StringList layers;
         std::optional<std::string> name;
         std::optional<Uuid> uuid;
         std::optional<ZoneHatch> hatch;

@@ -84,7 +84,7 @@ namespace kicad::schematic {
         std::optional<NetChainEnd> to;
         std::optional<std::string> netClass;
         std::optional<Color> color;
-        std::optional<StringList> nets;
+        StringList nets;
         Extra extra;
 
         friend bool operator==(const NetChain&, const NetChain&) = default;

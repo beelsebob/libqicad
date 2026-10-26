@@ -78,8 +78,8 @@ namespace kicad::detail::pcb {
                 optPoint(l, "end", g.end);
                 optPoint(l, "center", g.center);
                 optNumber(l, "radius", g.radius);
-                if (g.pts) {
-                    l.add(pts(*g.pts));
+                if (!g.pts.empty()) {
+                    l.add(pts(g.pts));
                 }
                 optNumber(l, "major_radius", g.majorRadius);
                 optNumber(l, "minor_radius", g.minorRadius);
@@ -166,8 +166,8 @@ namespace kicad::detail::pcb {
                     optNumber(entry, "thermal_gap", layer.thermalGap);
                     zoneConnect(entry, layer.zoneConnect);
                     optNumber(entry, "clearance", layer.clearance);
-                    if (layer.primitives) {
-                        entry.add(primitives(*layer.primitives));
+                    if (!layer.primitives.empty()) {
+                        entry.add(primitives(layer.primitives));
                     }
                     extra(entry, layer.extra);
                     l.add(std::move(entry));
@@ -205,8 +205,8 @@ namespace kicad::detail::pcb {
                     extra(d, p.drill->extra);
                     l.add(std::move(d));
                 }
-                if (p.layers) {
-                    l.add(stringsForm("layers", *p.layers));
+                if (!p.layers.empty()) {
+                    l.add(stringsForm("layers", p.layers));
                 }
                 optBool(l, "remove_unused_layers", p.removeUnusedLayers);
                 optBool(l, "keep_end_layers", p.keepEndLayers);
@@ -233,8 +233,8 @@ namespace kicad::detail::pcb {
                 optNumber(l, "solder_paste_margin_ratio", p.solderPasteMarginRatio);
                 optNumber(l, "clearance", p.clearance);
                 zoneConnect(l, p.zoneConnect);
-                if (p.zoneLayerConnections) {
-                    l.add(stringsForm("zone_layer_connections", *p.zoneLayerConnections));
+                if (!p.zoneLayerConnections.empty()) {
+                    l.add(stringsForm("zone_layer_connections", p.zoneLayerConnections));
                 }
                 optNumber(l, "thermal_bridge_width", p.thermalBridgeWidth);
                 optNumber(l, "thermal_bridge_angle", p.thermalBridgeAngle);
@@ -285,8 +285,8 @@ namespace kicad::detail::pcb {
                     l.add(List("sim_electrical_type").symbol(pick(simTypes, *p.simElectricalType)));
                 }
                 custom(l, p.customProperties);
-                if (p.primitives) {
-                    l.add(primitives(*p.primitives));
+                if (!p.primitives.empty()) {
+                    l.add(primitives(p.primitives));
                 }
                 if (p.padstack) {
                     l.add(padstack(*p.padstack));
@@ -301,11 +301,11 @@ namespace kicad::detail::pcb {
                 if (z.net) {
                     l.add(net(*z.net));
                 }
-                if (z.layers) {
-                    if (z.layers->size() == 1) {
-                        l.add(stringForm("layer", z.layers->front()));
+                if (!z.layers.empty()) {
+                    if (z.layers.size() == 1) {
+                        l.add(stringForm("layer", z.layers.front()));
                     } else {
-                        l.add(stringsForm("layers", *z.layers));
+                        l.add(stringsForm("layers", z.layers));
                     }
                 }
                 uuid(l, z.uuid);
@@ -552,24 +552,24 @@ namespace kicad::detail::pcb {
                 optString(l, "path", instance.path);
                 optString(l, "sheetname", instance.sheetname);
                 optString(l, "sheetfile", instance.sheetfile);
-                if (f.attributes()) {
+                if (!f.attributes().empty()) {
                     List attr("attr");
-                    for (const auto& a : *f.attributes()) {
+                    for (const auto& a : f.attributes()) {
                         attr.symbol(a);
                     }
                     l.add(std::move(attr));
                 }
-                if (f.privateLayers()) {
-                    l.add(stringsForm("private_layers", *f.privateLayers()));
+                if (!f.privateLayers().empty()) {
+                    l.add(stringsForm("private_layers", f.privateLayers()));
                 }
                 optNumber(l, "height", f.height());
-                if (f.netTiePadGroups()) {
-                    l.add(stringsForm("net_tie_pad_groups", *f.netTiePadGroups()));
+                if (!f.netTiePadGroups().empty()) {
+                    l.add(stringsForm("net_tie_pad_groups", f.netTiePadGroups()));
                 }
                 optBool(l, "duplicate_pad_numbers_are_jumpers", f.duplicatePadNumbersAreJumpers());
-                if (f.jumperPadGroups()) {
+                if (!f.jumperPadGroups().empty()) {
                     List groups("jumper_pad_groups");
-                    for (const auto& g : *f.jumperPadGroups()) {
+                    for (const auto& g : f.jumperPadGroups()) {
                         groups.add(stringsForm("", g));  // a group has no head keyword
                     }
                     l.add(std::move(groups));
@@ -579,27 +579,27 @@ namespace kicad::detail::pcb {
                 optNumber(l, "solder_paste_margin_ratio", f.solderPasteMarginRatio());
                 optNumber(l, "clearance", f.clearance());
                 zoneConnect(l, f.zoneConnect());
-                if (f.componentClasses()) {
+                if (!f.componentClasses().empty()) {
                     List classes("component_classes");
-                    for (const auto& c : *f.componentClasses()) {
+                    for (const auto& c : f.componentClasses()) {
                         classes.add(stringForm("class", c));
                     }
                     l.add(std::move(classes));
                 }
                 optBool(l, "embedded_fonts", f.embeddedFonts());
-                if (f.embeddedFiles()) {
-                    l.add(embeddedFiles(*f.embeddedFiles()));
+                if (!f.embeddedFiles().empty()) {
+                    l.add(embeddedFiles(f.embeddedFiles()));
                 }
-                if (f.stackup()) {
+                if (!f.stackup().empty()) {
                     List stackup("stackup");
-                    for (const auto& layer : *f.stackup()) {
+                    for (const auto& layer : f.stackup()) {
                         stackup.add(stringForm("layer", layer));
                     }
                     l.add(std::move(stackup));
                 }
-                if (f.units()) {
+                if (!f.units().empty()) {
                     List units("units");
-                    for (const auto& u : *f.units()) {
+                    for (const auto& u : f.units()) {
                         List unit("unit");
                         unit.add(stringForm("name", u.name));
                         unit.add(stringsForm("pins", u.pins));
@@ -794,8 +794,8 @@ namespace kicad::detail::pcb {
             void boxGeometry(List& l, const T& b) {
                 optPoint(l, "start", b.start);
                 optPoint(l, "end", b.end);
-                if (b.pts) {
-                    l.add(pts(*b.pts));
+                if (!b.pts.empty()) {
+                    l.add(pts(b.pts));
                 }
                 optNumber(l, "angle", b.angle);
                 if (b.margins) {
@@ -832,11 +832,11 @@ namespace kicad::detail::pcb {
                 if (t.separators) {
                     l.add(tableSeparators(*t.separators));
                 }
-                if (t.columnWidths) {
-                    l.add(numbers("column_widths", *t.columnWidths));
+                if (!t.columnWidths.empty()) {
+                    l.add(numbers("column_widths", t.columnWidths));
                 }
-                if (t.rowHeights) {
-                    l.add(numbers("row_heights", *t.rowHeights));
+                if (!t.rowHeights.empty()) {
+                    l.add(numbers("row_heights", t.rowHeights));
                 }
                 List cells("cells");
                 for (const auto& cell : t.cells) {
@@ -867,12 +867,12 @@ namespace kicad::detail::pcb {
                 optString(l, "layer", img.layer);
                 optNumber(l, "scale", img.scale);
                 optBool(l, "locked", img.locked);
-                if (img.data) {
+                if (!img.data.empty()) {
                     List data("data");
                     if (img.dataDelimited) {
                         data.symbol("|");
                     }
-                    for (const auto& chunk : *img.data) {
+                    for (const auto& chunk : img.data) {
                         data.symbol(chunk);
                     }
                     if (img.dataDelimited) {
@@ -893,8 +893,8 @@ namespace kicad::detail::pcb {
                 l.add(List("type").symbol(pick(types, d.type)));
                 optString(l, "layer", d.layer);
                 uuid(l, d.uuid);
-                if (d.pts) {
-                    l.add(pts(*d.pts));
+                if (!d.pts.empty()) {
+                    l.add(pts(d.pts));
                 }
                 optNumber(l, "height", d.height);
                 optInteger(l, "orientation", d.orientation);
@@ -1225,10 +1225,10 @@ namespace kicad::detail::pcb {
         if (board.titleBlock()) {
             root.add(Encoder::titleBlock(*board.titleBlock()));
         }
-        if (board.layers()) {
+        if (!board.layers().empty()) {
             static constexpr std::array<std::string_view, 8> types = {"signal", "power", "mixed", "jumper", "auxiliary", "front", "back", "user"};
             List layers("layers");
-            for (const auto& def : *board.layers()) {
+            for (const auto& def : board.layers()) {
                 List entry(std::to_string(def.id));
                 entry.string(def.name);
                 entry.symbol(e.pick(types, def.type));
@@ -1297,8 +1297,8 @@ namespace kicad::detail::pcb {
                 item);
         }
         Encoder::optBool(root, "embedded_fonts", board.embeddedFonts());
-        if (board.embeddedFiles()) {
-            root.add(e.embeddedFiles(*board.embeddedFiles()));
+        if (!board.embeddedFiles().empty()) {
+            root.add(e.embeddedFiles(board.embeddedFiles()));
         }
         if (e.error()) {
             return std::unexpected(*e.error());

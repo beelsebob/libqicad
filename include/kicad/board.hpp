@@ -11,6 +11,9 @@
 //      - Other objects keep unrecognised children (and comments) in `extra`,
 //        in their original relative order; they are written after the typed
 //        members.
+//  * A member the file may omit is a std::optional, except a list: an absent
+//    list and an empty one mean the same, so a list member is a plain vector,
+//    empty when the file has none, and an empty list is not written.
 //  * Lengths are millimetres, angles degrees.  Booleans are written in the
 //    normalized `(name yes)` / `(name no)` form; legacy presence-only forms
 //    are accepted on read where the specification allows them.
@@ -108,11 +111,11 @@ namespace kicad {
 
         void setTitleBlock(std::optional<TitleBlock> value) { _titleBlock = std::move(value); }
 
-        [[nodiscard]] const std::optional<std::vector<board::LayerDefinition>>& layers() const noexcept { return _layers; }
+        [[nodiscard]] const std::vector<board::LayerDefinition>& layers() const noexcept { return _layers; }
 
-        [[nodiscard]] std::optional<std::vector<board::LayerDefinition>>& layers() noexcept { return _layers; }
+        [[nodiscard]] std::vector<board::LayerDefinition>& layers() noexcept { return _layers; }
 
-        void setLayers(std::optional<std::vector<board::LayerDefinition>> value) { _layers = std::move(value); }
+        void setLayers(std::vector<board::LayerDefinition> value) { _layers = std::move(value); }
 
         [[nodiscard]] const std::optional<board::Setup>& setup() const noexcept { return _setup; }
 
@@ -145,11 +148,11 @@ namespace kicad {
 
         void setEmbeddedFonts(std::optional<bool> value) { _embeddedFonts = std::move(value); }
 
-        [[nodiscard]] const std::optional<std::vector<EmbeddedFileEntry>>& embeddedFiles() const noexcept { return _embeddedFiles; }
+        [[nodiscard]] const std::vector<EmbeddedFileEntry>& embeddedFiles() const noexcept { return _embeddedFiles; }
 
-        [[nodiscard]] std::optional<std::vector<EmbeddedFileEntry>>& embeddedFiles() noexcept { return _embeddedFiles; }
+        [[nodiscard]] std::vector<EmbeddedFileEntry>& embeddedFiles() noexcept { return _embeddedFiles; }
 
-        void setEmbeddedFiles(std::optional<std::vector<EmbeddedFileEntry>> value) { _embeddedFiles = std::move(value); }
+        void setEmbeddedFiles(std::vector<EmbeddedFileEntry> value) { _embeddedFiles = std::move(value); }
 
         /// Comments outside the `kicad_pcb` list.
         [[nodiscard]] const std::vector<Comment>& leadingComments() const noexcept { return _leadingComments; }
@@ -175,13 +178,13 @@ namespace kicad {
         std::optional<board::GeneralSettings> _general;
         std::optional<Paper> _paper;
         std::optional<TitleBlock> _titleBlock;
-        std::optional<std::vector<board::LayerDefinition>> _layers;
+        std::vector<board::LayerDefinition> _layers;
         std::optional<board::Setup> _setup;
         std::vector<board::Property> _properties;
         std::vector<board::NetDefinition> _nets;
         std::vector<board::Item> _items;
         std::optional<bool> _embeddedFonts;
-        std::optional<std::vector<EmbeddedFileEntry>> _embeddedFiles;
+        std::vector<EmbeddedFileEntry> _embeddedFiles;
         std::vector<Comment> _leadingComments;
         std::vector<Comment> _trailingComments;
 

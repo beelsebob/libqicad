@@ -16,7 +16,7 @@ namespace kicad::board {
         std::string text;
         std::optional<Point> start;
         std::optional<Point> end;
-        std::optional<std::vector<PathElement>> pts;
+        std::vector<PathElement> pts;
         std::optional<double> angle;
         std::optional<Margins> margins;
         std::optional<CellSpan> span;
@@ -39,8 +39,8 @@ namespace kicad::board {
         std::optional<std::string> layer;
         std::optional<TableBorder> border;
         std::optional<TableSeparators> separators;
-        std::optional<std::vector<double>> columnWidths;
-        std::optional<std::vector<double>> rowHeights;
+        std::vector<double> columnWidths;
+        std::vector<double> rowHeights;
         std::vector<TableCell> cells;
         std::optional<Uuid> uuid;
         Extra extra;

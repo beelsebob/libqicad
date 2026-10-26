@@ -120,9 +120,9 @@ TEST_CASE("symbol library: full fixture parses with typed values") {
     CHECK_EQ(*r.onBoard(), true);
     CHECK_EQ(*r.inPosFiles(), true);
     CHECK_EQ(*r.duplicatePinNumbersAreJumpers(), true);
-    REQUIRE(r.jumperPinGroups() && r.jumperPinGroups()->size() == 2U);
-    CHECK((r.jumperPinGroups()->at(0) == kicad::StringList{"1", "2"}));
-    CHECK((r.jumperPinGroups()->at(1) == kicad::StringList{"3"}));
+    REQUIRE(!r.jumperPinGroups().empty() && r.jumperPinGroups().size() == 2U);
+    CHECK((r.jumperPinGroups().at(0) == kicad::StringList{"1", "2"}));
+    CHECK((r.jumperPinGroups().at(1) == kicad::StringList{"3"}));
 
     const auto props = all_of<kicad::schematic::Property>(r.items());
     REQUIRE(props.size() == 3U);
@@ -145,8 +145,8 @@ TEST_CASE("symbol library: full fixture parses with typed values") {
     CHECK_EQ(r.pinMaps()->maps[0].name, std::string("default"));
     CHECK((r.pinMaps()->maps[0].entries.at(1) == kicad::schematic::SymbolPinMapEntry{"2", "B"}));
     CHECK_EQ(*r.embeddedFonts(), false);
-    REQUIRE(r.embeddedFiles() && r.embeddedFiles()->size() == 1U);
-    const auto& file = std::get<kicad::EmbeddedFile>(r.embeddedFiles()->at(0));
+    REQUIRE(!r.embeddedFiles().empty() && r.embeddedFiles().size() == 1U);
+    const auto& file = std::get<kicad::EmbeddedFile>(r.embeddedFiles().at(0));
     CHECK(file.type == kicad::EmbeddedFileType::Datasheet);
     CHECK((*file.data == kicad::StringList{"KLUv/QBYAQAA"}));
     CHECK_EQ(*file.checksum, std::string("ABCDEF"));
@@ -306,8 +306,8 @@ TEST_CASE("symbol library: lexical rules") {
     expectError(lib("(symbol \"A\" (property \"x\" \"y\" (at 0 0 0) (\"z\")))"), ErrorCode::InvalidSyntax, "head");
     const auto unquoted = kicad::parseSymbolLibrary(lib("(symbol \"A\" (jumper_pin_groups (A1 A2) (\"3\" 4)))"));
     REQUIRE_OK(unquoted);
-    CHECK((symbol(*unquoted, "A").jumperPinGroups()->at(0) == kicad::StringList{"A1", "A2"}));
-    CHECK((symbol(*unquoted, "A").jumperPinGroups()->at(1) == kicad::StringList{"3", "4"}));
+    CHECK((symbol(*unquoted, "A").jumperPinGroups().at(0) == kicad::StringList{"A1", "A2"}));
+    CHECK((symbol(*unquoted, "A").jumperPinGroups().at(1) == kicad::StringList{"3", "4"}));
     expectError(lib("(symbol \"A\" (jumper_pin_groups ()))"), ErrorCode::InvalidDimensions, "one or more");
     expectError(lib("(symbol \"A\" (jumper_pin_groups \"1\"))"), ErrorCode::InvalidValue, "lists of pin numbers");
 
@@ -322,7 +322,7 @@ TEST_CASE("symbol library: lexical rules") {
     // ...but the embedded-data delimiters may still touch the chunks.
     const auto joined = kicad::parseSymbolLibrary(lib("(symbol \"A\" (embedded_files (file (name \"f\") (type other) (data |QUJD|) (checksum \"1\"))))"));
     REQUIRE_OK(joined);
-    const auto& f = std::get<kicad::EmbeddedFile>(symbol(*joined, "A").embeddedFiles()->at(0));
+    const auto& f = std::get<kicad::EmbeddedFile>(symbol(*joined, "A").embeddedFiles().at(0));
     CHECK((*f.data == kicad::StringList{"QUJD"}));
 }
 
@@ -686,7 +686,7 @@ TEST_CASE("symbol library: hidden text stays a text primitive in its body") {
         "(lib_symbols (symbol \"L:S\" (symbol \"L:S_1_1\" (text \"t\" (at 0 0 1800) "
         "(effects (font (size 1 1)) hide))))))");
     REQUIRE_OK(sch);
-    const auto& cached = body(std::get<kicad::Symbol>(sch->libSymbols()->at(0)), 0);
+    const auto& cached = body(std::get<kicad::Symbol>(sch->libSymbols().at(0)), 0);
     REQUIRE(std::holds_alternative<kicad::schematic::Text>(cached.items.at(0)));
     CHECK_EQ(*std::get<kicad::schematic::Text>(cached.items[0]).at.angle, 1800.0);
     CHECK_EQ(*std::get<kicad::schematic::Text>(cached.items[0]).effects->hide, true);
@@ -900,7 +900,7 @@ TEST_CASE("symbol library: legacy arcs in a schematic's cache are selected by th
         "(arc (start 1 0) (end 0 1) (radius (at 0 0) (length 1) (angles 0 90)) (stroke (width 0) (type default))) "
         "(arc (start 1 0) (end 1 0) (radius (at 0 0) (length 1) (angles 0 0)) (stroke (width 0) (type default)))))))");
     REQUIRE_OK(sch);
-    const auto& cached = body(std::get<kicad::Symbol>(sch->libSymbols()->at(0)), 0);
+    const auto& cached = body(std::get<kicad::Symbol>(sch->libSymbols().at(0)), 0);
     const auto arcs = all_of<kicad::schematic::Graphic>(cached.items);
     REQUIRE(arcs.size() == 1U);
     CHECK((*arcs[0].mid == kicad::Point{0.707107, 0.707107}));
@@ -971,7 +971,7 @@ TEST_CASE("symbol library: items outside a body in a schematic's cache move into
         "(rectangle (start 0 0) (end 1 1) (stroke (width 0) (type default))) " +
         pin("1") + ")))");
     REQUIRE_OK(s);
-    const auto& cached = std::get<kicad::Symbol>(s->libSymbols()->at(0));
+    const auto& cached = std::get<kicad::Symbol>(s->libSymbols().at(0));
     REQUIRE(cached.items().size() == 3U);
     // A cached shape without a stroke has the default one too.
     const auto circle = all_of<kicad::schematic::Graphic>(body(cached, 0).items).at(0);
@@ -989,7 +989,7 @@ TEST_CASE("symbol library: items outside a body in a schematic's cache move into
     CHECK(test::flat(*text).find("(stroke (width 0.1524) (type default))") != std::string::npos);
     const auto again = kicad::parseSchematic(*text);
     REQUIRE_OK(again);
-    CHECK((std::get<kicad::Symbol>(again->libSymbols()->at(0)).items() == cached.items()));
+    CHECK((std::get<kicad::Symbol>(again->libSymbols().at(0)).items() == cached.items()));
 }
 
 TEST_CASE("symbol library: schematic caches keep library-only members verbatim") {
@@ -998,7 +998,7 @@ TEST_CASE("symbol library: schematic caches keep library-only members verbatim")
         "(lib_symbols (symbol \"L:S\" (pin_maps (pin_map \"m\" (entry \"1\" \"2\"))) "
         "(symbol \"L:S_1_1\" (unit_name \"U\")))))");
     REQUIRE_OK(s);
-    const auto& cached = std::get<kicad::Symbol>(s->libSymbols()->at(0));
+    const auto& cached = std::get<kicad::Symbol>(s->libSymbols().at(0));
     CHECK(!cached.pinMaps());
     CHECK_EQ(rawLists(cached.items(), "pin_maps").size(), 1U);
     CHECK(!body(cached, 0).unitName);

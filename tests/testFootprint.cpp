@@ -75,25 +75,25 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     CHECK_EQ(*fp.version(), std::int64_t{20260206});
     CHECK_EQ(*fp.generator(), std::string("pcbnew"));
     CHECK_EQ(*fp.descr(), std::string("SOIC, 8 pins, \"test\" footprint"));
-    CHECK((*fp.attributes() == kicad::StringList{"smd", "exclude_from_bom"}));
-    CHECK((*fp.privateLayers() == kicad::StringList{"User.1"}));
-    CHECK((*fp.netTiePadGroups() == kicad::StringList{"1,2"}));
+    CHECK((fp.attributes() == kicad::StringList{"smd", "exclude_from_bom"}));
+    CHECK((fp.privateLayers() == kicad::StringList{"User.1"}));
+    CHECK((fp.netTiePadGroups() == kicad::StringList{"1,2"}));
     CHECK_EQ(*fp.duplicatePadNumbersAreJumpers(), false);
-    REQUIRE(fp.jumperPadGroups().has_value());
-    REQUIRE(fp.jumperPadGroups()->size() == 2U);
-    CHECK(((*fp.jumperPadGroups())[0] == kicad::StringList{"3", "4"}));
-    CHECK(((*fp.jumperPadGroups())[1] == kicad::StringList{"A", "B"}));
+    REQUIRE(!fp.jumperPadGroups().empty());
+    REQUIRE(fp.jumperPadGroups().size() == 2U);
+    CHECK(((fp.jumperPadGroups())[0] == kicad::StringList{"3", "4"}));
+    CHECK(((fp.jumperPadGroups())[1] == kicad::StringList{"A", "B"}));
     CHECK_EQ(*fp.solderMaskMargin(), 0.05);
     CHECK_EQ(*fp.solderPasteMargin(), -0.02);
     CHECK_EQ(*fp.solderPasteMarginRatio(), -0.1);
     CHECK_EQ(*fp.clearance(), 0.2);
     CHECK_EQ(*fp.zoneConnect(), std::int64_t{1});
-    CHECK((*fp.componentClasses() == kicad::StringList{"Analog", "Power"}));
+    CHECK((fp.componentClasses() == kicad::StringList{"Analog", "Power"}));
     CHECK_EQ(*fp.embeddedFonts(), false);
-    CHECK((*fp.stackup() == kicad::StringList{"F.Cu", "B.Cu"}));
-    REQUIRE(fp.units() && fp.units()->size() == 2U);
-    CHECK_EQ((*fp.units())[1].name, std::string("B"));
-    CHECK(((*fp.units())[1].pins == kicad::StringList{"5", "6", "7"}));
+    CHECK((fp.stackup() == kicad::StringList{"F.Cu", "B.Cu"}));
+    REQUIRE(!fp.units().empty() && fp.units().size() == 2U);
+    CHECK_EQ((fp.units())[1].name, std::string("B"));
+    CHECK(((fp.units())[1].pins == kicad::StringList{"5", "6", "7"}));
 
     const auto props = all_of<kicad::board::FootprintProperty>(fp.items());
     REQUIRE(props.size() == 3U);
@@ -130,7 +130,7 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     CHECK(*pads[2].property == kicad::board::PadProperty::Heatsink);
     CHECK_EQ(pads[2].extra.size(), 1U);  // an unknown member, kept verbatim
     CHECK_EQ(*pads[2].zoneConnect, std::int64_t{2});
-    CHECK((*pads[2].zoneLayerConnections == kicad::StringList{"F.Cu", "In1.Cu"}));
+    CHECK((pads[2].zoneLayerConnections == kicad::StringList{"F.Cu", "In1.Cu"}));
     CHECK_EQ(*pads[2].thermalBridgeWidth, 0.5);  // legacy thermal_width spelling
     CHECK_EQ(*pads[2].thermalBridgeAngle, 45.0);
     CHECK_EQ(*pads[2].backdrill->size, 1.0);
@@ -162,8 +162,8 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     CHECK_EQ(box.text, std::string("box"));
     CHECK((*box.end == kicad::Point{1, 1}));
     CHECK_EQ(*box.layer, std::string("Cmts.User"));
-    REQUIRE(fp.embeddedFiles() && fp.embeddedFiles()->size() == 1U);
-    const auto& model = std::get<kicad::EmbeddedFile>(fp.embeddedFiles()->at(0));
+    REQUIRE(!fp.embeddedFiles().empty() && fp.embeddedFiles().size() == 1U);
+    const auto& model = std::get<kicad::EmbeddedFile>(fp.embeddedFiles().at(0));
     CHECK_EQ(model.name, std::string("x.step"));
     CHECK(model.type == kicad::EmbeddedFileType::Model);
     CHECK((*model.data == kicad::StringList{"KLUv/QBY"}));
@@ -269,7 +269,7 @@ TEST_CASE("footprint: legacy forms are converted") {
     const auto& fp = *file;
     CHECK_EQ(*fp.version(), std::int64_t{20200101});
     // Its board identity (the tstamp) and its identity placement are dropped.
-    CHECK((*fp.attributes() == kicad::StringList{"exclude_from_pos_files", "exclude_from_bom", "smd"}));
+    CHECK((fp.attributes() == kicad::StringList{"exclude_from_pos_files", "exclude_from_bom", "smd"}));
     const auto texts = all_of<kicad::board::FootprintText>(fp.items());
     REQUIRE(texts.size() == 2U);
     CHECK(texts[0].role == kicad::board::TextRole::Reference);
@@ -609,7 +609,7 @@ TEST_CASE("footprint: board footprints share the new members") {
     REQUIRE_OK(board);
     const auto fps = all_of<kicad::board::FootprintInstance>(board->items());
     REQUIRE(fps.size() == 1U);
-    CHECK(((*fps[0].footprint.jumperPadGroups())[0] == kicad::StringList{"1", "2"}));
+    CHECK(((fps[0].footprint.jumperPadGroups())[0] == kicad::StringList{"1", "2"}));
     const auto text = kicad::serializeBoard(*board);
     REQUIRE_OK(text);
     CHECK(test::flat(*text).find("(jumper_pad_groups (\"1\" \"2\"))") != std::string::npos);

@@ -20,7 +20,7 @@ namespace kicad::board {
         std::optional<double> scale;  ///< Absent means 1.
         std::optional<bool> locked;
         /// Base64 chunks of the encoded image; concatenate before decoding.
-        std::optional<StringList> data;
+        StringList data;
         /// The chunks are delimited by `|` atoms, `(data | CHUNK... |)`, as in
         /// embedded files.
         bool dataDelimited = false;

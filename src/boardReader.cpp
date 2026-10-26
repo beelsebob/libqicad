@@ -236,10 +236,7 @@ namespace kicad::detail::pcb {
             pointMember("end", g.end);
             pointMember("center", g.center);
             m.number("radius", g.radius);
-            m.on("pts", [&](const List& p, const std::string& at) {
-                g.pts = pts(c, p, at);
-                return g.pts.has_value();
-            });
+            m.on("pts", [&](const List& p, const std::string& at) { return assign(g.pts, pts(c, p, at)); });
             m.number("major_radius", g.majorRadius);
             m.number("minor_radius", g.minorRadius);
             m.number("rotation_angle", g.rotationAngle);
@@ -293,7 +290,7 @@ namespace kicad::detail::pcb {
                     break;
                 case board::GraphicShape::Curve:
                     m.require("pts");
-                    if (g.pts && std::ranges::count_if(*g.pts, [](const PathElement& e) { return std::holds_alternative<Point>(e); }) != 4) {
+                    if (!g.pts.empty() && std::ranges::count_if(g.pts, [](const PathElement& e) { return std::holds_alternative<Point>(e); }) != 4) {
                         c.pc.report(ErrorCode::InvalidDimensions, where(path, l.position),
                                     "a curve's pts must hold exactly four xy points (start, two controls, end)");
                         m.invalidate();
@@ -492,10 +489,7 @@ namespace kicad::detail::pcb {
             m.number("thermal_gap", p.thermalGap);
             zoneConnection(c, m, p.zoneConnect);
             m.number("clearance", p.clearance);
-            m.on("primitives", [&](const List& v, const std::string& at) {
-                p.primitives = padPrimitives(c, v, at);
-                return p.primitives.has_value();
-            });
+            m.on("primitives", [&](const List& v, const std::string& at) { return assign(p.primitives, padPrimitives(c, v, at)); });
             m.run(1, p.extra);
             if (!m.valid()) {
                 return std::nullopt;
@@ -643,10 +637,7 @@ namespace kicad::detail::pcb {
                     c, v.args[0], at, {{"source", board::PadSimulationType::Source}, {"sink", board::PadSimulationType::Sink}});
                 return p.simElectricalType.has_value();
             });
-            m.on("primitives", [&](const List& v, const std::string& at) {
-                p.primitives = padPrimitives(c, v, at);
-                return p.primitives.has_value();
-            });
+            m.on("primitives", [&](const List& v, const std::string& at) { return assign(p.primitives, padPrimitives(c, v, at)); });
             m.on("padstack", [&](const List& v, const std::string& at) {
                 p.padstack = padstack(c, v, at);
                 return p.padstack.has_value();
@@ -843,7 +834,7 @@ namespace kicad::detail::pcb {
                 },
                 /*repeatable=*/true);
             m.run(0, z.extra);
-            if (m.valid() && z.layers &&
+            if (m.valid() && !z.layers.empty() &&
                 std::ranges::count_if(l.args, [](const Node& n) { return n.isList() && (n.list().head == "layer" || n.list().head == "layers"); }) > 1) {
                 c.pc.report(ErrorCode::DuplicateEntry, where(path, l.position), "a zone may have (layer ...) or (layers ...), not both");
                 m.invalidate();
@@ -1394,10 +1385,7 @@ namespace kicad::detail::pcb {
         void boxGeometry(Ctx& c, Members& m, T& b) {
             pointMember(c, m, "start", b.start);
             pointMember(c, m, "end", b.end);
-            m.on("pts", [&c, &b](const List& v, const std::string& at) {
-                b.pts = pts(c, v, at);
-                return b.pts.has_value();
-            });
+            m.on("pts", [&c, &b](const List& v, const std::string& at) { return assign(b.pts, pts(c, v, at)); });
             m.number("angle", b.angle);
             m.on("margins", [&c, &b](const List& v, const std::string& at) {
                 b.margins = margins(c, v, at);
@@ -1467,14 +1455,8 @@ namespace kicad::detail::pcb {
                 t.separators = tableSeparators(c, v, at);
                 return t.separators.has_value();
             });
-            m.on("column_widths", [&](const List& v, const std::string& at) {
-                t.columnWidths = numbers(c, v, at);
-                return t.columnWidths.has_value();
-            });
-            m.on("row_heights", [&](const List& v, const std::string& at) {
-                t.rowHeights = numbers(c, v, at);
-                return t.rowHeights.has_value();
-            });
+            m.on("column_widths", [&](const List& v, const std::string& at) { return assign(t.columnWidths, numbers(c, v, at)); });
+            m.on("row_heights", [&](const List& v, const std::string& at) { return assign(t.rowHeights, numbers(c, v, at)); });
             m.on("cells", [&](const List& v, const std::string& at) {
                 std::size_t index = 0;
                 for (const auto& n : v.args) {
@@ -1610,10 +1592,7 @@ namespace kicad::detail::pcb {
             m.boolean("locked", d.locked, /*legacy=*/true);
             m.string("layer", d.layer);
             m.uuid(d.uuid);
-            m.on("pts", [&](const List& v, const std::string& at) {
-                d.pts = pts(c, v, at);
-                return d.pts.has_value();
-            });
+            m.on("pts", [&](const List& v, const std::string& at) { return assign(d.pts, pts(c, v, at)); });
             m.number("height", d.height);
             m.integer("orientation", d.orientation);
             m.number("leader_length", d.leaderLength);
@@ -1829,36 +1808,21 @@ namespace kicad::detail::pcb {
             m.string("path", instance.path);
             m.string("sheetname", instance.sheetname);
             m.string("sheetfile", instance.sheetfile);
-            m.on("attr", [&](const List& v, const std::string& at) {
-                f.attributes() = footprintAttributes(c, v, at);
-                return f.attributes().has_value();
-            });
+            m.on("attr", [&](const List& v, const std::string& at) { return assign(f.attributes(), footprintAttributes(c, v, at)); });
             m.strings("private_layers", f.privateLayers());
             m.number("height", f.height());
             m.strings("net_tie_pad_groups", f.netTiePadGroups());
             m.boolean("duplicate_pad_numbers_are_jumpers", f.duplicatePadNumbersAreJumpers(), /*legacy=*/false);
-            m.on("jumper_pad_groups", [&](const List& v, const std::string& at) {
-                f.jumperPadGroups() = jumperPadGroups(c, v, at);
-                return f.jumperPadGroups().has_value();
-            });
+            m.on("jumper_pad_groups", [&](const List& v, const std::string& at) { return assign(f.jumperPadGroups(), jumperPadGroups(c, v, at)); });
             m.number("solder_mask_margin", f.solderMaskMargin());
             m.number("solder_paste_margin", f.solderPasteMargin());
             m.number("solder_paste_margin_ratio", f.solderPasteMarginRatio());
             m.number("clearance", f.clearance());
             zoneConnection(c, m, f.zoneConnect());
-            m.on("component_classes", [&](const List& v, const std::string& at) {
-                f.componentClasses() = namedValues(c, v, at, "class");
-                return f.componentClasses().has_value();
-            });
+            m.on("component_classes", [&](const List& v, const std::string& at) { return assign(f.componentClasses(), namedValues(c, v, at, "class")); });
             m.boolean("embedded_fonts", f.embeddedFonts(), /*legacy=*/false);
-            m.on("stackup", [&](const List& v, const std::string& at) {
-                f.stackup() = namedValues(c, v, at, "layer");
-                return f.stackup().has_value();
-            });
-            m.on("units", [&](const List& v, const std::string& at) {
-                f.units() = footprintUnits(c, v, at);
-                return f.units().has_value();
-            });
+            m.on("stackup", [&](const List& v, const std::string& at) { return assign(f.stackup(), namedValues(c, v, at, "layer")); });
+            m.on("units", [&](const List& v, const std::string& at) { return assign(f.units(), footprintUnits(c, v, at)); });
             customProperties(c, m, f.customProperties());
 
             // Children: typed where possible, everything else kept in place.
@@ -1938,10 +1902,7 @@ namespace kicad::detail::pcb {
             child("table", [&c](const List& v, const std::string& at) { return table(c, v, at); });
             child("image", [&c](const List& v, const std::string& at) { return image(c, v, at); });
             child("dimension", [&c](const List& v, const std::string& at) { return dimension(c, v, at); });
-            m.on("embedded_files", [&](const List& v, const std::string& at) {
-                f.embeddedFiles() = embeddedFiles(c, v, at);
-                return f.embeddedFiles().has_value();
-            });
+            m.on("embedded_files", [&](const List& v, const std::string& at) { return assign(f.embeddedFiles(), embeddedFiles(c, v, at)); });
             static constexpr std::array<std::string_view, 8> kinds = {"line", "rect", "circle", "arc", "poly", "curve", "ellipse", "ellipse_arc"};
             for (const std::string_view kind : kinds) {
                 const std::string head = "fp_" + std::string(kind);
@@ -2868,8 +2829,7 @@ namespace kicad::detail::pcb {
                 if (!once("layers")) {
                     continue;
                 }
-                board.layers() = layerDefinitions(c, l, at);
-                keepIfFailed(board.layers().has_value());
+                keepIfFailed(assign(board.layers(), layerDefinitions(c, l, at)));
                 continue;
             }
             if (l.head == "setup") {
@@ -2968,8 +2928,7 @@ namespace kicad::detail::pcb {
                 if (!once("embedded_files")) {
                     continue;
                 }
-                board.embeddedFiles() = embeddedFiles(c, l, at);
-                keepIfFailed(board.embeddedFiles().has_value());
+                keepIfFailed(assign(board.embeddedFiles(), embeddedFiles(c, l, at)));
                 continue;
             }
             board.items().push_back(keptAs<board::Item>(n));  // forms this library does not type

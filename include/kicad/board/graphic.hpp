@@ -52,7 +52,7 @@ namespace kicad::board {
         std::optional<Point> end;
         std::optional<Point> center;
         std::optional<double> radius;
-        std::optional<std::vector<PathElement>> pts;
+        std::vector<PathElement> pts;
         std::optional<double> majorRadius;
         std::optional<double> minorRadius;
         std::optional<double> rotationAngle;

@@ -72,10 +72,10 @@ TEST_CASE("board: full fixture parses with typed values") {
     CHECK_EQ(*b.titleBlock()->title, std::string("Test \"board\""));
     CHECK_EQ(*b.titleBlock()->company, std::string("Example\tCo"));
     CHECK_EQ(b.titleBlock()->comments.at(9), std::string("line\nbreak AB"));
-    REQUIRE(b.layers() && b.layers()->size() == 5U);
-    CHECK_EQ(*(*b.layers())[1].displayName, std::string("Bottom"));
-    CHECK((*b.layers())[2].type == kicad::board::LayerType::User);
-    CHECK((*b.layers())[4].hidden);
+    REQUIRE(!b.layers().empty() && b.layers().size() == 5U);
+    CHECK_EQ(*(b.layers())[1].displayName, std::string("Bottom"));
+    CHECK((b.layers())[2].type == kicad::board::LayerType::User);
+    CHECK((b.layers())[4].hidden);
     REQUIRE(b.setup());
     CHECK_EQ(*b.setup()->padToMaskClearance, 0.0);
     REQUIRE(b.setup()->stackup && b.setup()->stackup->layers.size() == 1U);
@@ -97,7 +97,7 @@ TEST_CASE("board: full fixture parses with typed values") {
     CHECK_EQ(fp.footprint.libId(), std::string("Resistor_SMD:R_0603"));
     REQUIRE(fp.transform.has_value());
     CHECK_EQ(fp.transform->rotate, 90.0);
-    CHECK((*fp.footprint.attributes() == kicad::StringList{"smd", "future_attr"}));
+    CHECK((fp.footprint.attributes() == kicad::StringList{"smd", "future_attr"}));
     const auto props = all_of<kicad::board::FootprintProperty>(fp.footprint.items());
     REQUIRE(props.size() == 2U);
     CHECK_EQ(props[1].value, std::string("10k"));
@@ -142,7 +142,7 @@ TEST_CASE("board: full fixture parses with typed values") {
     REQUIRE(boardGraphics.size() == 5U);
     CHECK_EQ(boardGraphics[1].stroke->color->r, 255);
     CHECK(boardGraphics[2].shape == kicad::board::GraphicShape::Arc);
-    CHECK_EQ(boardGraphics[3].pts->size(), 3U);
+    CHECK_EQ(boardGraphics[3].pts.size(), 3U);
     const auto text = all_of<kicad::board::Text>(b.items()).at(0);
     CHECK_EQ(text.text, std::string("Hello"));
     CHECK((*text.at == kicad::Placement{10, 10, std::nullopt}));
@@ -163,7 +163,7 @@ TEST_CASE("board: full fixture parses with typed values") {
 
     const auto zones = all_of<kicad::board::Zone>(b.items());
     REQUIRE(zones.size() == 2U);
-    CHECK_EQ(zones[0].layers->size(), 2U);
+    CHECK_EQ(zones[0].layers.size(), 2U);
     CHECK(zones[0].hatch->style == kicad::board::HatchStyle::Edge);
     CHECK(*zones[0].fill->filled);
     CHECK(zones[0].fill->mode == kicad::board::ZoneFillMode::Hatch);
@@ -253,13 +253,13 @@ TEST_CASE("board: custom pad primitives and padstacks") {
     REQUIRE_OK(b);
     const auto fp = all_of<kicad::board::FootprintInstance>(b->items()).at(0);
     const auto pad = all_of<kicad::board::Pad>(fp.footprint.items()).at(0);
-    REQUIRE(pad.primitives && pad.primitives->size() == 3U);
-    const auto& poly = std::get<kicad::board::Graphic>((*pad.primitives)[0]);
+    REQUIRE(!pad.primitives.empty() && pad.primitives.size() == 3U);
+    const auto& poly = std::get<kicad::board::Graphic>((pad.primitives)[0]);
     CHECK(poly.shape == kicad::board::GraphicShape::Poly);
     CHECK_EQ(*poly.stroke->width, 0.1);  // the direct width
     CHECK(!poly.stroke->type);
-    CHECK(std::get<kicad::board::Graphic>((*pad.primitives)[1]).stroke->type == kicad::StrokeType::Solid);
-    CHECK_EQ(std::get<kicad::Unrecognized>((*pad.primitives)[2]).name(), std::string("gr_bbox"));
+    CHECK(std::get<kicad::board::Graphic>((pad.primitives)[1]).stroke->type == kicad::StrokeType::Solid);
+    CHECK_EQ(std::get<kicad::Unrecognized>((pad.primitives)[2]).name(), std::string("gr_bbox"));
     REQUIRE(pad.padstack && pad.padstack->layers.size() == 2U);
     CHECK(pad.padstack->mode == kicad::board::PadstackMode::FrontInnerBack);
     const auto& inner = pad.padstack->layers[0];
@@ -271,7 +271,7 @@ TEST_CASE("board: custom pad primitives and padstacks") {
     CHECK_EQ(*inner.zoneConnect, 2);
     CHECK_EQ(*inner.thermalBridgeWidth, 0.3);
     CHECK_EQ(inner.extra.size(), 1U);
-    REQUIRE(pad.padstack->layers[1].primitives && pad.padstack->layers[1].primitives->size() == 1U);
+    REQUIRE(!pad.padstack->layers[1].primitives.empty() && pad.padstack->layers[1].primitives.size() == 1U);
 
     const auto out = kicad::serializeBoard(*b);
     REQUIRE_OK(out);
@@ -327,14 +327,14 @@ TEST_CASE("board: text, tables, images, dimensions and other board items") {
     CHECK_EQ(*table.columnCount, 2);
     CHECK(*table.border->external);
     CHECK(!*table.separators->cols);
-    CHECK((*table.columnWidths == std::vector<double>{10, 20}));
+    CHECK((table.columnWidths == std::vector<double>{10, 20}));
     REQUIRE(table.cells.size() == 2U);
     CHECK_EQ(table.cells[1].text, std::string("b"));
     CHECK((*table.cells[0].span == kicad::CellSpan{1, 1}));
     const auto image = all_of<kicad::board::Image>(b->items()).at(0);
     CHECK_EQ(*image.scale, 0.5);
     CHECK(!image.dataDelimited);
-    CHECK((*image.data == kicad::StringList{"iVBORw0KGgo=", "AAAA"}));
+    CHECK((image.data == kicad::StringList{"iVBORw0KGgo=", "AAAA"}));
     const auto dims = all_of<kicad::board::Dimension>(b->items());
     REQUIRE(dims.size() == 1U);
     CHECK(dims[0].type == kicad::board::DimensionType::Aligned);
@@ -349,8 +349,8 @@ TEST_CASE("board: text, tables, images, dimensions and other board items") {
     CHECK_EQ(generated.members.size(), 2U);
     CHECK_EQ(generated.extra.size(), 1U);  // the generator's settings
     CHECK(!*b->embeddedFonts());
-    REQUIRE(b->embeddedFiles() && b->embeddedFiles()->size() == 1U);
-    CHECK(std::get<kicad::EmbeddedFile>(b->embeddedFiles()->at(0)).type == kicad::EmbeddedFileType::Font);
+    REQUIRE(!b->embeddedFiles().empty() && b->embeddedFiles().size() == 1U);
+    CHECK(std::get<kicad::EmbeddedFile>(b->embeddedFiles().at(0)).type == kicad::EmbeddedFileType::Font);
 
     const auto out = kicad::serializeBoard(*b);
     REQUIRE_OK(out);

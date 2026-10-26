@@ -385,10 +385,7 @@ namespace kicad::detail::sch {
                     return out.has_value();
                 });
             };
-            m.on("pts", [&](const List& p, const std::string& at) {
-                g.pts = pts(c, p, at);
-                return g.pts.has_value();
-            });
+            m.on("pts", [&](const List& p, const std::string& at) { return assign(g.pts, pts(c, p, at)); });
             pointMember("start", g.start);
             pointMember("mid", g.mid);
             pointMember("end", g.end);
@@ -416,14 +413,14 @@ namespace kicad::detail::sch {
             switch (shape) {
                 case schematic::Shape::Polyline:
                     m.require("pts");
-                    if (g.pts && xyCount(*g.pts) < 2) {
+                    if (!g.pts.empty() && xyCount(g.pts) < 2) {
                         c.pc.report(ErrorCode::InvalidDimensions, where(path, l.position), "a polyline needs two or more points");
                         m.invalidate();
                     }
                     break;
                 case schematic::Shape::Bezier:
                     m.require("pts");
-                    if (g.pts && xyCount(*g.pts) != 4) {
+                    if (!g.pts.empty() && xyCount(g.pts) != 4) {
                         c.pc.report(ErrorCode::InvalidDimensions, where(path, l.position), "a bezier has exactly four points (start, two controls, end)");
                         m.invalidate();
                     }
@@ -734,14 +731,8 @@ namespace kicad::detail::sch {
                 t.separators = tableSeparators(c, v, at);
                 return t.separators.has_value();
             });
-            m.on("column_widths", [&](const List& v, const std::string& at) {
-                t.columnWidths = numbers(c, v, at);
-                return t.columnWidths.has_value();
-            });
-            m.on("row_heights", [&](const List& v, const std::string& at) {
-                t.rowHeights = numbers(c, v, at);
-                return t.rowHeights.has_value();
-            });
+            m.on("column_widths", [&](const List& v, const std::string& at) { return assign(t.columnWidths, numbers(c, v, at)); });
+            m.on("row_heights", [&](const List& v, const std::string& at) { return assign(t.rowHeights, numbers(c, v, at)); });
             m.uuid(t.uuid);
             m.on("cells", [&](const List& v, const std::string& at) {
                 std::size_t index = 0;
@@ -1094,7 +1085,7 @@ namespace kicad::detail::sch {
         /// Before 20221126 a symbol's instance entries also carried `value` and
         /// `footprint`: they move to the symbol's Value and Footprint fields.
         void moveInstanceFields(Ctx& c, schematic::SymbolInstance& s, const std::string& path) {
-            for (auto& project : *s.instances) {
+            for (auto& project : s.instances) {
                 for (auto& entry : project.paths) {
                     Extra kept;
                     for (auto& keptItem : entry.extra) {
@@ -1195,8 +1186,7 @@ namespace kicad::detail::sch {
                 },
                 /*repeatable=*/true);
             m.on("instances", [&](const List& v, const std::string& at) {
-                s.instances = instances<schematic::SymbolSheetInstance>(c, v, at, symbolInstance);
-                return s.instances.has_value();
+                return assign(s.instances, instances<schematic::SymbolSheetInstance>(c, v, at, symbolInstance));
             });
             std::optional<DefaultInstance> defaultInst;
             if (c.version < schematic::versions::current) {
@@ -1224,7 +1214,7 @@ namespace kicad::detail::sch {
                     setField(s, "Footprint", untilde(c, *defaultInst->footprint));
                 }
             }
-            if (c.version < schematic::versions::instanceValueFootprint && s.instances) {
+            if (c.version < schematic::versions::instanceValueFootprint && !s.instances.empty()) {
                 moveInstanceFields(c, s, path);
             }
             if (c.version >= schematic::versions::current) {
@@ -1287,10 +1277,8 @@ namespace kicad::detail::sch {
                     return pin.has_value();
                 },
                 /*repeatable=*/true);
-            m.on("instances", [&](const List& v, const std::string& at) {
-                s.instances = instances<schematic::SheetInstance>(c, v, at, sheetInstance);
-                return s.instances.has_value();
-            });
+            m.on("instances",
+                 [&](const List& v, const std::string& at) { return assign(s.instances, instances<schematic::SheetInstance>(c, v, at, sheetInstance)); });
             customProperties(c, m, s.customProperties);
             m.run(0, s.extra);
             m.require("at");
@@ -1783,16 +1771,12 @@ namespace kicad::detail::sch {
             });
             m.boolean("embedded_fonts", s.embeddedFonts(), /*legacy=*/false);
             m.on("embedded_files", [&](const List& v, const std::string& at) {
-                s.embeddedFiles() = embeddedFiles(c, v, at);  // old checksums are kept verbatim
-                return s.embeddedFiles().has_value();
+                return assign(s.embeddedFiles(), embeddedFiles(c, v, at));  // old checksums are kept verbatim
             });
             if (derived) {
                 return;
             }
-            m.on("jumper_pin_groups", [&](const List& v, const std::string& at) {
-                s.jumperPinGroups() = jumperPinGroups(c, v, at);
-                return s.jumperPinGroups().has_value();
-            });
+            m.on("jumper_pin_groups", [&](const List& v, const std::string& at) { return assign(s.jumperPinGroups(), jumperPinGroups(c, v, at)); });
         }
 
         /// Validate a local symbol name: nonempty, without `<`, `>`, `"`, `\`, `:`,
@@ -2092,8 +2076,7 @@ namespace kicad::detail::sch {
         /// The entry for `path` in project `name` of an `instances` list, created
         /// (with project and list) when missing.
         template <class Path>
-        Path& instanceEntry(std::optional<std::vector<schematic::InstanceProject<Path>>>& instances, const std::string& name, const std::string& path) {
-            auto& projects = instances ? *instances : instances.emplace();
+        Path& instanceEntry(std::vector<schematic::InstanceProject<Path>>& projects, const std::string& name, const std::string& path) {
             auto project = std::ranges::find_if(projects, [&](const auto& p) { return p.name == name; });
             if (project == projects.end()) {
                 projects.push_back(schematic::InstanceProject<Path>{name, {}, {}});
@@ -2112,9 +2095,9 @@ namespace kicad::detail::sch {
         /// Move historical root instance stores to the sheets and symbols they name.
         /// Entries for objects in other files of the hierarchy stay at the root.
         void upgradeInstances(Ctx& c, Schematic& s) {
-            if (s.sheetInstances() && c.version < schematic::versions::perSheetInstances) {
+            if (!s.sheetInstances().empty() && c.version < schematic::versions::perSheetInstances) {
                 std::vector<schematic::SheetInstance> kept;
-                for (auto& entry : *s.sheetInstances()) {
+                for (auto& entry : s.sheetInstances()) {
                     if (c.version < schematic::versions::perSymbolInstances && s.uuid()) {
                         entry.path = "/" + s.uuid()->str() + (entry.path == "/" ? "" : entry.path);
                     }
@@ -2129,11 +2112,11 @@ namespace kicad::detail::sch {
                     }
                     target.extra.insert(target.extra.end(), entry.extra.begin(), entry.extra.end());
                 }
-                s.sheetInstances() = kept.empty() ? std::nullopt : std::optional(std::move(kept));
+                s.sheetInstances() = std::move(kept);
             }
-            if (s.symbolInstances() && c.version < schematic::versions::current) {
+            if (!s.symbolInstances().empty() && c.version < schematic::versions::current) {
                 std::vector<schematic::LegacySymbolSheetInstance> kept;
-                for (auto& entry : *s.symbolInstances()) {
+                for (auto& entry : s.symbolInstances()) {
                     auto* symbol = itemWithUuid<schematic::SymbolInstance>(s, finalUuid(entry.path));
                     if (!symbol) {
                         kept.push_back(std::move(entry));
@@ -2154,7 +2137,7 @@ namespace kicad::detail::sch {
                         setField(*symbol, "Footprint", untilde(c, std::move(*entry.footprint)));
                     }
                 }
-                s.symbolInstances() = kept.empty() ? std::nullopt : std::optional(std::move(kept));
+                s.symbolInstances() = std::move(kept);
             }
         }
 
@@ -2373,22 +2356,19 @@ namespace kicad::detail::sch {
             }
             if (l.head == "lib_symbols") {
                 if (once("lib_symbols")) {
-                    s.libSymbols() = libSymbols(c, l, at);
-                    keepIfFailed(s.libSymbols().has_value());
+                    keepIfFailed(assign(s.libSymbols(), libSymbols(c, l, at)));
                 }
                 continue;
             }
             if (l.head == "sheet_instances") {
                 if (once("sheet_instances")) {
-                    s.sheetInstances() = pathList<schematic::SheetInstance>(c, l, at, sheetInstance);
-                    keepIfFailed(s.sheetInstances().has_value());
+                    keepIfFailed(assign(s.sheetInstances(), pathList<schematic::SheetInstance>(c, l, at, sheetInstance)));
                 }
                 continue;
             }
             if (l.head == "symbol_instances") {
                 if (once("symbol_instances")) {
-                    s.symbolInstances() = pathList<schematic::LegacySymbolSheetInstance>(c, l, at, legacySymbolInstance);
-                    keepIfFailed(s.symbolInstances().has_value());
+                    keepIfFailed(assign(s.symbolInstances(), pathList<schematic::LegacySymbolSheetInstance>(c, l, at, legacySymbolInstance)));
                 }
                 continue;
             }
@@ -2401,8 +2381,7 @@ namespace kicad::detail::sch {
             }
             if (l.head == "embedded_files") {
                 if (once("embedded_files")) {
-                    s.embeddedFiles() = embeddedFiles(c, l, at);
-                    keepIfFailed(s.embeddedFiles().has_value());
+                    keepIfFailed(assign(s.embeddedFiles(), embeddedFiles(c, l, at)));
                 }
                 continue;
             }

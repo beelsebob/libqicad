@@ -148,7 +148,8 @@ could only be read in part are reported and not written):
   array element or map entry is dropped.
 * **Lossless.** Every model object has an `extra` JSON object holding members the
   library does not interpret, and they are written back. Optional members are
-  `std::optional`, so absent stays absent.
+  `std::optional`, so absent stays absent; lists included, since KiCad reads an
+  absent member as its default, which an empty list overrides.
 * **Validated writes.** The writer re-validates the JSON it produces with the same
   rules as the reader. It always writes standard JSON (comments are accepted on read),
   retains an existing root `meta.version` (writing the current version only when it
@@ -237,6 +238,11 @@ members of `defaults.zones` and `defaults.dimensions` are described only by kind
 * **Kept verbatim** (as `kicad::Unrecognized`, in place): barcodes, grid items,
   constraints, board variants, net chains, drill charts and maps, legacy
   positional dimensions, and every unknown member of a typed form.
+* **Lists** (layers, `pts`, pad primitives, footprint attributes, embedded
+  files, ...) are plain vectors: an absent list and an empty one mean the
+  same, so a list the file omits is empty, and an empty list is not written.
+  The same holds in footprints, symbols and schematics (`lib_symbols`,
+  `sheet_instances`, instance lists, ...).
   Footprints also type the members the footprint specification gives layouts
   for (see the footprint notes below), including 3D models and variants.
 * **Older boards are converted on read** (the specification's writer policy:

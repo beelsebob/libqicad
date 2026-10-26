@@ -94,8 +94,8 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     CHECK(s.upgradeBlockers().empty());
 
     // Library cache.
-    REQUIRE(s.libSymbols() && s.libSymbols()->size() == 1U);
-    const auto& lib = std::get<kicad::Symbol>(s.libSymbols()->at(0));
+    REQUIRE(!s.libSymbols().empty() && s.libSymbols().size() == 1U);
+    const auto& lib = std::get<kicad::Symbol>(s.libSymbols().at(0));
     CHECK(*lib.power() == kicad::schematic::PowerKind::Local);
     CHECK_EQ(*lib.pinNumbers()->hide, true);
     CHECK_EQ(*lib.pinNames()->offset, 0.0);
@@ -161,7 +161,7 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     const auto table = all_of<kicad::schematic::Table>(s.items()).at(0);
     CHECK_EQ(*table.columnCount, 2);
     CHECK_EQ(*table.border->header, true);
-    CHECK((*table.columnWidths == std::vector<double>{10, 20}));
+    CHECK((table.columnWidths == std::vector<double>{10, 20}));
     REQUIRE(table.cells.size() == 2U);
     CHECK_EQ(table.cells[1].text, std::string("B"));
     CHECK((*table.cells[1].span == kicad::CellSpan{1, 1}));
@@ -169,7 +169,7 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     CHECK_EQ(*img.scale, 1.5);
     CHECK_EQ(img.data.size(), 2U);
     const auto area = all_of<kicad::schematic::RuleArea>(s.items()).at(0);
-    CHECK_EQ(area.boundary.pts->size(), 3U);
+    CHECK_EQ(area.boundary.pts.size(), 3U);
     CHECK_EQ(*area.inBom, true);
 
     const auto symbol = all_of<kicad::schematic::SymbolInstance>(s.items()).at(0);
@@ -178,8 +178,8 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     CHECK_EQ(*symbol.inPosFiles, true);
     REQUIRE(symbol.pins.size() == 2U);
     CHECK_EQ(*symbol.pins[1].alternate, std::string("ALT"));
-    REQUIRE(symbol.instances && symbol.instances->size() == 1U);
-    const auto& project = symbol.instances->at(0);
+    REQUIRE(!symbol.instances.empty() && symbol.instances.size() == 1U);
+    const auto& project = symbol.instances.at(0);
     CHECK_EQ(project.name, std::string("test"));
     CHECK_EQ(*project.paths.at(0).reference, std::string("R1"));
     REQUIRE(project.paths.at(0).variants.size() == 1U);
@@ -193,27 +193,27 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     CHECK_EQ(*sheet.sheetFile(), std::string("child.kicad_sch"));
     REQUIRE(sheet.pins.size() == 1U);
     CHECK(sheet.pins[0].shape == kicad::schematic::LabelShape::Input);
-    CHECK_EQ(*sheet.instances->at(0).paths.at(0).page, std::string("2"));
+    CHECK_EQ(*sheet.instances.at(0).paths.at(0).page, std::string("2"));
 
     const auto chain = all_of<kicad::schematic::NetChain>(s.items()).at(0);
     CHECK_EQ(chain.from->reference, std::string("R1"));
     CHECK_EQ(chain.to->pin, std::string("2"));
     CHECK_EQ(*chain.netClass, std::string("Fast"));
-    CHECK_EQ(chain.nets->size(), 2U);
+    CHECK_EQ(chain.nets.size(), 2U);
     CHECK(rawLists(s.items(), "embedded_files").empty());
-    REQUIRE(s.embeddedFiles() && s.embeddedFiles()->size() == 3U);
-    const auto& bare = std::get<kicad::EmbeddedFile>(s.embeddedFiles()->at(0));
+    REQUIRE(!s.embeddedFiles().empty() && s.embeddedFiles().size() == 3U);
+    const auto& bare = std::get<kicad::EmbeddedFile>(s.embeddedFiles().at(0));
     CHECK_EQ(bare.name, std::string("x"));
     CHECK(bare.type == kicad::EmbeddedFileType::Other);
     CHECK(!bare.data.has_value());
-    const auto& font = std::get<kicad::EmbeddedFile>(s.embeddedFiles()->at(1));
+    const auto& font = std::get<kicad::EmbeddedFile>(s.embeddedFiles().at(1));
     CHECK(font.type == kicad::EmbeddedFileType::Font);
     CHECK((*font.data == kicad::StringList{"KLUv/QBYaQAA", "AAAA"}));
     CHECK_EQ(*font.checksum, std::string("0123ABCD"));
     // An unsupported record is preserved as it is.
-    CHECK(std::holds_alternative<kicad::Unrecognized>(s.embeddedFiles()->at(2)));
-    REQUIRE(s.sheetInstances() && s.sheetInstances()->size() == 1U);
-    CHECK_EQ(s.sheetInstances()->at(0).path, std::string("/"));
+    CHECK(std::holds_alternative<kicad::Unrecognized>(s.embeddedFiles().at(2)));
+    REQUIRE(!s.sheetInstances().empty() && s.sheetInstances().size() == 1U);
+    CHECK_EQ(s.sheetInstances().at(0).path, std::string("/"));
 }
 
 TEST_CASE("schematic: round trip is lossless") {
@@ -234,6 +234,19 @@ TEST_CASE("schematic: round trip is lossless") {
           std::string_view("(data | KLUv/QBYaQAA AAAA |)"), std::string_view("(type hologram)"), std::string_view("(custom_property \"bus\" \"I2C\")")}) {
         CHECK(test::flat(*text).find(piece) != std::string::npos);
     }
+}
+
+TEST_CASE("schematic: an empty list is the same as none") {
+    const auto empty = kicad::parseSchematic(sch("(lib_symbols) (sheet_instances) (embedded_files)"));
+    REQUIRE_OK(empty);
+    const auto none = kicad::parseSchematic(sch(""));
+    REQUIRE_OK(none);
+    CHECK(empty->libSymbols().empty());
+    CHECK(*empty == *none);
+    const auto text = kicad::serializeSchematic(*empty);
+    REQUIRE_OK(text);
+    CHECK(text->find("(lib_symbols") == std::string::npos);  // an empty list is not written
+    CHECK(text->find("(sheet_instances") == std::string::npos);
 }
 
 TEST_CASE("schematic: field validation") {
@@ -279,7 +292,7 @@ TEST_CASE("schematic: booleans follow the version rules") {
                                   "(symbol \"L:S_1_1\" (pin input line hide))))",
                                   "20240901"));
     REQUIRE_OK(old);
-    const auto& lib = std::get<kicad::Symbol>(old->libSymbols()->at(0));
+    const auto& lib = std::get<kicad::Symbol>(old->libSymbols().at(0));
     CHECK(*lib.pinNames()->hide && *lib.pinNumbers()->hide);
     expectError(sch("(lib_symbols (symbol \"L:S\" (pin_names (hide))))"), ErrorCode::InvalidDimensions, "hide");
     // Property hide is never a presence form; show_name, do_not_autoplace and locked may be.
@@ -300,7 +313,7 @@ TEST_CASE("schematic: defined upgrades are applied on read") {
                                   "20200401"));
     REQUIRE_OK(s);
     CHECK_EQ(s->paper()->name, std::string("A3"));
-    const auto& lib = std::get<kicad::Symbol>(s->libSymbols()->at(0));
+    const auto& lib = std::get<kicad::Symbol>(s->libSymbols().at(0));
     const auto prop = all_of<kicad::schematic::Property>(lib.items()).at(0);
     CHECK_EQ(prop.value, std::string(""));
     CHECK(prop.extra.empty());  // legacy id dropped
@@ -461,7 +474,7 @@ TEST_CASE("schematic: old overbar notation is converted") {
     CHECK_EQ(alias.name, std::string("~{BUS}"));
     CHECK_EQ(alias.members.at(0), std::string("~{D0}"));
 
-    const auto& lib = std::get<kicad::Symbol>(s->libSymbols()->at(0));
+    const auto& lib = std::get<kicad::Symbol>(s->libSymbols().at(0));
     const auto props = all_of<kicad::schematic::Property>(lib.items());
     CHECK_EQ(props[0].value, std::string("~{Q}"));
     CHECK_EQ(props[1].value, std::string("~N~"));  // only Value fields
@@ -528,9 +541,9 @@ TEST_CASE("schematic: legacy symbol_instances move into each symbol") {
     const kicad::Schematic& s = read->value;
     CHECK(s.upgradeBlockers().empty());
     const auto symbol = all_of<kicad::schematic::SymbolInstance>(s.items()).at(0);
-    REQUIRE(symbol.instances && symbol.instances->size() == 1U);
-    CHECK_EQ(symbol.instances->at(0).name, std::string("proj"));
-    const auto& entry = symbol.instances->at(0).paths.at(0);
+    REQUIRE(!symbol.instances.empty() && symbol.instances.size() == 1U);
+    CHECK_EQ(symbol.instances.at(0).name, std::string("proj"));
+    const auto& entry = symbol.instances.at(0).paths.at(0);
     CHECK_EQ(entry.path, "/" + SYM);  // the full path is retained
     CHECK_EQ(*entry.reference, std::string("R7"));
     CHECK_EQ(*entry.unit, 2);
@@ -542,8 +555,8 @@ TEST_CASE("schematic: legacy symbol_instances move into each symbol") {
     CHECK_EQ(*footprint->hide, true);
     CHECK((footprint->at == kicad::Placement{10, 20, 0.0}));
     // The entry for a symbol in another file of the hierarchy stays at the root.
-    REQUIRE(s.symbolInstances() && s.symbolInstances()->size() == 1U);
-    CHECK_EQ(*s.symbolInstances()->at(0).reference, std::string("R8"));
+    REQUIRE(!s.symbolInstances().empty() && s.symbolInstances().size() == 1U);
+    CHECK_EQ(*s.symbolInstances().at(0).reference, std::string("R8"));
 
     const auto written = kicad::serializeSchematic(s);
     REQUIRE_OK(written);
@@ -553,14 +566,14 @@ TEST_CASE("schematic: legacy symbol_instances move into each symbol") {
     // Without a project context the project name is empty.
     const auto anonymous = kicad::parseSchematic(text);
     REQUIRE_OK(anonymous);
-    CHECK_EQ(all_of<kicad::schematic::SymbolInstance>(anonymous->items()).at(0).instances->at(0).name, std::string(""));
+    CHECK_EQ(all_of<kicad::schematic::SymbolInstance>(anonymous->items()).at(0).instances.at(0).name, std::string(""));
 
     // A current file keeps its store as it is.
     const auto current = kicad::parseSchematic(sch(symbolWithUuid(SYM) + "(symbol_instances (path \"/" + SYM + "\" (reference \"R1\")))"));
     REQUIRE_OK(current);
     CHECK(current->upgradeBlockers().empty());
-    CHECK_EQ(current->symbolInstances()->size(), 1U);
-    CHECK(!all_of<kicad::schematic::SymbolInstance>(current->items()).at(0).instances.has_value());
+    CHECK_EQ(current->symbolInstances().size(), 1U);
+    CHECK(all_of<kicad::schematic::SymbolInstance>(current->items()).at(0).instances.empty());
 }
 
 TEST_CASE("schematic: root sheet_instances move into each sheet") {
@@ -568,26 +581,26 @@ TEST_CASE("schematic: root sheet_instances move into each sheet") {
     // Before 20221002 the paths are first prefixed with the root UUID.
     const auto early = kicad::parseSchematic(sch(sheetWithUuid(SHEET) + store, "20220101"), kicad::ReadOptions{.projectName = "proj"});
     REQUIRE_OK(early);
-    REQUIRE(early->value.sheetInstances() && early->value.sheetInstances()->size() == 1U);
-    CHECK_EQ(early->value.sheetInstances()->at(0).path, "/" + ROOT);
-    CHECK_EQ(*early->value.sheetInstances()->at(0).page, std::string("1"));
+    REQUIRE(!early->value.sheetInstances().empty() && early->value.sheetInstances().size() == 1U);
+    CHECK_EQ(early->value.sheetInstances().at(0).path, "/" + ROOT);
+    CHECK_EQ(*early->value.sheetInstances().at(0).page, std::string("1"));
     const auto sheet = all_of<kicad::schematic::Sheet>(early->value.items()).at(0);
-    REQUIRE(sheet.instances.has_value());
-    CHECK_EQ(sheet.instances->at(0).name, std::string("proj"));
-    CHECK_EQ(sheet.instances->at(0).paths.at(0).path, "/" + ROOT + "/" + SHEET);
-    CHECK_EQ(*sheet.instances->at(0).paths.at(0).page, std::string("2"));
+    REQUIRE(!sheet.instances.empty());
+    CHECK_EQ(sheet.instances.at(0).name, std::string("proj"));
+    CHECK_EQ(sheet.instances.at(0).paths.at(0).path, "/" + ROOT + "/" + SHEET);
+    CHECK_EQ(*sheet.instances.at(0).paths.at(0).page, std::string("2"));
 
     // From 20221002 to 20221110 the paths are attached as they are.
     const auto mid = kicad::parseSchematic(sch(sheetWithUuid(SHEET) + store, "20221105"));
     REQUIRE_OK(mid);
-    CHECK_EQ(mid->sheetInstances()->at(0).path, std::string("/"));
-    CHECK_EQ(all_of<kicad::schematic::Sheet>(mid->items()).at(0).instances->at(0).paths.at(0).path, "/" + SHEET);
+    CHECK_EQ(mid->sheetInstances().at(0).path, std::string("/"));
+    CHECK_EQ(all_of<kicad::schematic::Sheet>(mid->items()).at(0).instances.at(0).paths.at(0).path, "/" + SHEET);
 
     // From 20221110 the root store is the current form.
     const auto current = kicad::parseSchematic(sch(sheetWithUuid(SHEET) + store, "20221110"));
     REQUIRE_OK(current);
-    CHECK_EQ(current->sheetInstances()->size(), 2U);
-    CHECK(!all_of<kicad::schematic::Sheet>(current->items()).at(0).instances.has_value());
+    CHECK_EQ(current->sheetInstances().size(), 2U);
+    CHECK(all_of<kicad::schematic::Sheet>(current->items()).at(0).instances.empty());
 }
 
 TEST_CASE("schematic: historical per-symbol instance data") {
@@ -610,14 +623,14 @@ TEST_CASE("schematic: historical per-symbol instance data") {
     const auto moved = kicad::parseSchematic(sch(symbolWithUuid(SYM, entry), "20221010"));
     REQUIRE_OK(moved);
     const auto m = all_of<kicad::schematic::SymbolInstance>(moved->items()).at(0);
-    CHECK(m.instances->at(0).paths.at(0).extra.empty());
+    CHECK(m.instances.at(0).paths.at(0).extra.empty());
     CHECK_EQ(field(m, "Value")->value, std::string("1k"));
     CHECK_EQ(field(m, "Footprint")->value, std::string("R_0805"));
     // From 20221126 they are unknown members, kept.
     const auto kept = kicad::parseSchematic(sch(symbolWithUuid(SYM, entry), "20221126"));
     REQUIRE_OK(kept);
     const auto k = all_of<kicad::schematic::SymbolInstance>(kept->items()).at(0);
-    CHECK_EQ(k.instances->at(0).paths.at(0).extra.size(), 2U);
+    CHECK_EQ(k.instances.at(0).paths.at(0).extra.size(), 2U);
     CHECK_EQ(field(k, "Value")->value, std::string("old"));
 }
 
@@ -626,7 +639,7 @@ TEST_CASE("schematic: variant in_bom is inverted before 20260306") {
         symbolWithUuid(SYM, "(instances (project \"p\" (path \"/" + ROOT +
                                 "\" (reference \"R1\") (unit 1) (variant (name \"A\") (in_bom yes) (dnp no) (symbol_override \"L:T\")))))");
     const auto variantOf = [](const kicad::Schematic& s) {
-        return all_of<kicad::schematic::SymbolInstance>(s.items()).at(0).instances->at(0).paths.at(0).variants.at(0);
+        return all_of<kicad::schematic::SymbolInstance>(s.items()).at(0).instances.at(0).paths.at(0).variants.at(0);
     };
     const auto old = kicad::parseSchematic(sch(body, "20260101"));
     REQUIRE_OK(old);
@@ -672,7 +685,7 @@ TEST_CASE("schematic: specification clarifications") {
     // Library pins have no UUID member: one is kept as unknown data.
     const auto pinUuid = kicad::parseSchematic(sch("(lib_symbols (symbol \"L:S\" (symbol \"L:S_1_1\" (pin input line " + U + "))))"));
     REQUIRE_OK(pinUuid);
-    const auto& lib = std::get<kicad::Symbol>(pinUuid->libSymbols()->at(0));
+    const auto& lib = std::get<kicad::Symbol>(pinUuid->libSymbols().at(0));
     const auto pin = all_of<kicad::schematic::LibPin>(all_of<kicad::schematic::SymbolBody>(lib.items()).at(0).items).at(0);
     CHECK_EQ(std::get<kicad::Unrecognized>(pin.extra.at(0)).name(), std::string("uuid"));
 
@@ -692,7 +705,7 @@ TEST_CASE("schematic: specification clarifications") {
     // Embedded-file data is delimited by | atoms, joined to the chunks or not.
     const auto joined = kicad::parseSchematic(sch("(embedded_files (file (name \"m\") (type model) (data |AAAA BBBB|) (checksum \"C\")))"));
     REQUIRE_OK(joined);
-    CHECK((*std::get<kicad::EmbeddedFile>(joined->embeddedFiles()->at(0)).data == kicad::StringList{"AAAA", "BBBB"}));
+    CHECK((*std::get<kicad::EmbeddedFile>(joined->embeddedFiles().at(0)).data == kicad::StringList{"AAAA", "BBBB"}));
     expectError(sch("(embedded_files (file (name \"m\") (type model) (data AAAA)))"), ErrorCode::InvalidValue, "delimited by | atoms");
     expectError(sch("(embedded_files (file (name m|n) (type model)))"), ErrorCode::InvalidSyntax, "'|'");
     expectError(sch("(embedded_files (file (name \"m\") (type model) (data | AA$A |)))"), ErrorCode::InvalidValue, "not base64");

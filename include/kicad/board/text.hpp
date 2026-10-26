@@ -34,7 +34,7 @@ namespace kicad::board {
         std::string text;
         std::optional<Point> start;
         std::optional<Point> end;
-        std::optional<std::vector<PathElement>> pts;
+        std::vector<PathElement> pts;
         std::optional<double> angle;
         std::optional<Margins> margins;
         std::optional<std::string> layer;

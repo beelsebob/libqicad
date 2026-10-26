@@ -40,7 +40,7 @@ namespace kicad::schematic {
         std::optional<Uuid> uuid;
         std::vector<Property> properties;
         std::vector<SheetPin> pins;
-        std::optional<std::vector<InstanceProject<SheetInstance>>> instances;
+        std::vector<InstanceProject<SheetInstance>> instances;
         CustomProperties customProperties;
         Extra extra;
 

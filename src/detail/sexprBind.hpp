@@ -289,6 +289,16 @@ namespace kicad::detail::sx {
     /// Dispatches the children of one list to member handlers.  Children with
     /// no handler, and (in lenient mode) children whose handler failed, go to
     /// `extra` in their original order.
+    /// Store a parsed value in `out`; whether there was one (parsing succeeded).
+    template <class T>
+    bool assign(T& out, std::optional<T> parsed) {
+        if (!parsed) {
+            return false;
+        }
+        out = std::move(*parsed);
+        return true;
+    }
+
     class Members {
     public:
         Members(BindContext& c, const List& list, std::string path) : _c(c), _list(list), _path(std::move(path)) {}
@@ -343,6 +353,10 @@ namespace kicad::detail::sx {
                 out = stringList(_c, l, path);
                 return out.has_value();
             });
+        }
+
+        void strings(std::string name, StringList& out) {
+            on(std::move(name), [this, &out](const List& l, const std::string& path) { return assign(out, stringList(_c, l, path)); });
         }
 
         /// `uuid` and (where the format has it) legacy `tstamp`: the last one
