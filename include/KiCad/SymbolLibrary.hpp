@@ -7,10 +7,10 @@
 // Comments, so a read/write cycle loses nothing.
 //
 // Libraries are always written in the current format (symbolLibrary::versions::current)
-// and older files are converted while they are read.  Content the current
-// format cannot represent faithfully (a legacy arc without a consistent
-// circle) is recorded in `SymbolLibrary::upgradeBlockers`, making
-// writing fail with ErrorCode::ConversionRefused.
+// and older files are converted while they are read.  A conversion that cannot
+// be carried out would be recorded in `SymbolLibrary::upgradeBlockers`, making
+// writing fail with ErrorCode::ConversionRefused; every conversion the
+// specification currently requires is implemented, so the list stays empty.
 //
 // Names are local: a qualified `Lib:Part` is read as `Part`.  Derived symbols
 // keep their `extends` relationship: inherited bodies, pins and fields are

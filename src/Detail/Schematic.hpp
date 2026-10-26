@@ -31,7 +31,8 @@ namespace kicad::detail::sch {
         /// another member, so it is resolved by the directory reader instead.
         bool directoryMember = false;
         /// Conversions found while upgrading an older file that cannot be done
-        /// (none of the specified conversions currently refuses).
+        /// (none of the specified conversions currently refuses; a degenerate
+        /// legacy arc is dropped instead).
         std::vector<Error> blockers;
     };
 
