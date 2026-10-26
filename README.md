@@ -87,7 +87,10 @@ Each document type (`Board`, `Schematic`, `Project`, ...), and the top-level
 `Footprint` and `Symbol` (the definitions: a footprint's pads and graphics, a
 symbol's body, pins and fields), is a class whose members are reached through
 accessors: `board.items()` gives a reference to
-edit in place, and `board.setItems(...)` replaces the member. A
+edit in place, and `board.setItems(...)` replaces the member. `Board`,
+`Schematic`, `Footprint` and `SymbolLibrary` derive from `KiCadFile`, which
+holds the `#` comment lines outside the file's root list
+(`leadingComments()`, `trailingComments()`). A
 default-constructed document is a new one, ready to be written: `Board()`,
 `SymbolLibrary()` and `Worksheet()` are at the current format version with this
 library as the generator (`Generator::currentLibKiCadRw`: `kicad_rw` and its

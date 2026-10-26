@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "kicad/KiCadFile.hpp"
 #include "kicad/Unrecognized.hpp"
 #include "kicad/board/footprint.hpp"
 #include "kicad/board/versions.hpp"
@@ -33,7 +34,10 @@ namespace kicad {
     /// file unless WriteOptions::keepBoardInstanceData is set.
     ///
     /// `(footprint LIB-ID MEMBER ...)`; `module` is accepted as the legacy name.
-    class Footprint {
+    ///
+    /// The comments outside the record (leadingComments(), trailingComments())
+    /// belong to a footprint file; they are not written in a board.
+    class Footprint : public KiCadFile {
     public:
         Footprint() = default;
 
@@ -188,20 +192,6 @@ namespace kicad {
 
         void setItems(std::vector<board::FootprintItem> value) { _items = std::move(value); }
 
-        /// Comments outside the `footprint` list of a footprint file.  Not
-        /// written in a board.
-        [[nodiscard]] const std::vector<Comment>& leadingComments() const noexcept { return _leadingComments; }
-
-        [[nodiscard]] std::vector<Comment>& leadingComments() noexcept { return _leadingComments; }
-
-        void setLeadingComments(std::vector<Comment> value) { _leadingComments = std::move(value); }
-
-        [[nodiscard]] const std::vector<Comment>& trailingComments() const noexcept { return _trailingComments; }
-
-        [[nodiscard]] std::vector<Comment>& trailingComments() noexcept { return _trailingComments; }
-
-        void setTrailingComments(std::vector<Comment> value) { _trailingComments = std::move(value); }
-
         // --- reading and writing --------------------------------------------------
         //
         // One footprint-library item.  Reading accepts versions up to
@@ -275,8 +265,6 @@ namespace kicad {
         std::vector<board::FootprintUnit> _units;
         CustomProperties _customProperties;
         std::vector<board::FootprintItem> _items;
-        std::vector<Comment> _leadingComments;
-        std::vector<Comment> _trailingComments;
 
         friend struct detail::DocumentAccess;
     };

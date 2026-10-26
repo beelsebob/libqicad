@@ -39,6 +39,7 @@
 #include <utility>
 #include <vector>
 
+#include "kicad/KiCadFile.hpp"
 #include "kicad/Unrecognized.hpp"
 #include "kicad/board/Dimension.hpp"
 #include "kicad/board/FootprintInstance.hpp"
@@ -69,7 +70,7 @@
 namespace kicad {
 
     /// A `.kicad_pcb` document.
-    class Board {
+    class Board : public KiCadFile {
     public:
         /// A new, empty board at the current format version.
         Board();
@@ -152,19 +153,6 @@ namespace kicad {
 
         void setEmbeddedFiles(std::vector<EmbeddedFileEntry> value) { _embeddedFiles = std::move(value); }
 
-        /// Comments outside the `kicad_pcb` list.
-        [[nodiscard]] const std::vector<Comment>& leadingComments() const noexcept { return _leadingComments; }
-
-        [[nodiscard]] std::vector<Comment>& leadingComments() noexcept { return _leadingComments; }
-
-        void setLeadingComments(std::vector<Comment> value) { _leadingComments = std::move(value); }
-
-        [[nodiscard]] const std::vector<Comment>& trailingComments() const noexcept { return _trailingComments; }
-
-        [[nodiscard]] std::vector<Comment>& trailingComments() noexcept { return _trailingComments; }
-
-        void setTrailingComments(std::vector<Comment> value) { _trailingComments = std::move(value); }
-
         // --- reading and writing --------------------------------------------------
         //
         // Reading accepts format versions up to board::versions::newestReadable and
@@ -213,8 +201,6 @@ namespace kicad {
         std::vector<board::Item> _items;
         std::optional<bool> _embeddedFonts;
         std::vector<EmbeddedFileEntry> _embeddedFiles;
-        std::vector<Comment> _leadingComments;
-        std::vector<Comment> _trailingComments;
 
         friend struct detail::DocumentAccess;
     };

@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "kicad/KiCadFile.hpp"
 #include "kicad/Symbol.hpp"
 #include "kicad/Unrecognized.hpp"
 #include "kicad/common.hpp"
@@ -48,7 +49,7 @@ namespace kicad {
     [[nodiscard]] bool isCanonicalSymbolName(std::string_view name) noexcept;
 
     /// A `.kicad_sym` document.
-    class SymbolLibrary {
+    class SymbolLibrary : public KiCadFile {
     public:
         /// A new, empty library at the current format version.
         SymbolLibrary();
@@ -84,18 +85,6 @@ namespace kicad {
         [[nodiscard]] std::vector<Error>& upgradeBlockers() noexcept { return _upgradeBlockers; }
 
         void setUpgradeBlockers(std::vector<Error> value) { _upgradeBlockers = std::move(value); }
-
-        [[nodiscard]] const std::vector<Comment>& leadingComments() const noexcept { return _leadingComments; }
-
-        [[nodiscard]] std::vector<Comment>& leadingComments() noexcept { return _leadingComments; }
-
-        void setLeadingComments(std::vector<Comment> value) { _leadingComments = std::move(value); }
-
-        [[nodiscard]] const std::vector<Comment>& trailingComments() const noexcept { return _trailingComments; }
-
-        [[nodiscard]] std::vector<Comment>& trailingComments() noexcept { return _trailingComments; }
-
-        void setTrailingComments(std::vector<Comment> value) { _trailingComments = std::move(value); }
 
         /// The typed symbol with this name, or nullptr.
         [[nodiscard]] const Symbol* find(std::string_view name) const;
@@ -157,8 +146,6 @@ namespace kicad {
         std::optional<Generator> _generator;
         std::vector<symbolLibrary::Entry> _symbols;
         std::vector<Error> _upgradeBlockers;
-        std::vector<Comment> _leadingComments;
-        std::vector<Comment> _trailingComments;
 
         symbolLibrary::Legacy _legacyFields;
 

@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "kicad/KiCadFile.hpp"
 #include "kicad/Symbol.hpp"
 #include "kicad/Unrecognized.hpp"
 #include "kicad/common.hpp"
@@ -45,7 +46,7 @@
 namespace kicad {
 
     /// A `.kicad_sch` document.
-    class Schematic {
+    class Schematic : public KiCadFile {
     public:
         /// A new, empty schematic at the current format version, with a fresh
         /// root UUID.
@@ -130,18 +131,6 @@ namespace kicad {
 
         void setUpgradeBlockers(std::vector<Error> value) { _upgradeBlockers = std::move(value); }
 
-        [[nodiscard]] const std::vector<Comment>& leadingComments() const noexcept { return _leadingComments; }
-
-        [[nodiscard]] std::vector<Comment>& leadingComments() noexcept { return _leadingComments; }
-
-        void setLeadingComments(std::vector<Comment> value) { _leadingComments = std::move(value); }
-
-        [[nodiscard]] const std::vector<Comment>& trailingComments() const noexcept { return _trailingComments; }
-
-        [[nodiscard]] std::vector<Comment>& trailingComments() noexcept { return _trailingComments; }
-
-        void setTrailingComments(std::vector<Comment> value) { _trailingComments = std::move(value); }
-
         /// Members kept only for older files: read and written back as the
         /// format requires, but not to be created by new code.  The leading
         /// underscore marks them as legacy.
@@ -186,8 +175,6 @@ namespace kicad {
         std::optional<bool> _embeddedFonts;
         std::vector<EmbeddedFileEntry> _embeddedFiles;
         std::vector<Error> _upgradeBlockers;
-        std::vector<Comment> _leadingComments;
-        std::vector<Comment> _trailingComments;
 
         schematic::Legacy _legacyFields;
 

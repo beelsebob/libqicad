@@ -9,6 +9,7 @@
 #include "kicad/Footprint.hpp"
 #include "kicad/FootprintLibrary.hpp"
 #include "kicad/Jobset.hpp"
+#include "kicad/KiCadFile.hpp"
 #include "kicad/LibraryTable.hpp"
 #include "kicad/LocalState.hpp"
 #include "kicad/Project.hpp"
