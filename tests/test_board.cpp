@@ -287,7 +287,7 @@ TEST_CASE("board: a 2020 board converts page, module, legacy arcs and widths") {
     CHECK(out->find("(paper \"A4\")") != std::string::npos);
     CHECK(out->find("(angle") == std::string::npos);
     CHECK(out->find("(mid 0.707107 0.707107)") != std::string::npos);
-    CHECK(out->find("(stroke (width 0.1) (type solid))") != std::string::npos);
+    CHECK(test::flat(*out).find("(stroke (width 0.1) (type solid))") != std::string::npos);
     // The width rule ends before 20211229, and a legacy graphic cannot have both.
     const auto before = kicad::parse_board(board("(gr_line (start 0 0) (end 1 0) (width 0.2))", "20211228"));
     REQUIRE_OK(before);
@@ -370,7 +370,7 @@ TEST_CASE("board: footprints are written with at placement in its frame") {
     CHECK(text->find("(at 10 20 90)") != std::string::npos);
     CHECK(text->find("(at 1 0 120)") != std::string::npos);  // text angles become absolute
     CHECK(text->find("(at 0 0 90)") != std::string::npos);
-    CHECK(text->find("(xy 10 21) (xy 9 21) (xy 9 20)") != std::string::npos); // zone in board coordinates
+    CHECK(test::flat(*text).find("(xy 10 21) (xy 9 21) (xy 9 20)") != std::string::npos); // zone in board coordinates
     CHECK(text->find("(version 20260616)") == std::string::npos);            // the board version governs
     // Reading it back gives the same footprint (its own version aside).
     const auto reread = kicad::parse_board(*text);
@@ -510,8 +510,8 @@ TEST_CASE("board: legacy text boxes stay in their frame") {
     const auto out = kicad::serialize_board(*b);
     REQUIRE_OK(out);
     CHECK(out->find("(at 5 5 90)") != std::string::npos);
-    CHECK(out->find("(fp_text_box \"x\" (start 0 0) (end 1 1))") != std::string::npos);
-    CHECK(out->find("(point (at 6 5)") != std::string::npos);
+    CHECK(test::flat(*out).find("(fp_text_box \"x\" (start 0 0) (end 1 1))") != std::string::npos);
+    CHECK(test::flat(*out).find("(point (at 6 5)") != std::string::npos);
     CHECK(out->find("(version 20250101)") == std::string::npos);
     const auto reread = kicad::parse_board(*out);
     REQUIRE_OK(reread);
@@ -540,16 +540,16 @@ TEST_CASE("board: legacy zone outlines with arcs, and unknown outline records") 
     // Every point of an arc record gets the full inverse transform...
     CHECK((std::get<kicad::Point>(zones[0].polygons[0].pts[0]) == kicad::Point{0, -1}));
     const auto arc = std::get<kicad::sexpr::Node>(zones[0].polygons[0].pts[1]).list();
-    CHECK(kicad::sexpr::write({kicad::sexpr::Node(arc)}).value_or("") ==
-          "(arc (start 0 -1) (mid 1 -2) (end 2 0))\n");
+    CHECK(test::flat(kicad::sexpr::write({kicad::sexpr::Node(arc)}).value_or("")) ==
+          "(arc (start 0 -1) (mid 1 -2) (end 2 0))");
     // ...but an unknown record keeps its zone as read, under the placement.
     CHECK((std::get<kicad::Point>(zones[1].polygons[0].pts[0]) == kicad::Point{6, 5}));
     REQUIRE(fp.unresolved_frame.has_value());
     // Written with that placement, both come back as read.
     const auto out = kicad::serialize_board(*b);
     REQUIRE_OK(out);
-    CHECK(out->find("(xy 6 5) (arc (start 6 5) (mid 7 6) (end 5 7))") != std::string::npos);
-    CHECK(out->find("(xy 6 5) (bezier (xy 1 1))") != std::string::npos);
+    CHECK(test::flat(*out).find("(xy 6 5) (arc (start 6 5) (mid 7 6) (end 5 7))") != std::string::npos);
+    CHECK(test::flat(*out).find("(xy 6 5) (bezier (xy 1 1))") != std::string::npos);
     // Moved, the unknown record cannot follow.
     auto moved = *b;
     std::get<kicad::Footprint>(moved.items.at(0)).transform->rotate = 0;
@@ -634,7 +634,8 @@ TEST_CASE("board: bold stroke-font thickness from 20260826") {
     const auto out = kicad::serialize_board(*b, kicad::WriteOptions{.allow_version_downgrade = true});
     REQUIRE_OK(out);
     CHECK(out->find("(thickness 0.24)") != std::string::npos);
-    CHECK(out->find("(face \"Arial\") (size 1 1) (thickness 0.15)") != std::string::npos); // not a stroke font
+    // Not a stroke font.
+    CHECK(test::flat(*out).find("(face \"Arial\") (size 1 1) (thickness 0.15)") != std::string::npos);
     // Before the milestone the thickness is already the rendered width.
     const auto old = kicad::parse_board(board(text, "20260206"));
     REQUIRE_OK(old);
@@ -693,7 +694,7 @@ TEST_CASE("board: format versions") {
         kicad::serialize_board(lenient->value, kicad::WriteOptions{.allow_version_downgrade = true});
     REQUIRE_OK(downgraded);
     CHECK(downgraded->find("(version 20260206)") != std::string::npos);
-    CHECK(downgraded->find("(future (x 1))") != std::string::npos);
+    CHECK(test::flat(*downgraded).find("(future (x 1))") != std::string::npos);
 }
 
 TEST_CASE("board: vertical bar rule from 20240706") {
@@ -778,7 +779,7 @@ TEST_CASE("board: unknown forms and members are preserved") {
     REQUIRE_OK(out);
     for (const std::string_view kept : std::initializer_list<std::string_view>{"(future_member 1 2)", "(shiny yes)", "(fill_segments", "(arc (start 0 0) (mid 1 1)",
                              "(dimension (type aligned)", "(future_top_level (anything \"here\"))"}) {
-        CHECK(out->find(kept) != std::string::npos);
+        CHECK(test::flat(*out).find(kept) != std::string::npos);
     }
 }
 
@@ -835,7 +836,7 @@ TEST_CASE("board: building a board from code") {
     REQUIRE_OK(text);
     CHECK(text->find("(generator \"kicad_rw\")") != std::string::npos);
     CHECK(text->find("(0 \"F.Cu\" signal)") != std::string::npos);
-    CHECK(text->find("(via micro (at 10 0)") != std::string::npos);
+    CHECK(test::flat(*text).find("(via micro (at 10 0)") != std::string::npos);
     const auto reread = kicad::parse_board(*text);
     REQUIRE_OK(reread);
     CHECK(*reread == b);

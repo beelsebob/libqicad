@@ -126,10 +126,15 @@ struct ParseOptions {
 /// Shortest decimal (never exponent) form that reads back as `value`.
 [[nodiscard]] std::string format_number(double value);
 
+/// The layout is structurally readable: a list that contains child lists (or
+/// comments) puts each child list on its own indented line, with the atoms
+/// before its first child list on the head line.  A leaf list (atoms only)
+/// stays on one line when that fits in `line_width` columns or it has a
+/// single atom; otherwise each atom is on its own line.
 struct WriteStyle {
     /// Spaces per nesting level; -1 writes each top-level node on one line.
     int indent = 2;
-    /// A list whose one-line form fits in this many columns stays on one line.
+    /// The widest line a leaf list may take up before it is broken.
     std::size_t line_width = 100;
 };
 

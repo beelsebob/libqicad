@@ -16,7 +16,9 @@
 #include <utility>
 #include <vector>
 
+#include "detail/board.hpp"
 #include "detail/files.hpp"
+#include "detail/layout.hpp"
 #include "detail/paths.hpp"
 #include "detail/reader.hpp"
 #include "detail/unicode.hpp"
@@ -411,11 +413,14 @@ Result<BlockFiles> serialize_block(const fs::path& target, std::string_view name
 }
 
 /// Write the block's files into the existing directory `target`, each one
-/// atomically, and remove a payload file the block does not have.
-Result<void> update_block(const fs::path& target, std::string_view name, const BlockFiles& files,
-                          bool allow_downgrade) {
+/// atomically and keeping the layout of the file it replaces, and remove a
+/// payload file the block does not have.
+Result<void> update_block(const fs::path& target, std::string_view name, BlockFiles files,
+                          const WriteOptions& options) {
+    const bool allow_downgrade = options.allow_version_downgrade;
     const fs::path schematic = block_file(target, name, schematic_extension);
     const fs::path board = block_file(target, name, board_extension);
+    const fs::path metadata = block_file(target, name, metadata_extension);
     // Every file that is replaced or removed is checked before any is touched.
     if (auto error = existing_sexpr_version_problem(schematic, "kicad_sch", sch_versions::current, "schematic",
                                                     allow_downgrade)) {
@@ -438,13 +443,27 @@ Result<void> update_block(const fs::path& target, std::string_view name, const B
         }
         return {};
     };
+    if (files.schematic) {
+        files.schematic = layout::preserving_text(
+            schematic, std::move(*files.schematic), options, layout::sexpr_syntax(),
+            layout::lenient_reader([](std::string_view t, const ReadOptions& o) { return parse_schematic(t, o); }));
+    }
+    if (files.board) {
+        files.board = layout::preserving_text(
+            board, std::move(*files.board), options, layout::sexpr_syntax(pcb::parse_options, true),
+            layout::lenient_reader([](std::string_view t, const ReadOptions& o) { return parse_board(t, o); }));
+    }
+    files.metadata = layout::preserving_text(metadata, std::move(files.metadata), options, layout::json_syntax(false),
+                                             layout::lenient_reader([](std::string_view t, const ReadOptions& o) {
+                                                 return parse_design_block_metadata(t, o);
+                                             }));
     if (auto written = put(schematic, files.schematic); !written) {
         return written;
     }
     if (auto written = put(board, files.board); !written) {
         return written;
     }
-    return write_file_atomically(block_file(target, name, metadata_extension), files.metadata);
+    return write_file_atomically(metadata, files.metadata);
 }
 
 /// Write the block into a staging directory, then rename it to `target`.
@@ -840,7 +859,7 @@ Result<void> write_design_block(const fs::path& directory, std::string_view name
     if (!fs::is_directory(target, ec)) {
         return std::unexpected(Error{ErrorCode::IoError, quoted(target) + ": exists and is not a directory"});
     }
-    return update_block(target, name, *files, options.allow_version_downgrade);
+    return update_block(target, name, std::move(*files), options);
 }
 
 Result<void> delete_design_block(const fs::path& directory, std::string_view name, bool remove_unrelated) {

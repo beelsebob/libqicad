@@ -9,6 +9,9 @@ This is a settings format.  It does not contain the schematic, board geometry,
 footprints, symbols, or project-local symbol/footprint tables.  Those live in
 their respective sibling files.
 
+Shared terminology for strict reading, lossless preservation, JSON encoding,
+versions, and extension data is defined in [KiCad File-Format Conventions](KiCad%20File-Format%20Conventions.md).
+
 ## Conventions
 
 The files are UTF-8 JSON documents.  JSON comments are accepted by KiCad's

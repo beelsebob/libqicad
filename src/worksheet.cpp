@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "detail/files.hpp"
+#include "detail/layout.hpp"
 #include "detail/paths.hpp"
 #include "detail/image_resolution.hpp"
 #include "detail/sexpr_bind.hpp"
@@ -1109,7 +1110,11 @@ Result<void> write_worksheet(const std::filesystem::path& path, const Worksheet&
                                                       existing_version)) {
         return std::unexpected(*error);
     }
-    return detail::write_file_atomically(path, *text);
+    // An ordinary save keeps the existing file's layout.
+    const std::string written = detail::layout::preserving_text(
+        path, std::move(*text), options, detail::layout::sexpr_syntax(),
+        detail::layout::lenient_reader([](std::string_view t, const ReadOptions& o) { return parse_worksheet(t, o); }));
+    return detail::write_file_atomically(path, written);
 }
 
 std::vector<Error> validate_worksheet(const Worksheet& worksheet) {

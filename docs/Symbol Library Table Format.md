@@ -1,5 +1,7 @@
 # KiCad Symbol Library Table Format
 
+Use the version-control-friendly writing policy in [KiCad File-Format Conventions](KiCad%20File-Format%20Conventions.md).
+
 ## Scope
 
 The file named sym-lib-table is a symbol-library table. Its complete shared

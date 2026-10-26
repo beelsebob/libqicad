@@ -15,6 +15,9 @@ string, and credentials are outside this format.
 The current schema version is 1. Schema version 0 is accepted as historical
 input and is upgraded as described in [Version migration](#version-migration).
 
+Shared terminology for strict reading, lossless preservation, JSON encoding,
+versions, and extension data is defined in [KiCad File-Format Conventions](KiCad%20File-Format%20Conventions.md).
+
 ## JSON conventions
 
 The file is a JSON object encoded as UTF-8. JSON whitespace and JSON string

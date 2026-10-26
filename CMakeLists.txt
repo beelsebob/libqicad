@@ -47,6 +47,7 @@ add_library(kicad_rw
     src/library_table.cpp
     src/detail/files.cpp
     src/detail/image_resolution.cpp
+    src/detail/layout.cpp
     src/detail/reader.cpp
     src/detail/unicode.cpp
     src/detail/writer.cpp
@@ -193,7 +194,7 @@ if(KICAD_RW_BUILD_TESTS)
                              "type: \"Table\" \\(nested table\\)")
         add_test(NAME kicad_show_fp_lib_table_normalized COMMAND kicad_show --normalized ${fp_table_fixture})
         set_tests_properties(kicad_show_fp_lib_table_normalized PROPERTIES PASS_REGULAR_EXPRESSION
-                             "\\(name \"Connectors\"\\) \\(type \"KiCad\"\\)")
+                             "\\(name \"Connectors\"\\)\n +\\(type \"KiCad\"\\)")
         set(sym_table_fixture ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/sym-lib-table)
         add_test(NAME kicad_rw_tool_lib_tables COMMAND kicad_rw_tool validate ${fp_table_fixture} ${sym_table_fixture})
         add_test(NAME kicad_show_sym_lib_table COMMAND kicad_show ${sym_table_fixture})

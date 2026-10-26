@@ -1,5 +1,7 @@
 # KiCad Footprint Library Table Format
 
+Use the version-control-friendly writing policy in [KiCad File-Format Conventions](KiCad%20File-Format%20Conventions.md).
+
 ## Scope
 
 The file named fp-lib-table is a footprint-library table. Its complete shared

@@ -174,11 +174,11 @@ TEST_CASE("footprint: lossless round trip") {
     REQUIRE_OK(text);
     CHECK(text->starts_with("# Hand-written"));
     CHECK(text->find(current_version) != std::string::npos);
-    CHECK(text->find("(jumper_pad_groups (\"3\" \"4\") (\"A\" \"B\"))") != std::string::npos);
+    CHECK(test::flat(*text).find("(jumper_pad_groups (\"3\" \"4\") (\"A\" \"B\"))") != std::string::npos);
     CHECK(text->find("(property pad_prop_heatsink)") != std::string::npos);
     CHECK(text->find("(thermal_bridge_width 0.5)") != std::string::npos);
     CHECK(text->find("thermal_width") == std::string::npos);
-    CHECK(text->find("(front_post_machining countersink (size 2) (angle 90))") != std::string::npos);
+    CHECK(test::flat(*text).find("(front_post_machining countersink (size 2) (angle 90))") != std::string::npos);
     CHECK(text->find("(data | KLUv/QBY |)") != std::string::npos);
     const auto reread = kicad::parse_footprint(*text);
     REQUIRE_OK(reread);
@@ -461,10 +461,11 @@ TEST_CASE("footprint: cached fills map arc records too") {
     CHECK(!file->footprint.unresolved_frame);
     const auto zone = all_of<kicad::Zone>(file->footprint.items).at(0);
     const auto arc = std::get<kicad::sexpr::Node>(zone.filled_polygons.at(0).pts.at(1)).list();
-    CHECK(kicad::sexpr::write({kicad::sexpr::Node(arc)}).value_or("") == "(arc (start 0 -1) (mid 1 0) (end 0 1))\n");
+    CHECK(test::flat(kicad::sexpr::write({kicad::sexpr::Node(arc)}).value_or("")) ==
+          "(arc (start 0 -1) (mid 1 0) (end 0 1))");
     const auto text = kicad::serialize_footprint(*file, keep_instance);
     REQUIRE_OK(text);
-    CHECK(text->find("(arc (start 6 5) (mid 5 6) (end 4 5))") != std::string::npos);
+    CHECK(test::flat(*text).find("(arc (start 6 5) (mid 5 6) (end 4 5))") != std::string::npos);
 }
 
 TEST_CASE("footprint: typed 3D bodies are kept verbatim") {
@@ -513,7 +514,7 @@ TEST_CASE("footprint: legacy model offsets are inches") {
     CHECK(!models[0].scale);
     const auto text = kicad::serialize_footprint(*file);
     REQUIRE_OK(text);
-    CHECK(text->find("(offset (xyz 25.4 0 -12.7))") != std::string::npos);
+    CHECK(test::flat(*text).find("(offset (xyz 25.4 0 -12.7))") != std::string::npos);
     CHECK(text->find("(at ") == std::string::npos);
 }
 
@@ -528,7 +529,7 @@ TEST_CASE("footprint: hide inside effects moves to the text") {
     CHECK_EQ(*texts[1].attributes.hide, true); // agreeing duplicates are fine
     const auto text = kicad::serialize_footprint(*file);
     REQUIRE_OK(text);
-    CHECK(text->find("(effects (font (size 1 1)))") != std::string::npos);
+    CHECK(test::flat(*text).find("(effects (font (size 1 1)))") != std::string::npos);
     CHECK(text->find("(hide yes)") != std::string::npos);
 
     // Contradictory duplicates: strict reading refuses them; leniently the
@@ -629,7 +630,7 @@ TEST_CASE("footprint: board footprints share the new members") {
     CHECK(((*fps[0].jumper_pad_groups)[0] == kicad::StringList{"1", "2"}));
     const auto text = kicad::serialize_board(*board);
     REQUIRE_OK(text);
-    CHECK(text->find("(jumper_pad_groups (\"1\" \"2\"))") != std::string::npos);
+    CHECK(test::flat(*text).find("(jumper_pad_groups (\"1\" \"2\"))") != std::string::npos);
 }
 
 TEST_CASE("footprint: files") {

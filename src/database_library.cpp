@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "detail/files.hpp"
+#include "detail/layout.hpp"
 #include "detail/paths.hpp"
 #include "detail/reader.hpp"
 #include "detail/writer.hpp"
@@ -565,7 +566,11 @@ Result<void> write_database_library(const std::filesystem::path& path, const Dat
                                                       existing_version)) {
         return std::unexpected(*error);
     }
-    return write_file_atomically(path, *text);
+    // An ordinary save keeps the existing file's layout.
+    const std::string written = detail::layout::preserving_text(
+        path, std::move(*text), options, detail::layout::json_syntax(true),
+        detail::layout::lenient_reader([](std::string_view t, const ReadOptions& o) { return parse_database_library(t, o); }));
+    return write_file_atomically(path, written);
 }
 
 std::vector<Error> validate_database_library(const DatabaseLibrary& library) {

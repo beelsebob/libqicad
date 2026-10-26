@@ -233,7 +233,7 @@ TEST_CASE("schematic: round trip is lossless") {
           std::string_view("(data iVBORw0KGgo AAAANSUhEUg==)"), std::string_view("(variant (name \"Lite\") (dnp yes))"),
           std::string_view("(data | KLUv/QBYaQAA AAAA |)"), std::string_view("(type hologram)"),
           std::string_view("(custom_property \"bus\" \"I2C\")")}) {
-        CHECK(text->find(piece) != std::string::npos);
+        CHECK(test::flat(*text).find(piece) != std::string::npos);
     }
 }
 
@@ -839,5 +839,5 @@ TEST_CASE("schematic: effects hide and href") {
     CHECK_EQ(e.extra.size(), 1U); // `hyperlink` is not a schematic spelling: kept as unknown
     const auto text = kicad::serialize_schematic(*s);
     REQUIRE_OK(text);
-    CHECK(text->find("(hide yes) (href \"https://example.com\")") != std::string::npos);
+    CHECK(test::flat(*text).find("(hide yes) (href \"https://example.com\")") != std::string::npos);
 }

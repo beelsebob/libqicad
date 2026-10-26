@@ -8,6 +8,9 @@ record is also used, with additional board-instance data, inside a
 `.kicad_pcb` board file.  This document specifies the library-file form and
 identifies the members that are meaningful only on a board instance.
 
+Shared terminology for strict reading, lossless preservation, versions, UUIDs,
+and text markup is defined in [KiCad File-Format Conventions](KiCad%20File-Format%20Conventions.md).
+
 The version is a format date, not a KiCad release number. Footprints and
 boards use the same date-based version sequence and the same version-gated
 compatibility rules. A footprint has its own `version` member; when it is

@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "detail/files.hpp"
+#include "detail/layout.hpp"
 #include "detail/paths.hpp"
 #include "detail/reader.hpp"
 #include "kicad/io.hpp"
@@ -237,6 +238,9 @@ struct Token {
     std::string text; ///< decoded text of an atom
     bool quoted = false;
     Position position{};
+    /// The token's bytes: [begin, end).
+    std::size_t begin = 0;
+    std::size_t end = 0;
 };
 
 class Lexer {
@@ -249,6 +253,16 @@ public:
         }
         Token token;
         token.position = position_;
+        token.begin = i_;
+        auto done = next_token(token);
+        if (done) {
+            done->end = i_;
+        }
+        return done;
+    }
+
+private:
+    Result<Token> next_token(Token& token) {
         if (i_ == text_.size()) {
             return token;
         }
@@ -292,7 +306,6 @@ public:
         }
     }
 
-private:
     static bool is_space(char c) noexcept { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
 
     void advance() {
@@ -705,28 +718,29 @@ Result<std::string> serialize_library_table(const LibraryTable& table, const Wri
     }
     std::string text = "(" + std::string(root_record(table.kind)) + "\n";
     text += "  (version " + std::to_string(lib_table_versions::current) + ")\n";
+    // One row member per line, so that an edit to a row changes only its line.
     for (const auto& row : table.rows) {
-        text += "  (lib";
+        text += "  (lib\n";
         if (row.name) {
-            text += " (name " + quote(*row.name) + ")";
+            text += "    (name " + quote(*row.name) + ")\n";
         }
         if (row.type) {
-            text += " (type " + quote(canonical_library_type(table.kind, *row.type)) + ")";
+            text += "    (type " + quote(canonical_library_type(table.kind, *row.type)) + ")\n";
         }
         if (row.uri) {
             std::string uri = *row.uri;
             std::ranges::replace(uri, '\\', '/');
-            text += " (uri " + quote(uri) + ")";
+            text += "    (uri " + quote(uri) + ")\n";
         }
-        text += " (options " + quote(row.options) + ")";
-        text += " (descr " + quote(row.description) + ")";
+        text += "    (options " + quote(row.options) + ")\n";
+        text += "    (descr " + quote(row.description) + ")\n";
         if (row.disabled) {
-            text += " (disabled)";
+            text += "    (disabled)\n";
         }
         if (row.hidden) {
-            text += " (hidden)";
+            text += "    (hidden)\n";
         }
-        text += ")\n";
+        text += "  )\n";
     }
     text += ")\n";
     return text;
@@ -746,7 +760,11 @@ Result<void> write_library_table(const std::filesystem::path& path, const Librar
                                                       options.allow_version_downgrade, existing_version)) {
         return std::unexpected(*error);
     }
-    return detail::write_file_atomically(path, *text);
+    // An ordinary save keeps the existing file's layout.
+    const std::string written = detail::layout::preserving_text(
+        path, std::move(*text), options, detail::layout::library_table_syntax(),
+        detail::layout::lenient_reader([kind = table.kind](std::string_view t, const ReadOptions& o) { return parse_library_table(t, kind, o); }));
+    return detail::write_file_atomically(path, written);
 }
 
 std::vector<Error> validate_library_table(const LibraryTable& table) {
@@ -924,3 +942,76 @@ Result<ReadResult<ResolvedLibraries>> resolve_library_tables(LibraryTableKind ki
 }
 
 } // namespace kicad
+
+namespace kicad::detail::layout {
+
+std::optional<SpanNode> library_table_spans(std::string_view text) {
+    if (!is_valid_utf8(text)) {
+        return std::nullopt;
+    }
+    Lexer lexer(text);
+    std::vector<SpanNode> stack(1);
+    stack.back().kind = Kind::Container;
+    stack.back().key = "#document";
+    bool expect_head = false;
+    while (true) {
+        auto token = lexer.next();
+        if (!token) {
+            return std::nullopt;
+        }
+        if (token->kind == Token::Kind::End) {
+            break;
+        }
+        if (token->kind == Token::Kind::Open) {
+            SpanNode list;
+            list.kind = Kind::Container;
+            list.begin = token->begin;
+            list.open_end = token->end;
+            list.key = list.group = "(";
+            stack.push_back(std::move(list));
+            expect_head = true;
+            continue;
+        }
+        const bool head = std::exchange(expect_head, false);
+        if (token->kind == Token::Kind::Close) {
+            if (stack.size() < 2) {
+                return std::nullopt;
+            }
+            SpanNode done = std::move(stack.back());
+            stack.pop_back();
+            done.close_begin = token->begin;
+            done.end = token->end;
+            stack.back().children.push_back(std::move(done));
+            continue;
+        }
+        if (stack.size() < 2) {
+            return std::nullopt; // an atom outside the table
+        }
+        if (head && !token->quoted) {
+            stack.back().open_end = token->end;
+            stack.back().key = stack.back().group = "(" + token->text;
+            continue;
+        }
+        SpanNode atom;
+        atom.begin = token->begin;
+        atom.end = token->end;
+        atom.key = (token->quoted ? "\"" : "") + token->text;
+        atom.group = "#atom";
+        double value = 0;
+        if (!token->quoted && sexpr::is_number(token->text)) {
+            const auto [ptr, ec] = std::from_chars(token->text.data(), token->text.data() + token->text.size(), value);
+            if (ec == std::errc{} && ptr == token->text.data() + token->text.size()) {
+                atom.number = value; // compared by value, whatever the spelling
+                atom.key = "n";
+            }
+        }
+        stack.back().children.push_back(std::move(atom));
+    }
+    if (stack.size() != 1) {
+        return std::nullopt;
+    }
+    stack.front().end = stack.front().close_begin = text.size();
+    return std::move(stack.front());
+}
+
+} // namespace kicad::detail::layout

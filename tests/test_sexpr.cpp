@@ -134,6 +134,45 @@ TEST_CASE("sexpr: writer layout keeps comments and never starts a line with an a
     CHECK(text->find("\n  #x") == std::string::npos);
 }
 
+TEST_CASE("sexpr: writer layout is structurally readable") {
+    const auto write = [](std::string_view source, kicad::sexpr::WriteStyle style = {}) {
+        const auto nodes = kicad::sexpr::parse(source);
+        REQUIRE_OK(nodes);
+        const auto text = kicad::sexpr::write(*nodes, style);
+        REQUIRE_OK(text);
+        const auto reread = kicad::sexpr::parse(*text);
+        REQUIRE_OK(reread);
+        CHECK(*reread == *nodes);
+        return *text;
+    };
+    // Leaves stay on one line; each child list gets its own line, however
+    // short the whole would be, and the atoms before the first child list
+    // stay on the head line.
+    CHECK_EQ(write("(property \"Value\" \"10k\" (at 1 2 0) (effects (font (size 1 1)) (hide yes)))"),
+             std::string("(property \"Value\" \"10k\"\n"
+                         "  (at 1 2 0)\n"
+                         "  (effects\n"
+                         "    (font\n"
+                         "      (size 1 1)\n"
+                         "    )\n"
+                         "    (hide yes)\n"
+                         "  )\n"
+                         ")\n"));
+    // Geometry points are one per line; flags after a child list too.
+    CHECK_EQ(write("(pts (xy 0 0) (xy 1 0))"), std::string("(pts\n  (xy 0 0)\n  (xy 1 0)\n)\n"));
+    CHECK_EQ(write("(font (size 1 1) bold italic)"), std::string("(font\n  (size 1 1)\n  bold\n  italic\n)\n"));
+    // A leaf too wide for a line has one atom per line (encoded chunks, long
+    // lists of references); a single atom is never broken from its head.
+    const std::string chunk(60, 'A');
+    CHECK_EQ(write("(data \"" + chunk + "\" \"" + chunk + "\")"),
+             "(data\n  \"" + chunk + "\"\n  \"" + chunk + "\"\n)\n");
+    const std::string long_text(120, 'x');
+    CHECK_EQ(write("(text \"" + long_text + "\")"), "(text \"" + long_text + "\")\n");
+    // Compact output is still one line per top-level node.
+    CHECK_EQ(write("(a (b 1) (c (d 2)))", kicad::sexpr::WriteStyle{.indent = -1}),
+             std::string("(a (b 1) (c (d 2)))\n"));
+}
+
 TEST_CASE("sexpr: writer rejects unrepresentable atoms") {
     kicad::sexpr::List l("s");
     l.symbol("has space");

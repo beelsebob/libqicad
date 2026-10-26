@@ -5,6 +5,9 @@ file whose name ends in `.kicad_pcb`.  It is intended for an independent,
 clean-room reader and writer.  It describes the board document itself, not the
 project settings file or a footprint-library file.
 
+Shared terminology for strict reading, lossless preservation, versions, UUIDs,
+and text markup is defined in [KiCad File-Format Conventions](KiCad%20File-Format%20Conventions.md).
+
 No board element should be discarded merely because an implementation does not
 yet render or edit it.  A reader intended to round-trip boards should retain
 unrecognised forms and unrecognised members of recognised forms.

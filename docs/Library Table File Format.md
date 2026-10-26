@@ -1,5 +1,7 @@
 # KiCad Library Table File Format
 
+Use the version-control-friendly writing policy in [KiCad File-Format Conventions](KiCad%20File-Format%20Conventions.md).
+
 ## Scope
 
 KiCad uses two files with this shared table format:

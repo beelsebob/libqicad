@@ -39,6 +39,34 @@ inline void fail(std::string_view file, int line, std::string_view message) {
     std::cerr << "    " << file << ":" << line << ": " << message << '\n';
 }
 
+/// S-expression text with its layout flattened, to look for structure in
+/// written text whatever its line breaks: each whitespace run outside quoted
+/// strings becomes one space, and none is kept after `(`, before `)` or at
+/// either end.
+inline std::string flat(std::string_view text) {
+    std::string out;
+    bool quoted = false;
+    bool space = false;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (!quoted && (c == ' ' || c == '\t' || c == '\n' || c == '\r')) {
+            space = true;
+            continue;
+        }
+        if (space && !out.empty() && out.back() != '(' && c != ')') {
+            out.push_back(' ');
+        }
+        space = false;
+        out.push_back(c);
+        if (quoted && c == '\\' && i + 1 < text.size()) {
+            out.push_back(text[++i]);
+        } else if (c == '"') {
+            quoted = !quoted;
+        }
+    }
+    return out;
+}
+
 } // namespace test
 
 #define TEST_CONCAT_INNER(a, b) a##b

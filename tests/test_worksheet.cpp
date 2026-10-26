@@ -168,8 +168,8 @@ TEST_CASE("worksheet: canonical round trip") {
     CHECK(contains(text, "(justify center top)"));
     CHECK(contains(text, "(start 0 0 ltcorner)"));
     CHECK(contains(text, "(end 0 0)"));
-    CHECK(contains(text, written_png_data()));
-    CHECK(contains(text, "bold italic"));
+    CHECK(contains(test::flat(text), written_png_data()));
+    CHECK(contains(test::flat(text), "bold italic"));
     const auto again = kicad::parse_worksheet(text);
     REQUIRE_OK(again);
     CHECK(again->setup == parsed->setup);
@@ -199,7 +199,7 @@ TEST_CASE("worksheet: legacy page_layout is converted") {
     CHECK(contains(text, "(version 20231118)"));
     CHECK(contains(text, "(generator \"kicad_rw\")"));
     CHECK(!contains(text, "pngdata"));
-    CHECK(contains(text, written_png_data()));
+    CHECK(contains(test::flat(text), written_png_data()));
     CHECK(contains(text, "\"Date: ${ISSUE_DATE}  Rev: ${REVISION}  %\""));
     // Read back as current text, the variables are not converted again.
     const auto again = kicad::parse_worksheet(text);
@@ -302,7 +302,7 @@ TEST_CASE("worksheet: omitted members are compatibility input") {
     CHECK_EQ(problems.size(), std::size_t{4}); // start, text pos, polygon pos and contours
 
     const std::string text = serialize(*parsed, Validation::Lenient);
-    CHECK(contains(text, "(line (name \"\") (end 1 1))"));
+    CHECK(contains(test::flat(text), "(line (name \"\") (end 1 1))"));
 }
 
 // --- strict reading ----------------------------------------------------------------
@@ -424,7 +424,7 @@ TEST_CASE("worksheet: JPEG bitmaps are compatible input") {
     CHECK_EQ(bitmap.data[1], std::uint8_t{0xD8});
     // Strict writing preserves the encoded bytes rather than transcoding them.
     const std::string text = serialize(*parsed);
-    CHECK(contains(text, "(data \"/9j/4AAQSkZJRgABAQAASABIAAD/"));
+    CHECK(contains(test::flat(text), "(data \"/9j/4AAQSkZJRgABAQAASABIAAD/"));
     const auto again = kicad::parse_worksheet(text);
     REQUIRE_OK(again);
     CHECK(item<kicad::WorksheetBitmap>(*again, 0).data == bitmap.data);
@@ -495,7 +495,7 @@ TEST_CASE("worksheet: lenient reading keeps what it cannot interpret") {
 
     // Kept material is written back leniently and refused strictly.
     const std::string written = serialize(w, Validation::Lenient);
-    CHECK(contains(written, "(circle (center 0 0))"));
+    CHECK(contains(test::flat(written), "(circle (center 0 0))"));
     CHECK(contains(written, "(style dashed)"));
     CHECK(contains(written, "(color 0 0 999 1)"));
     CHECK(!kicad::serialize_worksheet(w));
@@ -554,8 +554,9 @@ TEST_CASE("worksheet: a new worksheet is written canonically") {
     w.items.emplace_back(l);
     const std::string text = serialize(w);
     CHECK(contains(text, "(generator \"kicad_rw\")"));
-    CHECK(contains(text, "(tbtext \"Line one\\nLine \\\"two\\\"\" (name \"\") (pos 5 6 ltcorner) (font (size 2 1)))"));
-    CHECK(contains(text,
+    CHECK(contains(test::flat(text),
+                   "(tbtext \"Line one\\nLine \\\"two\\\"\" (name \"\") (pos 5 6 ltcorner) (font (size 2 1)))"));
+    CHECK(contains(test::flat(text),
                    "(line (name \"edge\") (start 0 0) (end 1.25 -3 rtcorner) (repeat 3) (incry 0.5) (comment \"note\"))"));
     const auto again = kicad::parse_worksheet(text);
     REQUIRE_OK(again);

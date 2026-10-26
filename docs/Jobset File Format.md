@@ -11,6 +11,9 @@ This file is configuration data. It does not embed a board, schematic,
 footprint, or symbol library. A job runner supplies the active project and
 the design files to which a job type applies.
 
+Shared terminology for strict reading, lossless preservation, JSON encoding,
+versions, and extension data is defined in [KiCad File-Format Conventions](KiCad%20File-Format%20Conventions.md).
+
 The current schema version is 1.
 
 ## Top-level object

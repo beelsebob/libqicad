@@ -11,6 +11,7 @@
 #include "detail/board.hpp"
 #include "detail/custom_rules.hpp"
 #include "detail/files.hpp"
+#include "detail/layout.hpp"
 #include "detail/paths.hpp"
 #include "detail/schematic.hpp"
 #include "detail/symbol_library_member.hpp"
@@ -259,7 +260,11 @@ Result<void> write_project(const std::filesystem::path& path, const Project& pro
     if (!text) {
         return std::unexpected(text.error());
     }
-    return write_text_file_atomically(path, *text);
+    // An ordinary save keeps the existing file's layout.
+    const std::string written = detail::layout::preserving_text(
+        path, std::move(*text), options, detail::layout::json_syntax(true),
+        detail::layout::lenient_reader([](std::string_view t, const ReadOptions& o) { return parse_project(t, o); }));
+    return write_text_file_atomically(path, written);
 }
 
 // --- .kicad_prl ------------------------------------------------------------------
@@ -319,7 +324,11 @@ Result<void> write_local_state(const std::filesystem::path& path, const LocalSta
     if (!text) {
         return std::unexpected(text.error());
     }
-    return write_text_file_atomically(path, *text);
+    // An ordinary save keeps the existing file's layout.
+    const std::string written = detail::layout::preserving_text(
+        path, std::move(*text), options, detail::layout::json_syntax(true),
+        detail::layout::lenient_reader([](std::string_view t, const ReadOptions& o) { return parse_local_state(t, o); }));
+    return write_text_file_atomically(path, written);
 }
 
 namespace {
@@ -494,7 +503,11 @@ Result<void> write_board(const std::filesystem::path& path, const Board& board, 
     if (!text) {
         return std::unexpected(text.error());
     }
-    return write_text_file_atomically(path, *text);
+    // An ordinary save keeps the existing file's layout.
+    const std::string written = detail::layout::preserving_text(
+        path, std::move(*text), options, detail::layout::sexpr_syntax(detail::pcb::parse_options, true),
+        detail::layout::lenient_reader([](std::string_view t, const ReadOptions& o) { return parse_board(t, o); }));
+    return write_text_file_atomically(path, written);
 }
 
 std::vector<Error> validate_board(const Board& board) {
@@ -652,7 +665,11 @@ Result<void> write_footprint(const std::filesystem::path& path, const FootprintF
     if (!text) {
         return std::unexpected(text.error());
     }
-    return write_text_file_atomically(path, *text);
+    // An ordinary save keeps the existing file's layout.
+    const std::string written = detail::layout::preserving_text(
+        path, std::move(*text), options, detail::layout::sexpr_syntax(detail::pcb::parse_options, true),
+        detail::layout::lenient_reader([](std::string_view t, const ReadOptions& o) { return parse_footprint(t, o); }));
+    return write_text_file_atomically(path, written);
 }
 
 std::vector<Error> validate_footprint(const FootprintFile& file, const WriteOptions& options) {
@@ -823,7 +840,11 @@ Result<void> write_schematic(const std::filesystem::path& path, const Schematic&
     if (!text) {
         return std::unexpected(text.error());
     }
-    return write_text_file_atomically(path, *text);
+    // An ordinary save keeps the existing file's layout.
+    const std::string written = detail::layout::preserving_text(
+        path, std::move(*text), options, detail::layout::sexpr_syntax(),
+        detail::layout::lenient_reader([](std::string_view t, const ReadOptions& o) { return parse_schematic(t, o); }));
+    return write_text_file_atomically(path, written);
 }
 
 std::vector<Error> validate_schematic(const Schematic& schematic) {
@@ -1076,7 +1097,11 @@ Result<void> write_symbol_library(const std::filesystem::path& path, const Symbo
     if (!text) {
         return std::unexpected(text.error());
     }
-    return write_text_file_atomically(path, *text);
+    // An ordinary save keeps the existing file's layout.
+    const std::string written = detail::layout::preserving_text(
+        path, std::move(*text), options, detail::layout::sexpr_syntax(detail::sch::library_parse_options),
+        detail::layout::lenient_reader([](std::string_view t, const ReadOptions& o) { return parse_symbol_library(t, o); }));
+    return write_text_file_atomically(path, written);
 }
 
 std::vector<Error> validate_symbol_library(const SymbolLibrary& library) {
@@ -1092,6 +1117,13 @@ namespace detail {
 Result<ReadResult<SymbolLibrary>> read_symbol_library_member(const std::filesystem::path& path,
                                                              const ReadOptions& options) {
     return read_library_file(path, options, true);
+}
+
+std::string symbol_library_member_text(const std::filesystem::path& path, std::string canonical,
+                                      const WriteOptions& options) {
+    return layout::preserving_text(
+        path, std::move(canonical), options, layout::sexpr_syntax(sch::library_parse_options),
+        layout::lenient_reader([](std::string_view t, const ReadOptions& o) { return parse_library_text(t, o, true); }));
 }
 
 std::optional<Error> check_symbol_library_overwrite(const std::filesystem::path& path, bool allow_downgrade) {
@@ -1264,7 +1296,11 @@ Result<void> write_custom_rules(const std::filesystem::path& path, const CustomR
     if (!text) {
         return std::unexpected(text.error());
     }
-    return write_text_file_atomically(path, *text);
+    // An ordinary save keeps the existing file's layout.
+    const std::string written = detail::layout::preserving_text(
+        path, std::move(*text), options, detail::layout::sexpr_syntax(detail::dru::parse_options),
+        detail::layout::lenient_reader([](std::string_view t, const ReadOptions& o) { return parse_custom_rules(t, o); }));
+    return write_text_file_atomically(path, written);
 }
 
 std::vector<Error> validate_custom_rules(const CustomRules& rules) {

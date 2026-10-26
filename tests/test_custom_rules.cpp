@@ -718,8 +718,13 @@ TEST_CASE("dru: writer policy") {
     doc.items.emplace_back(r);
     auto text = kicad::serialize_custom_rules(doc);
     REQUIRE_OK(text);
-    CHECK_EQ(*text, std::string("(version 2)\n(rule \"needs \\\"quotes\\\"\" (constraint track_width (min 0.2mm) "
-                                "(max \"(0.2mm + 1mil) * 2\")))\n"));
+    CHECK_EQ(*text, std::string("(version 2)\n"
+                                "(rule \"needs \\\"quotes\\\"\"\n"
+                                "  (constraint track_width\n"
+                                "    (min 0.2mm)\n"
+                                "    (max \"(0.2mm + 1mil) * 2\")\n"
+                                "  )\n"
+                                ")\n"));
     CHECK(kicad::validate_custom_rules(doc).empty());
 
     // Writer-policy violations: refused strictly, listed by validation.

@@ -103,6 +103,13 @@ struct WriteOptions {
     bool allow_version_downgrade = false;
     /// JSON indentation in spaces (0..16), or -1 for compact output.
     int indent = 2;
+    /// Writing over an existing file is version-control friendly by default:
+    /// the file keeps its layout (newline convention, indentation, final
+    /// newline, comments, member and child order, the spelling of unchanged
+    /// values), and only what changed is rewritten.  Set this for an explicit
+    /// reformat: the canonical text (with `indent`) is written instead.  A
+    /// new file, and every serialize_* result, is always canonical.
+    bool normalize = false;
     /// Local-state (.kicad_prl) only: omit the `git` object, which may hold
     /// sensitive local configuration.
     bool omit_git_settings = false;

@@ -213,13 +213,32 @@ TEST_CASE("library table: canonical writing") {
     table.rows.push_back(kicad::LibraryTableRow{.name = "More", .type = "TABLE", .uri = "sub\\fp-lib-table"});
     const auto text = kicad::serialize_library_table(table);
     REQUIRE_OK(text);
+    // One row member per line.
     CHECK_EQ(*text, std::string("(fp_lib_table\n"
                                 "  (version 7)\n"
-                                "  (lib (name \"R\") (type \"KiCad\") (uri \"${KIPRJMOD}/libs/R.pretty\") (options \"\") "
-                                "(descr \"say \\\"hi\\\"\\n\tC:\\\\\") (disabled) (hidden))\n"
-                                "  (lib (name \"Web\") (type \"HTTP\") (uri \"a/b\") (options \"k=v\") (descr \"\"))\n"
-                                "  (lib (name \"More\") (type \"Table\") (uri \"sub/fp-lib-table\") (options \"\") "
-                                "(descr \"\"))\n"
+                                "  (lib\n"
+                                "    (name \"R\")\n"
+                                "    (type \"KiCad\")\n"
+                                "    (uri \"${KIPRJMOD}/libs/R.pretty\")\n"
+                                "    (options \"\")\n"
+                                "    (descr \"say \\\"hi\\\"\\n\tC:\\\\\")\n"
+                                "    (disabled)\n"
+                                "    (hidden)\n"
+                                "  )\n"
+                                "  (lib\n"
+                                "    (name \"Web\")\n"
+                                "    (type \"HTTP\")\n"
+                                "    (uri \"a/b\")\n"
+                                "    (options \"k=v\")\n"
+                                "    (descr \"\")\n"
+                                "  )\n"
+                                "  (lib\n"
+                                "    (name \"More\")\n"
+                                "    (type \"Table\")\n"
+                                "    (uri \"sub/fp-lib-table\")\n"
+                                "    (options \"\")\n"
+                                "    (descr \"\")\n"
+                                "  )\n"
                                 ")\n"));
     const auto reread = kicad::parse_library_table(*text, LibraryTableKind::Footprint);
     REQUIRE_OK(reread);
@@ -234,7 +253,7 @@ TEST_CASE("library table: canonical writing") {
     const auto symbol_text = kicad::serialize_library_table(symbols);
     REQUIRE_OK(symbol_text);
     CHECK(symbol_text->starts_with("(sym_lib_table\n"));
-    CHECK(symbol_text->find("(type \"kicad\") (uri \"x/y.kicad_sym\")") != std::string::npos);
+    CHECK(test::flat(*symbol_text).find("(type \"kicad\") (uri \"x/y.kicad_sym\")") != std::string::npos);
 }
 
 TEST_CASE("library table: round trip keeps rows") {
@@ -265,7 +284,7 @@ TEST_CASE("library table: strict and lenient writing") {
     CHECK(strict.error().code == ErrorCode::MissingRequiredField);
     const auto partial = kicad::serialize_library_table(table, lenient);
     REQUIRE_OK(partial);
-    CHECK(partial->find("(lib (type \"KiCad\")") != std::string::npos);
+    CHECK(test::flat(*partial).find("(lib (type \"KiCad\")") != std::string::npos);
 
     table.rows[0] = kicad::LibraryTableRow{.name = "A", .type = "KiCad", .uri = "x"};
     table.rows.push_back(table.rows[0]);
@@ -299,7 +318,11 @@ TEST_CASE("library table: newer versions are not downgraded silently") {
     REQUIRE(!written);
     CHECK(written.error().code == ErrorCode::UnsupportedVersion);
     CHECK_EQ(read_file(path), std::string("(sym_lib_table (version 9))"));
+    // The downgrade is an edit of the existing file, which keeps its layout...
     REQUIRE_OK(kicad::write_library_table(path, table, kicad::WriteOptions{.allow_version_downgrade = true}));
+    CHECK_EQ(read_file(path), std::string("(sym_lib_table (version 7))"));
+    // ...unless a reformat is asked for.
+    REQUIRE_OK(kicad::write_library_table(path, table, kicad::WriteOptions{.normalize = true}));
     CHECK_EQ(read_file(path), std::string("(sym_lib_table\n  (version 7)\n)\n"));
 }
 

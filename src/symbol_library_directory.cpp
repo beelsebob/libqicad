@@ -478,7 +478,9 @@ Result<void> write_symbol_library_directory(const fs::path& directory, const Sym
                                                  quoted_name(to_utf8(earlier.filename())) + " on this filesystem"});
             }
         }
-        if (auto done = detail::write_file_atomically(path, texts[i]); !done) {
+        if (auto done = detail::write_file_atomically(
+                path, detail::symbol_library_member_text(path, std::move(texts[i]), options));
+            !done) {
             return done;
         }
         written.push_back(path);

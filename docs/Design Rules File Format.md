@@ -1,5 +1,7 @@
 # KiCad Custom Design Rules File Format
 
+Use the version-control-friendly writing policy in [KiCad File-Format Conventions](KiCad%20File-Format%20Conventions.md).
+
 ## Scope
 
 A KiCad custom design-rules file has the extension `.kicad_dru`.  It is a UTF-8, parenthesized rule-language document associated with a PCB; it is not part of the `.kicad_pcb` document.  Its purpose is to add conditional DRC and routing constraints to the board defaults.

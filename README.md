@@ -139,6 +139,26 @@ could only be read in part are reported and not written):
   one that declares no usable version, is replaced. `Project::make_new()` contains what a minimal writer emits: `meta`,
   `text_variables` and `net_settings`. `validate_project()` / `validate_local_state()` list
   every problem at once.
+* **Version-control-friendly writing**, for every format (the conventions
+  document's policy):
+  - *Saving over an existing file* changes only what changed. The new text is
+    merged into the old, node by node: unchanged material, comments and
+    whitespace are copied byte for byte; a changed value is replaced in
+    place; children keep the file's order. A new item goes beside its related
+    siblings, laid out like the nearest sibling of the same kind (one line if
+    those are on one line), else in the canonical layout re-indented to fit.
+    The file keeps its newline convention, indentation and final newline, and
+    unchanged values keep their spelling (`1.60`, quoting, escapes).
+  - *The merge never decides what a file means.* Each merged text is read
+    back with the format's own reader and used only if it reads exactly as the
+    canonical text does; otherwise the canonical text is written.
+  - *New files, `serialize_*` results and `WriteOptions::normalize`* use the
+    canonical layout, which is structurally readable: every JSON member and
+    array element on its own line; each S-expression child list on its own
+    indented line, with only compact leaf forms such as `(at 1 2 90)` or
+    `(xy 0 0)` on one line, and a leaf too wide for a line (encoded data
+    chunks, long lists of references) one atom per line.
+  - `normalize = true` asks for an explicit reformat to that canonical text.
 * **UUIDs** are shared vocabulary (`kicad/common.hpp`): `new_uuid()` makes a
   version-4 UUID and `is_canonical_uuid()` checks the lower-case 8-4-4-4-12 shape.
   UUID text is otherwise opaque and compared byte for byte.
@@ -695,8 +715,9 @@ if (const kicad::ResolvedLibrary* lib = libs->value.find("Device"))
   text.
 * **Writer policy.** The canonical form is:
   - the root record, then `(version 7)`;
-  - one row per line, as `name`, `type`, `uri`, `options` and `descr`, all
-    quoted, with empty options and descriptions written explicitly;
+  - each row as a `lib` list with one member per line: `name`, `type`,
+    `uri`, `options` and `descr`, all quoted, with empty options and
+    descriptions written explicitly;
   - then `(disabled)` and `(hidden)` when set;
   - rows in model order.
 

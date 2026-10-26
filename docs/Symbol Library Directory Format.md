@@ -1,5 +1,7 @@
 # KiCad Symbol Library Directory Format
 
+Use the version-control-friendly writing policy in [KiCad File-Format Conventions](KiCad%20File-Format%20Conventions.md).
+
 ## Scope
 
 A KiCad unpacked symbol library is a directory conventionally named with the

@@ -226,7 +226,7 @@ TEST_CASE("symbol library: fixture round-trips through the writer") {
     // Writer spellings and order.
     CHECK(text->find("(version 20261015)") != std::string::npos);
     CHECK(text->find("(generator \"kicad_symbol_editor\")") != std::string::npos);
-    CHECK(text->find("(jumper_pin_groups (\"1\" \"2\") (\"3\"))") != std::string::npos);
+    CHECK(test::flat(*text).find("(jumper_pin_groups (\"1\" \"2\") (\"3\"))") != std::string::npos);
     CHECK(text->find("(polyline private") != std::string::npos);
     CHECK(text->find("(text_box private \"note\"") != std::string::npos);
     CHECK(text->find("(property private \"ki_keywords\"") != std::string::npos);
@@ -695,7 +695,7 @@ TEST_CASE("symbol library: hidden text stays a text primitive in its body") {
         CHECK_EQ(raw_lists(items, "text").size(), 1U);
         const auto odd_text = kicad::serialize_symbol_library(*odd);
         REQUIRE_OK(odd_text);
-        CHECK(odd_text->find(extension) != std::string::npos);
+        CHECK(test::flat(*odd_text).find(extension) != std::string::npos);
     }
 
     // A library symbol cached in a schematic keeps it as text too.
@@ -911,13 +911,13 @@ TEST_CASE("symbol library: tolerant reading and compatibility forms") {
     CHECK(*shape.stroke->type == kicad::StrokeType::Default);
     const auto bare_text = kicad::serialize_symbol_library(*bare);
     REQUIRE_OK(bare_text);
-    CHECK(bare_text->find("(stroke (width 0.1524) (type default))") != std::string::npos);
+    CHECK(test::flat(*bare_text).find("(stroke (width 0.1524) (type default))") != std::string::npos);
     // A typed shape built without one is written with it too.
     auto built = *bare;
     std::get<kicad::SchGraphic>(std::get<kicad::LibSymbolBody>(built.find("A")->items.at(0)).items.at(0)).stroke.reset();
     const auto built_text = kicad::serialize_symbol_library(built);
     REQUIRE_OK(built_text);
-    CHECK(built_text->find("(stroke (width 0.1524) (type default))") != std::string::npos);
+    CHECK(test::flat(*built_text).find("(stroke (width 0.1524) (type default))") != std::string::npos);
 }
 
 TEST_CASE("symbol library: legacy arcs in a schematic's cache are selected by their form") {
@@ -1014,7 +1014,7 @@ TEST_CASE("symbol library: items outside a body in a schematic's cache move into
     const auto text = kicad::serialize_schematic(*s);
     REQUIRE_OK(text);
     CHECK(text->find("(rectangle") > position_of(*text, "(symbol \"L:S_1_1\""));
-    CHECK(text->find("(stroke (width 0.1524) (type default))") != std::string::npos);
+    CHECK(test::flat(*text).find("(stroke (width 0.1524) (type default))") != std::string::npos);
     const auto again = kicad::parse_schematic(*text);
     REQUIRE_OK(again);
     CHECK((std::get<kicad::LibSymbol>(again->lib_symbols->at(0)).items == cached.items));

@@ -1,5 +1,7 @@
 # KiCad Worksheet File Format
 
+Use the version-control-friendly writing policy in [KiCad File-Format Conventions](KiCad%20File-Format%20Conventions.md).
+
 ## Scope
 
 A KiCad worksheet is a UTF-8 S-expression document normally stored with the

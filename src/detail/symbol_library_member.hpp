@@ -25,6 +25,11 @@ Result<ReadResult<SymbolLibrary>> read_symbol_library_member(const std::filesyst
 /// allowed.
 std::optional<Error> check_symbol_library_overwrite(const std::filesystem::path& path, bool allow_downgrade);
 
+/// The text to write to `path` for a member serialized as `canonical`: laid
+/// out like the member file already there (see detail/layout.hpp).
+std::string symbol_library_member_text(const std::filesystem::path& path, std::string canonical,
+                                      const WriteOptions& options);
+
 /// As validate_symbol_library.
 std::vector<Error> validate_symbol_library_member(const SymbolLibrary& library);
 

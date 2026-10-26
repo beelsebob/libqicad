@@ -4,6 +4,9 @@ This document specifies the current KiCad schematic interchange format in `.kica
 
 A reader that edits a file must retain every unknown list at its original parent. Identity, hierarchy, cached symbols, and instance data cannot safely be recreated from rendered drawing geometry.
 
+Shared terminology for strict reading, lossless preservation, versions, UUIDs,
+and text markup is defined in [KiCad File-Format Conventions](KiCad%20File-Format%20Conventions.md).
+
 ## Scope and conventions
 
 The current file version is `20261015`. A file is a UTF-8 S-expression. In the layouts below, upper-case words are values, square brackets are optional, and an ellipsis means repetition. These layouts are grammar, not program source.

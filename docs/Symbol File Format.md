@@ -4,6 +4,9 @@ This document specifies KiCad’s standalone modern symbol-library format: a UTF
 
 A reader that edits a library must preserve an unknown list at the parent where it occurred. Do not infer electrical information, inheritance, or drawing geometry from a rendered preview.
 
+Shared terminology for strict reading, lossless preservation, versions, UUIDs,
+and text markup is defined in [KiCad File-Format Conventions](KiCad%20File-Format%20Conventions.md).
+
 ## File identity, version, and coordinate system
 
 The root expression is:
