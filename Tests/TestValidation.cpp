@@ -83,7 +83,13 @@ TEST_CASE("validation: field types and ranges") {
                 "/board/design_settings/rules/solder_mask_clearance");
     expectError(R"({"board": {"design_settings": {"defaults": {"silk_text_upright": 0}}}})", ErrorCode::TypeMismatch,
                 "/board/design_settings/defaults/silk_text_upright");
-    expectError(R"({"board": {"design_settings": {"defaults": {"zones": {"z": []}}}}})", ErrorCode::TypeMismatch, "/board/design_settings/defaults/zones/z");
+    expectError(R"({"board": {"design_settings": {"defaults": {"zones": {"fill_mode": 0.5}}}}})", ErrorCode::TypeMismatch,
+                "/board/design_settings/defaults/zones/fill_mode");
+    expectError(R"({"board": {"design_settings": {"defaults": {"dimensions": {"arrow_length": 1.27}}}}})", ErrorCode::TypeMismatch,
+                "/board/design_settings/defaults/dimensions/arrow_length");
+    expectError(R"({"board": {"design_settings": {"defaults": {"dimension_units": true}}}})", ErrorCode::TypeMismatch,
+                "/board/design_settings/defaults/dimension_units");
+    expectError(R"({"schematic": {"drawing": {"intersheets_ref_prefix": 1}}})", ErrorCode::TypeMismatch, "/schematic/drawing/intersheets_ref_prefix");
     expectError(R"({"board": {"design_settings": {"tuning_pattern_settings": {"diff_pair_defaults": {"corner_radius_percentage": 1.5}}}}})",
                 ErrorCode::TypeMismatch, "/board/design_settings/tuning_pattern_settings/diff_pair_defaults/corner_radius_percentage");
     expectError(R"({"board": {"3dviewports": [{"xx": "1"}]}})", ErrorCode::TypeMismatch, "/board/3dviewports/0/xx");

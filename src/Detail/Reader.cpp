@@ -247,28 +247,6 @@ namespace kicad::detail {
         return Uuid(std::move(*text));
     }
 
-    std::optional<Scalar> ScalarParser::operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
-        if (value.is_boolean()) {
-            return Scalar{value.get<bool>()};
-        }
-        if (value.is_number_integer()) {
-            const auto integer = IntegerParser{}(ctx, value, path);
-            if (!integer) {
-                return std::nullopt;
-            }
-            return Scalar{*integer};
-        }
-        if (value.is_number_float()) {
-            const auto real = RealParser{}(ctx, value, path);
-            if (!real) {
-                return std::nullopt;
-            }
-            return Scalar{*real};
-        }
-        ctx.typeMismatch(path, "a boolean or a number", value);
-        return std::nullopt;
-    }
-
     std::optional<Json> AnyObjectParser::operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
         if (!value.is_object()) {
             ctx.typeMismatch(path, "an object", value);

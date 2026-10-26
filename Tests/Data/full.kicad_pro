@@ -18,6 +18,8 @@
       "intersheets_ref_show": true,
       "intersheets_ref_own_page": false,
       "intersheets_ref_short": false,
+      "intersheets_ref_prefix": "[",
+      "intersheets_ref_suffix": "]",
       "show_dnp_markers": true,
       "junction_size_choice": 3,
       "hop_over_size_choice": 0,
@@ -26,7 +28,7 @@
       "label_size_ratio": 0.375, "overbar_offset_ratio": 1.23, "pin_symbol_size": 25.0,
       "operating_point_overlay_v_precision": 3, "operating_point_overlay_v_range": "~V",
       "operating_point_overlay_i_precision": 3, "operating_point_overlay_i_range": "~A",
-      "an_unnamed_prefix": "["
+      "future_drawing_member": "kept"
     },
     "bus_aliases": { "DATA": ["D0", "D1", "D2"] },
     "legacy_lib_dir": "",
@@ -139,8 +141,9 @@
       },
       "defaults": {
         "pads": { "width": 1.5, "height": 1.5, "drill": 0.8 },
-        "zones": { "min_clearance": 0.5, "fill_mode": 0, "thermal_relief": true },
-        "dimensions": { "arrow_length": 1.27, "units_format": 1, "suppress_zeroes": false },
+        "zones": { "min_clearance": 0.5, "fill_mode": 0, "hatch_orientation": 45.0, "pad_connection": 1, "min_island_area": 10.0, "thermal_relief": true },
+        "dimensions": { "arrow_length": 1270000, "extension_offset": 500000, "units_format": 1, "suppress_zeroes": false, "keep_text_aligned": true },
+        "dimension_units": 3, "dimension_precision": 4,
         "board_outline_line_width": 0.1, "copper_line_width": 0.2, "courtyard_line_width": 0.05,
         "fab_line_width": 0.1, "other_line_width": 0.1, "silk_line_width": 0.12,
         "copper_text_size_h": 1.5, "copper_text_size_v": 1.5, "copper_text_thickness": 0.3,

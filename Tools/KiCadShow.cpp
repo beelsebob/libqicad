@@ -68,10 +68,6 @@ namespace {
         return std::string(kicad::to_string(v));
     }
 
-    std::string fmt(const kicad::Scalar& v) {
-        return std::visit([](const auto& x) { return fmt(x); }, v);
-    }
-
     std::string fmt(kicad::project::ConditionsOperator v) {
         return v == kicad::project::ConditionsOperator::All ? "ALL" : "ANY";
     }
@@ -272,6 +268,8 @@ namespace {
             p.field("intersheets_ref_show", d.intersheetsReferenceShow);
             p.field("intersheets_ref_own_page", d.intersheetsReferenceOwnPage);
             p.field("intersheets_ref_short", d.intersheetsReferenceShort);
+            p.field("intersheets_ref_prefix", d.intersheetsReferencePrefix);
+            p.field("intersheets_ref_suffix", d.intersheetsReferenceSuffix);
             p.field("show_dnp_markers", d.showDnpMarkers);
             p.field("junction_size_choice", d.junctionSizeChoice);
             p.field("hop_over_size_choice", d.hopOverSizeChoice);
@@ -567,14 +565,37 @@ namespace {
                 p.field("drill", pad.drill, "mm");
                 p.unknown(pad.extra);
             });
-            const auto scalars = [&](const kicad::project::ScalarGroup& g) {
-                for (const auto& [key, value] : g.values) {
-                    p.line(std::format("{}: {}", key, fmt(value)));
-                }
-                p.unknown(g.extra);
-            };
-            p.group("Zones", b.zones, scalars);
-            p.group("Dimensions", b.dimensions, scalars);
+            p.group("Zones", b.zones, [&](const kicad::project::ZoneDefaults& z) {
+                p.field("min_clearance", z.minClearance, "mm");
+                p.field("min_thickness", z.minThickness, "mm");
+                p.field("fill_mode", z.fillMode);
+                p.field("hatch_thickness", z.hatchThickness, "mm");
+                p.field("hatch_gap", z.hatchGap, "mm");
+                p.field("hatch_orientation", z.hatchOrientation, "°");
+                p.field("hatch_smoothing_level", z.hatchSmoothingLevel);
+                p.field("hatch_smoothing_value", z.hatchSmoothingValue);
+                p.field("border_display_style", z.borderDisplayStyle);
+                p.field("border_hatch_pitch", z.borderHatchPitch, "mm");
+                p.field("pad_connection", z.padConnection);
+                p.field("thermal_relief_gap", z.thermalReliefGap, "mm");
+                p.field("thermal_relief_spoke_width", z.thermalReliefSpokeWidth, "mm");
+                p.field("corner_smoothing", z.cornerSmoothing);
+                p.field("corner_radius", z.cornerRadius, "mm");
+                p.field("remove_islands", z.removeIslands);
+                p.field("min_island_area", z.minIslandArea, "mm²");
+                p.unknown(z.extra);
+            });
+            p.group("Dimensions", b.dimensions, [&](const kicad::project::DimensionDefaults& dim) {
+                p.field("units_format", dim.unitsFormat);
+                p.field("text_position", dim.textPosition);
+                p.field("suppress_zeroes", dim.suppressZeroes);
+                p.field("keep_text_aligned", dim.keepTextAligned);
+                p.field("arrow_length", dim.arrowLength, "nm");
+                p.field("extension_offset", dim.extensionOffset, "nm");
+                p.unknown(dim.extra);
+            });
+            p.field("dimension_units", b.dimensionUnits);
+            p.field("dimension_precision", b.dimensionPrecision);
             p.unknown(b.extra);
         });
         const auto teardrops = [&](std::string_view title, const std::optional<std::vector<kicad::project::TeardropOptions>>& list) {

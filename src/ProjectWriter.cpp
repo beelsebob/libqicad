@@ -41,7 +41,8 @@ namespace kicad::detail {
     static Json encode(WriteContext& ctx, const std::string& path, const project::ViaDimension& v);
     static Json encode(WriteContext& ctx, const std::string& path, const project::DifferentialPairDimension& v);
     static Json encode(WriteContext& ctx, const std::string& path, const project::DesignRules& v);
-    static Json encode(WriteContext& ctx, const std::string& path, const project::ScalarGroup& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ZoneDefaults& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::DimensionDefaults& v);
     static Json encode(WriteContext& ctx, const std::string& path, const project::PadDefaults& v);
     static Json encode(WriteContext& ctx, const std::string& path, const project::BoardDefaults& v);
     static Json encode(WriteContext& ctx, const std::string& path, const project::TeardropOptions& v);
@@ -108,6 +109,8 @@ namespace kicad::detail {
         w.optional("intersheets_ref_show", v.intersheetsReferenceShow);
         w.optional("intersheets_ref_own_page", v.intersheetsReferenceOwnPage);
         w.optional("intersheets_ref_short", v.intersheetsReferenceShort);
+        w.optional("intersheets_ref_prefix", v.intersheetsReferencePrefix);
+        w.optional("intersheets_ref_suffix", v.intersheetsReferenceSuffix);
         w.optional("show_dnp_markers", v.showDnpMarkers);
         w.optional("dashed_lines_dash_length_ratio", v.dashedLinesDashLengthRatio);
         w.optional("dashed_lines_gap_length_ratio", v.dashedLinesGapLengthRatio);
@@ -395,9 +398,36 @@ namespace kicad::detail {
         return w.take();
     }
 
-    static Json encode(WriteContext& ctx, const std::string& path, const project::ScalarGroup& v) {
+    static Json encode(WriteContext& ctx, const std::string& path, const project::ZoneDefaults& v) {
         ObjectWriter w(ctx, path, v.extra);
-        w.entries(v.values);
+        w.optional("min_clearance", v.minClearance);
+        w.optional("min_thickness", v.minThickness);
+        w.optional("fill_mode", v.fillMode);
+        w.optional("hatch_thickness", v.hatchThickness);
+        w.optional("hatch_gap", v.hatchGap);
+        w.optional("hatch_orientation", v.hatchOrientation);
+        w.optional("hatch_smoothing_level", v.hatchSmoothingLevel);
+        w.optional("hatch_smoothing_value", v.hatchSmoothingValue);
+        w.optional("border_display_style", v.borderDisplayStyle);
+        w.optional("border_hatch_pitch", v.borderHatchPitch);
+        w.optional("pad_connection", v.padConnection);
+        w.optional("thermal_relief_gap", v.thermalReliefGap);
+        w.optional("thermal_relief_spoke_width", v.thermalReliefSpokeWidth);
+        w.optional("corner_smoothing", v.cornerSmoothing);
+        w.optional("corner_radius", v.cornerRadius);
+        w.optional("remove_islands", v.removeIslands);
+        w.optional("min_island_area", v.minIslandArea);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::DimensionDefaults& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("units_format", v.unitsFormat);
+        w.optional("text_position", v.textPosition);
+        w.optional("suppress_zeroes", v.suppressZeroes);
+        w.optional("keep_text_aligned", v.keepTextAligned);
+        w.optional("arrow_length", v.arrowLength);
+        w.optional("extension_offset", v.extensionOffset);
         return w.take();
     }
 
@@ -438,6 +468,8 @@ namespace kicad::detail {
         w.optional("pads", v.pads);
         w.optional("zones", v.zones);
         w.optional("dimensions", v.dimensions);
+        w.optional("dimension_units", v.dimensionUnits);
+        w.optional("dimension_precision", v.dimensionPrecision);
         return w.take();
     }
 

@@ -64,10 +64,6 @@ namespace kicad::detail {
         return value;
     }
 
-    inline Json encode(WriteContext&, const std::string&, const Scalar& value) {
-        return std::visit([](const auto& v) { return Json(v); }, value);
-    }
-
     Json encode(WriteContext& ctx, const std::string& path, Severity value);
     Json encode(WriteContext& ctx, const std::string& path, const Metadata& value);
 
