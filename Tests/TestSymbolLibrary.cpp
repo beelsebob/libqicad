@@ -132,7 +132,7 @@ TEST_CASE("symbol library: full fixture parses with typed values") {
     CHECK_EQ(*props[0].doNotAutoplace, false);
     CHECK_EQ(*props[0].hide, false);
     CHECK_EQ(*props[1].effects->font.thickness, 0.2);  // a current file: already the base width
-    CHECK(props[1].effects->justify->horizontal == kicad::HorizontalJustify::Left);
+    CHECK(props[1].effects->justify->horizontal == kicad::HorizontalJustification::Left);
     CHECK_EQ(props[1].customProperties.at(0).value, std::string("fixture"));
     CHECK(props[2].isPrivate);
     CHECK_EQ(props[2].value, std::string("resistor"));

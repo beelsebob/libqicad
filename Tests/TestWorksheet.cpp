@@ -134,8 +134,8 @@ TEST_CASE("worksheet: full fixture is read") {
     CHECK(title.font.italic);
     REQUIRE(title.font.color);
     CHECK_EQ(title.font.color->b(), 132);
-    CHECK(title.horizontal == kicad::HorizontalJustify::Center);
-    CHECK(title.vertical == kicad::VerticalJustify::Top);
+    CHECK(title.horizontal == kicad::HorizontalJustification::Center);
+    CHECK(title.vertical == kicad::VerticalJustification::Top);
     CHECK(title.rotation == std::optional<double>(90.0));
     CHECK(title.maxLength == std::optional<double>(100.0));
     CHECK(title.maxHeight == std::optional<double>(5.0));
@@ -144,8 +144,8 @@ TEST_CASE("worksheet: full fixture is read") {
     CHECK(item<kicad::worksheet::Text>(w, 6).pages == kicad::worksheet::Pages::AllButFirst);
     const auto& row = item<kicad::worksheet::Text>(w, 7);
     CHECK(row.pages == kicad::worksheet::Pages::FirstOnly);
-    CHECK(row.horizontal == kicad::HorizontalJustify::Right);
-    CHECK(row.vertical == kicad::VerticalJustify::Center);
+    CHECK(row.horizontal == kicad::HorizontalJustification::Right);
+    CHECK(row.vertical == kicad::VerticalJustification::Center);
     CHECK(row.incrementLabel == std::optional<std::int64_t>(1));
 
     const auto& logo = item<kicad::worksheet::Polygon>(w, 8);
@@ -272,11 +272,11 @@ TEST_CASE("worksheet: justification is applied in order") {
                                     "(tbtext \"d\" (name \"\") (pos 1 1) (justify))"));
     REQUIRE_OK(parsed);
     const auto& a = item<kicad::worksheet::Text>(*parsed, 0);
-    CHECK(a.horizontal == kicad::HorizontalJustify::Center);
-    CHECK(a.vertical == kicad::VerticalJustify::Center);
+    CHECK(a.horizontal == kicad::HorizontalJustification::Center);
+    CHECK(a.vertical == kicad::VerticalJustification::Center);
     const auto& b = item<kicad::worksheet::Text>(*parsed, 1);
-    CHECK(b.horizontal == kicad::HorizontalJustify::Left);
-    CHECK(b.vertical == kicad::VerticalJustify::Bottom);
+    CHECK(b.horizontal == kicad::HorizontalJustification::Left);
+    CHECK(b.vertical == kicad::VerticalJustification::Bottom);
     const std::string text = serialize(*parsed);
     CHECK(contains(text, "(justify center)"));
     CHECK(contains(text, "(justify bottom)"));
@@ -451,8 +451,8 @@ TEST_CASE("worksheet: repeated members: the last one wins") {
     CHECK(text.font.lineWidth == std::optional<double>(0.2));
     CHECK(text.font.bold);
     CHECK(text.font.italic);
-    CHECK(text.horizontal == kicad::HorizontalJustify::Right);
-    CHECK(text.vertical == kicad::VerticalJustify::Top);
+    CHECK(text.horizontal == kicad::HorizontalJustification::Right);
+    CHECK(text.vertical == kicad::VerticalJustification::Top);
     CHECK(text.rotation == std::optional<double>(20.0));
     const std::string out = serialize(w);
     CHECK(contains(out, "(left_margin 8)"));

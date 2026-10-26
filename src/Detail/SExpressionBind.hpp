@@ -628,11 +628,11 @@ namespace kicad::detail::sx {
         return f;
     }
 
-    inline std::optional<Justify> justify(BindContext& c, const List& l, const std::string& path) {
+    inline std::optional<Justification> justify(BindContext& c, const List& l, const std::string& path) {
         if (!arity(c, l, path, 0, l.args.size())) {
             return std::nullopt;
         }
-        Justify j;
+        Justification j;
         bool horizontal = false;
         bool vertical = false;
         for (const auto& a : l.args) {
@@ -649,12 +649,12 @@ namespace kicad::detail::sx {
                 if (conflict(horizontal, "horizontal")) {
                     return std::nullopt;
                 }
-                j.horizontal = v == "left" ? HorizontalJustify::Left : HorizontalJustify::Right;
+                j.horizontal = v == "left" ? HorizontalJustification::Left : HorizontalJustification::Right;
             } else if (v == "top" || v == "bottom") {
                 if (conflict(vertical, "vertical")) {
                     return std::nullopt;
                 }
-                j.vertical = v == "top" ? VerticalJustify::Top : VerticalJustify::Bottom;
+                j.vertical = v == "top" ? VerticalJustification::Top : VerticalJustification::Bottom;
             } else if (v == "mirror") {
                 j.mirror = true;
             } else {

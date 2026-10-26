@@ -575,20 +575,20 @@ namespace kicad {
                     if (a.atom().quoted) {
                         // A quoted word is a string, not a keyword: an error below.
                     } else if (v == "left") {
-                        horizontal = HorizontalJustify::Left;
+                        horizontal = HorizontalJustification::Left;
                         continue;
                     } else if (v == "right") {
-                        horizontal = HorizontalJustify::Right;
+                        horizontal = HorizontalJustification::Right;
                         continue;
                     } else if (v == "center") {
-                        horizontal = HorizontalJustify::Center;
-                        vertical = VerticalJustify::Center;
+                        horizontal = HorizontalJustification::Center;
+                        vertical = VerticalJustification::Center;
                         continue;
                     } else if (v == "top") {
-                        vertical = VerticalJustify::Top;
+                        vertical = VerticalJustification::Top;
                         continue;
                     } else if (v == "bottom") {
-                        vertical = VerticalJustify::Bottom;
+                        vertical = VerticalJustification::Bottom;
                         continue;
                     }
                     _pc.report(ErrorCode::InvalidValue, where(path, a.position()),
@@ -993,17 +993,17 @@ namespace kicad {
                 if (!t.font.empty()) {
                     l.add(font(t.font, path));
                 }
-                if (t.horizontal != HorizontalJustify::Left || t.vertical != VerticalJustify::Center) {
+                if (t.horizontal != HorizontalJustification::Left || t.vertical != VerticalJustification::Center) {
                     List j("justify");
                     // `center` centres both axes, so the vertical alignment follows it.
-                    if (t.horizontal == HorizontalJustify::Center) {
+                    if (t.horizontal == HorizontalJustification::Center) {
                         j.symbol("center");
-                    } else if (t.horizontal == HorizontalJustify::Right) {
+                    } else if (t.horizontal == HorizontalJustification::Right) {
                         j.symbol("right");
                     }
-                    if (t.vertical == VerticalJustify::Top) {
+                    if (t.vertical == VerticalJustification::Top) {
                         j.symbol("top");
-                    } else if (t.vertical == VerticalJustify::Bottom) {
+                    } else if (t.vertical == VerticalJustification::Bottom) {
                         j.symbol("bottom");
                     }
                     l.add(std::move(j));

@@ -314,14 +314,14 @@ namespace kicad::detail::sx {
             l.add(font(e.font));
             if (e.justify) {
                 List j("justify");
-                if (e.justify->horizontal == HorizontalJustify::Left) {
+                if (e.justify->horizontal == HorizontalJustification::Left) {
                     j.symbol("left");
-                } else if (e.justify->horizontal == HorizontalJustify::Right) {
+                } else if (e.justify->horizontal == HorizontalJustification::Right) {
                     j.symbol("right");
                 }
-                if (e.justify->vertical == VerticalJustify::Top) {
+                if (e.justify->vertical == VerticalJustification::Top) {
                     j.symbol("top");
-                } else if (e.justify->vertical == VerticalJustify::Bottom) {
+                } else if (e.justify->vertical == VerticalJustification::Bottom) {
                     j.symbol("bottom");
                 }
                 if (e.justify->mirror) {

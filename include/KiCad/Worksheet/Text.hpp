@@ -38,8 +38,8 @@ namespace kicad::worksheet {
         Font font;
         /// `(justify ...)`, resolved: the default is left and vertically centred,
         /// and only the members differing from it are written.
-        HorizontalJustify horizontal = HorizontalJustify::Left;
-        VerticalJustify vertical = VerticalJustify::Center;
+        HorizontalJustification horizontal = HorizontalJustification::Left;
+        VerticalJustification vertical = VerticalJustification::Center;
         /// `(rotate ANGLE)`: clockwise on the displayed page.
         std::optional<double> rotation;
         /// `(maxlen D)`, `(maxheight D)`: nonzero limits the text is shrunk to fit.

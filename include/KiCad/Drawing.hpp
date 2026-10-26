@@ -89,31 +89,31 @@ namespace kicad {
         friend bool operator==(const Font&, const Font&) = default;
     };
 
-    enum class HorizontalJustify {
+    enum class HorizontalJustification {
         Center,
         Left,
         Right
     };
-    enum class VerticalJustify {
+    enum class VerticalJustification {
         Center,
         Top,
         Bottom
     };
 
     /// `(justify ...)`: an omitted axis is centered.
-    struct Justify {
-        HorizontalJustify horizontal = HorizontalJustify::Center;
-        VerticalJustify vertical = VerticalJustify::Center;
+    struct Justification {
+        HorizontalJustification horizontal = HorizontalJustification::Center;
+        VerticalJustification vertical = VerticalJustification::Center;
         bool mirror = false;
 
-        friend bool operator==(const Justify&, const Justify&) = default;
+        friend bool operator==(const Justification&, const Justification&) = default;
     };
 
     /// `(effects (font ...) [(justify ...)] [(hide yes|no)] [(href URL)] ...)`.
     /// Other members are kept in `extra`.
     struct Effects {
         Font font;
-        std::optional<Justify> justify;
+        std::optional<Justification> justify;
         /// `(hide yes|no)`: hides graphic text.  Typed for schematics and symbol
         /// libraries (fields use their sibling `hide`); on boards `hide` is not
         /// an effects member.

@@ -103,8 +103,8 @@ TEST_CASE("board: full fixture parses with typed values") {
     CHECK_EQ(props[1].value, std::string("10k"));
     CHECK_EQ(*props[1].attributes.hide, true);
     CHECK(*props[1].attributes.effects->font.bold);
-    CHECK(props[1].attributes.effects->justify->horizontal == kicad::HorizontalJustify::Left);
-    CHECK(props[1].attributes.effects->justify->vertical == kicad::VerticalJustify::Bottom);
+    CHECK(props[1].attributes.effects->justify->horizontal == kicad::HorizontalJustification::Left);
+    CHECK(props[1].attributes.effects->justify->vertical == kicad::VerticalJustification::Bottom);
     const auto texts = all_of<kicad::board::FootprintText>(footprint.footprint.items());
     REQUIRE(texts.size() == 1U);
     CHECK(texts[0].role == kicad::board::TextRole::User);
