@@ -60,7 +60,7 @@ namespace kicad {
         return std::find(deprecatedJobTypes.begin(), deprecatedJobTypes.end(), type) != deprecatedJobTypes.end();
     }
 
-    std::string_view jobset::toString(jobset::OutputType type) noexcept {
+    std::string_view jobset::to_string(jobset::OutputType type) noexcept {
         switch (type) {
             case jobset::OutputType::Folder:
                 return "folder";
@@ -396,7 +396,7 @@ namespace kicad {
             settings.optional("format", v.format);
             ObjectWriter w(ctx, path, v.extra);
             w.required("id", v.id);
-            w.required("type", std::string(toString(v.type)));
+            w.required("type", std::string(to_string(v.type)));
             w.required("only", v.only);
             w.required("description", v.description);
             w.required("settings", settings.take());

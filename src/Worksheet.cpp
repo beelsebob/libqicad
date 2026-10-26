@@ -69,11 +69,11 @@ namespace kicad {
 
     }  // namespace
 
-    std::string_view worksheet::toString(worksheet::Anchor anchor) noexcept {
+    std::string_view worksheet::to_string(worksheet::Anchor anchor) noexcept {
         return spellingOf(anchors, anchor);
     }
 
-    std::string_view worksheet::toString(worksheet::Pages pages) noexcept {
+    std::string_view worksheet::to_string(worksheet::Pages pages) noexcept {
         return spellingOf(pageOptions, pages);
     }
 
@@ -907,7 +907,7 @@ namespace kicad {
                 num(l, c.x);
                 num(l, c.y);
                 if (c.anchor != worksheet::Anchor::RightBottom) {
-                    l.symbol(std::string(toString(c.anchor)));
+                    l.symbol(std::string(to_string(c.anchor)));
                 }
                 return l;
             }
@@ -928,7 +928,7 @@ namespace kicad {
                 optInteger(l, "incrlabel", incrementLabel);
                 if (b.pages) {
                     List o("option");
-                    o.symbol(std::string(toString(*b.pages)));
+                    o.symbol(std::string(to_string(*b.pages)));
                     l.add(std::move(o));
                 }
                 optString(l, "comment", b.comment);

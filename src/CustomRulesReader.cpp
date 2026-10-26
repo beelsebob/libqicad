@@ -145,7 +145,7 @@ namespace kicad {
 
     }  // namespace
 
-    std::string_view customRules::toString(customRules::ConstraintType type) noexcept {
+    std::string_view customRules::to_string(customRules::ConstraintType type) noexcept {
         return info(type).spelling;
     }
 
@@ -179,15 +179,15 @@ namespace kicad {
         return info(type).arity;
     }
 
-    std::string_view customRules::toString(customRules::ZoneConnection value) noexcept {
+    std::string_view customRules::to_string(customRules::ZoneConnection value) noexcept {
         return spellingOf(zoneConnections, value);
     }
 
-    std::string_view customRules::toString(customRules::ItemKind value) noexcept {
+    std::string_view customRules::to_string(customRules::ItemKind value) noexcept {
         return spellingOf(itemKinds, value);
     }
 
-    std::string_view customRules::toString(customRules::Severity value) noexcept {
+    std::string_view customRules::to_string(customRules::Severity value) noexcept {
         return spellingOf(severities, value);
     }
 
@@ -428,7 +428,7 @@ namespace kicad {
                             auto c = constraint(clause, constraintPath);
                             if (c && std::ranges::any_of(out.constraints, [&](const customRules::Constraint& e) { return e.type == c->type; })) {
                                 report(ErrorCode::DuplicateEntry, where(constraintPath, clause.position),
-                                       "the rule already has a " + std::string(toString(c->type)) + " constraint");
+                                       "the rule already has a " + std::string(to_string(c->type)) + " constraint");
                                 c.reset();
                             }
                             if (!c) {
@@ -465,7 +465,7 @@ namespace kicad {
                                 continue;
                             }
                             report(ErrorCode::InvalidValue, where(path + "/condition", conditionPosition),
-                                   std::string("the condition refers to ") + (namesB ? "B" : "AB") + ", but the " + std::string(toString(type)) +
+                                   std::string("the condition refers to ") + (namesB ? "B" : "AB") + ", but the " + std::string(to_string(type)) +
                                        " constraint tests a single item");
                             for (auto& c : out.constraints[i].leadingComments) {
                                 out.extra.emplace_back(std::move(c));
@@ -516,7 +516,7 @@ namespace kicad {
                         return std::nullopt;
                     }
                     out.type = *type;
-                    const std::string tpath = path + " " + std::string(toString(*type));
+                    const std::string tpath = path + " " + std::string(to_string(*type));
                     const auto args = arguments(l, 1, out.extra);
                     bool ok = false;
                     switch (*type) {
@@ -551,7 +551,7 @@ namespace kicad {
                             ok = args.empty();
                             if (!ok) {
                                 report(ErrorCode::InvalidDimensions, where(tpath, args[0]->position()),
-                                       std::string(toString(*type)) + " takes no values, found " + describe(*args[0]));
+                                       std::string(to_string(*type)) + " takes no values, found " + describe(*args[0]));
                             }
                             break;
                         case Type::Assertion:

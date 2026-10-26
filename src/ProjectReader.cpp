@@ -299,7 +299,7 @@ namespace kicad {
             for (const auto kind :
                  {project::ConditionKind::Reference, project::ConditionKind::Footprint, project::ConditionKind::Side, project::ConditionKind::Rotation,
                   project::ConditionKind::FootprintField, project::ConditionKind::Custom, project::ConditionKind::SheetName}) {
-                if (toString(kind) == name) {
+                if (to_string(kind) == name) {
                     return kind;
                 }
             }
