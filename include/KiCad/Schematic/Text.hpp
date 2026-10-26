@@ -41,9 +41,10 @@ namespace kicad::schematic {
     /// has its `~TEXT~` overbars converted to `~{TEXT}`.
     ///
     /// In a library symbol (in a symbol library, or cached in a schematic's
-    /// `lib_symbols`) the angle of a `text` is stored, and held here, in tenths
-    /// of a degree; library text is hidden by `(hide yes)` in its effects (or a
-    /// historical bare `hide` there).  Library text carrying `uuid`, `locked`,
+    /// `lib_symbols`) the angle of a `text` is stored in tenths of a degree: it
+    /// is read as AngleUnit::TenthsOfDegree, and written in tenths whatever
+    /// unit it is held in.  Library text is hidden by `(hide yes)` in its
+    /// effects (or a historical bare `hide` there).  Library text carrying `uuid`, `locked`,
     /// `exclude_from_sim`, `fields_autoplaced` or fields is not valid graphic
     /// text and is kept whole, verbatim.
     struct TextItem {

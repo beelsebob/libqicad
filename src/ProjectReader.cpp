@@ -23,6 +23,7 @@ namespace kicad {
         const StringParser anyString{};
         const IntegerParser anyInteger{};
         const RealParser anyReal{};
+        const DegreesParser degrees{};
         const MetadataParser metadata{};
         const AnyParser anyJson{};
         const UuidParser anyUuid{};
@@ -461,7 +462,7 @@ namespace kicad {
             r.optional("fill_mode", v.fillMode, anyInteger);
             r.optional("hatch_thickness", v.hatchThickness, anyReal);
             r.optional("hatch_gap", v.hatchGap, anyReal);
-            r.optional("hatch_orientation", v.hatchOrientation, anyReal);
+            r.optional("hatch_orientation", v.hatchOrientation, degrees);
             r.optional("hatch_smoothing_level", v.hatchSmoothingLevel, anyInteger);
             r.optional("hatch_smoothing_value", v.hatchSmoothingValue, anyReal);
             r.optional("border_display_style", v.borderDisplayStyle, anyInteger);

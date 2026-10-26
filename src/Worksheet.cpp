@@ -398,6 +398,17 @@ namespace kicad {
                 });
             }
 
+            /// `(head DEGREES)`.
+            void angle(Members& m, std::string head, std::optional<Angled>& out) {
+                m.on(std::move(head), [this, &out](const List& l, const std::string& path) {
+                    const auto v = sx::singleNumber(_c, l, path);
+                    if (v) {
+                        out = Angled::degrees(*v);
+                    }
+                    return v.has_value();
+                });
+            }
+
             void integer(Members& m, std::string head, std::optional<std::int64_t>& out) {
                 m.on(std::move(head), [this, &out](const List& l, const std::string& path) {
                     const auto v = sx::singleInteger(_c, l, path);
@@ -644,7 +655,7 @@ namespace kicad {
                 });
                 Justification justification = defaultJustification;
                 m.on("justify", [this, &justification](const List& j, const std::string& at) { return justify(j, at, justification); });
-                number(m, "rotate", t.text.placement.angle);
+                angle(m, "rotate", t.text.placement.angle);
                 number(m, "maxlen", t.maxLength);
                 number(m, "maxheight", t.maxHeight);
                 integer(m, "incrlabel", t.incrementLabel);
@@ -675,7 +686,7 @@ namespace kicad {
                 m.on("rotate", [this, &p](const List& rotate, const std::string& at) {
                     const auto v = sx::singleNumber(_c, rotate, at);
                     if (v) {
-                        p.placement.emplace(geometry::RigidTransform{p.placement ? p.placement->position : Point2d{}, *v});
+                        p.placement.emplace(geometry::RigidTransform{p.placement ? p.placement->position : Point2d{}, Angled::degrees(*v)});
                     }
                     return v.has_value();
                 });
@@ -1099,7 +1110,7 @@ namespace kicad {
                 if (t.text.hyperlink) {
                     violation(path, "worksheet text cannot carry a hyperlink", ErrorCode::InvalidValue);
                 }
-                optNumber(l, "rotate", t.text.placement.angle);
+                optAngle(l, "rotate", t.text.placement.angle);
                 optNumber(l, "maxlen", t.maxLength);
                 optNumber(l, "maxheight", t.maxHeight);
                 tail(l, t, t.incrementLabel, path);
@@ -1111,7 +1122,7 @@ namespace kicad {
                 l.add(stringForm("name", item.name));
                 if (p.placement) {
                     required(l, "pos", p.placement->position, item.anchor, path);
-                    optNumber(l, "rotate", p.placement->angle);
+                    optAngle(l, "rotate", p.placement->angle);
                 } else {
                     required(l, "pos", std::nullopt, item.anchor, path);
                 }

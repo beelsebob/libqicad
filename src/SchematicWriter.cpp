@@ -36,19 +36,19 @@ namespace kicad::detail::sch {
 
             /// Labels, symbols and library pins must be written with a cardinal angle.
             void requireCardinal(const geometry::RigidTransform& at, std::string_view what) {
-                const double a = at.angle.value_or(0.0);
-                const double normalized = std::fmod(std::fmod(a, 360.0) + 360.0, 360.0);
-                if (normalized != 0.0 && normalized != 90.0 && normalized != 180.0 && normalized != 270.0) {
-                    _violations.push_back(
-                        Error{ErrorCode::InvalidValue, std::string(what) + ": angle " + sexpr::formatNumber(a) + " must be written as 0, 90, 180 or 270"});
+                const Angled a = at.angle.value_or(Angled::degrees(0.0));
+                if (!a.isCardinal()) {
+                    _violations.push_back(Error{
+                        ErrorCode::InvalidValue, std::string(what) + ": angle " + sexpr::formatNumber(a.degrees()) + " must be written as 0, 90, 180 or 270"});
                 }
             }
 
-            List atWithAngle(const geometry::RigidTransform& p) {
+            /// `(at X Y ANGLE)`, the angle written in `unit` (zero when absent).
+            List atWithAngle(const geometry::RigidTransform& p, AngleUnit unit = AngleUnit::Degrees) {
                 List l("at");
                 num(l, p.position.x());
                 num(l, p.position.y());
-                num(l, p.angle.value_or(0.0));
+                num(l, p.angle ? p.angle->in(unit) : 0.0);
                 return l;
             }
 
@@ -129,9 +129,9 @@ namespace kicad::detail::sch {
                 optNumber(l, "radius", g.radius);
                 optNumber(l, "major_radius", g.majorRadius);
                 optNumber(l, "minor_radius", g.minorRadius);
-                optNumber(l, "rotation_angle", g.rotationAngle);
-                optNumber(l, "start_angle", g.startAngle);
-                optNumber(l, "end_angle", g.endAngle);
+                optAngle(l, "rotation_angle", g.rotationAngle);
+                optAngle(l, "start_angle", g.startAngle);
+                optAngle(l, "end_angle", g.endAngle);
                 if (libraryShape && !g.stroke) {
                     l.add(stroke(Stroke{.width = defaultShapeStrokeWidth, .type = StrokeType::Default, .color = {}, .extra = {}}));
                 }
@@ -197,7 +197,9 @@ namespace kicad::detail::sch {
                 return l;
             }
 
-            List text(const schematic::TextItem& t) {
+            /// `library`: text in a library symbol, whose angle is written in tenths
+            /// of a degree.
+            List text(const schematic::TextItem& t, bool library = false) {
                 static constexpr std::array<std::string_view, 5> heads = {"text", "label", "global_label", "hierarchical_label", "directive_label"};
                 List l(pick(heads, t.kind));
                 if (t.isPrivate) {
@@ -211,7 +213,7 @@ namespace kicad::detail::sch {
                     s.symbol(pick(labelShapes, *t.shape));
                     l.add(std::move(s));
                 }
-                l.add(atWithAngle(t.text.placement));
+                l.add(atWithAngle(t.text.placement, library ? AngleUnit::TenthsOfDegree : AngleUnit::Degrees));
                 if (t.kind != schematic::TextKind::Text) {
                     requireCardinal(t.text.placement, "label \"" + t.text.text + "\"");
                 }
@@ -530,7 +532,7 @@ namespace kicad::detail::sch {
                         if constexpr (std::is_same_v<T, schematic::Graphic>) {
                             l.add(graphic(v, /*libraryShape=*/true));
                         } else if constexpr (std::is_same_v<T, schematic::TextItem>) {
-                            l.add(text(v));
+                            l.add(text(v, /*library=*/true));
                         } else if constexpr (std::is_same_v<T, schematic::TextBoxItem>) {
                             l.add(textBox(v));
                         } else if constexpr (std::is_same_v<T, schematic::LibraryPin>) {

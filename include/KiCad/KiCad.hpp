@@ -11,6 +11,7 @@
 #include "KiCad/EmbeddedFiles.hpp"
 #include "KiCad/Footprint.hpp"
 #include "KiCad/FootprintLibrary.hpp"
+#include "KiCad/Geometry/Angle.hpp"
 #include "KiCad/Geometry/Box.hpp"
 #include "KiCad/Geometry/Line.hpp"
 #include "KiCad/Geometry/Matrix.hpp"

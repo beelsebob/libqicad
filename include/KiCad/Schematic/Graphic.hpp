@@ -57,9 +57,9 @@ namespace kicad::schematic {
         std::optional<double> radius;
         std::optional<double> majorRadius;
         std::optional<double> minorRadius;
-        std::optional<double> rotationAngle;
-        std::optional<double> startAngle;
-        std::optional<double> endAngle;
+        std::optional<Angled> rotationAngle;
+        std::optional<Angled> startAngle;
+        std::optional<Angled> endAngle;
         std::optional<Stroke> stroke;
         std::optional<Fill> fill;
         std::optional<LineEnding> startShape;

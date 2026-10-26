@@ -20,6 +20,7 @@
 
 #include "Detail/DocumentAccess.hpp"
 #include "KiCad/Common.hpp"
+#include "KiCad/Geometry/Angle.hpp"
 
 namespace kicad::detail {
 
@@ -82,6 +83,14 @@ namespace kicad::detail {
         std::optional<double> min;
         std::optional<double> max;
         std::optional<double> operator()(ParseContext& ctx, const Json& value, const std::string& path) const;
+    };
+
+    /// A number of degrees, as an angle.
+    struct DegreesParser {
+        std::optional<Angled> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
+            const auto v = RealParser{}(ctx, value, path);
+            return v ? std::optional<Angled>(Angled::degrees(*v)) : std::nullopt;
+        }
     };
 
     enum class StringFormat {

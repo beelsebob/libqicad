@@ -5,13 +5,13 @@
 // last row is (0, ..., 0, 1): its first `N` columns are where the axes go and
 // its last column is where the origin goes.  Transforms therefore compose by
 // multiplication, with the rightmost applied first, so `translation * rotation`
-// rotates and then translates.  Angles are radians, as in Vector.
+// rotates and then translates.  Rotations take an Angle in any unit.
 #pragma once
 
-#include <cmath>
 #include <concepts>
 #include <cstddef>
 
+#include "KiCad/Geometry/Angle.hpp"
 #include "KiCad/Geometry/Matrix.hpp"
 #include "KiCad/Geometry/Vector.hpp"
 
@@ -58,9 +58,9 @@ namespace kicad::geometry {
     /// turning the x axis toward the y axis: anticlockwise where y grows
     /// upward, and clockwise as KiCad displays it, where y grows downward.
     template <std::floating_point T>
-    [[nodiscard]] Matrix<3, 3, T> rotationMatrix(T angle) noexcept {
-        const T c = std::cos(angle);
-        const T s = std::sin(angle);
+    [[nodiscard]] Matrix<3, 3, T> rotationMatrix(const Angle<T>& angle) noexcept {
+        const T c = angle.cos();
+        const T s = angle.sin();
         return affineMatrix(Matrix<2, 2, T>{{c, s}, {-s, c}});
     }
 
@@ -69,13 +69,13 @@ namespace kicad::geometry {
     /// right-hand rule): about z, x turns toward y.  `axis` need not be of
     /// length 1; a zero axis gives the identity.
     template <std::floating_point T>
-    [[nodiscard]] Matrix<4, 4, T> rotationMatrix(const Vector<3, T>& axis, T angle) noexcept {
+    [[nodiscard]] Matrix<4, 4, T> rotationMatrix(const Vector<3, T>& axis, const Angle<T>& angle) noexcept {
         const Vector<3, T> u = axis.normalised();
         if (u == Vector<3, T>()) {
             return Matrix<4, 4, T>::identity();
         }
-        const T c = std::cos(angle);
-        const T s = std::sin(angle);
+        const T c = angle.cos();
+        const T s = angle.sin();
         const T t = T{1} - c;
         const T x = u.x();
         const T y = u.y();

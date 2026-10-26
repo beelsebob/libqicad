@@ -76,7 +76,7 @@ namespace kicad::board {
         PostMachiningKind kind = PostMachiningKind::Counterbore;
         std::optional<double> size;
         std::optional<double> depth;
-        std::optional<double> angle;
+        std::optional<Angled> angle;
         Extra extra;
 
         friend bool operator==(const PostMachining&, const PostMachining&) = default;
@@ -115,7 +115,7 @@ namespace kicad::board {
         std::optional<double> chamferRatio;
         std::optional<ChamferCorners> chamfer;
         std::optional<double> thermalBridgeWidth;
-        std::optional<double> thermalBridgeAngle;
+        std::optional<Angled> thermalBridgeAngle;
         std::optional<double> thermalGap;
         std::optional<std::int64_t> zoneConnect;  ///< As for Pad::zoneConnect.
         std::optional<double> clearance;
@@ -182,7 +182,7 @@ namespace kicad::board {
         StringList zoneLayerConnections;
         /// `thermal_bridge_width`; `thermal_width` is read as its legacy spelling.
         std::optional<double> thermalBridgeWidth;
-        std::optional<double> thermalBridgeAngle;
+        std::optional<Angled> thermalBridgeAngle;
         std::optional<double> thermalGap;
         std::optional<bool> removeUnusedLayers;
         std::optional<bool> keepEndLayers;

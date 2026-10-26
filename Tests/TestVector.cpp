@@ -8,6 +8,7 @@
 #include "KiCad/Geometry/Vector.hpp"
 #include "TestFramework.hpp"
 
+using kicad::geometry::Angled;
 using kicad::geometry::Color3f;
 using kicad::geometry::Color3u8;
 using kicad::geometry::Color4f;
@@ -155,11 +156,11 @@ TEST_CASE("vector: geometry") {
     zero.normalise();
     CHECK((zero == Vector3d()));  // a zero vector stays zero
 
-    CHECK(near(x.angleTo(y), std::numbers::pi / 2));
-    CHECK(near(x.angleTo(-1.0 * x), std::numbers::pi));
-    CHECK(near(x.angleTo(x), 0.0));
-    CHECK(near(Point2d(1, 1).angleTo(Point2d(1, 0)), std::numbers::pi / 4));
-    CHECK_EQ(x.angleTo(Vector3d()), 0.0);
+    CHECK(near(x.angleTo(y).radians(), std::numbers::pi / 2));
+    CHECK(near(x.angleTo(-1.0 * x).radians(), std::numbers::pi));
+    CHECK(near(x.angleTo(x).radians(), 0.0));
+    CHECK(near(Point2d(1, 1).angleTo(Point2d(1, 0)).radians(), std::numbers::pi / 4));
+    CHECK_EQ(x.angleTo(Vector3d()), Angled::radians(0.0));
 }
 
 TEST_CASE("vector: equality, hashing and text") {

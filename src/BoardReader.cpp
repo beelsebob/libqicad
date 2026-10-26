@@ -236,9 +236,9 @@ namespace kicad::detail::pcb {
             m.on("pts", [&](const List& p, const std::string& at) { return assign(g.points, points(c, p, at)); });
             m.number("major_radius", g.majorRadius);
             m.number("minor_radius", g.minorRadius);
-            m.number("rotation_angle", g.rotationAngle);
-            m.number("start_angle", g.startAngle);
-            m.number("end_angle", g.endAngle);
+            m.angle("rotation_angle", g.rotationAngle);
+            m.angle("start_angle", g.startAngle);
+            m.angle("end_angle", g.endAngle);
             m.string("layer", g.layer);
             m.on("stroke", [&](const List& s, const std::string& at) {
                 g.stroke = stroke(c, s, at);
@@ -408,7 +408,7 @@ namespace kicad::detail::pcb {
             Members m(c, l, path);
             m.number("size", p.size);
             m.number("depth", p.depth);
-            m.number("angle", p.angle);
+            m.angle("angle", p.angle);
             m.run(1, p.extra);
             if (!m.valid()) {
                 return std::nullopt;
@@ -482,7 +482,7 @@ namespace kicad::detail::pcb {
                 return p.chamfer.has_value();
             });
             m.number("thermal_bridge_width", p.thermalBridgeWidth);
-            m.number("thermal_bridge_angle", p.thermalBridgeAngle);
+            m.angle("thermal_bridge_angle", p.thermalBridgeAngle);
             m.number("thermal_gap", p.thermalGap);
             zoneConnection(c, m, p.zoneConnect);
             m.number("clearance", p.clearance);
@@ -588,7 +588,7 @@ namespace kicad::detail::pcb {
             std::optional<double> legacyWidth;
             m.number("thermal_bridge_width", bridgeWidth);
             m.number("thermal_width", legacyWidth);  // legacy spelling of the same setting
-            m.number("thermal_bridge_angle", p.thermalBridgeAngle);
+            m.angle("thermal_bridge_angle", p.thermalBridgeAngle);
             m.number("thermal_gap", p.thermalGap);
             m.boolean("remove_unused_layers", p.removeUnusedLayers, /*legacy=*/true);
             m.boolean("keep_end_layers", p.keepEndLayers, /*legacy=*/true);
@@ -977,7 +977,7 @@ namespace kicad::detail::pcb {
             m.on("rotate", [&](const List& v, const std::string& at) {
                 const auto r = singleNumber(c, v, at);
                 if (r) {
-                    t.rotate = *r;
+                    t.rotate = Angled::degrees(*r);
                 }
                 return r.has_value();
             });
@@ -1390,7 +1390,7 @@ namespace kicad::detail::pcb {
             });
             pointMember(c, m, "end", b.end);
             m.on("pts", [&c, &b](const List& v, const std::string& at) { return assign(b.points, points(c, v, at)); });
-            m.number("angle", b.text.placement.angle);
+            m.angle("angle", b.text.placement.angle);
             m.on("margins", [&c, &b](const List& v, const std::string& at) {
                 b.margins = margins(c, v, at);
                 return b.margins.has_value();
@@ -2178,8 +2178,9 @@ namespace kicad::detail::pcb {
             if (!centre || !start || !sweep) {
                 return;
             }
-            const Point2d mid = rotate(*start, *centre, *sweep / 2.0);
-            const Point2d end = rotate(*start, *centre, *sweep);
+            const Angled sweepAngle = Angled::degrees(*sweep);
+            const Point2d mid = rotate(*start, *centre, sweepAngle / 2.0);
+            const Point2d end = rotate(*start, *centre, sweepAngle);
             const auto startPosition = arc.args[*si].position();
             const auto endPosition = arc.args[*ei].position();
             arc.args[*si] = Node(pointList("start", *start, startPosition));
@@ -2459,12 +2460,12 @@ namespace kicad::detail::pcb {
             std::int64_t _saved;
         };
 
-        List transformList(const Point2d& translate, double rotate, sexpr::Position position) {
+        List transformList(const Point2d& translate, const Angled& rotate, sexpr::Position position) {
             List t("transform");
             t.position = position;
             t.add(pointList("translate", translate, {}));
             List rotateForm("rotate");
-            rotateForm.number(rotate);
+            rotateForm.number(rotate.degrees());
             t.add(std::move(rotateForm));
             t.add(pointList("scale", Point2d{1.0, 1.0}, {}));
             return t;
@@ -2490,10 +2491,11 @@ namespace kicad::detail::pcb {
         /// mapped stay as they are, and the placement is recorded in `out`.
         void convertLegacyChildren(Ctx& c, List& f, const std::string& path, std::size_t placement, const board::FootprintTransform& t, Placed& out) {
             const Point2d translate = t.translate;
-            const double r = t.rotate;
+            const Angled r = t.rotate;
+            const bool rotated = r != Angled::degrees(0.0);
             // An identity placement leaves every coordinate frame unchanged, so the
             // contents convert exactly whatever their legacy frame.
-            const bool identity = translate == Point2d{} && r == 0.0 && t.scale == Point2d{1.0, 1.0};
+            const bool identity = translate == Point2d{} && !rotated && t.scale == Point2d{1.0, 1.0};
 
             // Text keeps its footprint-relative position, but its legacy angle is
             // absolute: express it relative to the footprint's rotation.
@@ -2502,7 +2504,7 @@ namespace kicad::detail::pcb {
                     continue;
                 }
                 List& l = std::get<List>(child.value);
-                if ((l.head == "fp_text" || l.head == "property") && r != 0.0) {
+                if ((l.head == "fp_text" || l.head == "property") && rotated) {
                     if (const auto ti = childIndex(l, "at")) {
                         List& textAt = std::get<List>(l.args[*ti].value);
                         const auto p = sx::placement(c, textAt, path + "/" + l.head + "/at");
@@ -2512,7 +2514,7 @@ namespace kicad::detail::pcb {
                         const auto position = textAt.position;
                         textAt = List("at");
                         textAt.position = position;
-                        textAt.number(p->position.x()).number(p->position.y()).number(p->angle.value_or(0.0) - r);
+                        textAt.number(p->position.x()).number(p->position.y()).number((p->angle.value_or(Angled::degrees(0.0)) - r).degrees());
                     }
                 }
                 // Footprint zone outlines are in board coordinates: map every point
@@ -2580,7 +2582,7 @@ namespace kicad::detail::pcb {
                 if (!at) {
                     return;
                 }
-                t = board::FootprintTransform{Point2d{at->position.x(), at->position.y()}, at->angle.value_or(0.0), Point2d{1.0, 1.0}};
+                t = board::FootprintTransform{Point2d{at->position.x(), at->position.y()}, at->angle.value_or(Angled::degrees(0.0)), Point2d{1.0, 1.0}};
             } else if (ti) {
                 t = transform(c, f.args[*ti].list(), path + "/transform");
                 if (!t) {
@@ -3020,7 +3022,7 @@ namespace kicad::detail::pcb {
             const auto& t = instance->transform;
             note(instance->layer && *instance->layer != "F.Cu", "layer");
             note(instance->uuid.has_value(), "uuid");
-            note(t && (t->translate != Point2d{} || t->rotate != 0.0 || t->scale != Point2d{1.0, 1.0}), "placement");
+            note(t && (t->translate != Point2d{} || t->rotate != Angled::degrees(0.0) || t->scale != Point2d{1.0, 1.0}), "placement");
             note(instance->locked.has_value(), "locked");
             note(instance->placed.has_value(), "placed");
             note(instance->path.has_value(), "path");

@@ -86,8 +86,14 @@ namespace {
         return std::format("({}, {})", fmt(p.x()), fmt(p.y()));
     }
 
+    /// In degrees, after the value as held when it is held in another unit.
+    std::string fmt(const kicad::Angled& a) {
+        const std::string degrees = fmt(a.degrees()) + "°";
+        return a.unit() == kicad::AngleUnit::Degrees ? degrees : std::format("{} ({})", kicad::to_string(a), degrees);
+    }
+
     std::string fmt(const kicad::geometry::RigidTransform& p) {
-        return std::format("({}, {}){}", fmt(p.position.x()), fmt(p.position.y()), p.angle ? std::format(" rotated {}°", fmt(*p.angle)) : "");
+        return std::format("({}, {}){}", fmt(p.position.x()), fmt(p.position.y()), p.angle ? " rotated " + fmt(*p.angle) : "");
     }
 
     std::string fmt(const kicad::Vector3d& v) {
@@ -571,7 +577,7 @@ namespace {
                 p.field("fill_mode", z.fillMode);
                 p.field("hatch_thickness", z.hatchThickness, "mm");
                 p.field("hatch_gap", z.hatchGap, "mm");
-                p.field("hatch_orientation", z.hatchOrientation, "°");
+                p.field("hatch_orientation", z.hatchOrientation);
                 p.field("hatch_smoothing_level", z.hatchSmoothingLevel);
                 p.field("hatch_smoothing_value", z.hatchSmoothingValue);
                 p.field("border_display_style", z.borderDisplayStyle);
@@ -951,9 +957,9 @@ namespace {
             }
             p.field("major_radius", g.majorRadius, "mm");
             p.field("minor_radius", g.minorRadius, "mm");
-            p.field("rotation_angle", g.rotationAngle, "°");
-            p.field("start_angle", g.startAngle, "°");
-            p.field("end_angle", g.endAngle, "°");
+            p.field("rotation_angle", g.rotationAngle);
+            p.field("start_angle", g.startAngle);
+            p.field("end_angle", g.endAngle);
             p.field("layer", g.layer);
             p.field("net", g.net);
             showStroke(p, g.stroke);
@@ -1007,7 +1013,7 @@ namespace {
         if (!b.points.empty()) {
             p.line("pts: " + fmt(b.points));
         }
-        p.field("angle", b.text.placement.angle, "°");
+        p.field("angle", b.text.placement.angle);
         p.field("margins", b.margins, "mm");
         showEffects(p, b.text, b.effectsExtra, /*schematic=*/false);
     }
@@ -1195,7 +1201,7 @@ namespace {
             p.field("zone_connect", pad.zoneConnect);
             p.field("zone_layer_connections", pad.zoneLayerConnections);
             p.field("thermal_bridge_width", pad.thermalBridgeWidth, "mm");
-            p.field("thermal_bridge_angle", pad.thermalBridgeAngle, "°");
+            p.field("thermal_bridge_angle", pad.thermalBridgeAngle);
             p.field("thermal_gap", pad.thermalGap, "mm");
             p.field("remove_unused_layers", pad.removeUnusedLayers);
             p.field("keep_end_layers", pad.keepEndLayers);
@@ -1214,7 +1220,7 @@ namespace {
                     p.section(std::format("{}: {}", name, nameOf(kinds, m->kind)), [&] {
                         p.field("size", m->size, "mm");
                         p.field("depth", m->depth, "mm");
-                        p.field("angle", m->angle, "°");
+                        p.field("angle", m->angle);
                         showVerbatim(p, m->extra);
                     });
                 }
@@ -1254,7 +1260,7 @@ namespace {
                         p.field("chamfer_ratio", layer.chamferRatio);
                         p.field("chamfer", layer.chamfer);
                         p.field("thermal_bridge_width", layer.thermalBridgeWidth, "mm");
-                        p.field("thermal_bridge_angle", layer.thermalBridgeAngle, "°");
+                        p.field("thermal_bridge_angle", layer.thermalBridgeAngle);
                         p.field("thermal_gap", layer.thermalGap, "mm");
                         p.field("zone_connect", layer.zoneConnect);
                         p.field("clearance", layer.clearance, "mm");
@@ -1350,11 +1356,11 @@ namespace {
                 p.field("layer", placed->layer);
                 p.field("uuid", placed->uuid);
                 if (placed->transform) {
-                    p.line(std::format("transform: translate {} rotate {}° scale {}", fmt(placed->transform->translate), fmt(placed->transform->rotate),
+                    p.line(std::format("transform: translate {} rotate {} scale {}", fmt(placed->transform->translate), fmt(placed->transform->rotate),
                                        fmt(placed->transform->scale)));
                 }
                 if (placed->unresolvedFrame) {
-                    p.line(std::format("text boxes kept in the legacy frame of: translate {} rotate {}°", fmt(placed->unresolvedFrame->translate),
+                    p.line(std::format("text boxes kept in the legacy frame of: translate {} rotate {}", fmt(placed->unresolvedFrame->translate),
                                        fmt(placed->unresolvedFrame->rotate)));
                 }
                 p.field("locked", placed->locked);
@@ -1650,9 +1656,9 @@ namespace {
             p.field("radius", g.radius, "mm");
             p.field("major_radius", g.majorRadius, "mm");
             p.field("minor_radius", g.minorRadius, "mm");
-            p.field("rotation_angle", g.rotationAngle, "°");
-            p.field("start_angle", g.startAngle, "°");
-            p.field("end_angle", g.endAngle, "°");
+            p.field("rotation_angle", g.rotationAngle);
+            p.field("start_angle", g.startAngle);
+            p.field("end_angle", g.endAngle);
             showStroke(p, g.stroke);
             showSchematicFill(p, g.fill);
             showLineEnding(p, "start_shape", g.startShape);
@@ -1667,17 +1673,11 @@ namespace {
     constexpr std::array<std::string_view, 9> labelShapes = {"input", "output", "bidirectional", "tri_state", "passive",
                                                              "dot",   "round",  "diamond",       "rectangle"};
 
-    /// `tenths`: the angle is stored in tenths of a degree (symbol-library text).
-    void showSchematicText(Printer& p, const kicad::schematic::TextItem& t, bool tenths = false) {
+    void showSchematicText(Printer& p, const kicad::schematic::TextItem& t) {
         static constexpr std::array<std::string_view, 5> kinds = {"Text", "Label", "Global label", "Hierarchical label", "Directive label"};
         const auto& at = t.text.placement;
         p.section(std::format("{}{} {}", nameOf(kinds, t.kind), t.isPrivate ? " (private)" : "", fmt(t.text.text)), [&] {
-            if (tenths && at.angle) {
-                p.line(std::format("at: ({}, {}) rotated {} tenths of a degree ({}°)", fmt(at.position.x()), fmt(at.position.y()), fmt(*at.angle),
-                                   fmt(*at.angle / 10.0)));
-            } else {
-                p.line("at: " + fmt(at));
-            }
+            p.line("at: " + fmt(at));
             p.field("exclude_from_sim", t.excludeFromSimulation);
             if (t.shape) {
                 p.line("shape: " + nameOf(labelShapes, *t.shape));
@@ -1754,8 +1754,7 @@ namespace {
                   });
     }
 
-    /// A library symbol's drawing item; its text angles are tenths of a degree
-    /// (in symbol libraries and schematic caches alike).
+    /// A library symbol's drawing item.
     template <class Item>
     void showLibraryItem(Printer& p, const Item& item) {
         std::visit(
@@ -1764,7 +1763,7 @@ namespace {
                 if constexpr (std::is_same_v<T, kicad::schematic::Graphic>) {
                     showSchematicGraphic(p, v);
                 } else if constexpr (std::is_same_v<T, kicad::schematic::TextItem>) {
-                    showSchematicText(p, v, /*tenths=*/true);
+                    showSchematicText(p, v);
                 } else if constexpr (std::is_same_v<T, kicad::schematic::TextBoxItem>) {
                     showTextBox(p, v);
                 } else if constexpr (std::is_same_v<T, kicad::schematic::LibraryPin>) {
@@ -2369,7 +2368,7 @@ namespace {
                         showWorksheetCommon(p, item);
                         if (g.placement) {
                             p.field("position", at(g.placement->position, item.anchor));
-                            p.field("rotation", g.placement->angle, "°");
+                            p.field("rotation", g.placement->angle);
                         }
                         p.field("outline width", g.lineWidth, "mm");
                         for (const auto& contour : g.contours) {
@@ -2434,7 +2433,7 @@ namespace {
                                     kicad::Justification{kicad::HorizontalJustification::Left, kicad::VerticalJustification::Center});
                                 p.line(std::format("justify: {} {}", horizontal.at(static_cast<std::size_t>(justification.horizontal)),
                                                    vertical.at(static_cast<std::size_t>(justification.vertical))));
-                                p.field("rotation", text.placement.angle, "°");
+                                p.field("rotation", text.placement.angle);
                                 p.field("max length", v.maxLength, "mm");
                                 p.field("max height", v.maxHeight, "mm");
                                 p.field("label increment", v.incrementLabel);

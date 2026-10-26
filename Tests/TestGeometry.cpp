@@ -9,6 +9,7 @@
 #include "TestFramework.hpp"
 
 using kicad::geometry::aboutPoint;
+using kicad::geometry::Angled;
 using kicad::geometry::Box;
 using kicad::geometry::Box2d;
 using kicad::geometry::Box3d;
@@ -84,7 +85,7 @@ TEST_CASE("geometry: polygon area") {
 
 TEST_CASE("geometry: transforming lines moves both ends") {
     const Line2d l{{1, 0}, {3, 0}};
-    const Line2d turned = l.transformed(rotationMatrix(pi / 2));
+    const Line2d turned = l.transformed(rotationMatrix(Angled::radians(pi / 2)));
     CHECK(near(turned.start, Vector2d{0, 1}));
     CHECK(near(turned.end, Vector2d{0, 3}));
     CHECK(near(turned.length(), l.length()));
@@ -99,25 +100,25 @@ TEST_CASE("geometry: transforming boxes bounds the moved box") {
     const Box2d b{{4, 3}, {0, 1}};
     CHECK((b.transformed(translationMatrix(Vector2d{1, -1})) == Box2d{{1, 0}, {5, 2}}));
     CHECK((b.transformed(scaleMatrix(Vector2d{-1, 2})) == Box2d{{-4, 2}, {0, 6}}));
-    const Box2d quarter = b.transformed(rotationMatrix(pi / 2));
+    const Box2d quarter = b.transformed(rotationMatrix(Angled::radians(pi / 2)));
     CHECK(near(quarter.start, Vector2d{-3, 0}));
     CHECK(near(quarter.end, Vector2d{-1, 4}));
 
     // Other turns give the smallest box around the turned one.
-    const Box2d diamond = Box2d{{-1, -1}, {1, 1}}.transformed(rotationMatrix(pi / 4));
+    const Box2d diamond = Box2d{{-1, -1}, {1, 1}}.transformed(rotationMatrix(Angled::radians(pi / 4)));
     CHECK(near(diamond.start, Vector2d{-std::numbers::sqrt2, -std::numbers::sqrt2}));
     CHECK(near(diamond.end, Vector2d{std::numbers::sqrt2, std::numbers::sqrt2}));
 
     // All eight corners count in three dimensions.
     Box3d cube{{0, 0, 0}, {1, 1, 1}};
-    cube.transform(rotationMatrix(Vector3d{0, 0, 1}, pi));
+    cube.transform(rotationMatrix(Vector3d{0, 0, 1}, Angled::radians(pi)));
     CHECK(near(cube.start, Vector3d{-1, -1, 0}));
     CHECK(near(cube.end, Vector3d{0, 0, 1}));
 }
 
 TEST_CASE("geometry: transforming polygons moves every point") {
     const Polygon2d square{{{0, 0}, {2, 0}, {2, 2}, {0, 2}}};
-    const Polygon2d turned = square.transformed(aboutPoint(rotationMatrix(pi / 2), Vector2d{1, 1}));
+    const Polygon2d turned = square.transformed(aboutPoint(rotationMatrix(Angled::radians(pi / 2)), Vector2d{1, 1}));
     REQUIRE(turned.points.size() == 4);
     CHECK(near(turned.points[0], Vector2d{2, 0}));
     CHECK(near(turned.points[1], Vector2d{2, 2}));

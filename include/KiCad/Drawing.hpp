@@ -167,11 +167,10 @@ namespace kicad {
         /// hangs below it and bottom-justified text sits above it, since y grows
         /// downward.  A mirrored justification reflects the box across the
         /// text's local y axis (through the position, before turning), then
-        /// the box is turned about the position by the placement's angle, taken
-        /// as degrees (see
-        /// geometry::RigidTransform; convert an angle held in tenths of a degree
-        /// first).  For an angle that is not a quarter turn, the result is the
-        /// box around the turned one, as geometry::Box::transform() gives.
+        /// the box is turned about the position by the placement's angle (see
+        /// geometry::RigidTransform).  For an angle that is not a quarter turn,
+        /// the result is the box around the turned one, as
+        /// geometry::Box::transform() gives.
         [[nodiscard]] Result<geometry::Box2d> measure(const std::vector<std::filesystem::path>& fontPaths = {},
                                                       bool useSystemFonts = true) const;
 

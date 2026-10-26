@@ -176,7 +176,7 @@ namespace kicad::detail::sch {
             schematic::Property p;
             p.name = std::string(name);
             p.text.text = std::move(value);
-            p.text.placement = geometry::RigidTransform{s.at.position, 0.0};
+            p.text.placement = geometry::RigidTransform{s.at.position, Angled::degrees(0.0)};
             p.hide = true;
             s.properties.push_back(std::move(p));
         }
@@ -224,12 +224,12 @@ namespace kicad::detail::sch {
             return f;
         }
 
-        /// `(at X Y ANGLE)` where the layout requires the angle.
-        std::optional<geometry::RigidTransform> placementWithAngle(Ctx& c, const List& l, const std::string& path) {
+        /// `(at X Y ANGLE)` where the layout requires the angle, held in `unit`.
+        std::optional<geometry::RigidTransform> placementWithAngle(Ctx& c, const List& l, const std::string& path, AngleUnit unit = AngleUnit::Degrees) {
             if (!arity(c, l, path, 3, 3)) {
                 return std::nullopt;
             }
-            return placement(c, l, path);
+            return placement(c, l, path, unit);
         }
 
         /// `(at X Y)` where the layout omits the angle (sheets, images).
@@ -240,9 +240,11 @@ namespace kicad::detail::sch {
             return placement(c, l, path);
         }
 
-        void atMember(Ctx& c, Members& m, geometry::RigidTransform& out, int angle) {
-            m.on("at", [&c, &out, angle](const List& l, const std::string& at) {
-                const auto v = angle > 0 ? placementWithAngle(c, l, at) : angle < 0 ? placementWithoutAngle(c, l, at) : placement(c, l, at);
+        /// `(at X Y [ANGLE])` as `angle` (one of the constants below) allows,
+        /// the angle being held in `unit`.
+        void atMember(Ctx& c, Members& m, geometry::RigidTransform& out, int angle, AngleUnit unit = AngleUnit::Degrees) {
+            m.on("at", [&c, &out, angle, unit](const List& l, const std::string& at) {
+                const auto v = angle > 0 ? placementWithAngle(c, l, at, unit) : angle < 0 ? placementWithoutAngle(c, l, at) : placement(c, l, at, unit);
                 if (v) {
                     out = *v;
                 }
@@ -387,9 +389,9 @@ namespace kicad::detail::sch {
             m.number("radius", g.radius);
             m.number("major_radius", g.majorRadius);
             m.number("minor_radius", g.minorRadius);
-            m.number("rotation_angle", g.rotationAngle);
-            m.number("start_angle", g.startAngle);
-            m.number("end_angle", g.endAngle);
+            m.angle("rotation_angle", g.rotationAngle);
+            m.angle("start_angle", g.startAngle);
+            m.angle("end_angle", g.endAngle);
             strokeMember(c, m, g.stroke);
             fillMember(c, m, g.fill);
             m.on("start_shape", [&](const List& v, const std::string& at) {
@@ -590,7 +592,8 @@ namespace kicad::detail::sch {
                 kind == schematic::TextKind::GlobalLabel || kind == schematic::TextKind::HierarchicalLabel || kind == schematic::TextKind::DirectiveLabel;
             Members m(c, l, path);
             m.boolean("exclude_from_sim", t.excludeFromSimulation, /*legacy=*/false);
-            atMember(c, m, t.text.placement, withAngle);
+            // Library text stores its angle in tenths of a degree.
+            atMember(c, m, t.text.placement, withAngle, _where == Context::Library ? AngleUnit::TenthsOfDegree : AngleUnit::Degrees);
             if (shaped) {
                 m.on("shape", [&](const List& s, const std::string& at) {
                     if (!arity(c, s, at, 1, 1)) {
@@ -651,7 +654,7 @@ namespace kicad::detail::sch {
         template <class T>
         bool settleBoxGeometry(Ctx& c, Members& m, T& b, const std::optional<Point2d>& start, const std::optional<Point2d>& end) {
             if (start && end) {
-                b.text.placement = geometry::RigidTransform{*start, 0.0};
+                b.text.placement = geometry::RigidTransform{*start, Angled::degrees(0.0)};
                 b.size = Vector2d{end->x() - start->x(), end->y() - start->y()};
                 return true;
             }

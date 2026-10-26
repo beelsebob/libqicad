@@ -93,6 +93,13 @@ namespace kicad::detail::sx {
             }
         }
 
+        /// `(head DEGREES)`, whatever unit the angle is held in.
+        void optAngle(List& parent, std::string head, const std::optional<Angled>& v) {
+            if (v) {
+                parent.add(numberForm(std::move(head), v->degrees()));
+            }
+        }
+
         static void optInteger(List& parent, std::string head, const std::optional<std::int64_t>& v) {
             if (v) {
                 List l(std::move(head));
@@ -150,7 +157,7 @@ namespace kicad::detail::sx {
             num(l, p.position.x());
             num(l, p.position.y());
             if (p.angle) {
-                num(l, *p.angle);
+                num(l, p.angle->degrees());
             }
             return l;
         }

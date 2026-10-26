@@ -18,6 +18,7 @@ add_executable(kicad_rw_tests
     TestDatabaseLibrary.cpp
     TestDesignBlock.cpp
     TestLayout.cpp
+    TestAngle.cpp
     TestVector.cpp
     TestMatrix.cpp
     TestTransform.cpp

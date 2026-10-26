@@ -7,6 +7,7 @@
 #include <string>
 
 #include "KiCad/Common.hpp"
+#include "KiCad/Geometry/Angle.hpp"
 
 namespace kicad::project {
 
@@ -27,7 +28,7 @@ namespace kicad::project {
         std::optional<std::int64_t> fillMode;             ///< Enumeration value.
         std::optional<double> hatchThickness;             ///< mm
         std::optional<double> hatchGap;                   ///< mm
-        std::optional<double> hatchOrientation;           ///< Degrees
+        std::optional<Angled> hatchOrientation;           ///< Held in degrees when read
         std::optional<std::int64_t> hatchSmoothingLevel;  ///< Enumeration value.
         std::optional<double> hatchSmoothingValue;        ///< Dimensionless
         std::optional<std::int64_t> borderDisplayStyle;   ///< Enumeration value.

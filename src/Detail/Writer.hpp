@@ -52,6 +52,11 @@ namespace kicad::detail {
         return value;
     }
 
+    /// An angle as a number of degrees, whatever unit it is held in.
+    inline Json encode(WriteContext&, const std::string&, const Angled& value) {
+        return value.degrees();
+    }
+
     inline Json encode(WriteContext&, const std::string&, const std::string& value) {
         return value;
     }

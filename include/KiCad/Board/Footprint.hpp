@@ -30,7 +30,7 @@ namespace kicad::board {
     /// geometry is in the footprint's own coordinate system.
     struct FootprintTransform {
         Point2d translate;
-        double rotate = 0.0;
+        Angled rotate;  ///< Held in degrees when read.
         Point2d scale{1.0, 1.0};
 
         friend bool operator==(const FootprintTransform&, const FootprintTransform&) = default;

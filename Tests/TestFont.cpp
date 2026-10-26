@@ -194,7 +194,7 @@ TEST_CASE("Text::measure sets the text against its position by the justification
 TEST_CASE("Text::measure turns the text about its position") {
     auto text = testText("AB", 2.0);
     text.justification = Justification{HorizontalJustification::Left, VerticalJustification::Top};
-    text.placement.angle = 90.0;
+    text.placement.angle = kicad::Angled::degrees(90.0);
     const auto box = text.measure({fontDirectory}, false);
     REQUIRE_OK(box);
     // The text's x axis turns toward y: it runs 2.6 mm down from the position, its top to the right.
@@ -204,7 +204,7 @@ TEST_CASE("Text::measure turns the text about its position") {
 TEST_CASE("Text::measure mirrors the text across its local y axis") {
     auto text = testText("AB", 2.0);
     text.justification = Justification{HorizontalJustification::Left, VerticalJustification::Top, true};
-    text.placement.angle = 90.0;
+    text.placement.angle = kicad::Angled::degrees(90.0);
     const auto box = text.measure({fontDirectory}, false);
     REQUIRE_OK(box);
     // Mirrored, the text runs along its negative x axis, which the turn points up the page.

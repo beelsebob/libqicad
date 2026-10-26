@@ -146,7 +146,7 @@ TEST_CASE("worksheet: full fixture is read") {
     CHECK_EQ(title.text.font.color->b(), 132);
     CHECK(title.text.justification ==
           (std::optional<kicad::Justification>(kicad::Justification{kicad::HorizontalJustification::Center, kicad::VerticalJustification::Top})));
-    CHECK(title.text.placement.angle == std::optional<double>(90.0));
+    CHECK(title.text.placement.angle == std::optional<kicad::Angled>(kicad::Angled::degrees(90.0)));
     CHECK(title.maxLength == std::optional<double>(100.0));
     CHECK(title.maxHeight == std::optional<double>(5.0));
     CHECK(title.comment == std::optional<std::string>("The sheet title"));
@@ -162,7 +162,7 @@ TEST_CASE("worksheet: full fixture is read") {
 
     const auto& logo = shape<kicad::Polygon>(w, 8);
     REQUIRE(logo.placement);
-    CHECK(logo.placement->angle == std::optional<double>(15.0));
+    CHECK(logo.placement->angle == std::optional<kicad::Angled>(kicad::Angled::degrees(15.0)));
     REQUIRE(logo.contours.size() == 2);
     CHECK_EQ(logo.contours[0].points.size(), std::size_t{3});
     CHECK(logo.contours[1].points[2] == (kicad::Point2d{2, 2}));
@@ -469,7 +469,7 @@ TEST_CASE("worksheet: repeated members: the last one wins") {
     CHECK(text.font.italic == std::optional<bool>(true));
     CHECK(text.justification ==
           (std::optional<kicad::Justification>(kicad::Justification{kicad::HorizontalJustification::Right, kicad::VerticalJustification::Top})));
-    CHECK(text.placement.angle == std::optional<double>(20.0));
+    CHECK(text.placement.angle == std::optional<kicad::Angled>(kicad::Angled::degrees(20.0)));
     const std::string out = serialize(w);
     CHECK(contains(out, "(left_margin 8)"));
     CHECK(contains(out, "(justify right top)"));
@@ -570,7 +570,8 @@ TEST_CASE("worksheet: a new worksheet is written canonically") {
 TEST_CASE("worksheet: a polygon's position and rotation are its placement") {
     kicad::Worksheet w = kicad::Worksheet();
     kicad::worksheet::GeometryItem p;
-    p.geometry = kicad::Polygon{.placement = kicad::geometry::RigidTransform{{3, 4}, 30.0}, .contours = {kicad::geometry::Polygon2d{{{0, 0}, {1, 0}, {1, 1}}}}};
+    p.geometry = kicad::Polygon{
+        .placement = kicad::geometry::RigidTransform{{3, 4}, kicad::Angled::degrees(30.0)}, .contours = {kicad::geometry::Polygon2d{{{0, 0}, {1, 0}, {1, 1}}}}};
     p.anchor = Anchor::LeftBottom;
     w.items().emplace_back(p);
     const std::string text = serialize(w);
@@ -582,10 +583,12 @@ TEST_CASE("worksheet: a polygon's position and rotation are its placement") {
     // A rotation without a position is placed at the omitted position.
     const auto unplaced = kicad::Worksheet::parse(wks("(polygon (rotate 10) (pts (xy 0 0) (xy 1 0) (xy 1 1)))"));
     REQUIRE_OK(unplaced);
-    CHECK(shape<kicad::Polygon>(*unplaced, 0).placement == (std::optional<kicad::geometry::RigidTransform>(kicad::geometry::RigidTransform{{0, 0}, 10.0})));
+    CHECK(shape<kicad::Polygon>(*unplaced, 0).placement ==
+          (std::optional<kicad::geometry::RigidTransform>(kicad::geometry::RigidTransform{{0, 0}, kicad::Angled::degrees(10.0)})));
     const auto rotatedFirst = kicad::Worksheet::parse(wks("(polygon (rotate 10) (pos 1 2 rtcorner) (pts (xy 0 0) (xy 1 0) (xy 1 1)))"));
     REQUIRE_OK(rotatedFirst);
-    CHECK(shape<kicad::Polygon>(*rotatedFirst, 0).placement == (std::optional<kicad::geometry::RigidTransform>(kicad::geometry::RigidTransform{{1, 2}, 10.0})));
+    CHECK(shape<kicad::Polygon>(*rotatedFirst, 0).placement ==
+          (std::optional<kicad::geometry::RigidTransform>(kicad::geometry::RigidTransform{{1, 2}, kicad::Angled::degrees(10.0)})));
     CHECK(item<kicad::worksheet::GeometryItem>(*rotatedFirst, 0).anchor == Anchor::RightTop);
 }
 

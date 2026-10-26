@@ -224,18 +224,20 @@ namespace kicad::detail::sx {
         return Point2d{*x, *y};
     }
 
-    inline std::optional<geometry::RigidTransform> placement(BindContext& c, const List& l, const std::string& path) {
+    /// `(at X Y [ANGLE])`, the angle being held in `unit`.
+    inline std::optional<geometry::RigidTransform> placement(BindContext& c, const List& l, const std::string& path, AngleUnit unit = AngleUnit::Degrees) {
         if (!arity(c, l, path, 2, 3)) {
             return std::nullopt;
         }
         const auto x = number(c, l.args[0], path);
         const auto y = number(c, l.args[1], path);
-        std::optional<double> angle;
+        std::optional<Angled> angle;
         if (l.args.size() == 3) {
-            angle = number(c, l.args[2], path);
-            if (!angle) {
+            const auto value = number(c, l.args[2], path);
+            if (!value) {
                 return std::nullopt;
             }
+            angle = Angled(*value, unit);
         }
         if (!x || !y) {
             return std::nullopt;
@@ -340,6 +342,17 @@ namespace kicad::detail::sx {
             on(std::move(name), [this, &out](const List& l, const std::string& path) {
                 out = singleNumber(_c, l, path);
                 return out.has_value();
+            });
+        }
+
+        /// `(name DEGREES)`.
+        void angle(std::string name, std::optional<Angled>& out) {
+            on(std::move(name), [this, &out](const List& l, const std::string& path) {
+                const auto v = singleNumber(_c, l, path);
+                if (v) {
+                    out = Angled::degrees(*v);
+                }
+                return v.has_value();
             });
         }
 

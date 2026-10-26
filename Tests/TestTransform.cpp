@@ -7,6 +7,7 @@
 
 using kicad::geometry::aboutPoint;
 using kicad::geometry::affineMatrix;
+using kicad::geometry::Angled;
 using kicad::geometry::Matrix;
 using kicad::geometry::Matrix2x2d;
 using kicad::geometry::Matrix3x3d;
@@ -41,13 +42,14 @@ namespace {
 
     constexpr double pi = std::numbers::pi;
 
-    // Rotations and reflections need floating-point elements.
+    // Rotations take an Angle rather than a bare number; reflections need
+    // floating-point elements.
     template <class T>
     concept CanRotate = requires(T angle) { rotationMatrix(angle); };
     template <class V>
     concept CanReflect = requires(V v) { reflectionMatrix(v); };
 
-    static_assert(CanRotate<double> && !CanRotate<int>);
+    static_assert(CanRotate<Angled> && !CanRotate<double> && !CanRotate<int>);
     static_assert(CanReflect<Vector2d> && !CanReflect<Vector<2, int>>);
 
     // The other transforms work at compile time, and with integers.
@@ -77,26 +79,26 @@ TEST_CASE("transform: scaling and affine matrices") {
 }
 
 TEST_CASE("transform: two-dimensional rotation turns x toward y") {
-    const Matrix3x3d quarter = rotationMatrix(pi / 2);
+    const Matrix3x3d quarter = rotationMatrix(Angled::radians(pi / 2));
     CHECK(near(transformPoint(quarter, Vector2d(1, 0)), Vector2d(0, 1)));
     CHECK(near(transformPoint(quarter, Vector2d(0, 1)), Vector2d(-1, 0)));
-    CHECK(near(transformPoint(rotationMatrix(pi), Vector2d(2, 3)), Vector2d(-2, -3)));
-    CHECK(near(rotationMatrix(pi / 3) * rotationMatrix(pi / 6), quarter));
-    CHECK(near(rotationMatrix(0.0), Matrix3x3d::identity()));
+    CHECK(near(transformPoint(rotationMatrix(Angled::radians(pi)), Vector2d(2, 3)), Vector2d(-2, -3)));
+    CHECK(near(rotationMatrix(Angled::radians(pi / 3)) * rotationMatrix(Angled::radians(pi / 6)), quarter));
+    CHECK(near(rotationMatrix(Angled::radians(0.0)), Matrix3x3d::identity()));
 }
 
 TEST_CASE("transform: three-dimensional rotation follows the right-hand rule") {
-    CHECK(near(transformPoint(rotationMatrix(Vector3d(0, 0, 1), pi / 2), Vector3d(1, 0, 0)), Vector3d(0, 1, 0)));
-    CHECK(near(transformPoint(rotationMatrix(Vector3d(1, 0, 0), pi / 2), Vector3d(0, 1, 0)), Vector3d(0, 0, 1)));
-    CHECK(near(transformPoint(rotationMatrix(Vector3d(0, 1, 0), pi / 2), Vector3d(0, 0, 1)), Vector3d(1, 0, 0)));
+    CHECK(near(transformPoint(rotationMatrix(Vector3d(0, 0, 1), Angled::radians(pi / 2)), Vector3d(1, 0, 0)), Vector3d(0, 1, 0)));
+    CHECK(near(transformPoint(rotationMatrix(Vector3d(1, 0, 0), Angled::radians(pi / 2)), Vector3d(0, 1, 0)), Vector3d(0, 0, 1)));
+    CHECK(near(transformPoint(rotationMatrix(Vector3d(0, 1, 0), Angled::radians(pi / 2)), Vector3d(0, 0, 1)), Vector3d(1, 0, 0)));
 
     // The axis need not be of length 1: a third of a turn about (1, 1, 1)
     // cycles the axes.
-    const Matrix4x4d third = rotationMatrix(Vector3d(2, 2, 2), 2 * pi / 3);
+    const Matrix4x4d third = rotationMatrix(Vector3d(2, 2, 2), Angled::radians(2 * pi / 3));
     CHECK(near(transformPoint(third, Vector3d(1, 0, 0)), Vector3d(0, 1, 0)));
     CHECK(near(transformPoint(third, Vector3d(0, 1, 0)), Vector3d(0, 0, 1)));
 
-    CHECK((rotationMatrix(Vector3d(), 1.0) == Matrix4x4d::identity()));
+    CHECK((rotationMatrix(Vector3d(), Angled::radians(1.0)) == Matrix4x4d::identity()));
 }
 
 TEST_CASE("transform: reflection") {
@@ -108,26 +110,26 @@ TEST_CASE("transform: reflection") {
 
 TEST_CASE("transform: composition and transforming about a point") {
     // The rightmost transform applies first.
-    const Matrix3x3d turnThenMove = translationMatrix(Vector2d(10, 0)) * rotationMatrix(pi / 2);
+    const Matrix3x3d turnThenMove = translationMatrix(Vector2d(10, 0)) * rotationMatrix(Angled::radians(pi / 2));
     CHECK(near(transformPoint(turnThenMove, Vector2d(1, 0)), Vector2d(10, 1)));
-    const Matrix3x3d moveThenTurn = rotationMatrix(pi / 2) * translationMatrix(Vector2d(10, 0));
+    const Matrix3x3d moveThenTurn = rotationMatrix(Angled::radians(pi / 2)) * translationMatrix(Vector2d(10, 0));
     CHECK(near(transformPoint(moveThenTurn, Vector2d(1, 0)), Vector2d(0, 11)));
 
-    const Matrix3x3d half = aboutPoint(rotationMatrix(pi), Vector2d(1, 1));
+    const Matrix3x3d half = aboutPoint(rotationMatrix(Angled::radians(pi)), Vector2d(1, 1));
     CHECK(near(transformPoint(half, Vector2d(1, 1)), Vector2d(1, 1)));
     CHECK(near(transformPoint(half, Vector2d(2, 1)), Vector2d(0, 1)));
     CHECK(near(transformPoint(aboutPoint(scaleMatrix<2>(2.0), Vector2d(1, 1)), Vector2d(2, 2)), Vector2d(3, 3)));
 }
 
 TEST_CASE("transform: rigid transforms rotate by degrees and then move") {
-    const RigidTransform placed{{10, 20}, 90.0};
+    const RigidTransform placed{{10, 20}, Angled::degrees(90.0)};
     CHECK(near(transformPoint(placed.matrix(), Vector2d(1, 0)), Vector2d(10, 21)));  // x turns toward y
     CHECK(near(transformPoint(placed.matrix(), Vector2d()), Vector2d(10, 20)));
-    CHECK(near(placed.matrix(), translationMatrix(Vector2d(10, 20)) * rotationMatrix(pi / 2)));
+    CHECK(near(placed.matrix(), translationMatrix(Vector2d(10, 20)) * rotationMatrix(Angled::radians(pi / 2))));
 
     // A missing angle is no rotation, though it is kept apart from zero.
     const RigidTransform unrotated{{1, 2}, std::nullopt};
     CHECK((unrotated.matrix() == translationMatrix(Vector2d(1, 2))));
-    CHECK(near(unrotated.matrix(), RigidTransform{{1, 2}, 0.0}.matrix()));
-    CHECK((unrotated != RigidTransform{{1, 2}, 0.0}));
+    CHECK(near(unrotated.matrix(), RigidTransform{{1, 2}, Angled::degrees(0.0)}.matrix()));
+    CHECK((unrotated != RigidTransform{{1, 2}, Angled::degrees(0.0)}));
 }

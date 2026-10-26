@@ -126,7 +126,7 @@ TEST_CASE("symbol library: full fixture parses with typed values") {
     const auto props = all_of<kicad::schematic::Property>(r.items());
     REQUIRE(props.size() == 3U);
     CHECK_EQ(props[0].name, std::string("Reference"));
-    CHECK_EQ(*props[0].text.placement.angle, 90.0);
+    CHECK_EQ(*props[0].text.placement.angle, kicad::Angled::degrees(90.0));
     CHECK_EQ(*props[0].showName, false);
     CHECK_EQ(*props[0].doNotAutoplace, false);
     CHECK_EQ(*props[0].hide, false);
@@ -170,11 +170,12 @@ TEST_CASE("symbol library: full fixture parses with typed values") {
     CHECK(graphics[3].fill->type == kicad::schematic::FillType::Color);
     CHECK(graphics[4].shape == kicad::schematic::Shape::Bezier);
     CHECK(graphics[5].shape == kicad::schematic::Shape::Ellipse);
-    CHECK_EQ(*graphics[5].rotationAngle, 30.0);
-    CHECK_EQ(*graphics[6].endAngle, 90.0);
+    CHECK_EQ(*graphics[5].rotationAngle, kicad::Angled::degrees(30.0));
+    CHECK_EQ(*graphics[6].endAngle, kicad::Angled::degrees(90.0));
     const auto texts = all_of<kicad::schematic::TextItem>(art.items);
     REQUIRE(texts.size() == 1U);
-    CHECK_EQ(*texts[0].text.placement.angle, 900.0);  // tenths of a degree, as stored
+    CHECK_EQ(*texts[0].text.placement.angle, kicad::Angled::tenthsOfDegree(900.0));  // tenths of a degree, as stored
+    CHECK_EQ(texts[0].text.placement.angle->degrees(), 90.0);
     CHECK_EQ(*texts[0].text.hyperlink, std::string("https://example.com/r"));
     CHECK(texts[0].effectsExtra.empty());
     const auto boxes = all_of<kicad::schematic::TextBoxItem>(art.items);
@@ -189,7 +190,7 @@ TEST_CASE("symbol library: full fixture parses with typed values") {
     const auto pins = all_of<kicad::schematic::LibraryPin>(unit.items);
     REQUIRE(pins.size() == 2U);
     CHECK(pins[0].type == kicad::schematic::PinElectricalType::Passive);
-    CHECK_EQ(*pins[0].at->angle, 270.0);
+    CHECK_EQ(*pins[0].at->angle, kicad::Angled::degrees(270.0));
     CHECK_EQ(*pins[0].length, 1.27);
     CHECK_EQ(pins[0].name->text.text, std::string("~"));  // a literal tilde in a current file
     CHECK_EQ(pins[0].number->text.text, std::string("1"));
@@ -246,7 +247,7 @@ TEST_CASE("symbol library: a new library is written by kicad_rw") {
     kicad::schematic::SymbolBody b;
     b.name = "Q_1_1";
     kicad::schematic::LibraryPin p;
-    p.at = kicad::geometry::RigidTransform{{0, 0}, 90.0};
+    p.at = kicad::geometry::RigidTransform{{0, 0}, kicad::Angled::degrees(90.0)};
     p.length = 2.54;
     p.name = kicad::schematic::PinText{kicad::Text{.text = "B"}, {}, {}};
     p.number = kicad::schematic::PinText{kicad::Text{.text = "1"}, {}, {}};
@@ -487,7 +488,7 @@ TEST_CASE("symbol library: older files are converted on read") {
         library("(symbol \"A\" (symbol \"A_1_1\" (text_box \"b\" (start 1 2) (end 4 6) (effects (font (size 1 1))))))", "20220126"));
     REQUIRE_OK(box);
     const auto tb = all_of<kicad::schematic::TextBoxItem>(body(symbol(*box, "A"), 0).items).at(0);
-    CHECK((tb.text.placement == kicad::geometry::RigidTransform{{1, 2}, 0.0}));
+    CHECK((tb.text.placement == kicad::geometry::RigidTransform{{1, 2}, kicad::Angled::degrees(0.0)}));
     CHECK((tb.size == kicad::Vector2d{3, 4}));
 
     // Field ids are ignored at every version and never written.
@@ -627,6 +628,27 @@ TEST_CASE("symbol library: legacy arcs are converted to start/mid/end") {
     }
 }
 
+TEST_CASE("symbol library: library text angles are written in tenths of a degree") {
+    auto parsed = kicad::SymbolLibrary::parse(library("(symbol \"A\" (symbol \"A_1_1\" (text \"t\" (at 1 2 900) (effects (font (size 1 1))))))"));
+    REQUIRE_OK(parsed);
+    auto& a = std::get<kicad::Symbol>(parsed->symbols().at(0));
+    kicad::schematic::SymbolBody* b = nullptr;
+    for (auto& item : a.items()) {
+        if (auto* candidate = std::get_if<kicad::schematic::SymbolBody>(&item)) {
+            b = candidate;
+        }
+    }
+    REQUIRE(b != nullptr);
+    auto& text = std::get<kicad::schematic::TextItem>(b->items.at(0));
+    CHECK_EQ(*text.text.placement.angle, kicad::Angled::tenthsOfDegree(900.0));
+
+    // An angle held in another unit is converted to tenths when written.
+    text.text.placement.angle = kicad::Angled::degrees(45.0);
+    const auto written = parsed->serialize();
+    REQUIRE_OK(written);
+    CHECK(written->find("(at 1 2 450)") != std::string::npos);
+}
+
 TEST_CASE("symbol library: hidden text stays a text primitive in its body") {
     const std::string texts =
         "(symbol \"A\" (property \"Reference\" \"U\" (at 0 0 0)) (symbol \"A_2_1\" "
@@ -644,7 +666,7 @@ TEST_CASE("symbol library: hidden text stays a text primitive in its body") {
         const auto& t = textsRead[0];
         CHECK(t.isPrivate);
         CHECK_EQ(t.text.text, std::string("secret"));
-        CHECK((t.text.placement == kicad::geometry::RigidTransform{{1, 2}, 900.0}));  // tenths of a degree, as stored
+        CHECK((t.text.placement == kicad::geometry::RigidTransform{{1, 2}, kicad::Angled::tenthsOfDegree(900.0)}));  // tenths of a degree, as stored
         CHECK_EQ(*t.text.hidden, true);
         CHECK_EQ(*t.text.hyperlink, std::string("https://x"));
         CHECK_EQ(t.customProperties.at(0).value, std::string("v"));
@@ -687,7 +709,7 @@ TEST_CASE("symbol library: hidden text stays a text primitive in its body") {
     REQUIRE_OK(sch);
     const auto& cached = body(std::get<kicad::Symbol>(sch->librarySymbols().at(0)), 0);
     REQUIRE(std::holds_alternative<kicad::schematic::TextItem>(cached.items.at(0)));
-    CHECK_EQ(*std::get<kicad::schematic::TextItem>(cached.items[0]).text.placement.angle, 1800.0);
+    CHECK_EQ(*std::get<kicad::schematic::TextItem>(cached.items[0]).text.placement.angle, kicad::Angled::tenthsOfDegree(1800.0));
     CHECK_EQ(*std::get<kicad::schematic::TextItem>(cached.items[0]).text.hidden, true);
     const auto schematicText = sch->serialize();
     REQUIRE_OK(schematicText);

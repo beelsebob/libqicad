@@ -102,7 +102,7 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     CHECK_EQ(*props[2].attributes.text.hidden, true);
     const auto texts = all_of<kicad::board::FootprintText>(footprint.items());
     REQUIRE(texts.size() == 1U);
-    CHECK_EQ(*texts[0].attributes.text.placement.angle, 90.0);
+    CHECK_EQ(*texts[0].attributes.text.placement.angle, kicad::Angled::degrees(90.0));
     CHECK_EQ(texts[0].attributes.text.font.color->b(), std::int64_t{30});
     CHECK_EQ(*texts[0].attributes.text.hidden, true);  // read from inside effects
     CHECK(texts[0].attributes.effectsExtra.empty());
@@ -132,11 +132,11 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     CHECK_EQ(*pads[2].zoneConnect, std::int64_t{2});
     CHECK((pads[2].zoneLayerConnections == kicad::StringList{"F.Cu", "In1.Cu"}));
     CHECK_EQ(*pads[2].thermalBridgeWidth, 0.5);  // legacy thermal_width spelling
-    CHECK_EQ(*pads[2].thermalBridgeAngle, 45.0);
+    CHECK_EQ(*pads[2].thermalBridgeAngle, kicad::Angled::degrees(45.0));
     CHECK_EQ(*pads[2].backdrill->size, 1.0);
     CHECK_EQ(*pads[2].backdrill->endLayer, std::string("In2.Cu"));
     CHECK(pads[2].frontPostMachining->kind == kicad::board::PostMachiningKind::Countersink);
-    CHECK_EQ(*pads[2].frontPostMachining->angle, 90.0);
+    CHECK_EQ(*pads[2].frontPostMachining->angle, kicad::Angled::degrees(90.0));
     CHECK(!pads[2].frontPostMachining->depth);
     CHECK_EQ(pads[2].drill->offset->y(), 0.1);
     CHECK(pads[3].type == kicad::board::PadType::NonPlatedThroughHole);
@@ -345,16 +345,16 @@ TEST_CASE("footprint: legacy placement and net references without a board") {
     REQUIRE_OK(placed);
     const auto texts = all_of<kicad::board::FootprintText>(placed->items());
     REQUIRE(texts.size() == 1U);
-    CHECK_EQ(*texts[0].attributes.text.placement.angle, 0.0);  // absolute 90 relative to a 90 footprint
+    CHECK_EQ(*texts[0].attributes.text.placement.angle, kicad::Angled::degrees(0.0));  // absolute 90 relative to a 90 footprint
     // From 20260616 the children are already footprint-relative, whichever
     // placement form is used.
     const auto current = kicad::Footprint::parse(footprint("(at 5 5 90) " + text, "20260616"));
     REQUIRE_OK(current);
-    CHECK_EQ(*all_of<kicad::board::FootprintText>(current->items()).at(0).attributes.text.placement.angle, 90.0);
+    CHECK_EQ(*all_of<kicad::board::FootprintText>(current->items()).at(0).attributes.text.placement.angle, kicad::Angled::degrees(90.0));
     // Before it, a transform is read as the equivalent legacy placement.
     const auto recovered = kicad::Footprint::parse(footprint("(transform (translate 5 5) (rotate 90) (scale 1 1)) " + text, "20250101"));
     REQUIRE_OK(recovered);
-    CHECK_EQ(*all_of<kicad::board::FootprintText>(recovered->items()).at(0).attributes.text.placement.angle, 0.0);
+    CHECK_EQ(*all_of<kicad::board::FootprintText>(recovered->items()).at(0).attributes.text.placement.angle, kicad::Angled::degrees(0.0));
 
     expectError(footprint("(at 0 0) (transform (translate 0 0) (rotate 0) (scale 1 1))"), ErrorCode::DuplicateEntry, "not both");
 }

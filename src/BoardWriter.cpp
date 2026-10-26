@@ -79,9 +79,9 @@ namespace kicad::detail::pcb {
                 }
                 optNumber(l, "major_radius", g.majorRadius);
                 optNumber(l, "minor_radius", g.minorRadius);
-                optNumber(l, "rotation_angle", g.rotationAngle);
-                optNumber(l, "start_angle", g.startAngle);
-                optNumber(l, "end_angle", g.endAngle);
+                optAngle(l, "rotation_angle", g.rotationAngle);
+                optAngle(l, "start_angle", g.startAngle);
+                optAngle(l, "end_angle", g.endAngle);
                 if (g.stroke && primitive && !g.stroke->type && !g.stroke->color && g.stroke->extra.empty()) {
                     optNumber(l, "width", g.stroke->width);
                 } else if (g.stroke) {
@@ -158,7 +158,7 @@ namespace kicad::detail::pcb {
                         entry.add(chamfer(*layer.chamfer));
                     }
                     optNumber(entry, "thermal_bridge_width", layer.thermalBridgeWidth);
-                    optNumber(entry, "thermal_bridge_angle", layer.thermalBridgeAngle);
+                    optAngle(entry, "thermal_bridge_angle", layer.thermalBridgeAngle);
                     optNumber(entry, "thermal_gap", layer.thermalGap);
                     zoneConnect(entry, layer.zoneConnect);
                     optNumber(entry, "clearance", layer.clearance);
@@ -233,7 +233,7 @@ namespace kicad::detail::pcb {
                     l.add(stringsForm("zone_layer_connections", p.zoneLayerConnections));
                 }
                 optNumber(l, "thermal_bridge_width", p.thermalBridgeWidth);
-                optNumber(l, "thermal_bridge_angle", p.thermalBridgeAngle);
+                optAngle(l, "thermal_bridge_angle", p.thermalBridgeAngle);
                 optNumber(l, "thermal_gap", p.thermalGap);
                 const auto span = [&](std::string head, const std::optional<board::LayerSpanDrill>& d) {
                     if (!d) {
@@ -261,7 +261,7 @@ namespace kicad::detail::pcb {
                     ml.symbol(pick(kinds, m->kind));
                     optNumber(ml, "size", m->size);
                     optNumber(ml, "depth", m->depth);
-                    optNumber(ml, "angle", m->angle);
+                    optAngle(ml, "angle", m->angle);
                     extra(ml, m->extra);
                     l.add(std::move(ml));
                 };
@@ -456,7 +456,8 @@ namespace kicad::detail::pcb {
                     fail(ErrorCode::ConversionRefused, what + " has a non-unit transform scale, which (at X Y [ANGLE]) placement cannot express");
                     return instance;
                 }
-                if (t.translate == Point2d{} && t.rotate == 0.0) {
+                const bool rotated = t.rotate != Angled::degrees(0.0);
+                if (t.translate == Point2d{} && !rotated) {
                     return instance;  // the frames coincide
                 }
                 const auto boardPoint = [&t](const Point2d& p) {
@@ -481,9 +482,9 @@ namespace kicad::detail::pcb {
                     }
                 };
                 const auto absolute = [&](board::TextAttributes& a) {
-                    if (t.rotate != 0.0) {
-                        const double angle = a.text.placement.angle.value_or(0.0) + t.rotate;
-                        a.text.placement.angle = angle == 0.0 ? std::optional<double>{} : std::optional<double>{angle};
+                    if (rotated) {
+                        const Angled angle = a.text.placement.angle.value_or(Angled::degrees(0.0)) + t.rotate;
+                        a.text.placement.angle = angle == Angled::degrees(0.0) ? std::optional<Angled>{} : std::optional<Angled>{angle};
                     }
                 };
                 for (auto& item : f.items()) {
@@ -538,7 +539,8 @@ namespace kicad::detail::pcb {
                 uuid(l, instance.uuid);
                 if (instance.transform) {
                     const auto& t = *instance.transform;
-                    l.add(placement(geometry::RigidTransform{t.translate, t.rotate == 0.0 ? std::optional<double>{} : std::optional<double>{t.rotate}}));
+                    l.add(placement(
+                        geometry::RigidTransform{t.translate, t.rotate == Angled::degrees(0.0) ? std::optional<Angled>{} : std::optional<Angled>{t.rotate}}));
                 }
                 optBool(l, "locked", instance.locked);
                 optBool(l, "placed", instance.placed);
@@ -792,7 +794,7 @@ namespace kicad::detail::pcb {
                 if (!b.points.empty()) {
                     l.add(points(b.points));
                 }
-                optNumber(l, "angle", b.text.placement.angle);
+                optAngle(l, "angle", b.text.placement.angle);
                 if (b.margins) {
                     l.add(margins(*b.margins));
                 }

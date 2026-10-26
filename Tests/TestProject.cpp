@@ -114,7 +114,7 @@ TEST_CASE("project: full fixture parses with typed values") {
     const auto& zones = *ds.defaults->zones;
     CHECK_EQ(*zones.minClearance, 0.5);
     CHECK_EQ(*zones.fillMode, 0);
-    CHECK_EQ(*zones.hatchOrientation, 45.0);
+    CHECK_EQ(*zones.hatchOrientation, kicad::Angled::degrees(45.0));
     CHECK_EQ(*zones.padConnection, 1);
     CHECK_EQ(*zones.minIslandArea, 10.0);
     CHECK(zones.extra.at("thermal_relief") == true);

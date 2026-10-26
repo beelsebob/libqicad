@@ -17,6 +17,8 @@
 #include <string>
 #include <type_traits>
 
+#include "KiCad/Geometry/Angle.hpp"
+
 namespace kicad::geometry {
 
     /// An `N`-dimensional vector whose elements are stored as `T`.
@@ -345,18 +347,18 @@ namespace kicad::geometry {
             return out;
         }
 
-        /// The angle between the two vectors, in radians, from 0 to pi.  It is 0
-        /// when either is a zero vector.
-        [[nodiscard]] Real angleTo(const Vector& other) const noexcept {
+        /// The angle between the two vectors, from 0 to a half turn, held in
+        /// radians.  It is zero when either is a zero vector.
+        [[nodiscard]] Angle<Real> angleTo(const Vector& other) const noexcept {
             const Real lengths = magnitude() * other.magnitude();
             if (lengths == Real{}) {
-                return Real{};
+                return Angle<Real>::radians(Real{});
             }
             Real dotProduct{};
             for (std::size_t i = 0; i < N; ++i) {
                 dotProduct += static_cast<Real>(_elements[i]) * static_cast<Real>(other._elements[i]);
             }
-            return std::acos(std::clamp(dotProduct / lengths, Real{-1}, Real{1}));
+            return Angle<Real>::radians(std::acos(std::clamp(dotProduct / lengths, Real{-1}, Real{1})));
         }
 
         // --- comparison --------------------------------------------------------

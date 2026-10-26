@@ -96,7 +96,7 @@ TEST_CASE("board: full fixture parses with typed values") {
     const auto& footprint = footprints[0];
     CHECK_EQ(footprint.footprint.libraryId(), std::string("Resistor_SMD:R_0603"));
     REQUIRE(footprint.transform.has_value());
-    CHECK_EQ(footprint.transform->rotate, 90.0);
+    CHECK_EQ(footprint.transform->rotate, kicad::Angled::degrees(90.0));
     CHECK((footprint.footprint.attributes() == kicad::StringList{"smd", "future_attr"}));
     const auto props = all_of<kicad::board::FootprintProperty>(footprint.footprint.items());
     REQUIRE(props.size() == 2U);
@@ -124,7 +124,7 @@ TEST_CASE("board: full fixture parses with typed values") {
     CHECK_EQ(*pads[1].drill->height, 0.8);
     CHECK_EQ(pads[1].drill->offset->x(), 0.1);
     CHECK(pads[1].chamfer->topLeft && pads[1].chamfer->bottomRight && !pads[1].chamfer->topRight);
-    CHECK_EQ(*pads[1].at->angle, 90.0);
+    CHECK_EQ(*pads[1].at->angle, kicad::Angled::degrees(90.0));
     const auto models = all_of<kicad::board::Model3D>(footprint.footprint.items());
     REQUIRE(models.size() == 1U);
     CHECK_EQ(models[0].path, std::string("${KICAD_3DMODEL_DIR}/R_0603.wrl"));
@@ -317,7 +317,7 @@ TEST_CASE("board: text, tables, images, dimensions and other board items") {
     REQUIRE_OK(b);
     const auto text = all_of<kicad::board::TextItem>(b->items()).at(0);
     CHECK(text.knockout);
-    CHECK_EQ(*text.text.placement.angle, 90.0);
+    CHECK_EQ(*text.text.placement.angle, kicad::Angled::degrees(90.0));
     CHECK_EQ(text.extra.size(), 1U);  // the render cache is kept
     const auto box = all_of<kicad::board::TextBoxItem>(b->items()).at(0);
     CHECK((*box.end == kicad::Point2d{10, 5}));
@@ -401,14 +401,14 @@ TEST_CASE("board: a 2022 board is converted to the current format") {
     // (at 10 20 180) becomes a unit-scale transform.
     REQUIRE(footprint.transform.has_value());
     CHECK((footprint.transform->translate == kicad::Point2d{10, 20}));
-    CHECK_EQ(footprint.transform->rotate, 180.0);
+    CHECK_EQ(footprint.transform->rotate, kicad::Angled::degrees(180.0));
     CHECK((footprint.transform->scale == kicad::Point2d{1, 1}));
     // Text keeps its local position; its absolute legacy angle becomes
     // relative to the footprint rotation.
     const auto texts = all_of<kicad::board::FootprintText>(footprint.footprint.items());
     REQUIRE(texts.size() == 2U);
-    CHECK((texts[0].attributes.text.placement == kicad::geometry::RigidTransform{{1, 0}, -180.0}));
-    CHECK((texts[1].attributes.text.placement == kicad::geometry::RigidTransform{{0, 2}, -90.0}));
+    CHECK((texts[0].attributes.text.placement == kicad::geometry::RigidTransform{{1, 0}, kicad::Angled::degrees(-180.0)}));
+    CHECK((texts[1].attributes.text.placement == kicad::geometry::RigidTransform{{0, 2}, kicad::Angled::degrees(-90.0)}));
     CHECK_EQ(*texts[0].attributes.text.hidden, true);
     CHECK_EQ(*texts[0].attributes.text.font.bold, true);
     // Other children keep their local coordinates.
@@ -527,15 +527,17 @@ TEST_CASE("board: legacy forms are selected by the declared version") {
     REQUIRE_OK(currentAt);
     const auto currentFootprint = all_of<kicad::board::FootprintInstance>(currentAt->items()).at(0);
     CHECK((currentFootprint.transform->translate == kicad::Point2d{1, 2}));
-    CHECK_EQ(*all_of<kicad::board::FootprintText>(currentFootprint.footprint.items()).at(0).attributes.text.placement.angle, 90.0);  // unchanged
+    CHECK_EQ(*all_of<kicad::board::FootprintText>(currentFootprint.footprint.items()).at(0).attributes.text.placement.angle,
+             kicad::Angled::degrees(90.0));  // unchanged
     const auto legacyTransform =
         kicad::Board::parse(board("(footprint \"L:F\" (transform (translate 1 2) (rotate 90) (scale 1 1)) (fp_text user \"t\" (at 0 0 90) "
                                   "(layer \"F.Fab\")))",
                                   "20250101"));
     REQUIRE_OK(legacyTransform);
     const auto legacyFootprint = all_of<kicad::board::FootprintInstance>(legacyTransform->items()).at(0);
-    CHECK_EQ(legacyFootprint.transform->rotate, 90.0);
-    CHECK_EQ(*all_of<kicad::board::FootprintText>(legacyFootprint.footprint.items()).at(0).attributes.text.placement.angle, 0.0);  // made relative
+    CHECK_EQ(legacyFootprint.transform->rotate, kicad::Angled::degrees(90.0));
+    CHECK_EQ(*all_of<kicad::board::FootprintText>(legacyFootprint.footprint.items()).at(0).attributes.text.placement.angle,
+             kicad::Angled::degrees(0.0));  // made relative
     // A legacy footprint's transform is kept exactly, scale included...
     const auto scaled = kicad::Board::parse(board("(footprint \"L:F\" (transform (translate 0 0) (rotate 0) (scale 2 2)))", "20250101"));
     REQUIRE_OK(scaled);
@@ -690,7 +692,7 @@ TEST_CASE("board: legacy text boxes stay in their frame") {
     const auto footprint = all_of<kicad::board::FootprintInstance>(b->items()).at(0);  // typed, not verbatim
     REQUIRE(footprint.unresolvedFrame.has_value());
     CHECK(*footprint.unresolvedFrame == *footprint.transform);
-    CHECK_EQ(*all_of<kicad::board::FootprintText>(footprint.footprint.items()).at(0).attributes.text.placement.angle, 0.0);
+    CHECK_EQ(*all_of<kicad::board::FootprintText>(footprint.footprint.items()).at(0).attributes.text.placement.angle, kicad::Angled::degrees(0.0));
     CHECK((all_of<kicad::board::ReferencePoint>(footprint.footprint.items()).at(0).at == kicad::Point2d{0, -1}));  // full inverse transform
     // Written with the same placement, the text box is unchanged and the
     // other children are mapped back.
@@ -737,7 +739,7 @@ TEST_CASE("board: legacy zone outlines with arcs, and unknown outline records") 
     CHECK(test::flat(*out).find("(xy 6 5) (bezier (xy 1 1))") != std::string::npos);
     // Moved, the unknown record cannot follow.
     kicad::Board moved{*b};
-    std::get<kicad::board::FootprintInstance>(moved.items().at(0)).transform->rotate = 0;
+    std::get<kicad::board::FootprintInstance>(moved.items().at(0)).transform->rotate = kicad::Angled::degrees(0.0);
     REQUIRE(!moved.serialize());
 }
 

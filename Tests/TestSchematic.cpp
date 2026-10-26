@@ -140,7 +140,7 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     CHECK(graphics[1].fill->type == kicad::schematic::FillType::Color);
     CHECK(graphics[3].shape == kicad::schematic::Shape::Bezier);
     CHECK(graphics[4].shape == kicad::schematic::Shape::EllipseArc);
-    CHECK_EQ(*graphics[4].endAngle, 90.0);
+    CHECK_EQ(*graphics[4].endAngle, kicad::Angled::degrees(90.0));
 
     const auto texts = all_of<kicad::schematic::TextItem>(s.items());
     REQUIRE(texts.size() == 5U);
@@ -332,7 +332,7 @@ TEST_CASE("schematic: defined upgrades are applied on read") {
     CHECK(pin.type == kicad::schematic::PinElectricalType::NoConnect);
     CHECK_EQ(pin.name->text.text, std::string(""));
     const auto box = all_of<kicad::schematic::TextBoxItem>(s->items()).at(0);
-    CHECK((box.text.placement == kicad::geometry::RigidTransform{{1, 2}, 0.0}));
+    CHECK((box.text.placement == kicad::geometry::RigidTransform{{1, 2}, kicad::Angled::degrees(0.0)}));
     CHECK((box.size == kicad::Vector2d{10, 5}));
 
     // The first format's sheet fields are the sheet name and file.
@@ -565,7 +565,7 @@ TEST_CASE("schematic: legacy symbol_instances move into each symbol") {
     REQUIRE(footprint != nullptr);
     CHECK_EQ(footprint->text.text, std::string("R_0603"));
     CHECK_EQ(*footprint->hide, true);
-    CHECK((footprint->text.placement == kicad::geometry::RigidTransform{{10, 20}, 0.0}));
+    CHECK((footprint->text.placement == kicad::geometry::RigidTransform{{10, 20}, kicad::Angled::degrees(0.0)}));
     // The entry for a symbol in another file of the hierarchy stays at the root.
     REQUIRE(!s._legacy().symbolInstances().empty() && s._legacy().symbolInstances().size() == 1U);
     CHECK_EQ(*s._legacy().symbolInstances().at(0).reference, std::string("R8"));
@@ -710,7 +710,7 @@ TEST_CASE("schematic: specification clarifications") {
     // A legacy text box has no rotation: its text angle becomes 0.
     const auto box = kicad::Schematic::parse(sch("(text_box \"T\" (at 5 5 90) (start 1 2) (end 11 7) " + U + ")", "20220101"));
     REQUIRE_OK(box);
-    CHECK((all_of<kicad::schematic::TextBoxItem>(box->items()).at(0).text.placement == kicad::geometry::RigidTransform{{1, 2}, 0.0}));
+    CHECK((all_of<kicad::schematic::TextBoxItem>(box->items()).at(0).text.placement == kicad::geometry::RigidTransform{{1, 2}, kicad::Angled::degrees(0.0)}));
 
     // Embedded-file data is delimited by | atoms, joined to the chunks or not.
     const auto joined = kicad::Schematic::parse(sch("(embedded_files (file (name \"m\") (type model) (data |AAAA BBBB|) (checksum \"C\")))"));
@@ -725,7 +725,7 @@ TEST_CASE("schematic: writer policy and current-file requirements") {
     // A non-cardinal label angle is retained on read but not written strictly.
     const auto odd = kicad::Schematic::parse(sch("(label \"X\" (at 0 0 45) " + U + ")"));
     REQUIRE_OK(odd);
-    CHECK_EQ(*all_of<kicad::schematic::TextItem>(odd->items()).at(0).text.placement.angle, 45.0);
+    CHECK_EQ(*all_of<kicad::schematic::TextItem>(odd->items()).at(0).text.placement.angle, kicad::Angled::degrees(45.0));
     const auto strict = odd->serialize();
     REQUIRE(!strict);
     CHECK(strict.error().code == kicad::ErrorCode::InvalidValue);
@@ -782,13 +782,13 @@ TEST_CASE("schematic: building a schematic from code") {
     kicad::schematic::TextItem label;
     label.kind = kicad::schematic::TextKind::HierarchicalLabel;
     label.text.text = "OUT";
-    label.text.placement = kicad::geometry::RigidTransform{{10, 0}, 180.0};
+    label.text.placement = kicad::geometry::RigidTransform{{10, 0}, kicad::Angled::degrees(180.0)};
     label.shape = kicad::schematic::LabelShape::Output;
     label.uuid = kicad::newUuid();
     s.items().emplace_back(label);
     kicad::schematic::SymbolInstance sym;
     sym.libraryId = "Device:R";
-    sym.at = kicad::geometry::RigidTransform{{5, 5}, 0.0};
+    sym.at = kicad::geometry::RigidTransform{{5, 5}, kicad::Angled::degrees(0.0)};
     sym.unit = 1;
     sym.bodyStyle = 0;
     sym.excludeFromSimulation = false;
@@ -801,7 +801,7 @@ TEST_CASE("schematic: building a schematic from code") {
     kicad::schematic::Property reference;
     reference.name = "Reference";
     reference.text.text = "R1";
-    reference.text.placement = kicad::geometry::RigidTransform{{5, 4}, 0.0};
+    reference.text.placement = kicad::geometry::RigidTransform{{5, 4}, kicad::Angled::degrees(0.0)};
     sym.properties.push_back(reference);
     sym.pins.push_back(kicad::schematic::SymbolInstancePin{"1", kicad::newUuid(), std::nullopt});
     s.items().emplace_back(sym);
