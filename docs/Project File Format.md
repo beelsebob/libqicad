@@ -97,7 +97,7 @@ The `schematic` settings group may additionally contain the following.
 
 | Area | Members and representation |
 | --- | --- |
-| Drawing | `drawing.intersheets_ref_show`, `drawing.intersheets_ref_own_page`, `drawing.intersheets_ref_short`, and `drawing.show_dnp_markers` are booleans.  Prefix and suffix are strings.  Dash and gap ratios, text/label/overbar ratios, and line/text/pin sizes are real values; the three sizes are in mils.  `junction_size_choice` and `hop_over_size_choice` are integers from 0 through 5. |
+| Drawing | `drawing.intersheets_ref_show`, `drawing.intersheets_ref_own_page`, `drawing.intersheets_ref_short`, and `drawing.show_dnp_markers` are booleans.  The intersheet-reference prefix and suffix are strings, but their JSON member names are not specified by this document.  Dash and gap ratios, text/label/overbar ratios, and line/text/pin sizes are real values; the three sizes are in mils.  `junction_size_choice` and `hop_over_size_choice` are integers from 0 through 5. |
 | Operating-point overlay | Voltage/current precision are integers; voltage/current range are strings. |
 | Annotation | `annotate_start_num`, `annotation.sort_order`, and `annotation.method` are integers.  `subpart_id_separator` and `subpart_first_id` are Unicode character codes. |
 | Symbol comparison | `compare_symbols` has boolean switches for `missing_fields`, `extra_fields`, `field_texts`, `field_visibilities`, `field_styles`, `field_positions`, `pin_name_number_visibilities`, `pin_alt_function_definitions`, `exclude_from_board_flags`, `dnp_flags`, `exclude_from_bom_flags`, and `exclude_from_position_file_flags`. |
@@ -115,7 +115,10 @@ operating-point fields are `drawing.operating_point_overlay_v_precision`,
 `drawing.operating_point_overlay_i_precision`, and
 `drawing.operating_point_overlay_i_range`.  Line, text, and pin sizes are real
 mil values; ratios are reals; precision and choice values are integers; ranges,
-prefixes, and suffixes are strings.  `subpart_id_separator` and
+prefixes, and suffixes are strings.  Because the prefix and suffix member names
+remain unspecified, a typed reader must retain every otherwise-unrecognised
+string member in `schematic.drawing` losslessly rather than assign an invented
+member name or discard it.  `subpart_id_separator` and
 `subpart_first_id` are historical integer character codes, not general Unicode
 scalar values.
 
@@ -214,7 +217,12 @@ use `*_text_size_h`, `*_text_size_v`, `*_text_thickness`, `*_text_italic`, and
 groups `pads` (width, height, drill) and `zones`
 contain millimetre reals plus zone-style integer and boolean choices.
 `dimensions` stores integer format choices, booleans, and millimetre arrow and
-extension lengths.
+extension lengths.  This specification does not define the individual member
+names or complete layouts of `defaults.zones` and `defaults.dimensions`.
+Treat both as location-recognised scalar groups: retain each member and its
+original scalar/object/array representation in `extra`, do not validate or
+normalise it as typed data, and emit it unchanged unless a future specification
+defines that member.
 
 `teardrop_options` and `teardrop_parameters` are arrays of option objects.
 Known boolean keys are `td_onpthpad`, `td_onsmdpad`, `td_ontrackend`,
