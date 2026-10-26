@@ -174,6 +174,26 @@ namespace kicad {
         [[nodiscard]] Result<geometry::Box2d> measure(const std::vector<std::filesystem::path>& fontPaths = {},
                                                       bool useSystemFonts = true) const;
 
+        /// The outlines of `text`'s glyphs as placed, in the coordinates of
+        /// `placement`: one polygon per contour, in no particular order.
+        ///
+        /// The face is found and the text laid out as Font::measureText
+        /// describes (which see for `fontPaths`, `useSystemFonts` and the
+        /// errors; a glyph that has no outline also fails with
+        /// ErrorCode::RenderingFailed), and set against the placement as
+        /// measure() sets its box: the glyphs fill that box's height, and each
+        /// line is set within its width by the horizontal justification.
+        ///
+        /// Curves are replaced by straight segments that stray from them by
+        /// at most a thousandth of the font size (the larger of its height and
+        /// width), with every vertex on the curve.  Filled contours turn
+        /// clockwise as displayed (a positive geometry::Polygon::signedArea())
+        /// and holes the other way, whatever the mirroring; a contour may lie
+        /// inside a hole, or overlap another glyph's.  Spaces, and empty text,
+        /// give no polygons.
+        [[nodiscard]] Result<std::vector<geometry::Polygon2d>> polygons(const std::vector<std::filesystem::path>& fontPaths = {},
+                                                                        bool useSystemFonts = true) const;
+
         friend bool operator==(const Text&, const Text&) = default;
     };
 

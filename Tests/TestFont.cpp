@@ -1,6 +1,10 @@
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <filesystem>
 #include <string>
+#include <tuple>
+#include <vector>
 
 #include "KiCad/Drawing.hpp"
 #include "TestFramework.hpp"
@@ -13,12 +17,15 @@ using kicad::Text;
 using kicad::Vector2d;
 using kicad::VerticalJustification;
 using kicad::geometry::Box2d;
+using kicad::geometry::Polygon2d;
 
 namespace {
 
     // The fonts in Tests/Data/fonts are made by Tools/GenerateTestFonts.py: a
     // regular and a bold face of "KiCad RW Test" with 1000 units per em, an
-    // ascender of 800, a descender of -200 and a line height of 1200.
+    // ascender of 800, a descender of -200 and a line height of 1200.  Their
+    // A, B and V are boxes from 50 to 50 short of the advance and from the
+    // baseline to 700 up; O is a ring of curves.
     const std::filesystem::path fontDirectory = std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "fonts";
 
     Font testFont(double height) {
@@ -55,6 +62,19 @@ namespace {
     bool near(const Box2d& box, const Vector2d& start, const Vector2d& end) {
         return near(box.start, start.x(), start.y()) && near(box.end, end.x(), end.y());
     }
+
+    bool near(const Polygon2d& polygon, const std::vector<Vector2d>& points) {
+        if (polygon.points.size() != points.size()) {
+            return false;
+        }
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            if (!near(polygon.points[i], points[i].x(), points[i].y())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
 
 }  // namespace
 
@@ -211,7 +231,93 @@ TEST_CASE("Text::measure mirrors the text across its local y axis") {
     CHECK(near(*box, {8.0, 17.4}, {10.0, 20.0}));
 }
 
+TEST_CASE("Text::polygons outlines each glyph as placed") {
+    auto text = testText("AB", 2.0);
+    text.justification = Justification{HorizontalJustification::Left, VerticalJustification::Top};
+    const auto polygons = text.polygons({fontDirectory}, false);
+    REQUIRE_OK(polygons);
+    REQUIRE(polygons->size() == 2u);
+    // The baseline is the ascender (1.6 mm) below the top; B starts after A's 1.2 mm advance.
+    CHECK(near((*polygons)[0], {{10.1, 21.6}, {10.1, 20.2}, {11.1, 20.2}, {11.1, 21.6}}));
+    CHECK(near((*polygons)[1], {{11.3, 21.6}, {11.3, 20.2}, {12.5, 20.2}, {12.5, 21.6}}));
+    CHECK(near((*polygons)[0].signedArea(), 1.4));
+}
+
+TEST_CASE("Text::polygons sets each line by the horizontal justification") {
+    auto text = testText("A\nBB", 1.0);
+    text.justification = Justification{HorizontalJustification::Right, VerticalJustification::Top};
+    const auto polygons = text.polygons({fontDirectory}, false);
+    REQUIRE_OK(polygons);
+    REQUIRE(polygons->size() == 3u);
+    // BB is 1.4 mm wide and ends at the position, as does A on the line above it.
+    CHECK(near((*polygons)[0].boundingBox(), {9.45, 20.1}, {9.95, 20.8}));
+    CHECK(near((*polygons)[1].boundingBox(), {8.65, 21.3}, {9.25, 22.0}));
+    CHECK(near((*polygons)[2].boundingBox(), {9.35, 21.3}, {9.95, 22.0}));
+}
+
+TEST_CASE("Text::polygons keeps filled contours clockwise when mirrored and turned") {
+    auto text = testText("A", 2.0);
+    text.justification = Justification{HorizontalJustification::Left, VerticalJustification::Top, true};
+    text.placement.angle = kicad::Angled::degrees(30.0);
+    const auto polygons = text.polygons({fontDirectory}, false);
+    REQUIRE_OK(polygons);
+    REQUIRE(polygons->size() == 1u);
+    CHECK(near((*polygons)[0].signedArea(), 1.4));
+
+    text.placement.angle = kicad::Angled::degrees(0.0);
+    const auto unturned = text.polygons({fontDirectory}, false);
+    REQUIRE_OK(unturned);
+    CHECK(near((*unturned)[0].boundingBox(), {8.9, 20.2}, {9.9, 21.6}));
+}
+
+TEST_CASE("Text::polygons flattens curves within a thousandth of the font size") {
+    auto text = testText("O", 2.0);
+    text.justification = Justification{HorizontalJustification::Left, VerticalJustification::Top};
+    const auto polygons = text.polygons({fontDirectory}, false);
+    REQUIRE_OK(polygons);
+    REQUIRE(polygons->size() == 2u);
+    // The ring is centred 350 units across and up, at 2 mm per 1000 units.
+    const Vector2d centre{10.7, 20.9};
+    const double tolerance = 0.002;
+    // The curves through the ring's points stray outside its circles by
+    // under 0.4%, and the glyph's control points are rounded to whole units.
+    const double rounding = 0.002;
+    for (const auto& [index, radius, sign] : {std::tuple{0u, 0.6, 1.0}, std::tuple{1u, 0.4, -1.0}}) {
+        const auto& points = (*polygons)[index].points;
+        CHECK(points.size() > 16u);
+        CHECK(sign * (*polygons)[index].signedArea() > 0.0);
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            const Vector2d vertex = points[i] - centre;
+            const Vector2d midpoint = (points[i] + points[(i + 1) % points.size()]) * 0.5 - centre;
+            CHECK(vertex.magnitude() <= radius * 1.004 + rounding);
+            CHECK(vertex.magnitude() >= radius - rounding);
+            CHECK(midpoint.magnitude() >= radius - rounding - tolerance);
+        }
+    }
+}
+
+TEST_CASE("Text::polygons gives nothing for spaces and empty text") {
+    const auto spaces = testText("  ", 1.0).polygons({fontDirectory}, false);
+    REQUIRE_OK(spaces);
+    CHECK(spaces->empty());
+    const auto empty = testText("", 1.0).polygons({fontDirectory}, false);
+    REQUIRE_OK(empty);
+    CHECK(empty->empty());
+}
+
+TEST_CASE("Text::polygons reports what measureText reports") {
+    const auto missing = testText("AZ", 1.0).polygons({fontDirectory}, false);
+    REQUIRE(!missing);
+    CHECK_EQ(missing.error().code, ErrorCode::RenderingFailed);
+}
+
 #else
+
+TEST_CASE("Text::polygons fails without font support") {
+    const auto polygons = testText("AB", 1.0).polygons({fontDirectory}, false);
+    REQUIRE(!polygons);
+    CHECK_EQ(polygons.error().code, ErrorCode::RenderingFailed);
+}
 
 TEST_CASE("Text::measure fails without font support") {
     const auto box = testText("AB", 1.0).measure({fontDirectory}, false);

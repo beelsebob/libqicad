@@ -1,6 +1,6 @@
-// Measuring text in outline fonts: finding a face by name (in given paths,
-// then through Fontconfig) and laying text out in it with FreeType and
-// HarfBuzz.
+// Measuring and outlining text in outline fonts: finding a face by name (in
+// given paths, then through Fontconfig), laying text out in it with FreeType
+// and HarfBuzz, and flattening its glyphs' outlines into polygons.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -23,6 +23,7 @@
 #include <fontconfig/fontconfig.h>
 #include <ft2build.h>
 #include FT_FREETYPE_H
+#include FT_OUTLINE_H
 #include FT_SFNT_NAMES_H
 #include FT_TRUETYPE_IDS_H
 #include <hb-ft.h>
@@ -44,6 +45,32 @@ namespace kicad {
         bool isStrokeFont(const std::optional<std::string>& face) {
             return !face || face->empty() || *face == "KiCad Font" || *face == "Default Font";
         }
+
+        /// The tolerance curves are flattened within by Text::polygons, as a
+        /// fraction of the font size: a micrometre in millimetre-high text,
+        /// far below what a board or a plot resolves.
+        constexpr double polygonTolerance = 0.001;
+
+        /// One line of laid-out text, in font units: its advance and, when
+        /// outlines were asked for, its glyphs' contours with the line's
+        /// start on the baseline at the origin and y up.
+        struct LaidOutLine {
+            double width = 0.0;
+            std::vector<geometry::Polygon2d> contours;
+        };
+
+        /// `text`, split at `\n` (with a `\r` before it dropped), laid out in
+        /// the face at `location`, in font units: the face's vertical metrics
+        /// and each line.  With `outlineTolerance`, the lines' glyph contours
+        /// are kept, curves flattened within it (a fraction of the em).
+        struct Layout {
+            double width = 0.0;  ///< The advance of the widest line.
+            double ascender = 0.0;
+            double descender = 0.0;
+            double lineHeight = 0.0;
+            double unitsPerEm = 0.0;
+            std::vector<LaidOutLine> lines;
+        };
 
 #if KICAD_RW_WITH_FONTS
 
@@ -298,19 +325,153 @@ namespace kicad {
             return buffer;
         }
 
-        /// `text`, split at `\n` (with a `\r` before it dropped), laid out in
-        /// the face at `location`, in font units: the advance of the widest
-        /// line, the face's vertical metrics and the number of lines.
-        struct Layout {
-            double width = 0.0;
-            double ascender = 0.0;
-            double descender = 0.0;
-            double lineHeight = 0.0;
-            double unitsPerEm = 0.0;
-            std::size_t lines = 0;
+        /// The points of a glyph outline's contours as FT_Outline_Decompose
+        /// walks them, with each curve replaced by straight segments that
+        /// stray from it by at most `tolerance` (all in font units).
+        struct Flattener {
+            double tolerance = 0.0;
+            geometry::Vector<2, double> offset;
+            std::vector<geometry::Polygon2d>* contours = nullptr;
+            geometry::Vector<2, double> current;
+
+            static Flattener& from(void* user) { return *static_cast<Flattener*>(user); }
+
+            geometry::Vector<2, double> point(const FT_Vector* v) const {
+                return {static_cast<double>(v->x) + offset.x(), static_cast<double>(v->y) + offset.y()};
+            }
+
+            void add(const geometry::Vector<2, double>& p) {
+                contours->back().points.push_back(p);
+                current = p;
+            }
+
+            /// Adds the points that follow the curve `at` (with first and second
+            /// derivatives `velocity` and `acceleration`) from t = 0 to 1, each
+            /// step as long as the tolerance allows.
+            ///
+            /// Each step is first sized from the curvature where it starts: a
+            /// chord over a parameter step h strays from the curve by about h²/8
+            /// times the part of the second derivative across the curve,
+            /// |B' × B''| / |B'|.  The step is then checked against the chord it
+            /// would make: across that chord the curve's offset is a function
+            /// that is zero at both ends, so it strays by at most h²/8 times the
+            /// largest part of B'' across the chord, which (for curves of degree
+            /// at most three, whose B'' is linear) is at one end of the step.
+            /// Steps that fail are shortened to fit that bound and checked again.
+            template <class At, class Velocity, class Acceleration>
+            void flatten(At at, Velocity velocity, Acceleration acceleration) {
+                // No curve is cut into more than this many steps.
+                constexpr double shortest = 1.0 / 1024.0;
+                const auto across = [](const geometry::Vector<2, double>& direction, const geometry::Vector<2, double>& v) {
+                    return std::abs(direction.x() * v.y() - direction.y() * v.x());
+                };
+                double t = 0.0;
+                geometry::Vector<2, double> start = at(0.0);
+                while (t < 1.0) {
+                    const auto tangent = velocity(t);
+                    const double speed = tangent.magnitude();
+                    const double bend = speed > 0.0 ? across(tangent, acceleration(t)) / speed : 0.0;
+                    double h = bend > 0.0 ? std::sqrt(8.0 * tolerance / bend) : 1.0;
+                    while (true) {
+                        h = std::clamp(h, shortest, 1.0 - t);
+                        const auto end = at(t + h);
+                        const double chord = (end - start).magnitude();
+                        if (h <= shortest || chord == 0.0) {
+                            break;
+                        }
+                        const auto direction = (end - start) * (1.0 / chord);
+                        const double most = std::max(across(direction, acceleration(t)), across(direction, acceleration(t + h)));
+                        if (most * h * h <= 8.0 * tolerance) {
+                            break;
+                        }
+                        // Shrink to fit the bound, and at least by a little so the loop ends.
+                        h = std::min(std::sqrt(8.0 * tolerance / most), h * 0.9);
+                    }
+                    t = t + h >= 1.0 ? 1.0 : t + h;
+                    start = at(t);
+                    add(start);
+                }
+            }
+
+            static int moveTo(const FT_Vector* to, void* user) {
+                auto& self = from(user);
+                self.contours->emplace_back();
+                self.add(self.point(to));
+                return 0;
+            }
+
+            static int lineTo(const FT_Vector* to, void* user) {
+                auto& self = from(user);
+                self.add(self.point(to));
+                return 0;
+            }
+
+            static int conicTo(const FT_Vector* control, const FT_Vector* to, void* user) {
+                auto& self = from(user);
+                const auto p0 = self.current;
+                const auto p1 = self.point(control);
+                const auto p2 = self.point(to);
+                const auto second = (p0 - p1 * 2.0 + p2) * 2.0;
+                self.flatten([&](double t) { return p0 * ((1 - t) * (1 - t)) + p1 * (2.0 * (1 - t) * t) + p2 * (t * t); },
+                             [&](double t) { return (p1 - p0) * (2.0 * (1 - t)) + (p2 - p1) * (2.0 * t); },
+                             [&](double) { return second; });
+                return 0;
+            }
+
+            static int cubicTo(const FT_Vector* control1, const FT_Vector* control2, const FT_Vector* to, void* user) {
+                auto& self = from(user);
+                const auto p0 = self.current;
+                const auto p1 = self.point(control1);
+                const auto p2 = self.point(control2);
+                const auto p3 = self.point(to);
+                self.flatten(
+                    [&](double t) {
+                        const double u = 1 - t;
+                        return p0 * (u * u * u) + p1 * (3.0 * u * u * t) + p2 * (3.0 * u * t * t) + p3 * (t * t * t);
+                    },
+                    [&](double t) {
+                        const double u = 1 - t;
+                        return (p1 - p0) * (3.0 * u * u) + (p2 - p1) * (6.0 * u * t) + (p3 - p2) * (3.0 * t * t);
+                    },
+                    [&](double t) { return (p0 - p1 * 2.0 + p2) * (6.0 * (1 - t)) + (p1 - p2 * 2.0 + p3) * (6.0 * t); });
+                return 0;
+            }
         };
 
-        Result<Layout> layOut(FT_Library library, const FaceLocation& location, std::string_view faceName, std::string_view text) {
+        /// Appends the outline of glyph `glyph` of `face`, its origin at
+        /// `origin`, to `contours`, in font units with y up.  Each contour's
+        /// points turn as TrueType's outer contours do (clockwise with y up)
+        /// when it is filled, and the other way when it is a hole.
+        Result<void> appendOutline(FT_Face face, FT_UInt glyph, const geometry::Vector<2, double>& origin, double tolerance,
+                                   std::vector<geometry::Polygon2d>& contours) {
+            if (FT_Load_Glyph(face, glyph, FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) != 0 ||
+                face->glyph->format != FT_GLYPH_FORMAT_OUTLINE) {
+                return failure(ErrorCode::RenderingFailed, "glyph " + std::to_string(glyph) + " has no outline");
+            }
+            FT_Outline& outline = face->glyph->outline;
+            static const FT_Outline_Funcs funcs = {&Flattener::moveTo, &Flattener::lineTo, &Flattener::conicTo, &Flattener::cubicTo, 0, 0};
+            const std::size_t first = contours.size();
+            Flattener flattener{tolerance, origin, &contours, {}};
+            if (FT_Outline_Decompose(&outline, &funcs, &flattener) != 0) {
+                return failure(ErrorCode::RenderingFailed, "glyph " + std::to_string(glyph) + " has a malformed outline");
+            }
+            const bool reverse = FT_Outline_Get_Orientation(&outline) == FT_ORIENTATION_POSTSCRIPT;
+            for (std::size_t i = first; i < contours.size(); ++i) {
+                auto& points = contours[i].points;
+                // The walk ends back where the contour started.
+                if (points.size() > 1 && points.back() == points.front()) {
+                    points.pop_back();
+                }
+                if (reverse) {
+                    std::ranges::reverse(points);
+                }
+            }
+            std::erase_if(contours, [&](const geometry::Polygon2d& contour) { return contour.points.size() < 3; });
+            return {};
+        }
+
+        Result<Layout> layOut(FT_Library library, const FaceLocation& location, std::string_view faceName, std::string_view text,
+                              std::optional<double> outlineTolerance = std::nullopt) {
             const auto face = openFace(library, location);
             if (!face) {
                 return failure(ErrorCode::RenderingFailed,
@@ -342,7 +503,7 @@ namespace kicad {
                 if (line.ends_with('\r')) {
                     line.remove_suffix(1);
                 }
-                ++layout.lines;
+                LaidOutLine& laidOut = layout.lines.emplace_back();
 
                 hb_buffer_clear_contents(buffer.get());
                 hb_buffer_add_utf8(buffer.get(), line.data(), static_cast<int>(line.size()), 0, static_cast<int>(line.size()));
@@ -360,9 +521,17 @@ namespace kicad {
                         return failure(ErrorCode::RenderingFailed,
                                        detail::quotedName(faceName) + " has no glyph for " + describeCodePoint(codePointAt(line, glyphs[i].cluster)));
                     }
+                    if (outlineTolerance) {
+                        const geometry::Vector<2, double> origin{static_cast<double>(advance + positions[i].x_offset) / 64.0,
+                                                                 static_cast<double>(positions[i].y_offset) / 64.0};
+                        if (const auto added = appendOutline(face.get(), glyphs[i].codepoint, origin, *outlineTolerance * layout.unitsPerEm, laidOut.contours); !added) {
+                            return failure(added.error().code, detail::quotedName(faceName) + ": " + added.error().message);
+                        }
+                    }
                     advance += positions[i].x_advance;
                 }
-                layout.width = std::max(layout.width, std::abs(static_cast<double>(advance)) / 64.0);
+                laidOut.width = std::abs(static_cast<double>(advance)) / 64.0;
+                layout.width = std::max(layout.width, laidOut.width);
 
                 if (newline == std::string_view::npos) {
                     break;
@@ -374,62 +543,120 @@ namespace kicad {
 
 #endif
 
+        /// `text` laid out in `font`'s outline face (found as
+        /// Font::measureText describes), with the scale from font units to
+        /// millimetres on each axis and the distance between baselines in font
+        /// units.  With `outlineTolerance` (a fraction of the em), the glyph
+        /// contours are kept as layOut keeps them.
+        struct ScaledLayout {
+            Layout layout;
+            double scaleX = 0.0;
+            double scaleY = 0.0;
+            double pitch = 0.0;
+
+            /// The size of the text, in millimetres.
+            [[nodiscard]] Vector2d size() const {
+                const double lastBaseline = pitch * static_cast<double>(layout.lines.size() - 1);
+                return {layout.width * scaleX, (layout.ascender + lastBaseline - layout.descender) * scaleY};
+            }
+        };
+
+        Result<ScaledLayout> layOutInFont(const Font& font, const std::string& text, const std::vector<fs::path>& fontPaths, bool useSystemFonts,
+                                          std::optional<double> outlineTolerance) {
+            if (isStrokeFont(font.face)) {
+                return failure(ErrorCode::InvalidArgument, (font.face ? detail::quotedName(*font.face) : std::string("a font with no face")) +
+                                                               " is a stroke font; only outline fonts can be measured");
+            }
+            const auto positive = [](const std::optional<double>& value) {
+                return value && std::isfinite(*value) && *value > 0.0;
+            };
+            if ((font.height && !positive(font.height)) || (font.width && !positive(font.width)) || (!font.height && !font.width)) {
+                return failure(ErrorCode::InvalidArgument, "the font size must be positive to measure text");
+            }
+            if (!detail::isValidUtf8(text)) {
+                return failure(ErrorCode::InvalidEncoding, "the text to measure is not valid UTF-8");
+            }
+#if KICAD_RW_WITH_FONTS
+            FT_Library rawLibrary = nullptr;
+            if (FT_Init_FreeType(&rawLibrary) != 0) {
+                return failure(ErrorCode::RenderingFailed, "FreeType could not be initialized");
+            }
+            const LibraryPtr library(rawLibrary);
+
+            const std::string& name = *font.face;
+            const bool wantBold = font.bold.value_or(false);
+            const bool wantItalic = font.italic.value_or(false);
+            std::optional<FaceLocation> location;
+            for (const auto& path : fontPaths) {
+                if ((location = findInPath(library.get(), path, name, wantBold, wantItalic))) {
+                    break;
+                }
+            }
+            if (!location && useSystemFonts) {
+                location = findOnSystem(name, wantBold, wantItalic);
+            }
+            if (!location) {
+                return failure(ErrorCode::FontNotFound, "no font named " + detail::quotedName(name) + " was found" +
+                                                            (fontPaths.empty() ? "" : " in the font paths") +
+                                                            (useSystemFonts ? (fontPaths.empty() ? " on the system" : " or on the system") : ""));
+            }
+
+            const double emHeight = font.height.value_or(font.width.value_or(0.0));
+            const double emWidth = font.width.value_or(emHeight);
+            auto layout = layOut(library.get(), *location, name, text, outlineTolerance);
+            if (!layout) {
+                return std::unexpected(layout.error());
+            }
+            ScaledLayout out{std::move(*layout), 0.0, 0.0, 0.0};
+            out.scaleX = emWidth / out.layout.unitsPerEm;
+            out.scaleY = emHeight / out.layout.unitsPerEm;
+            out.pitch = out.layout.lineHeight * font.lineSpacing.value_or(1.0);
+            return out;
+#else
+            (void)fontPaths;
+            (void)useSystemFonts;
+            (void)outlineTolerance;
+            return failure(ErrorCode::RenderingFailed, "this build of kicad_rw has no font support");
+#endif
+        }
+
+        /// Where text of `size` sits in its own frame, by `text`'s
+        /// justification (see Text::measure): the top left of its box before
+        /// mirroring and turning, and the matrix that mirrors and turns it.
+        struct Frame {
+            Vector2d topLeft;
+            Matrix3x3d matrix;
+        };
+
+        Frame frameOf(const Text& text, const Vector2d& size) {
+            const Justification justify = text.justification.value_or(Justification{});
+            double left = -size.x() / 2.0;
+            if (justify.horizontal == HorizontalJustification::Left) {
+                left = 0.0;
+            } else if (justify.horizontal == HorizontalJustification::Right) {
+                left = -size.x();
+            }
+            double top = -size.y() / 2.0;
+            if (justify.vertical == VerticalJustification::Top) {
+                top = 0.0;
+            } else if (justify.vertical == VerticalJustification::Bottom) {
+                top = -size.y();
+            }
+            Matrix3x3d matrix = text.placement.matrix();
+            if (justify.mirror) {
+                matrix = matrix * geometry::scaleMatrix(Vector2d{-1.0, 1.0});
+            }
+            return {{left, top}, matrix};
+        }
+
     }  // namespace
 
     Result<Vector2d> Font::measureText(const std::string& text, const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
-        if (isStrokeFont(face)) {
-            return failure(ErrorCode::InvalidArgument,
-                           (face ? detail::quotedName(*face) : std::string("a font with no face")) + " is a stroke font; only outline fonts can be measured");
-        }
-        const auto positive = [](const std::optional<double>& value) {
-            return value && std::isfinite(*value) && *value > 0.0;
-        };
-        if ((height && !positive(height)) || (width && !positive(width)) || (!height && !width)) {
-            return failure(ErrorCode::InvalidArgument, "the font size must be positive to measure text");
-        }
-        if (!detail::isValidUtf8(text)) {
-            return failure(ErrorCode::InvalidEncoding, "the text to measure is not valid UTF-8");
-        }
-#if KICAD_RW_WITH_FONTS
-        FT_Library rawLibrary = nullptr;
-        if (FT_Init_FreeType(&rawLibrary) != 0) {
-            return failure(ErrorCode::RenderingFailed, "FreeType could not be initialized");
-        }
-        const LibraryPtr library(rawLibrary);
-
-        const bool wantBold = bold.value_or(false);
-        const bool wantItalic = italic.value_or(false);
-        std::optional<FaceLocation> location;
-        for (const auto& path : fontPaths) {
-            if ((location = findInPath(library.get(), path, *face, wantBold, wantItalic))) {
-                break;
-            }
-        }
-        if (!location && useSystemFonts) {
-            location = findOnSystem(*face, wantBold, wantItalic);
-        }
-        if (!location) {
-            return failure(ErrorCode::FontNotFound, "no font named " + detail::quotedName(*face) + " was found" +
-                                                        (fontPaths.empty() ? "" : " in the font paths") +
-                                                        (useSystemFonts ? (fontPaths.empty() ? " on the system" : " or on the system") : ""));
-        }
-
-        const auto layout = layOut(library.get(), *location, *face, text);
+        const auto layout = layOutInFont(*this, text, fontPaths, useSystemFonts, std::nullopt);
         if (!layout) {
             return std::unexpected(layout.error());
         }
-        const double emHeight = height.value_or(width.value_or(0.0));
-        const double emWidth = width.value_or(emHeight);
-        const double scaleX = emWidth / layout->unitsPerEm;
-        const double scaleY = emHeight / layout->unitsPerEm;
-        const double pitch = layout->lineHeight * lineSpacing.value_or(1.0);
-        const double lastBaseline = pitch * static_cast<double>(layout->lines - 1);
-        return Vector2d{layout->width * scaleX, (layout->ascender + lastBaseline - layout->descender) * scaleY};
-#else
-        (void)fontPaths;
-        (void)useSystemFonts;
-        return failure(ErrorCode::RenderingFailed, "this build of kicad_rw has no font support");
-#endif
+        return layout->size();
     }
 
     Result<geometry::Box2d> Text::measure(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
@@ -437,25 +664,44 @@ namespace kicad {
         if (!size) {
             return std::unexpected(size.error());
         }
+        const Frame frame = frameOf(*this, *size);
+        const geometry::Box2d box{frame.topLeft, frame.topLeft + *size};
+        return box.transformed(frame.matrix);
+    }
+
+    Result<std::vector<geometry::Polygon2d>> Text::polygons(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
+        const auto laidOut = layOutInFont(font, text, fontPaths, useSystemFonts, polygonTolerance);
+        if (!laidOut) {
+            return std::unexpected(laidOut.error());
+        }
+        const Vector2d size = laidOut->size();
+        const Frame frame = frameOf(*this, size);
         const Justification justify = justification.value_or(Justification{});
-        double left = -size->x() / 2.0;
-        if (justify.horizontal == HorizontalJustification::Left) {
-            left = 0.0;
-        } else if (justify.horizontal == HorizontalJustification::Right) {
-            left = -size->x();
+        std::vector<geometry::Polygon2d> out;
+        for (std::size_t i = 0; i < laidOut->layout.lines.size(); ++i) {
+            const LaidOutLine& line = laidOut->layout.lines[i];
+            const double width = line.width * laidOut->scaleX;
+            double indent = (size.x() - width) / 2.0;
+            if (justify.horizontal == HorizontalJustification::Left) {
+                indent = 0.0;
+            } else if (justify.horizontal == HorizontalJustification::Right) {
+                indent = size.x() - width;
+            }
+            const double baseline = (laidOut->layout.ascender + laidOut->pitch * static_cast<double>(i)) * laidOut->scaleY;
+            // Font units have y up; the text's frame has it down.
+            const Matrix3x3d matrix = frame.matrix * geometry::translationMatrix(frame.topLeft + Vector2d{indent, baseline}) *
+                                      geometry::scaleMatrix(Vector2d{laidOut->scaleX, -laidOut->scaleY});
+            // Outer contours turn clockwise with y up; keep them turning
+            // clockwise as displayed (a positive signedArea) once placed.
+            const bool reverse = matrix.determinant() > 0.0;
+            for (const auto& contour : line.contours) {
+                auto& placed = out.emplace_back(contour.transformed(matrix));
+                if (reverse) {
+                    std::ranges::reverse(placed.points);
+                }
+            }
         }
-        double top = -size->y() / 2.0;
-        if (justify.vertical == VerticalJustification::Top) {
-            top = 0.0;
-        } else if (justify.vertical == VerticalJustification::Bottom) {
-            top = -size->y();
-        }
-        const geometry::Box2d box{{left, top}, {left + size->x(), top + size->y()}};
-        Matrix3x3d matrix = placement.matrix();
-        if (justify.mirror) {
-            matrix = matrix * geometry::scaleMatrix(Vector2d{-1.0, 1.0});
-        }
-        return box.transformed(matrix);
+        return out;
     }
 
 }  // namespace kicad
