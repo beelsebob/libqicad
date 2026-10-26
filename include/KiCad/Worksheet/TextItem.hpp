@@ -55,6 +55,13 @@ namespace kicad::worksheet {
         [[nodiscard]] Result<geometry::Box2d> boundingBox(const Setup& setup, const Vector2d& page, const std::vector<std::filesystem::path>& fontPaths = {},
                                                           bool useSystemFonts = true) const;
 
+        /// The outlines of the text's glyphs over every repeated copy that is
+        /// drawn, placed as for boundingBox(), from kicad::Text::polygons
+        /// (which see for `fontPaths`, `useSystemFonts` and the errors).
+        [[nodiscard]] Result<std::vector<geometry::Polygon2d>> polygons(const Setup& setup, const Vector2d& page,
+                                                                        const std::vector<std::filesystem::path>& fontPaths = {},
+                                                                        bool useSystemFonts = true) const;
+
         friend bool operator==(const TextItem&, const TextItem&) = default;
     };
 

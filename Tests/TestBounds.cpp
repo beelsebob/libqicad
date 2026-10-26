@@ -297,4 +297,63 @@ TEST_CASE("Text items measure their text") {
     CHECK(near(*titleBox, 10.0, 9.0, 12.6, 11.0));
 }
 
+TEST_CASE("Text items outline their text") {
+    const std::filesystem::path fonts = std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "fonts";
+    kicad::Text text;
+    text.text = "A";
+    text.font.face = "KiCad RW Test";
+    text.font.height = 2.0;
+    text.justification = kicad::Justification{kicad::HorizontalJustification::Left, kicad::VerticalJustification::Top};
+
+    kicad::board::TextItem label;
+    label.text = text;
+    label.text.placement.position = {10.0, 20.0};
+    const auto labelOutline = label.polygons({fonts}, false);
+    REQUIRE_OK(labelOutline);
+    REQUIRE(labelOutline->size() == 1u);
+    // A's box runs 0.1 to 1.1 across and is 1.4 high on a baseline 1.6 below the top.
+    CHECK(near((*labelOutline)[0].boundingBox(), 10.1, 20.2, 11.1, 21.6));
+
+    // A schematic box sets the text inside its margins, turned with it.
+    kicad::schematic::TextBoxItem schematicBox;
+    schematicBox.text = text;
+    schematicBox.text.placement = RigidTransform{{10.0, 20.0}, Angled::degrees(90.0)};
+    schematicBox.size = {10.0, 5.0};
+    schematicBox.margins = kicad::Margins{1.0, 0.5, 1.0, 0.5};
+    const auto schematicOutline = schematicBox.polygons({fonts}, false);
+    REQUIRE_OK(schematicOutline);
+    REQUIRE(schematicOutline->size() == 1u);
+    // The same text placed by hand at the inset corner, (1, 0.5) in the box's axes.
+    kicad::Text inset = schematicBox.text;
+    inset.placement.position = kicad::geometry::transformPoint(schematicBox.text.placement.matrix(), Point2d{1.0, 0.5});
+    const auto insetOutline = inset.polygons({fonts}, false);
+    REQUIRE_OK(insetOutline);
+    CHECK((*schematicOutline)[0] == (*insetOutline)[0]);
+
+    // A board box justified bottom-right sets the text in that corner.
+    kicad::board::TextBoxItem boardBox;
+    boardBox.text = text;
+    boardBox.text.justification = kicad::Justification{kicad::HorizontalJustification::Right, kicad::VerticalJustification::Bottom};
+    boardBox.text.placement.position = {0.0, 0.0};
+    boardBox.end = Point2d{10.0, 5.0};
+    const auto boardOutline = boardBox.polygons({fonts}, false);
+    REQUIRE_OK(boardOutline);
+    REQUIRE(boardOutline->size() == 1u);
+    // The descender (0.4) sits above the bottom; A ends 0.1 short of its 1.2 advance.
+    CHECK(near((*boardOutline)[0].boundingBox(), 8.9, 3.2, 9.9, 4.6));
+
+    // Worksheet text outlines each drawn copy.
+    kicad::worksheet::TextItem title;
+    title.text.text = "A";
+    title.text.font.face = "KiCad RW Test";
+    title.anchor = kicad::worksheet::Anchor::LeftTop;
+    title.repeat = 2;
+    title.incrementX = 5.0;
+    kicad::worksheet::Setup setup;
+    setup.textSize = {2.0, 2.0};
+    const auto titleOutline = title.polygons(setup, {297.0, 210.0}, {fonts}, false);
+    REQUIRE_OK(titleOutline);
+    CHECK(titleOutline->size() == 2u);
+}
+
 #endif

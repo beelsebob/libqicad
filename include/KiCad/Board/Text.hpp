@@ -31,6 +31,12 @@ namespace kicad::board {
         /// and the errors).
         [[nodiscard]] Result<geometry::Box2d> boundingBox(const std::vector<std::filesystem::path>& fontPaths = {}, bool useSystemFonts = true) const;
 
+        /// The outlines of the text's glyphs as placed, from
+        /// kicad::Text::polygons (which see for `fontPaths`, `useSystemFonts`
+        /// and the errors).
+        [[nodiscard]] Result<std::vector<geometry::Polygon2d>> polygons(const std::vector<std::filesystem::path>& fontPaths = {},
+                                                                        bool useSystemFonts = true) const;
+
         friend bool operator==(const TextItem&, const TextItem&) = default;
     };
 
@@ -61,6 +67,17 @@ namespace kicad::board {
         /// side by half the stroke width unless `border` is false.  The text
         /// inside is not measured.
         [[nodiscard]] geometry::Box2d boundingBox() const;
+
+        /// The outlines of the text's glyphs, set inside the frame: the frame (its
+        /// corners turned back by the text's angle about its placement) less
+        /// its margins (none when absent), with the text placed at the edge or
+        /// middle its justification names on each axis (centred when absent;
+        /// mirrored text starts from the opposite side) and turned with the
+        /// frame, then outlined by kicad::Text::polygons (which see for
+        /// `fontPaths`, `useSystemFonts` and the errors).  Lines are not
+        /// wrapped to the box's width.
+        [[nodiscard]] Result<std::vector<geometry::Polygon2d>> polygons(const std::vector<std::filesystem::path>& fontPaths = {},
+                                                                        bool useSystemFonts = true) const;
 
         friend bool operator==(const TextBoxItem&, const TextBoxItem&) = default;
     };

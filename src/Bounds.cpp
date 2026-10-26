@@ -1,4 +1,5 @@
-// Bounding boxes of board, schematic and worksheet items.
+// Bounding boxes of board, schematic and worksheet items, and the outlines
+// of their text.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -282,6 +283,76 @@ namespace kicad {
             return std::clamp<std::int64_t>(item.repeat.value_or(1), 1, 100);
         }
 
+        /// `text` set inside a frame: `frame` is the frame in the axes of
+        /// `placement` (before it is moved and turned), `margins` inset it,
+        /// and the text is placed at the inset frame's edge or middle that its
+        /// justification names (an absent axis is centred), turned with the
+        /// frame.  A mirrored justification runs the text from the opposite
+        /// side, so it still reads into the frame.
+        kicad::Text framedText(kicad::Text text, const Box2d& frame, const geometry::RigidTransform& placement, const std::optional<Margins>& margins) {
+            const Margins inset = margins.value_or(Margins{});
+            Point2d low = frame.min() + Vector2d{inset.left, inset.top};
+            Point2d high = frame.max() - Vector2d{inset.right, inset.bottom};
+            for (std::size_t i = 0; i < 2; ++i) {
+                if (low[i] > high[i]) {
+                    low[i] = high[i] = (low[i] + high[i]) / 2.0;
+                }
+            }
+            const Justification justification = text.justification.value_or(Justification{});
+            HorizontalJustification horizontal = justification.horizontal;
+            if (justification.mirror && horizontal != HorizontalJustification::Center) {
+                horizontal = horizontal == HorizontalJustification::Left ? HorizontalJustification::Right : HorizontalJustification::Left;
+            }
+            Point2d local = (low + high) / 2.0;
+            if (horizontal == HorizontalJustification::Left) {
+                local[0] = low.x();
+            } else if (horizontal == HorizontalJustification::Right) {
+                local[0] = high.x();
+            }
+            if (justification.vertical == VerticalJustification::Top) {
+                local[1] = low.y();
+            } else if (justification.vertical == VerticalJustification::Bottom) {
+                local[1] = high.y();
+            }
+            text.placement = geometry::RigidTransform{geometry::transformPoint(placement.matrix(), local), placement.angle};
+            return text;
+        }
+
+        /// Worksheet text as drawn on a page of size `page` laid out by
+        /// `setup`: one placed copy for each repeat that is drawn, with the
+        /// setup text size and left, vertically centred justification
+        /// standing in for those it lacks.
+        std::vector<kicad::Text> drawnCopies(const worksheet::TextItem& item, const worksheet::Setup& setup, const Vector2d& page) {
+            kicad::Text placed = item.text;
+            placed.font.height = placed.font.height.value_or(setup.textSize.y());
+            placed.font.width = placed.font.width.value_or(setup.textSize.x());
+            placed.justification = placed.justification.value_or(Justification{HorizontalJustification::Left, VerticalJustification::Center});
+            std::vector<kicad::Text> out;
+            for (std::int64_t copy = 0; copy < copies(item); ++copy) {
+                const Point2d position = item.text.placement.position;
+                placed.placement.position = worksheet::resolveCoordinate(worksheet::Coordinate{position.x(), position.y(), item.anchor}, setup, page, copy,
+                                                              item.incrementX.value_or(0.0), item.incrementY.value_or(0.0));
+                if (copy > 0 && !onUsablePage(placed.placement.position, setup, page)) {
+                    continue;
+                }
+                out.push_back(placed);
+            }
+            return out;
+        }
+
+        /// The outlines of every text in `texts` (see kicad::Text::polygons).
+        Result<std::vector<geometry::Polygon2d>> outlines(const std::vector<kicad::Text>& texts, const std::vector<fs::path>& fontPaths, bool useSystemFonts) {
+            std::vector<geometry::Polygon2d> out;
+            for (const auto& text : texts) {
+                auto polygons = text.polygons(fontPaths, useSystemFonts);
+                if (!polygons) {
+                    return std::unexpected(polygons.error());
+                }
+                out.insert(out.end(), std::make_move_iterator(polygons->begin()), std::make_move_iterator(polygons->end()));
+            }
+            return out;
+        }
+
     }  // namespace
 
     // --- Board ------------------------------------------------------------------
@@ -323,7 +394,25 @@ namespace kicad {
         return text.measure(fontPaths, useSystemFonts);
     }
 
+    Result<std::vector<geometry::Polygon2d>> board::TextItem::polygons(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
+        return text.polygons(fontPaths, useSystemFonts);
+    }
+
     Box2d board::TextBoxItem::boundingBox() const { return widened(frameBox(*this), border.value_or(true) ? halfWidth(stroke) : 0.0); }
+
+    Result<std::vector<geometry::Polygon2d>> board::TextBoxItem::polygons(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
+        // The frame in the text's own axes: its corners turned back about the placement.
+        const auto inverse = text.placement.matrix().inverse();
+        Bounds frame;
+        std::vector<Point2d> corners = pathPoints(points);
+        if (corners.empty()) {
+            corners = {text.placement.position, end.value_or(text.placement.position)};
+        }
+        for (const auto& corner : corners) {
+            frame.add(geometry::transformPoint(inverse.value_or(Matrix3x3d::identity()), corner));
+        }
+        return framedText(text, frame.box(), text.placement, margins).polygons(fontPaths, useSystemFonts);
+    }
 
     Box2d board::TableCell::boundingBox() const { return frameBox(*this); }
 
@@ -467,7 +556,15 @@ namespace kicad {
         return text.measure(fontPaths, useSystemFonts);
     }
 
+    Result<std::vector<geometry::Polygon2d>> schematic::TextItem::polygons(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
+        return text.polygons(fontPaths, useSystemFonts);
+    }
+
     Box2d schematic::TextBoxItem::boundingBox() const { return widened(placedBox(text.placement, size), halfWidth(stroke)); }
+
+    Result<std::vector<geometry::Polygon2d>> schematic::TextBoxItem::polygons(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
+        return framedText(text, Box2d{{}, size}, text.placement, margins).polygons(fontPaths, useSystemFonts);
+    }
 
     Box2d schematic::Wire::boundingBox() const {
         Bounds bounds;
@@ -564,18 +661,8 @@ namespace kicad {
 
     Result<Box2d> worksheet::TextItem::boundingBox(const Setup& setup, const Vector2d& page, const std::vector<fs::path>& fontPaths,
                                                    bool useSystemFonts) const {
-        kicad::Text placed = text;
-        placed.font.height = placed.font.height.value_or(setup.textSize.y());
-        placed.font.width = placed.font.width.value_or(setup.textSize.x());
-        placed.justification = placed.justification.value_or(Justification{HorizontalJustification::Left, VerticalJustification::Center});
         Bounds bounds;
-        for (std::int64_t copy = 0; copy < copies(*this); ++copy) {
-            const Point2d position = text.placement.position;
-            placed.placement.position = resolveCoordinate(Coordinate{position.x(), position.y(), anchor}, setup, page, copy, incrementX.value_or(0.0),
-                                                          incrementY.value_or(0.0));
-            if (copy > 0 && !onUsablePage(placed.placement.position, setup, page)) {
-                continue;
-            }
+        for (const auto& placed : drawnCopies(*this, setup, page)) {
             const auto box = placed.measure(fontPaths, useSystemFonts);
             if (!box) {
                 return std::unexpected(box.error());
@@ -583,6 +670,11 @@ namespace kicad {
             bounds.add(*box);
         }
         return bounds.box();
+    }
+
+    Result<std::vector<geometry::Polygon2d>> worksheet::TextItem::polygons(const Setup& setup, const Vector2d& page, const std::vector<fs::path>& fontPaths,
+                                                                           bool useSystemFonts) const {
+        return outlines(drawnCopies(*this, setup, page), fontPaths, useSystemFonts);
     }
 
 }  // namespace kicad
