@@ -12,8 +12,10 @@
 #include <variant>
 #include <vector>
 
+#include "detail/sexpr.hpp"
+#include "detail/unrecognized.hpp"
 #include "kicad/drawing.hpp"
-#include "kicad/sexpr.hpp"
+#include "kicad/embedded_files.hpp"
 
 namespace kicad::detail::sx {
 
@@ -125,7 +127,7 @@ namespace kicad::detail::sx {
 
         static void extra(List& parent, const Extra& nodes) {
             for (const auto& n : nodes) {
-                parent.add(n);
+                parent.add(node_of(n));
             }
         }
 
@@ -153,8 +155,14 @@ namespace kicad::detail::sx {
             for (const auto& e : elements) {
                 if (std::holds_alternative<Point>(e)) {
                     l.add(point_form("xy", std::get<Point>(e)));
+                } else if (const auto* arc = std::get_if<PathArc>(&e)) {
+                    List a("arc");
+                    a.add(point_form("start", arc->start));
+                    a.add(point_form("mid", arc->mid));
+                    a.add(point_form("end", arc->end));
+                    l.add(std::move(a));
                 } else {
-                    l.add(std::get<Node>(e));
+                    l.add(node_of(e));
                 }
             }
             return l;
@@ -176,15 +184,104 @@ namespace kicad::detail::sx {
             return l;
         }
 
+        List line_ending(std::string head, const LineEnding& e) {
+            static constexpr std::array<std::string_view, 5> styles = {"arrow", "circle", "square", "arrow_open", "none"};
+            List l(std::move(head));
+            l.symbol(pick(styles, e.style));
+            opt_number(l, "length", e.length);
+            opt_number(l, "width", e.width);
+            if (e.stroke) {
+                l.add(stroke(*e.stroke));
+            }
+            extra(l, e.extra);
+            return l;
+        }
+
+        List margins(const Margins& m) {
+            List l("margins");
+            num(l, m.left);
+            num(l, m.top);
+            num(l, m.right);
+            num(l, m.bottom);
+            return l;
+        }
+
+        static List span(const CellSpan& s) {
+            List l("span");
+            l.integer(s.columns);
+            l.integer(s.rows);
+            return l;
+        }
+
+        List numbers(std::string head, const std::vector<double>& values) {
+            List l(std::move(head));
+            for (const double v : values) {
+                num(l, v);
+            }
+            return l;
+        }
+
+        List table_border(const TableBorder& b) {
+            List l("border");
+            opt_bool(l, "external", b.external);
+            opt_bool(l, "header", b.header);
+            if (b.stroke) {
+                l.add(stroke(*b.stroke));
+            }
+            extra(l, b.extra);
+            return l;
+        }
+
+        List table_separators(const TableSeparators& s) {
+            List l("separators");
+            opt_bool(l, "rows", s.rows);
+            opt_bool(l, "cols", s.cols);
+            if (s.stroke) {
+                l.add(stroke(*s.stroke));
+            }
+            extra(l, s.extra);
+            return l;
+        }
+
+        List embedded_files(const std::vector<EmbeddedFileEntry>& files) {
+            static constexpr std::array<std::string_view, 5> types = {"datasheet", "font", "model", "worksheet", "other"};
+            List l("embedded_files");
+            for (const auto& entry : files) {
+                if (is_kept(entry)) {
+                    l.add(node_of(entry));
+                    continue;
+                }
+                const auto& f = std::get<EmbeddedFile>(entry);
+                List file("file");
+                file.add(string_form("name", f.name));
+                List type("type");
+                type.symbol(pick(types, f.type));
+                file.add(std::move(type));
+                if (f.data) {
+                    List data("data");
+                    data.symbol("|");
+                    for (const auto& chunk : *f.data) {
+                        data.symbol(chunk);
+                    }
+                    data.symbol("|");
+                    file.add(std::move(data));
+                }
+                opt_string(file, "checksum", f.checksum);
+                extra(file, f.extra);
+                l.add(std::move(file));
+            }
+            return l;
+        }
+
         List font(const Font& f) {
             List l("font");
+            opt_string(l, "face", f.face);
             if (f.height || f.width) {
                 List size("size");
                 num(size, f.height.value_or(0.0));
                 num(size, f.width.value_or(0.0));
                 l.add(std::move(size));
             }
-            opt_string(l, "face", f.face);
             opt_number(l, "line_spacing", f.line_spacing);
             opt_number(l, "thickness", f.thickness);
             opt_bool(l, "bold", f.bold);

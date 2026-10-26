@@ -29,25 +29,6 @@ namespace kicad::schematic {
         friend bool operator==(const Fill&, const Fill&) = default;
     };
 
-    enum class LineEndingStyle {
-        Arrow,
-        Circle,
-        Square,
-        ArrowOpen,
-        None
-    };
-
-    /// `(start_shape|end_shape STYLE [(length L)] [(width W)] [(stroke ...)])`
-    struct LineEnding {
-        LineEndingStyle style = LineEndingStyle::None;
-        std::optional<double> length;
-        std::optional<double> width;
-        std::optional<Stroke> stroke;
-        Extra extra;
-
-        friend bool operator==(const LineEnding&, const LineEnding&) = default;
-    };
-
     enum class Shape {
         Polyline,
         Arc,

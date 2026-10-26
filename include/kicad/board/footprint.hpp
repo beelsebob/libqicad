@@ -8,16 +8,21 @@
 #include <variant>
 #include <vector>
 
+#include "kicad/board/dimension.hpp"
 #include "kicad/board/footprint_text.hpp"
 #include "kicad/board/footprint_variant.hpp"
 #include "kicad/board/graphic.hpp"
+#include "kicad/board/image.hpp"
 #include "kicad/board/model_3d.hpp"
 #include "kicad/board/pad.hpp"
 #include "kicad/board/reference_point.hpp"
+#include "kicad/board/table.hpp"
+#include "kicad/board/text.hpp"
 #include "kicad/board/zone.hpp"
 #include "kicad/common.hpp"
 #include "kicad/drawing.hpp"
-#include "kicad/sexpr.hpp"
+#include "kicad/embedded_files.hpp"
+#include "kicad/unrecognized.hpp"
 
 namespace kicad::board {
 
@@ -40,10 +45,10 @@ namespace kicad::board {
         friend bool operator==(const FootprintUnit&, const FootprintUnit&) = default;
     };
 
-    /// A child of a footprint: typed, or kept verbatim (text boxes, tables,
-    /// images, barcodes, dimensions, typed 3D bodies, embedded files, comments,
-    /// ...).
-    using FootprintItem = std::variant<FootprintProperty, FootprintText, Graphic, Pad, Zone, Group, Model3D, FootprintVariant, ReferencePoint, sexpr::Node>;
+    /// A child of a footprint: typed, or kept as it is (comments, and forms whose
+    /// layout the specification does not give: barcodes, constraints, ...).
+    using FootprintItem = std::variant<FootprintProperty, FootprintText, Graphic, TextBox, Table, Image, Dimension, Pad, Zone, Group, Model3D, ExtrudedBody,
+                                       FootprintVariant, ReferencePoint, Comment, Unrecognized>;
 
     /// `(footprint LIB-ID MEMBER ...)`; `module` is accepted as the legacy name.
     struct Footprint {
@@ -78,6 +83,7 @@ namespace kicad::board {
         /// `(component_classes (class NAME) ...)`
         std::optional<StringList> component_classes;
         std::optional<bool> embedded_fonts;
+        std::optional<std::vector<EmbeddedFileEntry>> embedded_files;
         /// `(stackup (layer NAME) ...)`: the inner-layer treatment.
         std::optional<StringList> stackup;
         /// `(units (unit ...) ...)`

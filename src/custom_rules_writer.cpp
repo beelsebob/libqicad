@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "detail/custom_rules.hpp"
+#include "detail/unrecognized.hpp"
 
 namespace kicad::detail::dru {
 
@@ -32,26 +33,27 @@ namespace kicad::detail::dru {
             Result<std::vector<Node>> document(const CustomRules& rules) {
                 std::vector<Node> out;
                 for (const auto& c : rules.leading_comments) {
-                    out.emplace_back(c);
+                    out.push_back(node_of(c));
                 }
                 out.emplace_back(List("version").integer(custom_rules::versions::current));
                 std::size_t index = 0;
                 for (const auto& item : rules.items) {
-                    if (const auto* node = std::get_if<Node>(&item)) {
-                        out.push_back(*node);
-                        if (node->is_list() && node->list().head == "rule") {
+                    if (is_kept(item)) {
+                        const Node node = node_of(item);
+                        out.push_back(node);
+                        if (node.is_list() && node.list().head == "rule") {
                             ++index;
                         }
                         continue;
                     }
                     if (const auto* unexpanded = std::get_if<custom_rules::UnexpandedRule>(&item)) {
-                        if (unexpanded->rule.head != "rule") {
+                        if (!node_of(unexpanded->rule).is_list() || unexpanded->rule.name() != "rule") {
                             return std::unexpected(Error{
                                 ErrorCode::InvalidValue, "rule[" + std::to_string(index) +
                                                              "]: an unexpanded rule must be a "
                                                              "(rule ...) list"});
                         }
-                        out.emplace_back(unexpanded->rule);
+                        out.push_back(node_of(unexpanded->rule));
                         ++index;
                         continue;
                     }
@@ -94,7 +96,7 @@ namespace kicad::detail::dru {
                         return std::unexpected(c.error());
                     }
                     for (const auto& comment : rule.constraints[i].leading_comments) {
-                        out.add(comment);
+                        out.add(node_of(comment));
                     }
                     out.add(std::move(*c));
                 }
@@ -102,7 +104,7 @@ namespace kicad::detail::dru {
                     out.add(List("severity").symbol(std::string(to_string(*rule.severity))));
                 }
                 for (const auto& n : rule.extra) {
-                    out.add(n);
+                    out.add(node_of(n));
                 }
                 return out;
             }
@@ -190,8 +192,8 @@ namespace kicad::detail::dru {
                             out.add(List("net").string(*c.net));
                         }
                         for (const auto& n : c.extra) {
-                            if (n.is_list()) {
-                                violation(tpath, "(" + n.list().head + " ...) is not a documented return_path option");
+                            if (const auto* u = std::get_if<Unrecognized>(&n); u && node_of(*u).is_list()) {
+                                violation(tpath, "(" + u->name() + " ...) is not a documented return_path option");
                             }
                         }
                         break;
@@ -199,7 +201,7 @@ namespace kicad::detail::dru {
                         break;
                 }
                 for (const auto& n : c.extra) {
-                    out.add(n);
+                    out.add(node_of(n));
                 }
                 return out;
             }

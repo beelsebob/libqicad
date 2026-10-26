@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "kicad/drawing.hpp"
-#include "kicad/sexpr.hpp"
+#include "kicad/unrecognized.hpp"
 
 namespace kicad::custom_rules {
 
@@ -131,7 +131,7 @@ namespace kicad::custom_rules {
     /// documented meaning (kept for round trips; strict writing refuses them).
     struct Constraint {
         /// Comments on the lines just before the constraint, inside its rule.
-        std::vector<sexpr::Comment> leading_comments;
+        std::vector<Comment> leading_comments;
         ConstraintType type = ConstraintType::Clearance;
         std::optional<std::string> min;
         std::optional<std::string> opt;

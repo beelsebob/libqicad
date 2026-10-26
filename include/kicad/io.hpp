@@ -30,7 +30,6 @@
 #include "kicad/local_state.hpp"
 #include "kicad/project.hpp"
 #include "kicad/schematic.hpp"
-#include "kicad/sexpr.hpp"
 #include "kicad/symbol_library.hpp"
 #include "kicad/symbol_library_directory.hpp"
 #include "kicad/worksheet.hpp"
@@ -96,16 +95,11 @@ namespace kicad {
     [[nodiscard]] Result<Board> parse_board(std::string_view text);
     [[nodiscard]] Result<ReadResult<Board>> parse_board(std::string_view text, const ReadOptions& options);
 
-    /// Interpret already-parsed top-level nodes (one `kicad_pcb` list, plus
-    /// optional comments) as a Board.
-    [[nodiscard]] Result<ReadResult<Board>> board_from_sexpr(const std::vector<sexpr::Node>& document, const ReadOptions& options = {});
-
     /// Read a file whose name ends in ".kicad_pcb".
     [[nodiscard]] Result<Board> read_board(const std::filesystem::path& path);
     [[nodiscard]] Result<ReadResult<Board>> read_board(const std::filesystem::path& path, const ReadOptions& options);
 
-    /// Build the S-expression document for a Board (validated per options).
-    [[nodiscard]] Result<std::vector<sexpr::Node>> board_to_sexpr(const Board& board, const WriteOptions& options = {});
+    /// The text of a Board (validated per options).
     [[nodiscard]] Result<std::string> serialize_board(const Board& board, const WriteOptions& options = {});
 
     /// Write atomically to a file whose name ends in ".kicad_pcb".  An existing
@@ -131,15 +125,10 @@ namespace kicad {
     [[nodiscard]] Result<FootprintFile> parse_footprint(std::string_view text);
     [[nodiscard]] Result<ReadResult<FootprintFile>> parse_footprint(std::string_view text, const ReadOptions& options);
 
-    /// Interpret already-parsed top-level nodes (one `footprint` list, plus
-    /// optional comments) as a footprint file.
-    [[nodiscard]] Result<ReadResult<FootprintFile>> footprint_from_sexpr(const std::vector<sexpr::Node>& document, const ReadOptions& options = {});
-
     /// Read a file whose name ends in ".kicad_mod".
     [[nodiscard]] Result<FootprintFile> read_footprint(const std::filesystem::path& path);
     [[nodiscard]] Result<ReadResult<FootprintFile>> read_footprint(const std::filesystem::path& path, const ReadOptions& options);
 
-    [[nodiscard]] Result<std::vector<sexpr::Node>> footprint_to_sexpr(const FootprintFile& file, const WriteOptions& options = {});
     [[nodiscard]] Result<std::string> serialize_footprint(const FootprintFile& file, const WriteOptions& options = {});
 
     /// Write atomically to a file whose name ends in ".kicad_mod".  An existing
@@ -214,13 +203,11 @@ namespace kicad {
 
     [[nodiscard]] Result<Schematic> parse_schematic(std::string_view text);
     [[nodiscard]] Result<ReadResult<Schematic>> parse_schematic(std::string_view text, const ReadOptions& options);
-    [[nodiscard]] Result<ReadResult<Schematic>> schematic_from_sexpr(const std::vector<sexpr::Node>& document, const ReadOptions& options = {});
 
     /// Read a file whose name ends in ".kicad_sch".
     [[nodiscard]] Result<Schematic> read_schematic(const std::filesystem::path& path);
     [[nodiscard]] Result<ReadResult<Schematic>> read_schematic(const std::filesystem::path& path, const ReadOptions& options);
 
-    [[nodiscard]] Result<std::vector<sexpr::Node>> schematic_to_sexpr(const Schematic& schematic, const WriteOptions& options = {});
     [[nodiscard]] Result<std::string> serialize_schematic(const Schematic& schematic, const WriteOptions& options = {});
 
     /// Write atomically to a file whose name ends in ".kicad_sch".
@@ -240,16 +227,10 @@ namespace kicad {
     [[nodiscard]] Result<SymbolLibrary> parse_symbol_library(std::string_view text);
     [[nodiscard]] Result<ReadResult<SymbolLibrary>> parse_symbol_library(std::string_view text, const ReadOptions& options);
 
-    /// Interpret already-parsed top-level nodes (one `kicad_symbol_lib` list,
-    /// plus optional comments) as a symbol library.  Lists without a head are
-    /// accepted only as the groups of `jumper_pin_groups`.
-    [[nodiscard]] Result<ReadResult<SymbolLibrary>> symbol_library_from_sexpr(const std::vector<sexpr::Node>& document, const ReadOptions& options = {});
-
     /// Read a file whose name ends in ".kicad_sym".
     [[nodiscard]] Result<SymbolLibrary> read_symbol_library(const std::filesystem::path& path);
     [[nodiscard]] Result<ReadResult<SymbolLibrary>> read_symbol_library(const std::filesystem::path& path, const ReadOptions& options);
 
-    [[nodiscard]] Result<std::vector<sexpr::Node>> symbol_library_to_sexpr(const SymbolLibrary& library, const WriteOptions& options = {});
     [[nodiscard]] Result<std::string> serialize_symbol_library(const SymbolLibrary& library, const WriteOptions& options = {});
 
     /// Write atomically to a file whose name ends in ".kicad_sym".  An existing
@@ -418,17 +399,10 @@ namespace kicad {
     [[nodiscard]] Result<CustomRules> parse_custom_rules(std::string_view text);
     [[nodiscard]] Result<ReadResult<CustomRules>> parse_custom_rules(std::string_view text, const ReadOptions& options);
 
-    /// Interpret already-parsed top-level nodes (a version list, rule lists and
-    /// comments), parsed with every sexpr::ParseOptions member set.  Without the
-    /// source text, a value written as several tokens is rebuilt with single
-    /// spaces, and ReadOptions::text_variables is not applied.
-    [[nodiscard]] Result<ReadResult<CustomRules>> custom_rules_from_sexpr(const std::vector<sexpr::Node>& document, const ReadOptions& options = {});
-
     /// Read a file whose name ends in ".kicad_dru".
     [[nodiscard]] Result<CustomRules> read_custom_rules(const std::filesystem::path& path);
     [[nodiscard]] Result<ReadResult<CustomRules>> read_custom_rules(const std::filesystem::path& path, const ReadOptions& options);
 
-    [[nodiscard]] Result<std::vector<sexpr::Node>> custom_rules_to_sexpr(const CustomRules& rules, const WriteOptions& options = {});
     [[nodiscard]] Result<std::string> serialize_custom_rules(const CustomRules& rules, const WriteOptions& options = {});
 
     /// Write atomically to a file whose name ends in ".kicad_dru".  An existing
@@ -466,15 +440,10 @@ namespace kicad {
     [[nodiscard]] Result<Worksheet> parse_worksheet(std::string_view text);
     [[nodiscard]] Result<ReadResult<Worksheet>> parse_worksheet(std::string_view text, const ReadOptions& options);
 
-    /// Interpret already-parsed top-level nodes (one root list, plus optional
-    /// comments, which are ignored) as a worksheet.
-    [[nodiscard]] Result<ReadResult<Worksheet>> worksheet_from_sexpr(const std::vector<sexpr::Node>& document, const ReadOptions& options = {});
-
     /// Read a file whose name ends in ".kicad_wks".
     [[nodiscard]] Result<Worksheet> read_worksheet(const std::filesystem::path& path);
     [[nodiscard]] Result<ReadResult<Worksheet>> read_worksheet(const std::filesystem::path& path, const ReadOptions& options);
 
-    [[nodiscard]] Result<std::vector<sexpr::Node>> worksheet_to_sexpr(const Worksheet& worksheet, const WriteOptions& options = {});
     [[nodiscard]] Result<std::string> serialize_worksheet(const Worksheet& worksheet, const WriteOptions& options = {});
 
     /// Write atomically to a file whose name ends in ".kicad_wks".  An existing

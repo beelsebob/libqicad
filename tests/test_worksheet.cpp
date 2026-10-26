@@ -472,11 +472,11 @@ TEST_CASE("worksheet: lenient reading keeps what it cannot interpret") {
     CHECK_EQ(result.diagnostics.size(), std::size_t{4});
     const auto& w = result.value;
     REQUIRE(w.items.size() == 3);
-    CHECK(std::holds_alternative<kicad::sexpr::Node>(w.items[0]));
+    CHECK(std::holds_alternative<kicad::Unrecognized>(w.items[0]));
     const auto& line = item<kicad::worksheet::Line>(w, 1);
     CHECK(line.repeat == std::optional<std::int64_t>(100));  // clamped
     REQUIRE(line.extra.size() == 1);
-    CHECK(line.extra[0].list().head == "style");
+    CHECK(std::get<kicad::Unrecognized>(line.extra[0]).name() == "style");
     const auto& text = item<kicad::worksheet::Text>(w, 2);
     CHECK(!text.font.color);
     CHECK_EQ(text.font.extra.size(), std::size_t{1});
@@ -562,7 +562,7 @@ TEST_CASE("worksheet: strict writing refuses out-of-range values") {
     CHECK_EQ(kicad::validate_worksheet(w).size(), std::size_t{1});
 
     kicad::Worksheet comment = kicad::Worksheet::make_new();
-    comment.items.emplace_back(kicad::sexpr::Node(kicad::sexpr::Comment{" note", {}}));
+    comment.setup.extra.emplace_back(kicad::Comment{" note"});
     CHECK(!kicad::serialize_worksheet(comment, kicad::WriteOptions{.validation = Validation::Lenient}));
 }
 

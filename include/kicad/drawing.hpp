@@ -1,6 +1,7 @@
 // Value types shared by KiCad's S-expression formats (boards and
-// schematics): points, placement, colours, strokes, text effects, paper and
-// title blocks, and groups.
+// schematics): points, outlines, placement, colours, strokes, text effects,
+// paper and title blocks, groups, text-box margins, table frames, line
+// endings and variant fields.
 #pragma once
 
 #include <cstdint>
@@ -11,13 +12,17 @@
 #include <vector>
 
 #include "kicad/common.hpp"
-#include "kicad/sexpr.hpp"
+#include "kicad/unrecognized.hpp"
 
 namespace kicad {
 
+    /// A child of a typed form that this library does not interpret: a comment
+    /// or an unrecognized form.
+    using ExtraItem = std::variant<Comment, Unrecognized>;
+
     /// Children of a typed form that this library does not interpret (and
-    /// comments), kept verbatim in their original relative order.
-    using Extra = std::vector<sexpr::Node>;
+    /// comments), kept in their original relative order.
+    using Extra = std::vector<ExtraItem>;
 
     // ---------------------------------------------------------------------------
     // Shared value types
@@ -57,9 +62,18 @@ namespace kicad {
         friend bool operator==(const Color&, const Color&) = default;
     };
 
-    /// An element of a `pts` list: an `xy` point, or another outline record (or
-    /// comment) kept verbatim.
-    using PathElement = std::variant<Point, sexpr::Node>;
+    /// `(arc (start X Y) (mid X Y) (end X Y))`: a circular arc in an outline.
+    struct PathArc {
+        Point start;
+        Point mid;
+        Point end;
+
+        friend bool operator==(const PathArc&, const PathArc&) = default;
+    };
+
+    /// An element of a `pts` list: an `xy` point, an `arc` record, or another
+    /// record (or a comment) kept as it is.
+    using PathElement = std::variant<Point, PathArc, Comment, Unrecognized>;
 
     enum class StrokeType {
         Solid,
@@ -173,6 +187,73 @@ namespace kicad {
         Extra extra;
 
         friend bool operator==(const TitleBlock&, const TitleBlock&) = default;
+    };
+
+    /// `(margins LEFT TOP RIGHT BOTTOM)`
+    struct Margins {
+        double left = 0.0;
+        double top = 0.0;
+        double right = 0.0;
+        double bottom = 0.0;
+
+        friend bool operator==(const Margins&, const Margins&) = default;
+    };
+
+    /// `(span COLUMNS ROWS)`
+    struct CellSpan {
+        std::int64_t columns = 1;
+        std::int64_t rows = 1;
+
+        friend bool operator==(const CellSpan&, const CellSpan&) = default;
+    };
+
+    /// `(border (external yes|no) (header yes|no) [(stroke ...)])`
+    struct TableBorder {
+        std::optional<bool> external;
+        std::optional<bool> header;
+        std::optional<Stroke> stroke;
+        Extra extra;
+
+        friend bool operator==(const TableBorder&, const TableBorder&) = default;
+    };
+
+    /// `(separators (rows yes|no) (cols yes|no) [(stroke ...)])`
+    struct TableSeparators {
+        std::optional<bool> rows;
+        std::optional<bool> cols;
+        std::optional<Stroke> stroke;
+        Extra extra;
+
+        friend bool operator==(const TableSeparators&, const TableSeparators&) = default;
+    };
+
+    enum class LineEndingStyle {
+        Arrow,
+        Circle,
+        Square,
+        ArrowOpen,
+        None
+    };
+
+    /// `(start_shape|end_shape STYLE [(length L)] [(width W)] [(stroke ...)])`
+    struct LineEnding {
+        LineEndingStyle style = LineEndingStyle::None;
+        std::optional<double> length;
+        std::optional<double> width;
+        std::optional<Stroke> stroke;
+        Extra extra;
+
+        friend bool operator==(const LineEnding&, const LineEnding&) = default;
+    };
+
+    /// `(field (name STRING) (value STRING))` inside a variant (of a footprint, or
+    /// of a schematic symbol or sheet instance).
+    struct VariantField {
+        std::string name;
+        std::string value;
+        Extra extra;
+
+        friend bool operator==(const VariantField&, const VariantField&) = default;
     };
 
 }  // namespace kicad

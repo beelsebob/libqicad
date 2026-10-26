@@ -25,7 +25,7 @@
 #include "kicad/custom_rules/expressions.hpp"
 #include "kicad/custom_rules/rule.hpp"
 #include "kicad/custom_rules/versions.hpp"
-#include "kicad/sexpr.hpp"
+#include "kicad/unrecognized.hpp"
 
 namespace kicad {
 
@@ -35,7 +35,7 @@ namespace kicad {
         /// The declared version (retained; always written as custom_rules::versions::current).
         std::int64_t version = custom_rules::versions::current;
         /// Comments before the `(version ...)` list.
-        std::vector<sexpr::Comment> leading_comments;
+        std::vector<Comment> leading_comments;
         std::vector<custom_rules::Item> items;
 
         /// The typed rules, in order.

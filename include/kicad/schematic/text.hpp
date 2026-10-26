@@ -65,16 +65,6 @@ namespace kicad::schematic {
         friend bool operator==(const Text&, const Text&) = default;
     };
 
-    /// `(margins LEFT TOP RIGHT BOTTOM)`
-    struct Margins {
-        double left = 0.0;
-        double top = 0.0;
-        double right = 0.0;
-        double bottom = 0.0;
-
-        friend bool operator==(const Margins&, const Margins&) = default;
-    };
-
     /// `(text_box "TEXT" (exclude_from_sim ..) (at X Y A) (size W H) ...)`.
     /// Older `(start)`/`(end)` boxes are converted to `at` (angle 0) and `size`
     /// on read.

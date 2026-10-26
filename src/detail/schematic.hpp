@@ -7,9 +7,9 @@
 #include <utility>
 #include <vector>
 
+#include "detail/sexpr.hpp"
 #include "detail/sexpr_bind.hpp"
 #include "kicad/schematic.hpp"
-#include "kicad/sexpr.hpp"
 #include "kicad/symbol_library.hpp"
 
 namespace kicad::detail::sch {

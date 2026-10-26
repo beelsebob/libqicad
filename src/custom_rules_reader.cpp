@@ -15,6 +15,7 @@
 
 #include "detail/custom_rules.hpp"
 #include "detail/sexpr_bind.hpp"
+#include "detail/unrecognized.hpp"
 
 namespace kicad {
 
@@ -238,15 +239,15 @@ namespace kicad {
                         }
                         if (node.is_comment()) {
                             if (have_version || rule_index > 0) {
-                                out.items.emplace_back(node);
+                                out.items.push_back(kept_as<custom_rules::Item>(node));
                             } else {
-                                out.leading_comments.push_back(node.comment());
+                                out.leading_comments.push_back(Comment{node.comment().text});
                             }
                             continue;
                         }
                         if (!node.is_list()) {
                             report(ErrorCode::InvalidSyntax, where("(document root)", node.position()), "top-level " + describe(node) + " is not a list");
-                            out.items.emplace_back(node);
+                            out.items.push_back(kept_as<custom_rules::Item>(node));
                             continue;
                         }
                         const List& list = node.list();
@@ -255,7 +256,7 @@ namespace kicad {
                                 report(ErrorCode::InvalidValue, where("version", list.position),
                                        have_version ? "the document has more than one (version ...) list"
                                                     : "(version ...) must be the first list of the document");
-                                out.items.emplace_back(node);
+                                out.items.push_back(kept_as<custom_rules::Item>(node));
                                 continue;
                             }
                             have_version = true;
@@ -271,18 +272,18 @@ namespace kicad {
                                 version_misplaced_reported = true;
                             }
                             if (auto variables = text_variables(list); !variables.empty()) {
-                                out.items.emplace_back(custom_rules::UnexpandedRule{list, std::move(variables)});
+                                out.items.emplace_back(custom_rules::UnexpandedRule{unrecognized(Node(list)), std::move(variables)});
                             } else if (auto rule = this->rule(list, path)) {
                                 out.items.emplace_back(std::move(*rule));
                             } else {
-                                out.items.emplace_back(node);  // kept verbatim (lenient)
+                                out.items.push_back(kept_as<custom_rules::Item>(node));  // kept verbatim (lenient)
                             }
                             continue;
                         }
                         report(ErrorCode::InvalidValue, where("(document root)", list.position),
                                (list.head.empty() ? std::string("a list without a keyword") : "unknown top-level form (" + list.head + " ...)") +
                                    "; expected (version ...) or (rule ...)");
-                        out.items.emplace_back(node);
+                        out.items.push_back(kept_as<custom_rules::Item>(node));
                     }
                     if (!have_version && rule_index == 0) {
                         report(ErrorCode::MissingRequiredField, "(document root)", "the (version ...) list is missing");
@@ -322,7 +323,7 @@ namespace kicad {
                     std::vector<const Node*> out;
                     for (std::size_t i = first; i < l.args.size(); ++i) {
                         if (l.args[i].is_comment()) {
-                            comments.push_back(l.args[i]);
+                            comments.push_back(keep(l.args[i]));
                         } else {
                             out.push_back(&l.args[i]);
                         }
@@ -356,11 +357,11 @@ namespace kicad {
                     std::optional<custom_rules::ExpressionInfo> condition_info;
                     sexpr::Position condition_position;
                     std::vector<const Node*> constraint_nodes;
-                    std::vector<sexpr::Comment> pending;  // comments awaiting the next clause
+                    std::vector<Comment> pending;  // comments awaiting the next clause
                     for (std::size_t i = 1; i < l.args.size() && !pc_.failed(); ++i) {
                         const Node& arg = l.args[i];
                         if (arg.is_comment()) {
-                            pending.push_back(arg.comment());
+                            pending.push_back(Comment{arg.comment().text});
                             continue;
                         }
                         if (!arg.is_list() || arg.list().head != "constraint") {
@@ -371,7 +372,7 @@ namespace kicad {
                         }
                         if (!arg.is_list()) {
                             report(ErrorCode::InvalidValue, where(path, arg.position()), "unexpected " + describe(arg) + " in a rule");
-                            out.extra.push_back(arg);
+                            out.extra.push_back(keep(arg));
                             continue;
                         }
                         const List& clause = arg.list();
@@ -429,7 +430,7 @@ namespace kicad {
                                     out.extra.emplace_back(std::move(comment));
                                 }
                                 pending.clear();
-                                out.extra.push_back(arg);
+                                out.extra.push_back(keep(arg));
                                 continue;
                             }
                             c->leading_comments = std::move(pending);
@@ -438,7 +439,7 @@ namespace kicad {
                             constraint_nodes.push_back(&arg);
                         } else {
                             report(ErrorCode::InvalidValue, where(clause_path, clause.position), "unknown rule clause (" + clause.head + " ...)");
-                            out.extra.push_back(arg);
+                            out.extra.push_back(keep(arg));
                         }
                     }
                     for (auto& c : pending) {
@@ -463,7 +464,7 @@ namespace kicad {
                             for (auto& c : out.constraints[i].leading_comments) {
                                 out.extra.emplace_back(std::move(c));
                             }
-                            out.extra.push_back(*constraint_nodes[i]);
+                            out.extra.push_back(keep(*constraint_nodes[i]));
                             out.constraints.erase(out.constraints.begin() + static_cast<std::ptrdiff_t>(i));
                             constraint_nodes.erase(constraint_nodes.begin() + static_cast<std::ptrdiff_t>(i));
                         }
@@ -783,7 +784,7 @@ namespace kicad {
                         const std::string clause_path = path + "/" + clause.head;
                         std::optional<std::string>* slot = clause.head == "layer" ? &out.layer : clause.head == "net" ? &out.net : nullptr;
                         if (slot == nullptr) {
-                            out.extra.push_back(*a);  // an undocumented option: skipped
+                            out.extra.push_back(keep(*a));  // an undocumented option: skipped
                             continue;
                         }
                         if (slot->has_value()) {

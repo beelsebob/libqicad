@@ -1,8 +1,8 @@
 // Data model of the KiCad schematic file (`*.kicad_sch`).
 //
 // The conventions of board.hpp apply: forms with a specified layout are
-// typed, and everything else is kept as `sexpr::Node`s in place, so a
-// read/write cycle loses nothing.  `Schematic::items`, `LibSymbol::items` and
+// typed, and everything else is kept in place as Unrecognized forms and
+// Comments, so a read/write cycle loses nothing.  `Schematic::items`, `LibSymbol::items` and
 // `LibSymbolBody::items` keep their children in document order; other typed
 // objects keep unrecognised members in `extra`.
 //
@@ -20,8 +20,8 @@
 
 #include "kicad/common.hpp"
 #include "kicad/drawing.hpp"
+#include "kicad/embedded_files.hpp"
 #include "kicad/schematic/connectivity.hpp"
-#include "kicad/schematic/embedded_files.hpp"
 #include "kicad/schematic/footprint_association.hpp"
 #include "kicad/schematic/graphic.hpp"
 #include "kicad/schematic/image.hpp"
@@ -36,7 +36,7 @@
 #include "kicad/schematic/table.hpp"
 #include "kicad/schematic/text.hpp"
 #include "kicad/schematic/versions.hpp"
-#include "kicad/sexpr.hpp"
+#include "kicad/unrecognized.hpp"
 
 namespace kicad {
 
@@ -64,13 +64,13 @@ namespace kicad {
         /// symbols in other files remain here.
         std::optional<std::vector<schematic::LegacySymbolInstance>> symbol_instances;
         std::optional<bool> embedded_fonts;
-        std::optional<std::vector<schematic::EmbeddedFileEntry>> embedded_files;
+        std::optional<std::vector<EmbeddedFileEntry>> embedded_files;
         /// Conversions an older file needs that cannot be carried out.  While
         /// non-empty the schematic cannot be written; an application that has
         /// resolved them itself may clear the list.
         std::vector<Error> upgrade_blockers;
-        std::vector<sexpr::Comment> leading_comments;
-        std::vector<sexpr::Comment> trailing_comments;
+        std::vector<Comment> leading_comments;
+        std::vector<Comment> trailing_comments;
 
         /// A new, empty schematic at the current format version, with a fresh
         /// root UUID.

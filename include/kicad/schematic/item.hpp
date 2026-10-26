@@ -12,13 +12,13 @@
 #include "kicad/schematic/symbol.hpp"
 #include "kicad/schematic/table.hpp"
 #include "kicad/schematic/text.hpp"
-#include "kicad/sexpr.hpp"
+#include "kicad/unrecognized.hpp"
 
 namespace kicad::schematic {
 
     /// A top-level object: typed, or kept verbatim (comments and any form this
     /// library does not type).
     using Item = std::variant<Symbol, Wire, Graphic, Junction, NoConnect, BusEntry, Text, TextBox, Table, Image, RuleArea, Sheet, Group, BusAlias, NetChain,
-                              sexpr::Node>;
+                              Comment, Unrecognized>;
 
 }  // namespace kicad::schematic

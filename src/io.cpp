@@ -15,7 +15,9 @@
 #include "detail/paths.hpp"
 #include "detail/reader.hpp"
 #include "detail/schematic.hpp"
+#include "detail/sexpr_io.hpp"
 #include "detail/symbol_library_member.hpp"
+#include "detail/unrecognized.hpp"
 #include "detail/writer.hpp"
 #include "kicad/io.hpp"
 
@@ -394,7 +396,7 @@ namespace kicad {
         board = std::move(*bound);
         for (std::size_t i = 0; i < document.size(); ++i) {
             if (document[i].is_comment()) {
-                (i < *root ? board.leading_comments : board.trailing_comments).push_back(document[i].comment());
+                (i < *root ? board.leading_comments : board.trailing_comments).push_back(Comment{document[i].comment().text});
             }
         }
         return ReadResult<Board>{std::move(board), pc.take_diagnostics()};
@@ -463,11 +465,11 @@ namespace kicad {
         std::vector<sexpr::Node> board_document(const Board& board, sexpr::List root) {
             std::vector<sexpr::Node> nodes;
             for (const auto& c : board.leading_comments) {
-                nodes.emplace_back(c);
+                nodes.push_back(detail::node_of(c));
             }
             nodes.emplace_back(std::move(root));
             for (const auto& c : board.trailing_comments) {
-                nodes.emplace_back(c);
+                nodes.push_back(detail::node_of(c));
             }
             return nodes;
         }
@@ -566,7 +568,7 @@ namespace kicad {
         file.footprint = std::move(*bound);
         for (std::size_t i = 0; i < document.size(); ++i) {
             if (document[i].is_comment()) {
-                (i < *root ? file.leading_comments : file.trailing_comments).push_back(document[i].comment());
+                (i < *root ? file.leading_comments : file.trailing_comments).push_back(Comment{document[i].comment().text});
             }
         }
         return ReadResult<FootprintFile>{std::move(file), pc.take_diagnostics()};
@@ -620,11 +622,11 @@ namespace kicad {
         std::vector<sexpr::Node> footprint_document(const FootprintFile& file, sexpr::List root) {
             std::vector<sexpr::Node> nodes;
             for (const auto& c : file.leading_comments) {
-                nodes.emplace_back(c);
+                nodes.push_back(detail::node_of(c));
             }
             nodes.emplace_back(std::move(root));
             for (const auto& c : file.trailing_comments) {
-                nodes.emplace_back(c);
+                nodes.push_back(detail::node_of(c));
             }
             return nodes;
         }
@@ -730,7 +732,7 @@ namespace kicad {
         }
         for (std::size_t i = 0; i < document.size(); ++i) {
             if (document[i].is_comment()) {
-                (i < *root ? bound->leading_comments : bound->trailing_comments).push_back(document[i].comment());
+                (i < *root ? bound->leading_comments : bound->trailing_comments).push_back(Comment{document[i].comment().text});
             }
         }
         return ReadResult<Schematic>{std::move(*bound), pc.take_diagnostics()};
@@ -782,11 +784,11 @@ namespace kicad {
         std::vector<sexpr::Node> schematic_document(const Schematic& schematic, sexpr::List root) {
             std::vector<sexpr::Node> nodes;
             for (const auto& c : schematic.leading_comments) {
-                nodes.emplace_back(c);
+                nodes.push_back(detail::node_of(c));
             }
             nodes.emplace_back(std::move(root));
             for (const auto& c : schematic.trailing_comments) {
-                nodes.emplace_back(c);
+                nodes.push_back(detail::node_of(c));
             }
             return nodes;
         }
@@ -921,7 +923,7 @@ namespace kicad {
             }
             for (std::size_t i = 0; i < document.size(); ++i) {
                 if (document[i].is_comment()) {
-                    (i < *root ? bound->leading_comments : bound->trailing_comments).push_back(document[i].comment());
+                    (i < *root ? bound->leading_comments : bound->trailing_comments).push_back(Comment{document[i].comment().text});
                 }
             }
             return ReadResult<SymbolLibrary>{std::move(*bound), pc.take_diagnostics()};
@@ -990,11 +992,11 @@ namespace kicad {
         std::vector<sexpr::Node> symbol_library_document(const SymbolLibrary& library, sexpr::List root) {
             std::vector<sexpr::Node> nodes;
             for (const auto& c : library.leading_comments) {
-                nodes.emplace_back(c);
+                nodes.push_back(detail::node_of(c));
             }
             nodes.emplace_back(std::move(root));
             for (const auto& c : library.trailing_comments) {
-                nodes.emplace_back(c);
+                nodes.push_back(detail::node_of(c));
             }
             return nodes;
         }

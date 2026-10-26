@@ -1,4 +1,4 @@
-#include "kicad/sexpr.hpp"
+#include "detail/sexpr.hpp"
 
 #include <algorithm>
 #include <array>

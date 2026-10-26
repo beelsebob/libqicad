@@ -9,6 +9,7 @@
 
 #include "detail/schematic.hpp"
 #include "detail/sexpr_encode.hpp"
+#include "detail/unrecognized.hpp"
 #include "kicad/schematic.hpp"
 #include "kicad/symbol_library.hpp"
 
@@ -116,17 +117,6 @@ namespace kicad::detail::sch {
                 for (const auto& p : props) {
                     l.add(property(p));
                 }
-            }
-
-            List line_ending(std::string head, const schematic::LineEnding& e) {
-                static constexpr std::array<std::string_view, 5> styles = {"arrow", "circle", "square", "arrow_open", "none"};
-                List l(std::move(head));
-                l.symbol(pick(styles, e.style));
-                opt_number(l, "length", e.length);
-                opt_number(l, "width", e.width);
-                opt_stroke(l, e.stroke);
-                extra(l, e.extra);
-                return l;
             }
 
             /// `library_shape`: a shape in a library symbol, written with the default
@@ -253,12 +243,7 @@ namespace kicad::detail::sch {
                 num(size, b.size.height);
                 l.add(std::move(size));
                 if (b.margins) {
-                    List m("margins");
-                    num(m, b.margins->left);
-                    num(m, b.margins->top);
-                    num(m, b.margins->right);
-                    num(m, b.margins->bottom);
-                    l.add(std::move(m));
+                    l.add(margins(*b.margins));
                 }
             }
 
@@ -282,42 +267,24 @@ namespace kicad::detail::sch {
                 List l("table");
                 opt_integer(l, "column_count", t.column_count);
                 if (t.border) {
-                    List b("border");
-                    opt_bool(b, "external", t.border->external);
-                    opt_bool(b, "header", t.border->header);
-                    opt_stroke(b, t.border->stroke);
-                    extra(b, t.border->extra);
-                    l.add(std::move(b));
+                    l.add(table_border(*t.border));
                 }
                 if (t.separators) {
-                    List s("separators");
-                    opt_bool(s, "rows", t.separators->rows);
-                    opt_bool(s, "cols", t.separators->cols);
-                    opt_stroke(s, t.separators->stroke);
-                    extra(s, t.separators->extra);
-                    l.add(std::move(s));
+                    l.add(table_separators(*t.separators));
                 }
-                const auto numbers = [&](std::string head, const std::optional<std::vector<double>>& values) {
-                    if (values) {
-                        List n(std::move(head));
-                        for (const double v : *values) {
-                            num(n, v);
-                        }
-                        l.add(std::move(n));
-                    }
-                };
-                numbers("column_widths", t.column_widths);
-                numbers("row_heights", t.row_heights);
+                if (t.column_widths) {
+                    l.add(numbers("column_widths", *t.column_widths));
+                }
+                if (t.row_heights) {
+                    l.add(numbers("row_heights", *t.row_heights));
+                }
                 uuid(l, t.uuid);
                 List cells("cells");
                 for (const auto& cell : t.cells) {
                     List c("table_cell");
                     box_head(c, cell);
                     if (cell.span) {
-                        List span("span");
-                        span.integer(cell.span->columns);
-                        span.integer(cell.span->rows);
-                        c.add(std::move(span));
+                        c.add(span(*cell.span));
                     }
                     opt_fill(c, cell.fill);
                     opt_effects(c, cell.effects);
@@ -398,6 +365,32 @@ namespace kicad::detail::sch {
                 return l;
             }
 
+            static List variant(const schematic::Variant& v) {
+                List l("variant");
+                l.add(string_form("name", v.name));
+                opt_bool(l, "dnp", v.dnp);
+                opt_bool(l, "exclude_from_sim", v.exclude_from_sim);
+                opt_bool(l, "in_bom", v.in_bom);
+                opt_bool(l, "on_board", v.on_board);
+                opt_bool(l, "in_pos_files", v.in_pos_files);
+                for (const auto& f : v.fields) {
+                    List field("field");
+                    field.add(string_form("name", f.name));
+                    field.add(string_form("value", f.value));
+                    extra(field, f.extra);
+                    l.add(std::move(field));
+                }
+                opt_string(l, "symbol_override", v.symbol_override);
+                extra(l, v.extra);
+                return l;
+            }
+
+            static void variants(List& path, const std::vector<schematic::Variant>& vs) {
+                for (const auto& v : vs) {
+                    path.add(variant(v));
+                }
+            }
+
             template <class Path, class F>
             static List instances(const std::vector<schematic::InstanceProject<Path>>& projects, F path_members) {
                 List l("instances");
@@ -454,6 +447,7 @@ namespace kicad::detail::sch {
                     l.add(instances(*s.instances, [](List& path, const schematic::SymbolInstance& e) {
                         opt_string(path, "reference", e.reference);
                         opt_integer(path, "unit", e.unit);
+                        variants(path, e.variants);
                     }));
                 }
                 custom(l, s.custom_properties);
@@ -485,7 +479,10 @@ namespace kicad::detail::sch {
                     l.add(std::move(p));
                 }
                 if (s.instances) {
-                    l.add(instances(*s.instances, [](List& path, const schematic::SheetInstance& e) { opt_string(path, "page", e.page); }));
+                    l.add(instances(*s.instances, [](List& path, const schematic::SheetInstance& e) {
+                        opt_string(path, "page", e.page);
+                        variants(path, e.variants);
+                    }));
                 }
                 custom(l, s.custom_properties);
                 extra(l, s.extra);
@@ -534,36 +531,6 @@ namespace kicad::detail::sch {
                 return l;
             }
 
-            List embedded_files(const std::vector<schematic::EmbeddedFileEntry>& files) {
-                static constexpr std::array<std::string_view, 5> types = {"datasheet", "font", "model", "worksheet", "other"};
-                List l("embedded_files");
-                for (const auto& entry : files) {
-                    if (std::holds_alternative<Node>(entry)) {
-                        l.add(std::get<Node>(entry));
-                        continue;
-                    }
-                    const auto& f = std::get<schematic::EmbeddedFile>(entry);
-                    List file("file");
-                    file.add(string_form("name", f.name));
-                    List type("type");
-                    type.symbol(pick(types, f.type));
-                    file.add(std::move(type));
-                    if (f.data) {
-                        List data("data");
-                        data.symbol("|");
-                        for (const auto& chunk : *f.data) {
-                            data.symbol(chunk);
-                        }
-                        data.symbol("|");
-                        file.add(std::move(data));
-                    }
-                    opt_string(file, "checksum", f.checksum);
-                    extra(file, f.extra);
-                    l.add(std::move(file));
-                }
-                return l;
-            }
-
             void body_item(List& l, const schematic::LibBodyItem& item) {
                 std::visit(
                     [&](const auto& v) {
@@ -577,7 +544,7 @@ namespace kicad::detail::sch {
                         } else if constexpr (std::is_same_v<T, schematic::LibPin>) {
                             l.add(lib_pin(v));
                         } else {
-                            l.add(v);
+                            l.add(node_of(v));
                         }
                     },
                     item);
@@ -632,7 +599,7 @@ namespace kicad::detail::sch {
                 // The assembly and simulation flags are recognized overrides.
                 const bool typed_extension = s.power || s.pin_names || s.pin_numbers || s.body_styles || s.duplicate_pin_numbers_are_jumpers ||
                                              s.jumper_pin_groups || std::ranges::any_of(s.items, [](const schematic::LibSymbolItem& item) {
-                                                 return !std::holds_alternative<schematic::Property>(item) && !std::holds_alternative<sexpr::Node>(item);
+                                                 return !std::holds_alternative<schematic::Property>(item) && !is_kept(item);
                                              });
                 if (typed_extension) {
                     refuse(ErrorCode::InvalidValue,
@@ -726,7 +693,7 @@ namespace kicad::detail::sch {
                                 }
                                 l.add(std::move(body));
                             } else {
-                                l.add(v);
+                                l.add(node_of(v));
                             }
                         },
                         item);
@@ -775,7 +742,7 @@ namespace kicad::detail::sch {
                 if (std::holds_alternative<schematic::LibSymbol>(entry)) {
                     libs.add(e.lib_symbol(std::get<schematic::LibSymbol>(entry)));
                 } else {
-                    libs.add(std::get<Node>(entry));
+                    libs.add(node_of(entry));
                 }
             }
             root.add(std::move(libs));
@@ -815,7 +782,7 @@ namespace kicad::detail::sch {
                     } else if constexpr (std::is_same_v<T, schematic::NetChain>) {
                         root.add(e.net_chain(v));
                     } else {
-                        root.add(v);
+                        root.add(node_of(v));
                     }
                 },
                 item);
@@ -826,6 +793,7 @@ namespace kicad::detail::sch {
                 List path("path");
                 path.string(entry.path);
                 Encoder::opt_string(path, "page", entry.page);
+                Encoder::variants(path, entry.variants);
                 Encoder::extra(path, entry.extra);
                 si.add(std::move(path));
             }
@@ -874,7 +842,7 @@ namespace kicad::detail::sch {
             if (const auto* s = std::get_if<schematic::LibSymbol>(&entry)) {
                 root.add(e.lib_symbol(*s));
             } else {
-                root.add(std::get<Node>(entry));
+                root.add(node_of(entry));
             }
         }
         if (e.error()) {

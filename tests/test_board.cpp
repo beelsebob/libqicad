@@ -28,16 +28,13 @@ namespace {
         return out;
     }
 
-    /// Raw (untyped) list items with the given head.
+    /// Unrecognized (kept) items with the given name.
     template <class Items>
-    std::vector<kicad::sexpr::List> raw_lists(const Items& items, const std::string& head) {
-        std::vector<kicad::sexpr::List> out;
+    std::vector<kicad::Unrecognized> raw_lists(const Items& items, const std::string& head) {
+        std::vector<kicad::Unrecognized> out;
         for (const auto& item : items) {
-            if (std::holds_alternative<kicad::sexpr::Node>(item)) {
-                const auto& node = std::get<kicad::sexpr::Node>(item);
-                if (node.is_list() && node.list().head == head) {
-                    out.push_back(node.list());
-                }
+            if (const auto* kept = std::get_if<kicad::Unrecognized>(&item); kept && kept->name() == head) {
+                out.push_back(*kept);
             }
         }
         return out;
@@ -80,7 +77,14 @@ TEST_CASE("board: full fixture parses with typed values") {
     CHECK((*b.layers)[2].type == kicad::board::LayerType::User);
     CHECK((*b.layers)[4].hidden);
     REQUIRE(b.setup);
-    CHECK_EQ(b.setup->args.size(), 3U);  // kept verbatim
+    CHECK_EQ(*b.setup->pad_to_mask_clearance, 0.0);
+    REQUIRE(b.setup->stackup && b.setup->stackup->layers.size() == 1U);
+    CHECK_EQ(b.setup->stackup->layers[0].name, std::string("F.Cu"));
+    CHECK_EQ(*b.setup->stackup->layers[0].type, std::string("copper"));
+    CHECK_EQ(*b.setup->stackup->layers[0].properties.thickness, 0.035);
+    CHECK_EQ(*b.setup->stackup->copper_finish, std::string("ENIG"));
+    REQUIRE(b.setup->extra.size() == 1U);  // the plot settings are kept as they are
+    CHECK_EQ(std::get<kicad::Unrecognized>(b.setup->extra[0]).name(), std::string("pcbplotparams"));
     CHECK_EQ(b.properties.at(0).value, std::string("B"));
     CHECK_EQ(b.nets.size(), 3U);
     CHECK_EQ(b.nets[0].name, std::string(""));
@@ -128,7 +132,7 @@ TEST_CASE("board: full fixture parses with typed values") {
     // The comment inside the footprint is kept in place, before fp_text.
     bool comment_before_text = false;
     for (std::size_t i = 0; i + 1 < fp.items.size(); ++i) {
-        if (std::holds_alternative<kicad::sexpr::Node>(fp.items[i]) && std::get<kicad::sexpr::Node>(fp.items[i]).is_comment()) {
+        if (std::holds_alternative<kicad::Comment>(fp.items[i])) {
             comment_before_text = std::holds_alternative<kicad::board::FootprintText>(fp.items[i + 1]);
         }
     }
@@ -139,8 +143,15 @@ TEST_CASE("board: full fixture parses with typed values") {
     CHECK_EQ(board_graphics[1].stroke->color->r, 255);
     CHECK(board_graphics[2].shape == kicad::board::GraphicShape::Arc);
     CHECK_EQ(board_graphics[3].pts->size(), 3U);
-    CHECK_EQ(raw_lists(b.items, "gr_text").size(), 1U);
-    CHECK_EQ(raw_lists(b.items, "target").size(), 1U);
+    const auto text = all_of<kicad::board::Text>(b.items).at(0);
+    CHECK_EQ(text.text, std::string("Hello"));
+    CHECK((*text.at == kicad::Placement{10, 10, std::nullopt}));
+    CHECK_EQ(*text.layer, std::string("F.SilkS"));
+    CHECK_EQ(*text.effects->font.height, 1.0);
+    const auto target = all_of<kicad::board::Target>(b.items).at(0);
+    CHECK(target.shape == kicad::board::TargetShape::Plus);
+    CHECK_EQ(*target.size, 5.0);
+    CHECK_EQ(*target.layer, std::string("Edge.Cuts"));
 
     const auto vias = all_of<kicad::board::Via>(b.items);
     REQUIRE(vias.size() == 2U);
@@ -166,6 +177,196 @@ TEST_CASE("board: full fixture parses with typed values") {
     REQUIRE(groups.size() == 1U);
     CHECK_EQ(groups[0].members.size(), 2U);
     CHECK_EQ(*groups[0].locked, true);
+}
+
+TEST_CASE("board: setup and stackup") {
+    const std::string body =
+        "(setup\n"
+        "  (stackup\n"
+        "    (layer \"F.Mask\" (type \"Top Solder Mask\") (color \"Green\") (thickness 0.01) (material \"Liquid Ink\") (epsilon_r 3.3) "
+        "(loss_tangent 0))\n"
+        "    (layer \"F.Cu\" (type \"copper\") (thickness 0.035))\n"
+        "    (layer \"dielectric 1\" (type \"prepreg\") (thickness 0.1 locked) (material \"FR4\") (epsilon_r 4.5) (loss_tangent 0.02)\n"
+        "      addsublayer (thickness 0.2) (material \"FR4\") (epsilon_r 4.6) (loss_tangent 0.02) (future 1))\n"
+        "    (copper_finish \"ENIG\") (dielectric_constraints no) (edge_connector bevelled) (castellated_pads yes) (edge_plating yes))\n"
+        "  (pad_to_mask_clearance 0.05) (solder_mask_min_width 0.1) (pad_to_paste_clearance -0.01) (pad_to_paste_clearance_ratio -0.1)\n"
+        "  (allow_soldermask_bridges_in_footprints yes)\n"
+        "  (tenting front) (covering (front no) (back yes)) (capping no) (filling yes)\n"
+        "  (aux_axis_origin 10 20) (grid_origin 1 2)\n"
+        "  (pcbplotparams (outputdirectory \"gerbers/\")))";
+    const auto b = kicad::parse_board(board(body));
+    REQUIRE_OK(b);
+    REQUIRE(b->setup && b->setup->stackup);
+    const auto& setup = *b->setup;
+    const auto& stackup = *setup.stackup;
+    REQUIRE(stackup.layers.size() == 3U);
+    CHECK_EQ(*stackup.layers[0].properties.color, std::string("Green"));
+    CHECK_EQ(*stackup.layers[0].properties.epsilon_r, 3.3);
+    const auto& dielectric = stackup.layers[2];
+    CHECK_EQ(dielectric.name, std::string("dielectric 1"));
+    CHECK(dielectric.properties.thickness_locked);
+    REQUIRE(dielectric.sublayers.size() == 1U);
+    CHECK_EQ(*dielectric.sublayers[0].thickness, 0.2);
+    CHECK(!dielectric.sublayers[0].thickness_locked);
+    CHECK_EQ(*dielectric.sublayers[0].epsilon_r, 4.6);
+    CHECK_EQ(dielectric.sublayers[0].extra.size(), 1U);  // kept in its own section
+    CHECK(stackup.edge_connector == kicad::board::EdgeConnector::Bevelled);
+    CHECK(*stackup.castellated_pads);
+    CHECK_EQ(*setup.pad_to_paste_clearance_ratio, -0.1);
+    CHECK(*setup.allow_soldermask_bridges_in_footprints);
+    // The older flat form names the protected sides.
+    CHECK((setup.tenting == kicad::board::ViaProtection{true, false, {}}));
+    CHECK((setup.covering == kicad::board::ViaProtection{false, true, {}}));
+    CHECK(!*setup.capping);
+    CHECK(*setup.filling);
+    CHECK((*setup.aux_axis_origin == kicad::Point{10, 20}));
+    CHECK_EQ(setup.extra.size(), 1U);
+
+    const auto out = kicad::serialize_board(*b);
+    REQUIRE_OK(out);
+    const std::string flat = test::flat(*out);
+    CHECK(flat.find("(thickness 0.1 locked) (material \"FR4\") (epsilon_r 4.5) (loss_tangent 0.02) addsublayer (thickness 0.2)") != std::string::npos);
+    CHECK(flat.find("(tenting (front yes) (back no))") != std::string::npos);
+    CHECK(flat.find("(edge_connector bevelled)") != std::string::npos);
+    const auto again = kicad::parse_board(*out);
+    REQUIRE_OK(again);
+    CHECK((again->setup == b->setup));
+
+    // A stackup section member has a closed set of values.
+    expect_error(board("(setup (stackup (layer \"dielectric 1\" (dielectric_model wavy))))", "20261018"), kicad::ErrorCode::InvalidValue, "wavy");
+    expect_error(board("(setup (tenting sideways))"), kicad::ErrorCode::InvalidValue, "sideways");
+}
+
+TEST_CASE("board: custom pad primitives and padstacks") {
+    const std::string body =
+        "(footprint \"L:F\" (layer \"F.Cu\")\n"
+        "  (pad \"1\" smd custom (at 0 0) (size 1 1) (layers \"F.Cu\")\n"
+        "    (primitives\n"
+        "      (gr_poly (pts (xy 0 0) (xy 1 0) (xy 1 1)) (width 0.1) (fill yes))\n"
+        "      (gr_circle (end 0.5 0) (center 0 0) (stroke (width 0.2) (type solid)))\n"
+        "      (gr_bbox (start 0 0) (end 1 1)))\n"
+        "    (padstack (mode front_inner_back)\n"
+        "      (layer \"Inner\" (shape roundrect) (size 0.8 0.8) (offset 0.1 0) (roundrect_rratio 0.25) (chamfer top_left) (zone_connect 2)\n"
+        "        (thermal_bridge_width 0.3) (future 1))\n"
+        "      (layer \"B.Cu\" (shape custom) (size 1 1) (primitives (gr_line (start 0 0) (end 1 0) (width 0.1)))))))";
+    const auto b = kicad::parse_board(board(body));
+    REQUIRE_OK(b);
+    const auto fp = all_of<kicad::board::Footprint>(b->items).at(0);
+    const auto pad = all_of<kicad::board::Pad>(fp.items).at(0);
+    REQUIRE(pad.primitives && pad.primitives->size() == 3U);
+    const auto& poly = std::get<kicad::board::Graphic>((*pad.primitives)[0]);
+    CHECK(poly.shape == kicad::board::GraphicShape::Poly);
+    CHECK_EQ(*poly.stroke->width, 0.1);  // the direct width
+    CHECK(!poly.stroke->type);
+    CHECK(std::get<kicad::board::Graphic>((*pad.primitives)[1]).stroke->type == kicad::StrokeType::Solid);
+    CHECK_EQ(std::get<kicad::Unrecognized>((*pad.primitives)[2]).name(), std::string("gr_bbox"));
+    REQUIRE(pad.padstack && pad.padstack->layers.size() == 2U);
+    CHECK(pad.padstack->mode == kicad::board::PadstackMode::FrontInnerBack);
+    const auto& inner = pad.padstack->layers[0];
+    CHECK_EQ(inner.name, std::string("Inner"));
+    CHECK(inner.shape == kicad::board::PadShape::RoundRect);
+    CHECK((*inner.size == kicad::Size{0.8, 0.8}));
+    CHECK((*inner.offset == kicad::Point{0.1, 0}));
+    CHECK(inner.chamfer->top_left);
+    CHECK_EQ(*inner.zone_connect, 2);
+    CHECK_EQ(*inner.thermal_bridge_width, 0.3);
+    CHECK_EQ(inner.extra.size(), 1U);
+    REQUIRE(pad.padstack->layers[1].primitives && pad.padstack->layers[1].primitives->size() == 1U);
+
+    const auto out = kicad::serialize_board(*b);
+    REQUIRE_OK(out);
+    const std::string flat = test::flat(*out);
+    CHECK(flat.find("(gr_poly (pts (xy 0 0) (xy 1 0) (xy 1 1)) (width 0.1) (fill yes))") != std::string::npos);
+    CHECK(flat.find("(gr_circle (end 0.5 0) (center 0 0) (stroke (width 0.2) (type solid)))") != std::string::npos);
+    CHECK(flat.find("(padstack (mode front_inner_back) (layer \"Inner\" (shape roundrect) (size 0.8 0.8) (offset 0.1 0)") != std::string::npos);
+    const auto again = kicad::parse_board(*out);
+    REQUIRE_OK(again);
+    CHECK((all_of<kicad::board::Pad>(all_of<kicad::board::Footprint>(again->items).at(0).items).at(0) == pad));
+
+    // The simulation type is typed (and refused by the written format).
+    const auto sim = kicad::parse_board(board("(footprint \"L:F\" (pad \"1\" smd rect (sim_electrical_type sink)))", "20261018"));
+    REQUIRE_OK(sim);
+    CHECK(all_of<kicad::board::Pad>(all_of<kicad::board::Footprint>(sim->items).at(0).items).at(0).sim_electrical_type ==
+          kicad::board::PadSimulationType::Sink);
+    expect_error(board("(footprint \"L:F\" (pad \"1\" smd rect (padstack (mode sideways))))"), kicad::ErrorCode::InvalidValue, "sideways");
+}
+
+TEST_CASE("board: text, tables, images, dimensions and other board items") {
+    const std::string body = R"(
+        (gr_text "T" (at 1 2 90) (layer "F.SilkS" knockout) (uuid "t") (effects (font (size 1 1))) (render_cache "T" 0))
+        (gr_text_box "box" (start 0 0) (end 10 5) (margins 0.5 0.5 0.5 0.5) (layer "F.SilkS") (uuid "b")
+          (effects (font (size 1 1))) (border yes) (stroke (width 0.1) (type solid)))
+        (table (column_count 2) (layer "F.SilkS")
+          (border (external yes) (header yes) (stroke (width 0.12) (type solid)))
+          (separators (rows yes) (cols no))
+          (column_widths 10 20) (row_heights 5)
+          (cells (table_cell "a" (start 0 0) (end 10 5) (margins 1 1 1 1) (span 1 1) (layer "F.SilkS") (uuid "c1") (effects (font (size 1 1))))
+                 (table_cell "b" (start 10 0) (end 30 5) (span 1 1) (layer "F.SilkS") (uuid "c2") (effects (font (size 1 1))))))
+        (image (at 5 5) (layer "F.Fab") (scale 0.5) (uuid "i") (data "iVBORw0KGgo=" "AAAA"))
+        (dimension (type aligned) (layer "Dwgs.User") (uuid "d") (pts (xy 0 0) (xy 10 0)) (height 2)
+          (gr_text "10 mm" (at 5 -2) (layer "Dwgs.User") (uuid "dt") (effects (font (size 1 1))))
+          (format (prefix "") (suffix "") (units 3) (units_format 1) (precision 4) (suppress_zeroes yes))
+          (style (thickness 0.1) (arrow_length 1.27) (text_position_mode 0) (arrow_direction outward) (extension_height 0.58642)
+            (extension_offset 0.5) (keep_text_aligned yes)))
+        (dimension 12.7 (width 0.15) (layer "Dwgs.User"))
+        (target x (at 1 1) (size 3) (width 0.1) (layer "Edge.Cuts") (uuid "tg"))
+        (generated (uuid "g") (type tuning_pattern) (name "Tuning") (layer "F.Cu") (corner_radius_percent 80) (members "s1" "s2"))
+        (embedded_fonts no)
+        (embedded_files (file (name "f.ttf") (type font) (data |AAAA|) (checksum "ABCD"))))";
+    const auto b = kicad::parse_board(board(body));
+    REQUIRE_OK(b);
+    const auto text = all_of<kicad::board::Text>(b->items).at(0);
+    CHECK(text.knockout);
+    CHECK_EQ(*text.at->angle, 90.0);
+    CHECK_EQ(text.extra.size(), 1U);  // the render cache is kept
+    const auto box = all_of<kicad::board::TextBox>(b->items).at(0);
+    CHECK((*box.end == kicad::Point{10, 5}));
+    CHECK((*box.margins == kicad::Margins{0.5, 0.5, 0.5, 0.5}));
+    CHECK(*box.border);
+    const auto table = all_of<kicad::board::Table>(b->items).at(0);
+    CHECK_EQ(*table.column_count, 2);
+    CHECK(*table.border->external);
+    CHECK(!*table.separators->cols);
+    CHECK((*table.column_widths == std::vector<double>{10, 20}));
+    REQUIRE(table.cells.size() == 2U);
+    CHECK_EQ(table.cells[1].text, std::string("b"));
+    CHECK((*table.cells[0].span == kicad::CellSpan{1, 1}));
+    const auto image = all_of<kicad::board::Image>(b->items).at(0);
+    CHECK_EQ(*image.scale, 0.5);
+    CHECK(!image.data_delimited);
+    CHECK((*image.data == kicad::StringList{"iVBORw0KGgo=", "AAAA"}));
+    const auto dims = all_of<kicad::board::Dimension>(b->items);
+    REQUIRE(dims.size() == 1U);
+    CHECK(dims[0].type == kicad::board::DimensionType::Aligned);
+    CHECK_EQ(*dims[0].height, 2.0);
+    CHECK_EQ(dims[0].text->text, std::string("10 mm"));
+    CHECK_EQ(*dims[0].format->precision, 4);
+    CHECK(dims[0].style->arrow_direction == kicad::board::ArrowDirection::Outward);
+    CHECK_EQ(raw_lists(b->items, "dimension").size(), 1U);  // the pre-typed form is kept
+    CHECK(all_of<kicad::board::Target>(b->items).at(0).shape == kicad::board::TargetShape::X);
+    const auto generated = all_of<kicad::board::Generated>(b->items).at(0);
+    CHECK_EQ(generated.type, std::string("tuning_pattern"));
+    CHECK_EQ(generated.members.size(), 2U);
+    CHECK_EQ(generated.extra.size(), 1U);  // the generator's settings
+    CHECK(!*b->embedded_fonts);
+    REQUIRE(b->embedded_files && b->embedded_files->size() == 1U);
+    CHECK(std::get<kicad::EmbeddedFile>(b->embedded_files->at(0)).type == kicad::EmbeddedFileType::Font);
+
+    const auto out = kicad::serialize_board(*b);
+    REQUIRE_OK(out);
+    const std::string flat = test::flat(*out);
+    CHECK(flat.find("(layer \"F.SilkS\" knockout)") != std::string::npos);
+    CHECK(flat.find("(generated (uuid \"g\") (type tuning_pattern) (name \"Tuning\") (layer \"F.Cu\") (corner_radius_percent 80) (members \"s1\" \"s2\"))") !=
+          std::string::npos);
+    CHECK(flat.find("(embedded_files (file (name \"f.ttf\") (type font) (data | AAAA |) (checksum \"ABCD\")))") != std::string::npos);
+    const auto again = kicad::parse_board(*out);
+    REQUIRE_OK(again);
+    CHECK((again->items == b->items));
+    CHECK((again->embedded_files == b->embedded_files));
+
+    expect_error(board("(target circle (at 0 0))"), kicad::ErrorCode::InvalidValue, "circle");
+    expect_error(board("(dimension (type spiral) (layer \"F.Fab\"))"), kicad::ErrorCode::InvalidValue, "spiral");
+    expect_error(board("(table (column_count 1))"), kicad::ErrorCode::MissingRequiredField, "cells");
 }
 
 TEST_CASE("board: round trip is lossless") {
@@ -525,8 +726,7 @@ TEST_CASE("board: legacy zone outlines with arcs, and unknown outline records") 
     REQUIRE(zones.size() == 2U);
     // Every point of an arc record gets the full inverse transform...
     CHECK((std::get<kicad::Point>(zones[0].polygons[0].pts[0]) == kicad::Point{0, -1}));
-    const auto arc = std::get<kicad::sexpr::Node>(zones[0].polygons[0].pts[1]).list();
-    CHECK(test::flat(kicad::sexpr::write({kicad::sexpr::Node(arc)}).value_or("")) == "(arc (start 0 -1) (mid 1 -2) (end 2 0))");
+    CHECK((std::get<kicad::PathArc>(zones[0].polygons[0].pts[1]) == kicad::PathArc{{0, -1}, {1, -2}, {2, 0}}));
     // ...but an unknown record keeps its zone as read, under the placement.
     CHECK((std::get<kicad::Point>(zones[1].polygons[0].pts[0]) == kicad::Point{6, 5}));
     REQUIRE(fp.unresolved_frame.has_value());
@@ -546,13 +746,8 @@ TEST_CASE("board: image scales from 20260623") {
     const std::string png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
     const std::string bmp = "Qk06AAAAAAAAADYAAAAoAAAAAQAAAAEAAAABABgAAAAAAAQAAADEDgAAxA4AAAAAAAAAAAAAAAD/AA==";
     const auto scale_of = [](const kicad::Board& b) {
-        const auto image = raw_lists(b.items, "image").at(0);
-        for (const auto& a : image.args) {
-            if (a.is_list() && a.list().head == "scale") {
-                return std::stod(a.list().args[0].atom().value);
-            }
-        }
-        return -1.0;
+        const auto image = all_of<kicad::board::Image>(b.items).at(0);
+        return image.scale.value_or(-1.0);
     };
     const auto newer = kicad::parse_board(board("(image (at 0 0) (layer \"F.Fab\") (scale 2) (data |" + png + "|))", "20260623"));
     REQUIRE_OK(newer);
@@ -726,20 +921,22 @@ TEST_CASE("board: unknown forms and members are preserved") {
     const std::string text = board(
         "(gr_line (start 0 0) (end 1 1) (layer \"F.SilkS\") (future_member 1 2) (uuid \"u\"))\n"
         "(segment (start 0 0) (end 1 1) (shiny yes))\n"
-        "(zone (layer \"F.Cu\") (fill_segments (layer \"F.Cu\") (pts (xy 0 0))) (polygon (pts (xy 0 0) (arc (start 0 0) (mid 1 1) (end 2 0)))))\n"
+        "(zone (layer \"F.Cu\") (fill_segments (layer \"F.Cu\") (pts (xy 0 0))) (polygon (pts (xy 0 0) (arc (start 0 0) (mid 1 1) (end 2 0)) (spline (xy 1 "
+        "1)))))\n"
         "(dimension (type aligned) (layer \"F.Fab\") (uuid \"d\"))\n"
         "(future_top_level (anything \"here\"))");
     const auto b = kicad::parse_board(text);
     REQUIRE_OK(b);
     const auto line = all_of<kicad::board::Graphic>(b->items).at(0);
     REQUIRE(line.extra.size() == 1U);
-    CHECK_EQ(line.extra[0].list().head, std::string("future_member"));
+    CHECK_EQ(std::get<kicad::Unrecognized>(line.extra[0]).name(), std::string("future_member"));
     const auto zone = all_of<kicad::board::Zone>(b->items).at(0);
     CHECK_EQ(zone.extra.size(), 1U);  // fill_segments
-    // A non-xy outline record stays in place inside pts.
-    REQUIRE(zone.polygons.at(0).pts.size() == 2U);
-    CHECK(std::holds_alternative<kicad::sexpr::Node>(zone.polygons[0].pts[1]));
-    CHECK_EQ(raw_lists(b->items, "dimension").size(), 1U);
+    // An arc record is typed; an unknown outline record stays in place inside pts.
+    REQUIRE(zone.polygons.at(0).pts.size() == 3U);
+    CHECK(std::holds_alternative<kicad::PathArc>(zone.polygons[0].pts[1]));
+    CHECK_EQ(std::get<kicad::Unrecognized>(zone.polygons[0].pts[2]).name(), std::string("spline"));
+    CHECK_EQ(all_of<kicad::board::Dimension>(b->items).size(), 1U);
 
     const auto out = kicad::serialize_board(*b);
     REQUIRE_OK(out);
@@ -761,13 +958,13 @@ TEST_CASE("board: lenient mode keeps invalid data verbatim") {
     CHECK_EQ(result->diagnostics.size(), 5U);  // width, 3 missing via members, stroke type
     const auto seg = all_of<kicad::board::Segment>(result->value.items).at(0);
     CHECK(!seg.width.has_value());
-    CHECK_EQ(seg.extra.at(0).list().head, std::string("width"));  // invalid member kept
-    CHECK_EQ(raw_lists(result->value.items, "via").size(), 1U);   // invalid object kept
+    CHECK_EQ(std::get<kicad::Unrecognized>(seg.extra.at(0)).name(), std::string("width"));  // invalid member kept
+    CHECK_EQ(raw_lists(result->value.items, "via").size(), 1U);                             // invalid object kept
     // An invalid member of a nested form is kept inside that form.
     const auto line = all_of<kicad::board::Graphic>(result->value.items).at(0);
     REQUIRE(line.stroke.has_value());
     CHECK(!line.stroke->type.has_value());
-    CHECK_EQ(line.stroke->extra.at(0).list().head, std::string("type"));
+    CHECK_EQ(std::get<kicad::Unrecognized>(line.stroke->extra.at(0)).name(), std::string("type"));
 
     // Strict writing refuses the preserved invalid data; lenient writing keeps it.
     CHECK(!kicad::serialize_board(result->value).has_value());
@@ -836,15 +1033,6 @@ TEST_CASE("board: writer rejects invalid models") {
         kicad::board::Via v;
         v.type = static_cast<kicad::board::ViaType>(42);
         b.items.emplace_back(v);
-        const auto r = kicad::serialize_board(b, kicad::WriteOptions{.validation = kicad::Validation::Lenient});
-        REQUIRE(!r);
-        CHECK(r.error().code == kicad::ErrorCode::InvalidValue);
-    }
-    {
-        kicad::Board b = kicad::Board::make_new();
-        kicad::sexpr::List raw("thing");
-        raw.symbol("not an atom");
-        b.items.emplace_back(kicad::sexpr::Node(raw));
         const auto r = kicad::serialize_board(b, kicad::WriteOptions{.validation = kicad::Validation::Lenient});
         REQUIRE(!r);
         CHECK(r.error().code == kicad::ErrorCode::InvalidValue);

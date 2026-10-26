@@ -67,8 +67,7 @@ namespace kicad {
         /// Whether an entry is kept material: anything but a typed symbol or a
         /// comment.
         bool is_kept_material(const symbol_library::Entry& entry) {
-            const auto* node = std::get_if<sexpr::Node>(&entry);
-            return node && !node->is_comment();
+            return std::holds_alternative<Unrecognized>(entry);
         }
 
         /// Storage problems of the model itself: unusable or repeated member file
@@ -587,7 +586,7 @@ namespace kicad {
         }
         if (unpacked.members.empty()) {
             const bool kept_material =
-                std::ranges::any_of(pending, [](const symbol_library::Entry& entry) { return !std::get<sexpr::Node>(entry).is_comment(); });
+                std::ranges::any_of(pending, [](const symbol_library::Entry& entry) { return std::holds_alternative<Unrecognized>(entry); });
             if (kept_material) {
                 return std::unexpected(Error{ErrorCode::ConversionRefused, "the library holds kept material but no symbol to store it with"});
             }

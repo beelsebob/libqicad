@@ -28,8 +28,8 @@
 #include <vector>
 
 #include "detail/files.hpp"
+#include "detail/sexpr.hpp"
 #include "kicad/common.hpp"
-#include "kicad/sexpr.hpp"
 
 namespace kicad::detail::layout {
 

@@ -3,8 +3,8 @@
 // A library holds symbol definitions: the same `kicad::LibSymbol` a
 // schematic caches in `lib_symbols`, read with the symbol-library rules.  The
 // conventions of schematic.hpp apply: forms with a specified layout are
-// typed, and everything else is kept as `sexpr::Node`s in place, so a
-// read/write cycle loses nothing.
+// typed, and everything else is kept in place as Unrecognized forms and
+// Comments, so a read/write cycle loses nothing.
 //
 // Libraries are always written in the current format (symbol_library::versions::current)
 // and older files are converted while they are read.  Content the current
@@ -27,10 +27,10 @@
 
 #include "kicad/common.hpp"
 #include "kicad/schematic/lib_symbol.hpp"
-#include "kicad/sexpr.hpp"
 #include "kicad/symbol_library/entry.hpp"
 #include "kicad/symbol_library/legacy_host.hpp"
 #include "kicad/symbol_library/versions.hpp"
+#include "kicad/unrecognized.hpp"
 
 namespace kicad {
 
@@ -61,8 +61,8 @@ namespace kicad {
         /// non-empty the library cannot be written; an application that has
         /// resolved them itself may clear the list.
         std::vector<Error> upgrade_blockers;
-        std::vector<sexpr::Comment> leading_comments;
-        std::vector<sexpr::Comment> trailing_comments;
+        std::vector<Comment> leading_comments;
+        std::vector<Comment> trailing_comments;
 
         /// A new, empty library at the current format version.
         [[nodiscard]] static SymbolLibrary make_new();

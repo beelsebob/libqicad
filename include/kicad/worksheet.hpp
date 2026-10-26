@@ -27,7 +27,7 @@
 #include <string>
 #include <vector>
 
-#include "kicad/sexpr.hpp"
+#include "kicad/unrecognized.hpp"
 #include "kicad/worksheet/coordinate.hpp"
 #include "kicad/worksheet/item.hpp"
 #include "kicad/worksheet/item_base.hpp"

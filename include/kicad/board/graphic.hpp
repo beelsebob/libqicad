@@ -61,6 +61,10 @@ namespace kicad::board {
         std::optional<std::string> layer;
         std::optional<Stroke> stroke;
         std::optional<Fill> fill;
+        /// `start_shape`, `end_shape`: line endings, from board::versions::line_endings
+        /// (refused by the written format).
+        std::optional<LineEnding> start_shape;
+        std::optional<LineEnding> end_shape;
         std::optional<NetRef> net;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;

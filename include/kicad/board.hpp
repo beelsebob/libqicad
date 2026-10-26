@@ -2,11 +2,12 @@
 //
 // Conventions:
 //  * Typed members are bound for the forms the format specification gives a
-//    concrete layout for.  Everything else is kept as generic S-expression
-//    nodes, so a read/write cycle does not lose data:
+//    concrete layout for.  Everything else is kept as Unrecognized forms, and
+//    comment lines as Comments (see unrecognized.hpp), so a read/write cycle
+//    does not lose data:
 //      - `Board::items` and `Footprint::items` keep every child in its
-//        original order; children this library does not type are kept as
-//        `sexpr::Node`s in place.
+//        original order; children this library does not type are kept in
+//        place.
 //      - Other objects keep unrecognised children (and comments) in `extra`,
 //        in their original relative order; they are written after the typed
 //        members.
@@ -33,21 +34,29 @@
 #include <vector>
 
 #include "kicad/board/board_metadata.hpp"
+#include "kicad/board/dimension.hpp"
 #include "kicad/board/footprint.hpp"
 #include "kicad/board/footprint_text.hpp"
 #include "kicad/board/footprint_variant.hpp"
+#include "kicad/board/generated.hpp"
 #include "kicad/board/graphic.hpp"
+#include "kicad/board/image.hpp"
 #include "kicad/board/item.hpp"
 #include "kicad/board/layers.hpp"
 #include "kicad/board/model_3d.hpp"
 #include "kicad/board/nets.hpp"
 #include "kicad/board/pad.hpp"
 #include "kicad/board/reference_point.hpp"
+#include "kicad/board/setup.hpp"
+#include "kicad/board/table.hpp"
+#include "kicad/board/target.hpp"
+#include "kicad/board/text.hpp"
 #include "kicad/board/tracks.hpp"
 #include "kicad/board/versions.hpp"
 #include "kicad/board/zone.hpp"
 #include "kicad/drawing.hpp"
-#include "kicad/sexpr.hpp"
+#include "kicad/embedded_files.hpp"
+#include "kicad/unrecognized.hpp"
 
 namespace kicad {
 
@@ -63,13 +72,15 @@ namespace kicad {
         std::optional<Paper> paper;
         std::optional<TitleBlock> title_block;
         std::optional<std::vector<board::LayerDefinition>> layers;
-        std::optional<sexpr::List> setup;  ///< Fabrication settings and stackup, kept verbatim.
+        std::optional<board::Setup> setup;
         std::vector<board::Property> properties;
         std::vector<board::NetDefinition> nets;  ///< Codes must be unique.
         std::vector<board::Item> items;
+        std::optional<bool> embedded_fonts;
+        std::optional<std::vector<EmbeddedFileEntry>> embedded_files;
         /// Comments outside the `kicad_pcb` list.
-        std::vector<sexpr::Comment> leading_comments;
-        std::vector<sexpr::Comment> trailing_comments;
+        std::vector<Comment> leading_comments;
+        std::vector<Comment> trailing_comments;
 
         /// A new, empty board at the current format version.
         [[nodiscard]] static Board make_new();

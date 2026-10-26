@@ -12,7 +12,7 @@
 #include <system_error>
 
 #include "detail/paths.hpp"
-#include "kicad/sexpr.hpp"
+#include "detail/sexpr.hpp"
 
 namespace kicad::detail {
 

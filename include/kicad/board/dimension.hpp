@@ -1,0 +1,85 @@
+// Dimensions on boards and in footprints.  The conventions of board.hpp apply.
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "kicad/board/text.hpp"
+#include "kicad/common.hpp"
+#include "kicad/drawing.hpp"
+
+namespace kicad::board {
+
+    enum class DimensionType {
+        Aligned,
+        Orthogonal,
+        Leader,
+        Center,
+        Radial,
+    };
+
+    /// `(format (prefix S) (suffix S) (units N) (units_format N) (precision N)
+    /// [(override_value S)] [(suppress_zeroes B)])`: how the measured value is
+    /// shown.  The numeric codes are kept as written: units 0 inches, 1 mils,
+    /// 2 millimetres, 3 automatic; units_format 0 no suffix, 1 bare suffix,
+    /// 2 suffix in parentheses.
+    struct DimensionFormat {
+        std::optional<std::string> prefix;
+        std::optional<std::string> suffix;
+        std::optional<std::int64_t> units;
+        std::optional<std::int64_t> units_format;
+        std::optional<std::int64_t> precision;
+        std::optional<std::string> override_value;
+        std::optional<bool> suppress_zeroes;
+        Extra extra;
+
+        friend bool operator==(const DimensionFormat&, const DimensionFormat&) = default;
+    };
+
+    enum class ArrowDirection {
+        Inward,
+        Outward,
+    };
+
+    /// `(style (thickness T) (arrow_length L) (text_position_mode N) ...)`: how
+    /// the dimension is drawn.  text_position_mode 0 is outside, 1 inline,
+    /// 2 manual; text_frame 0 none, 1 rectangle, 2 circle, 3 rounded rectangle.
+    struct DimensionStyle {
+        std::optional<double> thickness;
+        std::optional<double> arrow_length;
+        std::optional<std::int64_t> text_position_mode;
+        std::optional<ArrowDirection> arrow_direction;
+        std::optional<double> extension_height;
+        std::optional<std::int64_t> text_frame;
+        std::optional<double> extension_offset;
+        std::optional<bool> keep_text_aligned;
+        Extra extra;
+
+        friend bool operator==(const DimensionStyle&, const DimensionStyle&) = default;
+    };
+
+    /// `(dimension (type TYPE) (layer L) (uuid U) (pts (xy X Y)...) ...)`.  A
+    /// dimension in the format before typed dimensions (a measured value as its
+    /// first argument) is kept as an Unrecognized form.
+    struct Dimension {
+        DimensionType type = DimensionType::Aligned;
+        std::optional<bool> locked;
+        std::optional<std::string> layer;
+        std::optional<Uuid> uuid;
+        /// The measured points: start and end (aligned and orthogonal), centre
+        /// and a point on the circle (radial, center), or the leader's points.
+        std::optional<std::vector<PathElement>> pts;
+        std::optional<double> height;
+        std::optional<std::int64_t> orientation;  ///< Orthogonal: 0 horizontal, 1 vertical.
+        std::optional<double> leader_length;      ///< Radial.
+        std::optional<Text> text;                 ///< `(gr_text ...)`
+        std::optional<DimensionFormat> format;
+        std::optional<DimensionStyle> style;
+        Extra extra;
+
+        friend bool operator==(const Dimension&, const Dimension&) = default;
+    };
+
+}  // namespace kicad::board

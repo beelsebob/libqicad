@@ -9,15 +9,6 @@
 
 namespace kicad::board {
 
-    /// `(field (name STRING) (value STRING))` inside a footprint variant.
-    struct VariantField {
-        std::string name;
-        std::string value;
-        Extra extra;
-
-        friend bool operator==(const VariantField&, const VariantField&) = default;
-    };
-
     /// `(variant (name STRING) [(dnp BOOL)] [(exclude_from_bom BOOL)]
     /// [(exclude_from_pos_files BOOL)] (field ...) ...)`
     struct FootprintVariant {

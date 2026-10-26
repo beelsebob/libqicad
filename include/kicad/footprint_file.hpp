@@ -7,7 +7,7 @@
 
 #include "kicad/board/footprint.hpp"
 #include "kicad/board/versions.hpp"
-#include "kicad/sexpr.hpp"
+#include "kicad/unrecognized.hpp"
 
 namespace kicad {
 
@@ -24,8 +24,8 @@ namespace kicad {
     struct FootprintFile {
         board::Footprint footprint;
         /// Comments outside the `footprint` list.
-        std::vector<sexpr::Comment> leading_comments;
-        std::vector<sexpr::Comment> trailing_comments;
+        std::vector<Comment> leading_comments;
+        std::vector<Comment> trailing_comments;
 
         /// A new, empty footprint named `name` at the current format version.
         [[nodiscard]] static FootprintFile make_new(std::string name);

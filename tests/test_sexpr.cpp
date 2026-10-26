@@ -3,6 +3,7 @@
 #include <string_view>
 #include <vector>
 
+#include "detail/sexpr.hpp"
 #include "kicad/kicad.hpp"
 #include "test_framework.hpp"
 
@@ -55,6 +56,13 @@ TEST_CASE("sexpr: escapes are decoded") {
     CHECK_EQ(l.args[0].atom().value, expected);
     // Raw UTF-8 passes through.
     CHECK_EQ(only_list("(s \"Ω µ\")").args[0].atom().value, std::string("Ω µ"));
+}
+
+TEST_CASE("sexpr: the lexical variations are off by default") {
+    // The custom design-rules format turns these on; other formats keep them off.
+    CHECK(!kicad::sexpr::parse("(a \"\\q\")"));
+    CHECK(!kicad::sexpr::parse("(a \"\\501\")"));
+    CHECK(!kicad::sexpr::parse("(a (\"x\"))"));
 }
 
 TEST_CASE("sexpr: comments are whole lines only") {

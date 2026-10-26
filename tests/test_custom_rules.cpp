@@ -160,7 +160,7 @@ TEST_CASE("dru: fixture is read with every clause typed") {
     std::size_t comments = 0;
     const kicad::custom_rules::UnexpandedRule* unexpanded = nullptr;
     for (const auto& item : doc.items) {
-        comments += std::holds_alternative<kicad::sexpr::Node>(item) ? std::size_t{1} : std::size_t{0};
+        comments += std::holds_alternative<kicad::Comment>(item) ? std::size_t{1} : std::size_t{0};
         if (const auto* u = std::get_if<kicad::custom_rules::UnexpandedRule>(&item)) {
             unexpanded = u;
         }
@@ -217,10 +217,6 @@ TEST_CASE("dru: lexical rules") {
     // octal escapes keep their low eight bits.
     auto r = only_rule(dru("(rule \"a\\qb\\xg\\x41\\101\\n\\501\")"));
     CHECK_EQ(r.name, std::string("a\\qb\\xgAA\nA"));
-    // The default S-expression reader is unchanged.
-    CHECK(!kicad::sexpr::parse("(a \"\\q\")"));
-    CHECK(!kicad::sexpr::parse("(a \"\\501\")"));
-    CHECK(!kicad::sexpr::parse("(a (\"x\"))"));
 
     // `#` starts a comment only at the start of a line.
     r = only_rule(dru("(rule a#b\n   # a comment\n  (condition \"A.Net_Name == '#1'\"))"));
@@ -674,13 +670,13 @@ TEST_CASE("dru: lenient reading keeps what it cannot interpret") {
     CHECK_EQ(lenient->diagnostics.size(), std::size_t{5});
     const auto& doc = lenient->value;
     REQUIRE(doc.items.size() == 4);
-    CHECK(std::holds_alternative<kicad::sexpr::Node>(doc.items[0]));
+    CHECK(std::holds_alternative<kicad::Unrecognized>(doc.items[0]));
     const auto& good = std::get<kicad::custom_rules::Rule>(doc.items[1]);
     CHECK_EQ(good.constraints.size(), std::size_t{1});
     CHECK_EQ(good.extra.size(), std::size_t{2});
     // A rule whose condition is invalid is not applied unconditionally: it
     // is kept as it is.
-    CHECK(std::holds_alternative<kicad::sexpr::Node>(doc.items[2]));
+    CHECK(std::holds_alternative<kicad::Unrecognized>(doc.items[2]));
     // A unary constraint under a condition naming B is set aside.
     const auto& pair = std::get<kicad::custom_rules::Rule>(doc.items[3]);
     REQUIRE(pair.constraints.size() == 1);

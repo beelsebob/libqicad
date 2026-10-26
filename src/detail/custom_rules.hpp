@@ -8,8 +8,8 @@
 #include <vector>
 
 #include "detail/reader.hpp"
+#include "detail/sexpr.hpp"
 #include "kicad/custom_rules.hpp"
-#include "kicad/sexpr.hpp"
 
 namespace kicad::detail::dru {
 

@@ -29,16 +29,13 @@ namespace {
         return out;
     }
 
-    /// Raw (untyped) list items with the given head.
+    /// Unrecognized (kept) items with the given name.
     template <class Items>
-    std::vector<kicad::sexpr::List> raw_lists(const Items& items, const std::string& head) {
-        std::vector<kicad::sexpr::List> out;
+    std::vector<kicad::Unrecognized> raw_lists(const Items& items, const std::string& head) {
+        std::vector<kicad::Unrecognized> out;
         for (const auto& item : items) {
-            if (std::holds_alternative<kicad::sexpr::Node>(item)) {
-                const auto& node = std::get<kicad::sexpr::Node>(item);
-                if (node.is_list() && node.list().head == head) {
-                    out.push_back(node.list());
-                }
+            if (const auto* kept = std::get_if<kicad::Unrecognized>(&item); kept && kept->name() == head) {
+                out.push_back(*kept);
             }
         }
         return out;
@@ -162,8 +159,15 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     REQUIRE(variants[0].fields.size() == 1U);
     CHECK_EQ(variants[0].fields[0].value, std::string("SOIC-8_Lite"));
 
-    CHECK_EQ(raw_lists(fp.items, "fp_text_box").size(), 1U);
-    CHECK_EQ(raw_lists(fp.items, "embedded_files").size(), 1U);
+    const auto box = all_of<kicad::board::TextBox>(fp.items).at(0);
+    CHECK_EQ(box.text, std::string("box"));
+    CHECK((*box.end == kicad::Point{1, 1}));
+    CHECK_EQ(*box.layer, std::string("Cmts.User"));
+    REQUIRE(fp.embedded_files && fp.embedded_files->size() == 1U);
+    const auto& model = std::get<kicad::EmbeddedFile>(fp.embedded_files->at(0));
+    CHECK_EQ(model.name, std::string("x.step"));
+    CHECK(model.type == kicad::EmbeddedFileType::Model);
+    CHECK((*model.data == kicad::StringList{"KLUv/QBY"}));
     CHECK_EQ(raw_lists(fp.items, "future_extension").size(), 1U);
 }
 
@@ -450,19 +454,24 @@ TEST_CASE("footprint: cached fills map arc records too") {
     REQUIRE_OK(file);
     CHECK(!file->footprint.unresolved_frame);
     const auto zone = all_of<kicad::board::Zone>(file->footprint.items).at(0);
-    const auto arc = std::get<kicad::sexpr::Node>(zone.filled_polygons.at(0).pts.at(1)).list();
-    CHECK(test::flat(kicad::sexpr::write({kicad::sexpr::Node(arc)}).value_or("")) == "(arc (start 0 -1) (mid 1 0) (end 0 1))");
+    CHECK((std::get<kicad::PathArc>(zone.filled_polygons.at(0).pts.at(1)) == kicad::PathArc{{0, -1}, {1, 0}, {0, 1}}));
     const auto text = kicad::serialize_footprint(*file, keep_instance);
     REQUIRE_OK(text);
     CHECK(test::flat(*text).find("(arc (start 6 5) (mid 5 6) (end 4 5))") != std::string::npos);
 }
 
-TEST_CASE("footprint: typed 3D bodies are kept verbatim") {
+TEST_CASE("footprint: typed 3D bodies are read and refused on output") {
     for (const std::string type : {"extruded", "future_body"}) {
         const auto file = kicad::parse_footprint(footprint("(model (type " + type + ") (hide no) (offset (xyz 0 0 0)))", "20261018"));
         REQUIRE_OK(file);
         CHECK(all_of<kicad::board::Model3D>(file->footprint.items).empty());
-        CHECK_EQ(raw_lists(file->footprint.items, "model").size(), 1U);
+        if (type == "extruded") {
+            const auto body = all_of<kicad::board::ExtrudedBody>(file->footprint.items).at(0);
+            CHECK(!*body.hide);
+            CHECK((*body.offset == kicad::board::Vector3{0, 0, 0}));
+        } else {
+            CHECK_EQ(raw_lists(file->footprint.items, "model").size(), 1U);  // an unknown type is kept
+        }
         auto options = keep_instance;
         options.allow_version_downgrade = true;
         const auto written = kicad::serialize_footprint(*file, options);

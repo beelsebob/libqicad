@@ -4,11 +4,14 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <variant>
+#include <vector>
 
+#include "kicad/board/graphic.hpp"
 #include "kicad/board/nets.hpp"
 #include "kicad/common.hpp"
 #include "kicad/drawing.hpp"
-#include "kicad/sexpr.hpp"
+#include "kicad/unrecognized.hpp"
 
 namespace kicad::board {
 
@@ -89,6 +92,57 @@ namespace kicad::board {
         friend bool operator==(const ChamferCorners&, const ChamferCorners&) = default;
     };
 
+    /// A primitive of a custom pad's `primitives`: a graphic, or a record kept as
+    /// it is.  A primitive's `(width W)` is held as its stroke's width; a
+    /// primitive is written with `(width W)` unless its stroke says more.
+    using PadPrimitive = std::variant<Graphic, Comment, Unrecognized>;
+
+    enum class PadstackMode {
+        Normal,          ///< `normal`: one shape on every copper layer.
+        FrontInnerBack,  ///< `front_inner_back`: front, inner and back shapes.
+        Custom,          ///< `custom`: a shape per copper layer.
+    };
+
+    /// `(layer NAME MEMBER...)` in a padstack: the pad on one copper layer
+    /// (`F.Cu`, `B.Cu`, an inner layer, or `Inner` for every inner layer).
+    struct PadstackLayer {
+        std::string name;
+        std::optional<PadShape> shape;  ///< `(shape SHAPE)`
+        std::optional<Size> size;
+        std::optional<Point> offset;
+        std::optional<Point> rect_delta;
+        std::optional<double> roundrect_rratio;
+        std::optional<double> chamfer_ratio;
+        std::optional<ChamferCorners> chamfer;
+        std::optional<double> thermal_bridge_width;
+        std::optional<double> thermal_bridge_angle;
+        std::optional<double> thermal_gap;
+        std::optional<std::int64_t> zone_connect;  ///< As for Pad::zone_connect.
+        std::optional<double> clearance;
+        std::optional<std::vector<PadPrimitive>> primitives;
+        Extra extra;
+
+        friend bool operator==(const PadstackLayer&, const PadstackLayer&) = default;
+    };
+
+    /// `(padstack (mode MODE) (layer ...)...)`: per-layer pad shapes.  Members
+    /// with no documented layout (mask, paste and drill details) are kept in
+    /// `extra`.
+    struct Padstack {
+        std::optional<PadstackMode> mode;
+        std::vector<PadstackLayer> layers;
+        Extra extra;
+
+        friend bool operator==(const Padstack&, const Padstack&) = default;
+    };
+
+    /// `(sim_electrical_type source|sink)`, from board::versions::pad_simulation
+    /// (refused by the written format).
+    enum class PadSimulationType {
+        Source,
+        Sink,
+    };
+
     /// `(pad NUMBER TYPE SHAPE MEMBER ...)`
     struct Pad {
         std::string number;
@@ -134,8 +188,9 @@ namespace kicad::board {
         std::optional<Uuid> uuid;
         std::optional<PadProperty> property;
         CustomProperties custom_properties;
-        std::optional<sexpr::List> primitives;  ///< Custom-pad primitives, kept verbatim.
-        std::optional<sexpr::List> padstack;    ///< Padstack details, kept verbatim.
+        std::optional<PadSimulationType> sim_electrical_type;
+        std::optional<std::vector<PadPrimitive>> primitives;  ///< Custom-pad primitives.
+        std::optional<Padstack> padstack;
         Extra extra;
 
         friend bool operator==(const Pad&, const Pad&) = default;

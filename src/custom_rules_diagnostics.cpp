@@ -29,7 +29,7 @@ namespace kicad {
                         }
                         add(path, "not validated: the rule uses text variables " + names);
                         ++index;
-                    } else if (const auto& node = std::get<sexpr::Node>(item); node.is_list() && node.list().head == "rule") {
+                    } else if (const auto* node = std::get_if<Unrecognized>(&item); node && node->name() == "rule") {
                         ++index;
                     }
                 }

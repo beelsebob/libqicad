@@ -94,21 +94,51 @@ namespace {
         return std::format("({}, {}, {})", v.x, v.y, v.z);
     }
 
+    std::string fmt(const kicad::board::ChamferCorners& c) {
+        std::string corners;
+        const auto add = [&](bool on, std::string_view name) {
+            if (on) {
+                corners += (corners.empty() ? "" : ", ") + std::string(name);
+            }
+        };
+        add(c.top_left, "top_left");
+        add(c.top_right, "top_right");
+        add(c.bottom_left, "bottom_left");
+        add(c.bottom_right, "bottom_right");
+        return corners.empty() ? std::string("(none)") : corners;
+    }
+
     std::string fmt(const kicad::board::NetRef& n) {
         return n.code ? std::format("code {} (unresolved legacy reference)", *n.code) : fmt(n.name);
+    }
+
+    std::string fmt(const kicad::Size& v) {
+        return std::format("{} x {}", fmt(v.width), fmt(v.height));
+    }
+
+    std::string fmt(const kicad::Margins& m) {
+        return std::format("{} {} {} {}", fmt(m.left), fmt(m.top), fmt(m.right), fmt(m.bottom));
     }
 
     std::string fmt(const kicad::Color& c) {
         return std::format("rgba({}, {}, {}, {})", c.r, c.g, c.b, fmt(c.a));
     }
 
-    std::string fmt(const kicad::sexpr::Node& n) {
-        const auto text = kicad::sexpr::write({n}, kicad::sexpr::WriteStyle{.indent = -1});
-        std::string out = text ? *text : std::string("(unwritable)");
-        while (!out.empty() && out.back() == '\n') {
-            out.pop_back();
-        }
+    std::string fmt(const kicad::Unrecognized& u) {
+        const std::string out = u.text();
         return out.size() > 110 ? out.substr(0, 107) + "..." : out;
+    }
+
+    std::string fmt(const kicad::Comment& c) {
+        return "#" + c.text;
+    }
+
+    std::string fmt(const kicad::PathArc& a) {
+        return "arc " + fmt(a.start) + " " + fmt(a.mid) + " " + fmt(a.end);
+    }
+
+    std::string fmt(const kicad::ExtraItem& e) {
+        return std::visit([](const auto& v) { return fmt(v); }, e);
     }
 
     std::string fmt(const kicad::worksheet::Coordinate& c) {
@@ -116,7 +146,7 @@ namespace {
     }
 
     std::string fmt(const kicad::PathElement& e) {
-        return std::holds_alternative<kicad::Point>(e) ? fmt(std::get<kicad::Point>(e)) : fmt(std::get<kicad::sexpr::Node>(e));
+        return std::visit([](const auto& v) { return fmt(v); }, e);
     }
 
     template <class T>
@@ -731,10 +761,80 @@ namespace {
         }
     }
 
+    /// Show kept material (a comment or an unrecognized form) held in a
+    /// variant, and return whether there was any.
+    template <class... Ts>
+    bool show_kept(Printer& p, const std::variant<Ts...>& v) {
+        if (const auto* c = std::get_if<kicad::Comment>(&v)) {
+            p.line(fmt(*c));
+            return true;
+        }
+        if (const auto* u = std::get_if<kicad::Unrecognized>(&v)) {
+            p.line("[kept verbatim] " + fmt(*u));
+            return true;
+        }
+        return false;
+    }
+
     void show_verbatim(Printer& p, const kicad::Extra& extra) {
         for (const auto& n : extra) {
             p.line("[kept verbatim] " + fmt(n));
         }
+    }
+
+    void show_stackup_section(Printer& p, const kicad::board::StackupSublayer& s) {
+        p.field("color", s.color);
+        if (s.thickness) {
+            p.line(std::format("thickness: {} mm{}", fmt(*s.thickness), s.thickness_locked ? " (locked)" : ""));
+        }
+        p.field("material", s.material);
+        p.field("epsilon_r", s.epsilon_r);
+        p.field("loss_tangent", s.loss_tangent);
+        p.field("spec_frequency", s.spec_frequency, "Hz");
+        if (s.dielectric_model) {
+            p.line(std::string("dielectric model: ") + (*s.dielectric_model == kicad::board::DielectricModel::Constant ? "constant" : "djordjevic_sarkar"));
+        }
+        show_verbatim(p, s.extra);
+    }
+
+    void show_setup(Printer& p, const kicad::board::Setup& s) {
+        p.group("Stackup", s.stackup, [&](const kicad::board::Stackup& stackup) {
+            for (const auto& layer : stackup.layers) {
+                p.section(fmt(layer.name) + (layer.type ? " (" + *layer.type + ")" : ""), [&] {
+                    show_stackup_section(p, layer.properties);
+                    for (std::size_t i = 0; i < layer.sublayers.size(); ++i) {
+                        p.section(std::format("sublayer {}", i + 1), [&] { show_stackup_section(p, layer.sublayers[i]); });
+                    }
+                });
+            }
+            p.field("copper finish", stackup.copper_finish);
+            p.field("dielectric constraints", stackup.dielectric_constraints);
+            if (stackup.edge_connector) {
+                static constexpr std::array<std::string_view, 3> connectors = {"no", "yes", "bevelled"};
+                p.line("edge connector: " + name_of(connectors, *stackup.edge_connector));
+            }
+            p.field("castellated pads", stackup.castellated_pads);
+            p.field("edge plating", stackup.edge_plating);
+            show_verbatim(p, stackup.extra);
+        });
+        p.field("pad to mask clearance", s.pad_to_mask_clearance, "mm");
+        p.field("solder mask min width", s.solder_mask_min_width, "mm");
+        p.field("pad to paste clearance", s.pad_to_paste_clearance, "mm");
+        p.field("pad to paste clearance ratio", s.pad_to_paste_clearance_ratio);
+        p.field("allow soldermask bridges in footprints", s.allow_soldermask_bridges_in_footprints);
+        const auto protection = [&](std::string_view what, const std::optional<kicad::board::ViaProtection>& v) {
+            if (v) {
+                p.line(std::format("{}: front {}, back {}", what, v->front ? fmt(*v->front) : "-", v->back ? fmt(*v->back) : "-"));
+            }
+        };
+        protection("tenting", s.tenting);
+        protection("covering", s.covering);
+        protection("plugging", s.plugging);
+        p.field("capping", s.capping);
+        p.field("filling", s.filling);
+        p.field("aux axis origin", s.aux_axis_origin);
+        p.field("grid origin", s.grid_origin);
+        show_verbatim(p, s.extra);
     }
 
     void show_stroke(Printer& p, const std::optional<kicad::Stroke>& s) {
@@ -795,6 +895,14 @@ namespace {
         }
     }
 
+    void show_line_ending(Printer& p, std::string_view label, const std::optional<kicad::LineEnding>& e) {
+        static constexpr std::array<std::string_view, 5> endings = {"arrow", "circle", "square", "arrow_open", "none"};
+        if (e) {
+            p.line(std::format("{}: {}{}{}", label, name_of(endings, e->style), e->length ? std::format(" length {} mm", fmt(*e->length)) : "",
+                               e->width ? std::format(" width {} mm", fmt(*e->width)) : ""));
+        }
+    }
+
     void show_graphic(Printer& p, const kicad::board::Graphic& g, std::string_view prefix) {
         static constexpr std::array<std::string_view, 8> kinds = {"line", "rect", "circle", "arc", "poly", "curve", "ellipse", "ellipse_arc"};
         p.section(std::format("{}{}", prefix, name_of(kinds, g.shape)), [&] {
@@ -819,9 +927,203 @@ namespace {
                 p.line("fill: " + (g.fill->type ? name_of(fills, *g.fill->type) : std::string("(unspecified)")));
                 show_verbatim(p, g.fill->extra);
             }
+            show_line_ending(p, "start_shape", g.start_shape);
+            show_line_ending(p, "end_shape", g.end_shape);
             p.field("locked", g.locked);
             p.field("uuid", g.uuid);
             show_verbatim(p, g.extra);
+        });
+    }
+
+    void show_primitives(Printer& p, const std::vector<kicad::board::PadPrimitive>& items) {
+        p.section("Primitives", [&] {
+            for (const auto& item : items) {
+                if (const auto* g = std::get_if<kicad::board::Graphic>(&item)) {
+                    show_graphic(p, *g, "gr_");
+                } else {
+                    show_kept(p, item);
+                }
+            }
+        });
+    }
+
+    void show_embedded_files(Printer& p, const std::vector<kicad::EmbeddedFileEntry>& files);
+
+    void show_board_text(Printer& p, const kicad::board::Text& t) {
+        p.section("Text " + fmt(t.text), [&] {
+            p.field("at", t.at);
+            p.field("layer", t.layer);
+            if (t.knockout) {
+                p.line("knockout");
+            }
+            p.field("locked", t.locked);
+            p.field("uuid", t.uuid);
+            if (t.effects) {
+                show_effects(p, *t.effects);
+            }
+            show_verbatim(p, t.extra);
+        });
+    }
+
+    template <class T>
+    void show_box_geometry(Printer& p, const T& b) {
+        p.field("start", b.start);
+        p.field("end", b.end);
+        if (b.pts) {
+            p.line("pts: " + fmt(*b.pts));
+        }
+        p.field("angle", b.angle, "°");
+        p.field("margins", b.margins, "mm");
+    }
+
+    void show_pcb_text_box(Printer& p, const kicad::board::TextBox& b) {
+        p.section("Text box " + fmt(b.text), [&] {
+            show_box_geometry(p, b);
+            p.field("layer", b.layer);
+            if (b.knockout) {
+                p.line("knockout");
+            }
+            p.field("locked", b.locked);
+            p.field("uuid", b.uuid);
+            if (b.effects) {
+                show_effects(p, *b.effects);
+            }
+            p.field("border", b.border);
+            show_stroke(p, b.stroke);
+            show_verbatim(p, b.extra);
+        });
+    }
+
+    void show_pcb_table(Printer& p, const kicad::board::Table& t) {
+        p.section(std::format("Table ({} cells)", t.cells.size()), [&] {
+            p.field("column_count", t.column_count);
+            p.field("layer", t.layer);
+            p.field("locked", t.locked);
+            if (t.column_widths) {
+                p.line("column widths: " + fmt(*t.column_widths));
+            }
+            if (t.row_heights) {
+                p.line("row heights: " + fmt(*t.row_heights));
+            }
+            for (const auto& cell : t.cells) {
+                p.section("Cell " + fmt(cell.text), [&] {
+                    show_box_geometry(p, cell);
+                    if (cell.span) {
+                        p.line(std::format("span: {} x {}", cell.span->columns, cell.span->rows));
+                    }
+                    p.field("layer", cell.layer);
+                    p.field("knockout", cell.knockout);
+                    show_verbatim(p, cell.extra);
+                });
+            }
+            p.field("uuid", t.uuid);
+            show_verbatim(p, t.extra);
+        });
+    }
+
+    void show_pcb_image(Printer& p, const kicad::board::Image& img) {
+        std::size_t chars = 0;
+        for (const auto& chunk : img.data.value_or(kicad::StringList{})) {
+            chars += chunk.size();
+        }
+        p.section(std::format("Image ({} base64 characters)", chars), [&] {
+            p.field("at", img.at);
+            p.field("layer", img.layer);
+            p.field("scale", img.scale);
+            p.field("locked", img.locked);
+            p.field("uuid", img.uuid);
+            show_custom(p, img.custom_properties);
+            show_verbatim(p, img.extra);
+        });
+    }
+
+    void show_dimension(Printer& p, const kicad::board::Dimension& d) {
+        static constexpr std::array<std::string_view, 5> types = {"aligned", "orthogonal", "leader", "center", "radial"};
+        p.section(std::format("Dimension ({})", name_of(types, d.type)), [&] {
+            p.field("layer", d.layer);
+            if (d.pts) {
+                p.line("pts: " + fmt(*d.pts));
+            }
+            p.field("height", d.height, "mm");
+            p.field("orientation", d.orientation);
+            p.field("leader_length", d.leader_length, "mm");
+            if (d.text) {
+                show_board_text(p, *d.text);
+            }
+            if (d.format) {
+                p.section("Format", [&] {
+                    p.field("prefix", d.format->prefix);
+                    p.field("suffix", d.format->suffix);
+                    p.field("units", d.format->units);
+                    p.field("units_format", d.format->units_format);
+                    p.field("precision", d.format->precision);
+                    p.field("override_value", d.format->override_value);
+                    p.field("suppress_zeroes", d.format->suppress_zeroes);
+                    show_verbatim(p, d.format->extra);
+                });
+            }
+            if (d.style) {
+                p.section("Style", [&] {
+                    p.field("thickness", d.style->thickness, "mm");
+                    p.field("arrow_length", d.style->arrow_length, "mm");
+                    p.field("text_position_mode", d.style->text_position_mode);
+                    if (d.style->arrow_direction) {
+                        p.line(std::string("arrow direction: ") + (*d.style->arrow_direction == kicad::board::ArrowDirection::Inward ? "inward" : "outward"));
+                    }
+                    p.field("extension_height", d.style->extension_height, "mm");
+                    p.field("text_frame", d.style->text_frame);
+                    p.field("extension_offset", d.style->extension_offset, "mm");
+                    p.field("keep_text_aligned", d.style->keep_text_aligned);
+                    show_verbatim(p, d.style->extra);
+                });
+            }
+            p.field("locked", d.locked);
+            p.field("uuid", d.uuid);
+            show_verbatim(p, d.extra);
+        });
+    }
+
+    void show_target(Printer& p, const kicad::board::Target& t) {
+        p.section(std::format("Target ({})", t.shape == kicad::board::TargetShape::Plus ? "plus" : "x"), [&] {
+            p.field("at", t.at);
+            p.field("size", t.size, "mm");
+            p.field("width", t.width, "mm");
+            p.field("layer", t.layer);
+            p.field("locked", t.locked);
+            p.field("uuid", t.uuid);
+            show_verbatim(p, t.extra);
+        });
+    }
+
+    void show_generated(Printer& p, const kicad::board::Generated& g) {
+        p.section("Generated " + fmt(g.type), [&] {
+            p.field("name", g.name);
+            p.field("layer", g.layer);
+            p.field("locked", g.locked);
+            p.line(std::format("members: {}", g.members.size()));
+            p.field("uuid", g.uuid);
+            show_verbatim(p, g.extra);
+        });
+    }
+
+    void show_extruded_body(Printer& p, const kicad::board::ExtrudedBody& b) {
+        static constexpr std::array<std::string_view, 4> materials = {"plastic", "matte", "metal", "copper"};
+        p.section("Extruded 3D body", [&] {
+            p.field("hide", b.hide);
+            p.field("overall_height", b.overall_height, "mm");
+            p.field("body_pcb_gap", b.body_pcb_gap, "mm");
+            p.field("layer", b.layer);
+            if (b.material) {
+                p.line("material: " + name_of(materials, *b.material));
+            }
+            if (b.color) {
+                p.line("color: " + (b.color->rgba ? fmt(*b.color->rgba) : std::string("unspecified")));
+            }
+            p.field("offset", b.offset, "mm");
+            p.field("scale", b.scale);
+            p.field("rotate", b.rotate, "°");
+            p.field("uuid", b.uuid);
+            show_verbatim(p, b.extra);
         });
     }
 
@@ -848,19 +1150,7 @@ namespace {
             p.field("pintype", pad.pintype);
             p.field("roundrect_rratio", pad.roundrect_rratio);
             p.field("chamfer_ratio", pad.chamfer_ratio);
-            if (pad.chamfer) {
-                std::string corners;
-                const auto add = [&](bool on, std::string_view name) {
-                    if (on) {
-                        corners += (corners.empty() ? "" : ", ") + std::string(name);
-                    }
-                };
-                add(pad.chamfer->top_left, "top_left");
-                add(pad.chamfer->top_right, "top_right");
-                add(pad.chamfer->bottom_left, "bottom_left");
-                add(pad.chamfer->bottom_right, "bottom_right");
-                p.line("chamfer: " + (corners.empty() ? std::string("(none)") : corners));
-            }
+            p.field("chamfer", pad.chamfer);
             p.field("rect_delta", pad.rect_delta);
             p.field("die_length", pad.die_length, "mm");
             p.field("die_delay", pad.die_delay);
@@ -906,12 +1196,41 @@ namespace {
                 p.line("property: " + name_of(properties, *pad.property));
             }
             show_custom(p, pad.custom_properties);
+            if (pad.sim_electrical_type) {
+                p.line(std::string("simulation type: ") + (*pad.sim_electrical_type == kicad::board::PadSimulationType::Source ? "source" : "sink"));
+            }
             if (pad.primitives) {
-                p.line("[kept verbatim] " + fmt(kicad::sexpr::Node(*pad.primitives)));
+                show_primitives(p, *pad.primitives);
             }
-            if (pad.padstack) {
-                p.line("[kept verbatim] " + fmt(kicad::sexpr::Node(*pad.padstack)));
-            }
+            p.group("Padstack", pad.padstack, [&](const kicad::board::Padstack& stack) {
+                static constexpr std::array<std::string_view, 3> modes = {"normal", "front_inner_back", "custom"};
+                if (stack.mode) {
+                    p.line("mode: " + name_of(modes, *stack.mode));
+                }
+                for (const auto& layer : stack.layers) {
+                    p.section("layer " + fmt(layer.name), [&] {
+                        if (layer.shape) {
+                            p.line("shape: " + name_of(shapes, *layer.shape));
+                        }
+                        p.field("size", layer.size);
+                        p.field("offset", layer.offset);
+                        p.field("rect_delta", layer.rect_delta);
+                        p.field("roundrect_rratio", layer.roundrect_rratio);
+                        p.field("chamfer_ratio", layer.chamfer_ratio);
+                        p.field("chamfer", layer.chamfer);
+                        p.field("thermal_bridge_width", layer.thermal_bridge_width, "mm");
+                        p.field("thermal_bridge_angle", layer.thermal_bridge_angle, "°");
+                        p.field("thermal_gap", layer.thermal_gap, "mm");
+                        p.field("zone_connect", layer.zone_connect);
+                        p.field("clearance", layer.clearance, "mm");
+                        if (layer.primitives) {
+                            show_primitives(p, *layer.primitives);
+                        }
+                        show_verbatim(p, layer.extra);
+                    });
+                }
+                show_verbatim(p, stack.extra);
+            });
             show_verbatim(p, pad.extra);
         });
     }
@@ -1033,6 +1352,9 @@ namespace {
             p.field("zone_connect", f.zone_connect);
             p.field("component_classes", f.component_classes);
             p.field("embedded_fonts", f.embedded_fonts);
+            if (f.embedded_files) {
+                show_embedded_files(p, *f.embedded_files);
+            }
             p.field("stackup layers", f.stackup);
             if (f.units) {
                 for (const auto& u : *f.units) {
@@ -1077,6 +1399,16 @@ namespace {
                             });
                         } else if constexpr (std::is_same_v<T, kicad::board::ReferencePoint>) {
                             show_point(p, v);
+                        } else if constexpr (std::is_same_v<T, kicad::board::TextBox>) {
+                            show_pcb_text_box(p, v);
+                        } else if constexpr (std::is_same_v<T, kicad::board::Table>) {
+                            show_pcb_table(p, v);
+                        } else if constexpr (std::is_same_v<T, kicad::board::Image>) {
+                            show_pcb_image(p, v);
+                        } else if constexpr (std::is_same_v<T, kicad::board::Dimension>) {
+                            show_dimension(p, v);
+                        } else if constexpr (std::is_same_v<T, kicad::board::ExtrudedBody>) {
+                            show_extruded_body(p, v);
                         } else if constexpr (std::is_same_v<T, kicad::board::FootprintVariant>) {
                             p.section(std::format("Variant {}", fmt(v.name)), [&] {
                                 p.field("dnp", v.dnp);
@@ -1161,9 +1493,7 @@ namespace {
                     }
                 });
             }
-            if (b.setup) {
-                p.line("[kept verbatim] " + fmt(kicad::sexpr::Node(*b.setup)));
-            }
+            p.group("Setup", b.setup, [&](const kicad::board::Setup& setup) { show_setup(p, setup); });
             if (!b.properties.empty()) {
                 p.section("Properties", [&] {
                     for (const auto& prop : b.properties) {
@@ -1213,6 +1543,20 @@ namespace {
                             show_group(p, v);
                         } else if constexpr (std::is_same_v<T, kicad::board::ReferencePoint>) {
                             show_point(p, v);
+                        } else if constexpr (std::is_same_v<T, kicad::board::Text>) {
+                            show_board_text(p, v);
+                        } else if constexpr (std::is_same_v<T, kicad::board::TextBox>) {
+                            show_pcb_text_box(p, v);
+                        } else if constexpr (std::is_same_v<T, kicad::board::Table>) {
+                            show_pcb_table(p, v);
+                        } else if constexpr (std::is_same_v<T, kicad::board::Image>) {
+                            show_pcb_image(p, v);
+                        } else if constexpr (std::is_same_v<T, kicad::board::Dimension>) {
+                            show_dimension(p, v);
+                        } else if constexpr (std::is_same_v<T, kicad::board::Target>) {
+                            show_target(p, v);
+                        } else if constexpr (std::is_same_v<T, kicad::board::Generated>) {
+                            show_generated(p, v);
                         } else {
                             p.line("[kept verbatim] " + fmt(v));
                         }
@@ -1220,6 +1564,12 @@ namespace {
                     item);
             }
         });
+        if (b.embedded_fonts) {
+            p.line("embedded fonts: " + fmt(*b.embedded_fonts));
+        }
+        if (b.embedded_files) {
+            show_embedded_files(p, *b.embedded_files);
+        }
         for (const auto& c : b.trailing_comments) {
             p.line("#" + c.text);
         }
@@ -1258,7 +1608,6 @@ namespace {
 
     void show_sch_graphic(Printer& p, const kicad::schematic::Graphic& g) {
         static constexpr std::array<std::string_view, 7> kinds = {"polyline", "arc", "circle", "rectangle", "bezier", "ellipse", "ellipse_arc"};
-        static constexpr std::array<std::string_view, 5> endings = {"arrow", "circle", "square", "arrow_open", "none"};
         p.section(name_of(kinds, g.shape) + (g.is_private ? " (private)" : ""), [&] {
             if (g.pts) {
                 p.line("pts: " + fmt(*g.pts));
@@ -1275,14 +1624,8 @@ namespace {
             p.field("end_angle", g.end_angle, "°");
             show_stroke(p, g.stroke);
             show_sch_fill(p, g.fill);
-            const auto ending = [&](std::string_view label, const std::optional<kicad::schematic::LineEnding>& e) {
-                if (e) {
-                    p.line(std::format("{}: {}{}{}", label, name_of(endings, e->style), e->length ? std::format(" length {} mm", fmt(*e->length)) : "",
-                                       e->width ? std::format(" width {} mm", fmt(*e->width)) : ""));
-                }
-            };
-            ending("start_shape", g.start_shape);
-            ending("end_shape", g.end_shape);
+            show_line_ending(p, "start_shape", g.start_shape);
+            show_line_ending(p, "end_shape", g.end_shape);
             p.field("locked", g.locked);
             p.field("uuid", g.uuid);
             show_custom(p, g.custom_properties);
@@ -1388,22 +1731,21 @@ namespace {
                     show_text_box(p, v);
                 } else if constexpr (std::is_same_v<T, kicad::schematic::LibPin>) {
                     show_lib_pin(p, v);
-                } else if constexpr (std::is_same_v<T, kicad::sexpr::Node>) {
+                } else if constexpr (std::is_same_v<T, kicad::Unrecognized> || std::is_same_v<T, kicad::Comment>) {
                     p.line("[kept verbatim] " + fmt(v));
                 }
             },
             item);
     }
 
-    void show_embedded_files(Printer& p, const std::vector<kicad::schematic::EmbeddedFileEntry>& files) {
+    void show_embedded_files(Printer& p, const std::vector<kicad::EmbeddedFileEntry>& files) {
         static constexpr std::array<std::string_view, 5> types = {"datasheet", "font", "model", "worksheet", "other"};
         p.section(std::format("Embedded files ({})", files.size()), [&] {
             for (const auto& entry : files) {
-                if (std::holds_alternative<kicad::sexpr::Node>(entry)) {
-                    p.line("[kept verbatim] " + fmt(std::get<kicad::sexpr::Node>(entry)));
+                if (show_kept(p, entry)) {
                     continue;
                 }
-                const auto& f = std::get<kicad::schematic::EmbeddedFile>(entry);
+                const auto& f = std::get<kicad::EmbeddedFile>(entry);
                 std::size_t chars = 0;
                 for (const auto& chunk : f.data.value_or(kicad::StringList{})) {
                     chars += chunk.size();
@@ -1486,6 +1828,23 @@ namespace {
         });
     }
 
+    void show_variants(Printer& p, const std::vector<kicad::schematic::Variant>& variants) {
+        for (const auto& v : variants) {
+            p.section("Variant " + fmt(v.name), [&] {
+                p.field("dnp", v.dnp);
+                p.field("exclude_from_sim", v.exclude_from_sim);
+                p.field("in_bom", v.in_bom);
+                p.field("on_board", v.on_board);
+                p.field("in_pos_files", v.in_pos_files);
+                for (const auto& f : v.fields) {
+                    p.line(std::format("field {} = {}", fmt(f.name), fmt(f.value)));
+                }
+                p.field("symbol_override", v.symbol_override);
+                show_verbatim(p, v.extra);
+            });
+        }
+    }
+
     template <class Path, class F>
     void show_instances(Printer& p, const std::optional<std::vector<kicad::schematic::InstanceProject<Path>>>& projects, F details) {
         if (!projects) {
@@ -1495,6 +1854,7 @@ namespace {
             p.section("Instances for project " + fmt(project.name), [&] {
                 for (const auto& entry : project.paths) {
                     p.line(std::format("{}{}", fmt(entry.path), details(entry)));
+                    show_variants(p, entry.variants);
                     show_verbatim(p, entry.extra);
                 }
                 show_verbatim(p, project.extra);
@@ -1538,7 +1898,7 @@ namespace {
                         if (std::holds_alternative<kicad::schematic::LibSymbol>(entry)) {
                             show_lib_symbol(p, std::get<kicad::schematic::LibSymbol>(entry));
                         } else {
-                            p.line("[kept verbatim] " + fmt(std::get<kicad::sexpr::Node>(entry)));
+                            show_kept(p, entry);
                         }
                     }
                 });
@@ -1696,6 +2056,7 @@ namespace {
                 p.section("Sheet instances", [&] {
                     for (const auto& e : *s.sheet_instances) {
                         p.line(fmt(e.path) + (e.page ? " page " + fmt(*e.page) : std::string()));
+                        show_variants(p, e.variants);
                     }
                 });
             }
@@ -1738,8 +2099,7 @@ namespace {
                 if (const auto* s = std::get_if<kicad::schematic::LibSymbol>(&entry)) {
                     show_lib_symbol(p, *s);
                 } else {
-                    const auto& node = std::get<kicad::sexpr::Node>(entry);
-                    p.line(node.is_comment() ? "#" + node.comment().text : "[kept verbatim] " + fmt(node));
+                    show_kept(p, entry);
                 }
             }
         });
@@ -1827,8 +2187,7 @@ namespace {
         p.section(std::format("Design rules {}", file.filename().string()), [&] {
             p.line(std::format("format version: {}", rules.version));
             for (const auto& item : rules.items) {
-                if (const auto* node = std::get_if<kicad::sexpr::Node>(&item)) {
-                    p.line(node->is_comment() ? "#" + node->comment().text : "[kept verbatim] " + fmt(*node));
+                if (show_kept(p, item)) {
                     continue;
                 }
                 if (const auto* unexpanded = std::get_if<kicad::custom_rules::UnexpandedRule>(&item)) {
@@ -1836,8 +2195,7 @@ namespace {
                     for (const auto& v : unexpanded->variables) {
                         names += (names.empty() ? "${" : ", ${") + v + "}";
                     }
-                    p.section("Rule using text variables " + names + " (not validated)",
-                              [&] { p.line("[kept verbatim] " + fmt(kicad::sexpr::Node(unexpanded->rule))); });
+                    p.section("Rule using text variables " + names + " (not validated)", [&] { p.line("[kept verbatim] " + fmt(unexpanded->rule)); });
                     continue;
                 }
                 const auto& rule = std::get<kicad::custom_rules::Rule>(item);
@@ -1968,7 +2326,7 @@ namespace {
                 std::visit(
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
-                        if constexpr (std::is_same_v<T, kicad::sexpr::Node>) {
+                        if constexpr (std::is_same_v<T, kicad::Unrecognized>) {
                             p.line("[kept verbatim] " + fmt(v));
                         } else if constexpr (std::is_same_v<T, kicad::worksheet::Line> || std::is_same_v<T, kicad::worksheet::Rect>) {
                             constexpr bool line = std::is_same_v<T, kicad::worksheet::Line>;

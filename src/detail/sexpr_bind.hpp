@@ -17,8 +17,10 @@
 #include <vector>
 
 #include "detail/reader.hpp"
+#include "detail/sexpr.hpp"
+#include "detail/unrecognized.hpp"
 #include "kicad/drawing.hpp"
-#include "kicad/sexpr.hpp"
+#include "kicad/embedded_files.hpp"
 
 namespace kicad::detail::sx {
 
@@ -57,6 +59,16 @@ namespace kicad::detail::sx {
             return "the string \"" + n.atom().value + "\"";
         }
         return "the atom " + n.atom().value;
+    }
+
+    /// Index of the first direct child list with this head, if any.
+    inline std::optional<std::size_t> child_index(const List& l, std::string_view head) {
+        for (std::size_t i = 0; i < l.args.size(); ++i) {
+            if (l.args[i].is_list() && l.args[i].list().head == head) {
+                return i;
+            }
+        }
+        return std::nullopt;
     }
 
     // --- value readers -------------------------------------------------------------
@@ -350,7 +362,7 @@ namespace kicad::detail::sx {
         }
 
         void run(std::size_t first, Extra& extra) {
-            run(first, [&extra](const Node& node) { extra.push_back(node); });
+            run(first, [&extra](const Node& node) { extra.push_back(keep(node)); });
         }
 
         /// As above, handing each unclaimed (or, leniently, rejected) child to
@@ -460,6 +472,48 @@ namespace kicad::detail::sx {
         return true;
     }
 
+    /// `(arc (start X Y) (mid X Y) (end X Y))` with exactly those three points;
+    /// std::nullopt for any other record (which is then kept as it is).
+    inline std::optional<PathArc> path_arc(const List& l) {
+        if (l.head != "arc" || l.args.size() != 3) {
+            return std::nullopt;
+        }
+        const auto coordinate = [](const Node& n) -> std::optional<double> {
+            if (!n.is_atom() || n.atom().quoted || !sexpr::is_number(n.atom().value)) {
+                return std::nullopt;
+            }
+            std::string_view text = n.atom().value;
+            if (text.front() == '+') {
+                text.remove_prefix(1);
+            }
+            double value = 0.0;
+            const auto r = std::from_chars(text.data(), text.data() + text.size(), value);
+            if (r.ec != std::errc{} || r.ptr != text.data() + text.size() || !std::isfinite(value)) {
+                return std::nullopt;
+            }
+            return value;
+        };
+        const auto at = [&](std::size_t i, std::string_view head) -> std::optional<Point> {
+            const Node& n = l.args[i];
+            if (!n.is_list() || n.list().head != head || n.list().args.size() != 2) {
+                return std::nullopt;
+            }
+            const auto x = coordinate(n.list().args[0]);
+            const auto y = coordinate(n.list().args[1]);
+            if (!x || !y) {
+                return std::nullopt;
+            }
+            return Point{*x, *y};
+        };
+        const auto start = at(0, "start");
+        const auto mid = at(1, "mid");
+        const auto end = at(2, "end");
+        if (!start || !mid || !end) {
+            return std::nullopt;
+        }
+        return PathArc{*start, *mid, *end};
+    }
+
     inline std::optional<std::vector<PathElement>> pts(BindContext& c, const List& l, const std::string& path) {
         std::vector<PathElement> out;
         std::size_t index = 0;
@@ -474,8 +528,10 @@ namespace kicad::detail::sx {
                     return std::nullopt;
                 }
                 out.emplace_back(*p);
+            } else if (auto arc = a.is_list() ? path_arc(a.list()) : std::nullopt) {
+                out.emplace_back(*arc);
             } else {
-                out.emplace_back(a);  // other outline records and comments, verbatim
+                out.push_back(kept_as<PathElement>(a));  // other outline records and comments, kept
             }
         }
         return out;
@@ -605,6 +661,36 @@ namespace kicad::detail::sx {
         return e;
     }
 
+    /// `(start_shape|end_shape STYLE [(length L)] [(width W)] [(stroke ...)])`
+    inline std::optional<LineEnding> line_ending(BindContext& c, const List& l, const std::string& path) {
+        if (!positional(c, l, path, 0, "a line-ending style")) {
+            return std::nullopt;
+        }
+        LineEnding e;
+        const auto style = keyword<LineEndingStyle>(c, l.args[0], path,
+                                                    {{"arrow", LineEndingStyle::Arrow},
+                                                     {"circle", LineEndingStyle::Circle},
+                                                     {"square", LineEndingStyle::Square},
+                                                     {"arrow_open", LineEndingStyle::ArrowOpen},
+                                                     {"none", LineEndingStyle::None}});
+        if (!style) {
+            return std::nullopt;
+        }
+        e.style = *style;
+        Members m(c, l, path);
+        m.number("length", e.length);
+        m.number("width", e.width);
+        m.on("stroke", [&](const List& v, const std::string& at) {
+            e.stroke = stroke(c, v, at);
+            return e.stroke.has_value();
+        });
+        m.run(1, e.extra);
+        if (!m.valid()) {
+            return std::nullopt;
+        }
+        return e;
+    }
+
     /// `presence_locked`: whether `(locked)` without a value means true.  If not,
     /// the legacy positional `locked` atom immediately after the name is still
     /// accepted.
@@ -726,6 +812,205 @@ namespace kicad::detail::sx {
         return t;
     }
 
+    // --- shared forms of text boxes and tables -------------------------------------
+
+    /// `(margins LEFT TOP RIGHT BOTTOM)`
+    inline std::optional<Margins> margins(BindContext& c, const List& l, const std::string& path) {
+        if (!arity(c, l, path, 4, 4)) {
+            return std::nullopt;
+        }
+        std::array<double, 4> values{};
+        for (std::size_t i = 0; i < 4; ++i) {
+            const auto n = number(c, l.args[i], path);
+            if (!n) {
+                return std::nullopt;
+            }
+            values[i] = *n;
+        }
+        return Margins{values[0], values[1], values[2], values[3]};
+    }
+
+    /// `(span COLUMNS ROWS)`
+    inline std::optional<CellSpan> cell_span(BindContext& c, const List& l, const std::string& path) {
+        if (!arity(c, l, path, 2, 2)) {
+            return std::nullopt;
+        }
+        const auto cols = integer(c, l.args[0], path);
+        const auto rows = integer(c, l.args[1], path);
+        if (!cols || !rows) {
+            return std::nullopt;
+        }
+        return CellSpan{*cols, *rows};
+    }
+
+    /// `(NAME NUMBER...)`, such as `column_widths`.
+    inline std::optional<std::vector<double>> numbers(BindContext& c, const List& l, const std::string& path) {
+        std::vector<double> values;
+        for (const auto& a : l.args) {
+            const auto n = number(c, a, path);
+            if (!n) {
+                return std::nullopt;
+            }
+            values.push_back(*n);
+        }
+        return values;
+    }
+
+    inline std::optional<TableBorder> table_border(BindContext& c, const List& l, const std::string& path) {
+        TableBorder b;
+        Members m(c, l, path);
+        m.boolean("external", b.external, /*legacy=*/false);
+        m.boolean("header", b.header, /*legacy=*/false);
+        m.on("stroke", [&](const List& v, const std::string& at) {
+            b.stroke = stroke(c, v, at);
+            return b.stroke.has_value();
+        });
+        m.run(0, b.extra);
+        if (!m.valid()) {
+            return std::nullopt;
+        }
+        return b;
+    }
+
+    inline std::optional<TableSeparators> table_separators(BindContext& c, const List& l, const std::string& path) {
+        TableSeparators s;
+        Members m(c, l, path);
+        m.boolean("rows", s.rows, /*legacy=*/false);
+        m.boolean("cols", s.cols, /*legacy=*/false);
+        m.on("stroke", [&](const List& v, const std::string& at) {
+            s.stroke = stroke(c, v, at);
+            return s.stroke.has_value();
+        });
+        m.run(0, s.extra);
+        if (!m.valid()) {
+            return std::nullopt;
+        }
+        return s;
+    }
+
+    // --- embedded files --------------------------------------------------------------
+
+    inline bool is_base64(std::string_view text) {
+        return !text.empty() && std::ranges::all_of(text, [](char ch) {
+            return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '+' || ch == '/' || ch == '=';
+        });
+    }
+
+    inline std::optional<EmbeddedFileType> embedded_file_type(std::string_view text) {
+        if (text == "datasheet")
+            return EmbeddedFileType::Datasheet;
+        if (text == "font")
+            return EmbeddedFileType::Font;
+        if (text == "model")
+            return EmbeddedFileType::Model;
+        if (text == "worksheet")
+            return EmbeddedFileType::Worksheet;
+        if (text == "other")
+            return EmbeddedFileType::Other;
+        return std::nullopt;
+    }
+
+    /// A file record this library types: one with a name and a known type.
+    /// Anything else is preserved byte-for-byte.
+    inline bool supported_file(const List& l) {
+        if (l.head != "file") {
+            return false;
+        }
+        const auto name = child_index(l, "name");
+        const auto type = child_index(l, "type");
+        if (!name || !type) {
+            return false;
+        }
+        const List& t = l.args[*type].list();
+        return t.args.size() == 1 && t.args[0].is_atom() && embedded_file_type(t.args[0].atom().value);
+    }
+
+    /// `(data | CHUNK... |)`: the chunks between the literal vertical bars.  A
+    /// bar is its own atom from 20240620; earlier text may join it to a chunk.
+    inline std::optional<StringList> embedded_data(BindContext& c, const List& l, const std::string& path) {
+        std::vector<std::string> tokens;
+        for (const auto& a : l.args) {
+            if (!a.is_atom() || a.atom().quoted) {
+                c.pc.report(ErrorCode::InvalidValue, where(path, a.position()), "embedded file data is unquoted base64 between | atoms, found " + describe(a));
+                return std::nullopt;
+            }
+            std::string_view text = a.atom().value;
+            while (!text.empty()) {
+                const auto bar = text.find('|');
+                if (bar != 0) {
+                    tokens.emplace_back(text.substr(0, bar));
+                }
+                if (bar == std::string_view::npos) {
+                    break;
+                }
+                tokens.emplace_back("|");
+                text.remove_prefix(bar + 1);
+            }
+        }
+        if (tokens.size() < 2 || tokens.front() != "|" || tokens.back() != "|") {
+            c.pc.report(ErrorCode::InvalidValue, where(path, l.position), "embedded file data must be delimited by | atoms: (data | CHUNK... |)");
+            return std::nullopt;
+        }
+        StringList chunks;
+        for (std::size_t i = 1; i + 1 < tokens.size(); ++i) {
+            if (!is_base64(tokens[i])) {
+                c.pc.report(ErrorCode::InvalidValue, where(path, l.position), "embedded file data chunk \"" + tokens[i] + "\" is not base64");
+                return std::nullopt;
+            }
+            chunks.push_back(std::move(tokens[i]));
+        }
+        return chunks;
+    }
+
+    inline std::optional<EmbeddedFile> embedded_file(BindContext& c, const List& l, const std::string& path) {
+        EmbeddedFile f;
+        Members m(c, l, path);
+        m.on("name", [&](const List& v, const std::string& at) {
+            auto name = single_string(c, v, at);
+            if (name) {
+                f.name = std::move(*name);
+            }
+            return name.has_value();
+        });
+        m.on("type", [&](const List& v, const std::string&) {
+            f.type = *embedded_file_type(v.args[0].atom().value);  // checked by supported_file()
+            return true;
+        });
+        m.on("data", [&](const List& v, const std::string& at) {
+            f.data = embedded_data(c, v, at);
+            return f.data.has_value();
+        });
+        m.string("checksum", f.checksum);
+        m.run(0, f.extra);
+        if (!m.valid()) {
+            return std::nullopt;
+        }
+        return f;
+    }
+
+    /// `(embedded_files (file ...)...)`: a record without a name or of an unknown
+    /// type, and comments, are kept as they are.
+    inline std::optional<std::vector<EmbeddedFileEntry>> embedded_files(BindContext& c, const List& l, const std::string& path) {
+        std::vector<EmbeddedFileEntry> out;
+        std::size_t index = 0;
+        for (const auto& n : l.args) {
+            if (c.pc.failed()) {
+                return std::nullopt;
+            }
+            if (!n.is_list() || !supported_file(n.list())) {
+                out.push_back(kept_as<EmbeddedFileEntry>(n));  // unsupported records and comments, kept
+                continue;
+            }
+            auto file = embedded_file(c, n.list(), path + "/file[" + std::to_string(index++) + "]");
+            if (file) {
+                out.emplace_back(std::move(*file));
+            } else if (!c.pc.failed()) {
+                out.push_back(kept_as<EmbeddedFileEntry>(n));  // kept (lenient)
+            }
+        }
+        return out;
+    }
+
     /// Reject `|` in unquoted atoms from the version where it delimits atoms
     /// (`from` 0: a format where it always does).  A lone `|` is the delimiter
     /// itself, as around embedded-file data, and is accepted.
@@ -802,16 +1087,6 @@ namespace kicad::detail::sx {
             }
             check_headless(c, child, path + "/" + (child.head.empty() ? std::string("()") : child.head), allowed_parent);
         }
-    }
-
-    /// Index of the first direct child list with this head, if any.
-    inline std::optional<std::size_t> child_index(const List& l, std::string_view head) {
-        for (std::size_t i = 0; i < l.args.size(); ++i) {
-            if (l.args[i].is_list() && l.args[i].list().head == head) {
-                return i;
-            }
-        }
-        return std::nullopt;
     }
 
     inline List point_list(std::string head, const Point& p, sexpr::Position position) {

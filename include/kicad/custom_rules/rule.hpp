@@ -10,7 +10,7 @@
 
 #include "kicad/custom_rules/constraint.hpp"
 #include "kicad/drawing.hpp"
-#include "kicad/sexpr.hpp"
+#include "kicad/unrecognized.hpp"
 
 namespace kicad::custom_rules {
 
@@ -62,7 +62,7 @@ namespace kicad::custom_rules {
     /// parses the rules, so the rule cannot be validated without them: it is kept
     /// exactly as written and written back unchanged.
     struct UnexpandedRule {
-        sexpr::List rule;
+        Unrecognized rule;
         /// The variable names, in order of first use.
         std::vector<std::string> variables;
 
@@ -72,6 +72,6 @@ namespace kicad::custom_rules {
     /// A rule, a rule kept unexpanded, or a node kept as it is: a comment, or
     /// (when read leniently) a top-level form or rule that could not be
     /// interpreted.
-    using Item = std::variant<Rule, UnexpandedRule, sexpr::Node>;
+    using Item = std::variant<Rule, UnexpandedRule, Comment, Unrecognized>;
 
 }  // namespace kicad::custom_rules

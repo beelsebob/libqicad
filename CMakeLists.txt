@@ -60,6 +60,7 @@ add_library(kicad_rw
     src/schematic_reader.cpp
     src/schematic_writer.cpp
     src/sexpr.cpp
+    src/unrecognized.cpp
     src/symbol_library_directory.cpp
     src/uuid.cpp
     src/worksheet.cpp)

@@ -22,6 +22,8 @@
 #include "detail/paths.hpp"
 #include "detail/sexpr_bind.hpp"
 #include "detail/sexpr_encode.hpp"
+#include "detail/sexpr_io.hpp"
+#include "detail/unrecognized.hpp"
 #include "detail/writer.hpp"
 #include "kicad/io.hpp"
 
@@ -30,7 +32,10 @@ namespace kicad {
     namespace {
 
         namespace fs = std::filesystem;
+        using detail::keep;
+        using detail::node_of;
         using detail::quoted;
+        using detail::unrecognized;
 
         namespace sx = detail::sx;
         using sexpr::List;
@@ -319,7 +324,7 @@ namespace kicad {
                     const Node& node = root.args[i];
                     if (node.is_atom()) {
                         pc_.report(ErrorCode::InvalidValue, where(root_, node.position()), "unexpected " + describe(node) + " in (" + root_ + " ...)");
-                        out.items.push_back(node);
+                        out.items.push_back(unrecognized(node));
                         continue;
                     }
                     const List& l = node.list();
@@ -352,14 +357,14 @@ namespace kicad {
                     } else {
                         pc_.report(ErrorCode::InvalidValue, where(root_, l.position),
                                    "unknown record (" + l.head + " ...); expected setup, line, rect, polygon, bitmap or tbtext");
-                        out.items.push_back(node);
+                        out.items.push_back(unrecognized(node));
                         continue;
                     }
                     ++item_index;
                     if (item) {
                         out.items.push_back(std::move(*item));
                     } else {
-                        out.items.push_back(node);  // kept verbatim (lenient)
+                        out.items.push_back(unrecognized(node));  // kept verbatim (lenient)
                     }
                 }
             }
@@ -373,7 +378,7 @@ namespace kicad {
                     if (!m.handles(n)) {
                         pc_.report(ErrorCode::InvalidValue, where(m.path(), n.position()), "unknown member " + describe(n) + " in (" + owner + " ...)");
                     }
-                    extra.push_back(n);
+                    extra.push_back(keep(n));
                 });
             }
 
@@ -857,9 +862,8 @@ namespace kicad {
                     std::visit(
                         [&](const auto& v) {
                             using T = std::decay_t<decltype(v)>;
-                            if constexpr (std::is_same_v<T, Node>) {
-                                kept(v, "kicad_wks");
-                                root.add(v);
+                            if constexpr (std::is_same_v<T, Unrecognized>) {
+                                root.add(node_of(v));
                             } else {
                                 const std::string path = "kicad_wks/item[" + std::to_string(index) + "]";
                                 if constexpr (std::is_same_v<T, worksheet::Line>) {
@@ -891,16 +895,12 @@ namespace kicad {
 
             /// Kept material: written back as it is, except comments, which a
             /// worksheet writer must not create.
-            void kept(const Node& n, const std::string& path) {
-                if (n.is_comment()) {
-                    fail(ErrorCode::InvalidValue, path + ": a comment cannot be written to a worksheet");
-                }
-            }
-
             void extras(List& l, const Extra& extra, const std::string& path) {
                 for (const auto& n : extra) {
-                    kept(n, path);
-                    l.add(n);
+                    if (std::holds_alternative<Comment>(n)) {
+                        fail(ErrorCode::InvalidValue, path + ": a comment cannot be written to a worksheet");
+                    }
+                    l.add(node_of(n));
                 }
             }
 

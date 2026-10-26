@@ -13,14 +13,6 @@
 
 namespace kicad::schematic {
 
-    /// `(span COLUMNS ROWS)`
-    struct CellSpan {
-        std::int64_t columns = 1;
-        std::int64_t rows = 1;
-
-        friend bool operator==(const CellSpan&, const CellSpan&) = default;
-    };
-
     struct TableCell {
         std::string text;
         std::optional<bool> exclude_from_sim;
@@ -34,26 +26,6 @@ namespace kicad::schematic {
         Extra extra;
 
         friend bool operator==(const TableCell&, const TableCell&) = default;
-    };
-
-    /// `(border (external yes|no) (header yes|no) [(stroke ...)])`
-    struct TableBorder {
-        std::optional<bool> external;
-        std::optional<bool> header;
-        std::optional<Stroke> stroke;
-        Extra extra;
-
-        friend bool operator==(const TableBorder&, const TableBorder&) = default;
-    };
-
-    /// `(separators (rows yes|no) (cols yes|no) [(stroke ...)])`
-    struct TableSeparators {
-        std::optional<bool> rows;
-        std::optional<bool> cols;
-        std::optional<Stroke> stroke;
-        Extra extra;
-
-        friend bool operator==(const TableSeparators&, const TableSeparators&) = default;
     };
 
     struct Table {

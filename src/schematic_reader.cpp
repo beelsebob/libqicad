@@ -15,6 +15,7 @@
 #include "detail/image_resolution.hpp"
 #include "detail/schematic.hpp"
 #include "detail/sexpr_bind.hpp"
+#include "detail/unrecognized.hpp"
 #include "kicad/schematic.hpp"
 #include "kicad/symbol_library.hpp"
 
@@ -289,21 +290,10 @@ namespace kicad::detail::sch {
             });
         }
 
-        void margins_member(Ctx& c, Members& m, std::optional<schematic::Margins>& out) {
+        void margins_member(Ctx& c, Members& m, std::optional<Margins>& out) {
             m.on("margins", [&c, &out](const List& v, const std::string& at) {
-                if (!arity(c, v, at, 4, 4)) {
-                    return false;
-                }
-                std::array<double, 4> values{};
-                for (std::size_t i = 0; i < 4; ++i) {
-                    const auto n = number(c, v.args[i], at);
-                    if (!n) {
-                        return false;
-                    }
-                    values[i] = *n;
-                }
-                out = schematic::Margins{values[0], values[1], values[2], values[3]};
-                return true;
+                out = margins(c, v, at);
+                return out.has_value();
             });
         }
 
@@ -378,32 +368,6 @@ namespace kicad::detail::sch {
             if (head == "ellipse_arc")
                 return schematic::Shape::EllipseArc;
             return std::nullopt;
-        }
-
-        std::optional<schematic::LineEnding> line_ending(Ctx& c, const List& l, const std::string& path) {
-            if (!positional(c, l, path, 0, "a line-ending style")) {
-                return std::nullopt;
-            }
-            schematic::LineEnding e;
-            const auto style = keyword<schematic::LineEndingStyle>(c, l.args[0], path,
-                                                                   {{"arrow", schematic::LineEndingStyle::Arrow},
-                                                                    {"circle", schematic::LineEndingStyle::Circle},
-                                                                    {"square", schematic::LineEndingStyle::Square},
-                                                                    {"arrow_open", schematic::LineEndingStyle::ArrowOpen},
-                                                                    {"none", schematic::LineEndingStyle::None}});
-            if (!style) {
-                return std::nullopt;
-            }
-            e.style = *style;
-            Members m(c, l, path);
-            m.number("length", e.length);
-            m.number("width", e.width);
-            stroke_member(c, m, e.stroke);
-            m.run(1, e.extra);
-            if (!m.valid()) {
-                return std::nullopt;
-            }
-            return e;
         }
 
         std::size_t xy_count(const std::vector<PathElement>& pts) {
@@ -746,16 +710,8 @@ namespace kicad::detail::sch {
             std::optional<Point> end;
             box_members(c, m, cell, start, end);
             m.on("span", [&](const List& v, const std::string& at) {
-                if (!arity(c, v, at, 2, 2)) {
-                    return false;
-                }
-                const auto cols = integer(c, v.args[0], at);
-                const auto rows = integer(c, v.args[1], at);
-                if (!cols || !rows) {
-                    return false;
-                }
-                cell.span = schematic::CellSpan{*cols, *rows};
-                return true;
+                cell.span = cell_span(c, v, at);
+                return cell.span.has_value();
             });
             m.run(1, cell.extra);
             settle_box_geometry(c, m, cell, start, end);
@@ -771,47 +727,21 @@ namespace kicad::detail::sch {
             Members m(c, l, path);
             m.integer("column_count", t.column_count);
             m.on("border", [&](const List& v, const std::string& at) {
-                schematic::TableBorder b;
-                Members bm(c, v, at);
-                bm.boolean("external", b.external, /*legacy=*/false);
-                bm.boolean("header", b.header, /*legacy=*/false);
-                stroke_member(c, bm, b.stroke);
-                bm.run(0, b.extra);
-                if (!bm.valid()) {
-                    return false;
-                }
-                t.border = std::move(b);
-                return true;
+                t.border = table_border(c, v, at);
+                return t.border.has_value();
             });
             m.on("separators", [&](const List& v, const std::string& at) {
-                schematic::TableSeparators s;
-                Members sm(c, v, at);
-                sm.boolean("rows", s.rows, /*legacy=*/false);
-                sm.boolean("cols", s.cols, /*legacy=*/false);
-                stroke_member(c, sm, s.stroke);
-                sm.run(0, s.extra);
-                if (!sm.valid()) {
-                    return false;
-                }
-                t.separators = std::move(s);
-                return true;
+                t.separators = table_separators(c, v, at);
+                return t.separators.has_value();
             });
-            const auto numbers = [&](std::string name, std::optional<std::vector<double>>& out) {
-                m.on(std::move(name), [&c, &out](const List& v, const std::string& at) {
-                    std::vector<double> values;
-                    for (const auto& a : v.args) {
-                        const auto n = number(c, a, at);
-                        if (!n) {
-                            return false;
-                        }
-                        values.push_back(*n);
-                    }
-                    out = std::move(values);
-                    return true;
-                });
-            };
-            numbers("column_widths", t.column_widths);
-            numbers("row_heights", t.row_heights);
+            m.on("column_widths", [&](const List& v, const std::string& at) {
+                t.column_widths = numbers(c, v, at);
+                return t.column_widths.has_value();
+            });
+            m.on("row_heights", [&](const List& v, const std::string& at) {
+                t.row_heights = numbers(c, v, at);
+                return t.row_heights.has_value();
+            });
             m.uuid(t.uuid);
             m.on("cells", [&](const List& v, const std::string& at) {
                 std::size_t index = 0;
@@ -837,12 +767,6 @@ namespace kicad::detail::sch {
                 return std::nullopt;
             }
             return t;
-        }
-
-        bool is_base64(std::string_view text) {
-            return !text.empty() && std::ranges::all_of(text, [](char ch) {
-                return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '+' || ch == '/' || ch == '=';
-            });
         }
 
         /// The factor that preserves the displayed size of an image read from a file
@@ -1006,29 +930,68 @@ namespace kicad::detail::sch {
             return true;
         }
 
-        /// A variant list under an instance path is kept verbatim, except that
-        /// before 20260306 its `in_bom` bit had the inverse meaning: it is inverted.
-        void variant_members(Ctx& c, Members& m, Extra& extra) {
+        std::optional<VariantField> variant_field(Ctx& c, const List& l, const std::string& path) {
+            VariantField f;
+            std::optional<std::string> name;
+            std::optional<std::string> value;
+            Members m(c, l, path);
+            m.string("name", name);
+            m.string("value", value);
+            m.run(0, f.extra);
+            m.require("name");
+            m.require("value");
+            if (!m.valid()) {
+                return std::nullopt;
+            }
+            f.name = std::move(*name);
+            f.value = std::move(*value);
+            return f;
+        }
+
+        /// `(variant (name STRING) ...)`.  Before 20260306 the stored `in_bom` bit
+        /// had the inverse meaning: it is inverted.
+        std::optional<schematic::Variant> instance_variant(Ctx& c, const List& l, const std::string& path) {
+            schematic::Variant v;
+            std::optional<std::string> name;
+            Members m(c, l, path);
+            m.string("name", name);
+            m.boolean("dnp", v.dnp, /*legacy=*/false);
+            m.boolean("exclude_from_sim", v.exclude_from_sim, /*legacy=*/false);
+            m.boolean("in_bom", v.in_bom, /*legacy=*/false);
+            m.boolean("on_board", v.on_board, /*legacy=*/false);
+            m.boolean("in_pos_files", v.in_pos_files, /*legacy=*/false);
+            m.on(
+                "field",
+                [&](const List& f, const std::string& at) {
+                    auto field = variant_field(c, f, at);
+                    if (field) {
+                        v.fields.push_back(std::move(*field));
+                    }
+                    return field.has_value();
+                },
+                /*repeatable=*/true);
+            m.string("symbol_override", v.symbol_override);
+            m.run(0, v.extra);
+            m.require("name");
+            if (!m.valid()) {
+                return std::nullopt;
+            }
+            v.name = std::move(*name);
+            if (v.in_bom && c.version < schematic::versions::variant_bom_semantics) {
+                v.in_bom = !*v.in_bom;
+            }
+            return v;
+        }
+
+        void variant_members(Ctx& c, Members& m, std::vector<schematic::Variant>& out) {
             m.on(
                 "variant",
-                [&c, &extra](const List& v, const std::string& at) {
-                    if (c.version >= schematic::versions::variant_bom_semantics) {
-                        extra.push_back(Node(v));
-                        return true;
+                [&c, &out](const List& v, const std::string& at) {
+                    auto variant = instance_variant(c, v, at);
+                    if (variant) {
+                        out.push_back(std::move(*variant));
                     }
-                    List converted = v;
-                    for (auto& member : converted.args) {
-                        if (member.is_list() && member.list().head == "in_bom") {
-                            auto& flag = std::get<List>(member.value);
-                            const auto old = boolean(c, flag, at + "/in_bom", /*legacy=*/false);
-                            if (!old) {
-                                return false;
-                            }
-                            flag.args[0] = Node(sexpr::Atom::symbol(*old ? "no" : "yes"));
-                        }
-                    }
-                    extra.push_back(Node(std::move(converted)));
-                    return true;
+                    return variant.has_value();
                 },
                 /*repeatable=*/true);
         }
@@ -1042,7 +1005,7 @@ namespace kicad::detail::sch {
             Members m(c, l, path);
             m.string("reference", s.reference);
             m.integer("unit", s.unit);
-            variant_members(c, m, s.extra);
+            variant_members(c, m, s.variants);
             m.run(1, s.extra);
             if (!m.valid()) {
                 return std::nullopt;
@@ -1058,7 +1021,7 @@ namespace kicad::detail::sch {
             s.path = l.args[0].atom().value;
             Members m(c, l, path);
             m.string("page", s.page);
-            variant_members(c, m, s.extra);
+            variant_members(c, m, s.variants);
             m.run(1, s.extra);
             if (!m.valid()) {
                 return std::nullopt;
@@ -1134,9 +1097,10 @@ namespace kicad::detail::sch {
             for (auto& project : *s.instances) {
                 for (auto& entry : project.paths) {
                     Extra kept;
-                    for (auto& node : entry.extra) {
-                        if (node.is_list() && (node.list().head == "value" || node.list().head == "footprint")) {
-                            const List& field = node.list();
+                    for (auto& kept_item : entry.extra) {
+                        const auto* u = std::get_if<Unrecognized>(&kept_item);
+                        if (u && node_of(*u).is_list() && (u->name() == "value" || u->name() == "footprint")) {
+                            const List& field = node_of(*u).list();
                             if (auto text = single_string(c, field, path + "/instances/" + field.head)) {
                                 if (field.head == "value") {
                                     set_field(s, "Value", value_text(c, std::move(*text)));
@@ -1146,7 +1110,7 @@ namespace kicad::detail::sch {
                                 continue;
                             }
                         }
-                        kept.push_back(std::move(node));
+                        kept.push_back(std::move(kept_item));
                     }
                     entry.extra = std::move(kept);
                 }
@@ -1162,8 +1126,8 @@ namespace kicad::detail::sch {
             Members m(c, l, path);
             m.uuid(pin.uuid);
             m.string("alternate", pin.alternate);
-            Extra unexpected;
-            m.run(1, unexpected);
+            std::vector<Node> unexpected;
+            m.run(1, [&unexpected](const Node& n) { unexpected.push_back(n); });
             if (!unexpected.empty() && m.valid()) {
                 c.pc.report(ErrorCode::InvalidValue, where(path, unexpected.front().position()),
                             "a placed pin is exactly (pin NUMBER (uuid U) [(alternate NAME)]); found " + describe(unexpected.front()));
@@ -1488,7 +1452,7 @@ namespace kicad::detail::sch {
             if (value) {
                 items.emplace_back(std::move(*value));
             } else if (!c.pc.failed()) {
-                items.emplace_back(node);
+                items.push_back(kept_as<Item>(node));
             }
         }
 
@@ -1630,7 +1594,7 @@ namespace kicad::detail::sch {
                                 block_upgrade(c, at, v.position,
                                               "a legacy arc (before format " + std::to_string(symbol_library::versions::modern_arcs) +
                                                   ") whose centre and endpoints define no arc");
-                                items.emplace_back(Node(v));
+                                items.push_back(kept_as<Item>(Node(v)));
                                 return true;
                             }
                             bind_item<Item, schematic::Graphic>(c, items, Node(v), [&] { return library_shape(c, *upgraded, at, schematic::Shape::Arc); });
@@ -1648,7 +1612,7 @@ namespace kicad::detail::sch {
                     // whole, never partially typed.
                     static constexpr std::array<std::string_view, 5> extensions = {"uuid", "locked", "exclude_from_sim", "fields_autoplaced", "property"};
                     if (std::ranges::any_of(extensions, [&v](std::string_view h) { return child_index(v, h).has_value(); })) {
-                        items.emplace_back(Node(v));
+                        items.push_back(kept_as<Item>(Node(v)));
                         return true;
                     }
                     bind_item<Item, schematic::Text>(c, items, Node(v), [&] { return text(c, v, at, schematic::TextKind::Text, Context::Library); });
@@ -1693,7 +1657,7 @@ namespace kicad::detail::sch {
                     },
                     true);
             }
-            m.run(1, [&b](const Node& n) { b.items.emplace_back(n); });
+            m.run(1, [&b](const Node& n) { b.items.push_back(kept_as<schematic::LibBodyItem>(n)); });
             if (!m.valid()) {
                 return std::nullopt;
             }
@@ -1804,8 +1768,6 @@ namespace kicad::detail::sch {
             }
             return out;
         }
-
-        std::optional<std::vector<schematic::EmbeddedFileEntry>> embedded_files(Ctx& c, const List& l, const std::string& path);
 
         /// The members only the symbol-library specification gives layouts for.
         /// A derived symbol's canonical members are only the associations, pin maps
@@ -1954,7 +1916,7 @@ namespace kicad::detail::sch {
                     },
                     true);
             }
-            m.run(1, [&s](const Node& n) { s.items.emplace_back(n); });
+            m.run(1, [&s](const Node& n) { s.items.push_back(kept_as<schematic::LibSymbolItem>(n)); });
             if (!m.valid()) {
                 return std::nullopt;
             }
@@ -2012,20 +1974,20 @@ namespace kicad::detail::sch {
                     return std::nullopt;
                 }
                 if (!n.is_list() || n.list().head != "symbol") {
-                    out.emplace_back(n);
+                    out.push_back(kept_as<schematic::LibraryEntry>(n));
                     continue;
                 }
                 const std::string at = path + "/symbol[" + std::to_string(index++) + "]";
                 auto s = lib_symbol(c, n.list(), at);
                 if (!s) {
                     if (!c.pc.failed()) {
-                        out.emplace_back(n);
+                        out.push_back(kept_as<schematic::LibraryEntry>(n));
                     }
                     continue;
                 }
                 if (!ids.insert(s->lib_id).second) {
                     c.pc.report(ErrorCode::DuplicateEntry, where(at, n.position()), "library symbol \"" + s->lib_id + "\" is defined more than once");
-                    out.emplace_back(n);
+                    out.push_back(kept_as<schematic::LibraryEntry>(n));
                     continue;
                 }
                 out.emplace_back(std::move(*s));
@@ -2070,116 +2032,6 @@ namespace kicad::detail::sch {
         }
 
         // --- embedded files ------------------------------------------------------------
-
-        std::optional<schematic::EmbeddedFileType> embedded_file_type(std::string_view text) {
-            if (text == "datasheet")
-                return schematic::EmbeddedFileType::Datasheet;
-            if (text == "font")
-                return schematic::EmbeddedFileType::Font;
-            if (text == "model")
-                return schematic::EmbeddedFileType::Model;
-            if (text == "worksheet")
-                return schematic::EmbeddedFileType::Worksheet;
-            if (text == "other")
-                return schematic::EmbeddedFileType::Other;
-            return std::nullopt;
-        }
-
-        /// A file record this library types: one with a name and a known type.
-        /// Anything else is preserved byte-for-byte.
-        bool supported_file(const List& l) {
-            if (l.head != "file") {
-                return false;
-            }
-            const auto name = child_index(l, "name");
-            const auto type = child_index(l, "type");
-            if (!name || !type) {
-                return false;
-            }
-            const List& t = l.args[*type].list();
-            return t.args.size() == 1 && t.args[0].is_atom() && embedded_file_type(t.args[0].atom().value);
-        }
-
-        /// `(data | CHUNK... |)`: the chunks between the literal vertical bars.  A
-        /// bar is its own atom from 20240620; earlier text may join it to a chunk.
-        std::optional<StringList> embedded_data(Ctx& c, const List& l, const std::string& path) {
-            std::vector<std::string> tokens;
-            for (const auto& a : l.args) {
-                if (!a.is_atom() || a.atom().quoted) {
-                    c.pc.report(ErrorCode::InvalidValue, where(path, a.position()),
-                                "embedded file data is unquoted base64 between | atoms, found " + describe(a));
-                    return std::nullopt;
-                }
-                std::string_view text = a.atom().value;
-                while (!text.empty()) {
-                    const auto bar = text.find('|');
-                    if (bar != 0) {
-                        tokens.emplace_back(text.substr(0, bar));
-                    }
-                    if (bar == std::string_view::npos) {
-                        break;
-                    }
-                    tokens.emplace_back("|");
-                    text.remove_prefix(bar + 1);
-                }
-            }
-            if (tokens.size() < 2 || tokens.front() != "|" || tokens.back() != "|") {
-                c.pc.report(ErrorCode::InvalidValue, where(path, l.position), "embedded file data must be delimited by | atoms: (data | CHUNK... |)");
-                return std::nullopt;
-            }
-            StringList chunks;
-            for (std::size_t i = 1; i + 1 < tokens.size(); ++i) {
-                if (!is_base64(tokens[i])) {
-                    c.pc.report(ErrorCode::InvalidValue, where(path, l.position), "embedded file data chunk \"" + tokens[i] + "\" is not base64");
-                    return std::nullopt;
-                }
-                chunks.push_back(std::move(tokens[i]));
-            }
-            return chunks;
-        }
-
-        std::optional<schematic::EmbeddedFile> embedded_file(Ctx& c, const List& l, const std::string& path) {
-            schematic::EmbeddedFile f;
-            Members m(c, l, path);
-            m.on("name", [&](const List& v, const std::string& at) {
-                auto name = single_string(c, v, at);
-                if (name) {
-                    f.name = std::move(*name);
-                }
-                return name.has_value();
-            });
-            m.on("type", [&](const List& v, const std::string&) {
-                f.type = *embedded_file_type(v.args[0].atom().value);  // checked by supported_file()
-                return true;
-            });
-            m.on("data", [&](const List& v, const std::string& at) {
-                f.data = embedded_data(c, v, at);
-                return f.data.has_value();
-            });
-            m.string("checksum", f.checksum);
-            m.run(0, f.extra);
-            if (!m.valid()) {
-                return std::nullopt;
-            }
-            return f;
-        }
-
-        std::optional<std::vector<schematic::EmbeddedFileEntry>> embedded_files(Ctx& c, const List& l, const std::string& path) {
-            std::vector<schematic::EmbeddedFileEntry> out;
-            std::size_t index = 0;
-            for (const auto& n : l.args) {
-                if (c.pc.failed()) {
-                    return std::nullopt;
-                }
-                if (!n.is_list() || !supported_file(n.list())) {
-                    out.emplace_back(n);  // unsupported records and comments, verbatim
-                    continue;
-                }
-                bind_item<schematic::EmbeddedFileEntry, schematic::EmbeddedFile>(
-                    c, out, n, [&] { return embedded_file(c, n.list(), path + "/file[" + std::to_string(index++) + "]"); });
-            }
-            return out;
-        }
 
         /// From 20240620 `|` may not appear in an unquoted atom, except as the
         /// literal delimiter atoms of embedded-file data (checked when it is bound).
@@ -2468,7 +2320,7 @@ namespace kicad::detail::sch {
                 return std::nullopt;
             }
             if (!n.is_list()) {
-                s.items.emplace_back(n);
+                s.items.push_back(kept_as<schematic::Item>(n));
                 continue;
             }
             const List& l = n.list();
@@ -2476,14 +2328,14 @@ namespace kicad::detail::sch {
             const auto once = [&](std::string_view name) {
                 if (!header_seen.insert(std::string(name)).second) {
                     c.pc.report(ErrorCode::DuplicateEntry, where(at, l.position), "(" + std::string(name) + " ...) may appear only once");
-                    s.items.emplace_back(n);
+                    s.items.push_back(kept_as<schematic::Item>(n));
                     return false;
                 }
                 return true;
             };
             const auto keep_if_failed = [&](bool ok) {
                 if (!ok && !c.pc.failed()) {
-                    s.items.emplace_back(n);
+                    s.items.push_back(kept_as<schematic::Item>(n));
                 }
             };
             if (l.head == "version") {
@@ -2595,7 +2447,7 @@ namespace kicad::detail::sch {
             } else if (l.head == "net_chain") {
                 bind_item<schematic::Item, schematic::NetChain>(c, s.items, n, [&] { return net_chain(c, l, at); });
             } else {
-                s.items.emplace_back(n);  // forms this library does not type
+                s.items.push_back(kept_as<schematic::Item>(n));  // forms this library does not type
             }
         }
         if (c.pc.failed()) {
@@ -2677,7 +2529,7 @@ namespace kicad::detail::sch {
                 return std::nullopt;
             }
             if (!n.is_list()) {
-                lib.symbols.emplace_back(n);  // comments
+                lib.symbols.push_back(kept_as<symbol_library::Entry>(n));  // comments
                 continue;
             }
             const List& l = n.list();
@@ -2688,14 +2540,14 @@ namespace kicad::detail::sch {
                 const std::string at = path + "/" + l.head;
                 if (!header_seen.insert(l.head).second) {
                     c.pc.report(ErrorCode::DuplicateEntry, where(at, l.position), "(" + l.head + " ...) may appear only once");
-                    lib.symbols.emplace_back(n);
+                    lib.symbols.push_back(kept_as<symbol_library::Entry>(n));
                     continue;
                 }
                 if (l.head == "host") {
                     // (host eeschema [HOST-VERSION]): kept, not written
                     if (!arity(c, l, at, 1, 2)) {
                         if (!c.pc.failed()) {
-                            lib.symbols.emplace_back(n);
+                            lib.symbols.push_back(kept_as<symbol_library::Entry>(n));
                         }
                         continue;
                     }
@@ -2708,7 +2560,7 @@ namespace kicad::detail::sch {
                 auto value = single_string(c, l, at);
                 if (!value) {
                     if (!c.pc.failed()) {
-                        lib.symbols.emplace_back(n);
+                        lib.symbols.push_back(kept_as<symbol_library::Entry>(n));
                     }
                     continue;
                 }
@@ -2716,20 +2568,20 @@ namespace kicad::detail::sch {
                 continue;
             }
             if (l.head != "symbol") {
-                lib.symbols.emplace_back(n);  // forms this library does not type
+                lib.symbols.push_back(kept_as<symbol_library::Entry>(n));  // forms this library does not type
                 continue;
             }
             const std::string at = path + "/symbol[" + std::to_string(index++) + "]";
             auto s = lib_symbol(c, l, at);
             if (!s) {
                 if (!c.pc.failed()) {
-                    lib.symbols.emplace_back(n);
+                    lib.symbols.push_back(kept_as<symbol_library::Entry>(n));
                 }
                 continue;
             }
             if (names.contains(s->lib_id)) {
                 c.pc.report(ErrorCode::DuplicateEntry, where(at, l.position), "symbol \"" + s->lib_id + "\" is defined more than once");
-                lib.symbols.emplace_back(n);
+                lib.symbols.push_back(kept_as<symbol_library::Entry>(n));
                 continue;
             }
             if (s->extends && !names.contains(*s->extends) && !c.directory_member) {

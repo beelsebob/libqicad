@@ -8,9 +8,9 @@
 #include <string>
 
 #include "detail/reader.hpp"
+#include "detail/sexpr.hpp"
 #include "detail/sexpr_bind.hpp"
 #include "kicad/board.hpp"
-#include "kicad/sexpr.hpp"
 
 namespace kicad::detail::pcb {
 

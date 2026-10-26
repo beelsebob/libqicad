@@ -24,10 +24,14 @@ Supported formats (the only ones currently specified):
 | `*.kicad_block` (design block directory: schematic, board, JSON metadata) | `kicad::DesignBlock` | none (each payload has its own) |
 | `*.kicad_blocks` (design-block library directory of `.kicad_block` blocks) | `kicad::DesignBlockLibrary` | none |
 
-A generic, lossless S-expression layer (`kicad/sexpr.hpp`) underlies the board,
-footprint, schematic, symbol-library, design-rules and worksheet codecs and can be used on its own. Value types shared by both
-(points, strokes, text effects, paper, title blocks, groups) are in
-`kicad/drawing.hpp`.
+The board, footprint, schematic, symbol-library, design-rules and worksheet
+codecs share an internal, lossless S-expression layer; it is not part of the
+API, which deals only in typed structs. Value types shared by these formats
+(points, strokes, text effects, paper, title blocks, groups, tables, embedded
+files) are in `kicad/drawing.hpp` and `kicad/embedded_files.hpp`. A form the
+library does not type is held as an opaque `kicad::Unrecognized` (its keyword
+and its text are readable) and a `#` comment line as `kicad::Comment`
+(`kicad/unrecognized.hpp`); both are written back as they were read.
 
 ## Building
 
@@ -76,7 +80,7 @@ for (const auto& item : board->items)
         const auto& via = std::get<kicad::board::Via>(item);
         std::println("via at {} {}", via.at.x, via.at.y);
     }
-// ...and untyped forms (text, dimensions, tables, ...) are sexpr::Node items.
+// ...and forms the library does not type are kicad::Unrecognized items.
 ```
 
 ### Command-line tools
@@ -209,10 +213,14 @@ members of `defaults.zones` and `defaults.dimensions` are described only by kind
   board graphics (`gr_line` … `gr_ellipse_arc`), `segment`, `arc`, `via`, zones,
   groups and reference points (also in footprints). Text effects, strokes and
   fills are typed where they occur.
-* **Kept verbatim** (as `sexpr::Node`, in place): `setup` and its stackup, board
-  text/text boxes, dimensions, tables, images, barcodes, targets/grid items,
-  constraints, generated objects, board variants, net chains, embedded resources,
-  pad `primitives`/`padstack`, and every unknown member of a typed form.
+  Also typed: `setup` (stackup, mask and paste clearances, via protection,
+  origins; `pcbplotparams` is kept), board text and text boxes, tables,
+  images, dimensions, targets, generated objects (their settings kept),
+  embedded fonts and files, pad `primitives` and `padstack`, and line endings
+  on graphics.
+* **Kept verbatim** (as `kicad::Unrecognized`, in place): barcodes, grid items,
+  constraints, board variants, net chains, drill charts and maps, legacy
+  positional dimensions, and every unknown member of a typed form.
   Footprints also type the members the footprint specification gives layouts
   for (see the footprint notes below), including 3D models and variants.
 * **Older boards are converted on read** (the specification's writer policy:
@@ -334,10 +342,11 @@ for (const auto& item : file->footprint.items)
   `thermal_bridge_angle`, `backdrill`, `tertiary_drill` and
   `front_`/`back_post_machining`. Text `hide` inside `effects` (older files)
   is read as the sibling `hide`.
-* **Kept verbatim:** text boxes, tables, barcodes, images, dimensions,
-  constraints, typed 3D bodies (a `model` whose first child is `(type ...)`,
-  of any type, never read as a path model), `embedded_files`, and every
-  unknown member.
+  Also typed: text boxes, tables, images, dimensions, extruded 3D bodies (a
+  `model` whose first child is `(type extruded)`, never read as a path model)
+  and `embedded_files`.
+* **Kept verbatim:** barcodes, constraints, 3D bodies of other types, and
+  every unknown member.
 * **Versions.** Footprints and boards share one version sequence: footprint
   files are written at 20260206 and read up to 20261018. A missing `version`
   is the unversioned legacy baseline, before every date gate (it stays absent
@@ -452,7 +461,7 @@ specification still needs.
   drawing items and pins outside any cached body move into its
   `LIB-ID_1_1` body, and a cached shape without `stroke` gets the default
   `(stroke (width 0.1524) (type default))`, which is written explicitly.
-* **Kept verbatim:** variant lists, embedded-file records without a name or with
+* **Kept verbatim:** embedded-file records without a name or with
   an unknown type, and every unknown member (including a `uuid` on a library
   pin, which has none, and `tstamp`, which is not a schematic spelling).
 * **Validation:** strict by default. UUIDs are required in current files.
@@ -763,8 +772,8 @@ for (const kicad::custom_rules::Rule* rule : rules->rules())
             std::println("{}: clearance {}", rule->name, *c.min); // "0.2mm", "1.5mm + 2mm"
 ```
 
-* **Lexical layer.** The S-expression reader with every `sexpr::ParseOptions`
-  member set: an unrecognised backslash sequence (including `\x` without a
+* **Lexical layer.** The S-expression reader with every lexical variation
+  enabled: an unrecognised backslash sequence (including `\x` without a
   hexadecimal digit) keeps its backslash, an octal escape above `\377` keeps its
   low eight bits, and a list may begin with `(` (grouping parentheses in values).
   A raw line break ends a quoted atom as unterminated; `"a"b` is an error.
@@ -829,8 +838,8 @@ for (const kicad::custom_rules::Rule* rule : rules->rules())
   `intended_value_clauses()` tells them apart.
 * **Lenient reading** keeps what it cannot interpret verbatim: an unknown
   top-level form, and a rule whose name, condition, layer or severity is invalid
-  (so that it is never applied more broadly than written), stay as `sexpr::Node`
-  items; an invalid constraint or unknown clause goes to its rule's `extra`.
+  (so that it is never applied more broadly than written), stay as
+  `kicad::Unrecognized` items; an invalid constraint or unknown clause goes to its rule's `extra`.
   Strict writing refuses kept material.
 * **Writer policy:** always `(version 2)` first (a newer declared version is
   refused unless `allow_version_downgrade`), current constraint spellings, rule

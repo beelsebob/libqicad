@@ -1,5 +1,5 @@
-// Files embedded in schematics and library symbols (`embedded_files`).  The
-// conventions of schematic.hpp apply.
+// Files embedded in a document (`embedded_files`): in boards, footprints,
+// schematics and library symbols.
 #pragma once
 
 #include <optional>
@@ -8,9 +8,9 @@
 
 #include "kicad/common.hpp"
 #include "kicad/drawing.hpp"
-#include "kicad/sexpr.hpp"
+#include "kicad/unrecognized.hpp"
 
-namespace kicad::schematic {
+namespace kicad {
 
     enum class EmbeddedFileType {
         Datasheet,
@@ -36,6 +36,6 @@ namespace kicad::schematic {
 
     /// A child of `embedded_files`: a typed file, or a record kept verbatim
     /// (one without a name or of an unknown type, and comments).
-    using EmbeddedFileEntry = std::variant<EmbeddedFile, sexpr::Node>;
+    using EmbeddedFileEntry = std::variant<EmbeddedFile, Comment, Unrecognized>;
 
-}  // namespace kicad::schematic
+}  // namespace kicad

@@ -29,15 +29,13 @@ namespace {
         return out;
     }
 
+    /// Unrecognized (kept) items with the given name.
     template <class Items>
-    std::vector<kicad::sexpr::List> raw_lists(const Items& items, const std::string& head) {
-        std::vector<kicad::sexpr::List> out;
+    std::vector<kicad::Unrecognized> raw_lists(const Items& items, const std::string& head) {
+        std::vector<kicad::Unrecognized> out;
         for (const auto& item : items) {
-            if (std::holds_alternative<kicad::sexpr::Node>(item)) {
-                const auto& node = std::get<kicad::sexpr::Node>(item);
-                if (node.is_list() && node.list().head == head) {
-                    out.push_back(node.list());
-                }
+            if (const auto* kept = std::get_if<kicad::Unrecognized>(&item); kept && kept->name() == head) {
+                out.push_back(*kept);
             }
         }
         return out;
@@ -148,8 +146,8 @@ TEST_CASE("symbol library: full fixture parses with typed values") {
     CHECK((r.pin_maps->maps[0].entries.at(1) == kicad::schematic::SymbolPinMapEntry{"2", "B"}));
     CHECK_EQ(*r.embedded_fonts, false);
     REQUIRE(r.embedded_files && r.embedded_files->size() == 1U);
-    const auto& file = std::get<kicad::schematic::EmbeddedFile>(r.embedded_files->at(0));
-    CHECK(file.type == kicad::schematic::EmbeddedFileType::Datasheet);
+    const auto& file = std::get<kicad::EmbeddedFile>(r.embedded_files->at(0));
+    CHECK(file.type == kicad::EmbeddedFileType::Datasheet);
     CHECK((*file.data == kicad::StringList{"KLUv/QBYAQAA"}));
     CHECK_EQ(*file.checksum, std::string("ABCDEF"));
 
@@ -164,9 +162,9 @@ TEST_CASE("symbol library: full fixture parses with typed values") {
     CHECK_EQ(graphics[0].custom_properties.at(0).name, std::string("kind"));
     CHECK(graphics[1].shape == kicad::schematic::Shape::Polyline);
     CHECK(graphics[1].is_private);
-    CHECK(graphics[1].start_shape->style == kicad::schematic::LineEndingStyle::Arrow);
+    CHECK(graphics[1].start_shape->style == kicad::LineEndingStyle::Arrow);
     CHECK_EQ(*graphics[1].start_shape->length, 1.0);
-    CHECK(graphics[1].end_shape->style == kicad::schematic::LineEndingStyle::Circle);
+    CHECK(graphics[1].end_shape->style == kicad::LineEndingStyle::Circle);
     CHECK(graphics[1].stroke->type == kicad::StrokeType::Dash);
     CHECK(graphics[2].shape == kicad::schematic::Shape::Arc);
     CHECK((*graphics[2].mid == kicad::Point{1, 0}));
@@ -324,7 +322,7 @@ TEST_CASE("symbol library: lexical rules") {
     // ...but the embedded-data delimiters may still touch the chunks.
     const auto joined = kicad::parse_symbol_library(lib("(symbol \"A\" (embedded_files (file (name \"f\") (type other) (data |QUJD|) (checksum \"1\"))))"));
     REQUIRE_OK(joined);
-    const auto& f = std::get<kicad::schematic::EmbeddedFile>(symbol(*joined, "A").embedded_files->at(0));
+    const auto& f = std::get<kicad::EmbeddedFile>(symbol(*joined, "A").embedded_files->at(0));
     CHECK((*f.data == kicad::StringList{"QUJD"}));
 }
 
@@ -345,7 +343,7 @@ TEST_CASE("symbol library: members are validated") {
     CHECK_EQ(lenient->diagnostics.size(), 1U);
     const auto& items = body(symbol(lenient->value, "A"), 0).items;
     REQUIRE(items.size() == 2U);
-    CHECK(std::holds_alternative<kicad::sexpr::Node>(items[0]));
+    CHECK(std::holds_alternative<kicad::Unrecognized>(items[0]));
     CHECK(std::holds_alternative<kicad::schematic::LibPin>(items[1]));
 }
 
