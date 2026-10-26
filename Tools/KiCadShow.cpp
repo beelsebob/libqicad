@@ -2583,7 +2583,8 @@ namespace {
                 showDesignBlock(p, item);
             }
             for (const auto& failure : library.failures()) {
-                p.line(std::format("Design block {} could not be read: {}: {}", fmt(failure.name), kicad::to_string(failure.error.code), failure.error.message));
+                p.line(
+                    std::format("Design block {} could not be read: {}: {}", fmt(failure.name), kicad::to_string(failure.error.code), failure.error.message));
             }
         });
     }
