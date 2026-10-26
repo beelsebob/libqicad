@@ -88,7 +88,7 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     REQUIRE_OK(parsed);
     const kicad::Schematic& s = *parsed;
     CHECK_EQ(s.version(), 20261015);
-    CHECK_EQ(*s.uuid(), kicad::Uuid("a0000000-0000-4000-8000-000000000001"));
+    CHECK_EQ(*s.rootSheetId(), kicad::Uuid("a0000000-0000-4000-8000-000000000001"));
     CHECK_EQ(s.paper()->name, std::string("A4"));
     CHECK_EQ(*s.embeddedFonts(), false);
     CHECK(s.upgradeBlockers().empty());
@@ -338,11 +338,11 @@ TEST_CASE("schematic: defined upgrades are applied on read") {
 TEST_CASE("schematic: UUIDs are allocated for files that predate them") {
     const auto old = kicad::Schematic::parse("(kicad_sch (version 20210101) (wire (pts (xy 0 0) (xy 1 1))) (junction (at 0 0)))");
     REQUIRE_OK(old);
-    REQUIRE(old->uuid().has_value());
-    CHECK(canonicalUuid(*old->uuid()));
+    REQUIRE(old->rootSheetId().has_value());
+    CHECK(canonicalUuid(*old->rootSheetId()));
     const auto wire = all_of<kicad::schematic::Wire>(old->items()).at(0);
     CHECK(canonicalUuid(*wire.uuid));
-    CHECK(*wire.uuid != *old->uuid());
+    CHECK(*wire.uuid != *old->rootSheetId());
     CHECK(canonicalUuid(*all_of<kicad::schematic::Junction>(old->items()).at(0).uuid));
 
     // Junction UUIDs came later than other items.
@@ -763,8 +763,8 @@ TEST_CASE("schematic: lenient mode keeps invalid data verbatim") {
 
 TEST_CASE("schematic: building a schematic from code") {
     kicad::Schematic s = kicad::Schematic();
-    REQUIRE(s.uuid().has_value());
-    CHECK(canonicalUuid(*s.uuid()));
+    REQUIRE(s.rootSheetId().has_value());
+    CHECK(canonicalUuid(*s.rootSheetId()));
     kicad::schematic::Wire w;
     w.pts = {kicad::Point{0, 0}, kicad::Point{10, 0}};
     w.uuid = kicad::newUuid();

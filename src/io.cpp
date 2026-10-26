@@ -701,7 +701,7 @@ namespace kicad {
 
     // --- .kicad_sch ------------------------------------------------------------------
 
-    Schematic::Schematic() : _generator(Generator::currentLibKiCadRw), _uuid(newUuid()) {}
+    Schematic::Schematic() : _generator(Generator::currentLibKiCadRw), _rootSheetId(newUuid()) {}
 
     Result<ReadResult<Schematic>> schematicFromSexpr(const std::vector<sexpr::Node>& document, const ReadOptions& options) {
         const auto root = singleRoot(document, "kicad_sch");

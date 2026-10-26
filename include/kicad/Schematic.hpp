@@ -68,12 +68,12 @@ namespace kicad {
 
         void setGenerator(std::optional<Generator> value) { _generator = std::move(value); }
 
-        /// Root sheet UUID; required in current files.
-        [[nodiscard]] const std::optional<Uuid>& uuid() const noexcept { return _uuid; }
+        /// The root sheet's UUID, the root `(uuid U)`; required in current files.
+        [[nodiscard]] const std::optional<Uuid>& rootSheetId() const noexcept { return _rootSheetId; }
 
-        [[nodiscard]] std::optional<Uuid>& uuid() noexcept { return _uuid; }
+        [[nodiscard]] std::optional<Uuid>& rootSheetId() noexcept { return _rootSheetId; }
 
-        void setUuid(std::optional<Uuid> value) { _uuid = std::move(value); }
+        void setRootSheetId(std::optional<Uuid> value) { _rootSheetId = std::move(value); }
 
         [[nodiscard]] const std::optional<Paper>& paper() const noexcept { return _paper; }
 
@@ -166,7 +166,7 @@ namespace kicad {
 
         std::int64_t _version = schematic::versions::current;
         std::optional<Generator> _generator;
-        std::optional<Uuid> _uuid;
+        std::optional<Uuid> _rootSheetId;
         std::optional<Paper> _paper;
         std::optional<TitleBlock> _titleBlock;
         std::vector<schematic::LibraryEntry> _libSymbols;

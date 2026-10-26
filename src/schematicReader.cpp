@@ -2098,8 +2098,8 @@ namespace kicad::detail::sch {
             if (!s.sheetInstances().empty() && c.version < schematic::versions::perSheetInstances) {
                 std::vector<schematic::SheetInstance> kept;
                 for (auto& entry : s.sheetInstances()) {
-                    if (c.version < schematic::versions::perSymbolInstances && s.uuid()) {
-                        entry.path = "/" + s.uuid()->str() + (entry.path == "/" ? "" : entry.path);
+                    if (c.version < schematic::versions::perSymbolInstances && s.rootSheetId()) {
+                        entry.path = "/" + s.rootSheetId()->str() + (entry.path == "/" ? "" : entry.path);
                     }
                     auto* sheet = itemWithUuid<schematic::Sheet>(s, finalUuid(entry.path));
                     if (!sheet) {
@@ -2337,8 +2337,8 @@ namespace kicad::detail::sch {
             }
             if (l.head == "uuid") {
                 if (once("uuid")) {
-                    s.uuid() = singleUuid(c, l, at);
-                    keepIfFailed(s.uuid().has_value());
+                    s.rootSheetId() = singleUuid(c, l, at);
+                    keepIfFailed(s.rootSheetId().has_value());
                 }
                 continue;
             }
@@ -2435,9 +2435,9 @@ namespace kicad::detail::sch {
             return std::nullopt;
         }
         // The root UUID: allocated for files that predate it.
-        if (!s.uuid()) {
+        if (!s.rootSheetId()) {
             if (c.version < schematic::versions::rootUuid) {
-                s.uuid() = newUuid();
+                s.rootSheetId() = newUuid();
             } else {
                 c.pc.report(ErrorCode::MissingRequiredField, where(path, root.position),
                             "(kicad_sch ...) requires a root (uuid ...) in a file of format " + std::to_string(c.version));

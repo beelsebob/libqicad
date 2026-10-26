@@ -721,7 +721,7 @@ namespace kicad::detail::sch {
             root.add(std::move(v));
         }
         Encoder::generator(root, schematic.generator());
-        Encoder::uuid(root, schematic.uuid());
+        Encoder::uuid(root, schematic.rootSheetId());
         if (schematic.paper()) {
             root.add(e.paper(*schematic.paper()));
         }

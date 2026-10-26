@@ -1892,7 +1892,7 @@ namespace {
                 p.line("[cannot be written] " + blocker.message);
             }
             p.field("generator", s.generator());
-            p.field("uuid", s.uuid());
+            p.field("uuid", s.rootSheetId());
             p.field("embedded_fonts", s.embeddedFonts());
             if (s.paper()) {
                 p.line(std::format("paper: {}{}{}", fmt(s.paper()->name),
