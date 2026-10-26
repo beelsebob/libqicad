@@ -17,6 +17,7 @@
 #include "KiCad/Geometry/Box.hpp"
 #include "KiCad/Geometry/Line.hpp"
 #include "KiCad/Geometry/Polygon.hpp"
+#include "KiCad/Geometry/RigidTransform.hpp"
 #include "KiCad/Geometry/Vector.hpp"
 #include "KiCad/Unrecognized.hpp"
 
@@ -37,15 +38,9 @@ namespace kicad {
     // HEIGHT)`) are Vector2d with the width in x and the height in y, and
     // colours (`(color R G B A)`) are Color4f: red, green and blue are integers
     // from 0 to 255 in the file, and alpha a decimal from 0 to 1 (see Geometry/Vector.hpp).
+    // Placements (`(at X Y [ANGLE])`) are geometry::RigidTransform (see
+    // Geometry/RigidTransform.hpp).
     // ---------------------------------------------------------------------------
-
-    /// `(at X Y [ANGLE])`
-    struct Placement {
-        Point2d position;
-        std::optional<double> angle;
-
-        friend bool operator==(const Placement&, const Placement&) = default;
-    };
 
     /// `(arc (start X Y) (mid X Y) (end X Y))`: a circular arc in an outline.
     struct PathArc {
@@ -155,7 +150,7 @@ namespace kicad {
     /// not typed (an `href` stays in `effectsExtra`).
     struct Text {
         std::string text;
-        Placement placement;
+        geometry::RigidTransform placement;
         Font font;
         std::optional<Justification> justification;
         std::optional<bool> hidden;
@@ -301,7 +296,7 @@ namespace kicad {
     /// Filled contours with an optional outline.  Each contour's points are
     /// relative to the placement's position, rotated about it by its angle.
     struct Polygon {
-        std::optional<Placement> placement;
+        std::optional<geometry::RigidTransform> placement;
         /// The outline width.
         std::optional<double> lineWidth;
         std::vector<geometry::Polygon2d> contours;

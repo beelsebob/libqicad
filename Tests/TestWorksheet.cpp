@@ -570,7 +570,7 @@ TEST_CASE("worksheet: a new worksheet is written canonically") {
 TEST_CASE("worksheet: a polygon's position and rotation are its placement") {
     kicad::Worksheet w = kicad::Worksheet();
     kicad::worksheet::GeometryItem p;
-    p.geometry = kicad::Polygon{.placement = kicad::Placement{{3, 4}, 30.0}, .contours = {kicad::geometry::Polygon2d{{{0, 0}, {1, 0}, {1, 1}}}}};
+    p.geometry = kicad::Polygon{.placement = kicad::geometry::RigidTransform{{3, 4}, 30.0}, .contours = {kicad::geometry::Polygon2d{{{0, 0}, {1, 0}, {1, 1}}}}};
     p.anchor = Anchor::LeftBottom;
     w.items().emplace_back(p);
     const std::string text = serialize(w);
@@ -582,10 +582,10 @@ TEST_CASE("worksheet: a polygon's position and rotation are its placement") {
     // A rotation without a position is placed at the omitted position.
     const auto unplaced = kicad::Worksheet::parse(wks("(polygon (rotate 10) (pts (xy 0 0) (xy 1 0) (xy 1 1)))"));
     REQUIRE_OK(unplaced);
-    CHECK(shape<kicad::Polygon>(*unplaced, 0).placement == (std::optional<kicad::Placement>(kicad::Placement{{0, 0}, 10.0})));
+    CHECK(shape<kicad::Polygon>(*unplaced, 0).placement == (std::optional<kicad::geometry::RigidTransform>(kicad::geometry::RigidTransform{{0, 0}, 10.0})));
     const auto rotatedFirst = kicad::Worksheet::parse(wks("(polygon (rotate 10) (pos 1 2 rtcorner) (pts (xy 0 0) (xy 1 0) (xy 1 1)))"));
     REQUIRE_OK(rotatedFirst);
-    CHECK(shape<kicad::Polygon>(*rotatedFirst, 0).placement == (std::optional<kicad::Placement>(kicad::Placement{{1, 2}, 10.0})));
+    CHECK(shape<kicad::Polygon>(*rotatedFirst, 0).placement == (std::optional<kicad::geometry::RigidTransform>(kicad::geometry::RigidTransform{{1, 2}, 10.0})));
     CHECK(item<kicad::worksheet::GeometryItem>(*rotatedFirst, 0).anchor == Anchor::RightTop);
 }
 

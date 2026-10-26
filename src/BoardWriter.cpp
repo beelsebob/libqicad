@@ -538,7 +538,7 @@ namespace kicad::detail::pcb {
                 uuid(l, instance.uuid);
                 if (instance.transform) {
                     const auto& t = *instance.transform;
-                    l.add(placement(Placement{t.translate, t.rotate == 0.0 ? std::optional<double>{} : std::optional<double>{t.rotate}}));
+                    l.add(placement(geometry::RigidTransform{t.translate, t.rotate == 0.0 ? std::optional<double>{} : std::optional<double>{t.rotate}}));
                 }
                 optBool(l, "locked", instance.locked);
                 optBool(l, "placed", instance.placed);

@@ -176,7 +176,7 @@ namespace kicad::detail::sch {
             schematic::Property p;
             p.name = std::string(name);
             p.text.text = std::move(value);
-            p.text.placement = Placement{s.at.position, 0.0};
+            p.text.placement = geometry::RigidTransform{s.at.position, 0.0};
             p.hide = true;
             s.properties.push_back(std::move(p));
         }
@@ -225,7 +225,7 @@ namespace kicad::detail::sch {
         }
 
         /// `(at X Y ANGLE)` where the layout requires the angle.
-        std::optional<Placement> placementWithAngle(Ctx& c, const List& l, const std::string& path) {
+        std::optional<geometry::RigidTransform> placementWithAngle(Ctx& c, const List& l, const std::string& path) {
             if (!arity(c, l, path, 3, 3)) {
                 return std::nullopt;
             }
@@ -233,14 +233,14 @@ namespace kicad::detail::sch {
         }
 
         /// `(at X Y)` where the layout omits the angle (sheets, images).
-        std::optional<Placement> placementWithoutAngle(Ctx& c, const List& l, const std::string& path) {
+        std::optional<geometry::RigidTransform> placementWithoutAngle(Ctx& c, const List& l, const std::string& path) {
             if (!arity(c, l, path, 2, 2)) {
                 return std::nullopt;
             }
             return placement(c, l, path);
         }
 
-        void atMember(Ctx& c, Members& m, Placement& out, int angle) {
+        void atMember(Ctx& c, Members& m, geometry::RigidTransform& out, int angle) {
             m.on("at", [&c, &out, angle](const List& l, const std::string& at) {
                 const auto v = angle > 0 ? placementWithAngle(c, l, at) : angle < 0 ? placementWithoutAngle(c, l, at) : placement(c, l, at);
                 if (v) {
@@ -651,7 +651,7 @@ namespace kicad::detail::sch {
         template <class T>
         bool settleBoxGeometry(Ctx& c, Members& m, T& b, const std::optional<Point2d>& start, const std::optional<Point2d>& end) {
             if (start && end) {
-                b.text.placement = Placement{*start, 0.0};
+                b.text.placement = geometry::RigidTransform{*start, 0.0};
                 b.size = Vector2d{end->x() - start->x(), end->y() - start->y()};
                 return true;
             }

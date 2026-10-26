@@ -35,7 +35,7 @@ namespace kicad::detail::sch {
             explicit Encoder(std::vector<Error>& violations, bool library = false) : _violations(violations), _library(library) {}
 
             /// Labels, symbols and library pins must be written with a cardinal angle.
-            void requireCardinal(const Placement& at, std::string_view what) {
+            void requireCardinal(const geometry::RigidTransform& at, std::string_view what) {
                 const double a = at.angle.value_or(0.0);
                 const double normalized = std::fmod(std::fmod(a, 360.0) + 360.0, 360.0);
                 if (normalized != 0.0 && normalized != 90.0 && normalized != 180.0 && normalized != 270.0) {
@@ -44,7 +44,7 @@ namespace kicad::detail::sch {
                 }
             }
 
-            List atWithAngle(const Placement& p) {
+            List atWithAngle(const geometry::RigidTransform& p) {
                 List l("at");
                 num(l, p.position.x());
                 num(l, p.position.y());
@@ -52,7 +52,7 @@ namespace kicad::detail::sch {
                 return l;
             }
 
-            List atWithoutAngle(const Placement& p) {
+            List atWithoutAngle(const geometry::RigidTransform& p) {
                 List l("at");
                 num(l, p.position.x());
                 num(l, p.position.y());

@@ -29,7 +29,7 @@ namespace kicad::schematic {
 
     /// A hierarchical sheet symbol: `(sheet (at X Y) (size W H) ...)`.
     struct Sheet {
-        Placement at;
+        geometry::RigidTransform at;
         Vector2d size;
         std::optional<bool> excludeFromSimulation;
         std::optional<bool> inBom;

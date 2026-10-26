@@ -37,7 +37,7 @@ namespace kicad::schematic {
     struct SymbolInstance {
         std::optional<std::string> libraryName;
         std::string libraryId;
-        Placement at;
+        geometry::RigidTransform at;
         /// 0 selects common artwork.
         std::optional<std::int64_t> unit;
         /// 1 is normal, 2 the De Morgan alternative when present.

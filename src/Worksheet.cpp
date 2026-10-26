@@ -667,7 +667,7 @@ namespace kicad {
                 m.on("pos", [this, &p, &item](const List& pos, const std::string& at) {
                     const auto v = coordinate(pos, at);
                     if (v) {
-                        p.placement.emplace(Placement{{v->x, v->y}, p.placement ? p.placement->angle : std::nullopt});
+                        p.placement.emplace(geometry::RigidTransform{{v->x, v->y}, p.placement ? p.placement->angle : std::nullopt});
                         item.anchor = v->anchor;
                     }
                     return v.has_value();
@@ -675,7 +675,7 @@ namespace kicad {
                 m.on("rotate", [this, &p](const List& rotate, const std::string& at) {
                     const auto v = sx::singleNumber(_c, rotate, at);
                     if (v) {
-                        p.placement.emplace(Placement{p.placement ? p.placement->position : Point2d{}, *v});
+                        p.placement.emplace(geometry::RigidTransform{p.placement ? p.placement->position : Point2d{}, *v});
                     }
                     return v.has_value();
                 });

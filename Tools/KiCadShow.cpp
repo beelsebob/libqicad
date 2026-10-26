@@ -86,7 +86,7 @@ namespace {
         return std::format("({}, {})", fmt(p.x()), fmt(p.y()));
     }
 
-    std::string fmt(const kicad::Placement& p) {
+    std::string fmt(const kicad::geometry::RigidTransform& p) {
         return std::format("({}, {}){}", fmt(p.position.x()), fmt(p.position.y()), p.angle ? std::format(" rotated {}°", fmt(*p.angle)) : "");
     }
 

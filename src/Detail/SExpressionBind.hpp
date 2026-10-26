@@ -224,7 +224,7 @@ namespace kicad::detail::sx {
         return Point2d{*x, *y};
     }
 
-    inline std::optional<Placement> placement(BindContext& c, const List& l, const std::string& path) {
+    inline std::optional<geometry::RigidTransform> placement(BindContext& c, const List& l, const std::string& path) {
         if (!arity(c, l, path, 2, 3)) {
             return std::nullopt;
         }
@@ -240,7 +240,7 @@ namespace kicad::detail::sx {
         if (!x || !y) {
             return std::nullopt;
         }
-        return Placement{{*x, *y}, angle};
+        return geometry::RigidTransform{{*x, *y}, angle};
     }
 
     inline std::optional<Color4f> color(BindContext& c, const List& l, const std::string& path) {

@@ -26,7 +26,7 @@ namespace kicad::schematic {
     };
 
     struct Junction {
-        Placement at;
+        geometry::RigidTransform at;
         std::optional<double> diameter;
         std::optional<Color4f> color;
         std::optional<Uuid> uuid;
@@ -38,7 +38,7 @@ namespace kicad::schematic {
     };
 
     struct NoConnect {
-        Placement at;
+        geometry::RigidTransform at;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
         CustomProperties customProperties;
@@ -49,7 +49,7 @@ namespace kicad::schematic {
 
     /// `(bus_entry (at X Y) (size DX DY) ...)`: `size` is a signed displacement.
     struct BusEntry {
-        Placement at;
+        geometry::RigidTransform at;
         std::optional<Point2d> size;
         std::optional<Stroke> stroke;
         std::optional<Uuid> uuid;

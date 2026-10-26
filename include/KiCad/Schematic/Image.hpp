@@ -13,7 +13,7 @@ namespace kicad::schematic {
     /// displayed size, from the horizontal resolution libpng or libjpeg reports;
     /// an image neither can read keeps its stored scale.
     struct Image {
-        Placement at;
+        geometry::RigidTransform at;
         std::optional<double> scale;
         std::optional<Uuid> uuid;
         StringList data;  ///< Base64 chunks; concatenate before decoding.

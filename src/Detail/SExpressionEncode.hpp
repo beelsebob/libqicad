@@ -145,7 +145,7 @@ namespace kicad::detail::sx {
             }
         }
 
-        List placement(const Placement& p) {
+        List placement(const geometry::RigidTransform& p) {
             List l("at");
             num(l, p.position.x());
             num(l, p.position.y());

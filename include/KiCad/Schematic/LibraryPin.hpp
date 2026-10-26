@@ -62,7 +62,7 @@ namespace kicad::schematic {
     struct LibraryPin {
         PinElectricalType type = PinElectricalType::Passive;
         PinGraphicStyle style = PinGraphicStyle::Line;
-        std::optional<Placement> at;
+        std::optional<geometry::RigidTransform> at;
         std::optional<double> length;
         std::optional<PinText> name;
         std::optional<PinText> number;

@@ -158,7 +158,7 @@ namespace kicad::board {
         std::string number;
         PadType type = PadType::Smd;
         PadShape shape = PadShape::Rectangle;
-        std::optional<Placement> at;
+        std::optional<geometry::RigidTransform> at;
         std::optional<Vector2d> size;
         std::optional<Drill> drill;
         StringList layers;
