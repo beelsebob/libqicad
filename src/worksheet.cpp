@@ -391,7 +391,7 @@ namespace kicad {
                 });
             }
 
-            void integer(Members& m, std::string head, Opt<std::int64_t>& out) {
+            void integer(Members& m, std::string head, std::optional<std::int64_t>& out) {
                 m.on(std::move(head), [this, &out](const List& l, const std::string& path) {
                     const auto v = sx::single_integer(c_, l, path);
                     if (v) {
@@ -442,7 +442,7 @@ namespace kicad {
                 return out;
             }
 
-            void coordinate_member(Members& m, std::string head, Opt<WorksheetCoordinate>& out) {
+            void coordinate_member(Members& m, std::string head, std::optional<WorksheetCoordinate>& out) {
                 m.on(std::move(head), [this, &out](const List& l, const std::string& path) {
                     const auto v = coordinate(l, path);
                     if (v) {
@@ -914,7 +914,7 @@ namespace kicad {
                 return l;
             }
 
-            void required(List& l, std::string head, const Opt<WorksheetCoordinate>& c, const std::string& path) {
+            void required(List& l, std::string head, const std::optional<WorksheetCoordinate>& c, const std::string& path) {
                 if (c) {
                     l.add(coordinate(head, *c));
                 } else {
@@ -923,7 +923,7 @@ namespace kicad {
             }
 
             /// The shared members after the item-specific ones.
-            void tail(List& l, const WorksheetItemBase& b, const Opt<std::int64_t>& increment_label, const std::string& path) {
+            void tail(List& l, const WorksheetItemBase& b, const std::optional<std::int64_t>& increment_label, const std::string& path) {
                 opt_integer(l, "repeat", b.repeat);
                 opt_number(l, "incrx", b.increment_x);
                 opt_number(l, "incry", b.increment_y);

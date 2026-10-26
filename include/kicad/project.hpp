@@ -26,8 +26,6 @@
 
 namespace kicad {
 
-    template <class T>
-    using Opt = std::optional<T>;
     using StringList = std::vector<std::string>;
     using StringMap = std::map<std::string, std::string>;
 
@@ -45,9 +43,9 @@ namespace kicad {
 
     /// `libraries`: library nicknames in user-preferred order.
     struct LibrarySettings {
-        Opt<StringList> pinned_symbol_libs;
-        Opt<StringList> pinned_footprint_libs;
-        Opt<StringList> pinned_design_block_libs;
+        std::optional<StringList> pinned_symbol_libs;
+        std::optional<StringList> pinned_footprint_libs;
+        std::optional<StringList> pinned_design_block_libs;
         Json extra = Json::object();
 
         friend bool operator==(const LibrarySettings&, const LibrarySettings&) = default;
@@ -55,7 +53,7 @@ namespace kicad {
 
     /// `cvpcb`
     struct CvpcbSettings {
-        Opt<StringList> equivalence_files;
+        std::optional<StringList> equivalence_files;
         Json extra = Json::object();
 
         friend bool operator==(const CvpcbSettings&, const CvpcbSettings&) = default;
@@ -67,9 +65,9 @@ namespace kicad {
 
     /// `schematic.top_level_sheets[]`
     struct TopLevelSheet {
-        Opt<Uuid> uuid;             ///< UUID, kept opaque.
-        Opt<std::string> name;      ///< May be empty for the root sheet.
-        Opt<std::string> filename;  ///< Normally project-relative.
+        std::optional<Uuid> uuid;             ///< UUID, kept opaque.
+        std::optional<std::string> name;      ///< May be empty for the root sheet.
+        std::optional<std::string> filename;  ///< Normally project-relative.
         Json extra = Json::object();
 
         friend bool operator==(const TopLevelSheet&, const TopLevelSheet&) = default;
@@ -77,9 +75,9 @@ namespace kicad {
 
     /// `schematic.drawing.field_names[]`
     struct FieldNameTemplate {
-        Opt<std::string> name;
-        Opt<bool> visible;
-        Opt<bool> url;
+        std::optional<std::string> name;
+        std::optional<bool> visible;
+        std::optional<bool> url;
         Json extra = Json::object();
 
         friend bool operator==(const FieldNameTemplate&, const FieldNameTemplate&) = default;
@@ -92,25 +90,25 @@ namespace kicad {
     /// whose member names the format specification does not give, are kept in
     /// `extra`.
     struct SchematicDrawing {
-        Opt<FieldNames> field_names;
-        Opt<bool> intersheets_ref_show;
-        Opt<bool> intersheets_ref_own_page;
-        Opt<bool> intersheets_ref_short;
-        Opt<bool> show_dnp_markers;
-        Opt<double> dashed_lines_dash_length_ratio;
-        Opt<double> dashed_lines_gap_length_ratio;
-        Opt<double> default_line_thickness;  ///< mils
-        Opt<double> default_text_size;       ///< mils
-        Opt<double> text_offset_ratio;
-        Opt<double> label_size_ratio;
-        Opt<double> overbar_offset_ratio;
-        Opt<double> pin_symbol_size;             ///< mils
-        Opt<std::int64_t> junction_size_choice;  ///< Defined choices are 0..5.
-        Opt<std::int64_t> hop_over_size_choice;  ///< Defined choices are 0..5.
-        Opt<std::int64_t> operating_point_overlay_v_precision;
-        Opt<std::string> operating_point_overlay_v_range;
-        Opt<std::int64_t> operating_point_overlay_i_precision;
-        Opt<std::string> operating_point_overlay_i_range;
+        std::optional<FieldNames> field_names;
+        std::optional<bool> intersheets_ref_show;
+        std::optional<bool> intersheets_ref_own_page;
+        std::optional<bool> intersheets_ref_short;
+        std::optional<bool> show_dnp_markers;
+        std::optional<double> dashed_lines_dash_length_ratio;
+        std::optional<double> dashed_lines_gap_length_ratio;
+        std::optional<double> default_line_thickness;  ///< mils
+        std::optional<double> default_text_size;       ///< mils
+        std::optional<double> text_offset_ratio;
+        std::optional<double> label_size_ratio;
+        std::optional<double> overbar_offset_ratio;
+        std::optional<double> pin_symbol_size;             ///< mils
+        std::optional<std::int64_t> junction_size_choice;  ///< Defined choices are 0..5.
+        std::optional<std::int64_t> hop_over_size_choice;  ///< Defined choices are 0..5.
+        std::optional<std::int64_t> operating_point_overlay_v_precision;
+        std::optional<std::string> operating_point_overlay_v_range;
+        std::optional<std::int64_t> operating_point_overlay_i_precision;
+        std::optional<std::string> operating_point_overlay_i_range;
         Json extra = Json::object();
 
         friend bool operator==(const SchematicDrawing&, const SchematicDrawing&) = default;
@@ -118,8 +116,8 @@ namespace kicad {
 
     /// `schematic.annotation`
     struct AnnotationSettings {
-        Opt<std::int64_t> sort_order;
-        Opt<std::int64_t> method;
+        std::optional<std::int64_t> sort_order;
+        std::optional<std::int64_t> method;
         Json extra = Json::object();
 
         friend bool operator==(const AnnotationSettings&, const AnnotationSettings&) = default;
@@ -127,18 +125,18 @@ namespace kicad {
 
     /// `schematic.compare_symbols`
     struct SymbolComparison {
-        Opt<bool> missing_fields;
-        Opt<bool> extra_fields;
-        Opt<bool> field_texts;
-        Opt<bool> field_visibilities;
-        Opt<bool> field_styles;
-        Opt<bool> field_positions;
-        Opt<bool> pin_name_number_visibilities;
-        Opt<bool> pin_alt_function_definitions;
-        Opt<bool> exclude_from_board_flags;
-        Opt<bool> dnp_flags;
-        Opt<bool> exclude_from_bom_flags;
-        Opt<bool> exclude_from_position_file_flags;
+        std::optional<bool> missing_fields;
+        std::optional<bool> extra_fields;
+        std::optional<bool> field_texts;
+        std::optional<bool> field_visibilities;
+        std::optional<bool> field_styles;
+        std::optional<bool> field_positions;
+        std::optional<bool> pin_name_number_visibilities;
+        std::optional<bool> pin_alt_function_definitions;
+        std::optional<bool> exclude_from_board_flags;
+        std::optional<bool> dnp_flags;
+        std::optional<bool> exclude_from_bom_flags;
+        std::optional<bool> exclude_from_position_file_flags;
         Json extra = Json::object();
 
         friend bool operator==(const SymbolComparison&, const SymbolComparison&) = default;
@@ -147,27 +145,27 @@ namespace kicad {
     /// `schematic`.  Simulation settings (e.g. `ngspice`) are kept in `extra`, as
     /// are any other members not listed here.
     struct SchematicSettings {
-        Opt<std::vector<TopLevelSheet>> top_level_sheets;
-        Opt<SchematicDrawing> drawing;
+        std::optional<std::vector<TopLevelSheet>> top_level_sheets;
+        std::optional<SchematicDrawing> drawing;
         /// Non-empty alias name -> non-empty bus member names.
-        Opt<std::map<std::string, StringList>> bus_aliases;
-        Opt<Json> legacy_lib_dir;   ///< Migration-only; retained uninterpreted.
-        Opt<Json> legacy_lib_list;  ///< Migration-only; retained uninterpreted.
+        std::optional<std::map<std::string, StringList>> bus_aliases;
+        std::optional<Json> legacy_lib_dir;   ///< Migration-only; retained uninterpreted.
+        std::optional<Json> legacy_lib_list;  ///< Migration-only; retained uninterpreted.
 
-        Opt<std::int64_t> annotate_start_num;
-        Opt<AnnotationSettings> annotation;
-        Opt<std::int64_t> subpart_id_separator;  ///< Historical integer character code.
-        Opt<std::int64_t> subpart_first_id;      ///< Historical integer character code.
+        std::optional<std::int64_t> annotate_start_num;
+        std::optional<AnnotationSettings> annotation;
+        std::optional<std::int64_t> subpart_id_separator;  ///< Historical integer character code.
+        std::optional<std::int64_t> subpart_first_id;      ///< Historical integer character code.
 
-        Opt<SymbolComparison> compare_symbols;
+        std::optional<SymbolComparison> compare_symbols;
 
-        Opt<std::string> page_layout_descr_file;
-        Opt<std::string> plot_directory;
-        Opt<std::string> bom_export_filename;
-        Opt<Json> bom_settings;      ///< BOM-dialog persistence; retained verbatim.
-        Opt<Json> bom_presets;       ///< BOM-dialog persistence; retained verbatim.
-        Opt<Json> bom_fmt_settings;  ///< BOM-dialog persistence; retained verbatim.
-        Opt<Json> bom_fmt_presets;   ///< BOM-dialog persistence; retained verbatim.
+        std::optional<std::string> page_layout_descr_file;
+        std::optional<std::string> plot_directory;
+        std::optional<std::string> bom_export_filename;
+        std::optional<Json> bom_settings;      ///< BOM-dialog persistence; retained verbatim.
+        std::optional<Json> bom_presets;       ///< BOM-dialog persistence; retained verbatim.
+        std::optional<Json> bom_fmt_settings;  ///< BOM-dialog persistence; retained verbatim.
+        std::optional<Json> bom_fmt_presets;   ///< BOM-dialog persistence; retained verbatim.
         Json extra = Json::object();
 
         friend bool operator==(const SchematicSettings&, const SchematicSettings&) = default;
@@ -206,13 +204,13 @@ namespace kicad {
     using PinMap = std::array<std::array<PinConflict, pin_type_count>, pin_type_count>;
 
     struct ErcSettings {
-        Opt<Meta> meta;
+        std::optional<Meta> meta;
         /// Stable ERC rule identifier -> severity.  Unrecognised identifiers are kept.
-        Opt<std::map<std::string, Severity>> rule_severities;
+        std::optional<std::map<std::string, Severity>> rule_severities;
         /// Exclusion records retained verbatim (their representation is not a
         /// stable hand-authored schema).
-        Opt<std::vector<Json>> erc_exclusions;
-        Opt<PinMap> pin_map;
+        std::optional<std::vector<Json>> erc_exclusions;
+        std::optional<PinMap> pin_map;
         Json extra = Json::object();
 
         /// Pin-map lookup.  Precondition: pin_map has a value.
@@ -229,22 +227,22 @@ namespace kicad {
 
     struct NetClass {
         std::string name;  ///< Required.  The class named "Default" is the fallback.
-        Opt<std::int64_t> priority;
-        Opt<std::string> schematic_color;
-        Opt<std::string> pcb_color;
-        Opt<double> clearance;          ///< mm
-        Opt<double> track_width;        ///< mm
-        Opt<double> via_diameter;       ///< mm
-        Opt<double> via_drill;          ///< mm
-        Opt<double> microvia_diameter;  ///< mm
-        Opt<double> microvia_drill;     ///< mm
-        Opt<double> diff_pair_width;    ///< mm
-        Opt<double> diff_pair_gap;      ///< mm
-        Opt<double> diff_pair_via_gap;  ///< mm
-        Opt<double> wire_width;         ///< mils
-        Opt<double> bus_width;          ///< mils
-        Opt<std::int64_t> line_style;
-        Opt<std::string> tuning_profile;
+        std::optional<std::int64_t> priority;
+        std::optional<std::string> schematic_color;
+        std::optional<std::string> pcb_color;
+        std::optional<double> clearance;          ///< mm
+        std::optional<double> track_width;        ///< mm
+        std::optional<double> via_diameter;       ///< mm
+        std::optional<double> via_drill;          ///< mm
+        std::optional<double> microvia_diameter;  ///< mm
+        std::optional<double> microvia_drill;     ///< mm
+        std::optional<double> diff_pair_width;    ///< mm
+        std::optional<double> diff_pair_gap;      ///< mm
+        std::optional<double> diff_pair_via_gap;  ///< mm
+        std::optional<double> wire_width;         ///< mils
+        std::optional<double> bus_width;          ///< mils
+        std::optional<std::int64_t> line_style;
+        std::optional<std::string> tuning_profile;
         Json extra = Json::object();
 
         friend bool operator==(const NetClass&, const NetClass&) = default;
@@ -252,8 +250,8 @@ namespace kicad {
 
     /// `net_settings.netclass_patterns[]`
     struct NetClassPattern {
-        Opt<std::string> pattern;
-        Opt<std::string> netclass;
+        std::optional<std::string> pattern;
+        std::optional<std::string> netclass;
         Json extra = Json::object();
 
         friend bool operator==(const NetClassPattern&, const NetClassPattern&) = default;
@@ -267,14 +265,14 @@ namespace kicad {
     struct NetSettings {
         static constexpr std::array<std::string_view, 4> nullable_maps = {"net_colors", "netclass_assignments", "net_chain_classes", "net_chain_netclasses"};
 
-        Opt<Meta> meta;
-        Opt<std::vector<NetClass>> classes;  ///< Names must be unique.
-        Opt<StringMap> net_colors;           ///< Net name -> colour string.
+        std::optional<Meta> meta;
+        std::optional<std::vector<NetClass>> classes;  ///< Names must be unique.
+        std::optional<StringMap> net_colors;           ///< Net name -> colour string.
         /// Net or hierarchical net name -> net-class names.
-        Opt<std::map<std::string, StringList>> netclass_assignments;
-        Opt<std::vector<NetClassPattern>> netclass_patterns;
-        Opt<StringMap> net_chain_classes;     ///< Net chain -> component-class name.
-        Opt<StringMap> net_chain_netclasses;  ///< Net chain -> net-class name.
+        std::optional<std::map<std::string, StringList>> netclass_assignments;
+        std::optional<std::vector<NetClassPattern>> netclass_patterns;
+        std::optional<StringMap> net_chain_classes;     ///< Net chain -> component-class name.
+        std::optional<StringMap> net_chain_netclasses;  ///< Net chain -> net-class name.
         /// Map members read as `null` (each one of nullable_maps).
         std::set<std::string> null_maps;
         Json extra = Json::object();
@@ -309,8 +307,8 @@ namespace kicad {
     struct ComponentClassCondition {
         ConditionKind kind = ConditionKind::Reference;
         std::string suffix;  ///< Empty, or one or more decimal digits.
-        Opt<std::string> primary;
-        Opt<std::string> secondary;
+        std::optional<std::string> primary;
+        std::optional<std::string> secondary;
         Json extra = Json::object();
 
         /// The JSON member name for this condition.
@@ -320,26 +318,26 @@ namespace kicad {
     };
 
     struct ComponentClassAssignment {
-        Opt<std::string> component_class;
-        Opt<ConditionsOperator> conditions_operator;
+        std::optional<std::string> component_class;
+        std::optional<ConditionsOperator> conditions_operator;
         /// Member keys (see ComponentClassCondition::key) must be unique.
-        Opt<std::vector<ComponentClassCondition>> conditions;
+        std::optional<std::vector<ComponentClassCondition>> conditions;
         Json extra = Json::object();
 
         friend bool operator==(const ComponentClassAssignment&, const ComponentClassAssignment&) = default;
     };
 
     struct SheetComponentClasses {
-        Opt<bool> enabled;
+        std::optional<bool> enabled;
         Json extra = Json::object();
 
         friend bool operator==(const SheetComponentClasses&, const SheetComponentClasses&) = default;
     };
 
     struct ComponentClassSettings {
-        Opt<Meta> meta;
-        Opt<SheetComponentClasses> sheet_component_classes;
-        Opt<std::vector<ComponentClassAssignment>> assignments;
+        std::optional<Meta> meta;
+        std::optional<SheetComponentClasses> sheet_component_classes;
+        std::optional<std::vector<ComponentClassAssignment>> assignments;
         Json extra = Json::object();
 
         friend bool operator==(const ComponentClassSettings&, const ComponentClassSettings&) = default;
@@ -357,12 +355,12 @@ namespace kicad {
 
     /// `layer_entries[]` of an impedance profile.
     struct TuningLayerEntry {
-        Opt<std::string> signal_layer;
-        Opt<std::string> top_reference_layer;
-        Opt<std::string> bottom_reference_layer;
-        Opt<std::int64_t> width;          ///< Internal PCB units
-        Opt<std::int64_t> diff_pair_gap;  ///< Internal PCB units
-        Opt<std::int64_t> delay;          ///< Picoseconds
+        std::optional<std::string> signal_layer;
+        std::optional<std::string> top_reference_layer;
+        std::optional<std::string> bottom_reference_layer;
+        std::optional<std::int64_t> width;          ///< Internal PCB units
+        std::optional<std::int64_t> diff_pair_gap;  ///< Internal PCB units
+        std::optional<std::int64_t> delay;          ///< Picoseconds
         Json extra = Json::object();
 
         friend bool operator==(const TuningLayerEntry&, const TuningLayerEntry&) = default;
@@ -370,11 +368,11 @@ namespace kicad {
 
     /// `via_overrides[]` of an impedance profile.
     struct TuningViaOverride {
-        Opt<std::string> signal_layer_from;
-        Opt<std::string> signal_layer_to;
-        Opt<std::string> via_layer_from;
-        Opt<std::string> via_layer_to;
-        Opt<std::int64_t> delay;  ///< Picoseconds
+        std::optional<std::string> signal_layer_from;
+        std::optional<std::string> signal_layer_to;
+        std::optional<std::string> via_layer_from;
+        std::optional<std::string> via_layer_to;
+        std::optional<std::int64_t> delay;  ///< Picoseconds
         Json extra = Json::object();
 
         friend bool operator==(const TuningViaOverride&, const TuningViaOverride&) = default;
@@ -382,24 +380,24 @@ namespace kicad {
 
     /// `tuning_profiles.tuning_profiles_impedance_geometric[]`
     struct ImpedanceProfile {
-        Opt<std::string> profile_name;
-        Opt<TuningProfileType> type;
-        Opt<double> target_impedance;
-        Opt<double> frequency;  ///< Hz
-        Opt<bool> model_solder_mask;
-        Opt<bool> enable_time_domain_tuning;
-        Opt<std::int64_t> via_prop_delay;               ///< Picoseconds
-        Opt<std::int64_t> net_chain_bridge_prop_delay;  ///< Picoseconds
-        Opt<std::vector<TuningLayerEntry>> layer_entries;
-        Opt<std::vector<TuningViaOverride>> via_overrides;
+        std::optional<std::string> profile_name;
+        std::optional<TuningProfileType> type;
+        std::optional<double> target_impedance;
+        std::optional<double> frequency;  ///< Hz
+        std::optional<bool> model_solder_mask;
+        std::optional<bool> enable_time_domain_tuning;
+        std::optional<std::int64_t> via_prop_delay;               ///< Picoseconds
+        std::optional<std::int64_t> net_chain_bridge_prop_delay;  ///< Picoseconds
+        std::optional<std::vector<TuningLayerEntry>> layer_entries;
+        std::optional<std::vector<TuningViaOverride>> via_overrides;
         Json extra = Json::object();
 
         friend bool operator==(const ImpedanceProfile&, const ImpedanceProfile&) = default;
     };
 
     struct TuningProfiles {
-        Opt<Meta> meta;
-        Opt<std::vector<ImpedanceProfile>> tuning_profiles_impedance_geometric;
+        std::optional<Meta> meta;
+        std::optional<std::vector<ImpedanceProfile>> tuning_profiles_impedance_geometric;
         Json extra = Json::object();
 
         friend bool operator==(const TuningProfiles&, const TuningProfiles&) = default;
@@ -411,8 +409,8 @@ namespace kicad {
 
     /// `board.design_settings.via_dimensions[]`
     struct ViaDimension {
-        Opt<double> diameter;  ///< mm
-        Opt<double> drill;     ///< mm
+        std::optional<double> diameter;  ///< mm
+        std::optional<double> drill;     ///< mm
         Json extra = Json::object();
 
         friend bool operator==(const ViaDimension&, const ViaDimension&) = default;
@@ -420,9 +418,9 @@ namespace kicad {
 
     /// `board.design_settings.diff_pair_dimensions[]`
     struct DiffPairDimension {
-        Opt<double> width;    ///< mm
-        Opt<double> gap;      ///< mm
-        Opt<double> via_gap;  ///< mm
+        std::optional<double> width;    ///< mm
+        std::optional<double> gap;      ///< mm
+        std::optional<double> via_gap;  ///< mm
         Json extra = Json::object();
 
         friend bool operator==(const DiffPairDimension&, const DiffPairDimension&) = default;
@@ -433,14 +431,14 @@ namespace kicad {
         /// Members whose names begin with "min_" (except min_resolved_spokes):
         /// millimetre real limits.  Keys must begin with "min_".
         std::map<std::string, double> min_limits;
-        Opt<std::int64_t> min_resolved_spokes;
-        Opt<double> max_error;                        ///< mm
-        Opt<double> solder_mask_clearance;            ///< mm
-        Opt<double> solder_mask_min_width;            ///< mm
-        Opt<double> solder_mask_to_copper_clearance;  ///< mm
-        Opt<double> solder_paste_clearance;           ///< mm
-        Opt<double> solder_paste_margin_ratio;        ///< Dimensionless
-        Opt<bool> use_height_for_length_calcs;
+        std::optional<std::int64_t> min_resolved_spokes;
+        std::optional<double> max_error;                        ///< mm
+        std::optional<double> solder_mask_clearance;            ///< mm
+        std::optional<double> solder_mask_min_width;            ///< mm
+        std::optional<double> solder_mask_to_copper_clearance;  ///< mm
+        std::optional<double> solder_paste_clearance;           ///< mm
+        std::optional<double> solder_paste_margin_ratio;        ///< Dimensionless
+        std::optional<bool> use_height_for_length_calcs;
         Json extra = Json::object();
 
         friend bool operator==(const DesignRules&, const DesignRules&) = default;
@@ -457,9 +455,9 @@ namespace kicad {
 
     /// `board.design_settings.defaults.pads`
     struct PadDefaults {
-        Opt<double> width;   ///< mm
-        Opt<double> height;  ///< mm
-        Opt<double> drill;   ///< mm
+        std::optional<double> width;   ///< mm
+        std::optional<double> height;  ///< mm
+        std::optional<double> drill;   ///< mm
         Json extra = Json::object();
 
         friend bool operator==(const PadDefaults&, const PadDefaults&) = default;
@@ -469,11 +467,11 @@ namespace kicad {
     /// `<layer>_text_size_h`, `<layer>_text_size_v`, `<layer>_text_thickness`,
     /// `<layer>_text_italic` and `<layer>_text_upright`.
     struct TextDefaults {
-        Opt<double> size_h;     ///< mm
-        Opt<double> size_v;     ///< mm
-        Opt<double> thickness;  ///< mm
-        Opt<bool> italic;
-        Opt<bool> upright;
+        std::optional<double> size_h;     ///< mm
+        std::optional<double> size_v;     ///< mm
+        std::optional<double> thickness;  ///< mm
+        std::optional<bool> italic;
+        std::optional<bool> upright;
 
         friend bool operator==(const TextDefaults&, const TextDefaults&) = default;
     };
@@ -481,24 +479,24 @@ namespace kicad {
     /// `board.design_settings.defaults`.  The members of `zones` and
     /// `dimensions` are not individually named by the specification.
     struct BoardDefaults {
-        Opt<double> board_outline_line_width;  ///< mm
-        Opt<double> copper_line_width;         ///< mm
-        Opt<double> courtyard_line_width;      ///< mm
-        Opt<double> fab_line_width;            ///< mm
-        Opt<double> other_line_width;          ///< mm
-        Opt<double> silk_line_width;           ///< mm
-        TextDefaults copper_text;              ///< JSON: copper_text_*
-        TextDefaults fab_text;                 ///< JSON: fab_text_*
-        TextDefaults other_text;               ///< JSON: other_text_*
-        TextDefaults silk_text;                ///< JSON: silk_text_*
-        Opt<bool> apply_defaults_to_fp_fields;
-        Opt<bool> apply_defaults_to_fp_text;
-        Opt<bool> apply_defaults_to_fp_shapes;
-        Opt<bool> apply_defaults_to_fp_dimensions;
-        Opt<bool> apply_defaults_to_fp_barcodes;
-        Opt<PadDefaults> pads;
-        Opt<ScalarGroup> zones;       ///< Reals, integer and boolean choices.
-        Opt<ScalarGroup> dimensions;  ///< Integer formats, booleans and lengths.
+        std::optional<double> board_outline_line_width;  ///< mm
+        std::optional<double> copper_line_width;         ///< mm
+        std::optional<double> courtyard_line_width;      ///< mm
+        std::optional<double> fab_line_width;            ///< mm
+        std::optional<double> other_line_width;          ///< mm
+        std::optional<double> silk_line_width;           ///< mm
+        TextDefaults copper_text;                        ///< JSON: copper_text_*
+        TextDefaults fab_text;                           ///< JSON: fab_text_*
+        TextDefaults other_text;                         ///< JSON: other_text_*
+        TextDefaults silk_text;                          ///< JSON: silk_text_*
+        std::optional<bool> apply_defaults_to_fp_fields;
+        std::optional<bool> apply_defaults_to_fp_text;
+        std::optional<bool> apply_defaults_to_fp_shapes;
+        std::optional<bool> apply_defaults_to_fp_dimensions;
+        std::optional<bool> apply_defaults_to_fp_barcodes;
+        std::optional<PadDefaults> pads;
+        std::optional<ScalarGroup> zones;       ///< Reals, integer and boolean choices.
+        std::optional<ScalarGroup> dimensions;  ///< Integer formats, booleans and lengths.
         Json extra = Json::object();
 
         friend bool operator==(const BoardDefaults&, const BoardDefaults&) = default;
@@ -507,41 +505,41 @@ namespace kicad {
     /// An element of `teardrop_options` / `teardrop_parameters`.  Unknown
     /// members, including unknown `td_*` members of any type, are kept in `extra`.
     struct TeardropOptions {
-        Opt<bool> td_onpthpad;
-        Opt<bool> td_onsmdpad;
-        Opt<bool> td_ontrackend;
-        Opt<bool> td_onvia;
-        Opt<bool> td_onroundshapesonly;
-        Opt<bool> td_allow_use_two_tracks;
-        Opt<bool> td_on_pad_in_zone;
-        Opt<std::int64_t> td_curve_segcount;
-        Opt<double> td_height_ratio;
-        Opt<double> td_length_ratio;
-        Opt<double> td_maxheight;
-        Opt<double> td_maxlen;
-        Opt<double> td_width_to_size_filter_ratio;
-        Opt<std::string> td_target_name;
+        std::optional<bool> td_onpthpad;
+        std::optional<bool> td_onsmdpad;
+        std::optional<bool> td_ontrackend;
+        std::optional<bool> td_onvia;
+        std::optional<bool> td_onroundshapesonly;
+        std::optional<bool> td_allow_use_two_tracks;
+        std::optional<bool> td_on_pad_in_zone;
+        std::optional<std::int64_t> td_curve_segcount;
+        std::optional<double> td_height_ratio;
+        std::optional<double> td_length_ratio;
+        std::optional<double> td_maxheight;
+        std::optional<double> td_maxlen;
+        std::optional<double> td_width_to_size_filter_ratio;
+        std::optional<std::string> td_target_name;
         Json extra = Json::object();
 
         friend bool operator==(const TeardropOptions&, const TeardropOptions&) = default;
     };
 
     struct TuningPatternDefaults {
-        Opt<double> spacing;        ///< mm
-        Opt<double> min_amplitude;  ///< mm
-        Opt<double> max_amplitude;  ///< mm
-        Opt<std::int64_t> corner_radius_percentage;
-        Opt<std::int64_t> corner_style;
-        Opt<bool> single_sided;
+        std::optional<double> spacing;        ///< mm
+        std::optional<double> min_amplitude;  ///< mm
+        std::optional<double> max_amplitude;  ///< mm
+        std::optional<std::int64_t> corner_radius_percentage;
+        std::optional<std::int64_t> corner_style;
+        std::optional<bool> single_sided;
         Json extra = Json::object();
 
         friend bool operator==(const TuningPatternDefaults&, const TuningPatternDefaults&) = default;
     };
 
     struct TuningPatternSettings {
-        Opt<TuningPatternDefaults> single_track_defaults;
-        Opt<TuningPatternDefaults> diff_pair_defaults;
-        Opt<TuningPatternDefaults> diff_pair_skew_defaults;
+        std::optional<TuningPatternDefaults> single_track_defaults;
+        std::optional<TuningPatternDefaults> diff_pair_defaults;
+        std::optional<TuningPatternDefaults> diff_pair_skew_defaults;
         Json extra = Json::object();
 
         friend bool operator==(const TuningPatternSettings&, const TuningPatternSettings&) = default;
@@ -549,17 +547,17 @@ namespace kicad {
 
     /// `board.design_settings`
     struct DesignSettings {
-        Opt<Meta> meta;
-        Opt<std::vector<double>> track_widths;  ///< mm
-        Opt<std::vector<ViaDimension>> via_dimensions;
-        Opt<std::vector<DiffPairDimension>> diff_pair_dimensions;
-        Opt<Json> drc_exclusions;  ///< Legacy data; retained verbatim.
-        Opt<std::map<std::string, Severity>> rule_severities;
-        Opt<DesignRules> rules;
-        Opt<BoardDefaults> defaults;
-        Opt<std::vector<TeardropOptions>> teardrop_options;
-        Opt<std::vector<TeardropOptions>> teardrop_parameters;
-        Opt<TuningPatternSettings> tuning_pattern_settings;
+        std::optional<Meta> meta;
+        std::optional<std::vector<double>> track_widths;  ///< mm
+        std::optional<std::vector<ViaDimension>> via_dimensions;
+        std::optional<std::vector<DiffPairDimension>> diff_pair_dimensions;
+        std::optional<Json> drc_exclusions;  ///< Legacy data; retained verbatim.
+        std::optional<std::map<std::string, Severity>> rule_severities;
+        std::optional<DesignRules> rules;
+        std::optional<BoardDefaults> defaults;
+        std::optional<std::vector<TeardropOptions>> teardrop_options;
+        std::optional<std::vector<TeardropOptions>> teardrop_parameters;
+        std::optional<TuningPatternSettings> tuning_pattern_settings;
         Json extra = Json::object();
 
         friend bool operator==(const DesignSettings&, const DesignSettings&) = default;
@@ -567,11 +565,11 @@ namespace kicad {
 
     /// `board.layer_presets[]`
     struct LayerPreset {
-        Opt<std::string> name;
-        Opt<std::int64_t> active_layer;  ///< JSON: activeLayer
-        Opt<bool> flip_board;            ///< JSON: flipBoard
-        Opt<std::vector<std::int64_t>> layers;
-        Opt<StringList> render_layers;  ///< JSON: renderLayers
+        std::optional<std::string> name;
+        std::optional<std::int64_t> active_layer;  ///< JSON: activeLayer
+        std::optional<bool> flip_board;            ///< JSON: flipBoard
+        std::optional<std::vector<std::int64_t>> layers;
+        std::optional<StringList> render_layers;  ///< JSON: renderLayers
         Json extra = Json::object();
 
         friend bool operator==(const LayerPreset&, const LayerPreset&) = default;
@@ -579,11 +577,11 @@ namespace kicad {
 
     /// `board.viewports[]`
     struct Viewport {
-        Opt<std::string> name;
-        Opt<double> x;
-        Opt<double> y;
-        Opt<double> w;
-        Opt<double> h;
+        std::optional<std::string> name;
+        std::optional<double> x;
+        std::optional<double> y;
+        std::optional<double> w;
+        std::optional<double> h;
         Json extra = Json::object();
 
         friend bool operator==(const Viewport&, const Viewport&) = default;
@@ -595,8 +593,8 @@ namespace kicad {
         static constexpr std::array<std::string_view, 16> matrix_member_names = {"xx", "xy", "xz", "xw", "yx", "yy", "yz", "yw",
                                                                                  "zx", "zy", "zz", "zw", "wx", "wy", "wz", "ww"};
 
-        Opt<std::string> name;
-        std::array<Opt<double>, 16> matrix{};
+        std::optional<std::string> name;
+        std::array<std::optional<double>, 16> matrix{};
         Json extra = Json::object();
 
         friend bool operator==(const Viewport3D&, const Viewport3D&) = default;
@@ -604,10 +602,10 @@ namespace kicad {
 
     /// `board.layer_pairs[]`
     struct LayerPair {
-        Opt<std::int64_t> top_layer;     ///< JSON: topLayer
-        Opt<std::int64_t> bottom_layer;  ///< JSON: bottomLayer
-        Opt<bool> enabled;
-        Opt<std::string> name;
+        std::optional<std::int64_t> top_layer;     ///< JSON: topLayer
+        std::optional<std::int64_t> bottom_layer;  ///< JSON: bottomLayer
+        std::optional<bool> enabled;
+        std::optional<std::string> name;
         Json extra = Json::object();
 
         friend bool operator==(const LayerPair&, const LayerPair&) = default;
@@ -615,18 +613,18 @@ namespace kicad {
 
     /// `board.ipc2581`
     struct Ipc2581Settings {
-        Opt<std::string> internal_id;
-        Opt<std::string> mpn;
-        Opt<std::string> mfg;
-        Opt<std::string> distpn;
-        Opt<std::string> dist;
-        Opt<std::string> bom_rev;
-        Opt<std::string> sch_revision;
-        Opt<std::string> mode;
-        Opt<std::string> sections;
-        Opt<std::string> net_names;
-        Opt<std::string> ref_des;
-        Opt<bool> custom_sections;
+        std::optional<std::string> internal_id;
+        std::optional<std::string> mpn;
+        std::optional<std::string> mfg;
+        std::optional<std::string> distpn;
+        std::optional<std::string> dist;
+        std::optional<std::string> bom_rev;
+        std::optional<std::string> sch_revision;
+        std::optional<std::string> mode;
+        std::optional<std::string> sections;
+        std::optional<std::string> net_names;
+        std::optional<std::string> ref_des;
+        std::optional<bool> custom_sections;
         Json extra = Json::object();
 
         friend bool operator==(const Ipc2581Settings&, const Ipc2581Settings&) = default;
@@ -634,14 +632,14 @@ namespace kicad {
 
     /// `board.idf_export`
     struct IdfExportSettings {
-        Opt<std::int64_t> units;
-        Opt<std::int64_t> origin_mode;
-        Opt<double> user_origin_x;
-        Opt<double> user_origin_y;
-        Opt<bool> include_unspecified;
-        Opt<bool> include_dnp;
-        Opt<bool> calculate_height_from_models;
-        Opt<std::string> part_number_field;
+        std::optional<std::int64_t> units;
+        std::optional<std::int64_t> origin_mode;
+        std::optional<double> user_origin_x;
+        std::optional<double> user_origin_y;
+        std::optional<bool> include_unspecified;
+        std::optional<bool> include_dnp;
+        std::optional<bool> calculate_height_from_models;
+        std::optional<std::string> part_number_field;
         Json extra = Json::object();
 
         friend bool operator==(const IdfExportSettings&, const IdfExportSettings&) = default;
@@ -649,14 +647,14 @@ namespace kicad {
 
     /// `board`
     struct BoardSettings {
-        Opt<DesignSettings> design_settings;
-        Opt<bool> zones_allow_external_fillets;
-        Opt<std::vector<LayerPreset>> layer_presets;
-        Opt<std::vector<Viewport>> viewports;
-        Opt<std::vector<Viewport3D>> viewports_3d;  ///< JSON: 3dviewports
-        Opt<std::vector<LayerPair>> layer_pairs;
-        Opt<Ipc2581Settings> ipc2581;
-        Opt<IdfExportSettings> idf_export;
+        std::optional<DesignSettings> design_settings;
+        std::optional<bool> zones_allow_external_fillets;
+        std::optional<std::vector<LayerPreset>> layer_presets;
+        std::optional<std::vector<Viewport>> viewports;
+        std::optional<std::vector<Viewport3D>> viewports_3d;  ///< JSON: 3dviewports
+        std::optional<std::vector<LayerPair>> layer_pairs;
+        std::optional<Ipc2581Settings> ipc2581;
+        std::optional<IdfExportSettings> idf_export;
         Json extra = Json::object();
 
         friend bool operator==(const BoardSettings&, const BoardSettings&) = default;
@@ -667,7 +665,7 @@ namespace kicad {
     // ---------------------------------------------------------------------------
 
     struct FindByProperties {
-        Opt<StringList> recent_queries;
+        std::optional<StringList> recent_queries;
         Json extra = Json::object();
 
         friend bool operator==(const FindByProperties&, const FindByProperties&) = default;
@@ -675,21 +673,21 @@ namespace kicad {
 
     /// `pcbnew.last_paths` (convenience state only).
     struct PcbnewLastPaths {
-        Opt<std::string> netlist;
-        Opt<std::string> idf;
-        Opt<std::string> vrml;
-        Opt<std::string> specctra_dsn;
-        Opt<std::string> plot;
-        Opt<std::string> step;
+        std::optional<std::string> netlist;
+        std::optional<std::string> idf;
+        std::optional<std::string> vrml;
+        std::optional<std::string> specctra_dsn;
+        std::optional<std::string> plot;
+        std::optional<std::string> step;
         Json extra = Json::object();
 
         friend bool operator==(const PcbnewLastPaths&, const PcbnewLastPaths&) = default;
     };
 
     struct PcbnewSettings {
-        Opt<std::string> page_layout_descr_file;
-        Opt<FindByProperties> find_by_properties;
-        Opt<PcbnewLastPaths> last_paths;
+        std::optional<std::string> page_layout_descr_file;
+        std::optional<FindByProperties> find_by_properties;
+        std::optional<PcbnewLastPaths> last_paths;
         Json extra = Json::object();
 
         friend bool operator==(const PcbnewSettings&, const PcbnewSettings&) = default;
@@ -701,20 +699,20 @@ namespace kicad {
 
     /// A `.kicad_pro` document.
     struct Project {
-        Opt<Meta> meta;
-        Opt<std::vector<LegacyEntry>> sheets;  ///< Legacy; retain, need not create.
-        Opt<std::vector<LegacyEntry>> boards;  ///< Legacy; retain, need not create.
-        Opt<StringMap> text_variables;
-        Opt<LibrarySettings> libraries;
-        Opt<CvpcbSettings> cvpcb;
-        Opt<SchematicSettings> schematic;
-        Opt<ErcSettings> erc;
-        Opt<NetSettings> net_settings;
-        Opt<ComponentClassSettings> component_class_settings;
-        Opt<TuningProfiles> tuning_profiles;
-        Opt<Json> time_domain_parameters;  ///< Obsolete; retained verbatim.
-        Opt<BoardSettings> board;
-        Opt<PcbnewSettings> pcbnew;
+        std::optional<Meta> meta;
+        std::optional<std::vector<LegacyEntry>> sheets;  ///< Legacy; retain, need not create.
+        std::optional<std::vector<LegacyEntry>> boards;  ///< Legacy; retain, need not create.
+        std::optional<StringMap> text_variables;
+        std::optional<LibrarySettings> libraries;
+        std::optional<CvpcbSettings> cvpcb;
+        std::optional<SchematicSettings> schematic;
+        std::optional<ErcSettings> erc;
+        std::optional<NetSettings> net_settings;
+        std::optional<ComponentClassSettings> component_class_settings;
+        std::optional<TuningProfiles> tuning_profiles;
+        std::optional<Json> time_domain_parameters;  ///< Obsolete; retained verbatim.
+        std::optional<BoardSettings> board;
+        std::optional<PcbnewSettings> pcbnew;
         Json extra = Json::object();
 
         /// A new project containing what a minimal writer emits: `meta` with the

@@ -18,12 +18,12 @@ namespace kicad {
 
     /// `board.opacity`
     struct LayerOpacity {
-        Opt<double> tracks;
-        Opt<double> vias;
-        Opt<double> pads;
-        Opt<double> zones;
-        Opt<double> images;
-        Opt<double> shapes;
+        std::optional<double> tracks;
+        std::optional<double> vias;
+        std::optional<double> pads;
+        std::optional<double> zones;
+        std::optional<double> images;
+        std::optional<double> shapes;
         Json extra = Json::object();
 
         friend bool operator==(const LayerOpacity&, const LayerOpacity&) = default;
@@ -31,18 +31,18 @@ namespace kicad {
 
     /// `board.selection_filter`
     struct PcbSelectionFilter {
-        Opt<bool> locked_items;  ///< JSON: lockedItems
-        Opt<bool> footprints;
-        Opt<bool> text;
-        Opt<bool> tracks;
-        Opt<bool> vias;
-        Opt<bool> pads;
-        Opt<bool> graphics;
-        Opt<bool> zones;
-        Opt<bool> keepouts;
-        Opt<bool> dimensions;
-        Opt<bool> grid_items;   ///< JSON: gridItems
-        Opt<bool> other_items;  ///< JSON: otherItems
+        std::optional<bool> locked_items;  ///< JSON: lockedItems
+        std::optional<bool> footprints;
+        std::optional<bool> text;
+        std::optional<bool> tracks;
+        std::optional<bool> vias;
+        std::optional<bool> pads;
+        std::optional<bool> graphics;
+        std::optional<bool> zones;
+        std::optional<bool> keepouts;
+        std::optional<bool> dimensions;
+        std::optional<bool> grid_items;   ///< JSON: gridItems
+        std::optional<bool> other_items;  ///< JSON: otherItems
         Json extra = Json::object();
 
         friend bool operator==(const PcbSelectionFilter&, const PcbSelectionFilter&) = default;
@@ -50,16 +50,16 @@ namespace kicad {
 
     /// `schematic.selection_filter`
     struct SchematicSelectionFilter {
-        Opt<bool> locked_items;  ///< JSON: lockedItems
-        Opt<bool> symbols;
-        Opt<bool> text;
-        Opt<bool> wires;
-        Opt<bool> labels;
-        Opt<bool> pins;
-        Opt<bool> graphics;
-        Opt<bool> images;
-        Opt<bool> rule_areas;   ///< JSON: ruleAreas
-        Opt<bool> other_items;  ///< JSON: otherItems
+        std::optional<bool> locked_items;  ///< JSON: lockedItems
+        std::optional<bool> symbols;
+        std::optional<bool> text;
+        std::optional<bool> wires;
+        std::optional<bool> labels;
+        std::optional<bool> pins;
+        std::optional<bool> graphics;
+        std::optional<bool> images;
+        std::optional<bool> rule_areas;   ///< JSON: ruleAreas
+        std::optional<bool> other_items;  ///< JSON: otherItems
         Json extra = Json::object();
 
         friend bool operator==(const SchematicSelectionFilter&, const SchematicSelectionFilter&) = default;
@@ -70,28 +70,28 @@ namespace kicad {
         /// Visible layers.  Read from hexadecimal (either case, underscores
         /// ignored, at most 128 bits); written as 32 lowercase digits in groups
         /// of eight, e.g. "00000000_00000000_00000008_82002663".
-        Opt<LayerSet> visible_layers;
+        std::optional<LayerSet> visible_layers;
         /// Render-layer names, or the single element "none".
-        Opt<StringList> visible_items;
-        Opt<std::int64_t> active_layer;
-        Opt<std::string> active_layer_preset;
-        Opt<std::int64_t> high_contrast_mode;
-        Opt<std::int64_t> net_color_mode;
-        Opt<std::int64_t> zone_display_mode;
-        Opt<bool> auto_track_width;
-        Opt<bool> prototype_zone_fills;
-        Opt<StringList> hidden_nets;
-        Opt<StringList> hidden_netclasses;
-        Opt<LayerOpacity> opacity;
-        Opt<PcbSelectionFilter> selection_filter;
+        std::optional<StringList> visible_items;
+        std::optional<std::int64_t> active_layer;
+        std::optional<std::string> active_layer_preset;
+        std::optional<std::int64_t> high_contrast_mode;
+        std::optional<std::int64_t> net_color_mode;
+        std::optional<std::int64_t> zone_display_mode;
+        std::optional<bool> auto_track_width;
+        std::optional<bool> prototype_zone_fills;
+        std::optional<StringList> hidden_nets;
+        std::optional<StringList> hidden_netclasses;
+        std::optional<LayerOpacity> opacity;
+        std::optional<PcbSelectionFilter> selection_filter;
         Json extra = Json::object();
 
         friend bool operator==(const LocalBoardState&, const LocalBoardState&) = default;
     };
 
     struct LocalSchematicState {
-        Opt<SchematicSelectionFilter> selection_filter;
-        Opt<StringList> hierarchy_collapsed;
+        std::optional<SchematicSelectionFilter> selection_filter;
+        std::optional<StringList> hierarchy_collapsed;
         Json extra = Json::object();
 
         friend bool operator==(const LocalSchematicState&, const LocalSchematicState&) = default;
@@ -99,12 +99,12 @@ namespace kicad {
 
     /// `project.files[].window`
     struct WindowState {
-        Opt<std::int64_t> size_x;
-        Opt<std::int64_t> size_y;
-        Opt<std::int64_t> pos_x;
-        Opt<std::int64_t> pos_y;
-        Opt<std::int64_t> display;
-        Opt<bool> maximized;
+        std::optional<std::int64_t> size_x;
+        std::optional<std::int64_t> size_y;
+        std::optional<std::int64_t> pos_x;
+        std::optional<std::int64_t> pos_y;
+        std::optional<std::int64_t> display;
+        std::optional<bool> maximized;
         Json extra = Json::object();
 
         friend bool operator==(const WindowState&, const WindowState&) = default;
@@ -112,16 +112,16 @@ namespace kicad {
 
     /// `project.files[]`
     struct FileState {
-        Opt<std::string> name;
-        Opt<bool> open;
-        Opt<WindowState> window;
+        std::optional<std::string> name;
+        std::optional<bool> open;
+        std::optional<WindowState> window;
         Json extra = Json::object();
 
         friend bool operator==(const FileState&, const FileState&) = default;
     };
 
     struct LocalProjectState {
-        Opt<std::vector<FileState>> files;
+        std::optional<std::vector<FileState>> files;
         Json extra = Json::object();
 
         friend bool operator==(const LocalProjectState&, const LocalProjectState&) = default;
@@ -132,7 +132,7 @@ namespace kicad {
     struct GitSettings {
         /// Every member other than `integration_disabled`: preference strings.
         StringMap preferences;
-        Opt<bool> integration_disabled;
+        std::optional<bool> integration_disabled;
         Json extra = Json::object();
 
         friend bool operator==(const GitSettings&, const GitSettings&) = default;
@@ -140,14 +140,14 @@ namespace kicad {
 
     /// A `.kicad_prl` document.
     struct LocalState {
-        Opt<Meta> meta;
-        Opt<LocalBoardState> board;
-        Opt<LocalSchematicState> schematic;
-        Opt<LocalProjectState> project;
-        Opt<StringList> open_jobsets;
+        std::optional<Meta> meta;
+        std::optional<LocalBoardState> board;
+        std::optional<LocalSchematicState> schematic;
+        std::optional<LocalProjectState> project;
+        std::optional<StringList> open_jobsets;
         /// UI state with no stable schema; retained verbatim (must be an object).
-        Opt<Json> net_inspector_panel;
-        Opt<GitSettings> git;
+        std::optional<Json> net_inspector_panel;
+        std::optional<GitSettings> git;
         Json extra = Json::object();
 
         /// A new, empty local state stamped with the current schema version.

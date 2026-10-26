@@ -125,7 +125,8 @@ namespace kicad::detail::dru {
                 unused(tpath, "layer and net", c.type != DrcConstraintType::ReturnPath && (c.layer || c.net));
 
                 if (numeric) {
-                    const std::array<std::pair<const char*, const Opt<std::string>*>, 3> values = {{{"min", &c.min}, {"opt", &c.opt}, {"max", &c.max}}};
+                    const std::array<std::pair<const char*, const std::optional<std::string>*>, 3> values = {
+                        {{"min", &c.min}, {"opt", &c.opt}, {"max", &c.max}}};
                     for (const auto& [name, value] : values) {
                         if (!*value) {
                             continue;

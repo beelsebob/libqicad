@@ -172,7 +172,7 @@ namespace kicad::detail::pcb {
                 opt_number(l, "thermal_bridge_width", p.thermal_bridge_width);
                 opt_number(l, "thermal_bridge_angle", p.thermal_bridge_angle);
                 opt_number(l, "thermal_gap", p.thermal_gap);
-                const auto span = [&](std::string head, const Opt<LayerSpanDrill>& d) {
+                const auto span = [&](std::string head, const std::optional<LayerSpanDrill>& d) {
                     if (!d) {
                         return;
                     }
@@ -189,7 +189,7 @@ namespace kicad::detail::pcb {
                 };
                 span("backdrill", p.backdrill);
                 span("tertiary_drill", p.tertiary_drill);
-                const auto machining = [&](std::string head, const Opt<PostMachining>& m) {
+                const auto machining = [&](std::string head, const std::optional<PostMachining>& m) {
                     if (!m) {
                         return;
                     }
@@ -260,7 +260,7 @@ namespace kicad::detail::pcb {
                 opt_number(l, "min_thickness", z.min_thickness);
                 if (z.keepout) {
                     List k("keepout");
-                    const auto rule = [&k](std::string name, const Opt<KeepoutRule>& r) {
+                    const auto rule = [&k](std::string name, const std::optional<KeepoutRule>& r) {
                         if (r) {
                             List entry(std::move(name));
                             entry.symbol(*r == KeepoutRule::Allowed ? "allowed" : "not_allowed");
@@ -434,7 +434,7 @@ namespace kicad::detail::pcb {
                 const auto absolute = [&](TextAttributes& a) {
                     if (a.at && t.rotate != 0.0) {
                         const double angle = a.at->angle.value_or(0.0) + t.rotate;
-                        a.at->angle = angle == 0.0 ? Opt<double>{} : Opt<double>{angle};
+                        a.at->angle = angle == 0.0 ? std::optional<double>{} : std::optional<double>{angle};
                     }
                 };
                 for (auto& item : f.items) {
@@ -490,7 +490,8 @@ namespace kicad::detail::pcb {
                 uuid(l, f.uuid);
                 if (f.transform) {
                     l.add(placement(Placement{
-                        f.transform->translate.x, f.transform->translate.y, f.transform->rotate == 0.0 ? Opt<double>{} : Opt<double>{f.transform->rotate}}));
+                        f.transform->translate.x, f.transform->translate.y,
+                        f.transform->rotate == 0.0 ? std::optional<double>{} : std::optional<double>{f.transform->rotate}}));
                 }
                 opt_bool(l, "locked", f.locked);
                 opt_bool(l, "placed", f.placed);
@@ -596,7 +597,7 @@ namespace kicad::detail::pcb {
             }
 
             /// The inherited value (-1) is not written.
-            static void zone_connect(List& l, const Opt<std::int64_t>& v) {
+            static void zone_connect(List& l, const std::optional<std::int64_t>& v) {
                 if (v && *v != -1) {
                     opt_integer(l, "zone_connect", v);
                 }
@@ -779,7 +780,7 @@ namespace kicad::detail::pcb {
                     referenced.insert(group->members.begin(), group->members.end());
                 }
             }
-            const auto strip = [&referenced](Opt<Uuid>& uuid) {
+            const auto strip = [&referenced](std::optional<Uuid>& uuid) {
                 if (uuid && !referenced.contains(*uuid)) {
                     uuid.reset();
                 }

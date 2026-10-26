@@ -61,7 +61,7 @@ namespace kicad {
     /// 20200827.
     struct LegacyHost {
         std::string name;
-        Opt<std::string> version;
+        std::optional<std::string> version;
 
         friend bool operator==(const LegacyHost&, const LegacyHost&) = default;
     };
@@ -80,11 +80,11 @@ namespace kicad {
         /// writing always declares sym_versions::current).
         std::int64_t version = sym_versions::current;
         /// Written as `kicad_rw` (with this library's version) when unset.
-        Opt<std::string> generator;
-        Opt<std::string> generator_version;
+        std::optional<std::string> generator;
+        std::optional<std::string> generator_version;
         /// The historical `host` record, as read.  It is not written: the current
         /// format identifies the producer with `generator`.
-        Opt<LegacyHost> host;
+        std::optional<LegacyHost> host;
         /// Symbols in file order (a parent precedes every symbol extending it).
         /// Names must be unique.
         std::vector<SymbolLibraryEntry> symbols;

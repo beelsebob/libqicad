@@ -108,7 +108,7 @@ namespace kicad {
         /// has no net table to resolve it (`name` is then empty).  It has no
         /// current representation: a library write omits it with the other net
         /// assignments, and any other write refuses it.
-        Opt<std::int64_t> code = std::nullopt;
+        std::optional<std::int64_t> code = std::nullopt;
 
         friend bool operator==(const NetRef&, const NetRef&) = default;
     };
@@ -123,7 +123,7 @@ namespace kicad {
 
     /// `(fill TYPE ...)`.  Newer fill settings are kept in `extra`.
     struct Fill {
-        Opt<FillType> type;
+        std::optional<FillType> type;
         Extra extra;
 
         friend bool operator==(const Fill&, const Fill&) = default;
@@ -135,13 +135,13 @@ namespace kicad {
 
     /// Members shared by footprint text records and footprint properties.
     struct TextAttributes {
-        Opt<Placement> at;
-        Opt<std::string> layer;
-        Opt<Effects> effects;
-        Opt<Uuid> uuid;
-        Opt<bool> hide;
-        Opt<bool> locked;
-        Opt<bool> unlocked;  ///< Keep-upright control; not the inverse of `locked`.
+        std::optional<Placement> at;
+        std::optional<std::string> layer;
+        std::optional<Effects> effects;
+        std::optional<Uuid> uuid;
+        std::optional<bool> hide;
+        std::optional<bool> locked;
+        std::optional<bool> unlocked;  ///< Keep-upright control; not the inverse of `locked`.
 
         friend bool operator==(const TextAttributes&, const TextAttributes&) = default;
     };
@@ -195,23 +195,23 @@ namespace kicad {
     ///   EllipseArc: as Ellipse plus start_angle and end_angle
     struct Graphic {
         GraphicShape shape = GraphicShape::Line;
-        Opt<Point> start;
-        Opt<Point> mid;
-        Opt<Point> end;
-        Opt<Point> center;
-        Opt<double> radius;
-        Opt<std::vector<PathElement>> pts;
-        Opt<double> major_radius;
-        Opt<double> minor_radius;
-        Opt<double> rotation_angle;
-        Opt<double> start_angle;
-        Opt<double> end_angle;
-        Opt<std::string> layer;
-        Opt<Stroke> stroke;
-        Opt<Fill> fill;
-        Opt<NetRef> net;
-        Opt<Uuid> uuid;
-        Opt<bool> locked;
+        std::optional<Point> start;
+        std::optional<Point> mid;
+        std::optional<Point> end;
+        std::optional<Point> center;
+        std::optional<double> radius;
+        std::optional<std::vector<PathElement>> pts;
+        std::optional<double> major_radius;
+        std::optional<double> minor_radius;
+        std::optional<double> rotation_angle;
+        std::optional<double> start_angle;
+        std::optional<double> end_angle;
+        std::optional<std::string> layer;
+        std::optional<Stroke> stroke;
+        std::optional<Fill> fill;
+        std::optional<NetRef> net;
+        std::optional<Uuid> uuid;
+        std::optional<bool> locked;
         Extra extra;
 
         friend bool operator==(const Graphic&, const Graphic&) = default;
@@ -251,10 +251,10 @@ namespace kicad {
     /// `(drill DIAMETER [(offset X Y)])` or `(drill oval WIDTH HEIGHT [(offset X Y)])`
     struct Drill {
         bool oval = false;
-        Opt<double> diameter;  ///< Round hole.
-        Opt<double> width;     ///< Oval hole.
-        Opt<double> height;    ///< Oval hole.
-        Opt<Point> offset;
+        std::optional<double> diameter;  ///< Round hole.
+        std::optional<double> width;     ///< Oval hole.
+        std::optional<double> height;    ///< Oval hole.
+        std::optional<Point> offset;
         Extra extra;
 
         friend bool operator==(const Drill&, const Drill&) = default;
@@ -263,9 +263,9 @@ namespace kicad {
     /// `(backdrill (size DIAMETER) (layers START END))`, and the same layout for
     /// `tertiary_drill`.
     struct LayerSpanDrill {
-        Opt<double> size;
-        Opt<std::string> start_layer;
-        Opt<std::string> end_layer;
+        std::optional<double> size;
+        std::optional<std::string> start_layer;
+        std::optional<std::string> end_layer;
         Extra extra;
 
         friend bool operator==(const LayerSpanDrill&, const LayerSpanDrill&) = default;
@@ -280,9 +280,9 @@ namespace kicad {
     /// same layout for `back_post_machining`.
     struct PostMachining {
         PostMachiningKind kind = PostMachiningKind::Counterbore;
-        Opt<double> size;
-        Opt<double> depth;
-        Opt<double> angle;
+        std::optional<double> size;
+        std::optional<double> depth;
+        std::optional<double> angle;
         Extra extra;
 
         friend bool operator==(const PostMachining&, const PostMachining&) = default;
@@ -303,48 +303,48 @@ namespace kicad {
         std::string number;
         PadType type = PadType::Smd;
         PadShape shape = PadShape::Rect;
-        Opt<Placement> at;
-        Opt<Size> size;
-        Opt<Drill> drill;
-        Opt<StringList> layers;
-        Opt<NetRef> net;
-        Opt<std::string> pinfunction;
-        Opt<std::string> pintype;
-        Opt<double> roundrect_rratio;
-        Opt<double> chamfer_ratio;
-        Opt<ChamferCorners> chamfer;
-        Opt<Point> rect_delta;  ///< `(rect_delta DX DY)`
-        Opt<double> die_length;
-        Opt<double> die_delay;  ///< Picoseconds.
+        std::optional<Placement> at;
+        std::optional<Size> size;
+        std::optional<Drill> drill;
+        std::optional<StringList> layers;
+        std::optional<NetRef> net;
+        std::optional<std::string> pinfunction;
+        std::optional<std::string> pintype;
+        std::optional<double> roundrect_rratio;
+        std::optional<double> chamfer_ratio;
+        std::optional<ChamferCorners> chamfer;
+        std::optional<Point> rect_delta;  ///< `(rect_delta DX DY)`
+        std::optional<double> die_length;
+        std::optional<double> die_delay;  ///< Picoseconds.
         /// A `die_delay` read from a file before pcb_versions::die_delay_time,
         /// where it is a length in millimetres.  There is no lossless conversion
         /// to picoseconds, so a pad holding one cannot be written.
-        Opt<double> legacy_die_delay_length;
-        Opt<double> clearance;
-        Opt<double> solder_mask_margin;
-        Opt<double> solder_paste_margin;
-        Opt<double> solder_paste_margin_ratio;
+        std::optional<double> legacy_die_delay_length;
+        std::optional<double> clearance;
+        std::optional<double> solder_mask_margin;
+        std::optional<double> solder_paste_margin;
+        std::optional<double> solder_paste_margin_ratio;
         /// -1 inherited, 0 none, 1 thermal, 2 solid, 3 through-hole-only thermal.
         /// Other values are refused by strict reading and writing; -1 is not
         /// written.
-        Opt<std::int64_t> zone_connect;
-        Opt<StringList> zone_layer_connections;
+        std::optional<std::int64_t> zone_connect;
+        std::optional<StringList> zone_layer_connections;
         /// `thermal_bridge_width`; `thermal_width` is read as its legacy spelling.
-        Opt<double> thermal_bridge_width;
-        Opt<double> thermal_bridge_angle;
-        Opt<double> thermal_gap;
-        Opt<bool> remove_unused_layers;
-        Opt<bool> keep_end_layers;
-        Opt<LayerSpanDrill> backdrill;
-        Opt<LayerSpanDrill> tertiary_drill;
-        Opt<PostMachining> front_post_machining;
-        Opt<PostMachining> back_post_machining;
-        Opt<bool> locked;
-        Opt<Uuid> uuid;
-        Opt<PadProperty> property;
+        std::optional<double> thermal_bridge_width;
+        std::optional<double> thermal_bridge_angle;
+        std::optional<double> thermal_gap;
+        std::optional<bool> remove_unused_layers;
+        std::optional<bool> keep_end_layers;
+        std::optional<LayerSpanDrill> backdrill;
+        std::optional<LayerSpanDrill> tertiary_drill;
+        std::optional<PostMachining> front_post_machining;
+        std::optional<PostMachining> back_post_machining;
+        std::optional<bool> locked;
+        std::optional<Uuid> uuid;
+        std::optional<PadProperty> property;
         CustomProperties custom_properties;
-        Opt<sexpr::List> primitives;  ///< Custom-pad primitives, kept verbatim.
-        Opt<sexpr::List> padstack;    ///< Padstack details, kept verbatim.
+        std::optional<sexpr::List> primitives;  ///< Custom-pad primitives, kept verbatim.
+        std::optional<sexpr::List> padstack;    ///< Padstack details, kept verbatim.
         Extra extra;
 
         friend bool operator==(const Pad&, const Pad&) = default;
@@ -376,8 +376,8 @@ namespace kicad {
 
     /// `(connect_pads [MODE] [(clearance X)])`
     struct ZoneConnectPads {
-        Opt<PadConnection> mode;
-        Opt<double> clearance;
+        std::optional<PadConnection> mode;
+        std::optional<double> clearance;
         Extra extra;
 
         friend bool operator==(const ZoneConnectPads&, const ZoneConnectPads&) = default;
@@ -392,8 +392,8 @@ namespace kicad {
 
     /// Zone `(fill [yes] [(mode MODE)] TUNING ...)`; tuning members are in `extra`.
     struct ZoneFill {
-        Opt<bool> filled;
-        Opt<ZoneFillMode> mode;
+        std::optional<bool> filled;
+        std::optional<ZoneFillMode> mode;
         Extra extra;
 
         friend bool operator==(const ZoneFill&, const ZoneFill&) = default;
@@ -406,11 +406,11 @@ namespace kicad {
 
     /// `(keepout (tracks RULE) (vias RULE) (copperpour RULE) (pads RULE) (footprints RULE))`
     struct ZoneKeepout {
-        Opt<KeepoutRule> tracks;
-        Opt<KeepoutRule> vias;
-        Opt<KeepoutRule> copperpour;
-        Opt<KeepoutRule> pads;
-        Opt<KeepoutRule> footprints;
+        std::optional<KeepoutRule> tracks;
+        std::optional<KeepoutRule> vias;
+        std::optional<KeepoutRule> copperpour;
+        std::optional<KeepoutRule> pads;
+        std::optional<KeepoutRule> footprints;
         Extra extra;
 
         friend bool operator==(const ZoneKeepout&, const ZoneKeepout&) = default;
@@ -426,8 +426,8 @@ namespace kicad {
 
     /// `(filled_polygon [(layer L)] [(island BOOL)] (pts ...))`: cached fill.
     struct FilledPolygon {
-        Opt<std::string> layer;
-        Opt<bool> island;
+        std::optional<std::string> layer;
+        std::optional<bool> island;
         std::vector<PathElement> pts;
         Extra extra;
 
@@ -435,18 +435,18 @@ namespace kicad {
     };
 
     struct Zone {
-        Opt<NetRef> net;
+        std::optional<NetRef> net;
         /// Written as `(layer L)` when there is one layer, else `(layers ...)`.
-        Opt<StringList> layers;
-        Opt<std::string> name;
-        Opt<Uuid> uuid;
-        Opt<ZoneHatch> hatch;
-        Opt<std::int64_t> priority;
-        Opt<ZoneConnectPads> connect_pads;
-        Opt<double> min_thickness;
-        Opt<ZoneFill> fill;
-        Opt<ZoneKeepout> keepout;
-        Opt<bool> locked;
+        std::optional<StringList> layers;
+        std::optional<std::string> name;
+        std::optional<Uuid> uuid;
+        std::optional<ZoneHatch> hatch;
+        std::optional<std::int64_t> priority;
+        std::optional<ZoneConnectPads> connect_pads;
+        std::optional<double> min_thickness;
+        std::optional<ZoneFill> fill;
+        std::optional<ZoneKeepout> keepout;
+        std::optional<bool> locked;
         std::vector<ZonePolygon> polygons;
         /// Cached fill results.  Clear these when changing the outline.
         std::vector<FilledPolygon> filled_polygons;
@@ -463,11 +463,11 @@ namespace kicad {
     struct Segment {
         Point start;
         Point end;
-        Opt<double> width;
-        Opt<std::string> layer;
-        Opt<NetRef> net;
-        Opt<Uuid> uuid;
-        Opt<bool> locked;
+        std::optional<double> width;
+        std::optional<std::string> layer;
+        std::optional<NetRef> net;
+        std::optional<Uuid> uuid;
+        std::optional<bool> locked;
         Extra extra;
 
         friend bool operator==(const Segment&, const Segment&) = default;
@@ -478,11 +478,11 @@ namespace kicad {
         Point start;
         Point mid;
         Point end;
-        Opt<double> width;
-        Opt<std::string> layer;
-        Opt<NetRef> net;
-        Opt<Uuid> uuid;
-        Opt<bool> locked;
+        std::optional<double> width;
+        std::optional<std::string> layer;
+        std::optional<NetRef> net;
+        std::optional<Uuid> uuid;
+        std::optional<bool> locked;
         Extra extra;
 
         friend bool operator==(const TrackArc&, const TrackArc&) = default;
@@ -506,16 +506,16 @@ namespace kicad {
     struct Via {
         ViaType type = ViaType::Through;
         Point at;
-        Opt<double> size;   ///< Diameter.
-        Opt<double> drill;  ///< Diameter.
-        Opt<ViaLayers> layers;
-        Opt<NetRef> net;
-        Opt<Uuid> uuid;
-        Opt<bool> locked;
-        Opt<bool> free;
-        Opt<bool> remove_unused_layers;
-        Opt<bool> keep_end_layers;
-        Opt<bool> start_end_only;
+        std::optional<double> size;   ///< Diameter.
+        std::optional<double> drill;  ///< Diameter.
+        std::optional<ViaLayers> layers;
+        std::optional<NetRef> net;
+        std::optional<Uuid> uuid;
+        std::optional<bool> locked;
+        std::optional<bool> free;
+        std::optional<bool> remove_unused_layers;
+        std::optional<bool> keep_end_layers;
+        std::optional<bool> start_end_only;
         Extra extra;  ///< Padstack, protection and other members.
 
         friend bool operator==(const Via&, const Via&) = default;
@@ -549,11 +549,11 @@ namespace kicad {
     /// A legacy `(at (xyz ...))` offset in inches is read into `offset` in mm.
     struct Model3D {
         std::string path;
-        Opt<bool> hide;
-        Opt<double> opacity;
-        Opt<Vector3> offset;
-        Opt<Vector3> scale;
-        Opt<Vector3> rotate;
+        std::optional<bool> hide;
+        std::optional<double> opacity;
+        std::optional<Vector3> offset;
+        std::optional<Vector3> scale;
+        std::optional<Vector3> rotate;
         Extra extra;
 
         friend bool operator==(const Model3D&, const Model3D&) = default;
@@ -572,9 +572,9 @@ namespace kicad {
     /// [(exclude_from_pos_files BOOL)] (field ...) ...)`
     struct FootprintVariant {
         std::string name;
-        Opt<bool> dnp;
-        Opt<bool> exclude_from_bom;
-        Opt<bool> exclude_from_pos_files;
+        std::optional<bool> dnp;
+        std::optional<bool> exclude_from_bom;
+        std::optional<bool> exclude_from_pos_files;
         std::vector<VariantField> fields;
         Extra extra;
 
@@ -594,9 +594,9 @@ namespace kicad {
     /// [(custom_property ...)] ...)`, on a board or in a footprint.
     struct ReferencePoint {
         Point at;
-        Opt<double> size;
-        Opt<std::string> layer;
-        Opt<Uuid> uuid;
+        std::optional<double> size;
+        std::optional<std::string> layer;
+        std::optional<Uuid> uuid;
         CustomProperties custom_properties;
         Extra extra;
 
@@ -611,40 +611,40 @@ namespace kicad {
     /// `(footprint LIB-ID MEMBER ...)`; `module` is accepted as the legacy name.
     struct Footprint {
         std::string lib_id;
-        Opt<std::int64_t> version;
-        Opt<std::string> generator;
-        Opt<std::string> generator_version;
-        Opt<std::string> layer;
-        Opt<Uuid> uuid;
-        Opt<FootprintTransform> transform;
-        Opt<bool> locked;
-        Opt<bool> placed;
-        Opt<std::string> descr;
-        Opt<std::string> tags;
-        Opt<std::string> path;
-        Opt<std::string> sheetname;
-        Opt<std::string> sheetfile;
+        std::optional<std::int64_t> version;
+        std::optional<std::string> generator;
+        std::optional<std::string> generator_version;
+        std::optional<std::string> layer;
+        std::optional<Uuid> uuid;
+        std::optional<FootprintTransform> transform;
+        std::optional<bool> locked;
+        std::optional<bool> placed;
+        std::optional<std::string> descr;
+        std::optional<std::string> tags;
+        std::optional<std::string> path;
+        std::optional<std::string> sheetname;
+        std::optional<std::string> sheetfile;
         /// `(attr ...)` atoms, unknown ones included.  The legacy `virtual` is
         /// read as `exclude_from_pos_files` and `exclude_from_bom`.
-        Opt<StringList> attributes;
-        Opt<StringList> private_layers;
-        Opt<double> height;
-        Opt<StringList> net_tie_pad_groups;
-        Opt<bool> duplicate_pad_numbers_are_jumpers;
+        std::optional<StringList> attributes;
+        std::optional<StringList> private_layers;
+        std::optional<double> height;
+        std::optional<StringList> net_tie_pad_groups;
+        std::optional<bool> duplicate_pad_numbers_are_jumpers;
         /// `(jumper_pad_groups (PAD-NUMBER ...) ...)`
-        Opt<std::vector<StringList>> jumper_pad_groups;
-        Opt<double> solder_mask_margin;
-        Opt<double> solder_paste_margin;
-        Opt<double> solder_paste_margin_ratio;
-        Opt<double> clearance;
-        Opt<std::int64_t> zone_connect;  ///< As for Pad::zone_connect.
+        std::optional<std::vector<StringList>> jumper_pad_groups;
+        std::optional<double> solder_mask_margin;
+        std::optional<double> solder_paste_margin;
+        std::optional<double> solder_paste_margin_ratio;
+        std::optional<double> clearance;
+        std::optional<std::int64_t> zone_connect;  ///< As for Pad::zone_connect.
         /// `(component_classes (class NAME) ...)`
-        Opt<StringList> component_classes;
-        Opt<bool> embedded_fonts;
+        std::optional<StringList> component_classes;
+        std::optional<bool> embedded_fonts;
         /// `(stackup (layer NAME) ...)`: the inner-layer treatment.
-        Opt<StringList> stackup;
+        std::optional<StringList> stackup;
         /// `(units (unit ...) ...)`
-        Opt<std::vector<FootprintUnit>> units;
+        std::optional<std::vector<FootprintUnit>> units;
         CustomProperties custom_properties;
         std::vector<FootprintItem> items;
         /// Set when the footprint was read in the legacy `at` frame with children
@@ -653,7 +653,7 @@ namespace kicad {
         /// `arc`): those are kept as read, expressed under this placement.  The footprint can then only be
         /// written with this same placement (as `at`), not moved, nor written
         /// into a library without it unless it is the identity.
-        Opt<FootprintTransform> unresolved_frame;
+        std::optional<FootprintTransform> unresolved_frame;
 
         friend bool operator==(const Footprint&, const Footprint&) = default;
     };
@@ -714,14 +714,14 @@ namespace kicad {
         std::string name;  ///< Canonical name: the stable identity.
         LayerType type = LayerType::Signal;
         bool hidden = false;
-        Opt<std::string> display_name;
+        std::optional<std::string> display_name;
 
         friend bool operator==(const LayerDefinition&, const LayerDefinition&) = default;
     };
 
     struct GeneralSettings {
-        Opt<double> thickness;
-        Opt<bool> legacy_teardrops;
+        std::optional<double> thickness;
+        std::optional<bool> legacy_teardrops;
         Extra extra;
 
         friend bool operator==(const GeneralSettings&, const GeneralSettings&) = default;
@@ -754,13 +754,13 @@ namespace kicad {
         /// content is held version-independently, and writing always declares
         /// pcb_versions::current).
         std::int64_t version = pcb_versions::current;
-        Opt<std::string> generator;
-        Opt<std::string> generator_version;
-        Opt<GeneralSettings> general;
-        Opt<Paper> paper;
-        Opt<TitleBlock> title_block;
-        Opt<std::vector<LayerDefinition>> layers;
-        Opt<sexpr::List> setup;  ///< Fabrication settings and stackup, kept verbatim.
+        std::optional<std::string> generator;
+        std::optional<std::string> generator_version;
+        std::optional<GeneralSettings> general;
+        std::optional<Paper> paper;
+        std::optional<TitleBlock> title_block;
+        std::optional<std::vector<LayerDefinition>> layers;
+        std::optional<sexpr::List> setup;  ///< Fabrication settings and stackup, kept verbatim.
         std::vector<BoardProperty> properties;
         std::vector<NetDefinition> nets;  ///< Codes must be unique.
         std::vector<BoardItem> items;

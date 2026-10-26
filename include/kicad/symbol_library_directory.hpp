@@ -76,7 +76,7 @@ namespace kicad {
         /// Set when the member was read (a copy of the document as read), unset
         /// for a new one.  Writing leaves a member's file alone while `library`
         /// still equals the source's and the file to write is the source file.
-        Opt<SymbolLibraryMemberSource> source;
+        std::optional<SymbolLibraryMemberSource> source;
 
         /// Whether writing into `directory` would leave this member's file alone.
         [[nodiscard]] bool unchanged_in(const std::filesystem::path& directory) const;

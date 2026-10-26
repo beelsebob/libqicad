@@ -97,7 +97,7 @@ namespace kicad::detail::pcb {
         /// `(zone_connect N)`: -1 inherited, 0 none, 1 thermal, 2 solid, 3
         /// through-hole-only thermal.  Another integer is refused (and kept
         /// verbatim in lenient mode).
-        void zone_connection(Ctx& c, Members& m, Opt<std::int64_t>& out) {
+        void zone_connection(Ctx& c, Members& m, std::optional<std::int64_t>& out) {
             m.on("zone_connect", [&c, &out](const List& l, const std::string& path) {
                 const auto v = single_integer(c, l, path);
                 if (!v) {
@@ -118,8 +118,8 @@ namespace kicad::detail::pcb {
         /// A member given under its legacy and its current spelling: the later one
         /// in the file is used.  Values that decode differently are reported.
         template <class T>
-        void settle_spellings(Ctx& c, const List& l, const std::string& path, std::string_view legacy, std::string_view current, const Opt<T>& legacy_value,
-                              const Opt<T>& current_value, Opt<T>& out, bool agree) {
+        void settle_spellings(Ctx& c, const List& l, const std::string& path, std::string_view legacy, std::string_view current,
+                              const std::optional<T>& legacy_value, const std::optional<T>& current_value, std::optional<T>& out, bool agree) {
             if (!legacy_value || !current_value) {
                 out = legacy_value ? legacy_value : current_value;
                 return;
@@ -206,7 +206,7 @@ namespace kicad::detail::pcb {
             Graphic g;
             g.shape = shape;
             Members m(c, l, path);
-            const auto point_member = [&](std::string name, Opt<Point>& out) {
+            const auto point_member = [&](std::string name, std::optional<Point>& out) {
                 m.on(std::move(name), [&c, &out](const List& p, const std::string& at) {
                     out = point(c, p, at);
                     return out.has_value();
@@ -456,15 +456,15 @@ namespace kicad::detail::pcb {
             m.number("solder_paste_margin_ratio", p.solder_paste_margin_ratio);
             zone_connection(c, m, p.zone_connect);
             m.strings("zone_layer_connections", p.zone_layer_connections);
-            Opt<double> bridge_width;
-            Opt<double> legacy_width;
+            std::optional<double> bridge_width;
+            std::optional<double> legacy_width;
             m.number("thermal_bridge_width", bridge_width);
             m.number("thermal_width", legacy_width);  // legacy spelling of the same setting
             m.number("thermal_bridge_angle", p.thermal_bridge_angle);
             m.number("thermal_gap", p.thermal_gap);
             m.boolean("remove_unused_layers", p.remove_unused_layers, /*legacy=*/true);
             m.boolean("keep_end_layers", p.keep_end_layers, /*legacy=*/true);
-            const auto drill_span = [&](std::string name, Opt<LayerSpanDrill>& out) {
+            const auto drill_span = [&](std::string name, std::optional<LayerSpanDrill>& out) {
                 m.on(std::move(name), [&c, &out](const List& v, const std::string& at) {
                     out = layer_span_drill(c, v, at);
                     return out.has_value();
@@ -472,7 +472,7 @@ namespace kicad::detail::pcb {
             };
             drill_span("backdrill", p.backdrill);
             drill_span("tertiary_drill", p.tertiary_drill);
-            const auto machining = [&](std::string name, Opt<PostMachining>& out) {
+            const auto machining = [&](std::string name, std::optional<PostMachining>& out) {
                 m.on(std::move(name), [&c, &out](const List& v, const std::string& at) {
                     out = post_machining(c, v, at);
                     return out.has_value();
@@ -571,7 +571,7 @@ namespace kicad::detail::pcb {
         std::optional<ZoneKeepout> keepout(Ctx& c, const List& l, const std::string& path) {
             ZoneKeepout k;
             Members m(c, l, path);
-            const auto rule = [&](std::string name, Opt<KeepoutRule>& out) {
+            const auto rule = [&](std::string name, std::optional<KeepoutRule>& out) {
                 m.on(std::move(name), [&c, &out](const List& r, const std::string& at) {
                     if (!arity(c, r, at, 1, 1)) {
                         return false;
@@ -931,8 +931,8 @@ namespace kicad::detail::pcb {
 
         std::optional<FootprintUnit> footprint_unit(Ctx& c, const List& l, const std::string& path) {
             FootprintUnit u;
-            Opt<std::string> name;
-            Opt<StringList> pins;
+            std::optional<std::string> name;
+            std::optional<StringList> pins;
             Members m(c, l, path);
             m.string("name", name);
             m.strings("pins", pins);
@@ -1100,7 +1100,7 @@ namespace kicad::detail::pcb {
             Members m(c, l, path);
             m.boolean("hide", model.hide, /*legacy=*/true);
             m.number("opacity", model.opacity);
-            const auto vector = [&](std::string name, Opt<Vector3>& out) {
+            const auto vector = [&](std::string name, std::optional<Vector3>& out) {
                 m.on(std::move(name), [&c, &out](const List& v, const std::string& at) {
                     out = model_vector(c, v, at);
                     return out.has_value();
@@ -1110,7 +1110,7 @@ namespace kicad::detail::pcb {
             vector("scale", model.scale);
             vector("rotate", model.rotate);
             // Legacy offset, in inches.
-            Opt<Vector3> legacy_offset;
+            std::optional<Vector3> legacy_offset;
             vector("at", legacy_offset);
             m.run(1, model.extra);
             if (m.valid() && legacy_offset) {
@@ -1122,7 +1122,7 @@ namespace kicad::detail::pcb {
                 for (std::size_t i = 0; i < 3; ++i) {
                     mm[i] = inches_to_mm(*decimal(xyz("at")[i].atom().value));
                 }
-                const Opt<Vector3> legacy_mm = Vector3{to_double(mm[0]), to_double(mm[1]), to_double(mm[2])};
+                const std::optional<Vector3> legacy_mm = Vector3{to_double(mm[0]), to_double(mm[1]), to_double(mm[2])};
                 bool agree = false;
                 if (model.offset) {
                     const auto offset = xyz("offset");
@@ -1138,8 +1138,8 @@ namespace kicad::detail::pcb {
 
         std::optional<VariantField> variant_field(Ctx& c, const List& l, const std::string& path) {
             VariantField f;
-            Opt<std::string> name;
-            Opt<std::string> value;
+            std::optional<std::string> name;
+            std::optional<std::string> value;
             Members m(c, l, path);
             m.string("name", name);
             m.string("value", value);
@@ -1156,7 +1156,7 @@ namespace kicad::detail::pcb {
 
         std::optional<FootprintVariant> footprint_variant(Ctx& c, const List& l, const std::string& path) {
             FootprintVariant v;
-            Opt<std::string> name;
+            std::optional<std::string> name;
             Members m(c, l, path);
             m.string("name", name);
             m.boolean("dnp", v.dnp, /*legacy=*/false);

@@ -68,8 +68,8 @@ namespace kicad {
 
     /// `(fill [(type TYPE)] [(color R G B A)])`.  A missing type means none.
     struct SchFill {
-        Opt<SchFillType> type;
-        Opt<Color> color;
+        std::optional<SchFillType> type;
+        std::optional<Color> color;
         Extra extra;
 
         friend bool operator==(const SchFill&, const SchFill&) = default;
@@ -82,10 +82,10 @@ namespace kicad {
         std::string name;
         std::string value;
         Placement at;  ///< Required, with an angle.
-        Opt<bool> hide;
-        Opt<bool> show_name;
-        Opt<bool> do_not_autoplace;
-        Opt<Effects> effects;
+        std::optional<bool> hide;
+        std::optional<bool> show_name;
+        std::optional<bool> do_not_autoplace;
+        std::optional<Effects> effects;
         CustomProperties custom_properties;
         Extra extra;
 
@@ -107,9 +107,9 @@ namespace kicad {
     /// `(start_shape|end_shape STYLE [(length L)] [(width W)] [(stroke ...)])`
     struct LineEnding {
         LineEndingStyle style = LineEndingStyle::None;
-        Opt<double> length;
-        Opt<double> width;
-        Opt<Stroke> stroke;
+        std::optional<double> length;
+        std::optional<double> width;
+        std::optional<Stroke> stroke;
         Extra extra;
 
         friend bool operator==(const LineEnding&, const LineEnding&) = default;
@@ -135,23 +135,23 @@ namespace kicad {
         SchShape shape = SchShape::Polyline;
         /// `(SHAPE private ...)`: library-internal artwork (symbol libraries).
         bool is_private = false;
-        Opt<std::vector<PathElement>> pts;
-        Opt<Point> start;
-        Opt<Point> mid;
-        Opt<Point> end;
-        Opt<Point> center;
-        Opt<double> radius;
-        Opt<double> major_radius;
-        Opt<double> minor_radius;
-        Opt<double> rotation_angle;
-        Opt<double> start_angle;
-        Opt<double> end_angle;
-        Opt<Stroke> stroke;
-        Opt<SchFill> fill;
-        Opt<LineEnding> start_shape;
-        Opt<LineEnding> end_shape;
-        Opt<Uuid> uuid;
-        Opt<bool> locked;
+        std::optional<std::vector<PathElement>> pts;
+        std::optional<Point> start;
+        std::optional<Point> mid;
+        std::optional<Point> end;
+        std::optional<Point> center;
+        std::optional<double> radius;
+        std::optional<double> major_radius;
+        std::optional<double> minor_radius;
+        std::optional<double> rotation_angle;
+        std::optional<double> start_angle;
+        std::optional<double> end_angle;
+        std::optional<Stroke> stroke;
+        std::optional<SchFill> fill;
+        std::optional<LineEnding> start_shape;
+        std::optional<LineEnding> end_shape;
+        std::optional<Uuid> uuid;
+        std::optional<bool> locked;
         CustomProperties custom_properties;
         Extra extra;
 
@@ -167,9 +167,9 @@ namespace kicad {
     struct SchWire {
         bool bus = false;
         std::vector<PathElement> pts;
-        Opt<Stroke> stroke;
-        Opt<Uuid> uuid;
-        Opt<bool> locked;
+        std::optional<Stroke> stroke;
+        std::optional<Uuid> uuid;
+        std::optional<bool> locked;
         CustomProperties custom_properties;
         Extra extra;
 
@@ -178,10 +178,10 @@ namespace kicad {
 
     struct SchJunction {
         Placement at;
-        Opt<double> diameter;
-        Opt<Color> color;
-        Opt<Uuid> uuid;
-        Opt<bool> locked;
+        std::optional<double> diameter;
+        std::optional<Color> color;
+        std::optional<Uuid> uuid;
+        std::optional<bool> locked;
         CustomProperties custom_properties;
         Extra extra;
 
@@ -190,8 +190,8 @@ namespace kicad {
 
     struct SchNoConnect {
         Placement at;
-        Opt<Uuid> uuid;
-        Opt<bool> locked;
+        std::optional<Uuid> uuid;
+        std::optional<bool> locked;
         CustomProperties custom_properties;
         Extra extra;
 
@@ -201,10 +201,10 @@ namespace kicad {
     /// `(bus_entry (at X Y) (size DX DY) ...)`: `size` is a signed displacement.
     struct SchBusEntry {
         Placement at;
-        Opt<Point> size;
-        Opt<Stroke> stroke;
-        Opt<Uuid> uuid;
-        Opt<bool> locked;
+        std::optional<Point> size;
+        std::optional<Stroke> stroke;
+        std::optional<Uuid> uuid;
+        std::optional<bool> locked;
         CustomProperties custom_properties;
         Extra extra;
 
@@ -248,15 +248,15 @@ namespace kicad {
         /// `(text private "TEXT" ...)`: library-internal artwork (symbol libraries).
         bool is_private = false;
         std::string text;
-        Opt<bool> exclude_from_sim;  ///< `text`
-        Placement at;                ///< Required, with an angle.
-        Opt<LabelShape> shape;       ///< Required for global, hierarchical, directive labels.
-        Opt<double> length;          ///< Directive labels.
-        Opt<bool> fields_autoplaced;
-        Opt<Effects> effects;
-        Opt<Uuid> uuid;
+        std::optional<bool> exclude_from_sim;  ///< `text`
+        Placement at;                          ///< Required, with an angle.
+        std::optional<LabelShape> shape;       ///< Required for global, hierarchical, directive labels.
+        std::optional<double> length;          ///< Directive labels.
+        std::optional<bool> fields_autoplaced;
+        std::optional<Effects> effects;
+        std::optional<Uuid> uuid;
         std::vector<SchProperty> properties;  ///< Label fields.
-        Opt<bool> locked;
+        std::optional<bool> locked;
         CustomProperties custom_properties;
         Extra extra;
 
@@ -280,15 +280,15 @@ namespace kicad {
         /// `(text_box private "TEXT" ...)`: library-internal artwork (symbol libraries).
         bool is_private = false;
         std::string text;
-        Opt<bool> exclude_from_sim;
+        std::optional<bool> exclude_from_sim;
         Placement at;
         Size size;
-        Opt<Margins> margins;
-        Opt<Stroke> stroke;
-        Opt<SchFill> fill;
-        Opt<Effects> effects;
-        Opt<Uuid> uuid;
-        Opt<bool> locked;
+        std::optional<Margins> margins;
+        std::optional<Stroke> stroke;
+        std::optional<SchFill> fill;
+        std::optional<Effects> effects;
+        std::optional<Uuid> uuid;
+        std::optional<bool> locked;
         CustomProperties custom_properties;
         Extra extra;
 
@@ -305,14 +305,14 @@ namespace kicad {
 
     struct SchTableCell {
         std::string text;
-        Opt<bool> exclude_from_sim;
+        std::optional<bool> exclude_from_sim;
         Placement at;
         Size size;
-        Opt<Margins> margins;
-        Opt<CellSpan> span;
-        Opt<SchFill> fill;
-        Opt<Effects> effects;
-        Opt<Uuid> uuid;
+        std::optional<Margins> margins;
+        std::optional<CellSpan> span;
+        std::optional<SchFill> fill;
+        std::optional<Effects> effects;
+        std::optional<Uuid> uuid;
         Extra extra;
 
         friend bool operator==(const SchTableCell&, const SchTableCell&) = default;
@@ -320,9 +320,9 @@ namespace kicad {
 
     /// `(border (external yes|no) (header yes|no) [(stroke ...)])`
     struct TableBorder {
-        Opt<bool> external;
-        Opt<bool> header;
-        Opt<Stroke> stroke;
+        std::optional<bool> external;
+        std::optional<bool> header;
+        std::optional<Stroke> stroke;
         Extra extra;
 
         friend bool operator==(const TableBorder&, const TableBorder&) = default;
@@ -330,23 +330,23 @@ namespace kicad {
 
     /// `(separators (rows yes|no) (cols yes|no) [(stroke ...)])`
     struct TableSeparators {
-        Opt<bool> rows;
-        Opt<bool> cols;
-        Opt<Stroke> stroke;
+        std::optional<bool> rows;
+        std::optional<bool> cols;
+        std::optional<Stroke> stroke;
         Extra extra;
 
         friend bool operator==(const TableSeparators&, const TableSeparators&) = default;
     };
 
     struct SchTable {
-        Opt<std::int64_t> column_count;
-        Opt<TableBorder> border;
-        Opt<TableSeparators> separators;
-        Opt<std::vector<double>> column_widths;
-        Opt<std::vector<double>> row_heights;
-        Opt<Uuid> uuid;
+        std::optional<std::int64_t> column_count;
+        std::optional<TableBorder> border;
+        std::optional<TableSeparators> separators;
+        std::optional<std::vector<double>> column_widths;
+        std::optional<std::vector<double>> row_heights;
+        std::optional<Uuid> uuid;
         std::vector<SchTableCell> cells;
-        Opt<bool> locked;
+        std::optional<bool> locked;
         CustomProperties custom_properties;
         Extra extra;
 
@@ -359,10 +359,10 @@ namespace kicad {
     /// an image neither can read keeps its stored scale.
     struct SchImage {
         Placement at;
-        Opt<double> scale;
-        Opt<Uuid> uuid;
+        std::optional<double> scale;
+        std::optional<Uuid> uuid;
         StringList data;  ///< Base64 chunks; concatenate before decoding.
-        Opt<bool> locked;
+        std::optional<bool> locked;
         CustomProperties custom_properties;
         Extra extra;
 
@@ -372,11 +372,11 @@ namespace kicad {
     /// `(rule_area FLAGS... [(locked yes)] (polyline ...) ...)`: exactly one
     /// polyline boundary, closed by semantics.
     struct SchRuleArea {
-        Opt<bool> exclude_from_sim;
-        Opt<bool> in_bom;
-        Opt<bool> on_board;
-        Opt<bool> dnp;
-        Opt<bool> locked;
+        std::optional<bool> exclude_from_sim;
+        std::optional<bool> in_bom;
+        std::optional<bool> on_board;
+        std::optional<bool> dnp;
+        std::optional<bool> locked;
         SchGraphic boundary;
         CustomProperties custom_properties;
         Extra extra;
@@ -404,11 +404,11 @@ namespace kicad {
     /// `(net_chain NAME (from ...) (to ...) [(net_class N)] [(color ...)] [(nets ...)])`
     struct NetChain {
         std::string name;
-        Opt<NetChainEnd> from;
-        Opt<NetChainEnd> to;
-        Opt<std::string> net_class;
-        Opt<Color> color;
-        Opt<StringList> nets;
+        std::optional<NetChainEnd> from;
+        std::optional<NetChainEnd> to;
+        std::optional<std::string> net_class;
+        std::optional<Color> color;
+        std::optional<StringList> nets;
         Extra extra;
 
         friend bool operator==(const NetChain&, const NetChain&) = default;
@@ -424,8 +424,8 @@ namespace kicad {
     /// meaning).
     struct SymbolInstance {
         std::string path;
-        Opt<std::string> reference;
-        Opt<std::int64_t> unit;
+        std::optional<std::string> reference;
+        std::optional<std::int64_t> unit;
         Extra extra;
 
         friend bool operator==(const SymbolInstance&, const SymbolInstance&) = default;
@@ -435,7 +435,7 @@ namespace kicad {
     /// `instances` and the root `sheet_instances`.
     struct SheetInstance {
         std::string path;
-        Opt<std::string> page;
+        std::optional<std::string> page;
         Extra extra;
 
         friend bool operator==(const SheetInstance&, const SheetInstance&) = default;
@@ -455,10 +455,10 @@ namespace kicad {
     /// the full instance path, ending in the placed symbol's UUID.
     struct LegacySymbolInstance {
         std::string path;
-        Opt<std::string> reference;
-        Opt<std::int64_t> unit;
-        Opt<std::string> value;
-        Opt<std::string> footprint;
+        std::optional<std::string> reference;
+        std::optional<std::int64_t> unit;
+        std::optional<std::string> value;
+        std::optional<std::string> footprint;
         Extra extra;
 
         friend bool operator==(const LegacySymbolInstance&, const LegacySymbolInstance&) = default;
@@ -480,8 +480,8 @@ namespace kicad {
     /// UUID is the placed pin's own identity (library pins have none).
     struct SchSymbolPin {
         std::string number;
-        Opt<Uuid> uuid;
-        Opt<std::string> alternate;
+        std::optional<Uuid> uuid;
+        std::optional<std::string> alternate;
 
         friend bool operator==(const SchSymbolPin&, const SchSymbolPin&) = default;
     };
@@ -489,22 +489,22 @@ namespace kicad {
     /// A placed symbol.  In current files `unit`, `body_style`, the five
     /// assembly flags and `uuid` are required; the angle must be cardinal.
     struct SchSymbol {
-        Opt<std::string> lib_name;
+        std::optional<std::string> lib_name;
         std::string lib_id;
         Placement at;
-        Opt<std::int64_t> unit;        ///< 0 selects common artwork.
-        Opt<std::int64_t> body_style;  ///< 1 is normal, 2 the De Morgan alternative when present.
-        Opt<Mirror> mirror;
-        Opt<bool> exclude_from_sim;
-        Opt<bool> in_bom;
-        Opt<bool> on_board;
-        Opt<bool> in_pos_files;
-        Opt<bool> dnp;
-        Opt<bool> fields_autoplaced;
-        Opt<Uuid> uuid;
+        std::optional<std::int64_t> unit;        ///< 0 selects common artwork.
+        std::optional<std::int64_t> body_style;  ///< 1 is normal, 2 the De Morgan alternative when present.
+        std::optional<Mirror> mirror;
+        std::optional<bool> exclude_from_sim;
+        std::optional<bool> in_bom;
+        std::optional<bool> on_board;
+        std::optional<bool> in_pos_files;
+        std::optional<bool> dnp;
+        std::optional<bool> fields_autoplaced;
+        std::optional<Uuid> uuid;
         std::vector<SchProperty> properties;
         std::vector<SchSymbolPin> pins;
-        Opt<std::vector<InstanceProject<SymbolInstance>>> instances;
+        std::optional<std::vector<InstanceProject<SymbolInstance>>> instances;
         CustomProperties custom_properties;
         Extra extra;
 
@@ -516,8 +516,8 @@ namespace kicad {
         std::string text;
         LabelShape shape = LabelShape::Input;  ///< One of the first five shapes.
         Placement at;
-        Opt<Uuid> uuid;
-        Opt<Effects> effects;
+        std::optional<Uuid> uuid;
+        std::optional<Effects> effects;
         Extra extra;
 
         friend bool operator==(const SchSheetPin&, const SchSheetPin&) = default;
@@ -527,23 +527,23 @@ namespace kicad {
     struct SchSheet {
         Placement at;
         Size size;
-        Opt<bool> exclude_from_sim;
-        Opt<bool> in_bom;
-        Opt<bool> on_board;
-        Opt<bool> dnp;
-        Opt<bool> fields_autoplaced;
-        Opt<Stroke> stroke;
-        Opt<SchFill> fill;
-        Opt<Uuid> uuid;
+        std::optional<bool> exclude_from_sim;
+        std::optional<bool> in_bom;
+        std::optional<bool> on_board;
+        std::optional<bool> dnp;
+        std::optional<bool> fields_autoplaced;
+        std::optional<Stroke> stroke;
+        std::optional<SchFill> fill;
+        std::optional<Uuid> uuid;
         std::vector<SchProperty> properties;
         std::vector<SchSheetPin> pins;
-        Opt<std::vector<InstanceProject<SheetInstance>>> instances;
+        std::optional<std::vector<InstanceProject<SheetInstance>>> instances;
         CustomProperties custom_properties;
         Extra extra;
 
         /// The `Sheetname` and `Sheetfile` property values, if present.
-        [[nodiscard]] Opt<std::string> sheet_name() const;
-        [[nodiscard]] Opt<std::string> sheet_file() const;
+        [[nodiscard]] std::optional<std::string> sheet_name() const;
+        [[nodiscard]] std::optional<std::string> sheet_file() const;
 
         friend bool operator==(const SchSheet&, const SchSheet&) = default;
     };
@@ -567,8 +567,8 @@ namespace kicad {
     struct EmbeddedFile {
         std::string name;
         EmbeddedFileType type = EmbeddedFileType::Other;
-        Opt<StringList> data;
-        Opt<std::string> checksum;
+        std::optional<StringList> data;
+        std::optional<std::string> checksum;
         Extra extra;
 
         friend bool operator==(const EmbeddedFile&, const EmbeddedFile&) = default;
@@ -621,7 +621,7 @@ namespace kicad {
     /// `(name STRING [(effects ...)])` / `(number STRING [(effects ...)])`
     struct PinText {
         std::string text;
-        Opt<Effects> effects;
+        std::optional<Effects> effects;
         Extra extra;
 
         friend bool operator==(const PinText&, const PinText&) = default;
@@ -632,11 +632,11 @@ namespace kicad {
     struct LibPin {
         PinElectricalType type = PinElectricalType::Passive;
         PinGraphicStyle style = PinGraphicStyle::Line;
-        Opt<Placement> at;
-        Opt<double> length;
-        Opt<PinText> name;
-        Opt<PinText> number;
-        Opt<bool> hide;
+        std::optional<Placement> at;
+        std::optional<double> length;
+        std::optional<PinText> name;
+        std::optional<PinText> number;
+        std::optional<bool> hide;
         std::vector<PinAlternate> alternates;
         CustomProperties custom_properties;
         Extra extra;
@@ -656,7 +656,7 @@ namespace kicad {
         std::string name;
         /// `(unit_name NAME)`: the unit's display name (typed in symbol
         /// libraries; kept in `items` in a schematic's cache).
-        Opt<std::string> unit_name;
+        std::optional<std::string> unit_name;
         std::vector<LibBodyItem> items;
 
         friend bool operator==(const LibSymbolBody&, const LibSymbolBody&) = default;
@@ -669,8 +669,8 @@ namespace kicad {
 
     /// `(pin_names [(offset LENGTH)] [(hide yes|no)])`
     struct PinNames {
-        Opt<double> offset;
-        Opt<bool> hide;
+        std::optional<double> offset;
+        std::optional<bool> hide;
         Extra extra;
 
         friend bool operator==(const PinNames&, const PinNames&) = default;
@@ -678,7 +678,7 @@ namespace kicad {
 
     /// `(pin_numbers [(hide yes|no)])`
     struct PinNumbers {
-        Opt<bool> hide;
+        std::optional<bool> hide;
         Extra extra;
 
         friend bool operator==(const PinNumbers&, const PinNumbers&) = default;
@@ -695,7 +695,7 @@ namespace kicad {
     /// `(footprint FOOTPRINT-LIBRARY-ID [(map MAP-NAME)])` in `associated_footprints`.
     struct AssociatedFootprint {
         std::string footprint;
-        Opt<std::string> map;  ///< Names one of the symbol's pin maps.
+        std::optional<std::string> map;  ///< Names one of the symbol's pin maps.
         Extra extra;
 
         friend bool operator==(const AssociatedFootprint&, const AssociatedFootprint&) = default;
@@ -747,26 +747,26 @@ namespace kicad {
     /// they are kept verbatim in `items`.  They are written whenever present.
     struct LibSymbol {
         std::string lib_id;
-        Opt<std::string> extends;
+        std::optional<std::string> extends;
         /// `(power)` or `(power global)` -> Global, `(power local)` -> Local.
-        Opt<PowerKind> power;
-        Opt<PinNames> pin_names;
-        Opt<PinNumbers> pin_numbers;
-        Opt<BodyStyles> body_styles;
-        Opt<bool> exclude_from_sim;
-        Opt<bool> in_bom;
-        Opt<bool> on_board;
-        Opt<bool> in_pos_files;
-        Opt<bool> duplicate_pin_numbers_are_jumpers;
+        std::optional<PowerKind> power;
+        std::optional<PinNames> pin_names;
+        std::optional<PinNumbers> pin_numbers;
+        std::optional<BodyStyles> body_styles;
+        std::optional<bool> exclude_from_sim;
+        std::optional<bool> in_bom;
+        std::optional<bool> on_board;
+        std::optional<bool> in_pos_files;
+        std::optional<bool> duplicate_pin_numbers_are_jumpers;
         /// Properties, bodies and other children in document order.
         std::vector<LibSymbolItem> items;
         /// `(jumper_pin_groups ("1" "2") ...)`: pins that may share a number as
         /// jumpers, one list of pin numbers per group.
-        Opt<std::vector<StringList>> jumper_pin_groups;
-        Opt<AssociatedFootprints> associated_footprints;
-        Opt<SymbolPinMaps> pin_maps;
-        Opt<bool> embedded_fonts;
-        Opt<std::vector<EmbeddedFileEntry>> embedded_files;
+        std::optional<std::vector<StringList>> jumper_pin_groups;
+        std::optional<AssociatedFootprints> associated_footprints;
+        std::optional<SymbolPinMaps> pin_maps;
+        std::optional<bool> embedded_fonts;
+        std::optional<std::vector<EmbeddedFileEntry>> embedded_files;
 
         friend bool operator==(const LibSymbol&, const LibSymbol&) = default;
     };
@@ -792,26 +792,26 @@ namespace kicad {
         /// The format version the schematic was read from (informational:
         /// writing always declares sch_versions::current).
         std::int64_t version = sch_versions::current;
-        Opt<std::string> generator;
-        Opt<std::string> generator_version;
-        Opt<Uuid> uuid;  ///< Root sheet UUID; required in current files.
-        Opt<Paper> paper;
-        Opt<TitleBlock> title_block;
-        Opt<std::vector<LibraryEntry>> lib_symbols;  ///< Ids must be unique.
+        std::optional<std::string> generator;
+        std::optional<std::string> generator_version;
+        std::optional<Uuid> uuid;  ///< Root sheet UUID; required in current files.
+        std::optional<Paper> paper;
+        std::optional<TitleBlock> title_block;
+        std::optional<std::vector<LibraryEntry>> lib_symbols;  ///< Ids must be unique.
         std::vector<SchItem> items;
         /// Root sheet instances.  In files before 20221110 these held the whole
         /// hierarchy: entries naming a sheet in this file are moved to that
         /// sheet's `instances` on read (paths before 20221002 are first prefixed
         /// with the root UUID).
-        Opt<std::vector<SheetInstance>> sheet_instances;
+        std::optional<std::vector<SheetInstance>> sheet_instances;
         /// Legacy root annotation store.  In files older than the current format
         /// each entry naming a placed symbol in this file is moved to that
         /// symbol's `instances` on read (under ReadOptions::project_name), with
         /// its value and footprint moved to the symbol's fields; entries naming
         /// symbols in other files remain here.
-        Opt<std::vector<LegacySymbolInstance>> symbol_instances;
-        Opt<bool> embedded_fonts;
-        Opt<std::vector<EmbeddedFileEntry>> embedded_files;
+        std::optional<std::vector<LegacySymbolInstance>> symbol_instances;
+        std::optional<bool> embedded_fonts;
+        std::optional<std::vector<EmbeddedFileEntry>> embedded_files;
         /// Conversions an older file needs that cannot be carried out.  While
         /// non-empty the schematic cannot be written; an application that has
         /// resolved them itself may clear the list.

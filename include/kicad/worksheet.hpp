@@ -84,18 +84,18 @@ namespace kicad {
         /// `(name TEXT)`: editor-only object name.  Always written; empty is valid.
         std::string name;
         /// `(comment TEXT)`: editor-only annotation, never displayed.
-        Opt<std::string> comment;
+        std::optional<std::string> comment;
         /// `(option ...)`: absent means every page.  When a file has several, the
         /// last one is kept.
-        Opt<WorksheetPages> pages;
+        std::optional<WorksheetPages> pages;
         /// `(repeat COUNT)`: 1 through 100; absent means 1.  Lenient reading
         /// clamps a value outside that range; strict reading and writing refuse
         /// it.
-        Opt<std::int64_t> repeat;
+        std::optional<std::int64_t> repeat;
         /// `(incrx DISTANCE)`, `(incry DISTANCE)`: the offset of each repeated
         /// copy from the one before; absent means 0.
-        Opt<double> increment_x;
-        Opt<double> increment_y;
+        std::optional<double> increment_x;
+        std::optional<double> increment_y;
         /// Members that could not be interpreted (lenient reading only).
         Extra extra;
 
@@ -105,10 +105,10 @@ namespace kicad {
     /// `(line ...)`: one segment from start to end.  Strict writing requires
     /// start and end; reading accepts them omitted (meaning 0 0 rbcorner).
     struct WorksheetLine : WorksheetItemBase {
-        Opt<WorksheetCoordinate> start;
-        Opt<WorksheetCoordinate> end;
+        std::optional<WorksheetCoordinate> start;
+        std::optional<WorksheetCoordinate> end;
         /// `(linewidth W)`: absent means the setup line width.
-        Opt<double> line_width;
+        std::optional<double> line_width;
 
         friend bool operator==(const WorksheetLine&, const WorksheetLine&) = default;
     };
@@ -116,21 +116,21 @@ namespace kicad {
     /// `(rect ...)`: the axis-aligned rectangle with opposite corners start and
     /// end.  As WorksheetLine.
     struct WorksheetRect : WorksheetItemBase {
-        Opt<WorksheetCoordinate> start;
-        Opt<WorksheetCoordinate> end;
-        Opt<double> line_width;
+        std::optional<WorksheetCoordinate> start;
+        std::optional<WorksheetCoordinate> end;
+        std::optional<double> line_width;
 
         friend bool operator==(const WorksheetRect&, const WorksheetRect&) = default;
     };
 
     /// `(font ...)` of a text item.  Absent members fall back to the setup.
     struct WorksheetFont {
-        Opt<std::string> face;   ///< `(face TEXT)`
-        Opt<Size> size;          ///< `(size WIDTH HEIGHT)`; else setup text size
-        Opt<double> line_width;  ///< `(linewidth W)`; else setup text line width
-        bool bold = false;       ///< bare `bold` flag
-        bool italic = false;     ///< bare `italic` flag
-        Opt<Color> color;        ///< `(color R G B A)`: 0..255 and opacity 0..1
+        std::optional<std::string> face;   ///< `(face TEXT)`
+        std::optional<Size> size;          ///< `(size WIDTH HEIGHT)`; else setup text size
+        std::optional<double> line_width;  ///< `(linewidth W)`; else setup text line width
+        bool bold = false;                 ///< bare `bold` flag
+        bool italic = false;               ///< bare `italic` flag
+        std::optional<Color> color;        ///< `(color R G B A)`: 0..255 and opacity 0..1
         Extra extra;
 
         /// True when nothing is set (no `font` list is written).
@@ -145,20 +145,20 @@ namespace kicad {
     struct WorksheetText : WorksheetItemBase {
         std::string text;
         /// Strict writing requires it; reading accepts it omitted.
-        Opt<WorksheetCoordinate> pos;
+        std::optional<WorksheetCoordinate> pos;
         WorksheetFont font;
         /// `(justify ...)`, resolved: the default is left and vertically centred,
         /// and only the members differing from it are written.
         HorizontalJustify horizontal = HorizontalJustify::Left;
         VerticalJustify vertical = VerticalJustify::Center;
         /// `(rotate ANGLE)`: clockwise on the displayed page.
-        Opt<double> rotation;
+        std::optional<double> rotation;
         /// `(maxlen D)`, `(maxheight D)`: nonzero limits the text is shrunk to fit.
-        Opt<double> max_length;
-        Opt<double> max_height;
+        std::optional<double> max_length;
+        std::optional<double> max_height;
         /// `(incrlabel N)`: added to the final number or letter of each repeat;
         /// absent means 1.
-        Opt<std::int64_t> increment_label;
+        std::optional<std::int64_t> increment_label;
 
         friend bool operator==(const WorksheetText&, const WorksheetText&) = default;
     };
@@ -167,10 +167,10 @@ namespace kicad {
     /// is one `pts` record of points relative to `pos`, rotated about it by
     /// `rotation`.  Strict writing requires pos and at least one contour.
     struct WorksheetPolygon : WorksheetItemBase {
-        Opt<WorksheetCoordinate> pos;
-        Opt<double> rotation;
+        std::optional<WorksheetCoordinate> pos;
+        std::optional<double> rotation;
         /// `(linewidth W)`: the outline; absent means 0 (no setup default).
-        Opt<double> line_width;
+        std::optional<double> line_width;
         std::vector<std::vector<Point>> contours;
 
         friend bool operator==(const WorksheetPolygon&, const WorksheetPolygon&) = default;
@@ -184,8 +184,8 @@ namespace kicad {
     /// and scale.  An omitted scale means 1.  A bitmap `linewidth` is historical input with no effect: it is
     /// accepted and dropped.
     struct WorksheetBitmap : WorksheetItemBase {
-        Opt<WorksheetCoordinate> pos;
-        Opt<double> scale;
+        std::optional<WorksheetCoordinate> pos;
+        std::optional<double> scale;
         std::vector<std::uint8_t> data;
 
         friend bool operator==(const WorksheetBitmap&, const WorksheetBitmap&) = default;
@@ -218,8 +218,8 @@ namespace kicad {
         std::int64_t version = wks_versions::current;
         /// The producer recorded in the file read.  A writer must identify
         /// itself, so "kicad_rw" and this library's version are always written.
-        Opt<std::string> generator;
-        Opt<std::string> generator_version;
+        std::optional<std::string> generator;
+        std::optional<std::string> generator_version;
         WorksheetSetup setup;
         std::vector<WorksheetItem> items;
 

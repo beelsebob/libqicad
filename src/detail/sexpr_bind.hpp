@@ -292,7 +292,7 @@ namespace kicad::detail::sx {
         void on_atom(std::string text, std::function<void()> action) { atoms_.push_back(AtomEntry{std::move(text), std::move(action)}); }
 
         /// `(name yes|no)` member, plus legacy forms when `legacy` is true.
-        void boolean(std::string name, Opt<bool>& out, bool legacy) {
+        void boolean(std::string name, std::optional<bool>& out, bool legacy) {
             on(name, [this, &out, legacy](const List& l, const std::string& path) {
                 const auto v = sx::boolean(c_, l, path, legacy);
                 if (v) {
@@ -305,28 +305,28 @@ namespace kicad::detail::sx {
             }
         }
 
-        void number(std::string name, Opt<double>& out) {
+        void number(std::string name, std::optional<double>& out) {
             on(std::move(name), [this, &out](const List& l, const std::string& path) {
                 out = single_number(c_, l, path);
                 return out.has_value();
             });
         }
 
-        void integer(std::string name, Opt<std::int64_t>& out) {
+        void integer(std::string name, std::optional<std::int64_t>& out) {
             on(std::move(name), [this, &out](const List& l, const std::string& path) {
                 out = single_integer(c_, l, path);
                 return out.has_value();
             });
         }
 
-        void string(std::string name, Opt<std::string>& out) {
+        void string(std::string name, std::optional<std::string>& out) {
             on(std::move(name), [this, &out](const List& l, const std::string& path) {
                 out = single_string(c_, l, path);
                 return out.has_value();
             });
         }
 
-        void strings(std::string name, Opt<StringList>& out) {
+        void strings(std::string name, std::optional<StringList>& out) {
             on(std::move(name), [this, &out](const List& l, const std::string& path) {
                 out = string_list(c_, l, path);
                 return out.has_value();
@@ -335,7 +335,7 @@ namespace kicad::detail::sx {
 
         /// `uuid` and (where the format has it) legacy `tstamp`: the last one
         /// encountered wins.
-        void uuid(Opt<Uuid>& out) {
+        void uuid(std::optional<Uuid>& out) {
             const auto handler = [this, &out](const List& l, const std::string& path) {
                 auto v = single_uuid(c_, l, path);
                 if (v) {

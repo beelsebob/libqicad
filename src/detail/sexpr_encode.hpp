@@ -85,13 +85,13 @@ namespace kicad::detail::sx {
             return l;
         }
 
-        void opt_number(List& parent, std::string head, const Opt<double>& v) {
+        void opt_number(List& parent, std::string head, const std::optional<double>& v) {
             if (v) {
                 parent.add(number_form(std::move(head), *v));
             }
         }
 
-        static void opt_integer(List& parent, std::string head, const Opt<std::int64_t>& v) {
+        static void opt_integer(List& parent, std::string head, const std::optional<std::int64_t>& v) {
             if (v) {
                 List l(std::move(head));
                 l.integer(*v);
@@ -99,25 +99,25 @@ namespace kicad::detail::sx {
             }
         }
 
-        static void opt_string(List& parent, std::string head, const Opt<std::string>& v) {
+        static void opt_string(List& parent, std::string head, const std::optional<std::string>& v) {
             if (v) {
                 parent.add(string_form(std::move(head), *v));
             }
         }
 
-        static void opt_bool(List& parent, std::string head, const Opt<bool>& v) {
+        static void opt_bool(List& parent, std::string head, const std::optional<bool>& v) {
             if (v) {
                 parent.add(bool_form(std::move(head), *v));
             }
         }
 
-        void opt_point(List& parent, std::string head, const Opt<Point>& v) {
+        void opt_point(List& parent, std::string head, const std::optional<Point>& v) {
             if (v) {
                 parent.add(point_form(std::move(head), *v));
             }
         }
 
-        static void uuid(List& parent, const Opt<Uuid>& v) {
+        static void uuid(List& parent, const std::optional<Uuid>& v) {
             if (v) {
                 parent.add(string_form("uuid", v->str()));
             }

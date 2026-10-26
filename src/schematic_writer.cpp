@@ -77,19 +77,19 @@ namespace kicad::detail::sch {
                 return l;
             }
 
-            void opt_fill(List& l, const Opt<SchFill>& f) {
+            void opt_fill(List& l, const std::optional<SchFill>& f) {
                 if (f) {
                     l.add(fill(*f));
                 }
             }
 
-            void opt_stroke(List& l, const Opt<Stroke>& s) {
+            void opt_stroke(List& l, const std::optional<Stroke>& s) {
                 if (s) {
                     l.add(stroke(*s));
                 }
             }
 
-            void opt_effects(List& l, const Opt<Effects>& e) {
+            void opt_effects(List& l, const std::optional<Effects>& e) {
                 if (e) {
                     l.add(effects(*e));
                 }
@@ -297,7 +297,7 @@ namespace kicad::detail::sch {
                     extra(s, t.separators->extra);
                     l.add(std::move(s));
                 }
-                const auto numbers = [&](std::string head, const Opt<std::vector<double>>& values) {
+                const auto numbers = [&](std::string head, const std::optional<std::vector<double>>& values) {
                     if (values) {
                         List n(std::move(head));
                         for (const double v : *values) {
@@ -377,7 +377,7 @@ namespace kicad::detail::sch {
             List net_chain(const NetChain& n) {
                 List l("net_chain");
                 l.string(n.name);
-                const auto end = [&](std::string head, const Opt<NetChainEnd>& e) {
+                const auto end = [&](std::string head, const std::optional<NetChainEnd>& e) {
                     if (e) {
                         List v(std::move(head));
                         v.string(e->reference);

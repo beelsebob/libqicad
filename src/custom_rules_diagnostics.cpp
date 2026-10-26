@@ -70,7 +70,7 @@ namespace kicad {
                     return;
                 }
                 const auto intended = intended_value_clauses(c.type);
-                const std::array<std::tuple<const char*, const Opt<std::string>*, bool>, 3> values = {
+                const std::array<std::tuple<const char*, const std::optional<std::string>*, bool>, 3> values = {
                     {{"min", &c.min, intended.min}, {"opt", &c.opt, intended.opt}, {"max", &c.max, intended.max}}};
                 for (const auto& [name, value, used] : values) {
                     if (!*value) {

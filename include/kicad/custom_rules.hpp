@@ -158,16 +158,16 @@ namespace kicad {
         /// Comments on the lines just before the constraint, inside its rule.
         std::vector<sexpr::Comment> leading_comments;
         DrcConstraintType type = DrcConstraintType::Clearance;
-        Opt<std::string> min;
-        Opt<std::string> opt;
-        Opt<std::string> max;
+        std::optional<std::string> min;
+        std::optional<std::string> opt;
+        std::optional<std::string> max;
         bool within_diff_pairs = false;
-        Opt<std::int64_t> resolved_spokes;
-        Opt<DrcZoneConnection> zone_connection;
+        std::optional<std::int64_t> resolved_spokes;
+        std::optional<DrcZoneConnection> zone_connection;
         std::vector<DrcItemKind> disallow;
-        Opt<std::string> expression;
-        Opt<std::string> layer;
-        Opt<std::string> net;
+        std::optional<std::string> expression;
+        std::optional<std::string> layer;
+        std::optional<std::string> net;
         Extra extra;
 
         friend bool operator==(const DrcConstraint&, const DrcConstraint&) = default;
@@ -206,9 +206,9 @@ namespace kicad {
     /// the rule are kept in `extra`.
     struct DrcRule {
         std::string name;
-        Opt<std::string> condition;
-        Opt<DrcLayerSelector> layer;
-        Opt<DrcSeverity> severity;
+        std::optional<std::string> condition;
+        std::optional<DrcLayerSelector> layer;
+        std::optional<DrcSeverity> severity;
         /// At most one constraint of each type.
         std::vector<DrcConstraint> constraints;
         Extra extra;

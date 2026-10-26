@@ -20,7 +20,7 @@
 
 namespace kicad {
 
-    Opt<std::string> SchSheet::sheet_name() const {
+    std::optional<std::string> SchSheet::sheet_name() const {
         for (const auto& p : properties) {
             if (p.name == "Sheetname") {
                 return p.value;
@@ -29,7 +29,7 @@ namespace kicad {
         return std::nullopt;
     }
 
-    Opt<std::string> SchSheet::sheet_file() const {
+    std::optional<std::string> SchSheet::sheet_file() const {
         for (const auto& p : properties) {
             if (p.name == "Sheetfile") {
                 return p.value;
@@ -186,7 +186,7 @@ namespace kicad::detail::sch {
 
         /// After the members were read: allocate a UUID for an object that predates
         /// UUIDs for its kind, or report one missing from a newer file.
-        void settle_uuid(Ctx& c, Members& m, Opt<Uuid>& uuid, std::int64_t introduced, const List& l, const std::string& path) {
+        void settle_uuid(Ctx& c, Members& m, std::optional<Uuid>& uuid, std::int64_t introduced, const List& l, const std::string& path) {
             if (uuid || c.pc.failed()) {
                 return;
             }
@@ -257,21 +257,21 @@ namespace kicad::detail::sch {
         constexpr int any_angle = 0;
         constexpr int without_angle = -1;
 
-        void effects_member(Ctx& c, Members& m, Opt<Effects>& out) {
+        void effects_member(Ctx& c, Members& m, std::optional<Effects>& out) {
             m.on("effects", [&c, &out](const List& e, const std::string& at) {
                 out = effects(c, e, at, /*schematic=*/true);
                 return out.has_value();
             });
         }
 
-        void stroke_member(Ctx& c, Members& m, Opt<Stroke>& out) {
+        void stroke_member(Ctx& c, Members& m, std::optional<Stroke>& out) {
             m.on("stroke", [&c, &out](const List& s, const std::string& at) {
                 out = stroke(c, s, at);
                 return out.has_value();
             });
         }
 
-        void fill_member(Ctx& c, Members& m, Opt<SchFill>& out) {
+        void fill_member(Ctx& c, Members& m, std::optional<SchFill>& out) {
             m.on("fill", [&c, &out](const List& s, const std::string& at) {
                 out = sch_fill(c, s, at);
                 return out.has_value();
@@ -288,7 +288,7 @@ namespace kicad::detail::sch {
             });
         }
 
-        void margins_member(Ctx& c, Members& m, Opt<Margins>& out) {
+        void margins_member(Ctx& c, Members& m, std::optional<Margins>& out) {
             m.on("margins", [&c, &out](const List& v, const std::string& at) {
                 if (!arity(c, v, at, 4, 4)) {
                     return false;
@@ -414,7 +414,7 @@ namespace kicad::detail::sch {
             g.shape = shape;
             g.is_private = leading_private(c, l);
             Members m(c, l, path);
-            const auto point_member = [&](std::string name, Opt<Point>& out) {
+            const auto point_member = [&](std::string name, std::optional<Point>& out) {
                 m.on(std::move(name), [&c, &out](const List& p, const std::string& at) {
                     out = point(c, p, at);
                     return out.has_value();
@@ -794,7 +794,7 @@ namespace kicad::detail::sch {
                 t.separators = std::move(s);
                 return true;
             });
-            const auto numbers = [&](std::string name, Opt<std::vector<double>>& out) {
+            const auto numbers = [&](std::string name, std::optional<std::vector<double>>& out) {
                 m.on(std::move(name), [&c, &out](const List& v, const std::string& at) {
                     std::vector<double> values;
                     for (const auto& a : v.args) {
@@ -967,7 +967,7 @@ namespace kicad::detail::sch {
             NetChain n;
             n.name = l.args[0].atom().value;
             Members m(c, l, path);
-            const auto end = [&](std::string name, Opt<NetChainEnd>& out) {
+            const auto end = [&](std::string name, std::optional<NetChainEnd>& out) {
                 m.on(std::move(name), [&c, &out](const List& v, const std::string& at) {
                     if (!arity(c, v, at, 2, 2)) {
                         return false;
@@ -1105,10 +1105,10 @@ namespace kicad::detail::sch {
         /// `(default_instance (reference R) (unit N) (value V) (footprint F))` on a
         /// placed symbol from 20220404.
         struct DefaultInstance {
-            Opt<std::string> reference;
-            Opt<std::int64_t> unit;
-            Opt<std::string> value;
-            Opt<std::string> footprint;
+            std::optional<std::string> reference;
+            std::optional<std::int64_t> unit;
+            std::optional<std::string> value;
+            std::optional<std::string> footprint;
         };
 
         std::optional<DefaultInstance> default_instance(Ctx& c, const List& l, const std::string& path) {
@@ -2237,7 +2237,7 @@ namespace kicad::detail::sch {
         /// The entry for `path` in project `name` of an `instances` list, created
         /// (with project and list) when missing.
         template <class Path>
-        Path& instance_entry(Opt<std::vector<InstanceProject<Path>>>& instances, const std::string& name, const std::string& path) {
+        Path& instance_entry(std::optional<std::vector<InstanceProject<Path>>>& instances, const std::string& name, const std::string& path) {
             auto& projects = instances ? *instances : instances.emplace();
             auto project = std::ranges::find_if(projects, [&](const auto& p) { return p.name == name; });
             if (project == projects.end()) {

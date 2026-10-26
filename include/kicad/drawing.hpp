@@ -35,7 +35,7 @@ namespace kicad {
     struct Placement {
         double x = 0.0;
         double y = 0.0;
-        Opt<double> angle;
+        std::optional<double> angle;
 
         friend bool operator==(const Placement&, const Placement&) = default;
     };
@@ -73,23 +73,23 @@ namespace kicad {
 
     /// `(stroke (width W) (type STYLE) [(color R G B A)])`
     struct Stroke {
-        Opt<double> width;
-        Opt<StrokeType> type;
-        Opt<Color> color;
+        std::optional<double> width;
+        std::optional<StrokeType> type;
+        std::optional<Color> color;
         Extra extra;
 
         friend bool operator==(const Stroke&, const Stroke&) = default;
     };
 
     struct Font {
-        Opt<double> height;  ///< `size` first value
-        Opt<double> width;   ///< `size` second value
-        Opt<std::string> face;
-        Opt<double> line_spacing;
-        Opt<double> thickness;
-        Opt<bool> bold;
-        Opt<bool> italic;
-        Opt<Color> color;
+        std::optional<double> height;  ///< `size` first value
+        std::optional<double> width;   ///< `size` second value
+        std::optional<std::string> face;
+        std::optional<double> line_spacing;
+        std::optional<double> thickness;
+        std::optional<bool> bold;
+        std::optional<bool> italic;
+        std::optional<Color> color;
         Extra extra;
 
         friend bool operator==(const Font&, const Font&) = default;
@@ -119,14 +119,14 @@ namespace kicad {
     /// Other members are kept in `extra`.
     struct Effects {
         Font font;
-        Opt<Justify> justify;
+        std::optional<Justify> justify;
         /// `(hide yes|no)`: hides graphic text.  Typed for schematics and symbol
         /// libraries (fields use their sibling `hide`); on boards `hide` is not
         /// an effects member.
-        Opt<bool> hide;
+        std::optional<bool> hide;
         /// `(href URL)`: typed for schematics and symbol libraries, whose
         /// specifications give the layout (kept in `extra` on boards).
-        Opt<std::string> hyperlink;
+        std::optional<std::string> hyperlink;
         Extra extra;
 
         friend bool operator==(const Effects&, const Effects&) = default;
@@ -145,9 +145,9 @@ namespace kicad {
     /// `(group NAME [locked] (uuid UUID) ... (members UUID ...))`
     struct Group {
         std::string name;
-        Opt<Uuid> uuid;
-        Opt<bool> locked;
-        Opt<std::string> lib_id;
+        std::optional<Uuid> uuid;
+        std::optional<bool> locked;
+        std::optional<std::string> lib_id;
         UuidList members;  ///< Object UUIDs; unresolved references are allowed.
         Extra extra;       ///< Custom properties and other members.
 
@@ -158,18 +158,18 @@ namespace kicad {
     /// `page` is accepted as the legacy name.
     struct Paper {
         std::string name;  ///< e.g. "A4", or "User" with width and height.
-        Opt<double> width;
-        Opt<double> height;
+        std::optional<double> width;
+        std::optional<double> height;
         bool portrait = false;
 
         friend bool operator==(const Paper&, const Paper&) = default;
     };
 
     struct TitleBlock {
-        Opt<std::string> title;
-        Opt<std::string> date;
-        Opt<std::string> rev;
-        Opt<std::string> company;
+        std::optional<std::string> title;
+        std::optional<std::string> date;
+        std::optional<std::string> rev;
+        std::optional<std::string> company;
         std::map<std::int64_t, std::string> comments;  ///< Index 1..9 -> text.
         Extra extra;
 

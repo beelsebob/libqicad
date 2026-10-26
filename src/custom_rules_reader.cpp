@@ -587,7 +587,10 @@ namespace kicad {
                             out.within_diff_pairs = true;
                             continue;
                         }
-                        Opt<std::string>* slot = clause.head == "min" ? &out.min : clause.head == "opt" ? &out.opt : clause.head == "max" ? &out.max : nullptr;
+                        std::optional<std::string>* slot = clause.head == "min"   ? &out.min
+                                                           : clause.head == "opt" ? &out.opt
+                                                           : clause.head == "max" ? &out.max
+                                                                                  : nullptr;
                         if (slot == nullptr) {
                             report(ErrorCode::InvalidValue, where(clause_path, clause.position), "unknown value clause (" + clause.head + " ...)");
                             return false;
@@ -778,7 +781,7 @@ namespace kicad {
                         }
                         const List& clause = a->list();
                         const std::string clause_path = path + "/" + clause.head;
-                        Opt<std::string>* slot = clause.head == "layer" ? &out.layer : clause.head == "net" ? &out.net : nullptr;
+                        std::optional<std::string>* slot = clause.head == "layer" ? &out.layer : clause.head == "net" ? &out.net : nullptr;
                         if (slot == nullptr) {
                             out.extra.push_back(*a);  // an undocumented option: skipped
                             continue;

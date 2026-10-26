@@ -366,7 +366,7 @@ namespace {
         "2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDi6KKK+ZP3E//Z";
 
     /// The scale an image reads back with from a file of `version`.
-    kicad::Opt<double> image_scale(const std::string& data, const std::string& version, const std::string& scale = "2") {
+    std::optional<double> image_scale(const std::string& data, const std::string& version, const std::string& scale = "2") {
         // Split the data into two chunks: they are concatenated before decoding.
         const std::string chunks = data.substr(0, 4) + " " + data.substr(4);
         const auto s =
@@ -379,7 +379,7 @@ namespace {
         return all_of<kicad::SchImage>(s->items).at(0).scale;
     }
 
-    bool near(kicad::Opt<double> value, double expected) {
+    bool near(std::optional<double> value, double expected) {
         return value && std::abs(*value - expected) < 1e-12;
     }
 
