@@ -26,6 +26,15 @@ namespace kicad {
     /// this library keeps that order.
     using OrderedJson = nlohmann::ordered_json;
 
+    namespace detail {
+        /// Selects a document's private constructor that leaves every member at
+        /// its declared default (the starting point for reading).
+        struct Blank {
+            explicit Blank() = default;
+        };
+        struct DocumentAccess;
+    }  // namespace detail
+
     /// Category of a failure.  The accompanying Error::message carries the
     /// location (a JSON Pointer where applicable) and a human-readable detail.
     enum class ErrorCode {

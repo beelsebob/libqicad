@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "detail/document_access.hpp"
 #include "detail/files.hpp"
 #include "detail/layout.hpp"
 #include "detail/paths.hpp"
@@ -99,13 +100,11 @@ namespace kicad {
         return !nickname.empty() && nickname.find(':') == std::string_view::npos;
     }
 
-    LibraryTable LibraryTable::make_new(library_table::Kind kind) {
-        return LibraryTable{.kind = kind, .version = library_table::versions::current, .rows = {}};
-    }
+    LibraryTable::LibraryTable(library_table::Kind kind) : kind_(kind), version_(library_table::versions::current) {}
 
     const library_table::Row* LibraryTable::find(std::string_view nickname) const {
-        const auto it = std::ranges::find_if(rows.rbegin(), rows.rend(), [&](const library_table::Row& row) { return row.name == nickname; });
-        return it == rows.rend() ? nullptr : &*it;
+        const auto it = std::ranges::find_if(rows().rbegin(), rows().rend(), [&](const library_table::Row& row) { return row.name == nickname; });
+        return it == rows().rend() ? nullptr : &*it;
     }
 
     library_table::Row* LibraryTable::find(std::string_view nickname) {
@@ -380,7 +379,8 @@ namespace kicad {
 
             /// The table, with each row's position.
             Result<std::pair<LibraryTable, std::vector<Position>>> run() {
-                LibraryTable table{.kind = kind_, .version = std::nullopt, .rows = {}};
+                auto table = detail::blank<LibraryTable>();
+                table.set_kind(kind_);
                 std::vector<Position> positions;
                 auto open = expect_open("the table must begin with (" + std::string(library_table::root_record(kind_)));
                 if (!open) {
@@ -418,7 +418,7 @@ namespace kicad {
                         return std::unexpected(head.error());
                     }
                     if (head->text == "version") {
-                        if (version_seen || !table.rows.empty()) {
+                        if (version_seen || !table.rows().empty()) {
                             return std::unexpected(
                                 syntax_error(head->position, version_seen ? "the version is given more than once" : "the version must precede the rows"));
                         }
@@ -427,14 +427,14 @@ namespace kicad {
                         if (!value) {
                             return std::unexpected(value.error());
                         }
-                        table.version = parse_version(*value);
+                        table.version() = parse_version(*value);
                     } else if (head->text == "lib") {
                         positions.push_back(token->position);
                         auto row = parse_row(token->position);
                         if (!row) {
                             return std::unexpected(row.error());
                         }
-                        table.rows.push_back(std::move(*row));
+                        table.rows().push_back(std::move(*row));
                     } else {
                         return std::unexpected(syntax_error(head->position, "unknown table member (" + head->text + " ...)"));
                     }
@@ -578,9 +578,9 @@ namespace kicad {
         };
 
         std::string row_label(const LibraryTable& table, std::size_t index) {
-            std::string label = std::string(library_table::root_record(table.kind)) + "/lib[" + std::to_string(index) + "]";
-            if (table.rows[index].name) {
-                label += " (" + quoted_name(*table.rows[index].name) + ")";
+            std::string label = std::string(library_table::root_record(table.kind())) + "/lib[" + std::to_string(index) + "]";
+            if (table.rows()[index].name) {
+                label += " (" + quoted_name(*table.rows()[index].name) + ")";
             }
             return label;
         }
@@ -591,8 +591,8 @@ namespace kicad {
         std::vector<Error> row_problems(const LibraryTable& table, Where where) {
             std::vector<Error> problems;
             std::map<std::string, std::size_t, std::less<>> seen;
-            for (std::size_t i = 0; i < table.rows.size(); ++i) {
-                const auto& row = table.rows[i];
+            for (std::size_t i = 0; i < table.rows().size(); ++i) {
+                const auto& row = table.rows()[i];
                 for (const auto& [value, property] : {std::pair{&row.name, "name"}, std::pair{&row.type, "type"}, std::pair{&row.uri, "uri"}}) {
                     if (!*value) {
                         problems.push_back(Error{ErrorCode::MissingRequiredField, where(i) + ": the row has no (" + std::string(property) + " ...)"});
@@ -688,19 +688,19 @@ namespace kicad {
         }
 
         std::optional<Error> version_problem(const LibraryTable& table, bool allow_downgrade) {
-            if (table.version && *table.version > library_table::versions::current && !allow_downgrade) {
+            if (table.version() && *table.version() > library_table::versions::current && !allow_downgrade) {
                 return Error{
-                    ErrorCode::UnsupportedVersion, std::string(library_table::root_record(table.kind)) + "/version: version " + std::to_string(*table.version) +
-                                                       " is newer than the newest supported version " + std::to_string(library_table::versions::current) +
-                                                       "; writing would discard information"};
+                    ErrorCode::UnsupportedVersion, std::string(library_table::root_record(table.kind())) + "/version: version " +
+                                                       std::to_string(*table.version()) + " is newer than the newest supported version " +
+                                                       std::to_string(library_table::versions::current) + "; writing would discard information"};
             }
             return std::nullopt;
         }
 
         std::vector<Error> strict_problems(const LibraryTable& table) {
             auto problems = row_problems(table, [&](std::size_t i) { return row_label(table, i); });
-            for (std::size_t i = 0; i < table.rows.size(); ++i) {
-                const auto& name = table.rows[i].name;
+            for (std::size_t i = 0; i < table.rows().size(); ++i) {
+                const auto& name = table.rows()[i].name;
                 if (name && !library_table::is_canonical_nickname(*name)) {
                     problems.push_back(Error{
                         ErrorCode::InvalidValue, row_label(table, i) + ": a library nickname must be nonempty and must not "
@@ -711,8 +711,8 @@ namespace kicad {
         }
 
         std::optional<Error> encoding_problem(const LibraryTable& table) {
-            for (std::size_t i = 0; i < table.rows.size(); ++i) {
-                const auto& row = table.rows[i];
+            for (std::size_t i = 0; i < table.rows().size(); ++i) {
+                const auto& row = table.rows()[i];
                 for (const auto* value : {&row.name, &row.type, &row.uri}) {
                     if (*value && !detail::is_valid_utf8(**value)) {
                         return Error{ErrorCode::InvalidEncoding, row_label(table, i) + ": text is not valid UTF-8"};
@@ -739,16 +739,16 @@ namespace kicad {
                 return std::unexpected(std::move(problems.front()));
             }
         }
-        std::string text = "(" + std::string(library_table::root_record(table.kind)) + "\n";
+        std::string text = "(" + std::string(library_table::root_record(table.kind())) + "\n";
         text += "  (version " + std::to_string(library_table::versions::current) + ")\n";
         // One row member per line, so that an edit to a row changes only its line.
-        for (const auto& row : table.rows) {
+        for (const auto& row : table.rows()) {
             text += "  (lib\n";
             if (row.name) {
                 text += "    (name " + quote(*row.name) + ")\n";
             }
             if (row.type) {
-                text += "    (type " + quote(library_table::canonical_type(table.kind, *row.type)) + ")\n";
+                text += "    (type " + quote(library_table::canonical_type(table.kind(), *row.type)) + ")\n";
             }
             if (row.uri) {
                 std::string uri = *row.uri;
@@ -775,8 +775,8 @@ namespace kicad {
             return std::unexpected(text.error());
         }
         const auto existing_version = [&table](const fs::path& p) -> std::optional<std::int64_t> {
-            const auto existing = read_library_table(p, table.kind, ReadOptions{.validation = Validation::Lenient});
-            return existing ? existing->value.version : std::nullopt;
+            const auto existing = read_library_table(p, table.kind(), ReadOptions{.validation = Validation::Lenient});
+            return existing ? existing->value.version() : std::nullopt;
         };
         if (auto error = detail::existing_version_problem(path, "library table", "format", library_table::versions::current, options.allow_version_downgrade,
                                                           existing_version)) {
@@ -785,7 +785,7 @@ namespace kicad {
         // An ordinary save keeps the existing file's layout.
         const std::string written = detail::layout::preserving_text(
             path, std::move(*text), options, detail::layout::library_table_syntax(),
-            detail::layout::lenient_reader([kind = table.kind](std::string_view t, const ReadOptions& o) { return parse_library_table(t, kind, o); }));
+            detail::layout::lenient_reader([kind = table.kind()](std::string_view t, const ReadOptions& o) { return parse_library_table(t, kind, o); }));
         return detail::write_file_atomically(path, written);
     }
 
@@ -857,7 +857,7 @@ namespace kicad {
             }
 
             std::optional<Error> add_rows(const fs::path& path, const LibraryTable& table, library_table::Scope scope, bool hidden, ScopeLibraries& out) {
-                for (const auto& row : table.rows) {
+                for (const auto& row : table.rows()) {
                     // A row without these was reported when the table was read.
                     if (!row.name || !row.type || !row.uri) {
                         continue;

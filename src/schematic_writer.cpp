@@ -724,21 +724,21 @@ namespace kicad::detail::sch {
             v.integer(version);
             root.add(std::move(v));
         }
-        Encoder::opt_string(root, "generator", schematic.generator);
-        Encoder::opt_string(root, "generator_version", schematic.generator_version);
-        Encoder::uuid(root, schematic.uuid);
-        if (schematic.paper) {
-            root.add(e.paper(*schematic.paper));
+        Encoder::opt_string(root, "generator", schematic.generator());
+        Encoder::opt_string(root, "generator_version", schematic.generator_version());
+        Encoder::uuid(root, schematic.uuid());
+        if (schematic.paper()) {
+            root.add(e.paper(*schematic.paper()));
         }
-        if (schematic.title_block) {
-            root.add(Encoder::title_block(*schematic.title_block));
+        if (schematic.title_block()) {
+            root.add(Encoder::title_block(*schematic.title_block()));
         }
-        if (schematic.embedded_fonts) {
-            root.add(Encoder::bool_form("embedded_fonts", *schematic.embedded_fonts));
+        if (schematic.embedded_fonts()) {
+            root.add(Encoder::bool_form("embedded_fonts", *schematic.embedded_fonts()));
         }
-        if (schematic.lib_symbols) {
+        if (schematic.lib_symbols()) {
             List libs("lib_symbols");
-            for (const auto& entry : *schematic.lib_symbols) {
+            for (const auto& entry : *schematic.lib_symbols()) {
                 if (std::holds_alternative<schematic::LibSymbol>(entry)) {
                     libs.add(e.lib_symbol(std::get<schematic::LibSymbol>(entry)));
                 } else {
@@ -747,7 +747,7 @@ namespace kicad::detail::sch {
             }
             root.add(std::move(libs));
         }
-        for (const auto& item : schematic.items) {
+        for (const auto& item : schematic.items()) {
             std::visit(
                 [&](const auto& v) {
                     using T = std::decay_t<decltype(v)>;
@@ -787,9 +787,9 @@ namespace kicad::detail::sch {
                 },
                 item);
         }
-        if (schematic.sheet_instances) {
+        if (schematic.sheet_instances()) {
             List si("sheet_instances");
-            for (const auto& entry : *schematic.sheet_instances) {
+            for (const auto& entry : *schematic.sheet_instances()) {
                 List path("path");
                 path.string(entry.path);
                 Encoder::opt_string(path, "page", entry.page);
@@ -799,9 +799,9 @@ namespace kicad::detail::sch {
             }
             root.add(std::move(si));
         }
-        if (schematic.symbol_instances) {
+        if (schematic.symbol_instances()) {
             List si("symbol_instances");
-            for (const auto& entry : *schematic.symbol_instances) {
+            for (const auto& entry : *schematic.symbol_instances()) {
                 List path("path");
                 path.string(entry.path);
                 Encoder::opt_string(path, "reference", entry.reference);
@@ -813,8 +813,8 @@ namespace kicad::detail::sch {
             }
             root.add(std::move(si));
         }
-        if (schematic.embedded_files) {
-            root.add(e.embedded_files(*schematic.embedded_files));
+        if (schematic.embedded_files()) {
+            root.add(e.embedded_files(*schematic.embedded_files()));
         }
         if (e.error()) {
             return std::unexpected(*e.error());
@@ -832,13 +832,13 @@ namespace kicad::detail::sch {
         }
         // A current writer identifies itself; this library does when no other
         // producer is recorded.
-        root.add(Encoder::string_form("generator", library.generator.value_or("kicad_rw")));
-        if (library.generator_version) {
-            root.add(Encoder::string_form("generator_version", *library.generator_version));
-        } else if (!library.generator) {
+        root.add(Encoder::string_form("generator", library.generator().value_or("kicad_rw")));
+        if (library.generator_version()) {
+            root.add(Encoder::string_form("generator_version", *library.generator_version()));
+        } else if (!library.generator()) {
             root.add(Encoder::string_form("generator_version", KICAD_RW_VERSION));
         }
-        for (const auto& entry : library.symbols) {
+        for (const auto& entry : library.symbols()) {
             if (const auto* s = std::get_if<schematic::LibSymbol>(&entry)) {
                 root.add(e.lib_symbol(*s));
             } else {

@@ -143,14 +143,14 @@ namespace kicad::detail {
     }
 
     static Json encode(WriteContext& ctx, const std::string& path, const LocalState& v, bool omit_git) {
-        ObjectWriter w(ctx, path, v.extra);
-        w.optional("meta", v.meta);
-        w.optional("board", v.board);
-        w.optional("schematic", v.schematic);
-        w.optional("project", v.project);
-        w.optional("open_jobsets", v.open_jobsets);
-        w.optional("net_inspector_panel", v.net_inspector_panel);
-        w.optional("git", v.git);
+        ObjectWriter w(ctx, path, v.extra());
+        w.optional("meta", v.meta());
+        w.optional("board", v.board());
+        w.optional("schematic", v.schematic());
+        w.optional("project", v.project());
+        w.optional("open_jobsets", v.open_jobsets());
+        w.optional("net_inspector_panel", v.net_inspector_panel());
+        w.optional("git", v.git());
         Json document = w.take();
         if (omit_git) {
             document.erase("git");
@@ -159,7 +159,7 @@ namespace kicad::detail {
     }
 
     static Result<Json> build_document(const LocalState& state, bool allow_downgrade, bool omit_git) {
-        if (auto error = check_version(state.meta, local_state::versions::current, "/meta/version", allow_downgrade)) {
+        if (auto error = check_version(state.meta(), local_state::versions::current, "/meta/version", allow_downgrade)) {
             return std::unexpected(*error);
         }
         WriteContext ctx;

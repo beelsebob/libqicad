@@ -10,6 +10,7 @@
 
 #include "detail/board.hpp"
 #include "detail/custom_rules.hpp"
+#include "detail/document_access.hpp"
 #include "detail/files.hpp"
 #include "detail/layout.hpp"
 #include "detail/paths.hpp"
@@ -102,37 +103,24 @@ namespace kicad {
         return out;
     }
 
-    Project Project::make_new() {
-        // The members the specification lists for a minimal interoperable writer.
-        Project project;
-        project.meta = Meta{.version = project::versions::current, .filename = std::nullopt, .extra = Json::object()};
-        project.text_variables = StringMap{};
-        project.net_settings = project::NetSettings{};
-        project.net_settings->meta = Meta{.version = project::versions::net_settings, .filename = std::nullopt, .extra = Json::object()};
-        return project;
+    // The members the specification lists for a minimal interoperable writer.
+    Project::Project()
+        : meta_(Meta{.version = project::versions::current, .filename = std::nullopt, .extra = Json::object()}),
+          text_variables_(StringMap{}),
+          net_settings_(project::NetSettings{}) {
+        net_settings_->meta = Meta{.version = project::versions::net_settings, .filename = std::nullopt, .extra = Json::object()};
     }
 
-    FootprintFile FootprintFile::make_new(std::string name) {
-        FootprintFile file;
-        file.footprint.lib_id = std::move(name);
-        file.footprint.version = board::footprint_versions::current;
-        file.footprint.generator = "kicad_rw";
-        file.footprint.layer = "F.Cu";
-        return file;
+    FootprintFile::FootprintFile(std::string name) {
+        footprint_.lib_id = std::move(name);
+        footprint_.version = board::footprint_versions::current;
+        footprint_.generator = "kicad_rw";
+        footprint_.layer = "F.Cu";
     }
 
-    Board Board::make_new() {
-        Board board;
-        board.version = board::versions::current;
-        board.generator = "kicad_rw";
-        return board;
-    }
+    Board::Board() : generator_("kicad_rw") {}
 
-    LocalState LocalState::make_new() {
-        LocalState state;
-        state.meta = Meta{.version = local_state::versions::current, .filename = std::nullopt, .extra = Json::object()};
-        return state;
-    }
+    LocalState::LocalState() : meta_(Meta{.version = local_state::versions::current, .filename = std::nullopt, .extra = Json::object()}) {}
 
     // --- files ---------------------------------------------------------------------
 
@@ -273,10 +261,10 @@ namespace kicad {
             return std::unexpected(*error);
         }
         Project copy = project;
-        if (!copy.meta) {
-            copy.meta = Meta{};
+        if (!copy.meta()) {
+            copy.meta() = Meta{};
         }
-        copy.meta->filename = path.filename().string();
+        copy.meta()->filename = path.filename().string();
         auto text = serialize_project(copy, options);
         if (!text) {
             return std::unexpected(text.error());
@@ -334,10 +322,10 @@ namespace kicad {
             return std::unexpected(*error);
         }
         LocalState copy = state;
-        if (!copy.meta) {
-            copy.meta = Meta{};
+        if (!copy.meta()) {
+            copy.meta() = Meta{};
         }
-        copy.meta->filename = path.filename().string();
+        copy.meta()->filename = path.filename().string();
         auto text = serialize_local_state(copy, options);
         if (!text) {
             return std::unexpected(text.error());
@@ -377,7 +365,7 @@ namespace kicad {
     // --- .kicad_pcb ------------------------------------------------------------------
 
     Result<ReadResult<Board>> board_from_sexpr(const std::vector<sexpr::Node>& document, const ReadOptions& options) {
-        Board board;
+        auto board = detail::blank<Board>();
         const auto root = single_root(document, "kicad_pcb");
         if (!root) {
             return std::unexpected(root.error());
@@ -396,7 +384,7 @@ namespace kicad {
         board = std::move(*bound);
         for (std::size_t i = 0; i < document.size(); ++i) {
             if (document[i].is_comment()) {
-                (i < *root ? board.leading_comments : board.trailing_comments).push_back(Comment{document[i].comment().text});
+                (i < *root ? board.leading_comments() : board.trailing_comments()).push_back(Comment{document[i].comment().text});
             }
         }
         return ReadResult<Board>{std::move(board), pc.take_diagnostics()};
@@ -447,11 +435,11 @@ namespace kicad {
                     ErrorCode::UnsupportedVersion, what + ": format version " + std::to_string(version) + " is newer than the written version " +
                                                        std::to_string(board::versions::current) + "; writing would be a downgrade"};
             };
-            if (board.version > board::versions::current) {
-                return std::unexpected(newer(board.version, "kicad_pcb/version"));
+            if (board.version() > board::versions::current) {
+                return std::unexpected(newer(board.version(), "kicad_pcb/version"));
             }
             std::size_t index = 0;
-            for (const auto& item : board.items) {
+            for (const auto& item : board.items()) {
                 if (const auto* f = std::get_if<board::Footprint>(&item)) {
                     if (f->version && *f->version > board::versions::current) {
                         return std::unexpected(newer(*f->version, "kicad_pcb/footprint[" + std::to_string(index) + "]/version"));
@@ -464,11 +452,11 @@ namespace kicad {
 
         std::vector<sexpr::Node> board_document(const Board& board, sexpr::List root) {
             std::vector<sexpr::Node> nodes;
-            for (const auto& c : board.leading_comments) {
+            for (const auto& c : board.leading_comments()) {
                 nodes.push_back(detail::node_of(c));
             }
             nodes.emplace_back(std::move(root));
-            for (const auto& c : board.trailing_comments) {
+            for (const auto& c : board.trailing_comments()) {
                 nodes.push_back(detail::node_of(c));
             }
             return nodes;
@@ -564,11 +552,11 @@ namespace kicad {
             auto diagnostics = pc.take_diagnostics();
             return std::unexpected(diagnostics.empty() ? Error{ErrorCode::InvalidValue, "the document is not a footprint"} : diagnostics.front());
         }
-        FootprintFile file;
-        file.footprint = std::move(*bound);
+        auto file = detail::blank<FootprintFile>();
+        file.footprint() = std::move(*bound);
         for (std::size_t i = 0; i < document.size(); ++i) {
             if (document[i].is_comment()) {
-                (i < *root ? file.leading_comments : file.trailing_comments).push_back(Comment{document[i].comment().text});
+                (i < *root ? file.leading_comments() : file.trailing_comments()).push_back(Comment{document[i].comment().text});
             }
         }
         return ReadResult<FootprintFile>{std::move(file), pc.take_diagnostics()};
@@ -610,7 +598,7 @@ namespace kicad {
         /// Footprint files are always written in the current format.  One read from
         /// a newer format is refused unless the downgrade is explicit.
         Result<std::int64_t> footprint_write_version(const FootprintFile& file, bool allow_downgrade) {
-            const std::int64_t declared = file.footprint.version.value_or(board::footprint_versions::current);
+            const std::int64_t declared = file.footprint().version.value_or(board::footprint_versions::current);
             if (declared > board::footprint_versions::current && !allow_downgrade) {
                 return std::unexpected(Error{
                     ErrorCode::UnsupportedVersion, "footprint/version: format version " + std::to_string(declared) + " is newer than the written version " +
@@ -621,11 +609,11 @@ namespace kicad {
 
         std::vector<sexpr::Node> footprint_document(const FootprintFile& file, sexpr::List root) {
             std::vector<sexpr::Node> nodes;
-            for (const auto& c : file.leading_comments) {
+            for (const auto& c : file.leading_comments()) {
                 nodes.push_back(detail::node_of(c));
             }
             nodes.emplace_back(std::move(root));
-            for (const auto& c : file.trailing_comments) {
+            for (const auto& c : file.trailing_comments()) {
                 nodes.push_back(detail::node_of(c));
             }
             return nodes;
@@ -641,7 +629,7 @@ namespace kicad {
         if (!version) {
             return std::unexpected(version.error());
         }
-        auto root = detail::pcb::encode_footprint_file(file.footprint, *version, options.keep_board_instance_data);
+        auto root = detail::pcb::encode_footprint_file(file.footprint(), *version, options.keep_board_instance_data);
         if (!root) {
             return std::unexpected(root.error());
         }
@@ -688,7 +676,7 @@ namespace kicad {
         if (auto version = footprint_write_version(file, false); !version) {
             problems.push_back(version.error());
         }
-        auto root = detail::pcb::encode_footprint_file(file.footprint, board::footprint_versions::current, options.keep_board_instance_data);
+        auto root = detail::pcb::encode_footprint_file(file.footprint(), board::footprint_versions::current, options.keep_board_instance_data);
         if (!root) {
             problems.push_back(root.error());
             return problems;
@@ -707,13 +695,7 @@ namespace kicad {
 
     // --- .kicad_sch ------------------------------------------------------------------
 
-    Schematic Schematic::make_new() {
-        Schematic schematic;
-        schematic.version = schematic::versions::current;
-        schematic.generator = "kicad_rw";
-        schematic.uuid = new_uuid();
-        return schematic;
-    }
+    Schematic::Schematic() : generator_("kicad_rw"), uuid_(new_uuid()) {}
 
     Result<ReadResult<Schematic>> schematic_from_sexpr(const std::vector<sexpr::Node>& document, const ReadOptions& options) {
         const auto root = single_root(document, "kicad_sch");
@@ -732,7 +714,7 @@ namespace kicad {
         }
         for (std::size_t i = 0; i < document.size(); ++i) {
             if (document[i].is_comment()) {
-                (i < *root ? bound->leading_comments : bound->trailing_comments).push_back(Comment{document[i].comment().text});
+                (i < *root ? bound->leading_comments() : bound->trailing_comments()).push_back(Comment{document[i].comment().text});
             }
         }
         return ReadResult<Schematic>{std::move(*bound), pc.take_diagnostics()};
@@ -772,9 +754,9 @@ namespace kicad {
     namespace {
 
         Result<std::int64_t> schematic_write_version(const Schematic& schematic, bool allow_downgrade) {
-            if (schematic.version > schematic::versions::current && !allow_downgrade) {
+            if (schematic.version() > schematic::versions::current && !allow_downgrade) {
                 return std::unexpected(Error{
-                    ErrorCode::UnsupportedVersion, "kicad_sch/version: format version " + std::to_string(schematic.version) +
+                    ErrorCode::UnsupportedVersion, "kicad_sch/version: format version " + std::to_string(schematic.version()) +
                                                        " is newer than the newest supported version " + std::to_string(schematic::versions::current) +
                                                        "; writing would discard information"});
             }
@@ -783,11 +765,11 @@ namespace kicad {
 
         std::vector<sexpr::Node> schematic_document(const Schematic& schematic, sexpr::List root) {
             std::vector<sexpr::Node> nodes;
-            for (const auto& c : schematic.leading_comments) {
+            for (const auto& c : schematic.leading_comments()) {
                 nodes.push_back(detail::node_of(c));
             }
             nodes.emplace_back(std::move(root));
-            for (const auto& c : schematic.trailing_comments) {
+            for (const auto& c : schematic.trailing_comments()) {
                 nodes.push_back(detail::node_of(c));
             }
             return nodes;
@@ -804,8 +786,8 @@ namespace kicad {
             return std::unexpected(version.error());
         }
         // Conversions the specification requires but does not define.
-        if (!schematic.upgrade_blockers.empty()) {
-            return std::unexpected(schematic.upgrade_blockers.front());
+        if (!schematic.upgrade_blockers().empty()) {
+            return std::unexpected(schematic.upgrade_blockers().front());
         }
         std::vector<Error> violations;
         auto root = detail::sch::encode_schematic(schematic, *version, violations);
@@ -858,7 +840,7 @@ namespace kicad {
         if (auto version = schematic_write_version(schematic, false); !version) {
             problems.push_back(version.error());
         }
-        problems.insert(problems.end(), schematic.upgrade_blockers.begin(), schematic.upgrade_blockers.end());
+        problems.insert(problems.end(), schematic.upgrade_blockers().begin(), schematic.upgrade_blockers().end());
         std::vector<Error> violations;
         auto root = detail::sch::encode_schematic(schematic, schematic::versions::current, violations);
         if (!root) {
@@ -880,15 +862,10 @@ namespace kicad {
 
     // --- .kicad_sym ------------------------------------------------------------------
 
-    SymbolLibrary SymbolLibrary::make_new() {
-        SymbolLibrary library;
-        library.version = symbol_library::versions::current;
-        library.generator = "kicad_rw";
-        return library;
-    }
+    SymbolLibrary::SymbolLibrary() : generator_("kicad_rw") {}
 
     const schematic::LibSymbol* SymbolLibrary::find(std::string_view name) const {
-        for (const auto& entry : symbols) {
+        for (const auto& entry : symbols()) {
             if (const auto* s = std::get_if<schematic::LibSymbol>(&entry); s && s->lib_id == name) {
                 return s;
             }
@@ -923,7 +900,7 @@ namespace kicad {
             }
             for (std::size_t i = 0; i < document.size(); ++i) {
                 if (document[i].is_comment()) {
-                    (i < *root ? bound->leading_comments : bound->trailing_comments).push_back(Comment{document[i].comment().text});
+                    (i < *root ? bound->leading_comments() : bound->trailing_comments()).push_back(Comment{document[i].comment().text});
                 }
             }
             return ReadResult<SymbolLibrary>{std::move(*bound), pc.take_diagnostics()};
@@ -980,9 +957,9 @@ namespace kicad {
         /// Libraries are always written in the current format.  One read from a
         /// newer format is refused unless the downgrade is explicit.
         Result<std::int64_t> symbol_library_write_version(const SymbolLibrary& library, bool allow_downgrade) {
-            if (library.version > symbol_library::versions::current && !allow_downgrade) {
+            if (library.version() > symbol_library::versions::current && !allow_downgrade) {
                 return std::unexpected(Error{
-                    ErrorCode::UnsupportedVersion, "kicad_symbol_lib/version: format version " + std::to_string(library.version) +
+                    ErrorCode::UnsupportedVersion, "kicad_symbol_lib/version: format version " + std::to_string(library.version()) +
                                                        " is newer than the newest supported version " + std::to_string(symbol_library::versions::current) +
                                                        "; writing would discard information"});
             }
@@ -991,11 +968,11 @@ namespace kicad {
 
         std::vector<sexpr::Node> symbol_library_document(const SymbolLibrary& library, sexpr::List root) {
             std::vector<sexpr::Node> nodes;
-            for (const auto& c : library.leading_comments) {
+            for (const auto& c : library.leading_comments()) {
                 nodes.push_back(detail::node_of(c));
             }
             nodes.emplace_back(std::move(root));
-            for (const auto& c : library.trailing_comments) {
+            for (const auto& c : library.trailing_comments()) {
                 nodes.push_back(detail::node_of(c));
             }
             return nodes;
@@ -1018,8 +995,8 @@ namespace kicad {
                 return std::unexpected(version.error());
             }
             // Conversions the specification requires but does not define.
-            if (!library.upgrade_blockers.empty()) {
-                return std::unexpected(library.upgrade_blockers.front());
+            if (!library.upgrade_blockers().empty()) {
+                return std::unexpected(library.upgrade_blockers().front());
             }
             std::vector<Error> violations;
             auto root = detail::sch::encode_symbol_library(library, *version, violations);
@@ -1052,7 +1029,7 @@ namespace kicad {
             if (auto version = symbol_library_write_version(library, false); !version) {
                 problems.push_back(version.error());
             }
-            problems.insert(problems.end(), library.upgrade_blockers.begin(), library.upgrade_blockers.end());
+            problems.insert(problems.end(), library.upgrade_blockers().begin(), library.upgrade_blockers().end());
             std::vector<Error> violations;
             auto root = detail::sch::encode_symbol_library(library, symbol_library::versions::current, violations);
             if (!root) {
@@ -1243,7 +1220,7 @@ namespace kicad {
         if (auto error = detail::check_write_options(options)) {
             return std::unexpected(*error);
         }
-        if (auto error = custom_rules_version_problem(rules.version, options.allow_version_downgrade)) {
+        if (auto error = custom_rules_version_problem(rules.version(), options.allow_version_downgrade)) {
             return std::unexpected(*error);
         }
         std::vector<Error> violations;
@@ -1293,7 +1270,7 @@ namespace kicad {
 
     std::vector<Error> validate_custom_rules(const CustomRules& rules) {
         std::vector<Error> problems;
-        if (auto error = custom_rules_version_problem(rules.version, false)) {
+        if (auto error = custom_rules_version_problem(rules.version(), false)) {
             problems.push_back(*error);
         }
         std::vector<Error> violations;

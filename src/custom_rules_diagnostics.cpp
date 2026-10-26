@@ -17,7 +17,7 @@ namespace kicad {
         public:
             std::vector<Error> run(const CustomRules& rules) {
                 std::size_t index = 0;
-                for (const auto& item : rules.items) {
+                for (const auto& item : rules.items()) {
                     const std::string path = "rule[" + std::to_string(index) + "]";
                     if (const auto* rule = std::get_if<custom_rules::Rule>(&item)) {
                         this->rule(*rule, path);

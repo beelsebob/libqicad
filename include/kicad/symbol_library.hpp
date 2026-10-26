@@ -23,6 +23,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "kicad/common.hpp"
@@ -44,34 +45,88 @@ namespace kicad {
     [[nodiscard]] bool is_canonical_symbol_name(std::string_view name) noexcept;
 
     /// A `.kicad_sym` document.
-    struct SymbolLibrary {
+    class SymbolLibrary {
+    public:
+        /// A new, empty library at the current format version.
+        SymbolLibrary();
+
         /// The format version the library was read from (informational:
         /// writing always declares symbol_library::versions::current).
-        std::int64_t version = symbol_library::versions::current;
+        [[nodiscard]] std::int64_t version() const noexcept { return version_; }
+
+        [[nodiscard]] std::int64_t& version() noexcept { return version_; }
+
+        void set_version(std::int64_t value) noexcept { version_ = value; }
+
         /// Written as `kicad_rw` (with this library's version) when unset.
-        std::optional<std::string> generator;
-        std::optional<std::string> generator_version;
+        [[nodiscard]] const std::optional<std::string>& generator() const noexcept { return generator_; }
+
+        [[nodiscard]] std::optional<std::string>& generator() noexcept { return generator_; }
+
+        void set_generator(std::optional<std::string> value) { generator_ = std::move(value); }
+
+        [[nodiscard]] const std::optional<std::string>& generator_version() const noexcept { return generator_version_; }
+
+        [[nodiscard]] std::optional<std::string>& generator_version() noexcept { return generator_version_; }
+
+        void set_generator_version(std::optional<std::string> value) { generator_version_ = std::move(value); }
+
         /// The historical `host` record, as read.  It is not written: the current
         /// format identifies the producer with `generator`.
-        std::optional<symbol_library::LegacyHost> host;
+        [[nodiscard]] const std::optional<symbol_library::LegacyHost>& host() const noexcept { return host_; }
+
+        [[nodiscard]] std::optional<symbol_library::LegacyHost>& host() noexcept { return host_; }
+
+        void set_host(std::optional<symbol_library::LegacyHost> value) { host_ = std::move(value); }
+
         /// Symbols in file order (a parent precedes every symbol extending it).
         /// Names must be unique.
-        std::vector<symbol_library::Entry> symbols;
+        [[nodiscard]] const std::vector<symbol_library::Entry>& symbols() const noexcept { return symbols_; }
+
+        [[nodiscard]] std::vector<symbol_library::Entry>& symbols() noexcept { return symbols_; }
+
+        void set_symbols(std::vector<symbol_library::Entry> value) { symbols_ = std::move(value); }
+
         /// Conversions an older file needs that cannot be carried out.  While
         /// non-empty the library cannot be written; an application that has
         /// resolved them itself may clear the list.
-        std::vector<Error> upgrade_blockers;
-        std::vector<Comment> leading_comments;
-        std::vector<Comment> trailing_comments;
+        [[nodiscard]] const std::vector<Error>& upgrade_blockers() const noexcept { return upgrade_blockers_; }
 
-        /// A new, empty library at the current format version.
-        [[nodiscard]] static SymbolLibrary make_new();
+        [[nodiscard]] std::vector<Error>& upgrade_blockers() noexcept { return upgrade_blockers_; }
+
+        void set_upgrade_blockers(std::vector<Error> value) { upgrade_blockers_ = std::move(value); }
+
+        [[nodiscard]] const std::vector<Comment>& leading_comments() const noexcept { return leading_comments_; }
+
+        [[nodiscard]] std::vector<Comment>& leading_comments() noexcept { return leading_comments_; }
+
+        void set_leading_comments(std::vector<Comment> value) { leading_comments_ = std::move(value); }
+
+        [[nodiscard]] const std::vector<Comment>& trailing_comments() const noexcept { return trailing_comments_; }
+
+        [[nodiscard]] std::vector<Comment>& trailing_comments() noexcept { return trailing_comments_; }
+
+        void set_trailing_comments(std::vector<Comment> value) { trailing_comments_ = std::move(value); }
 
         /// The typed symbol with this name, or nullptr.
         [[nodiscard]] const schematic::LibSymbol* find(std::string_view name) const;
         [[nodiscard]] schematic::LibSymbol* find(std::string_view name);
 
         friend bool operator==(const SymbolLibrary&, const SymbolLibrary&) = default;
+
+    private:
+        explicit SymbolLibrary(detail::Blank) {}
+
+        std::int64_t version_ = symbol_library::versions::current;
+        std::optional<std::string> generator_;
+        std::optional<std::string> generator_version_;
+        std::optional<symbol_library::LegacyHost> host_;
+        std::vector<symbol_library::Entry> symbols_;
+        std::vector<Error> upgrade_blockers_;
+        std::vector<Comment> leading_comments_;
+        std::vector<Comment> trailing_comments_;
+
+        friend struct detail::DocumentAccess;
     };
 
 }  // namespace kicad

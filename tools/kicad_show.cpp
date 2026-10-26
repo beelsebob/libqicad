@@ -711,7 +711,7 @@ namespace {
 
     void show_project(Printer& p, const std::filesystem::path& file, const kicad::Project& project) {
         p.section(std::format("Project {}", file.filename().string()), [&] {
-            p.meta(project.meta);
+            p.meta(project.meta());
             const auto legacy = [&](std::string_view title, const std::optional<std::vector<kicad::project::LegacyEntry>>& list) {
                 if (list && !list->empty()) {
                     p.section(title, [&] {
@@ -721,29 +721,29 @@ namespace {
                     });
                 }
             };
-            legacy("Legacy sheets", project.sheets);
-            legacy("Legacy boards", project.boards);
-            p.entries("Text variables", project.text_variables);
-            p.group("Libraries", project.libraries, [&](const kicad::project::LibrarySettings& l) {
+            legacy("Legacy sheets", project.sheets());
+            legacy("Legacy boards", project.boards());
+            p.entries("Text variables", project.text_variables());
+            p.group("Libraries", project.libraries(), [&](const kicad::project::LibrarySettings& l) {
                 p.field("pinned_symbol_libs", l.pinned_symbol_libs);
                 p.field("pinned_footprint_libs", l.pinned_footprint_libs);
                 p.field("pinned_design_block_libs", l.pinned_design_block_libs);
                 p.unknown(l.extra);
             });
-            p.group("CvPcb", project.cvpcb, [&](const kicad::project::CvpcbSettings& c) {
+            p.group("CvPcb", project.cvpcb(), [&](const kicad::project::CvpcbSettings& c) {
                 p.field("equivalence_files", c.equivalence_files);
                 p.unknown(c.extra);
             });
-            p.group("Schematic", project.schematic, [&](const kicad::project::SchematicSettings& s) { show_schematic(p, s); });
-            p.group("ERC", project.erc, [&](const kicad::project::ErcSettings& e) { show_erc(p, e); });
-            p.group("Net settings", project.net_settings, [&](const kicad::project::NetSettings& n) { show_net_settings(p, n); });
-            p.group("Component classes", project.component_class_settings,
+            p.group("Schematic", project.schematic(), [&](const kicad::project::SchematicSettings& s) { show_schematic(p, s); });
+            p.group("ERC", project.erc(), [&](const kicad::project::ErcSettings& e) { show_erc(p, e); });
+            p.group("Net settings", project.net_settings(), [&](const kicad::project::NetSettings& n) { show_net_settings(p, n); });
+            p.group("Component classes", project.component_class_settings(),
                     [&](const kicad::project::ComponentClassSettings& c) { show_component_classes(p, c); });
-            p.group("Tuning profiles", project.tuning_profiles, [&](const kicad::project::TuningProfiles& t) { show_tuning_profiles(p, t); });
-            p.field("time_domain_parameters (obsolete)", project.time_domain_parameters);
-            p.group("Board", project.board, [&](const kicad::project::BoardSettings& b) { show_board(p, b); });
-            p.group("PCB editor", project.pcbnew, [&](const kicad::project::PcbnewSettings& s) { show_pcbnew(p, s); });
-            p.unknown(project.extra);
+            p.group("Tuning profiles", project.tuning_profiles(), [&](const kicad::project::TuningProfiles& t) { show_tuning_profiles(p, t); });
+            p.field("time_domain_parameters (obsolete)", project.time_domain_parameters());
+            p.group("Board", project.board(), [&](const kicad::project::BoardSettings& b) { show_board(p, b); });
+            p.group("PCB editor", project.pcbnew(), [&](const kicad::project::PcbnewSettings& s) { show_pcbnew(p, s); });
+            p.unknown(project.extra());
         });
     }
 
@@ -1430,51 +1430,51 @@ namespace {
     }
 
     void show_footprint_file(Printer& p, const std::filesystem::path& file, const kicad::FootprintFile& f) {
-        for (const auto& c : f.leading_comments) {
+        for (const auto& c : f.leading_comments()) {
             p.line("#" + c.text);
         }
-        const std::int64_t version = f.footprint.version.value_or(kicad::board::footprint_versions::unversioned);
+        const std::int64_t version = f.footprint().version.value_or(kicad::board::footprint_versions::unversioned);
         p.line(std::format(
-            "Footprint file {}: format version {}{}", file.filename().string(), f.footprint.version ? std::to_string(version) : "none (unversioned legacy)",
+            "Footprint file {}: format version {}{}", file.filename().string(), f.footprint().version ? std::to_string(version) : "none (unversioned legacy)",
             version != kicad::board::footprint_versions::current ? std::format(" (converted; written as {})", kicad::board::footprint_versions::current) : ""));
-        show_footprint(p, f.footprint);
-        for (const auto& c : f.trailing_comments) {
+        show_footprint(p, f.footprint());
+        for (const auto& c : f.trailing_comments()) {
             p.line("#" + c.text);
         }
     }
 
     void show_footprint_library(Printer& p, const std::filesystem::path& directory, const kicad::FootprintLibrary& lib) {
-        p.section(std::format("Footprint library {}: {} item(s)", directory.string(), lib.items.size()), [&] {
-            for (const auto& item : lib.items) {
+        p.section(std::format("Footprint library {}: {} item(s)", directory.string(), lib.items().size()), [&] {
+            for (const auto& item : lib.items()) {
                 p.section(std::format("Item {}", fmt(item.name)), [&] { show_footprint_file(p, item.path, item.file); });
             }
-            for (const auto& failure : lib.failures) {
+            for (const auto& failure : lib.failures()) {
                 p.line(std::format("Item {} could not be read: {}: {}", fmt(failure.name), kicad::to_string(failure.error.code), failure.error.message));
             }
         });
     }
 
     void show_board(Printer& p, const std::filesystem::path& file, const kicad::Board& b) {
-        for (const auto& c : b.leading_comments) {
+        for (const auto& c : b.leading_comments()) {
             p.line("#" + c.text);
         }
         p.section(std::format("Board {}", file.filename().string()), [&] {
             p.line(
-                std::format("format version: {}{}", b.version,
-                            b.version != kicad::board::versions::current ? std::format(" (converted; written as {})", kicad::board::versions::current) : ""));
-            p.field("generator", b.generator);
-            p.field("generator_version", b.generator_version);
-            p.group("General", b.general, [&](const kicad::board::GeneralSettings& g) {
+                std::format("format version: {}{}", b.version(),
+                            b.version() != kicad::board::versions::current ? std::format(" (converted; written as {})", kicad::board::versions::current) : ""));
+            p.field("generator", b.generator());
+            p.field("generator_version", b.generator_version());
+            p.group("General", b.general(), [&](const kicad::board::GeneralSettings& g) {
                 p.field("thickness", g.thickness, "mm");
                 p.field("legacy_teardrops", g.legacy_teardrops);
                 show_verbatim(p, g.extra);
             });
-            if (b.paper) {
-                p.line(std::format("paper: {}{}{}", fmt(b.paper->name),
-                                   b.paper->width ? std::format(" {} x {} mm", fmt(*b.paper->width), fmt(b.paper->height.value_or(0))) : "",
-                                   b.paper->portrait ? " portrait" : ""));
+            if (b.paper()) {
+                p.line(std::format("paper: {}{}{}", fmt(b.paper()->name),
+                                   b.paper()->width ? std::format(" {} x {} mm", fmt(*b.paper()->width), fmt(b.paper()->height.value_or(0))) : "",
+                                   b.paper()->portrait ? " portrait" : ""));
             }
-            p.group("Title block", b.title_block, [&](const kicad::TitleBlock& t) {
+            p.group("Title block", b.title_block(), [&](const kicad::TitleBlock& t) {
                 p.field("title", t.title);
                 p.field("date", t.date);
                 p.field("rev", t.rev);
@@ -1484,31 +1484,31 @@ namespace {
                 }
                 show_verbatim(p, t.extra);
             });
-            if (b.layers) {
+            if (b.layers()) {
                 static constexpr std::array<std::string_view, 8> types = {"signal", "power", "mixed", "jumper", "auxiliary", "front", "back", "user"};
-                p.section(std::format("Layers ({})", b.layers->size()), [&] {
-                    for (const auto& l : *b.layers) {
+                p.section(std::format("Layers ({})", b.layers()->size()), [&] {
+                    for (const auto& l : *b.layers()) {
                         p.line(std::format("{:>3} {:<12} {}{}{}", l.id, l.name, name_of(types, l.type), l.display_name ? " " + fmt(*l.display_name) : "",
                                            l.hidden ? " hidden" : ""));
                     }
                 });
             }
-            p.group("Setup", b.setup, [&](const kicad::board::Setup& setup) { show_setup(p, setup); });
-            if (!b.properties.empty()) {
+            p.group("Setup", b.setup(), [&](const kicad::board::Setup& setup) { show_setup(p, setup); });
+            if (!b.properties().empty()) {
                 p.section("Properties", [&] {
-                    for (const auto& prop : b.properties) {
+                    for (const auto& prop : b.properties()) {
                         p.line(std::format("{} = {}", fmt(prop.name), fmt(prop.value)));
                     }
                 });
             }
-            if (!b.nets.empty()) {
-                p.section(std::format("Nets ({})", b.nets.size()), [&] {
-                    for (const auto& n : b.nets) {
+            if (!b.nets().empty()) {
+                p.section(std::format("Nets ({})", b.nets().size()), [&] {
+                    for (const auto& n : b.nets()) {
                         p.line(std::format("{:>4} {}", n.code, fmt(n.name)));
                     }
                 });
             }
-            for (const auto& item : b.items) {
+            for (const auto& item : b.items()) {
                 std::visit(
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
@@ -1564,13 +1564,13 @@ namespace {
                     item);
             }
         });
-        if (b.embedded_fonts) {
-            p.line("embedded fonts: " + fmt(*b.embedded_fonts));
+        if (b.embedded_fonts()) {
+            p.line("embedded fonts: " + fmt(*b.embedded_fonts()));
         }
-        if (b.embedded_files) {
-            show_embedded_files(p, *b.embedded_files);
+        if (b.embedded_files()) {
+            show_embedded_files(p, *b.embedded_files());
         }
-        for (const auto& c : b.trailing_comments) {
+        for (const auto& c : b.trailing_comments()) {
             p.line("#" + c.text);
         }
     }
@@ -1863,26 +1863,26 @@ namespace {
     }
 
     void show_schematic(Printer& p, const std::filesystem::path& file, const kicad::Schematic& s) {
-        for (const auto& c : s.leading_comments) {
+        for (const auto& c : s.leading_comments()) {
             p.line("#" + c.text);
         }
         p.section(std::format("Schematic {}", file.filename().string()), [&] {
             p.line(std::format(
-                "format version: {}{}", s.version,
-                s.version < kicad::schematic::versions::current ? std::format(" (converted; written as {})", kicad::schematic::versions::current) : ""));
-            for (const auto& blocker : s.upgrade_blockers) {
+                "format version: {}{}", s.version(),
+                s.version() < kicad::schematic::versions::current ? std::format(" (converted; written as {})", kicad::schematic::versions::current) : ""));
+            for (const auto& blocker : s.upgrade_blockers()) {
                 p.line("[cannot be written] " + blocker.message);
             }
-            p.field("generator", s.generator);
-            p.field("generator_version", s.generator_version);
-            p.field("uuid", s.uuid);
-            p.field("embedded_fonts", s.embedded_fonts);
-            if (s.paper) {
-                p.line(std::format("paper: {}{}{}", fmt(s.paper->name),
-                                   s.paper->width ? std::format(" {} x {} mm", fmt(*s.paper->width), fmt(s.paper->height.value_or(0))) : "",
-                                   s.paper->portrait ? " portrait" : ""));
+            p.field("generator", s.generator());
+            p.field("generator_version", s.generator_version());
+            p.field("uuid", s.uuid());
+            p.field("embedded_fonts", s.embedded_fonts());
+            if (s.paper()) {
+                p.line(std::format("paper: {}{}{}", fmt(s.paper()->name),
+                                   s.paper()->width ? std::format(" {} x {} mm", fmt(*s.paper()->width), fmt(s.paper()->height.value_or(0))) : "",
+                                   s.paper()->portrait ? " portrait" : ""));
             }
-            p.group("Title block", s.title_block, [&](const kicad::TitleBlock& t) {
+            p.group("Title block", s.title_block(), [&](const kicad::TitleBlock& t) {
                 p.field("title", t.title);
                 p.field("date", t.date);
                 p.field("rev", t.rev);
@@ -1892,9 +1892,9 @@ namespace {
                 }
                 show_verbatim(p, t.extra);
             });
-            if (s.lib_symbols) {
-                p.section(std::format("Library symbols ({})", s.lib_symbols->size()), [&] {
-                    for (const auto& entry : *s.lib_symbols) {
+            if (s.lib_symbols()) {
+                p.section(std::format("Library symbols ({})", s.lib_symbols()->size()), [&] {
+                    for (const auto& entry : *s.lib_symbols()) {
                         if (std::holds_alternative<kicad::schematic::LibSymbol>(entry)) {
                             show_lib_symbol(p, std::get<kicad::schematic::LibSymbol>(entry));
                         } else {
@@ -1903,7 +1903,7 @@ namespace {
                     }
                 });
             }
-            for (const auto& item : s.items) {
+            for (const auto& item : s.items()) {
                 std::visit(
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
@@ -2052,26 +2052,26 @@ namespace {
                     },
                     item);
             }
-            if (s.sheet_instances) {
+            if (s.sheet_instances()) {
                 p.section("Sheet instances", [&] {
-                    for (const auto& e : *s.sheet_instances) {
+                    for (const auto& e : *s.sheet_instances()) {
                         p.line(fmt(e.path) + (e.page ? " page " + fmt(*e.page) : std::string()));
                         show_variants(p, e.variants);
                     }
                 });
             }
-            if (s.symbol_instances) {
+            if (s.symbol_instances()) {
                 p.section("Legacy symbol instances", [&] {
-                    for (const auto& e : *s.symbol_instances) {
+                    for (const auto& e : *s.symbol_instances()) {
                         p.line(fmt(e.path) + (e.reference ? " " + fmt(*e.reference) : std::string()));
                     }
                 });
             }
-            if (s.embedded_files) {
-                show_embedded_files(p, *s.embedded_files);
+            if (s.embedded_files()) {
+                show_embedded_files(p, *s.embedded_files());
             }
         });
-        for (const auto& c : s.trailing_comments) {
+        for (const auto& c : s.trailing_comments()) {
             p.line("#" + c.text);
         }
     }
@@ -2079,23 +2079,23 @@ namespace {
     // --- symbol libraries ----------------------------------------------------------
 
     void show_symbol_library(Printer& p, const std::filesystem::path& file, const kicad::SymbolLibrary& l) {
-        for (const auto& c : l.leading_comments) {
+        for (const auto& c : l.leading_comments()) {
             p.line("#" + c.text);
         }
         p.section(std::format("Symbol library {}", file.filename().string()), [&] {
-            p.line(std::format("format version: {}{}", l.version,
-                               l.version < kicad::symbol_library::versions::current
+            p.line(std::format("format version: {}{}", l.version(),
+                               l.version() < kicad::symbol_library::versions::current
                                    ? std::format(" (converted; written as {})", kicad::symbol_library::versions::current)
                                    : ""));
-            for (const auto& blocker : l.upgrade_blockers) {
+            for (const auto& blocker : l.upgrade_blockers()) {
                 p.line("[cannot be written] " + blocker.message);
             }
-            p.field("generator", l.generator);
-            p.field("generator_version", l.generator_version);
-            if (l.host) {
-                p.line("host (historical): " + fmt(l.host->name) + (l.host->version ? " " + fmt(*l.host->version) : ""));
+            p.field("generator", l.generator());
+            p.field("generator_version", l.generator_version());
+            if (l.host()) {
+                p.line("host (historical): " + fmt(l.host()->name) + (l.host()->version ? " " + fmt(*l.host()->version) : ""));
             }
-            for (const auto& entry : l.symbols) {
+            for (const auto& entry : l.symbols()) {
                 if (const auto* s = std::get_if<kicad::schematic::LibSymbol>(&entry)) {
                     show_lib_symbol(p, *s);
                 } else {
@@ -2103,18 +2103,18 @@ namespace {
                 }
             }
         });
-        for (const auto& c : l.trailing_comments) {
+        for (const auto& c : l.trailing_comments()) {
             p.line("#" + c.text);
         }
     }
 
     void show_symbol_library_directory(Printer& p, const std::filesystem::path& directory, const kicad::SymbolLibraryDirectory& lib) {
-        p.section(std::format("Symbol library directory {}: {} symbol(s) in {} member(s)", directory.string(), lib.symbol_names().size(), lib.members.size()),
+        p.section(std::format("Symbol library directory {}: {} symbol(s) in {} member(s)", directory.string(), lib.symbol_names().size(), lib.members().size()),
                   [&] {
-                      for (const auto& member : lib.members) {
+                      for (const auto& member : lib.members()) {
                           show_symbol_library(p, directory / member.file_name, member.library);
                       }
-                      for (const auto& failure : lib.failures) {
+                      for (const auto& failure : lib.failures()) {
                           p.line(std::format("Member {} could not be read: {}: {}", fmt(failure.file_name), kicad::to_string(failure.error.code),
                                              failure.error.message));
                       }
@@ -2181,12 +2181,12 @@ namespace {
     }
 
     void show_custom_rules(Printer& p, const std::filesystem::path& file, const kicad::CustomRules& rules) {
-        for (const auto& c : rules.leading_comments) {
+        for (const auto& c : rules.leading_comments()) {
             p.line("#" + c.text);
         }
         p.section(std::format("Design rules {}", file.filename().string()), [&] {
-            p.line(std::format("format version: {}", rules.version));
-            for (const auto& item : rules.items) {
+            p.line(std::format("format version: {}", rules.version()));
+            for (const auto& item : rules.items()) {
                 if (show_kept(p, item)) {
                     continue;
                 }
@@ -2239,15 +2239,15 @@ namespace {
     }
 
     void show_library_table(Printer& p, const std::filesystem::path& file, const kicad::LibraryTable& table) {
-        const bool footprints = table.kind == kicad::library_table::Kind::Footprint;
+        const bool footprints = table.kind() == kicad::library_table::Kind::Footprint;
         p.section(std::format("{} library table {}", footprints ? "Footprint" : "Symbol", file.filename().string()), [&] {
-            p.line(table.version ? std::format("version: {}", *table.version) : "version: (none)");
-            p.line(std::format("{} row(s)", table.rows.size()));
-            for (const auto& row : table.rows) {
+            p.line(table.version() ? std::format("version: {}", *table.version()) : "version: (none)");
+            p.line(std::format("{} row(s)", table.rows().size()));
+            for (const auto& row : table.rows()) {
                 p.section(row.name ? "Library " + fmt(*row.name) : "Library (no name)", [&] {
                     if (row.type) {
                         std::string note;
-                        switch (kicad::library_table::backend(table.kind, *row.type)) {
+                        switch (kicad::library_table::backend(table.kind(), *row.type)) {
                             case kicad::library_table::Backend::KiCad:
                                 note = " (native)";
                                 break;
@@ -2310,19 +2310,19 @@ namespace {
 
     void show_worksheet(Printer& p, const std::filesystem::path& file, const kicad::Worksheet& w) {
         p.section(std::format("Worksheet {}", file.filename().string()), [&] {
-            p.line(std::format("root: {}", worksheet_root_name(w.root)));
-            p.line(std::format("format version: {}", w.version));
-            p.field("generator", w.generator);
-            p.field("generator version", w.generator_version);
+            p.line(std::format("root: {}", worksheet_root_name(w.root())));
+            p.line(std::format("format version: {}", w.version()));
+            p.field("generator", w.generator());
+            p.field("generator version", w.generator_version());
             p.section("Setup", [&] {
-                const auto& s = w.setup;
+                const auto& s = w.setup();
                 p.line(std::format("text size: {} x {} mm", fmt(s.text_size.width), fmt(s.text_size.height)));
                 p.line(std::format("line width: {} mm, text line width: {} mm", fmt(s.line_width), fmt(s.text_line_width)));
                 p.line(std::format("margins: left {}, right {}, top {}, bottom {} mm", fmt(s.left_margin), fmt(s.right_margin), fmt(s.top_margin),
                                    fmt(s.bottom_margin)));
                 show_verbatim(p, s.extra);
             });
-            for (const auto& item : w.items) {
+            for (const auto& item : w.items()) {
                 std::visit(
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
@@ -2388,10 +2388,10 @@ namespace {
 
     void show_jobset(Printer& p, const std::filesystem::path& file, const kicad::Jobset& j) {
         p.section(std::format("Jobset {}", file.filename().string()), [&] {
-            p.line(std::format("schema version: {}", j.version));
-            p.unknown(j.meta_extra);
-            p.line(std::format("{} job(s), {} output(s)", j.jobs.size(), j.outputs.size()));
-            for (const auto& entry : j.jobs) {
+            p.line(std::format("schema version: {}", j.version()));
+            p.unknown(j.meta_extra());
+            p.line(std::format("{} job(s), {} output(s)", j.jobs().size(), j.outputs().size()));
+            for (const auto& entry : j.jobs()) {
                 if (const auto* kept = std::get_if<kicad::jobset::KeptRecord>(&entry)) {
                     p.line("[kept verbatim] job " + fmt(kept->record));
                     continue;
@@ -2416,7 +2416,7 @@ namespace {
                     p.unknown(job.extra);
                 });
             }
-            for (const auto& entry : j.outputs) {
+            for (const auto& entry : j.outputs()) {
                 if (const auto* kept = std::get_if<kicad::jobset::KeptRecord>(&entry)) {
                     p.line("[kept verbatim] output " + fmt(kept->record));
                     continue;
@@ -2443,19 +2443,19 @@ namespace {
                     p.unknown(output.extra);
                 });
             }
-            p.unknown(j.extra);
+            p.unknown(j.extra());
         });
     }
 
     void show_database_library(Printer& p, const std::filesystem::path& file, const kicad::DatabaseLibrary& d) {
         p.section(std::format("Database library {}", file.filename().string()), [&] {
-            p.line(std::format("schema version: {}{}", d.version, d.is_newer_version() ? " (newer than this library understands)" : ""));
-            p.field("filename", d.filename);
-            p.unknown(d.meta_extra);
-            p.field("name", d.name);
-            p.field("description", d.description);
-            p.line("globally unique keys: " + fmt(d.globally_unique_keys.value_or(false)));
-            const auto& s = d.source;
+            p.line(std::format("schema version: {}{}", d.version(), d.is_newer_version() ? " (newer than this library understands)" : ""));
+            p.field("filename", d.filename());
+            p.unknown(d.meta_extra());
+            p.field("name", d.name());
+            p.field("description", d.description());
+            p.line("globally unique keys: " + fmt(d.globally_unique_keys().value_or(false)));
+            const auto& s = d.source();
             p.section("Source " + fmt(s.type_or_default()), [&] {
                 p.field("dsn", s.dsn);
                 p.field("username", s.username);
@@ -2469,12 +2469,12 @@ namespace {
                 p.unknown(s.extra);
             });
             p.section("Cache", [&] {
-                p.line(std::format("max size: {} result set(s)", d.cache.max_size_or_default()));
-                p.line(std::format("max age: {} s", d.cache.max_age_or_default()));
-                p.unknown(d.cache.extra);
+                p.line(std::format("max size: {} result set(s)", d.cache().max_size_or_default()));
+                p.line(std::format("max age: {} s", d.cache().max_age_or_default()));
+                p.unknown(d.cache().extra);
             });
-            p.line(std::format("{} table mapping(s)", d.libraries.size()));
-            for (const auto& t : d.libraries) {
+            p.line(std::format("{} table mapping(s)", d.libraries().size()));
+            for (const auto& t : d.libraries()) {
                 p.section(std::format("Table mapping {} (table {})", fmt(t.name), fmt(t.table)), [&] {
                     p.line("key column: " + fmt(t.key));
                     p.line("symbol names: " + fmt(kicad::database_symbol_name(d, t, "KEY")) + " (KEY sanitized)");
@@ -2507,7 +2507,7 @@ namespace {
             for (const auto& problem : kicad::database_mapping_problems(d)) {
                 p.line("[mapping problem] " + problem.message);
             }
-            p.unknown(d.extra);
+            p.unknown(d.extra());
         });
     }
 
@@ -2539,7 +2539,7 @@ namespace {
                 return has ? "present" : "absent";
             };
             p.line(std::format("schematic: {}, board: {}, metadata: {}", present(item.has_schematic), present(item.has_board), present(item.has_metadata)));
-            const auto& m = item.block.metadata;
+            const auto& m = item.block.metadata();
             p.line("description: " + fmt(m.description));
             p.line("keywords: " + fmt(m.keywords));
             if (m.fields.empty()) {
@@ -2558,21 +2558,21 @@ namespace {
                 p.line(std::format("[{} unavailable] {}: {}", kicad::design_block::to_string(problem.part), kicad::to_string(problem.error.code),
                                    problem.error.message));
             }
-            if (item.block.schematic) {
-                show_schematic(p, item.path / (item.name + ".kicad_sch"), *item.block.schematic);
+            if (item.block.schematic()) {
+                show_schematic(p, item.path / (item.name + ".kicad_sch"), *item.block.schematic());
             }
-            if (item.block.board) {
-                show_board(p, item.path / (item.name + ".kicad_pcb"), *item.block.board);
+            if (item.block.board()) {
+                show_board(p, item.path / (item.name + ".kicad_pcb"), *item.block.board());
             }
         });
     }
 
     void show_design_block_library(Printer& p, const std::filesystem::path& directory, const kicad::DesignBlockLibrary& lib) {
-        p.section(std::format("Design block library {}: {} design block(s)", directory.string(), lib.items.size()), [&] {
-            for (const auto& item : lib.items) {
+        p.section(std::format("Design block library {}: {} design block(s)", directory.string(), lib.items().size()), [&] {
+            for (const auto& item : lib.items()) {
                 show_design_block(p, item);
             }
-            for (const auto& failure : lib.failures) {
+            for (const auto& failure : lib.failures()) {
                 p.line(
                     std::format("Design block {} could not be read: {}: {}", fmt(failure.name), kicad::to_string(failure.error.code), failure.error.message));
             }
@@ -2582,21 +2582,21 @@ namespace {
     /// Each file of a block as the library writes it.
     int print_normalized_design_block(const kicad::design_block_library::Item& item, const kicad::WriteOptions& options) {
         const std::string prefix = "==> " + item.path.filename().string() + "/" + item.name;
-        if (item.block.schematic) {
-            const auto text = kicad::serialize_schematic(*item.block.schematic, options);
+        if (item.block.schematic()) {
+            const auto text = kicad::serialize_schematic(*item.block.schematic(), options);
             if (!text) {
                 return fail(text.error());
             }
             std::cout << prefix << ".kicad_sch <==\n" << *text;
         }
-        if (item.block.board) {
-            const auto text = kicad::serialize_board(*item.block.board, options);
+        if (item.block.board()) {
+            const auto text = kicad::serialize_board(*item.block.board(), options);
             if (!text) {
                 return fail(text.error());
             }
             std::cout << prefix << ".kicad_pcb <==\n" << *text;
         }
-        const auto text = kicad::serialize_design_block_metadata(item.block.metadata, options);
+        const auto text = kicad::serialize_design_block_metadata(item.block.metadata(), options);
         if (!text) {
             return fail(text.error());
         }
@@ -2651,14 +2651,14 @@ int main(int argc, char* argv[]) {
             return fail(result.error());
         }
         print_diagnostics(result->diagnostics);
-        print_diagnostics(result->value.portability_warnings);
+        print_diagnostics(result->value.portability_warnings());
         if (normalized) {
-            for (const auto& item : result->value.items) {
+            for (const auto& item : result->value.items()) {
                 if (const int status = print_normalized_design_block(item, write_options); status != EXIT_SUCCESS) {
                     return status;
                 }
             }
-            for (const auto& failure : result->value.failures) {
+            for (const auto& failure : result->value.failures()) {
                 std::cerr << "warning: " << kicad::to_string(failure.error.code) << ": " << failure.error.message << '\n';
             }
             return EXIT_SUCCESS;
@@ -2674,14 +2674,14 @@ int main(int argc, char* argv[]) {
         print_diagnostics(result->diagnostics);
         if (normalized) {
             // Each member as the library writes it.
-            for (const auto& member : result->value.members) {
+            for (const auto& member : result->value.members()) {
                 const auto text = kicad::serialize_symbol_library_member(member.library, write_options);
                 if (!text) {
                     return fail(text.error());
                 }
                 std::cout << "==> " << member.file_name << " <==\n" << *text;
             }
-            for (const auto& failure : result->value.failures) {
+            for (const auto& failure : result->value.failures()) {
                 std::cerr << "warning: " << kicad::to_string(failure.error.code) << ": " << failure.error.message << '\n';
             }
             return EXIT_SUCCESS;
@@ -2699,16 +2699,16 @@ int main(int argc, char* argv[]) {
         if (normalized) {
             // Each item as the library writes it: named after its file, in
             // library context.
-            for (const auto& item : result->value.items) {
+            for (const auto& item : result->value.items()) {
                 auto file_copy = item.file;
-                file_copy.footprint.lib_id = item.name;
+                file_copy.footprint().lib_id = item.name;
                 const auto text = kicad::serialize_footprint(file_copy, write_options);
                 if (!text) {
                     return fail(text.error());
                 }
                 std::cout << "==> " << item.path.filename().string() << " <==\n" << *text;
             }
-            for (const auto& failure : result->value.failures) {
+            for (const auto& failure : result->value.failures()) {
                 std::cerr << "warning: " << kicad::to_string(failure.error.code) << ": " << failure.error.message << '\n';
             }
             return EXIT_SUCCESS;

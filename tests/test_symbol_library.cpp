@@ -98,14 +98,14 @@ TEST_CASE("symbol library: full fixture parses with typed values") {
     const auto parsed = kicad::parse_symbol_library(fixture("full.kicad_sym"));
     REQUIRE_OK(parsed);
     const kicad::SymbolLibrary& l = *parsed;
-    CHECK_EQ(l.version, 20261015);
-    CHECK_EQ(*l.generator, std::string("kicad_symbol_editor"));
-    CHECK_EQ(*l.generator_version, std::string("10.99"));
-    CHECK(l.upgrade_blockers.empty());
-    CHECK_EQ(l.leading_comments.size(), 1U);
-    CHECK_EQ(l.trailing_comments.at(0).text, std::string(" trailing comment"));
-    CHECK_EQ(all_of<kicad::schematic::LibSymbol>(l.symbols).size(), 4U);
-    CHECK_EQ(raw_lists(l.symbols, "future_root_form").size(), 1U);
+    CHECK_EQ(l.version(), 20261015);
+    CHECK_EQ(*l.generator(), std::string("kicad_symbol_editor"));
+    CHECK_EQ(*l.generator_version(), std::string("10.99"));
+    CHECK(l.upgrade_blockers().empty());
+    CHECK_EQ(l.leading_comments().size(), 1U);
+    CHECK_EQ(l.trailing_comments().at(0).text, std::string(" trailing comment"));
+    CHECK_EQ(all_of<kicad::schematic::LibSymbol>(l.symbols()).size(), 4U);
+    CHECK_EQ(raw_lists(l.symbols(), "future_root_form").size(), 1U);
 
     const auto& r = symbol(l, "R");
     CHECK(!r.extends);
@@ -240,8 +240,8 @@ TEST_CASE("symbol library: fixture round-trips through the writer") {
 }
 
 TEST_CASE("symbol library: a new library is written by kicad_rw") {
-    auto l = kicad::SymbolLibrary::make_new();
-    l.generator.reset();
+    auto l = kicad::SymbolLibrary();
+    l.generator().reset();
     kicad::schematic::LibSymbol s;
     s.lib_id = "Q";
     kicad::schematic::LibSymbolBody b;
@@ -253,7 +253,7 @@ TEST_CASE("symbol library: a new library is written by kicad_rw") {
     p.number = kicad::schematic::PinText{"1", std::nullopt, {}};
     b.items.emplace_back(p);
     s.items.emplace_back(b);
-    l.symbols.emplace_back(s);
+    l.symbols().emplace_back(s);
     const auto text = kicad::serialize_symbol_library(l);
     REQUIRE_OK(text);
     CHECK(text->find("(generator \"kicad_rw\")") != std::string::npos);
@@ -512,10 +512,10 @@ TEST_CASE("symbol library: older files are converted on read") {
     // host is the historical generator record: kept, not written.
     const auto host = kicad::parse_symbol_library("(kicad_symbol_lib (version 20200126) (host eeschema \"5.99\") (symbol \"A\"))");
     REQUIRE_OK(host);
-    REQUIRE(host->host);
-    CHECK_EQ(host->host->name, std::string("eeschema"));
-    CHECK_EQ(*host->host->version, std::string("5.99"));
-    CHECK(!host->generator);
+    REQUIRE(host->host());
+    CHECK_EQ(host->host()->name, std::string("eeschema"));
+    CHECK_EQ(*host->host()->version, std::string("5.99"));
+    CHECK(!host->generator());
     const auto host_text = kicad::serialize_symbol_library(*host);
     REQUIRE_OK(host_text);
     CHECK(host_text->find("host") == std::string::npos);
@@ -570,7 +570,7 @@ namespace {
             test::fail(__FILE__, __LINE__, "parse failed: " + parsed.error().message);
             throw test::Abort{};
         }
-        CHECK(parsed->upgrade_blockers.empty());
+        CHECK(parsed->upgrade_blockers().empty());
         const auto graphics = all_of<kicad::schematic::Graphic>(body(symbol(*parsed, "A"), 0).items);
         if (graphics.empty()) {
             test::fail(__FILE__, __LINE__, "no typed arc");
@@ -620,7 +620,7 @@ TEST_CASE("symbol library: legacy arcs are converted to start/mid/end") {
           std::string("(arc (end 0 1) (radius (at 0 0) (length 1)))")}) {
         const auto parsed = kicad::parse_symbol_library(lib("(symbol \"A\" (symbol \"A_1_1\" " + bad + "))", "20200126"));
         REQUIRE_OK(parsed);
-        CHECK_EQ(parsed->upgrade_blockers.size(), 1U);
+        CHECK_EQ(parsed->upgrade_blockers().size(), 1U);
         CHECK_EQ(raw_lists(body(symbol(*parsed, "A"), 0).items, "arc").size(), 1U);
         const auto refused = kicad::serialize_symbol_library(*parsed);
         CHECK(!refused && refused.error().code == ErrorCode::ConversionRefused);
@@ -637,7 +637,7 @@ TEST_CASE("symbol library: hidden text stays a text primitive in its body") {
     for (const std::string version : {"20200126", "20261015"}) {  // at every version
         const auto parsed = kicad::parse_symbol_library(lib(texts, version));
         REQUIRE_OK(parsed);
-        CHECK(parsed->upgrade_blockers.empty());
+        CHECK(parsed->upgrade_blockers().empty());
         const auto& a = symbol(*parsed, "A");
         CHECK_EQ(all_of<kicad::schematic::Property>(a.items).size(), 1U);  // no field is made
         const auto texts_read = all_of<kicad::schematic::Text>(body(a, 0).items);
@@ -686,7 +686,7 @@ TEST_CASE("symbol library: hidden text stays a text primitive in its body") {
         "(lib_symbols (symbol \"L:S\" (symbol \"L:S_1_1\" (text \"t\" (at 0 0 1800) "
         "(effects (font (size 1 1)) hide))))))");
     REQUIRE_OK(sch);
-    const auto& cached = body(std::get<kicad::schematic::LibSymbol>(sch->lib_symbols->at(0)), 0);
+    const auto& cached = body(std::get<kicad::schematic::LibSymbol>(sch->lib_symbols()->at(0)), 0);
     REQUIRE(std::holds_alternative<kicad::schematic::Text>(cached.items.at(0)));
     CHECK_EQ(*std::get<kicad::schematic::Text>(cached.items[0]).at.angle, 1800.0);
     CHECK_EQ(*std::get<kicad::schematic::Text>(cached.items[0]).effects->hide, true);
@@ -729,7 +729,7 @@ TEST_CASE("symbol library: older pin numbers are respelled in stacked-pin notati
             test::fail(__FILE__, __LINE__, "parse failed: " + parsed.error().message);
             throw test::Abort{};
         }
-        CHECK(parsed->upgrade_blockers.empty());
+        CHECK(parsed->upgrade_blockers().empty());
         return all_of<kicad::schematic::LibPin>(body(symbol(*parsed, "A"), 0).items).at(0).number->text;
     };
     // Before 20250901 a [...] number is one literal number.
@@ -748,7 +748,7 @@ TEST_CASE("symbol library: embedded-file checksums are kept verbatim across upgr
     const auto early =
         kicad::parse_symbol_library(lib("(symbol \"A\" (embedded_files (file (name \"f\") (type font) (data | QUJD |) (checksum \"1\"))))", "20240818"));
     REQUIRE_OK(early);
-    CHECK(early->upgrade_blockers.empty());
+    CHECK(early->upgrade_blockers().empty());
     const auto text = kicad::serialize_symbol_library(*early);
     REQUIRE_OK(text);
     CHECK(text->find("(checksum \"1\")") != std::string::npos);
@@ -775,10 +775,10 @@ TEST_CASE("symbol library: names are local and canonical") {
     CHECK(!kicad::is_canonical_symbol_name("a\tb"));
 
     // Only canonical names are written.
-    auto l = kicad::SymbolLibrary::make_new();
+    auto l = kicad::SymbolLibrary();
     kicad::schematic::LibSymbol bad;
     bad.lib_id = "Lib:Part";
-    l.symbols.emplace_back(bad);
+    l.symbols().emplace_back(bad);
     const auto refused = kicad::serialize_symbol_library(l);
     CHECK(!refused && refused.error().code == ErrorCode::InvalidValue);
 }
@@ -900,12 +900,12 @@ TEST_CASE("symbol library: legacy arcs in a schematic's cache are selected by th
         "(arc (start 1 0) (end 0 1) (radius (at 0 0) (length 1) (angles 0 90)) (stroke (width 0) (type default))) "
         "(arc (start 1 0) (end 1 0) (radius (at 0 0) (length 1) (angles 0 0)) (stroke (width 0) (type default)))))))");
     REQUIRE_OK(sch);
-    const auto& cached = body(std::get<kicad::schematic::LibSymbol>(sch->lib_symbols->at(0)), 0);
+    const auto& cached = body(std::get<kicad::schematic::LibSymbol>(sch->lib_symbols()->at(0)), 0);
     const auto arcs = all_of<kicad::schematic::Graphic>(cached.items);
     REQUIRE(arcs.size() == 1U);
     CHECK((*arcs[0].mid == kicad::Point{0.707107, 0.707107}));
     CHECK_EQ(raw_lists(cached.items, "arc").size(), 1U);  // the degenerate one, kept
-    CHECK_EQ(sch->upgrade_blockers.size(), 1U);
+    CHECK_EQ(sch->upgrade_blockers().size(), 1U);
 }
 
 TEST_CASE("symbol library: writer policy") {
@@ -972,7 +972,7 @@ TEST_CASE("symbol library: items outside a body in a schematic's cache move into
         "(rectangle (start 0 0) (end 1 1) (stroke (width 0) (type default))) " +
         pin("1") + ")))");
     REQUIRE_OK(s);
-    const auto& cached = std::get<kicad::schematic::LibSymbol>(s->lib_symbols->at(0));
+    const auto& cached = std::get<kicad::schematic::LibSymbol>(s->lib_symbols()->at(0));
     REQUIRE(cached.items.size() == 3U);
     // A cached shape without a stroke has the default one too.
     const auto circle = all_of<kicad::schematic::Graphic>(body(cached, 0).items).at(0);
@@ -990,7 +990,7 @@ TEST_CASE("symbol library: items outside a body in a schematic's cache move into
     CHECK(test::flat(*text).find("(stroke (width 0.1524) (type default))") != std::string::npos);
     const auto again = kicad::parse_schematic(*text);
     REQUIRE_OK(again);
-    CHECK((std::get<kicad::schematic::LibSymbol>(again->lib_symbols->at(0)).items == cached.items));
+    CHECK((std::get<kicad::schematic::LibSymbol>(again->lib_symbols()->at(0)).items == cached.items));
 }
 
 TEST_CASE("symbol library: schematic caches keep library-only members verbatim") {
@@ -999,7 +999,7 @@ TEST_CASE("symbol library: schematic caches keep library-only members verbatim")
         "(lib_symbols (symbol \"L:S\" (pin_maps (pin_map \"m\" (entry \"1\" \"2\"))) "
         "(symbol \"L:S_1_1\" (unit_name \"U\")))))");
     REQUIRE_OK(s);
-    const auto& cached = std::get<kicad::schematic::LibSymbol>(s->lib_symbols->at(0));
+    const auto& cached = std::get<kicad::schematic::LibSymbol>(s->lib_symbols()->at(0));
     CHECK(!cached.pin_maps);
     CHECK_EQ(raw_lists(cached.items, "pin_maps").size(), 1U);
     CHECK(!body(cached, 0).unit_name);

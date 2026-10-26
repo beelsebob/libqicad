@@ -63,10 +63,10 @@ if (!project) {
     std::println("{}: {}", kicad::to_string(project.error().code), project.error().message);
     return;
 }
-for (const auto& cls : project->net_settings->classes.value_or({}))
+for (const auto& cls : project->net_settings()->classes.value_or({}))
     std::println("{} clearance={}", cls.name, cls.clearance.value_or(0.0));
 
-project->text_variables.emplace()["REV"] = "C";
+project->text_variables().emplace()["REV"] = "C";
 if (auto written = kicad::write_project("board.kicad_pro", *project); !written)
     /* written.error() */;
 ```
@@ -75,13 +75,23 @@ Boards work the same way:
 
 ```cpp
 auto board = kicad::read_board("board.kicad_pcb");          // Result<Board>
-for (const auto& item : board->items)
+for (const auto& item : board->items())
     if (std::holds_alternative<kicad::board::Via>(item)) {         // typed objects...
         const auto& via = std::get<kicad::board::Via>(item);
         std::println("via at {} {}", via.at.x, via.at.y);
     }
 // ...and forms the library does not type are kicad::Unrecognized items.
 ```
+
+Each document type (`Board`, `Schematic`, `Project`, ...) is a class whose
+members are reached through accessors: `board.items()` gives a reference to
+edit in place, and `board.set_items(...)` replaces the member. A
+default-constructed document is a new one, ready to be written: `Board()` and
+`SymbolLibrary()` are at the current format version with `kicad_rw` as the
+generator, `Schematic()` also has a fresh root UUID, `Project()` and
+`LocalState()` hold what a minimal writer emits, and `FootprintFile(name)` and
+`LibraryTable(kind)` take what a new one needs. The structs inside documents
+(`board::Footprint`, `schematic::Symbol`, ...) stay plain aggregates.
 
 ### Command-line tools
 
@@ -140,7 +150,7 @@ could only be read in part are reported and not written):
   file being overwritten) unless `allow_version_downgrade` is set, and replaces files
   atomically. Every format applies the same overwrite rule: an existing file is
   protected only when it readably declares a newer version, so an unreadable file, or
-  one that declares no usable version, is replaced. `Project::make_new()` contains what a minimal writer emits: `meta`,
+  one that declares no usable version, is replaced. A default-constructed `Project` contains what a minimal writer emits: `meta`,
   `text_variables` and `net_settings`. `validate_project()` / `validate_local_state()` list
   every problem at once.
 * **Version-control-friendly writing**, for every format (the conventions
@@ -321,7 +331,7 @@ questions it still leaves open and the choices made meanwhile.
 
 ```cpp
 auto file = kicad::read_footprint("SOIC-8.kicad_mod");      // Result<FootprintFile>
-for (const auto& item : file->footprint.items)
+for (const auto& item : file->footprint().items)
     if (const auto* pad = std::get_if<kicad::board::Pad>(&item))
         std::println("pad {} at {} {}", pad->number, pad->at->x, pad->at->y);
 ```
@@ -385,11 +395,11 @@ Implemented from `Footprint Library Directory Format.md`.
 
 ```cpp
 auto lib = kicad::read_footprint_library("Package_SO.pretty"); // Result<FootprintLibrary>
-for (const auto& item : lib->items)
-    std::println("{} ({} pads)", item.name, item.file.footprint.items.size());
+for (const auto& item : lib->items())
+    std::println("{} ({} pads)", item.name, item.file.footprint().items.size());
 
 auto part = kicad::read_footprint_library_item("Package_SO.pretty", "SOIC-8");
-part->footprint.descr = "updated";
+part->footprint().descr = "updated";
 if (auto written = kicad::write_footprint_library_item("Package_SO.pretty", "SOIC-8", *part); !written)
     /* written.error() */;
 ```
@@ -684,7 +694,7 @@ for the choices made where the documents are silent.
 
 ```cpp
 auto table = kicad::read_library_table("fp-lib-table", kicad::library_table::Kind::Footprint);
-for (const auto& row : table->rows)
+for (const auto& row : table->rows())
     std::println("{} -> {}", *row.name, *row.uri);
 
 auto libs = kicad::resolve_library_tables(kicad::library_table::Kind::Symbol,
@@ -857,9 +867,9 @@ questions in [docs/worksheet-spec-feedback.md](docs/worksheet-spec-feedback.md).
 
 ```cpp
 auto sheet = kicad::read_worksheet("custom.kicad_wks");   // Result<Worksheet>
-for (const auto& item : sheet->items)
+for (const auto& item : sheet->items())
     if (const auto* text = std::get_if<kicad::worksheet::Text>(&item); text && text->pos) {
-        const auto at = kicad::worksheet::resolve_coordinate(*text->pos, sheet->setup, {297, 210});
+        const auto at = kicad::worksheet::resolve_coordinate(*text->pos, sheet->setup(), {297, 210});
         std::println("{} at ({}, {}) mm on A4", text->text, at.x, at.y);
     }
 ```
@@ -922,7 +932,7 @@ questions in [docs/jobset-spec-feedback.md](docs/jobset-spec-feedback.md).
 
 ```cpp
 auto jobset = kicad::read_jobset("fab.kicad_jobset");   // Result<Jobset>
-for (const auto& entry : jobset->outputs)
+for (const auto& entry : jobset->outputs())
     if (const auto* output = std::get_if<kicad::jobset::Output>(&entry))
         for (const kicad::jobset::Job* job : kicad::selected_jobs(*jobset, *output))
             std::println("{} -> {}", job->type, output->output_path.value_or("(none)"));
@@ -983,7 +993,7 @@ the questions in
 
 ```cpp
 auto dbl = kicad::read_database_library("parts.kicad_dbl");   // Result<DatabaseLibrary>
-for (const auto& table : dbl->libraries)
+for (const auto& table : dbl->libraries())
     for (const auto& field : table.fields)
         if (table.applies(field))
             std::println("{}: column {} -> field {}", table.name, field.column, field.name);
@@ -1056,12 +1066,12 @@ the questions in
 
 ```cpp
 auto lib = kicad::read_design_block_library("Blocks.kicad_blocks"); // Result<DesignBlockLibrary>
-for (const auto& item : lib->items)
-    std::println("{}: {} (schematic: {}, board: {})", item.name, item.block.metadata.description,
+for (const auto& item : lib->items())
+    std::println("{}: {} (schematic: {}, board: {})", item.name, item.block.metadata().description,
                  item.has_schematic, item.has_board);
 
 auto block = kicad::read_design_block_library_item("Blocks.kicad_blocks", "Divider");
-block->block.metadata.fields.push_back({"Reviewed", "yes"});
+block->block.metadata().fields.push_back({"Reviewed", "yes"});
 if (auto written = kicad::write_design_block("Blocks.kicad_blocks", "Divider", block->block); !written)
     /* written.error() */;
 ```

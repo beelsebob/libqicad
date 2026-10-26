@@ -14,8 +14,10 @@
 
 #include <optional>
 #include <string_view>
+#include <utility>
 
 #include "kicad/board.hpp"
+#include "kicad/common.hpp"
 #include "kicad/design_block/metadata.hpp"
 #include "kicad/design_block/reading.hpp"
 #include "kicad/schematic.hpp"
@@ -47,14 +49,40 @@ namespace kicad {
 
     /// A design block's contents.  Its name is not stored in it: it is the name of
     /// the directory it is read from or written to.
-    struct DesignBlock {
-        design_block::Metadata metadata;
+    class DesignBlock {
+    public:
+        DesignBlock() = default;
+
+        [[nodiscard]] const design_block::Metadata& metadata() const noexcept { return metadata_; }
+
+        [[nodiscard]] design_block::Metadata& metadata() noexcept { return metadata_; }
+
+        void set_metadata(design_block::Metadata value) { metadata_ = std::move(value); }
+
         /// `NAME.kicad_sch`: present when the block offers a schematic.
-        std::optional<Schematic> schematic;
+        [[nodiscard]] const std::optional<Schematic>& schematic() const noexcept { return schematic_; }
+
+        [[nodiscard]] std::optional<Schematic>& schematic() noexcept { return schematic_; }
+
+        void set_schematic(std::optional<Schematic> value) { schematic_ = std::move(value); }
+
         /// `NAME.kicad_pcb`: present when the block offers a board.
-        std::optional<Board> board;
+        [[nodiscard]] const std::optional<Board>& board() const noexcept { return board_; }
+
+        [[nodiscard]] std::optional<Board>& board() noexcept { return board_; }
+
+        void set_board(std::optional<Board> value) { board_ = std::move(value); }
 
         friend bool operator==(const DesignBlock&, const DesignBlock&) = default;
+
+    private:
+        explicit DesignBlock(detail::Blank) {}
+
+        design_block::Metadata metadata_;
+        std::optional<Schematic> schematic_;
+        std::optional<Board> board_;
+
+        friend struct detail::DocumentAccess;
     };
 
 }  // namespace kicad

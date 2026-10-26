@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "detail/board.hpp"
+#include "detail/document_access.hpp"
 #include "detail/image_resolution.hpp"
 #include "detail/reader.hpp"
 #include "detail/sexpr_bind.hpp"
@@ -2756,8 +2757,8 @@ namespace kicad::detail::pcb {
             return std::nullopt;
         }
 
-        Board board;
-        board.version = *version;
+        auto board = blank<Board>();
+        board.version() = *version;
         std::set<std::size_t> accepted_nets;  // indices into current.args
         std::size_t net_index = 0;
         for (std::size_t i = 0; i < current.args.size(); ++i) {
@@ -2778,7 +2779,7 @@ namespace kicad::detail::pcb {
                 c.pc.report(ErrorCode::DuplicateEntry, where(at, l.position), "net code " + std::to_string(*code) + " is defined more than once");
                 continue;
             }
-            board.nets.push_back(board::NetDefinition{*code, l.args[1].atom().value});
+            board.nets().push_back(board::NetDefinition{*code, l.args[1].atom().value});
             accepted_nets.insert(i);
         }
         if (c.pc.failed()) {
@@ -2801,7 +2802,7 @@ namespace kicad::detail::pcb {
                 return std::nullopt;
             }
             if (!n.is_list()) {
-                board.items.push_back(kept_as<board::Item>(n));  // comments (and stray atoms) kept in place
+                board.items().push_back(kept_as<board::Item>(n));  // comments (and stray atoms) kept in place
                 continue;
             }
             const List& l = n.list();
@@ -2809,14 +2810,14 @@ namespace kicad::detail::pcb {
             const auto once = [&](std::string_view name) {
                 if (!header_seen.insert(std::string(name)).second) {
                     c.pc.report(ErrorCode::DuplicateEntry, where(at, l.position), "(" + std::string(name) + " ...) may appear only once");
-                    board.items.push_back(kept_as<board::Item>(n));
+                    board.items().push_back(kept_as<board::Item>(n));
                     return false;
                 }
                 return true;
             };
             const auto keep_if_failed = [&](bool ok) {
                 if (!ok && !c.pc.failed()) {
-                    board.items.push_back(kept_as<board::Item>(n));
+                    board.items().push_back(kept_as<board::Item>(n));
                 }
             };
 
@@ -2832,7 +2833,7 @@ namespace kicad::detail::pcb {
                     continue;
                 }
                 auto value = single_string(c, l, at);
-                (l.head == "generator" ? board.generator : board.generator_version) = value;
+                (l.head == "generator" ? board.generator() : board.generator_version()) = value;
                 keep_if_failed(value.has_value());
                 continue;
             }
@@ -2840,45 +2841,45 @@ namespace kicad::detail::pcb {
                 if (!once("general")) {
                     continue;
                 }
-                board.general = general(c, l, at);
-                keep_if_failed(board.general.has_value());
+                board.general() = general(c, l, at);
+                keep_if_failed(board.general().has_value());
                 continue;
             }
             if (l.head == "paper") {
                 if (!once("paper")) {
                     continue;
                 }
-                board.paper = paper(c, l, at);
-                keep_if_failed(board.paper.has_value());
+                board.paper() = paper(c, l, at);
+                keep_if_failed(board.paper().has_value());
                 continue;
             }
             if (l.head == "title_block") {
                 if (!once("title_block")) {
                     continue;
                 }
-                board.title_block = title_block(c, l, at);
-                keep_if_failed(board.title_block.has_value());
+                board.title_block() = title_block(c, l, at);
+                keep_if_failed(board.title_block().has_value());
                 continue;
             }
             if (l.head == "layers") {
                 if (!once("layers")) {
                     continue;
                 }
-                board.layers = layer_definitions(c, l, at);
-                keep_if_failed(board.layers.has_value());
+                board.layers() = layer_definitions(c, l, at);
+                keep_if_failed(board.layers().has_value());
                 continue;
             }
             if (l.head == "setup") {
                 if (!once("setup")) {
                     continue;
                 }
-                board.setup = setup(c, l, at);
-                keep_if_failed(board.setup.has_value());
+                board.setup() = setup(c, l, at);
+                keep_if_failed(board.setup().has_value());
                 continue;
             }
             if (l.head == "property") {
                 if (arity(c, l, at, 2, 2)) {
-                    board.properties.push_back(board::Property{l.args[0].atom().value, l.args[1].atom().value});
+                    board.properties().push_back(board::Property{l.args[0].atom().value, l.args[1].atom().value});
                 } else {
                     keep_if_failed(false);
                 }
@@ -2887,7 +2888,7 @@ namespace kicad::detail::pcb {
             if (l.head == "footprint") {
                 const Placed& how = placed[index];
                 const VersionScope scope(c, effective_version(c, l));
-                bind_item<board::Item, board::Footprint>(c, board.items, n, [&] {
+                bind_item<board::Item, board::Footprint>(c, board.items(), n, [&] {
                     auto f = footprint(c, l, at);
                     if (f) {
                         f->unresolved_frame = how.unresolved_frame;
@@ -2897,78 +2898,78 @@ namespace kicad::detail::pcb {
                 continue;
             }
             if (l.head == "segment") {
-                bind_item<board::Item, board::Segment>(c, board.items, n, [&] { return segment(c, l, at); });
+                bind_item<board::Item, board::Segment>(c, board.items(), n, [&] { return segment(c, l, at); });
                 continue;
             }
             if (l.head == "arc") {
-                bind_item<board::Item, board::TrackArc>(c, board.items, n, [&] { return track_arc(c, l, at); });
+                bind_item<board::Item, board::TrackArc>(c, board.items(), n, [&] { return track_arc(c, l, at); });
                 continue;
             }
             if (l.head == "via") {
-                bind_item<board::Item, board::Via>(c, board.items, n, [&] { return via(c, l, at); });
+                bind_item<board::Item, board::Via>(c, board.items(), n, [&] { return via(c, l, at); });
                 continue;
             }
             if (l.head == "zone") {
-                bind_item<board::Item, board::Zone>(c, board.items, n, [&] { return zone(c, l, at); });
+                bind_item<board::Item, board::Zone>(c, board.items(), n, [&] { return zone(c, l, at); });
                 continue;
             }
             if (l.head == "point") {
-                bind_item<board::Item, board::ReferencePoint>(c, board.items, n, [&] { return reference_point(c, l, at); });
+                bind_item<board::Item, board::ReferencePoint>(c, board.items(), n, [&] { return reference_point(c, l, at); });
                 continue;
             }
             if (l.head == "group") {
-                bind_item<board::Item, Group>(c, board.items, n, [&] { return group(c, l, at, /*presence_locked=*/false); });
+                bind_item<board::Item, Group>(c, board.items(), n, [&] { return group(c, l, at, /*presence_locked=*/false); });
                 continue;
             }
             if (const auto shape = graphic_shape(l.head, "gr_")) {
-                bind_item<board::Item, board::Graphic>(c, board.items, n, [&] { return graphic(c, l, at, *shape); });
+                bind_item<board::Item, board::Graphic>(c, board.items(), n, [&] { return graphic(c, l, at, *shape); });
                 continue;
             }
             if (l.head == "gr_text") {
-                bind_item<board::Item, board::Text>(c, board.items, n, [&] { return board_text(c, l, at); });
+                bind_item<board::Item, board::Text>(c, board.items(), n, [&] { return board_text(c, l, at); });
                 continue;
             }
             if (l.head == "gr_text_box") {
-                bind_item<board::Item, board::TextBox>(c, board.items, n, [&] { return text_box(c, l, at); });
+                bind_item<board::Item, board::TextBox>(c, board.items(), n, [&] { return text_box(c, l, at); });
                 continue;
             }
             if (l.head == "table") {
-                bind_item<board::Item, board::Table>(c, board.items, n, [&] { return table(c, l, at); });
+                bind_item<board::Item, board::Table>(c, board.items(), n, [&] { return table(c, l, at); });
                 continue;
             }
             if (l.head == "image") {
-                bind_item<board::Item, board::Image>(c, board.items, n, [&] { return image(c, l, at); });
+                bind_item<board::Item, board::Image>(c, board.items(), n, [&] { return image(c, l, at); });
                 continue;
             }
             if (l.head == "dimension") {
-                bind_item<board::Item, board::Dimension>(c, board.items, n, [&] { return dimension(c, l, at); });
+                bind_item<board::Item, board::Dimension>(c, board.items(), n, [&] { return dimension(c, l, at); });
                 continue;
             }
             if (l.head == "target") {
-                bind_item<board::Item, board::Target>(c, board.items, n, [&] { return target(c, l, at); });
+                bind_item<board::Item, board::Target>(c, board.items(), n, [&] { return target(c, l, at); });
                 continue;
             }
             if (l.head == "generated") {
-                bind_item<board::Item, board::Generated>(c, board.items, n, [&] { return generated(c, l, at); });
+                bind_item<board::Item, board::Generated>(c, board.items(), n, [&] { return generated(c, l, at); });
                 continue;
             }
             if (l.head == "embedded_fonts") {
                 if (!once("embedded_fonts")) {
                     continue;
                 }
-                board.embedded_fonts = boolean(c, l, at, /*legacy=*/false);
-                keep_if_failed(board.embedded_fonts.has_value());
+                board.embedded_fonts() = boolean(c, l, at, /*legacy=*/false);
+                keep_if_failed(board.embedded_fonts().has_value());
                 continue;
             }
             if (l.head == "embedded_files") {
                 if (!once("embedded_files")) {
                     continue;
                 }
-                board.embedded_files = embedded_files(c, l, at);
-                keep_if_failed(board.embedded_files.has_value());
+                board.embedded_files() = embedded_files(c, l, at);
+                keep_if_failed(board.embedded_files().has_value());
                 continue;
             }
-            board.items.push_back(kept_as<board::Item>(n));  // forms this library does not type
+            board.items().push_back(kept_as<board::Item>(n));  // forms this library does not type
         }
         if (c.pc.failed()) {
             return std::nullopt;

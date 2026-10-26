@@ -143,14 +143,14 @@ TEST_CASE("validation: lenient mode collects diagnostics and preserves values") 
     const kicad::Project& p = result->value;
 
     // Invalid member: dropped from the typed field, preserved in `extra`.
-    CHECK(!p.schematic->drawing->junction_size_choice.has_value());
-    CHECK(p.schematic->drawing->extra.at("junction_size_choice") == "9");
-    CHECK_EQ(*p.schematic->drawing->show_dnp_markers, true);
+    CHECK(!p.schematic()->drawing->junction_size_choice.has_value());
+    CHECK(p.schematic()->drawing->extra.at("junction_size_choice") == "9");
+    CHECK_EQ(*p.schematic()->drawing->show_dnp_markers, true);
     // Element missing a required member: dropped.
-    CHECK_EQ(p.net_settings->classes->size(), 2U);
-    CHECK(p.net_settings->classes->at(1).extra.at("clearance") == "x");
+    CHECK_EQ(p.net_settings()->classes->size(), 2U);
+    CHECK(p.net_settings()->classes->at(1).extra.at("clearance") == "x");
     // Invalid primitive array element: dropped.
-    CHECK_EQ(p.board->design_settings->track_widths->size(), 2U);
+    CHECK_EQ(p.board()->design_settings->track_widths->size(), 2U);
 
     // Strict writing refuses the preserved invalid values; lenient writing keeps them.
     const auto strict = kicad::serialize_project(p);
@@ -174,10 +174,10 @@ TEST_CASE("validation: lenient mode reports duplicate keys") {
 TEST_CASE("validation: writer rejects invalid models") {
     {
         kicad::Project p;
-        p.net_settings = kicad::project::NetSettings{};
-        p.net_settings->classes = std::vector<kicad::project::NetClass>(2);
-        p.net_settings->classes->at(0).name = "Default";
-        p.net_settings->classes->at(1).name = "Default";
+        p.net_settings() = kicad::project::NetSettings{};
+        p.net_settings()->classes = std::vector<kicad::project::NetClass>(2);
+        p.net_settings()->classes->at(0).name = "Default";
+        p.net_settings()->classes->at(1).name = "Default";
         const auto r = kicad::serialize_project(p);
         REQUIRE(!r);
         CHECK(r.error().code == kicad::ErrorCode::DuplicateEntry);
@@ -186,9 +186,9 @@ TEST_CASE("validation: writer rejects invalid models") {
     }
     {
         kicad::Project p;
-        p.board = kicad::project::BoardSettings{};
-        p.board->viewports = std::vector<kicad::project::Viewport>(1);
-        p.board->viewports->at(0).x = std::numeric_limits<double>::quiet_NaN();
+        p.board() = kicad::project::BoardSettings{};
+        p.board()->viewports = std::vector<kicad::project::Viewport>(1);
+        p.board()->viewports->at(0).x = std::numeric_limits<double>::quiet_NaN();
         // Non-finite numbers cannot be written even leniently.
         const auto r = kicad::serialize_project(p, kicad::WriteOptions{.validation = kicad::Validation::Lenient});
         REQUIRE(!r);
@@ -197,7 +197,7 @@ TEST_CASE("validation: writer rejects invalid models") {
     }
     {
         kicad::Project p;
-        p.text_variables = kicad::StringMap{{"A", std::string("\xC3\x28")}};
+        p.text_variables() = kicad::StringMap{{"A", std::string("\xC3\x28")}};
         const auto r = kicad::serialize_project(p, kicad::WriteOptions{.validation = kicad::Validation::Lenient});
         REQUIRE(!r);
         CHECK(r.error().code == kicad::ErrorCode::InvalidEncoding);
@@ -208,26 +208,26 @@ TEST_CASE("validation: writer rejects invalid models") {
         kicad::project::ComponentClassCondition c;
         c.kind = kicad::project::ConditionKind::Side;
         a.conditions = std::vector{c, c};
-        p.component_class_settings = kicad::project::ComponentClassSettings{};
-        p.component_class_settings->assignments = std::vector{a};
+        p.component_class_settings() = kicad::project::ComponentClassSettings{};
+        p.component_class_settings()->assignments = std::vector{a};
         const auto r = kicad::serialize_project(p);
         REQUIRE(!r);
         CHECK(r.error().code == kicad::ErrorCode::DuplicateEntry);
     }
     {
         kicad::Project p;
-        p.net_settings = kicad::project::NetSettings{};
-        p.net_settings->extra = kicad::Json::array();
+        p.net_settings() = kicad::project::NetSettings{};
+        p.net_settings()->extra = kicad::Json::array();
         const auto r = kicad::serialize_project(p);
         REQUIRE(!r);
         CHECK(r.error().code == kicad::ErrorCode::TypeMismatch);
     }
     {
         kicad::Project p;
-        p.board = kicad::project::BoardSettings{};
-        p.board->design_settings = kicad::project::DesignSettings{};
-        p.board->design_settings->rules = kicad::project::DesignRules{};
-        p.board->design_settings->rules->min_limits["clearance"] = 0.1;
+        p.board() = kicad::project::BoardSettings{};
+        p.board()->design_settings = kicad::project::DesignSettings{};
+        p.board()->design_settings->rules = kicad::project::DesignRules{};
+        p.board()->design_settings->rules->min_limits["clearance"] = 0.1;
         const auto r = kicad::serialize_project(p);
         REQUIRE(!r);
         CHECK(r.error().code == kicad::ErrorCode::InvalidValue);
@@ -280,11 +280,11 @@ TEST_CASE("validation: values are not range-checked beyond the specification") {
                       "tuning_pattern_settings": {"diff_pair_defaults": {"corner_radius_percentage": 250}}}}
     })");
     REQUIRE_OK(project);
-    CHECK_EQ(*project->schematic->subpart_first_id, 55296);
-    CHECK_EQ((*project->sheets)[0].uuid, kicad::Uuid("not-a-uuid"));
+    CHECK_EQ(*project->schematic()->subpart_first_id, 55296);
+    CHECK_EQ((*project->sheets())[0].uuid, kicad::Uuid("not-a-uuid"));
     // Numeric enumerations keep values outside the defined set.
-    CHECK(static_cast<std::int64_t>((*project->erc->pin_map)[0][0]) == 3);
-    CHECK(static_cast<std::int64_t>(*(*project->tuning_profiles->tuning_profiles_impedance_geometric)[0].type) == 7);
+    CHECK(static_cast<std::int64_t>((*project->erc()->pin_map)[0][0]) == 3);
+    CHECK(static_cast<std::int64_t>(*(*project->tuning_profiles()->tuning_profiles_impedance_geometric)[0].type) == 7);
     // The writer retains everything, including the root version.
     const auto json = kicad::project_to_json(*project);
     REQUIRE_OK(json);
@@ -301,7 +301,7 @@ TEST_CASE("validation: non-object, non-null net_settings maps are preserved in l
     const auto result = kicad::parse_project(text, kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(result);
     CHECK_EQ(result->diagnostics.size(), 1U);
-    const auto& net = *result->value.net_settings;
+    const auto& net = *result->value.net_settings();
     CHECK(net.net_colors && net.net_colors->empty());
     CHECK(!net.netclass_assignments.has_value());  // no assignments
     CHECK(net.extra.at("netclass_assignments") == kicad::Json::array());

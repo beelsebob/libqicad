@@ -87,13 +87,13 @@ namespace {
         }
         print_diagnostics(input, *result);
         bool ok = true;
-        for (const auto& failure : result->value.failures) {
+        for (const auto& failure : result->value.failures()) {
             print_error(failure.path, failure.error);
             ok = false;
         }
         if (!output) {
             if (ok) {
-                std::cout << input.string() << ": OK (" << result->value.items.size() << " item(s))";
+                std::cout << input.string() << ": OK (" << result->value.items().size() << " item(s))";
                 if (!result->diagnostics.empty()) {
                     std::cout << " (" << result->diagnostics.size() << " problem(s) skipped)";
                 }
@@ -109,7 +109,7 @@ namespace {
             }
         }
         const kicad::WriteOptions write_options{.validation = options.validation};
-        for (const auto& item : result->value.items) {
+        for (const auto& item : result->value.items()) {
             if (auto written = kicad::write_footprint_library_item(*output, item.name, item.file, write_options); !written) {
                 print_error(*output, written.error());
                 ok = false;
@@ -132,13 +132,13 @@ namespace {
         }
         print_diagnostics(input, *result);
         bool ok = true;
-        for (const auto& failure : result->value.failures) {
+        for (const auto& failure : result->value.failures()) {
             print_error(input / failure.file_name, failure.error);
             ok = false;
         }
         if (!output) {
             if (ok) {
-                std::cout << input.string() << ": OK (" << result->value.symbol_names().size() << " symbol(s) in " << result->value.members.size()
+                std::cout << input.string() << ": OK (" << result->value.symbol_names().size() << " symbol(s) in " << result->value.members().size()
                           << " member(s))";
                 if (!result->diagnostics.empty()) {
                     std::cout << " (" << result->diagnostics.size() << " problem(s) skipped)";
@@ -218,20 +218,20 @@ namespace {
             return false;
         }
         print_diagnostics(input, *result);
-        for (const auto& warning : result->value.portability_warnings) {
+        for (const auto& warning : result->value.portability_warnings()) {
             std::cerr << input.string() << ": warning: " << kicad::to_string(warning.code) << ": " << warning.message << '\n';
         }
         bool ok = true;
-        for (const auto& failure : result->value.failures) {
+        for (const auto& failure : result->value.failures()) {
             print_error(failure.path, failure.error);
             ok = false;
         }
-        for (const auto& item : result->value.items) {
+        for (const auto& item : result->value.items()) {
             ok = report_block(item) && ok;
         }
         if (!output) {
             if (ok) {
-                std::cout << input.string() << ": OK (" << result->value.items.size() << " design block(s))";
+                std::cout << input.string() << ": OK (" << result->value.items().size() << " design block(s))";
                 if (!result->diagnostics.empty()) {
                     std::cout << " (" << result->diagnostics.size() << " problem(s) skipped)";
                 }
@@ -247,7 +247,7 @@ namespace {
             }
         }
         const kicad::WriteOptions write_options{.validation = options.validation};
-        for (const auto& item : result->value.items) {
+        for (const auto& item : result->value.items()) {
             if (!item.problems.empty()) {
                 continue;
             }

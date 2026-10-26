@@ -32,12 +32,12 @@ namespace kicad::detail::dru {
 
             Result<std::vector<Node>> document(const CustomRules& rules) {
                 std::vector<Node> out;
-                for (const auto& c : rules.leading_comments) {
+                for (const auto& c : rules.leading_comments()) {
                     out.push_back(node_of(c));
                 }
                 out.emplace_back(List("version").integer(custom_rules::versions::current));
                 std::size_t index = 0;
-                for (const auto& item : rules.items) {
+                for (const auto& item : rules.items()) {
                     if (is_kept(item)) {
                         const Node node = node_of(item);
                         out.push_back(node);

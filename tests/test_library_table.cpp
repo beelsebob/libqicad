@@ -78,19 +78,19 @@ TEST_CASE("library table: reads a footprint table") {
         ")\n",
         Kind::Footprint);
     REQUIRE_OK(table);
-    CHECK(table->kind == Kind::Footprint);
-    CHECK(table->version == 7);
-    REQUIRE(table->rows.size() == 2);
-    CHECK(table->rows[0].name == "Resistors");
-    CHECK(table->rows[0].type == "KiCad");
-    CHECK(table->rows[0].uri == "${KIPRJMOD}/R.pretty");
-    CHECK(table->rows[0].description == "Rs");
-    CHECK(!table->rows[0].hidden && !table->rows[0].disabled);
-    CHECK(table->rows[1].name == "Caps");
-    CHECK(table->rows[1].uri == "/lib/C.pretty");
-    CHECK(table->rows[1].options == "a=1|b");
-    CHECK(table->rows[1].hidden && table->rows[1].disabled);
-    CHECK(table->find("Caps") == &table->rows[1]);
+    CHECK(table->kind() == Kind::Footprint);
+    CHECK(table->version() == 7);
+    REQUIRE(table->rows().size() == 2);
+    CHECK(table->rows()[0].name == "Resistors");
+    CHECK(table->rows()[0].type == "KiCad");
+    CHECK(table->rows()[0].uri == "${KIPRJMOD}/R.pretty");
+    CHECK(table->rows()[0].description == "Rs");
+    CHECK(!table->rows()[0].hidden && !table->rows()[0].disabled);
+    CHECK(table->rows()[1].name == "Caps");
+    CHECK(table->rows()[1].uri == "/lib/C.pretty");
+    CHECK(table->rows()[1].options == "a=1|b");
+    CHECK(table->rows()[1].hidden && table->rows()[1].disabled);
+    CHECK(table->find("Caps") == &table->rows()[1]);
     CHECK(table->find("caps") == nullptr);
 }
 
@@ -102,26 +102,26 @@ TEST_CASE("library table: lexical rules") {
         "(descr \"line1\nline2\\n\\r\\\\\\q\")))",
         Kind::Symbol);
     REQUIRE_OK(table);
-    CHECK(!table->version);
-    REQUIRE(table->rows.size() == 1);
-    CHECK(table->rows[0].name == "a\"b");
-    CHECK(table->rows[0].uri == "C:\\libs\\x\\ty.kicad_sym");
-    CHECK(table->rows[0].description == "line1\nline2\n\r\\\\q");
+    CHECK(!table->version());
+    REQUIRE(table->rows().size() == 1);
+    CHECK(table->rows()[0].name == "a\"b");
+    CHECK(table->rows()[0].uri == "C:\\libs\\x\\ty.kicad_sym");
+    CHECK(table->rows()[0].description == "line1\nline2\n\r\\\\q");
 
     // An empty table, with a byte-order mark and all four whitespace characters.
     const auto empty = kicad::parse_library_table("\xEF\xBB\xBF\t(fp_lib_table\r\n)\n ", Kind::Footprint);
     REQUIRE_OK(empty);
-    CHECK(empty->rows.empty());
+    CHECK(empty->rows().empty());
 }
 
 TEST_CASE("library table: properties in any order, repeated ones replace") {
     const auto table = kicad::parse_library_table("(fp_lib_table (lib (hidden)(uri u1)(name A)(type KiCad)(uri u2)(hidden)(descr d)))", Kind::Footprint);
     REQUIRE_OK(table);
-    REQUIRE(table->rows.size() == 1);
-    CHECK(table->rows[0].uri == "u2");
-    CHECK(table->rows[0].hidden);
-    CHECK(table->rows[0].options.empty());
-    CHECK(table->rows[0].description == "d");
+    REQUIRE(table->rows().size() == 1);
+    CHECK(table->rows()[0].uri == "u2");
+    CHECK(table->rows()[0].hidden);
+    CHECK(table->rows()[0].options.empty());
+    CHECK(table->rows()[0].description == "d");
 }
 
 TEST_CASE("library table: versions") {
@@ -129,14 +129,14 @@ TEST_CASE("library table: versions") {
          {"(fp_lib_table)", "(fp_lib_table (version seven))", "(fp_lib_table (version 7.0))", "(fp_lib_table (version 99999999999999999999))"}) {
         const auto table = kicad::parse_library_table(text, Kind::Footprint);
         REQUIRE_OK(table);
-        CHECK(!table->version);
+        CHECK(!table->version());
     }
     const auto quoted = kicad::parse_library_table("(fp_lib_table (version \"6\"))", Kind::Footprint);
     REQUIRE_OK(quoted);
-    CHECK(quoted->version == 6);
+    CHECK(quoted->version() == 6);
     const auto newer = kicad::parse_library_table("(fp_lib_table (version 8))", Kind::Footprint);
     REQUIRE_OK(newer);
-    CHECK(newer->version == 8);
+    CHECK(newer->version() == 8);
 }
 
 TEST_CASE("library table: syntax errors") {
@@ -179,7 +179,7 @@ TEST_CASE("library table: semantic checks, strict and lenient") {
     auto lenient = kicad::parse_library_table(missing, Kind::Footprint, kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(lenient);
     CHECK(lenient->diagnostics.size() == 1);
-    CHECK(!lenient->value.rows[0].uri);
+    CHECK(!lenient->value.rows()[0].uri);
 
     const std::string duplicate = fp_table(row("A", "KiCad", "a.pretty") + row("A", "KiCad", "b.pretty"));
     strict = kicad::parse_library_table(duplicate, Kind::Footprint);
@@ -189,7 +189,7 @@ TEST_CASE("library table: semantic checks, strict and lenient") {
     REQUIRE_OK(lenient);
     REQUIRE(lenient->diagnostics.size() == 1);
     CHECK(lenient->diagnostics[0].code == ErrorCode::DuplicateEntry);
-    CHECK(lenient->value.rows.size() == 2);
+    CHECK(lenient->value.rows().size() == 2);
     CHECK(lenient->value.find("A")->uri == "b.pretty");  // the later one is used
 
     // Names differing only by case are distinct; nicknames are not checked
@@ -198,8 +198,8 @@ TEST_CASE("library table: semantic checks, strict and lenient") {
 }
 
 TEST_CASE("library table: canonical writing") {
-    auto table = kicad::LibraryTable::make_new(Kind::Footprint);
-    table.rows.push_back(kicad::library_table::Row{
+    auto table = kicad::LibraryTable(Kind::Footprint);
+    table.rows().push_back(kicad::library_table::Row{
         .name = "R",
         .type = "kicad",
         .uri = "${KIPRJMOD}\\libs\\R.pretty",
@@ -207,8 +207,8 @@ TEST_CASE("library table: canonical writing") {
         .description = "say \"hi\"\n\tC:\\",
         .hidden = true,
         .disabled = true});
-    table.rows.push_back(kicad::library_table::Row{.name = "Web", .type = "HTTP", .uri = "a\\b", .options = "k=v", .description = ""});
-    table.rows.push_back(kicad::library_table::Row{.name = "More", .type = "TABLE", .uri = "sub\\fp-lib-table"});
+    table.rows().push_back(kicad::library_table::Row{.name = "Web", .type = "HTTP", .uri = "a\\b", .options = "k=v", .description = ""});
+    table.rows().push_back(kicad::library_table::Row{.name = "More", .type = "TABLE", .uri = "sub\\fp-lib-table"});
     const auto text = kicad::serialize_library_table(table);
     REQUIRE_OK(text);
     // One row member per line.
@@ -240,14 +240,14 @@ TEST_CASE("library table: canonical writing") {
                                 ")\n"));
     const auto reread = kicad::parse_library_table(*text, Kind::Footprint);
     REQUIRE_OK(reread);
-    REQUIRE(reread->rows.size() == 3);
-    CHECK(reread->rows[0].description == table.rows[0].description);
-    CHECK(reread->rows[1].uri == "a/b");  // every URI is written with forward slashes
-    CHECK(reread->rows[2].type == "Table");
+    REQUIRE(reread->rows().size() == 3);
+    CHECK(reread->rows()[0].description == table.rows()[0].description);
+    CHECK(reread->rows()[1].uri == "a/b");  // every URI is written with forward slashes
+    CHECK(reread->rows()[2].type == "Table");
 
     // Symbol types are exact: "kicad" is some other backend, kept as is.
-    auto symbols = kicad::LibraryTable::make_new(Kind::Symbol);
-    symbols.rows.push_back(kicad::library_table::Row{.name = "S", .type = "kicad", .uri = "x\\y.kicad_sym"});
+    auto symbols = kicad::LibraryTable(Kind::Symbol);
+    symbols.rows().push_back(kicad::library_table::Row{.name = "S", .type = "kicad", .uri = "x\\y.kicad_sym"});
     const auto symbol_text = kicad::serialize_library_table(symbols);
     REQUIRE_OK(symbol_text);
     CHECK(symbol_text->starts_with("(sym_lib_table\n"));
@@ -264,19 +264,19 @@ TEST_CASE("library table: round trip keeps rows") {
     const auto reread = kicad::parse_library_table(*written, Kind::Footprint);
     REQUIRE_OK(reread);
     CHECK(*reread == *table);
-    CHECK(reread->rows[0].name == "B");  // order is kept
+    CHECK(reread->rows()[0].name == "B");  // order is kept
 }
 
 TEST_CASE("library table: strict and lenient writing") {
-    auto table = kicad::LibraryTable::make_new(Kind::Footprint);
-    table.rows.push_back(kicad::library_table::Row{.name = "a:b", .type = "KiCad", .uri = "x"});
+    auto table = kicad::LibraryTable(Kind::Footprint);
+    table.rows().push_back(kicad::library_table::Row{.name = "a:b", .type = "KiCad", .uri = "x"});
     auto strict = kicad::serialize_library_table(table);
     REQUIRE(!strict);
     CHECK(strict.error().code == ErrorCode::InvalidValue);
     const kicad::WriteOptions lenient{.validation = kicad::Validation::Lenient};
     CHECK(kicad::serialize_library_table(table, lenient));
 
-    table.rows[0] = kicad::library_table::Row{.name = std::nullopt, .type = "KiCad", .uri = "x"};
+    table.rows()[0] = kicad::library_table::Row{.name = std::nullopt, .type = "KiCad", .uri = "x"};
     strict = kicad::serialize_library_table(table);
     REQUIRE(!strict);
     CHECK(strict.error().code == ErrorCode::MissingRequiredField);
@@ -284,23 +284,23 @@ TEST_CASE("library table: strict and lenient writing") {
     REQUIRE_OK(partial);
     CHECK(test::flat(*partial).find("(lib (type \"KiCad\")") != std::string::npos);
 
-    table.rows[0] = kicad::library_table::Row{.name = "A", .type = "KiCad", .uri = "x"};
-    table.rows.push_back(table.rows[0]);
+    table.rows()[0] = kicad::library_table::Row{.name = "A", .type = "KiCad", .uri = "x"};
+    table.rows().push_back(table.rows()[0]);
     strict = kicad::serialize_library_table(table);
     REQUIRE(!strict);
     CHECK(strict.error().code == ErrorCode::DuplicateEntry);
     CHECK(kicad::validate_library_table(table).size() == 1);
 
-    table.rows.pop_back();
-    table.rows[0].description = "\xC0";
+    table.rows().pop_back();
+    table.rows()[0].description = "\xC0";
     const auto bad = kicad::serialize_library_table(table, lenient);
     REQUIRE(!bad);
     CHECK(bad.error().code == ErrorCode::InvalidEncoding);
 }
 
 TEST_CASE("library table: newer versions are not downgraded silently") {
-    auto table = kicad::LibraryTable::make_new(Kind::Symbol);
-    table.version = 8;
+    auto table = kicad::LibraryTable(Kind::Symbol);
+    table.version() = 8;
     auto text = kicad::serialize_library_table(table);
     REQUIRE(!text);
     CHECK(text.error().code == ErrorCode::UnsupportedVersion);
@@ -311,7 +311,7 @@ TEST_CASE("library table: newer versions are not downgraded silently") {
     const TempDirectory dir;
     const auto path = dir.path() / "sym-lib-table";
     write_file(path, "(sym_lib_table (version 9))");
-    table.version = 7;
+    table.version() = 7;
     auto written = kicad::write_library_table(path, table);
     REQUIRE(!written);
     CHECK(written.error().code == ErrorCode::UnsupportedVersion);
@@ -335,8 +335,8 @@ TEST_CASE("library table: files") {
     REQUIRE(!missing);
     CHECK(missing.error().code == ErrorCode::IoError);
 
-    auto table = kicad::LibraryTable::make_new(Kind::Footprint);
-    table.rows.push_back(kicad::library_table::Row{.name = "R", .type = "KiCad", .uri = "${KIPRJMOD}/R.pretty"});
+    auto table = kicad::LibraryTable(Kind::Footprint);
+    table.rows().push_back(kicad::library_table::Row{.name = "R", .type = "KiCad", .uri = "${KIPRJMOD}/R.pretty"});
     REQUIRE_OK(kicad::write_library_table(path, table));
     const auto reread = kicad::read_library_table(path, Kind::Footprint);
     REQUIRE_OK(reread);

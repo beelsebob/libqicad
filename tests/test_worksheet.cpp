@@ -59,9 +59,9 @@ namespace {
 
     template <class T>
     const T& item(const kicad::Worksheet& w, std::size_t index) {
-        REQUIRE(index < w.items.size());
-        REQUIRE(std::holds_alternative<T>(w.items[index]));
-        return std::get<T>(w.items[index]);
+        REQUIRE(index < w.items().size());
+        REQUIRE(std::holds_alternative<T>(w.items()[index]));
+        return std::get<T>(w.items()[index]);
     }
 
     std::string serialize(const kicad::Worksheet& w, Validation validation = Validation::Strict) {
@@ -109,13 +109,13 @@ TEST_CASE("worksheet: full fixture is read") {
     const auto parsed = kicad::parse_worksheet(fixture("full.kicad_wks"));
     REQUIRE_OK(parsed);
     const auto& w = *parsed;
-    CHECK(w.root == kicad::worksheet::Root::KicadWks);
-    CHECK_EQ(w.version, 20231118);
-    CHECK(w.generator == std::optional<std::string>("pl_editor"));
-    CHECK(w.generator_version == std::optional<std::string>("8.0"));
-    CHECK_EQ(w.setup.line_width, 0.15);
-    CHECK_EQ(w.setup.text_size.width, 1.5);
-    REQUIRE(w.items.size() == 10);
+    CHECK(w.root() == kicad::worksheet::Root::KicadWks);
+    CHECK_EQ(w.version(), 20231118);
+    CHECK(w.generator() == std::optional<std::string>("pl_editor"));
+    CHECK(w.generator_version() == std::optional<std::string>("8.0"));
+    CHECK_EQ(w.setup().line_width, 0.15);
+    CHECK_EQ(w.setup().text_size.width, 1.5);
+    REQUIRE(w.items().size() == 10);
 
     const auto& border = item<kicad::worksheet::Rect>(w, 0);
     CHECK_EQ(border.name, std::string("border"));
@@ -178,9 +178,9 @@ TEST_CASE("worksheet: canonical round trip") {
     CHECK(contains(test::flat(text), "bold italic"));
     const auto again = kicad::parse_worksheet(text);
     REQUIRE_OK(again);
-    CHECK(again->setup == parsed->setup);
-    CHECK(again->items == parsed->items);
-    CHECK(again->generator == std::optional<std::string>("kicad_rw"));
+    CHECK(again->setup() == parsed->setup());
+    CHECK(again->items() == parsed->items());
+    CHECK(again->generator() == std::optional<std::string>("kicad_rw"));
     CHECK_EQ(serialize(*again), text);
 }
 
@@ -188,9 +188,9 @@ TEST_CASE("worksheet: legacy page_layout is converted") {
     const auto parsed = kicad::parse_worksheet(fixture("legacy.kicad_wks"));
     REQUIRE_OK(parsed);
     const auto& w = *parsed;
-    CHECK(w.root == kicad::worksheet::Root::PageLayout);
-    CHECK_EQ(w.version, 0);
-    CHECK_EQ(w.setup.left_margin, 10.0);  // defaulted
+    CHECK(w.root() == kicad::worksheet::Root::PageLayout);
+    CHECK_EQ(w.version(), 0);
+    CHECK_EQ(w.setup().left_margin, 10.0);  // defaulted
     CHECK_EQ(item<kicad::worksheet::Text>(w, 1).text, std::string("Date: ${ISSUE_DATE}  Rev: ${REVISION}  %"));
     CHECK_EQ(item<kicad::worksheet::Text>(w, 2).text, std::string("${COMPANY} ${TITLE} ${COMMENT1} ${COMMENT9} ${#}/${##} ${FILENAME} ${LAYER} ${SHEETPATH} "
                                                                   "${KICAD_VERSION} ${PAPER}  "));
@@ -216,7 +216,7 @@ TEST_CASE("worksheet: percent substitutions apply only before 20210606") {
     const std::string body = "(tbtext \"%T\" (name \"\") (pos 1 1))";
     const auto old = kicad::parse_worksheet("(drawing_sheet (version 20210605)\n" + body + ")");
     REQUIRE_OK(old);
-    CHECK(old->root == kicad::worksheet::Root::DrawingSheet);
+    CHECK(old->root() == kicad::worksheet::Root::DrawingSheet);
     CHECK_EQ(item<kicad::worksheet::Text>(*old, 0).text, std::string("${TITLE}"));
     const auto current = kicad::parse_worksheet("(drawing_sheet (version 20210606)\n" + body + ")");
     REQUIRE_OK(current);
@@ -250,12 +250,12 @@ TEST_CASE("worksheet: setup defaults and comments") {
         "# a comment\n(kicad_wks (version 20231118)\n"
         "# inside\n(setup (left_margin 5)\n# deeper\n)\n)\n");
     REQUIRE_OK(parsed);
-    CHECK_EQ(parsed->setup.left_margin, 5.0);
-    CHECK_EQ(parsed->setup.right_margin, 10.0);
-    CHECK_EQ(parsed->setup.text_size.height, 1.5);
-    CHECK_EQ(parsed->setup.line_width, 0.0);
-    CHECK(parsed->setup.extra.empty());
-    CHECK(!parsed->generator);
+    CHECK_EQ(parsed->setup().left_margin, 5.0);
+    CHECK_EQ(parsed->setup().right_margin, 10.0);
+    CHECK_EQ(parsed->setup().text_size.height, 1.5);
+    CHECK_EQ(parsed->setup().line_width, 0.0);
+    CHECK(parsed->setup().extra.empty());
+    CHECK(!parsed->generator());
     const std::string text = serialize(*parsed);
     CHECK(!contains(text, "#"));
     CHECK(contains(text, "(textsize 1.5 1.5)"));
@@ -418,7 +418,7 @@ TEST_CASE("worksheet: JPEG bitmaps are compatible input") {
 
     // A truncated JPEG does not decode completely, although its header reads.
     kicad::Worksheet truncated = *parsed;
-    auto& data = std::get<kicad::worksheet::Bitmap>(truncated.items[0]).data;
+    auto& data = std::get<kicad::worksheet::Bitmap>(truncated.items()[0]).data;
     data.resize(data.size() / 2);
     const auto refused = kicad::serialize_worksheet(truncated, kicad::WriteOptions{.validation = Validation::Lenient});
     REQUIRE(!refused);
@@ -436,12 +436,12 @@ TEST_CASE("worksheet: repeated members: the last one wins") {
         "(setup (right_margin 7) (left_margin 8)))");
     REQUIRE_OK(parsed);
     const auto& w = *parsed;
-    CHECK_EQ(w.version, 20231118);
-    CHECK(w.generator == std::optional<std::string>("b"));
+    CHECK_EQ(w.version(), 20231118);
+    CHECK(w.generator() == std::optional<std::string>("b"));
     // Setup records anywhere apply in order, setting by setting.
-    CHECK_EQ(w.setup.left_margin, 8.0);
-    CHECK_EQ(w.setup.right_margin, 7.0);
-    CHECK_EQ(w.setup.text_size.width, 2.0);
+    CHECK_EQ(w.setup().left_margin, 8.0);
+    CHECK_EQ(w.setup().right_margin, 7.0);
+    CHECK_EQ(w.setup().text_size.width, 2.0);
     const auto& line = item<kicad::worksheet::Line>(w, 0);
     CHECK_EQ(line.name, std::string("two"));
     CHECK(line.start == (kicad::worksheet::Coordinate{1, 1, Anchor::LeftTop}));
@@ -471,8 +471,8 @@ TEST_CASE("worksheet: lenient reading keeps what it cannot interpret") {
                     "(tbtext \"x\" (name \"\") (pos 1 1) (font (color 0 0 999 1)))"));
     CHECK_EQ(result.diagnostics.size(), std::size_t{4});
     const auto& w = result.value;
-    REQUIRE(w.items.size() == 3);
-    CHECK(std::holds_alternative<kicad::Unrecognized>(w.items[0]));
+    REQUIRE(w.items().size() == 3);
+    CHECK(std::holds_alternative<kicad::Unrecognized>(w.items()[0]));
     const auto& line = item<kicad::worksheet::Line>(w, 1);
     CHECK(line.repeat == std::optional<std::int64_t>(100));  // clamped
     REQUIRE(line.extra.size() == 1);
@@ -493,7 +493,7 @@ TEST_CASE("worksheet: future versions are read leniently but not rewritten") {
     const auto result = lenient("(kicad_wks (version 20991231) (generator \"pl_editor\"))");
     REQUIRE(result.diagnostics.size() == 1);
     CHECK(result.diagnostics[0].code == ErrorCode::UnsupportedVersion);
-    CHECK_EQ(result.value.version, 20991231);
+    CHECK_EQ(result.value.version(), 20991231);
     const auto refused = kicad::serialize_worksheet(result.value);
     REQUIRE(!refused);
     CHECK(refused.error().code == ErrorCode::UnsupportedVersion);
@@ -511,11 +511,11 @@ TEST_CASE("worksheet: undecodable image bytes are kept leniently but never writt
     REQUIRE(!written);
     CHECK(contains(written.error().message, "decodes completely"));
 
-    kicad::Worksheet empty = kicad::Worksheet::make_new();
+    kicad::Worksheet empty = kicad::Worksheet();
     kicad::worksheet::Bitmap none;
     none.pos = kicad::worksheet::Coordinate{1, 1};
     none.scale = 1.0;
-    empty.items.emplace_back(none);
+    empty.items().emplace_back(none);
     const auto refused = kicad::serialize_worksheet(empty, kicad::WriteOptions{.validation = Validation::Lenient});
     REQUIRE(!refused);
     CHECK(refused.error().code == ErrorCode::MissingRequiredField);
@@ -524,12 +524,12 @@ TEST_CASE("worksheet: undecodable image bytes are kept leniently but never writt
 // --- writing ---------------------------------------------------------------------------
 
 TEST_CASE("worksheet: a new worksheet is written canonically") {
-    kicad::Worksheet w = kicad::Worksheet::make_new();
+    kicad::Worksheet w = kicad::Worksheet();
     kicad::worksheet::Text t;
     t.text = "Line one\nLine \"two\"";
     t.pos = kicad::worksheet::Coordinate{5, 6, Anchor::LeftTop};
     t.font.size = kicad::Size{2, 1};
-    w.items.emplace_back(t);
+    w.items().emplace_back(t);
     kicad::worksheet::Line l;
     l.name = "edge";
     l.start = kicad::worksheet::Coordinate{0, 0};
@@ -537,7 +537,7 @@ TEST_CASE("worksheet: a new worksheet is written canonically") {
     l.repeat = 3;
     l.increment_y = 0.5;
     l.comment = "note";
-    w.items.emplace_back(l);
+    w.items().emplace_back(l);
     const std::string text = serialize(w);
     CHECK(contains(text, "(generator \"kicad_rw\")"));
     CHECK(contains(test::flat(text), "(tbtext \"Line one\\nLine \\\"two\\\"\" (name \"\") (pos 5 6 ltcorner) (font (size 2 1)))"));
@@ -549,20 +549,20 @@ TEST_CASE("worksheet: a new worksheet is written canonically") {
 }
 
 TEST_CASE("worksheet: strict writing refuses out-of-range values") {
-    kicad::Worksheet w = kicad::Worksheet::make_new();
+    kicad::Worksheet w = kicad::Worksheet();
     kicad::worksheet::Rect r;
     r.start = kicad::worksheet::Coordinate{};
     r.end = kicad::worksheet::Coordinate{};
     r.repeat = 0;
-    w.items.emplace_back(r);
+    w.items().emplace_back(r);
     const auto strict = kicad::serialize_worksheet(w);
     REQUIRE(!strict);
     CHECK(strict.error().code == ErrorCode::OutOfRange);
     CHECK(contains(serialize(w, Validation::Lenient), "(repeat 0)"));
     CHECK_EQ(kicad::validate_worksheet(w).size(), std::size_t{1});
 
-    kicad::Worksheet comment = kicad::Worksheet::make_new();
-    comment.setup.extra.emplace_back(kicad::Comment{" note"});
+    kicad::Worksheet comment = kicad::Worksheet();
+    comment.setup().extra.emplace_back(kicad::Comment{" note"});
     CHECK(!kicad::serialize_worksheet(comment, kicad::WriteOptions{.validation = Validation::Lenient}));
 }
 
@@ -594,8 +594,8 @@ TEST_CASE("worksheet: files") {
     REQUIRE_OK(kicad::write_worksheet(out, *source));
     const auto copy = kicad::read_worksheet(out);
     REQUIRE_OK(copy);
-    CHECK(copy->items == source->items);
-    CHECK(copy->setup == source->setup);
+    CHECK(copy->items() == source->items());
+    CHECK(copy->setup() == source->setup());
 
     const auto wrong = kicad::write_worksheet(dir.path() / "copy.kicad_sch", *source);
     REQUIRE(!wrong);

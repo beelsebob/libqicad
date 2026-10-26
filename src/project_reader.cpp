@@ -627,20 +627,20 @@ namespace kicad {
         // --- root --------------------------------------------------------------------
 
         const auto project_document = object_of<Project>([](ObjectReader& r, Project& v) {
-            r.optional("meta", v.meta, meta);
-            r.optional("sheets", v.sheets, array_of(LegacyEntryParser{}));
-            r.optional("boards", v.boards, array_of(LegacyEntryParser{}));
-            r.optional("text_variables", v.text_variables, map_of(any_string));
-            r.optional("libraries", v.libraries, library_settings);
-            r.optional("cvpcb", v.cvpcb, cvpcb_settings);
-            r.optional("schematic", v.schematic, schematic_settings);
-            r.optional("erc", v.erc, erc_settings);
-            r.optional("net_settings", v.net_settings, net_settings);
-            r.optional("component_class_settings", v.component_class_settings, component_class_settings);
-            r.optional("tuning_profiles", v.tuning_profiles, tuning_profiles);
-            r.optional("time_domain_parameters", v.time_domain_parameters, AnyObjectParser{});
-            r.optional("board", v.board, board_settings);
-            r.optional("pcbnew", v.pcbnew, pcbnew_settings);
+            r.optional("meta", v.meta(), meta);
+            r.optional("sheets", v.sheets(), array_of(LegacyEntryParser{}));
+            r.optional("boards", v.boards(), array_of(LegacyEntryParser{}));
+            r.optional("text_variables", v.text_variables(), map_of(any_string));
+            r.optional("libraries", v.libraries(), library_settings);
+            r.optional("cvpcb", v.cvpcb(), cvpcb_settings);
+            r.optional("schematic", v.schematic(), schematic_settings);
+            r.optional("erc", v.erc(), erc_settings);
+            r.optional("net_settings", v.net_settings(), net_settings);
+            r.optional("component_class_settings", v.component_class_settings(), component_class_settings);
+            r.optional("tuning_profiles", v.tuning_profiles(), tuning_profiles);
+            r.optional("time_domain_parameters", v.time_domain_parameters(), AnyObjectParser{});
+            r.optional("board", v.board(), board_settings);
+            r.optional("pcbnew", v.pcbnew(), pcbnew_settings);
         });
 
     }  // namespace
@@ -656,7 +656,7 @@ namespace kicad {
         }
         // The root object can only be rejected through a reported problem,
         // which in strict mode is caught above.
-        return ReadResult<Project>{std::move(parsed).value_or(Project{}), ctx.take_diagnostics()};
+        return ReadResult<Project>{std::move(parsed).value_or(blank<Project>()), ctx.take_diagnostics()};
     }
 
 }  // namespace kicad

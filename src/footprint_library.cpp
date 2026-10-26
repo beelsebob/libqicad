@@ -112,13 +112,13 @@ namespace kicad {
     }
 
     const footprint_library::Item* FootprintLibrary::find(std::string_view name) const {
-        const auto it = std::ranges::find(items, name, &footprint_library::Item::name);
-        return it == items.end() ? nullptr : &*it;
+        const auto it = std::ranges::find(items(), name, &footprint_library::Item::name);
+        return it == items().end() ? nullptr : &*it;
     }
 
     footprint_library::Item* FootprintLibrary::find(std::string_view name) {
-        const auto it = std::ranges::find(items, name, &footprint_library::Item::name);
-        return it == items.end() ? nullptr : &*it;
+        const auto it = std::ranges::find(items(), name, &footprint_library::Item::name);
+        return it == items().end() ? nullptr : &*it;
     }
 
     Result<void> create_footprint_library(const fs::path& directory) {
@@ -166,22 +166,22 @@ namespace kicad {
                 if (options.validation == Validation::Strict) {
                     return std::unexpected(read.error());
                 }
-                result.value.failures.push_back(footprint_library::Failure{std::move(member.name), std::move(member.path), read.error()});
+                result.value.failures().push_back(footprint_library::Failure{std::move(member.name), std::move(member.path), read.error()});
                 continue;
             }
             for (auto& diagnostic : read->diagnostics) {
                 diagnostic.message = quoted(member.path) + ": " + diagnostic.message;
                 result.diagnostics.push_back(std::move(diagnostic));
             }
-            result.value.items.push_back(footprint_library::Item{std::move(member.name), std::move(member.path), std::move(read->value)});
+            result.value.items().push_back(footprint_library::Item{std::move(member.name), std::move(member.path), std::move(read->value)});
         }
         if (options.validation == Validation::Lenient) {
             // A portability warning only: the names remain distinct items.
             std::map<std::string, std::vector<std::string>> by_folded_name;
-            for (const auto& item : result.value.items) {
+            for (const auto& item : result.value.items()) {
                 by_folded_name[fold_ascii_case(item.name)].push_back(item.name);
             }
-            for (const auto& failure : result.value.failures) {
+            for (const auto& failure : result.value.failures()) {
                 by_folded_name[fold_ascii_case(failure.name)].push_back(failure.name);
             }
             for (auto& [folded, names] : by_folded_name) {
@@ -253,7 +253,7 @@ namespace kicad {
             }
         }
         FootprintFile item = file;
-        item.footprint.lib_id = std::string(name);
+        item.footprint().lib_id = std::string(name);
         return write_footprint(path, item, options);
     }
 

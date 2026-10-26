@@ -82,7 +82,7 @@ namespace kicad {
     }
 
     const database_library::TableMapping* DatabaseLibrary::find_table(std::string_view table_name) const noexcept {
-        for (const auto& table : libraries) {
+        for (const auto& table : libraries()) {
             if (table.name == table_name) {
                 return &table;
             }
@@ -125,7 +125,7 @@ namespace kicad {
     }
 
     std::string database_symbol_name(const DatabaseLibrary& library, const database_library::TableMapping& table, std::string_view key) {
-        if (library.globally_unique_keys.value_or(false)) {
+        if (library.globally_unique_keys().value_or(false)) {
             return database_library::sanitize_key(key);
         }
         return table.name + "/" + database_library::sanitize_key(key);
@@ -138,8 +138,8 @@ namespace kicad {
                 problems.push_back(Error{ErrorCode::MissingRequiredField, path + ": " + std::string(what) + " is empty"});
             }
         };
-        for (std::size_t i = 0; i < library.libraries.size(); ++i) {
-            const auto& table = library.libraries[i];
+        for (std::size_t i = 0; i < library.libraries().size(); ++i) {
+            const auto& table = library.libraries()[i];
             const std::string path = index_path("/libraries", i);
             require(table.name, child_path(path, "name"), "sub-library name");
             require(table.table, child_path(path, "table"), "database table name");
@@ -153,7 +153,7 @@ namespace kicad {
                 require(field.name, child_path(field_path, "name"), "field name");
             }
         }
-        for (const auto& [path, message] : duplicate_names(library.libraries)) {
+        for (const auto& [path, message] : duplicate_names(library.libraries())) {
             problems.push_back(Error{ErrorCode::DuplicateEntry, path + ": " + message});
         }
         return problems;
@@ -227,18 +227,18 @@ namespace kicad {
         /// writer that refuses it.
         void read_meta(ParseContext& ctx, const Json& meta, DatabaseLibrary& out) {
             ObjectReader m(ctx, meta, "/meta");
-            m.required("version", out.version, IntegerParser{.min = 0, .max = std::nullopt});
-            m.optional("filename", out.filename, any_string);
+            m.required("version", out.version(), IntegerParser{.min = 0, .max = std::nullopt});
+            m.optional("filename", out.filename(), any_string);
             if (ctx.failed()) {
                 return;
             }
             if (ctx.lenient() && out.is_newer_version()) {
                 ctx.report(ErrorCode::UnsupportedVersion, "/meta/version",
-                           "schema version " + std::to_string(out.version) + " is newer than the newest supported version " +
+                           "schema version " + std::to_string(out.version()) + " is newer than the newest supported version " +
                                std::to_string(database_library::versions::current));
             }
-            out.meta_extra = m.finish();
-            out.meta_extra.erase("version");
+            out.meta_extra() = m.finish();
+            out.meta_extra().erase("version");
         }
 
         /// Version 0 named the Description and footprint-filter columns with
@@ -270,27 +270,27 @@ namespace kicad {
         if (r.valid()) {
             read_meta(ctx, meta, out);
         }
-        r.optional("name", out.name, any_string);
-        r.optional("description", out.description, any_string);
-        read_member(r, "source", out.source, source_record);
-        read_member(r, "libraries", out.libraries, array_of(table_record));
-        read_member(r, "cache", out.cache, cache_record);
-        r.optional("globally_unique_keys", out.globally_unique_keys, boolean);
+        r.optional("name", out.name(), any_string);
+        r.optional("description", out.description(), any_string);
+        read_member(r, "source", out.source(), source_record);
+        read_member(r, "libraries", out.libraries(), array_of(table_record));
+        read_member(r, "cache", out.cache(), cache_record);
+        r.optional("globally_unique_keys", out.globally_unique_keys(), boolean);
         if (!ctx.failed()) {
-            for (const auto& [path, message] : duplicate_names(out.libraries)) {
+            for (const auto& [path, message] : duplicate_names(out.libraries())) {
                 ctx.report(ErrorCode::DuplicateEntry, path, message);
             }
         }
         if (ctx.failed()) {
             return std::unexpected(*ctx.fatal());
         }
-        if (out.version == database_library::versions::legacy) {
-            for (auto& table : out.libraries) {
+        if (out.version() == database_library::versions::legacy) {
+            for (auto& table : out.libraries()) {
                 upgrade_legacy_fields(table);
             }
         }
-        out.extra = r.finish();
-        out.extra.erase("meta");  // Always written from the typed members.
+        out.extra() = r.finish();
+        out.extra().erase("meta");  // Always written from the typed members.
         return ReadResult<DatabaseLibrary>{std::move(out), ctx.take_diagnostics()};
     }
 
@@ -424,21 +424,21 @@ namespace kicad {
 
         Result<Json> encode_database_library(const DatabaseLibrary& library, bool omit_password) {
             WriteContext ctx;
-            ObjectWriter meta(ctx, "/meta", library.meta_extra);
+            ObjectWriter meta(ctx, "/meta", library.meta_extra());
             meta.required("version", database_library::versions::current);
-            meta.optional("filename", library.filename);
+            meta.optional("filename", library.filename());
             Json libraries = Json::array();
-            for (std::size_t i = 0; i < library.libraries.size(); ++i) {
-                libraries.push_back(encode_table(ctx, index_path("/libraries", i), library.libraries[i]));
+            for (std::size_t i = 0; i < library.libraries().size(); ++i) {
+                libraries.push_back(encode_table(ctx, index_path("/libraries", i), library.libraries()[i]));
             }
-            ObjectWriter root(ctx, "", library.extra);
+            ObjectWriter root(ctx, "", library.extra());
             root.required("meta", meta.take());
-            root.optional("name", library.name);
-            root.optional("description", library.description);
-            write_member(root, library.extra, "source", library.source == database_library::Source{}, encode_source(ctx, library.source, omit_password));
-            write_member(root, library.extra, "libraries", library.libraries.empty(), libraries);
-            write_member(root, library.extra, "cache", library.cache == database_library::Cache{}, encode_cache(ctx, library.cache));
-            root.optional("globally_unique_keys", library.globally_unique_keys);
+            root.optional("name", library.name());
+            root.optional("description", library.description());
+            write_member(root, library.extra(), "source", library.source() == database_library::Source{}, encode_source(ctx, library.source(), omit_password));
+            write_member(root, library.extra(), "libraries", library.libraries().empty(), libraries);
+            write_member(root, library.extra(), "cache", library.cache() == database_library::Cache{}, encode_cache(ctx, library.cache()));
+            root.optional("globally_unique_keys", library.globally_unique_keys());
             if (ctx.failed()) {
                 return std::unexpected(*ctx.error());
             }
@@ -452,10 +452,10 @@ namespace kicad {
             const auto present = [](const Json& extra) {
                 return !extra.is_null() && !extra.empty();
             };
-            if (present(library.extra) || present(library.meta_extra) || present(library.source.extra) || present(library.cache.extra)) {
+            if (present(library.extra()) || present(library.meta_extra()) || present(library.source().extra) || present(library.cache().extra)) {
                 return true;
             }
-            for (const auto& table : library.libraries) {
+            for (const auto& table : library.libraries()) {
                 if (present(table.extra) || present(table.properties.extra)) {
                     return true;
                 }
@@ -474,7 +474,7 @@ namespace kicad {
             if (!library.is_newer_version()) {
                 return std::nullopt;
             }
-            const std::string declared = "/meta/version: schema version " + std::to_string(library.version) + " is newer than the newest supported version " +
+            const std::string declared = "/meta/version: schema version " + std::to_string(library.version()) + " is newer than the newest supported version " +
                                          std::to_string(database_library::versions::current);
             if (!allow_downgrade) {
                 return Error{ErrorCode::UnsupportedVersion, declared + "; writing would discard information"};
@@ -491,11 +491,11 @@ namespace kicad {
         /// in a sub-library name and a negative cache value.
         std::vector<Error> canonical_problems(const DatabaseLibrary& library) {
             std::vector<Error> problems;
-            for (std::size_t i = 0; i < library.libraries.size(); ++i) {
-                if (library.libraries[i].name.find('/') != std::string::npos) {
+            for (std::size_t i = 0; i < library.libraries().size(); ++i) {
+                if (library.libraries()[i].name.find('/') != std::string::npos) {
                     problems.push_back(Error{
                         ErrorCode::InvalidValue,
-                        child_path(index_path("/libraries", i), "name") + ": sub-library name \"" + library.libraries[i].name + "\" contains \"/\""});
+                        child_path(index_path("/libraries", i), "name") + ": sub-library name \"" + library.libraries()[i].name + "\" contains \"/\""});
                 }
             }
             const auto check_cache = [&](const std::optional<std::int64_t>& value, std::string_view key) {
@@ -503,8 +503,8 @@ namespace kicad {
                     problems.push_back(Error{ErrorCode::OutOfRange, child_path("/cache", key) + ": " + std::to_string(*value) + " is negative"});
                 }
             };
-            check_cache(library.cache.max_size, "max_size");
-            check_cache(library.cache.max_age, "max_age");
+            check_cache(library.cache().max_size, "max_size");
+            check_cache(library.cache().max_age, "max_age");
             return problems;
         }
 
@@ -553,7 +553,7 @@ namespace kicad {
         }
         const auto existing_version = [](const fs::path& p) -> std::optional<std::int64_t> {
             const auto existing = read_database_library(p, ReadOptions{.validation = Validation::Lenient});
-            return existing ? std::optional(existing->value.version) : std::nullopt;
+            return existing ? std::optional(existing->value.version()) : std::nullopt;
         };
         if (auto error = detail::existing_version_problem(path, "database library", "schema", database_library::versions::current,
                                                           options.allow_version_downgrade, existing_version)) {

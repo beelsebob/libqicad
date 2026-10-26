@@ -20,6 +20,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "kicad/common.hpp"
@@ -30,35 +31,104 @@
 namespace kicad {
 
     /// A `.kicad_dbl` document.
-    struct DatabaseLibrary {
+    class DatabaseLibrary {
+    public:
+        /// A new, empty descriptor at the current schema version.
+        DatabaseLibrary() = default;
+
         /// `meta.version` as read (required: strict reading refuses a descriptor
         /// without one); the writer always emits the current version.
-        std::int64_t version = database_library::versions::current;
+        [[nodiscard]] std::int64_t version() const noexcept { return version_; }
+
+        [[nodiscard]] std::int64_t& version() noexcept { return version_; }
+
+        void set_version(std::int64_t value) noexcept { version_ = value; }
+
         /// `meta.filename`: advisory only, kept as read and never updated.
-        std::optional<std::string> filename;
-        Json meta_extra = Json::object();        ///< Unknown members of `meta`.
-        std::optional<std::string> name;         ///< Display name; default "".  Not the library-table nickname.
-        std::optional<std::string> description;  ///< Default "".
-        database_library::Source source;
-        std::vector<database_library::TableMapping> libraries;
-        database_library::Cache cache;
+        [[nodiscard]] const std::optional<std::string>& filename() const noexcept { return filename_; }
+
+        [[nodiscard]] std::optional<std::string>& filename() noexcept { return filename_; }
+
+        void set_filename(std::optional<std::string> value) { filename_ = std::move(value); }
+
+        /// Unknown members of `meta`.
+        [[nodiscard]] const Json& meta_extra() const noexcept { return meta_extra_; }
+
+        [[nodiscard]] Json& meta_extra() noexcept { return meta_extra_; }
+
+        void set_meta_extra(Json value) { meta_extra_ = std::move(value); }
+
+        /// Display name; default "".  Not the library-table nickname.
+        [[nodiscard]] const std::optional<std::string>& name() const noexcept { return name_; }
+
+        [[nodiscard]] std::optional<std::string>& name() noexcept { return name_; }
+
+        void set_name(std::optional<std::string> value) { name_ = std::move(value); }
+
+        /// Default "".
+        [[nodiscard]] const std::optional<std::string>& description() const noexcept { return description_; }
+
+        [[nodiscard]] std::optional<std::string>& description() noexcept { return description_; }
+
+        void set_description(std::optional<std::string> value) { description_ = std::move(value); }
+
+        [[nodiscard]] const database_library::Source& source() const noexcept { return source_; }
+
+        [[nodiscard]] database_library::Source& source() noexcept { return source_; }
+
+        void set_source(database_library::Source value) { source_ = std::move(value); }
+
+        [[nodiscard]] const std::vector<database_library::TableMapping>& libraries() const noexcept { return libraries_; }
+
+        [[nodiscard]] std::vector<database_library::TableMapping>& libraries() noexcept { return libraries_; }
+
+        void set_libraries(std::vector<database_library::TableMapping> value) { libraries_ = std::move(value); }
+
+        [[nodiscard]] const database_library::Cache& cache() const noexcept { return cache_; }
+
+        [[nodiscard]] database_library::Cache& cache() noexcept { return cache_; }
+
+        void set_cache(database_library::Cache value) { cache_ = std::move(value); }
+
         /// Whether a row key alone identifies a symbol across every mapping, so
         /// that keys are not prefixed by the sub-library name.  Default false.
-        std::optional<bool> globally_unique_keys;
-        Json extra = Json::object();
+        [[nodiscard]] const std::optional<bool>& globally_unique_keys() const noexcept { return globally_unique_keys_; }
 
-        /// A new, empty descriptor at the current schema version.
-        [[nodiscard]] static DatabaseLibrary make_new() { return DatabaseLibrary{}; }
+        [[nodiscard]] std::optional<bool>& globally_unique_keys() noexcept { return globally_unique_keys_; }
+
+        void set_globally_unique_keys(std::optional<bool> value) { globally_unique_keys_ = std::move(value); }
+
+        [[nodiscard]] const Json& extra() const noexcept { return extra_; }
+
+        [[nodiscard]] Json& extra() noexcept { return extra_; }
+
+        void set_extra(Json value) { extra_ = std::move(value); }
 
         /// Whether the descriptor declares a schema newer than this library
         /// understands.  Its material is kept, but it is not rewritten as the
         /// current version unless that is allowed and provably lossless.
-        [[nodiscard]] bool is_newer_version() const noexcept { return version > database_library::versions::current; }
+        [[nodiscard]] bool is_newer_version() const noexcept { return version() > database_library::versions::current; }
 
         /// The first table mapping with this sub-library name, or nullptr.
         [[nodiscard]] const database_library::TableMapping* find_table(std::string_view name) const noexcept;
 
         friend bool operator==(const DatabaseLibrary&, const DatabaseLibrary&) = default;
+
+    private:
+        explicit DatabaseLibrary(detail::Blank) {}
+
+        std::int64_t version_ = database_library::versions::current;
+        std::optional<std::string> filename_;
+        Json meta_extra_ = Json::object();
+        std::optional<std::string> name_;
+        std::optional<std::string> description_;
+        database_library::Source source_;
+        std::vector<database_library::TableMapping> libraries_;
+        database_library::Cache cache_;
+        std::optional<bool> globally_unique_keys_;
+        Json extra_ = Json::object();
+
+        friend struct detail::DocumentAccess;
     };
 
     /// The name, within the descriptor's library-table nickname, of the symbol

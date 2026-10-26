@@ -1222,25 +1222,25 @@ namespace kicad::detail::pcb {
             v.integer(version);
             root.add(std::move(v));
         }
-        Encoder::opt_string(root, "generator", board.generator);
-        Encoder::opt_string(root, "generator_version", board.generator_version);
-        if (board.general) {
+        Encoder::opt_string(root, "generator", board.generator());
+        Encoder::opt_string(root, "generator_version", board.generator_version());
+        if (board.general()) {
             List g("general");
-            e.opt_number(g, "thickness", board.general->thickness);
-            Encoder::opt_bool(g, "legacy_teardrops", board.general->legacy_teardrops);
-            Encoder::extra(g, board.general->extra);
+            e.opt_number(g, "thickness", board.general()->thickness);
+            Encoder::opt_bool(g, "legacy_teardrops", board.general()->legacy_teardrops);
+            Encoder::extra(g, board.general()->extra);
             root.add(std::move(g));
         }
-        if (board.paper) {
-            root.add(e.paper(*board.paper));
+        if (board.paper()) {
+            root.add(e.paper(*board.paper()));
         }
-        if (board.title_block) {
-            root.add(Encoder::title_block(*board.title_block));
+        if (board.title_block()) {
+            root.add(Encoder::title_block(*board.title_block()));
         }
-        if (board.layers) {
+        if (board.layers()) {
             static constexpr std::array<std::string_view, 8> types = {"signal", "power", "mixed", "jumper", "auxiliary", "front", "back", "user"};
             List layers("layers");
-            for (const auto& def : *board.layers) {
+            for (const auto& def : *board.layers()) {
                 List entry(std::to_string(def.id));
                 entry.string(def.name);
                 entry.symbol(e.pick(types, def.type));
@@ -1253,22 +1253,22 @@ namespace kicad::detail::pcb {
             }
             root.add(std::move(layers));
         }
-        if (board.setup) {
-            root.add(e.setup(*board.setup));
+        if (board.setup()) {
+            root.add(e.setup(*board.setup()));
         }
-        for (const auto& p : board.properties) {
+        for (const auto& p : board.properties()) {
             List l("property");
             l.string(p.name);
             l.string(p.value);
             root.add(std::move(l));
         }
-        for (const auto& n : board.nets) {
+        for (const auto& n : board.nets()) {
             List l("net");
             l.integer(n.code);
             l.string(n.name);
             root.add(std::move(l));
         }
-        for (const auto& item : board.items) {
+        for (const auto& item : board.items()) {
             std::visit(
                 [&](const auto& v) {
                     using T = std::decay_t<decltype(v)>;
@@ -1308,9 +1308,9 @@ namespace kicad::detail::pcb {
                 },
                 item);
         }
-        Encoder::opt_bool(root, "embedded_fonts", board.embedded_fonts);
-        if (board.embedded_files) {
-            root.add(e.embedded_files(*board.embedded_files));
+        Encoder::opt_bool(root, "embedded_fonts", board.embedded_fonts());
+        if (board.embedded_files()) {
+            root.add(e.embedded_files(*board.embedded_files()));
         }
         if (e.error()) {
             return std::unexpected(*e.error());

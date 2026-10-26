@@ -20,8 +20,10 @@
 #pragma once
 
 #include <string_view>
+#include <utility>
 #include <vector>
 
+#include "kicad/common.hpp"
 #include "kicad/footprint_library/members.hpp"
 
 namespace kicad {
@@ -45,19 +47,39 @@ namespace kicad {
     [[nodiscard]] bool is_portable_footprint_item_name(std::string_view name) noexcept;
 
     /// The contents of a footprint-library directory when it was read.
-    struct FootprintLibrary {
+    class FootprintLibrary {
+    public:
+        FootprintLibrary() = default;
+
         /// Items sorted by name (byte order).  The directory has no item order of
         /// its own.
-        std::vector<footprint_library::Item> items;
+        [[nodiscard]] const std::vector<footprint_library::Item>& items() const noexcept { return items_; }
+
+        [[nodiscard]] std::vector<footprint_library::Item>& items() noexcept { return items_; }
+
+        void set_items(std::vector<footprint_library::Item> value) { items_ = std::move(value); }
+
         /// Members that could not be read, sorted by name.  Always empty after a
         /// strict read, which fails instead.
-        std::vector<footprint_library::Failure> failures;
+        [[nodiscard]] const std::vector<footprint_library::Failure>& failures() const noexcept { return failures_; }
+
+        [[nodiscard]] std::vector<footprint_library::Failure>& failures() noexcept { return failures_; }
+
+        void set_failures(std::vector<footprint_library::Failure> value) { failures_ = std::move(value); }
 
         /// The item with exactly this name, or nullptr.
         [[nodiscard]] const footprint_library::Item* find(std::string_view name) const;
         [[nodiscard]] footprint_library::Item* find(std::string_view name);
 
         friend bool operator==(const FootprintLibrary&, const FootprintLibrary&) = default;
+
+    private:
+        explicit FootprintLibrary(detail::Blank) {}
+
+        std::vector<footprint_library::Item> items_;
+        std::vector<footprint_library::Failure> failures_;
+
+        friend struct detail::DocumentAccess;
     };
 
 }  // namespace kicad

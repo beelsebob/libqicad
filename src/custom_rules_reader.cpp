@@ -193,16 +193,12 @@ namespace kicad {
 
     std::vector<const custom_rules::Rule*> CustomRules::rules() const {
         std::vector<const custom_rules::Rule*> out;
-        for (const auto& item : items) {
+        for (const auto& item : items()) {
             if (const auto* rule = std::get_if<custom_rules::Rule>(&item)) {
                 out.push_back(rule);
             }
         }
         return out;
-    }
-
-    CustomRules CustomRules::make_new() {
-        return CustomRules{};
     }
 
     // --- binding -------------------------------------------------------------------
@@ -239,15 +235,15 @@ namespace kicad {
                         }
                         if (node.is_comment()) {
                             if (have_version || rule_index > 0) {
-                                out.items.push_back(kept_as<custom_rules::Item>(node));
+                                out.items().push_back(kept_as<custom_rules::Item>(node));
                             } else {
-                                out.leading_comments.push_back(Comment{node.comment().text});
+                                out.leading_comments().push_back(Comment{node.comment().text});
                             }
                             continue;
                         }
                         if (!node.is_list()) {
                             report(ErrorCode::InvalidSyntax, where("(document root)", node.position()), "top-level " + describe(node) + " is not a list");
-                            out.items.push_back(kept_as<custom_rules::Item>(node));
+                            out.items().push_back(kept_as<custom_rules::Item>(node));
                             continue;
                         }
                         const List& list = node.list();
@@ -256,12 +252,12 @@ namespace kicad {
                                 report(ErrorCode::InvalidValue, where("version", list.position),
                                        have_version ? "the document has more than one (version ...) list"
                                                     : "(version ...) must be the first list of the document");
-                                out.items.push_back(kept_as<custom_rules::Item>(node));
+                                out.items().push_back(kept_as<custom_rules::Item>(node));
                                 continue;
                             }
                             have_version = true;
                             if (const auto v = sx::single_integer(bind_, list, where("version", list.position))) {
-                                out.version = *v;
+                                out.version() = *v;
                             }
                             continue;
                         }
@@ -272,18 +268,18 @@ namespace kicad {
                                 version_misplaced_reported = true;
                             }
                             if (auto variables = text_variables(list); !variables.empty()) {
-                                out.items.emplace_back(custom_rules::UnexpandedRule{unrecognized(Node(list)), std::move(variables)});
+                                out.items().emplace_back(custom_rules::UnexpandedRule{unrecognized(Node(list)), std::move(variables)});
                             } else if (auto rule = this->rule(list, path)) {
-                                out.items.emplace_back(std::move(*rule));
+                                out.items().emplace_back(std::move(*rule));
                             } else {
-                                out.items.push_back(kept_as<custom_rules::Item>(node));  // kept verbatim (lenient)
+                                out.items().push_back(kept_as<custom_rules::Item>(node));  // kept verbatim (lenient)
                             }
                             continue;
                         }
                         report(ErrorCode::InvalidValue, where("(document root)", list.position),
                                (list.head.empty() ? std::string("a list without a keyword") : "unknown top-level form (" + list.head + " ...)") +
                                    "; expected (version ...) or (rule ...)");
-                        out.items.push_back(kept_as<custom_rules::Item>(node));
+                        out.items().push_back(kept_as<custom_rules::Item>(node));
                     }
                     if (!have_version && rule_index == 0) {
                         report(ErrorCode::MissingRequiredField, "(document root)", "the (version ...) list is missing");

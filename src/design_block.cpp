@@ -332,7 +332,7 @@ namespace kicad {
             }
             if (member.has_metadata) {
                 if (auto metadata = read_metadata_file(member.metadata_path(), options)) {
-                    item.block.metadata = std::move(metadata->value);
+                    item.block.metadata() = std::move(metadata->value);
                     result.diagnostics.insert(result.diagnostics.end(), std::make_move_iterator(metadata->diagnostics.begin()),
                                               std::make_move_iterator(metadata->diagnostics.end()));
                 } else if (!problem(design_block::Part::Metadata, metadata.error())) {
@@ -342,7 +342,7 @@ namespace kicad {
             if (parts.schematic && member.has_schematic) {
                 const fs::path path = member.schematic_path();
                 if (auto schematic = read_schematic(path, options)) {
-                    item.block.schematic = std::move(schematic->value);
+                    item.block.schematic() = std::move(schematic->value);
                     take_diagnostics(path, schematic->diagnostics);
                 } else if (!problem(design_block::Part::Schematic, schematic.error())) {
                     return std::unexpected(schematic.error());
@@ -351,7 +351,7 @@ namespace kicad {
             if (parts.board && member.has_board) {
                 const fs::path path = member.board_path();
                 if (auto board = read_board(path, options)) {
-                    item.block.board = std::move(board->value);
+                    item.block.board() = std::move(board->value);
                     take_diagnostics(path, board->diagnostics);
                 } else if (!problem(design_block::Part::Board, board.error())) {
                     return std::unexpected(board.error());
@@ -394,21 +394,21 @@ namespace kicad {
 
         Result<BlockFiles> serialize_block(const fs::path& target, std::string_view name, const DesignBlock& block, const WriteOptions& options) {
             BlockFiles files;
-            if (block.schematic) {
-                auto text = serialize_schematic(*block.schematic, options);
+            if (block.schematic()) {
+                auto text = serialize_schematic(*block.schematic(), options);
                 if (!text) {
                     return std::unexpected(prefixed(block_file(target, name, schematic_extension), text.error()));
                 }
                 files.schematic = std::move(*text);
             }
-            if (block.board) {
-                auto text = serialize_board(*block.board, options);
+            if (block.board()) {
+                auto text = serialize_board(*block.board(), options);
                 if (!text) {
                     return std::unexpected(prefixed(block_file(target, name, board_extension), text.error()));
                 }
                 files.board = std::move(*text);
             }
-            auto text = serialize_design_block_metadata(block.metadata, options);
+            auto text = serialize_design_block_metadata(block.metadata(), options);
             if (!text) {
                 return std::unexpected(prefixed(block_file(target, name, metadata_extension), text.error()));
             }
@@ -567,13 +567,13 @@ namespace kicad {
     }
 
     const design_block_library::Item* DesignBlockLibrary::find(std::string_view name) const {
-        const auto it = std::ranges::find(items, name, &design_block_library::Item::name);
-        return it == items.end() ? nullptr : &*it;
+        const auto it = std::ranges::find(items(), name, &design_block_library::Item::name);
+        return it == items().end() ? nullptr : &*it;
     }
 
     design_block_library::Item* DesignBlockLibrary::find(std::string_view name) {
-        const auto it = std::ranges::find(items, name, &design_block_library::Item::name);
-        return it == items.end() ? nullptr : &*it;
+        const auto it = std::ranges::find(items(), name, &design_block_library::Item::name);
+        return it == items().end() ? nullptr : &*it;
     }
 
     // --- metadata --------------------------------------------------------------------
@@ -683,15 +683,15 @@ namespace kicad {
                 problems.push_back(std::move(error));
             }
         };
-        if (!block.schematic && !block.board) {
+        if (!block.schematic() && !block.board()) {
             problems.push_back(Error{ErrorCode::MissingRequiredField, "the design block has neither a schematic nor a board payload"});
         }
-        add("metadata", validate_design_block_metadata(block.metadata));
-        if (block.schematic) {
-            add("schematic payload", validate_schematic(*block.schematic));
+        add("metadata", validate_design_block_metadata(block.metadata()));
+        if (block.schematic()) {
+            add("schematic payload", validate_schematic(*block.schematic()));
         }
-        if (block.board) {
-            add("board payload", validate_board(*block.board));
+        if (block.board()) {
+            add("board payload", validate_board(*block.board()));
         }
         return problems;
     }
@@ -761,20 +761,20 @@ namespace kicad {
                 if (options.validation == Validation::Strict) {
                     return std::unexpected(read.error());
                 }
-                result.value.failures.push_back(design_block_library::Failure{std::move(name), std::move(path), read.error()});
+                result.value.failures().push_back(design_block_library::Failure{std::move(name), std::move(path), read.error()});
                 continue;
             }
             result.diagnostics.insert(result.diagnostics.end(), std::make_move_iterator(read->diagnostics.begin()),
                                       std::make_move_iterator(read->diagnostics.end()));
-            result.value.items.push_back(std::move(read->value));
+            result.value.items().push_back(std::move(read->value));
         }
         // A portability warning only, in both modes: the names remain distinct
         // blocks.
         std::map<std::u32string, std::vector<std::string>> by_key;
-        for (const auto& item : result.value.items) {
+        for (const auto& item : result.value.items()) {
             by_key[portability_key(item.name)].push_back(item.name);
         }
-        for (const auto& failure : result.value.failures) {
+        for (const auto& failure : result.value.failures()) {
             by_key[portability_key(failure.name)].push_back(failure.name);
         }
         for (auto& [key, names] : by_key) {
@@ -782,7 +782,7 @@ namespace kicad {
                 continue;
             }
             std::ranges::sort(names);
-            result.value.portability_warnings.push_back(Error{
+            result.value.portability_warnings().push_back(Error{
                 ErrorCode::DuplicateEntry, quoted(directory) + ": design block names " + join_names(names) +
                                                " differ only in case or Unicode normalization; the library is "
                                                "not portable to every host filesystem"});
@@ -825,7 +825,7 @@ namespace kicad {
             return std::unexpected(*error);
         }
         const fs::path target = block_file(directory, name, design_block_suffix);
-        if (options.validation == Validation::Strict && !block.schematic && !block.board) {
+        if (options.validation == Validation::Strict && !block.schematic() && !block.board()) {
             return std::unexpected(Error{ErrorCode::MissingRequiredField, quoted(target) + ": the design block has neither a schematic nor a board"});
         }
         auto members = list_design_block_library(directory);

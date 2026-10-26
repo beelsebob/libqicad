@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "detail/document_access.hpp"
 #include "kicad/common.hpp"
 
 namespace kicad::detail {
@@ -306,13 +307,17 @@ namespace kicad::detail {
                 ctx.type_mismatch(path, "an object", value);
                 return std::nullopt;
             }
-            T out{};
+            T out = blank<T>();
             ObjectReader reader(ctx, value, path);
             fill(reader, out);
             if (ctx.failed() || !reader.valid()) {
                 return std::nullopt;
             }
-            out.extra = reader.finish();
+            if constexpr (requires { out.extra(); }) {
+                out.extra() = reader.finish();
+            } else {
+                out.extra = reader.finish();
+            }
             return out;
         }
     };

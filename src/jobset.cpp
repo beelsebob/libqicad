@@ -71,7 +71,7 @@ namespace kicad {
     }
 
     const jobset::Job* Jobset::find_job(const Uuid& id) const noexcept {
-        for (const auto& entry : jobs) {
+        for (const auto& entry : jobs()) {
             if (const auto* job = std::get_if<jobset::Job>(&entry); job && job->id == id) {
                 return job;
             }
@@ -101,7 +101,7 @@ namespace kicad {
     std::vector<const jobset::Job*> selected_jobs(const Jobset& jobset, const jobset::Output& output) {
         std::vector<const jobset::Job*> selected;
         if (output.only.empty()) {
-            for (const auto& entry : jobset.jobs) {
+            for (const auto& entry : jobset.jobs()) {
                 if (const auto* job = std::get_if<jobset::Job>(&entry)) {
                     selected.push_back(job);
                 }
@@ -276,17 +276,17 @@ namespace kicad {
                 return;
             }
             ObjectReader m(ctx, *it, "/meta");
-            m.required("version", out.version, IntegerParser{.min = 1, .max = std::nullopt});
+            m.required("version", out.version(), IntegerParser{.min = 1, .max = std::nullopt});
             if (ctx.failed()) {
                 return;
             }
-            if (m.valid() && out.version > jobset::versions::current) {
+            if (m.valid() && out.version() > jobset::versions::current) {
                 ctx.report(ErrorCode::UnsupportedVersion, "/meta/version",
-                           "schema version " + std::to_string(out.version) + " is newer than the newest supported version " +
+                           "schema version " + std::to_string(out.version()) + " is newer than the newest supported version " +
                                std::to_string(jobset::versions::current));
             }
-            out.meta_extra = m.finish();
-            out.meta_extra.erase("version");
+            out.meta_extra() = m.finish();
+            out.meta_extra().erase("version");
         }
 
     }  // namespace
@@ -299,22 +299,22 @@ namespace kicad {
         Jobset out;
         read_meta(ctx, document, out);
         ObjectReader r(ctx, document, "");
-        r.required("jobs", out.jobs, array_of(JobEntryParser{}));
-        r.required("outputs", out.outputs, array_of(OutputEntryParser{}));
+        r.required("jobs", out.jobs(), array_of(JobEntryParser{}));
+        r.required("outputs", out.outputs(), array_of(OutputEntryParser{}));
         if (!ctx.failed()) {
-            report_duplicates(ctx, ids_of<jobset::JobEntry, jobset::Job>(out.jobs, "/jobs"), "job");
+            report_duplicates(ctx, ids_of<jobset::JobEntry, jobset::Job>(out.jobs(), "/jobs"), "job");
         }
         if (!ctx.failed()) {
-            report_duplicates(ctx, ids_of<jobset::OutputEntry, jobset::Output>(out.outputs, "/outputs"), "output");
+            report_duplicates(ctx, ids_of<jobset::OutputEntry, jobset::Output>(out.outputs(), "/outputs"), "output");
         }
         if (ctx.failed()) {
             return std::unexpected(*ctx.fatal());
         }
-        out.extra = r.finish();
+        out.extra() = r.finish();
         // Always written from the typed members.
-        out.extra.erase("meta");
-        out.extra.erase("jobs");
-        out.extra.erase("outputs");
+        out.extra().erase("meta");
+        out.extra().erase("jobs");
+        out.extra().erase("outputs");
         return ReadResult<Jobset>{std::move(out), ctx.take_diagnostics()};
     }
 
@@ -405,10 +405,10 @@ namespace kicad {
 
         Result<Json> encode_jobset(const Jobset& jobset) {
             WriteContext ctx;
-            ObjectWriter meta(ctx, "/meta", jobset.meta_extra);
+            ObjectWriter meta(ctx, "/meta", jobset.meta_extra());
             meta.required("version", jobset::versions::current);
             Json jobs = Json::array();
-            for (std::size_t i = 0; i < jobset.jobs.size(); ++i) {
+            for (std::size_t i = 0; i < jobset.jobs().size(); ++i) {
                 std::visit(
                     [&](const auto& entry) {
                         using T = std::decay_t<decltype(entry)>;
@@ -418,10 +418,10 @@ namespace kicad {
                             jobs.push_back(entry.record);
                         }
                     },
-                    jobset.jobs[i]);
+                    jobset.jobs()[i]);
             }
             Json outputs = Json::array();
-            for (std::size_t i = 0; i < jobset.outputs.size(); ++i) {
+            for (std::size_t i = 0; i < jobset.outputs().size(); ++i) {
                 std::visit(
                     [&](const auto& entry) {
                         using T = std::decay_t<decltype(entry)>;
@@ -431,9 +431,9 @@ namespace kicad {
                             outputs.push_back(entry.record);  // never rewritten canonically
                         }
                     },
-                    jobset.outputs[i]);
+                    jobset.outputs()[i]);
             }
-            ObjectWriter root(ctx, "", jobset.extra);
+            ObjectWriter root(ctx, "", jobset.extra());
             root.required("meta", meta.take());
             root.required("jobs", jobs);
             root.required("outputs", outputs);
@@ -444,9 +444,9 @@ namespace kicad {
         }
 
         std::optional<Error> version_problem(const Jobset& jobset, bool allow_downgrade) {
-            if (jobset.version > jobset::versions::current && !allow_downgrade) {
+            if (jobset.version() > jobset::versions::current && !allow_downgrade) {
                 return Error{
-                    ErrorCode::UnsupportedVersion, "/meta/version: schema version " + std::to_string(jobset.version) +
+                    ErrorCode::UnsupportedVersion, "/meta/version: schema version " + std::to_string(jobset.version()) +
                                                        " is newer than the newest supported version " + std::to_string(jobset::versions::current) +
                                                        "; writing would discard information"};
             }
@@ -464,8 +464,8 @@ namespace kicad {
                     problems.push_back(Error{ErrorCode::InvalidValue, path + ": \"" + id.str() + "\" is not a canonical (lower-case 8-4-4-4-12) UUID"});
                 }
             };
-            for (std::size_t i = 0; i < jobset.jobs.size(); ++i) {
-                if (const auto* job = std::get_if<jobset::Job>(&jobset.jobs[i])) {
+            for (std::size_t i = 0; i < jobset.jobs().size(); ++i) {
+                if (const auto* job = std::get_if<jobset::Job>(&jobset.jobs()[i])) {
                     const std::string path = index_path("/jobs", i);
                     check_id(job->id, child_path(path, "id"));
                     if (job->type.empty()) {
@@ -473,8 +473,8 @@ namespace kicad {
                     }
                 }
             }
-            for (std::size_t i = 0; i < jobset.outputs.size(); ++i) {
-                const auto* output = std::get_if<jobset::Output>(&jobset.outputs[i]);
+            for (std::size_t i = 0; i < jobset.outputs().size(); ++i) {
+                const auto* output = std::get_if<jobset::Output>(&jobset.outputs()[i]);
                 if (!output) {
                     continue;
                 }
@@ -547,7 +547,7 @@ namespace kicad {
         }
         const auto existing_version = [](const fs::path& p) -> std::optional<std::int64_t> {
             const auto existing = read_jobset(p, ReadOptions{.validation = Validation::Lenient});
-            return existing ? std::optional(existing->value.version) : std::nullopt;
+            return existing ? std::optional(existing->value.version()) : std::nullopt;
         };
         if (auto error =
                 detail::existing_version_problem(path, "jobset", "schema", jobset::versions::current, options.allow_version_downgrade, existing_version)) {

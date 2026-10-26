@@ -56,9 +56,9 @@ TEST_CASE("files: project write then read") {
 
     const auto reread = kicad::read_project(target);
     REQUIRE_OK(reread);
-    CHECK_EQ(*reread->meta->filename, std::string("copy.kicad_pro"));
+    CHECK_EQ(*reread->meta()->filename, std::string("copy.kicad_pro"));
     kicad::Project expected = *source;
-    expected.meta->filename = "copy.kicad_pro";
+    expected.meta()->filename = "copy.kicad_pro";
     CHECK(*reread == expected);
 }
 
@@ -70,7 +70,7 @@ TEST_CASE("files: local state write then read") {
     REQUIRE_OK(kicad::write_local_state(target, *source));
     const auto reread = kicad::read_local_state(target);
     REQUIRE_OK(reread);
-    CHECK_EQ(*reread->meta->filename, std::string("copy.kicad_prl"));
+    CHECK_EQ(*reread->meta()->filename, std::string("copy.kicad_prl"));
 }
 
 TEST_CASE("files: extension is checked") {
@@ -106,17 +106,17 @@ TEST_CASE("files: newer file on disk is not overwritten") {
     const std::string newer = R"({"meta": {"version": 99}})";
     write_file(file, newer);
 
-    const auto refused = kicad::write_project(file, kicad::Project::make_new());
+    const auto refused = kicad::write_project(file, kicad::Project());
     REQUIRE(!refused);
     CHECK(refused.error().code == kicad::ErrorCode::UnsupportedVersion);
     std::ifstream in(file, std::ios::binary);
     const std::string kept{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     CHECK_EQ(kept, newer);
 
-    REQUIRE_OK(kicad::write_project(file, kicad::Project::make_new(), kicad::WriteOptions{.allow_version_downgrade = true}));
+    REQUIRE_OK(kicad::write_project(file, kicad::Project(), kicad::WriteOptions{.allow_version_downgrade = true}));
     const auto reread = kicad::read_project(file);
     REQUIRE_OK(reread);
-    CHECK_EQ(*reread->meta->version, kicad::project::versions::current);
+    CHECK_EQ(*reread->meta()->version, kicad::project::versions::current);
 }
 
 TEST_CASE("files: every writer applies the same overwrite policy") {
@@ -124,7 +124,7 @@ TEST_CASE("files: every writer applies the same overwrite policy") {
     // One message for every format: the document, the kind of version and both numbers.
     const fs::path project = dir.path() / "newer.kicad_pro";
     write_file(project, R"({"meta": {"version": 99}})");
-    const auto json = kicad::write_project(project, kicad::Project::make_new());
+    const auto json = kicad::write_project(project, kicad::Project());
     REQUIRE(!json);
     CHECK(json.error().message.ends_with(": refusing to overwrite a project with schema version 99; the newest supported version is " +
                                          std::to_string(kicad::project::versions::current)));
@@ -139,12 +139,12 @@ TEST_CASE("files: every writer applies the same overwrite policy") {
 
     // A version too large for an integer is still newer.
     write_file(project, R"({"meta": {"version": 18446744073709551615}})");
-    CHECK_EQ(kicad::write_project(project, kicad::Project::make_new()).error().code, kicad::ErrorCode::UnsupportedVersion);
+    CHECK_EQ(kicad::write_project(project, kicad::Project()).error().code, kicad::ErrorCode::UnsupportedVersion);
 
     // A file that declares no usable version, or cannot be read, is not
     // protected: it cannot be preserved anyway.
     write_file(project, R"({"meta": {"version": "99"}})");
-    REQUIRE_OK(kicad::write_project(project, kicad::Project::make_new()));
+    REQUIRE_OK(kicad::write_project(project, kicad::Project()));
     write_file(board, "(kicad_pcb (version 2099x))");
     REQUIRE_OK(kicad::write_board(board, kicad::Board{}));
 
@@ -152,7 +152,7 @@ TEST_CASE("files: every writer applies the same overwrite policy") {
     write_file(unreadable, R"({"meta": {"version": 99}})");
     fs::permissions(unreadable, fs::perms::none);
     const bool readable = std::ifstream(unreadable).good();  // as root, permissions do not apply
-    const auto replaced = kicad::write_project(unreadable, kicad::Project::make_new());
+    const auto replaced = kicad::write_project(unreadable, kicad::Project());
     fs::permissions(unreadable, fs::perms::owner_all);
     if (!readable) {
         REQUIRE_OK(replaced);

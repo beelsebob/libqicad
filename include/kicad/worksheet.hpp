@@ -25,8 +25,10 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "kicad/common.hpp"
 #include "kicad/unrecognized.hpp"
 #include "kicad/worksheet/coordinate.hpp"
 #include "kicad/worksheet/item.hpp"
@@ -39,23 +41,65 @@
 namespace kicad {
 
     /// A whole `.kicad_wks` document.
-    struct Worksheet {
+    class Worksheet {
+    public:
+        /// An empty worksheet with the default setup.
+        Worksheet() = default;
+
         /// The root it was read from (always written as `kicad_wks`).
-        worksheet::Root root = worksheet::Root::KicadWks;
+        [[nodiscard]] worksheet::Root root() const noexcept { return root_; }
+
+        [[nodiscard]] worksheet::Root& root() noexcept { return root_; }
+
+        void set_root(worksheet::Root value) noexcept { root_ = value; }
+
         /// The declared version (0 for `page_layout`); always written as
         /// worksheet::versions::current.
-        std::int64_t version = worksheet::versions::current;
+        [[nodiscard]] std::int64_t version() const noexcept { return version_; }
+
+        [[nodiscard]] std::int64_t& version() noexcept { return version_; }
+
+        void set_version(std::int64_t value) noexcept { version_ = value; }
+
         /// The producer recorded in the file read.  A writer must identify
         /// itself, so "kicad_rw" and this library's version are always written.
-        std::optional<std::string> generator;
-        std::optional<std::string> generator_version;
-        worksheet::Setup setup;
-        std::vector<worksheet::Item> items;
+        [[nodiscard]] const std::optional<std::string>& generator() const noexcept { return generator_; }
 
-        /// An empty worksheet with the default setup.
-        [[nodiscard]] static Worksheet make_new();
+        [[nodiscard]] std::optional<std::string>& generator() noexcept { return generator_; }
+
+        void set_generator(std::optional<std::string> value) { generator_ = std::move(value); }
+
+        [[nodiscard]] const std::optional<std::string>& generator_version() const noexcept { return generator_version_; }
+
+        [[nodiscard]] std::optional<std::string>& generator_version() noexcept { return generator_version_; }
+
+        void set_generator_version(std::optional<std::string> value) { generator_version_ = std::move(value); }
+
+        [[nodiscard]] const worksheet::Setup& setup() const noexcept { return setup_; }
+
+        [[nodiscard]] worksheet::Setup& setup() noexcept { return setup_; }
+
+        void set_setup(worksheet::Setup value) { setup_ = std::move(value); }
+
+        [[nodiscard]] const std::vector<worksheet::Item>& items() const noexcept { return items_; }
+
+        [[nodiscard]] std::vector<worksheet::Item>& items() noexcept { return items_; }
+
+        void set_items(std::vector<worksheet::Item> value) { items_ = std::move(value); }
 
         friend bool operator==(const Worksheet&, const Worksheet&) = default;
+
+    private:
+        explicit Worksheet(detail::Blank) {}
+
+        worksheet::Root root_ = worksheet::Root::KicadWks;
+        std::int64_t version_ = worksheet::versions::current;
+        std::optional<std::string> generator_;
+        std::optional<std::string> generator_version_;
+        worksheet::Setup setup_;
+        std::vector<worksheet::Item> items_;
+
+        friend struct detail::DocumentAccess;
     };
 
 }  // namespace kicad

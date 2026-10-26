@@ -20,23 +20,23 @@ TEST_CASE("local state: full fixture parses with typed values") {
     const auto state = kicad::parse_local_state(fixture("full.kicad_prl"));
     REQUIRE_OK(state);
     const kicad::LocalState& s = *state;
-    CHECK_EQ(*s.meta->version, 7);
-    REQUIRE(s.board);
+    CHECK_EQ(*s.meta()->version, 7);
+    REQUIRE(s.board());
     // 0x...08_82002663: bits 0, 1, 5, 6, 9, 10, 13, 25, 31 and 35.
-    const kicad::local_state::LayerSet& layers = *s.board->visible_layers;
+    const kicad::local_state::LayerSet& layers = *s.board()->visible_layers;
     CHECK_EQ(layers.count(), 10U);
     CHECK(layers.test(0) && layers.test(1) && !layers.test(2) && layers.test(5) && layers.test(31));
     CHECK(layers.test(35) && !layers.test(36));
-    CHECK_EQ(*s.board->opacity->zones, 0.6);
-    CHECK_EQ(*s.board->selection_filter->grid_items, true);
-    CHECK_EQ(*s.schematic->selection_filter->rule_areas, true);
-    REQUIRE(s.project && s.project->files);
-    CHECK_EQ(*(*s.project->files)[0].window->pos_x, -10);
-    CHECK_EQ(s.open_jobsets->size(), 1U);
-    REQUIRE(s.git);
-    CHECK_EQ(s.git->preferences.at("repo_username"), std::string("someone"));
-    CHECK_EQ(*s.git->integration_disabled, false);
-    CHECK(s.net_inspector_panel->contains("col_order"));
+    CHECK_EQ(*s.board()->opacity->zones, 0.6);
+    CHECK_EQ(*s.board()->selection_filter->grid_items, true);
+    CHECK_EQ(*s.schematic()->selection_filter->rule_areas, true);
+    REQUIRE(s.project() && s.project()->files);
+    CHECK_EQ(*(*s.project()->files)[0].window->pos_x, -10);
+    CHECK_EQ(s.open_jobsets()->size(), 1U);
+    REQUIRE(s.git());
+    CHECK_EQ(s.git()->preferences.at("repo_username"), std::string("someone"));
+    CHECK_EQ(*s.git()->integration_disabled, false);
+    CHECK(s.net_inspector_panel()->contains("col_order"));
 }
 
 TEST_CASE("local state: round trip is lossless") {
@@ -123,7 +123,7 @@ TEST_CASE("local state: visible_layers hexadecimal layer sets") {
     // Either case and any underscore placement read the same bits.
     const auto mixed = read("8_8200_2663");
     REQUIRE_OK(mixed);
-    CHECK(*mixed->board->visible_layers == *reported->board->visible_layers);
+    CHECK(*mixed->board()->visible_layers == *reported->board()->visible_layers);
     const auto upper = read("FFFFFFFF");
     REQUIRE_OK(upper);
     CHECK_EQ(written(*upper), std::string("00000000_00000000_00000000_ffffffff"));

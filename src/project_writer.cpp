@@ -606,21 +606,21 @@ namespace kicad::detail {
     // --- root --------------------------------------------------------------------
 
     static Json encode(WriteContext& ctx, const std::string& path, const Project& v) {
-        ObjectWriter w(ctx, path, v.extra);
-        w.optional("meta", v.meta);
-        w.optional("sheets", v.sheets);
-        w.optional("boards", v.boards);
-        w.optional("text_variables", v.text_variables);
-        w.optional("libraries", v.libraries);
-        w.optional("cvpcb", v.cvpcb);
-        w.optional("schematic", v.schematic);
-        w.optional("erc", v.erc);
-        w.optional("net_settings", v.net_settings);
-        w.optional("component_class_settings", v.component_class_settings);
-        w.optional("tuning_profiles", v.tuning_profiles);
-        w.optional("time_domain_parameters", v.time_domain_parameters);
-        w.optional("board", v.board);
-        w.optional("pcbnew", v.pcbnew);
+        ObjectWriter w(ctx, path, v.extra());
+        w.optional("meta", v.meta());
+        w.optional("sheets", v.sheets());
+        w.optional("boards", v.boards());
+        w.optional("text_variables", v.text_variables());
+        w.optional("libraries", v.libraries());
+        w.optional("cvpcb", v.cvpcb());
+        w.optional("schematic", v.schematic());
+        w.optional("erc", v.erc());
+        w.optional("net_settings", v.net_settings());
+        w.optional("component_class_settings", v.component_class_settings());
+        w.optional("tuning_profiles", v.tuning_profiles());
+        w.optional("time_domain_parameters", v.time_domain_parameters());
+        w.optional("board", v.board());
+        w.optional("pcbnew", v.pcbnew());
         return w.take();
     }
 
@@ -636,19 +636,19 @@ namespace kicad::detail {
         const auto meta_of = [](const auto& group) -> const std::optional<Meta>& {
             return group ? group->meta : none;
         };
-        const std::optional<Meta>& design = p.board && p.board->design_settings ? p.board->design_settings->meta : none;
+        const std::optional<Meta>& design = p.board() && p.board()->design_settings ? p.board()->design_settings->meta : none;
         return {
-            {meta_of(p.net_settings), "/net_settings/meta", project::versions::net_settings},
+            {meta_of(p.net_settings()), "/net_settings/meta", project::versions::net_settings},
             {design, "/board/design_settings/meta", project::versions::design_settings},
-            {meta_of(p.erc), "/erc/meta", project::versions::erc},
-            {meta_of(p.tuning_profiles), "/tuning_profiles/meta", project::versions::tuning_profiles},
-            {meta_of(p.component_class_settings), "/component_class_settings/meta", project::versions::component_class_settings},
+            {meta_of(p.erc()), "/erc/meta", project::versions::erc},
+            {meta_of(p.tuning_profiles()), "/tuning_profiles/meta", project::versions::tuning_profiles},
+            {meta_of(p.component_class_settings()), "/component_class_settings/meta", project::versions::component_class_settings},
         };
     }
 
     /// Encode with version handling; returns the document or the first hard error.
     static Result<Json> build_document(const Project& project, bool allow_downgrade) {
-        if (auto error = check_version(project.meta, project::versions::current, "/meta/version", allow_downgrade)) {
+        if (auto error = check_version(project.meta(), project::versions::current, "/meta/version", allow_downgrade)) {
             return std::unexpected(*error);
         }
         for (const auto& group : group_versions(project)) {

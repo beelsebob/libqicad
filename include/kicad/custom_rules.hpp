@@ -18,6 +18,7 @@
 #pragma once
 
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "kicad/common.hpp"
@@ -31,20 +32,44 @@ namespace kicad {
 
     /// A whole `.kicad_dru` document.  Rules apply in item order: a later
     /// matching rule replaces the values supplied by an earlier one.
-    struct CustomRules {
+    class CustomRules {
+    public:
+        /// A document with no rules: `(version 2)`.
+        CustomRules() = default;
+
         /// The declared version (retained; always written as custom_rules::versions::current).
-        std::int64_t version = custom_rules::versions::current;
+        [[nodiscard]] std::int64_t version() const noexcept { return version_; }
+
+        [[nodiscard]] std::int64_t& version() noexcept { return version_; }
+
+        void set_version(std::int64_t value) noexcept { version_ = value; }
+
         /// Comments before the `(version ...)` list.
-        std::vector<Comment> leading_comments;
-        std::vector<custom_rules::Item> items;
+        [[nodiscard]] const std::vector<Comment>& leading_comments() const noexcept { return leading_comments_; }
+
+        [[nodiscard]] std::vector<Comment>& leading_comments() noexcept { return leading_comments_; }
+
+        void set_leading_comments(std::vector<Comment> value) { leading_comments_ = std::move(value); }
+
+        [[nodiscard]] const std::vector<custom_rules::Item>& items() const noexcept { return items_; }
+
+        [[nodiscard]] std::vector<custom_rules::Item>& items() noexcept { return items_; }
+
+        void set_items(std::vector<custom_rules::Item> value) { items_ = std::move(value); }
 
         /// The typed rules, in order.
         [[nodiscard]] std::vector<const custom_rules::Rule*> rules() const;
 
-        /// A document with no rules: `(version 2)`.
-        [[nodiscard]] static CustomRules make_new();
-
         friend bool operator==(const CustomRules&, const CustomRules&) = default;
+
+    private:
+        explicit CustomRules(detail::Blank) {}
+
+        std::int64_t version_ = custom_rules::versions::current;
+        std::vector<Comment> leading_comments_;
+        std::vector<custom_rules::Item> items_;
+
+        friend struct detail::DocumentAccess;
     };
 
     /// Everything a strict semantic validator may report about rules KiCad

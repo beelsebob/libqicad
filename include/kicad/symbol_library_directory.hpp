@@ -27,6 +27,7 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "kicad/common.hpp"
@@ -51,20 +52,37 @@ namespace kicad {
     [[nodiscard]] std::string symbol_library_member_file_name(std::string_view symbol_name);
 
     /// The contents of a symbol-library directory.
-    struct SymbolLibraryDirectory {
+    class SymbolLibraryDirectory {
+    public:
+        SymbolLibraryDirectory() = default;
+
         /// Members sorted by file name (byte order) after a read.  The directory
         /// has no member order of its own, and this order has no meaning.
-        std::vector<symbol_library_directory::Member> members;
+        [[nodiscard]] const std::vector<symbol_library_directory::Member>& members() const noexcept { return members_; }
+
+        [[nodiscard]] std::vector<symbol_library_directory::Member>& members() noexcept { return members_; }
+
+        void set_members(std::vector<symbol_library_directory::Member> value) { members_ = std::move(value); }
+
         /// Members that could not be read, sorted by file name.  Always empty
         /// after a strict read, which fails instead.
-        std::vector<symbol_library_directory::MemberFailure> failures;
+        [[nodiscard]] const std::vector<symbol_library_directory::MemberFailure>& failures() const noexcept { return failures_; }
+
+        [[nodiscard]] std::vector<symbol_library_directory::MemberFailure>& failures() noexcept { return failures_; }
+
+        void set_failures(std::vector<symbol_library_directory::MemberFailure> value) { failures_ = std::move(value); }
+
         /// File names of members that were read and have since lost their last
         /// symbol (remove_symbol records them).  Writing deletes these files,
         /// unless a member of that name is written instead, after checking that
         /// each still parses and holds nothing but symbols and comments; any
         /// other file is kept unchanged and the save refused.  Writing deletes
         /// no other file.
-        std::vector<std::string> removed_members;
+        [[nodiscard]] const std::vector<std::string>& removed_members() const noexcept { return removed_members_; }
+
+        [[nodiscard]] std::vector<std::string>& removed_members() noexcept { return removed_members_; }
+
+        void set_removed_members(std::vector<std::string> value) { removed_members_ = std::move(value); }
 
         /// The typed symbol with exactly this name, or nullptr.  With duplicate
         /// definitions, the one in the member with the greatest file name.
@@ -96,6 +114,15 @@ namespace kicad {
         [[nodiscard]] Result<bool> remove_symbol(std::string_view name);
 
         friend bool operator==(const SymbolLibraryDirectory&, const SymbolLibraryDirectory&) = default;
+
+    private:
+        explicit SymbolLibraryDirectory(detail::Blank) {}
+
+        std::vector<symbol_library_directory::Member> members_;
+        std::vector<symbol_library_directory::MemberFailure> failures_;
+        std::vector<std::string> removed_members_;
+
+        friend struct detail::DocumentAccess;
     };
 
 }  // namespace kicad
