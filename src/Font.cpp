@@ -432,4 +432,30 @@ namespace kicad {
 #endif
     }
 
+    Result<geometry::Box2d> Text::measure(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
+        const auto size = font.measureText(text, fontPaths, useSystemFonts);
+        if (!size) {
+            return std::unexpected(size.error());
+        }
+        const Justification justify = justification.value_or(Justification{});
+        double left = -size->x() / 2.0;
+        if (justify.horizontal == HorizontalJustification::Left) {
+            left = 0.0;
+        } else if (justify.horizontal == HorizontalJustification::Right) {
+            left = -size->x();
+        }
+        double top = -size->y() / 2.0;
+        if (justify.vertical == VerticalJustification::Top) {
+            top = 0.0;
+        } else if (justify.vertical == VerticalJustification::Bottom) {
+            top = -size->y();
+        }
+        const geometry::Box2d box{{left, top}, {left + size->x(), top + size->y()}};
+        Matrix3x3d matrix = placement.matrix();
+        if (justify.mirror) {
+            matrix = matrix * geometry::scaleMatrix(Vector2d{-1.0, 1.0});
+        }
+        return box.transformed(matrix);
+    }
+
 }  // namespace kicad

@@ -7,7 +7,12 @@
 
 using kicad::ErrorCode;
 using kicad::Font;
+using kicad::HorizontalJustification;
+using kicad::Justification;
+using kicad::Text;
 using kicad::Vector2d;
+using kicad::VerticalJustification;
+using kicad::geometry::Box2d;
 
 namespace {
 
@@ -21,6 +26,14 @@ namespace {
         font.face = "KiCad RW Test";
         font.height = height;
         return font;
+    }
+
+    Text testText(const std::string& text, double height) {
+        Text out;
+        out.text = text;
+        out.placement.position = {10.0, 20.0};
+        out.font = testFont(height);
+        return out;
     }
 
 }  // namespace
@@ -37,6 +50,10 @@ namespace {
 
     bool near(const Vector2d& size, double width, double height) {
         return near(size.x(), width) && near(size.y(), height);
+    }
+
+    bool near(const Box2d& box, const Vector2d& start, const Vector2d& end) {
+        return near(box.start, start.x(), start.y()) && near(box.end, end.x(), end.y());
     }
 
 }  // namespace
@@ -149,7 +166,58 @@ TEST_CASE("measureText reports a character the face has no glyph for") {
     CHECK(nonAscii.error().message.find("U+00E9") != std::string::npos);
 }
 
+TEST_CASE("Text::measure centres the text on its position by default") {
+    const auto box = testText("AB", 2.0).measure({fontDirectory}, false);
+    REQUIRE_OK(box);
+    // 2.6 mm wide and 2 mm tall about (10, 20).
+    CHECK(near(*box, {8.7, 19.0}, {11.3, 21.0}));
+}
+
+TEST_CASE("Text::measure sets the text against its position by the justification") {
+    auto text = testText("AB", 2.0);
+    text.justification = Justification{HorizontalJustification::Left, VerticalJustification::Top};
+    const auto leftTop = text.measure({fontDirectory}, false);
+    REQUIRE_OK(leftTop);
+    CHECK(near(*leftTop, {10.0, 20.0}, {12.6, 22.0}));
+
+    text.justification = Justification{HorizontalJustification::Right, VerticalJustification::Bottom};
+    const auto rightBottom = text.measure({fontDirectory}, false);
+    REQUIRE_OK(rightBottom);
+    CHECK(near(*rightBottom, {7.4, 18.0}, {10.0, 20.0}));
+
+    text.justification = Justification{HorizontalJustification::Left, VerticalJustification::Top, true};
+    const auto mirrored = text.measure({fontDirectory}, false);
+    REQUIRE_OK(mirrored);
+    CHECK(near(*mirrored, {7.4, 20.0}, {10.0, 22.0}));
+}
+
+TEST_CASE("Text::measure turns the text about its position") {
+    auto text = testText("AB", 2.0);
+    text.justification = Justification{HorizontalJustification::Left, VerticalJustification::Top};
+    text.placement.angle = 90.0;
+    const auto box = text.measure({fontDirectory}, false);
+    REQUIRE_OK(box);
+    // The text's x axis turns toward y: it runs 2.6 mm down from the position, its top to the right.
+    CHECK(near(*box, {8.0, 20.0}, {10.0, 22.6}));
+}
+
+TEST_CASE("Text::measure mirrors the text across its local y axis") {
+    auto text = testText("AB", 2.0);
+    text.justification = Justification{HorizontalJustification::Left, VerticalJustification::Top, true};
+    text.placement.angle = 90.0;
+    const auto box = text.measure({fontDirectory}, false);
+    REQUIRE_OK(box);
+    // Mirrored, the text runs along its negative x axis, which the turn points up the page.
+    CHECK(near(*box, {8.0, 17.4}, {10.0, 20.0}));
+}
+
 #else
+
+TEST_CASE("Text::measure fails without font support") {
+    const auto box = testText("AB", 1.0).measure({fontDirectory}, false);
+    REQUIRE(!box);
+    CHECK_EQ(box.error().code, ErrorCode::RenderingFailed);
+}
 
 TEST_CASE("measureText fails without font support") {
     const auto size = testFont(1.0).measureText("AB", {fontDirectory}, false);
@@ -185,4 +253,12 @@ TEST_CASE("measureText refuses stroke fonts, missing sizes and invalid text") {
     const auto invalid = testFont(1.0).measureText("A\xFF", {fontDirectory}, false);
     REQUIRE(!invalid);
     CHECK_EQ(invalid.error().code, ErrorCode::InvalidEncoding);
+}
+
+TEST_CASE("Text::measure reports what measuring the font reports") {
+    auto text = testText("AB", 1.0);
+    text.font.face.reset();
+    const auto box = text.measure({fontDirectory}, false);
+    REQUIRE(!box);
+    CHECK_EQ(box.error().code, ErrorCode::InvalidArgument);
 }

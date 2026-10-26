@@ -156,6 +156,25 @@ namespace kicad {
         std::optional<bool> hidden;
         std::optional<std::string> hyperlink;
 
+        /// The smallest axis-aligned box containing `text` as placed, in the
+        /// coordinates of `placement`.
+        ///
+        /// The text's size is measured with Font::measureText (which see for
+        /// `fontPaths`, `useSystemFonts` and the errors), and a box of that
+        /// size is set against the placement's position by the justification
+        /// (centred on each axis when absent): left-justified text starts at
+        /// the position and right-justified text ends there, top-justified text
+        /// hangs below it and bottom-justified text sits above it, since y grows
+        /// downward.  A mirrored justification reflects the box across the
+        /// text's local y axis (through the position, before turning), then
+        /// the box is turned about the position by the placement's angle, taken
+        /// as degrees (see
+        /// geometry::RigidTransform; convert an angle held in tenths of a degree
+        /// first).  For an angle that is not a quarter turn, the result is the
+        /// box around the turned one, as geometry::Box::transform() gives.
+        [[nodiscard]] Result<geometry::Box2d> measure(const std::vector<std::filesystem::path>& fontPaths = {},
+                                                      bool useSystemFonts = true) const;
+
         friend bool operator==(const Text&, const Text&) = default;
     };
 
