@@ -59,7 +59,7 @@ namespace kicad::customRules {
     };
 
     /// The current spelling of a constraint type (e.g. "physical_clearance").
-    [[nodiscard]] std::string_view toString(ConstraintType type) noexcept;
+    [[nodiscard]] std::string_view to_string(ConstraintType type) noexcept;
     /// The constraint type a spelling names, including the deprecated spellings.
     [[nodiscard]] std::optional<ConstraintType> constraintType(std::string_view spelling) noexcept;
 
@@ -101,7 +101,7 @@ namespace kicad::customRules {
         ThermalReliefs,
         None
     };
-    [[nodiscard]] std::string_view toString(ZoneConnection value) noexcept;
+    [[nodiscard]] std::string_view to_string(ZoneConnection value) noexcept;
 
     enum class ItemKind {
         Track,
@@ -117,7 +117,7 @@ namespace kicad::customRules {
         Hole,
         Footprint,
     };
-    [[nodiscard]] std::string_view toString(ItemKind value) noexcept;
+    [[nodiscard]] std::string_view to_string(ItemKind value) noexcept;
 
     /// One `(constraint TYPE ...)` clause.  Members used by type:
     ///   numeric types: min, opt, max (value-expression text, e.g. "0.2mm" or

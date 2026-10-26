@@ -34,7 +34,7 @@ namespace {
         if (error.message.find(name) == std::string::npos) {
             std::cerr << name << ": ";
         }
-        std::cerr << kicad::toString(error.code) << ": " << error.message << '\n';
+        std::cerr << kicad::to_string(error.code) << ": " << error.message << '\n';
     }
 
     int usage() {
@@ -47,7 +47,7 @@ namespace {
     template <class T>
     void printDiagnostics(const fs::path& file, const kicad::ReadResult<T>& result) {
         for (const auto& diagnostic : result.diagnostics) {
-            std::cerr << file.string() << ": warning: " << kicad::toString(diagnostic.code) << ": " << diagnostic.message << '\n';
+            std::cerr << file.string() << ": warning: " << kicad::to_string(diagnostic.code) << ": " << diagnostic.message << '\n';
         }
     }
 
@@ -219,7 +219,7 @@ namespace {
         }
         printDiagnostics(input, *result);
         for (const auto& warning : result->value.portabilityWarnings()) {
-            std::cerr << input.string() << ": warning: " << kicad::toString(warning.code) << ": " << warning.message << '\n';
+            std::cerr << input.string() << ": warning: " << kicad::to_string(warning.code) << ": " << warning.message << '\n';
         }
         bool ok = true;
         for (const auto& failure : result->value.failures()) {

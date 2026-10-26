@@ -65,7 +65,7 @@ namespace {
     }
 
     std::string fmt(kicad::Severity v) {
-        return std::string(kicad::toString(v));
+        return std::string(kicad::to_string(v));
     }
 
     std::string fmt(const kicad::Scalar& v) {
@@ -142,7 +142,7 @@ namespace {
     }
 
     std::string fmt(const kicad::worksheet::Coordinate& c) {
-        return std::format("({}, {}) from {}", fmt(c.x), fmt(c.y), kicad::worksheet::toString(c.anchor));
+        return std::format("({}, {}) from {}", fmt(c.x), fmt(c.y), kicad::worksheet::to_string(c.anchor));
     }
 
     std::string fmt(const kicad::PathElement& e) {
@@ -1464,7 +1464,7 @@ namespace {
                 p.section(std::format("Item {}", fmt(item.name)), [&] { showFootprintFile(p, item.path, item.file); });
             }
             for (const auto& failure : library.failures()) {
-                p.line(std::format("Item {} could not be read: {}: {}", fmt(failure.name), kicad::toString(failure.error.code), failure.error.message));
+                p.line(std::format("Item {} could not be read: {}: {}", fmt(failure.name), kicad::to_string(failure.error.code), failure.error.message));
             }
         });
     }
@@ -2126,7 +2126,7 @@ namespace {
                           showSymbolLibrary(p, directory / member.fileName, member.library);
                       }
                       for (const auto& failure : library.failures()) {
-                          p.line(std::format("Member {} could not be read: {}: {}", fmt(failure.fileName), kicad::toString(failure.error.code),
+                          p.line(std::format("Member {} could not be read: {}: {}", fmt(failure.fileName), kicad::to_string(failure.error.code),
                                              failure.error.message));
                       }
                   });
@@ -2155,7 +2155,7 @@ namespace {
             p.line("#" + comment.text);
         }
         using T = kicad::customRules::ConstraintType;
-        const std::string type(kicad::customRules::toString(c.type));
+        const std::string type(kicad::customRules::to_string(c.type));
         std::string text;
         if (kicad::customRules::isNumeric(c.type)) {
             const auto intended = kicad::customRules::intendedValueClauses(c.type);
@@ -2172,10 +2172,10 @@ namespace {
         } else if (c.type == T::MinResolvedSpokes && c.resolvedSpokes) {
             text = std::to_string(*c.resolvedSpokes) + " spoke(s)";
         } else if (c.type == T::ZoneConnection && c.zoneConnection) {
-            text = std::string(kicad::customRules::toString(*c.zoneConnection));
+            text = std::string(kicad::customRules::to_string(*c.zoneConnection));
         } else if (c.type == T::Disallow) {
             for (const auto kind : c.disallow) {
-                text += std::string(text.empty() ? "" : ", ") + std::string(kicad::customRules::toString(kind));
+                text += std::string(text.empty() ? "" : ", ") + std::string(kicad::customRules::to_string(kind));
             }
         } else if (c.type == T::Assertion && c.expression) {
             text = *c.expression;
@@ -2230,7 +2230,7 @@ namespace {
                                 break;
                         }
                     }
-                    p.line(std::format("severity: {}{}", kicad::customRules::toString(rule.severity.value_or(kicad::customRules::Severity::Error)),
+                    p.line(std::format("severity: {}{}", kicad::customRules::to_string(rule.severity.value_or(kicad::customRules::Severity::Error)),
                                        rule.severity ? "" : " (default)"));
                     for (const auto& c : rule.constraints) {
                         showConstraint(p, c);
@@ -2433,7 +2433,7 @@ namespace {
                 }
                 const auto& output = std::get<kicad::jobset::Output>(entry);
                 const std::string path = output.outputPath ? fmt(*output.outputPath) : "(no output path)";
-                p.section(std::format("Output {} {}", kicad::jobset::toString(output.type), path), [&] {
+                p.section(std::format("Output {} {}", kicad::jobset::to_string(output.type), path), [&] {
                     p.line("id: " + output.id.str() + (output.idAllocated ? " (allocated: the record had none)" : ""));
                     if (!output.description.empty()) {
                         p.line("description: " + fmt(output.description));
@@ -2532,12 +2532,12 @@ namespace {
 
     void printDiagnostics(const std::vector<kicad::Error>& diagnostics) {
         for (const auto& diagnostic : diagnostics) {
-            std::cerr << "warning: " << kicad::toString(diagnostic.code) << ": " << diagnostic.message << '\n';
+            std::cerr << "warning: " << kicad::to_string(diagnostic.code) << ": " << diagnostic.message << '\n';
         }
     }
 
     int fail(const kicad::Error& error) {
-        std::cerr << kicad::toString(error.code) << ": " << error.message << '\n';
+        std::cerr << kicad::to_string(error.code) << ": " << error.message << '\n';
         return EXIT_FAILURE;
     }
 
@@ -2565,7 +2565,7 @@ namespace {
                 p.line(std::format("[unknown] {}: {}", key, value.dump()));
             }
             for (const auto& problem : item.problems) {
-                p.line(std::format("[{} unavailable] {}: {}", kicad::designBlock::toString(problem.part), kicad::toString(problem.error.code),
+                p.line(std::format("[{} unavailable] {}: {}", kicad::designBlock::to_string(problem.part), kicad::to_string(problem.error.code),
                                    problem.error.message));
             }
             if (item.block.schematic()) {
@@ -2583,7 +2583,7 @@ namespace {
                 showDesignBlock(p, item);
             }
             for (const auto& failure : library.failures()) {
-                p.line(std::format("Design block {} could not be read: {}: {}", fmt(failure.name), kicad::toString(failure.error.code), failure.error.message));
+                p.line(std::format("Design block {} could not be read: {}: {}", fmt(failure.name), kicad::to_string(failure.error.code), failure.error.message));
             }
         });
     }
@@ -2611,7 +2611,7 @@ namespace {
         }
         std::cout << prefix << ".json <==\n" << *text;
         for (const auto& problem : item.problems) {
-            std::cerr << "warning: " << kicad::toString(problem.error.code) << ": " << problem.error.message << '\n';
+            std::cerr << "warning: " << kicad::to_string(problem.error.code) << ": " << problem.error.message << '\n';
         }
         return EXIT_SUCCESS;
     }
@@ -2668,7 +2668,7 @@ int main(int argc, char* argv[]) {
                 }
             }
             for (const auto& failure : result->value.failures()) {
-                std::cerr << "warning: " << kicad::toString(failure.error.code) << ": " << failure.error.message << '\n';
+                std::cerr << "warning: " << kicad::to_string(failure.error.code) << ": " << failure.error.message << '\n';
             }
             return EXIT_SUCCESS;
         }
@@ -2691,7 +2691,7 @@ int main(int argc, char* argv[]) {
                 std::cout << "==> " << member.fileName << " <==\n" << *text;
             }
             for (const auto& failure : result->value.failures()) {
-                std::cerr << "warning: " << kicad::toString(failure.error.code) << ": " << failure.error.message << '\n';
+                std::cerr << "warning: " << kicad::to_string(failure.error.code) << ": " << failure.error.message << '\n';
             }
             return EXIT_SUCCESS;
         }
@@ -2718,7 +2718,7 @@ int main(int argc, char* argv[]) {
                 std::cout << "==> " << item.path.filename().string() << " <==\n" << *text;
             }
             for (const auto& failure : result->value.failures()) {
-                std::cerr << "warning: " << kicad::toString(failure.error.code) << ": " << failure.error.message << '\n';
+                std::cerr << "warning: " << kicad::to_string(failure.error.code) << ": " << failure.error.message << '\n';
             }
             return EXIT_SUCCESS;
         }

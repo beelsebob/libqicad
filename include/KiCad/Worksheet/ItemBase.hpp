@@ -17,7 +17,7 @@ namespace kicad::worksheet {
         AllButFirst,  ///< `notonpage1`
     };
 
-    [[nodiscard]] std::string_view toString(Pages pages) noexcept;
+    [[nodiscard]] std::string_view to_string(Pages pages) noexcept;
 
     /// The members shared by every item kind.
     struct ItemBase {

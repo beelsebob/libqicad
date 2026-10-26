@@ -64,7 +64,7 @@ using namespace kicad;
 
 Result<Project> project = Project::read("board.kicad_pro");
 if (!project) {
-    std::println("{}: {}", toString(project.error().code), project.error().message);
+    std::println("{}: {}", to_string(project.error().code), project.error().message);
     return;
 }
 

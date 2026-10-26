@@ -40,7 +40,7 @@ namespace {
         if (result.error().code != code || result.error().message.find(fragment) == std::string::npos) {
             test::fail(
                 __FILE__, line,
-                "unexpected error " + std::string(kicad::toString(result.error().code)) + ": " + result.error().message + " (wanted \"" + fragment + "\")");
+                "unexpected error " + std::string(kicad::to_string(result.error().code)) + ": " + result.error().message + " (wanted \"" + fragment + "\")");
         }
     }
 
@@ -817,7 +817,7 @@ TEST_CASE("dru: writer policy") {
 }
 
 TEST_CASE("dru: vocabulary") {
-    CHECK_EQ(kicad::customRules::toString(ConstraintType::PhysicalHoleClearance), std::string_view("physical_hole_clearance"));
+    CHECK_EQ(kicad::customRules::to_string(ConstraintType::PhysicalHoleClearance), std::string_view("physical_hole_clearance"));
     CHECK(kicad::customRules::constraintType("mechanical_clearance") == ConstraintType::PhysicalClearance);
     CHECK(kicad::customRules::constraintType("hole") == ConstraintType::HoleSize);
     CHECK(!kicad::customRules::constraintType("nonsense"));
@@ -827,8 +827,8 @@ TEST_CASE("dru: vocabulary") {
     CHECK(kicad::customRules::quantityKind(ConstraintType::Skew) == kicad::customRules::QuantityKind::LengthOrTime);
     CHECK(kicad::customRules::quantityKind(ConstraintType::SolderPasteRelativeMargin) == kicad::customRules::QuantityKind::General);
     CHECK((kicad::customRules::intendedValueClauses(ConstraintType::HoleSize) == kicad::customRules::ValueClauses{true, true, true}));
-    CHECK_EQ(kicad::customRules::toString(kicad::customRules::ItemKind::MicroVia), std::string_view("micro_via"));
-    CHECK_EQ(kicad::customRules::toString(kicad::customRules::Severity::Exclusion), std::string_view("exclusion"));
+    CHECK_EQ(kicad::customRules::to_string(kicad::customRules::ItemKind::MicroVia), std::string_view("micro_via"));
+    CHECK_EQ(kicad::customRules::to_string(kicad::customRules::Severity::Exclusion), std::string_view("exclusion"));
 }
 
 // --- files ---------------------------------------------------------------------
