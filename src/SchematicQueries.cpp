@@ -1,6 +1,7 @@
 // Finding things in a schematic.
 #include <set>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -10,71 +11,34 @@ namespace kicad {
 
     namespace {
 
-        /// Collects the nets of schematic sheets, each once, in order of first use.
-        class NetCollector {
-        public:
-            /// The nets `schematic`'s labels and power symbols name, local names
-            /// qualified by `scope` (the sheet's path of sheet names, ending in "/").
-            void add(const Schematic& schematic, const std::string& scope) {
-                for (const auto& item : schematic.items()) {
-                    if (const auto* text = std::get_if<schematic::TextItem>(&item)) {
-                        switch (text->kind) {
-                            case schematic::TextKind::GlobalLabel:
-                                note(text->text.text);
-                                break;
-                            case schematic::TextKind::Label:
-                            case schematic::TextKind::HierarchicalLabel:
-                                note(scope + text->text.text);
-                                break;
-                            case schematic::TextKind::Text:
-                            case schematic::TextKind::DirectiveLabel:
-                                break;
-                        }
-                    } else if (const auto* symbol = std::get_if<schematic::SymbolInstanceItem>(&item); symbol != nullptr) {
-                        addPower(schematic, *symbol, scope);
-                    }
+        /// The definition a placed symbol uses, from the schematic's cache (by
+        /// `lib_name`, else `lib_id`), or nullptr.
+        const Symbol* definitionOf(const Schematic& schematic, const schematic::SymbolInstanceItem& symbol) {
+            const std::string& id = symbol.libraryName ? *symbol.libraryName : symbol.libraryId;
+            for (const auto& entry : schematic.librarySymbols()) {
+                const auto* definition = std::get_if<Symbol>(&entry);
+                if (definition != nullptr && definition->libraryId() == id) {
+                    return definition;
                 }
             }
+            return nullptr;
+        }
 
-            /// The sheets of `tree` and everything placed in them; `root` is the
-            /// schematic of a tree without one of its own.
-            void add(const SchematicTree& tree, const Schematic& root, const std::string& scope) {
-                add(tree.schematic ? *tree.schematic : root, scope);
-                for (const auto& child : tree.children) {
-                    if (child) {
-                        add(*child, root, scope + child->name.value_or("") + "/");
-                    }
+        /// Collects nets, each once, in order of first use.
+        class NetCollector {
+        public:
+            /// Whether `name` was not noted before.
+            bool note(const std::string& name) {
+                if (name.empty() || !_seen.insert(name).second) {
+                    return false;
                 }
+                nets.push_back(NetName{name});
+                return true;
             }
 
             std::vector<NetName> nets;
 
         private:
-            void note(const std::string& name) {
-                if (!name.empty() && _seen.insert(name).second) {
-                    nets.push_back(NetName{name});
-                }
-            }
-
-            void addPower(const Schematic& schematic, const schematic::SymbolInstanceItem& symbol, const std::string& scope) {
-                const std::string& id = symbol.libraryName ? *symbol.libraryName : symbol.libraryId;
-                for (const auto& entry : schematic.librarySymbols()) {
-                    const auto* definition = std::get_if<Symbol>(&entry);
-                    if (definition == nullptr || definition->libraryId() != id) {
-                        continue;
-                    }
-                    if (!definition->power()) {
-                        return;
-                    }
-                    for (const auto& property : symbol.properties) {
-                        if (property.name == "Value") {
-                            note(*definition->power() == schematic::PowerKind::Local ? scope + property.text.text : property.text.text);
-                        }
-                    }
-                    return;
-                }
-            }
-
             std::set<std::string> _seen;
         };
 
@@ -82,15 +46,50 @@ namespace kicad {
 
     const std::vector<NetName>& Schematic::nets() const {
         return _nets.get(revision(), [this] {
-            std::vector<NetName> nets;
-            std::set<std::string> seen;
+            NetCollector collector;
             for (const auto& item : items()) {
                 const auto* text = std::get_if<schematic::TextItem>(&item);
-                if (text == nullptr || text->kind == schematic::TextKind::Text || text->kind == schematic::TextKind::DirectiveLabel) {
-                    continue;
+                if (text != nullptr && text->kind != schematic::TextKind::Text && text->kind != schematic::TextKind::DirectiveLabel) {
+                    collector.note(text->text.text);
                 }
-                if (seen.insert(text->text.text).second) {
-                    nets.push_back(NetName{text->text.text});
+            }
+            return std::move(collector.nets);
+        });
+    }
+
+    const std::vector<Schematic::SheetNet>& Schematic::sheetNets() const {
+        return _sheetNets.get(revision(), [this] {
+            std::vector<SheetNet> nets;
+            std::set<std::pair<bool, std::string>> seen;
+            const auto note = [&](const std::string& name, bool local) {
+                if (!name.empty() && seen.emplace(local, name).second) {
+                    nets.push_back(SheetNet{name, local});
+                }
+            };
+            for (const auto& item : items()) {
+                if (const auto* text = std::get_if<schematic::TextItem>(&item)) {
+                    switch (text->kind) {
+                        case schematic::TextKind::GlobalLabel:
+                            note(text->text.text, false);
+                            break;
+                        case schematic::TextKind::Label:
+                        case schematic::TextKind::HierarchicalLabel:
+                            note(text->text.text, true);
+                            break;
+                        case schematic::TextKind::Text:
+                        case schematic::TextKind::DirectiveLabel:
+                            break;
+                    }
+                } else if (const auto* symbol = std::get_if<schematic::SymbolInstanceItem>(&item)) {
+                    const auto* definition = definitionOf(*this, *symbol);
+                    if (definition == nullptr || !definition->power()) {
+                        continue;
+                    }
+                    for (const auto& property : symbol->properties) {
+                        if (property.name == "Value") {
+                            note(property.text.text, *definition->power() == schematic::PowerKind::Local);
+                        }
+                    }
                 }
             }
             return nets;
@@ -99,7 +98,19 @@ namespace kicad {
 
     std::vector<NetName> Schematic::nets(const Environment& environment) const {
         NetCollector collector;
-        collector.add(hierarchy(environment), *this, "/");
+        // Each sheet's own nets, local ones qualified by `scope` (the sheet's
+        // path of sheet names, ending in "/").
+        const auto add = [&](this const auto& self, const SchematicTree& tree, const std::string& scope) -> void {
+            for (const auto& net : (tree.schematic ? *tree.schematic : *this).sheetNets()) {
+                collector.note(net.local ? scope + net.name : net.name);
+            }
+            for (const auto& child : tree.children) {
+                if (child) {
+                    self(*child, scope + child->name.value_or("") + "/");
+                }
+            }
+        };
+        add(hierarchy(environment), "/");
         return std::move(collector.nets);
     }
 

@@ -188,7 +188,9 @@ namespace kicad {
         /// library's own convention; the format documents none.)  A power
         /// symbol is one whose cached definition (by `lib_name`, else `lib_id`)
         /// has `power`; its net is its `Value` property.  Sheets that cannot be
-        /// read are skipped.  Not cached: the files read may change.
+        /// read are skipped.  Each sheet's own nets are cached on its schematic
+        /// (sheets are shared through `environment.schematicCache`) until its
+        /// content next changes; the hierarchy is walked afresh on every call.
         [[nodiscard]] std::vector<NetName> nets(const Environment& environment) const;
 
         /// The items of type `type`, in document order.
@@ -293,7 +295,19 @@ namespace kicad {
         friend bool operator==(const Schematic&, const Schematic&) = default;
 
     private:
+        /// A net this file's labels or power symbols name, before qualification.
+        struct SheetNet {
+            std::string name;
+            /// Named only within its sheet (local and hierarchical labels, local
+            /// power symbols).
+            bool local = false;
+        };
+
+        /// The nets this file names, each once, in order of first use.
+        [[nodiscard]] const std::vector<SheetNet>& sheetNets() const;
+
         detail::Cache<std::vector<NetName>> _nets;
+        detail::Cache<std::vector<SheetNet>> _sheetNets;
     };
 
     /// Changes a Schematic within Document::transaction, recording each change.
