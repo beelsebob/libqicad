@@ -208,7 +208,7 @@ namespace kicad {
     using CustomProperties = std::vector<CustomProperty>;
 
     /// `(group NAME [locked] (uuid UUID) ... (members UUID ...))`
-    struct Group {
+    struct GroupItem {
         std::string name;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
@@ -216,7 +216,7 @@ namespace kicad {
         UuidList members;  ///< Object UUIDs; unresolved references are allowed.
         Extra extra;       ///< Custom properties and other members.
 
-        friend bool operator==(const Group&, const Group&) = default;
+        friend bool operator==(const GroupItem&, const GroupItem&) = default;
     };
 
     /// `(paper NAME [portrait])` or `(paper User WIDTH HEIGHT [portrait])`;

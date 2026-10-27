@@ -33,7 +33,7 @@ namespace kicad::detail::pcb {
                 return stringForm("net", n.name);
             }
 
-            List referencePoint(const board::ReferencePoint& p) {
+            List referencePoint(const board::ReferencePointItem& p) {
                 List l("point");
                 l.add(pointForm("at", p.at));
                 optNumber(l, "size", p.size);
@@ -66,7 +66,7 @@ namespace kicad::detail::pcb {
 
             /// `primitive`: a custom pad's primitive, whose line width is written as a
             /// direct `(width W)` when its stroke has nothing more.
-            List graphic(const board::Graphic& g, std::string_view prefix, bool primitive = false) {
+            List graphic(const board::GraphicItem& g, std::string_view prefix, bool primitive = false) {
                 static constexpr std::array<std::string_view, 8> kinds = {"line", "rect", "circle", "arc", "poly", "curve", "ellipse", "ellipse_arc"};
                 List l(std::string(prefix) + pick(kinds, g.shape));
                 optPoint(l, "start", g.start);
@@ -122,7 +122,7 @@ namespace kicad::detail::pcb {
             List primitives(const std::vector<board::PadPrimitive>& items) {
                 List l("primitives");
                 for (const auto& item : items) {
-                    if (const auto* g = std::get_if<board::Graphic>(&item)) {
+                    if (const auto* g = std::get_if<board::GraphicItem>(&item)) {
                         l.add(graphic(*g, "gr_", /*primitive=*/true));
                     } else {
                         l.add(nodeOf(item));
@@ -292,7 +292,7 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
-            List zone(const board::Zone& z) {
+            List zone(const board::ZoneItem& z) {
                 List l("zone");
                 if (z.net) {
                     l.add(net(*z.net));
@@ -387,7 +387,7 @@ namespace kicad::detail::pcb {
                 extra(l, t.extra);
             }
 
-            List segment(const board::Segment& s) {
+            List segment(const board::SegmentItem& s) {
                 List l("segment");
                 l.add(pointForm("start", s.start));
                 l.add(pointForm("end", s.end));
@@ -395,7 +395,7 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
-            List trackArc(const board::TrackArc& a) {
+            List trackArc(const board::TrackArcItem& a) {
                 List l("arc");
                 l.add(pointForm("start", a.start));
                 l.add(pointForm("mid", a.mid));
@@ -404,7 +404,7 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
-            List via(const board::Via& v) {
+            List via(const board::ViaItem& v) {
                 List l("via");
                 static constexpr std::array<std::string_view, 4> types = {"", "blind", "buried", "micro"};
                 if (auto type = pick(types, v.type); !type.empty()) {
@@ -436,7 +436,7 @@ namespace kicad::detail::pcb {
             /// written format's `at` placement: text angles become absolute and zone
             /// outlines board coordinates.  Records a failure when that is not
             /// possible.
-            board::FootprintInstance legacyFrame(board::FootprintInstance instance) {
+            board::FootprintInstanceItem legacyFrame(board::FootprintInstanceItem instance) {
                 board::FootprintContent& f = instance.footprint;
                 const std::string what = "footprint \"" + f.libraryId + "\"";
                 // Text boxes kept in the legacy frame of the placement they were read
@@ -492,7 +492,7 @@ namespace kicad::detail::pcb {
                         absolute(text->attributes);
                     } else if (auto* property = std::get_if<board::FootprintProperty>(&item)) {
                         absolute(property->attributes);
-                    } else if (auto* zone = std::get_if<board::Zone>(&item)) {
+                    } else if (auto* zone = std::get_if<board::ZoneItem>(&item)) {
                         const bool allMappable = std::ranges::all_of(zone->polygons, [&](const board::ZonePolygon& p) { return mappable(p.points); }) &&
                                                  std::ranges::all_of(zone->filledPolygons, [&](const board::FilledPolygon& p) { return mappable(p.points); });
                         if (!allMappable) {
@@ -509,7 +509,7 @@ namespace kicad::detail::pcb {
                         for (auto& polygon : zone->filledPolygons) {
                             toBoard(polygon.points);
                         }
-                    } else if (auto* point = std::get_if<board::ReferencePoint>(&item)) {
+                    } else if (auto* point = std::get_if<board::ReferencePointItem>(&item)) {
                         const Point2d turned = rotate(point->at, Point2d{}, t.rotate);
                         point->at = Point2d{turned.x() + t.translate.x(), turned.y() + t.translate.y()};
                     } else if (std::holds_alternative<board::TextBoxItem>(item) && !keptFrame) {
@@ -521,8 +521,8 @@ namespace kicad::detail::pcb {
 
             /// `standalone`: a footprint file's root, which declares its own version
             /// (in a board, the board version governs and none is written).
-            List footprint(const board::FootprintInstance& source, bool standalone) {
-                const board::FootprintInstance instance = legacyFrame(source);
+            List footprint(const board::FootprintInstanceItem& source, bool standalone) {
+                const board::FootprintInstanceItem instance = legacyFrame(source);
                 const board::FootprintContent& f = instance.footprint;
                 if (const auto colon = f.libraryId.find(':'); colon != std::string::npos && f.libraryId.find(':', colon + 1) != std::string::npos) {
                     fail(ErrorCode::InvalidValue, "footprint \"" + f.libraryId +
@@ -625,27 +625,27 @@ namespace kicad::detail::pcb {
                                 textAttributes(t, v.attributes);
                                 extra(t, v.extra);
                                 l.add(std::move(t));
-                            } else if constexpr (std::is_same_v<T, board::Graphic>) {
+                            } else if constexpr (std::is_same_v<T, board::GraphicItem>) {
                                 l.add(graphic(v, "fp_"));
                             } else if constexpr (std::is_same_v<T, board::Pad>) {
                                 l.add(pad(v));
-                            } else if constexpr (std::is_same_v<T, board::Zone>) {
+                            } else if constexpr (std::is_same_v<T, board::ZoneItem>) {
                                 l.add(zone(v));
-                            } else if constexpr (std::is_same_v<T, Group>) {
+                            } else if constexpr (std::is_same_v<T, GroupItem>) {
                                 l.add(group(v));
                             } else if constexpr (std::is_same_v<T, board::Model3D>) {
                                 l.add(model(v));
                             } else if constexpr (std::is_same_v<T, board::FootprintVariant>) {
                                 l.add(variant(v));
-                            } else if constexpr (std::is_same_v<T, board::ReferencePoint>) {
+                            } else if constexpr (std::is_same_v<T, board::ReferencePointItem>) {
                                 l.add(referencePoint(v));
                             } else if constexpr (std::is_same_v<T, board::TextBoxItem>) {
                                 l.add(textBox(v, "fp_"));
-                            } else if constexpr (std::is_same_v<T, board::Table>) {
+                            } else if constexpr (std::is_same_v<T, board::TableItem>) {
                                 l.add(table(v));
-                            } else if constexpr (std::is_same_v<T, board::Image>) {
+                            } else if constexpr (std::is_same_v<T, board::ImageItem>) {
                                 l.add(image(v));
-                            } else if constexpr (std::is_same_v<T, board::Dimension>) {
+                            } else if constexpr (std::is_same_v<T, board::DimensionItem>) {
                                 l.add(dimension(v));
                             } else if constexpr (std::is_same_v<T, board::ExtrudedBody>) {
                                 l.add(extrudedBody(v));
@@ -816,7 +816,7 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
-            List table(const board::Table& t) {
+            List table(const board::TableItem& t) {
                 List l("table");
                 optInteger(l, "column_count", t.columnCount);
                 optBool(l, "locked", t.locked);
@@ -854,7 +854,7 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
-            List image(const board::Image& img) {
+            List image(const board::ImageItem& img) {
                 List l("image");
                 optPoint(l, "at", img.at);
                 optString(l, "layer", img.layer);
@@ -879,7 +879,7 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
-            List dimension(const board::Dimension& d) {
+            List dimension(const board::DimensionItem& d) {
                 static constexpr std::array<std::string_view, 5> types = {"aligned", "orthogonal", "leader", "center", "radial"};
                 List l("dimension");
                 optBool(l, "locked", d.locked);
@@ -929,7 +929,7 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
-            List target(const board::Target& t) {
+            List target(const board::TargetItem& t) {
                 static constexpr std::array<std::string_view, 2> shapes = {"plus", "x"};
                 List l("target");
                 l.symbol(pick(shapes, t.shape));
@@ -943,7 +943,7 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
-            static List generated(const board::Generated& g) {
+            static List generated(const board::GeneratedItem& g) {
                 List l("generated");
                 uuid(l, g.uuid);
                 l.add(List("type").symbol(g.type));
@@ -1142,7 +1142,7 @@ namespace kicad::detail::pcb {
             }
             std::set<Uuid> referenced;
             for (const auto& item : f.items) {
-                if (const auto* group = std::get_if<Group>(&item)) {
+                if (const auto* group = std::get_if<GroupItem>(&item)) {
                     referenced.insert(group->members.begin(), group->members.end());
                 }
             }
@@ -1157,10 +1157,10 @@ namespace kicad::detail::pcb {
                     pad->pinfunction.reset();
                     pad->pintype.reset();
                     strip(pad->uuid);
-                } else if (auto* graphic = std::get_if<board::Graphic>(&item)) {
+                } else if (auto* graphic = std::get_if<board::GraphicItem>(&item)) {
                     graphic->net.reset();
                     strip(graphic->uuid);
-                } else if (auto* zone = std::get_if<board::Zone>(&item)) {
+                } else if (auto* zone = std::get_if<board::ZoneItem>(&item)) {
                     zone->net.reset();
                     strip(zone->uuid);
                 } else if (auto* property = std::get_if<board::FootprintProperty>(&item)) {
@@ -1182,7 +1182,7 @@ namespace kicad::detail::pcb {
                                              "cannot contain one"});
         }
         // A footprint file holds the definition alone, always on the front.
-        board::FootprintInstance file;
+        board::FootprintInstanceItem file;
         file.footprint = boardInstanceData ? footprint : withoutBoardInstanceData(footprint);
         file.layer = "F.Cu";
         file.footprint.version = version;
@@ -1254,35 +1254,35 @@ namespace kicad::detail::pcb {
             std::visit(
                 [&](const auto& v) {
                     using T = std::decay_t<decltype(v)>;
-                    if constexpr (std::is_same_v<T, board::FootprintInstance>) {
+                    if constexpr (std::is_same_v<T, board::FootprintInstanceItem>) {
                         root.add(e.footprint(v, /*standalone=*/false));
-                    } else if constexpr (std::is_same_v<T, board::Graphic>) {
+                    } else if constexpr (std::is_same_v<T, board::GraphicItem>) {
                         root.add(e.graphic(v, "gr_"));
-                    } else if constexpr (std::is_same_v<T, board::Segment>) {
+                    } else if constexpr (std::is_same_v<T, board::SegmentItem>) {
                         root.add(e.segment(v));
-                    } else if constexpr (std::is_same_v<T, board::TrackArc>) {
+                    } else if constexpr (std::is_same_v<T, board::TrackArcItem>) {
                         root.add(e.trackArc(v));
-                    } else if constexpr (std::is_same_v<T, board::Via>) {
+                    } else if constexpr (std::is_same_v<T, board::ViaItem>) {
                         root.add(e.via(v));
-                    } else if constexpr (std::is_same_v<T, board::Zone>) {
+                    } else if constexpr (std::is_same_v<T, board::ZoneItem>) {
                         root.add(e.zone(v));
-                    } else if constexpr (std::is_same_v<T, Group>) {
+                    } else if constexpr (std::is_same_v<T, GroupItem>) {
                         root.add(Encoder::group(v));
-                    } else if constexpr (std::is_same_v<T, board::ReferencePoint>) {
+                    } else if constexpr (std::is_same_v<T, board::ReferencePointItem>) {
                         root.add(e.referencePoint(v));
                     } else if constexpr (std::is_same_v<T, board::TextItem>) {
                         root.add(e.boardText(v));
                     } else if constexpr (std::is_same_v<T, board::TextBoxItem>) {
                         root.add(e.textBox(v, "gr_"));
-                    } else if constexpr (std::is_same_v<T, board::Table>) {
+                    } else if constexpr (std::is_same_v<T, board::TableItem>) {
                         root.add(e.table(v));
-                    } else if constexpr (std::is_same_v<T, board::Image>) {
+                    } else if constexpr (std::is_same_v<T, board::ImageItem>) {
                         root.add(e.image(v));
-                    } else if constexpr (std::is_same_v<T, board::Dimension>) {
+                    } else if constexpr (std::is_same_v<T, board::DimensionItem>) {
                         root.add(e.dimension(v));
-                    } else if constexpr (std::is_same_v<T, board::Target>) {
+                    } else if constexpr (std::is_same_v<T, board::TargetItem>) {
                         root.add(e.target(v));
-                    } else if constexpr (std::is_same_v<T, board::Generated>) {
+                    } else if constexpr (std::is_same_v<T, board::GeneratedItem>) {
                         root.add(Encoder::generated(v));
                     } else {
                         root.add(nodeOf(v));

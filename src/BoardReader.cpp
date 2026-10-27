@@ -214,8 +214,8 @@ namespace kicad::detail::pcb {
 
         /// `primitive`: a custom pad's primitive, whose line width is a direct
         /// `(width W)` (held as the stroke's width) unless it has a stroke.
-        std::optional<board::Graphic> graphic(Ctx& c, const List& l, const std::string& path, board::GraphicShape shape, bool primitive = false) {
-            board::Graphic g;
+        std::optional<board::GraphicItem> graphic(Ctx& c, const List& l, const std::string& path, board::GraphicShape shape, bool primitive = false) {
+            board::GraphicItem g;
             g.shape = shape;
             Members m(c, l, path);
             std::optional<double> width;
@@ -440,7 +440,7 @@ namespace kicad::detail::pcb {
                     continue;
                 }
                 const std::string at = path + "/" + n.list().head + "[" + std::to_string(index++) + "]";
-                bindItem<board::PadPrimitive, board::Graphic>(c, out, n, [&] { return graphic(c, n.list(), at, *shape, /*primitive=*/true); });
+                bindItem<board::PadPrimitive, board::GraphicItem>(c, out, n, [&] { return graphic(c, n.list(), at, *shape, /*primitive=*/true); });
             }
             return out;
         }
@@ -765,8 +765,8 @@ namespace kicad::detail::pcb {
             return polygon;
         }
 
-        std::optional<board::Zone> zone(Ctx& c, const List& l, const std::string& path) {
-            board::Zone z;
+        std::optional<board::ZoneItem> zone(Ctx& c, const List& l, const std::string& path) {
+            board::ZoneItem z;
             Members m(c, l, path);
             m.on("net", [&](const List& n, const std::string& at) {
                 z.net = netReference(c, n, at);
@@ -858,8 +858,8 @@ namespace kicad::detail::pcb {
             m.boolean("locked", t.locked, /*legacy=*/true);
         }
 
-        std::optional<board::Segment> segment(Ctx& c, const List& l, const std::string& path) {
-            board::Segment s;
+        std::optional<board::SegmentItem> segment(Ctx& c, const List& l, const std::string& path) {
+            board::SegmentItem s;
             Members m(c, l, path);
             const auto pointMember = [&](std::string name, Point2d& out) {
                 m.on(std::move(name), [&c, &out](const List& p, const std::string& at) {
@@ -882,8 +882,8 @@ namespace kicad::detail::pcb {
             return s;
         }
 
-        std::optional<board::TrackArc> trackArc(Ctx& c, const List& l, const std::string& path) {
-            board::TrackArc a;
+        std::optional<board::TrackArcItem> trackArc(Ctx& c, const List& l, const std::string& path) {
+            board::TrackArcItem a;
             Members m(c, l, path);
             const auto pointMember = [&](std::string name, Point2d& out) {
                 m.on(std::move(name), [&c, &out](const List& p, const std::string& at) {
@@ -908,8 +908,8 @@ namespace kicad::detail::pcb {
             return a;
         }
 
-        std::optional<board::Via> via(Ctx& c, const List& l, const std::string& path) {
-            board::Via v;
+        std::optional<board::ViaItem> via(Ctx& c, const List& l, const std::string& path) {
+            board::ViaItem v;
             Members m(c, l, path);
             int typeAtoms = 0;
             const auto typeAtom = [&](std::string name, board::ViaType type) {
@@ -1186,8 +1186,8 @@ namespace kicad::detail::pcb {
         }
 
         /// `(point (at X Y) [(size L)] [(layer L)] [(uuid U)] ...)`
-        std::optional<board::ReferencePoint> referencePoint(Ctx& c, const List& l, const std::string& path) {
-            board::ReferencePoint p;
+        std::optional<board::ReferencePointItem> referencePoint(Ctx& c, const List& l, const std::string& path) {
+            board::ReferencePointItem p;
             Members m(c, l, path);
             m.on("at", [&](const List& v, const std::string& at) {
                 const auto pt = point(c, v, at);
@@ -1445,8 +1445,8 @@ namespace kicad::detail::pcb {
             return cell;
         }
 
-        std::optional<board::Table> table(Ctx& c, const List& l, const std::string& path) {
-            board::Table t;
+        std::optional<board::TableItem> table(Ctx& c, const List& l, const std::string& path) {
+            board::TableItem t;
             Members m(c, l, path);
             m.integer("column_count", t.columnCount);
             m.boolean("locked", t.locked, /*legacy=*/false);
@@ -1486,7 +1486,7 @@ namespace kicad::detail::pcb {
         }
 
         /// `(data [|] CHUNK... [|])`: base64 chunks, optionally between `|` atoms.
-        bool imageData(Ctx& c, const List& l, const std::string& path, board::Image& out) {
+        bool imageData(Ctx& c, const List& l, const std::string& path, board::ImageItem& out) {
             std::vector<std::string> tokens;
             for (const auto& a : l.args) {
                 if (!a.isAtom()) {
@@ -1510,8 +1510,8 @@ namespace kicad::detail::pcb {
             return true;
         }
 
-        std::optional<board::Image> image(Ctx& c, const List& l, const std::string& path) {
-            board::Image img;
+        std::optional<board::ImageItem> image(Ctx& c, const List& l, const std::string& path) {
+            board::ImageItem img;
             Members m(c, l, path);
             pointMember(c, m, "at", img.at);
             m.string("layer", img.layer);
@@ -1572,11 +1572,11 @@ namespace kicad::detail::pcb {
         /// `(dimension (type TYPE) MEMBER...)`.  The format before typed dimensions,
         /// with the measured value as a positional argument, is not bound
         /// (std::nullopt without a report), so it is kept.
-        std::optional<board::Dimension> dimension(Ctx& c, const List& l, const std::string& path) {
+        std::optional<board::DimensionItem> dimension(Ctx& c, const List& l, const std::string& path) {
             if (!l.args.empty() && l.args[0].isAtom()) {
                 return std::nullopt;
             }
-            board::Dimension d;
+            board::DimensionItem d;
             Members m(c, l, path);
             m.on("type", [&](const List& v, const std::string& at) {
                 if (!arity(c, v, at, 1, 1)) {
@@ -1620,7 +1620,7 @@ namespace kicad::detail::pcb {
             return d;
         }
 
-        std::optional<board::Target> target(Ctx& c, const List& l, const std::string& path) {
+        std::optional<board::TargetItem> target(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "a target shape")) {
                 return std::nullopt;
             }
@@ -1628,7 +1628,7 @@ namespace kicad::detail::pcb {
             if (!shape) {
                 return std::nullopt;
             }
-            board::Target t;
+            board::TargetItem t;
             t.shape = *shape;
             Members m(c, l, path);
             pointMember(c, m, "at", t.at);
@@ -1644,8 +1644,8 @@ namespace kicad::detail::pcb {
             return t;
         }
 
-        std::optional<board::Generated> generated(Ctx& c, const List& l, const std::string& path) {
-            board::Generated g;
+        std::optional<board::GeneratedItem> generated(Ctx& c, const List& l, const std::string& path) {
+            board::GeneratedItem g;
             std::optional<std::string> type;
             Members m(c, l, path);
             m.uuid(g.uuid);
@@ -1778,11 +1778,11 @@ namespace kicad::detail::pcb {
 
         /// A `footprint` record: the definition, and the members that place it on
         /// a board.
-        std::optional<board::FootprintInstance> footprint(Ctx& c, const List& l, const std::string& path) {
+        std::optional<board::FootprintInstanceItem> footprint(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "a library identifier")) {
                 return std::nullopt;
             }
-            board::FootprintInstance instance;
+            board::FootprintInstanceItem instance;
             board::FootprintContent& f = instance.footprint;
             f.libraryId = l.args[0].atom().value;
 
@@ -1853,14 +1853,14 @@ namespace kicad::detail::pcb {
             m.on(
                 "zone",
                 [&](const List& v, const std::string& at) {
-                    bindItem<board::FootprintItem, board::Zone>(c, f.items, Node(v), [&] { return zone(c, v, at); });
+                    bindItem<board::FootprintItem, board::ZoneItem>(c, f.items, Node(v), [&] { return zone(c, v, at); });
                     return true;
                 },
                 true);
             m.on(
                 "group",
                 [&](const List& v, const std::string& at) {
-                    bindItem<board::FootprintItem, Group>(c, f.items, Node(v), [&] { return group(c, v, at, /*presenceLocked=*/false); });
+                    bindItem<board::FootprintItem, GroupItem>(c, f.items, Node(v), [&] { return group(c, v, at, /*presenceLocked=*/false); });
                     return true;
                 },
                 true);
@@ -1880,7 +1880,7 @@ namespace kicad::detail::pcb {
             m.on(
                 "point",
                 [&](const List& v, const std::string& at) {
-                    bindItem<board::FootprintItem, board::ReferencePoint>(c, f.items, Node(v), [&] { return referencePoint(c, v, at); });
+                    bindItem<board::FootprintItem, board::ReferencePointItem>(c, f.items, Node(v), [&] { return referencePoint(c, v, at); });
                     return true;
                 },
                 true);
@@ -1913,7 +1913,7 @@ namespace kicad::detail::pcb {
                     head,
                     [&c, &f, head](const List& v, const std::string& at) {
                         const auto shape = graphicShape(head, "fp_");
-                        bindItem<board::FootprintItem, board::Graphic>(c, f.items, Node(v), [&] { return graphic(c, v, at, *shape); });
+                        bindItem<board::FootprintItem, board::GraphicItem>(c, f.items, Node(v), [&] { return graphic(c, v, at, *shape); });
                         return true;
                     },
                     true);
@@ -2858,7 +2858,7 @@ namespace kicad::detail::pcb {
             if (l.head == "footprint") {
                 const Placed& how = placed[index];
                 const VersionScope scope(c, effectiveVersion(c, l));
-                bindItem<board::Item, board::FootprintInstance>(c, board.items, n, [&] {
+                bindItem<board::Item, board::FootprintInstanceItem>(c, board.items, n, [&] {
                     auto f = footprint(c, l, at);
                     if (f) {
                         f->unresolvedFrame = how.unresolvedFrame;
@@ -2868,31 +2868,31 @@ namespace kicad::detail::pcb {
                 continue;
             }
             if (l.head == "segment") {
-                bindItem<board::Item, board::Segment>(c, board.items, n, [&] { return segment(c, l, at); });
+                bindItem<board::Item, board::SegmentItem>(c, board.items, n, [&] { return segment(c, l, at); });
                 continue;
             }
             if (l.head == "arc") {
-                bindItem<board::Item, board::TrackArc>(c, board.items, n, [&] { return trackArc(c, l, at); });
+                bindItem<board::Item, board::TrackArcItem>(c, board.items, n, [&] { return trackArc(c, l, at); });
                 continue;
             }
             if (l.head == "via") {
-                bindItem<board::Item, board::Via>(c, board.items, n, [&] { return via(c, l, at); });
+                bindItem<board::Item, board::ViaItem>(c, board.items, n, [&] { return via(c, l, at); });
                 continue;
             }
             if (l.head == "zone") {
-                bindItem<board::Item, board::Zone>(c, board.items, n, [&] { return zone(c, l, at); });
+                bindItem<board::Item, board::ZoneItem>(c, board.items, n, [&] { return zone(c, l, at); });
                 continue;
             }
             if (l.head == "point") {
-                bindItem<board::Item, board::ReferencePoint>(c, board.items, n, [&] { return referencePoint(c, l, at); });
+                bindItem<board::Item, board::ReferencePointItem>(c, board.items, n, [&] { return referencePoint(c, l, at); });
                 continue;
             }
             if (l.head == "group") {
-                bindItem<board::Item, Group>(c, board.items, n, [&] { return group(c, l, at, /*presenceLocked=*/false); });
+                bindItem<board::Item, GroupItem>(c, board.items, n, [&] { return group(c, l, at, /*presenceLocked=*/false); });
                 continue;
             }
             if (const auto shape = graphicShape(l.head, "gr_")) {
-                bindItem<board::Item, board::Graphic>(c, board.items, n, [&] { return graphic(c, l, at, *shape); });
+                bindItem<board::Item, board::GraphicItem>(c, board.items, n, [&] { return graphic(c, l, at, *shape); });
                 continue;
             }
             if (l.head == "gr_text") {
@@ -2904,23 +2904,23 @@ namespace kicad::detail::pcb {
                 continue;
             }
             if (l.head == "table") {
-                bindItem<board::Item, board::Table>(c, board.items, n, [&] { return table(c, l, at); });
+                bindItem<board::Item, board::TableItem>(c, board.items, n, [&] { return table(c, l, at); });
                 continue;
             }
             if (l.head == "image") {
-                bindItem<board::Item, board::Image>(c, board.items, n, [&] { return image(c, l, at); });
+                bindItem<board::Item, board::ImageItem>(c, board.items, n, [&] { return image(c, l, at); });
                 continue;
             }
             if (l.head == "dimension") {
-                bindItem<board::Item, board::Dimension>(c, board.items, n, [&] { return dimension(c, l, at); });
+                bindItem<board::Item, board::DimensionItem>(c, board.items, n, [&] { return dimension(c, l, at); });
                 continue;
             }
             if (l.head == "target") {
-                bindItem<board::Item, board::Target>(c, board.items, n, [&] { return target(c, l, at); });
+                bindItem<board::Item, board::TargetItem>(c, board.items, n, [&] { return target(c, l, at); });
                 continue;
             }
             if (l.head == "generated") {
-                bindItem<board::Item, board::Generated>(c, board.items, n, [&] { return generated(c, l, at); });
+                bindItem<board::Item, board::GeneratedItem>(c, board.items, n, [&] { return generated(c, l, at); });
                 continue;
             }
             if (l.head == "embedded_fonts") {

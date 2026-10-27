@@ -359,7 +359,7 @@ namespace kicad::detail::sx {
             }
         }
 
-        static List group(const Group& g) {
+        static List group(const GroupItem& g) {
             List l("group");
             l.string(g.name);
             uuid(l, g.uuid);

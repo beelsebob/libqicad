@@ -6,6 +6,7 @@
 
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
+#include "KiCad/Item.hpp"
 
 namespace kicad::board {
 
@@ -16,7 +17,7 @@ namespace kicad::board {
 
     /// `(target plus|x (at X Y) (size S) (width W) (layer L) (uuid U))`: a
     /// layer-alignment target, a construction aid that is not copper.
-    struct Target {
+    struct TargetItem : kicad::Item {
         TargetShape shape = TargetShape::Plus;
         std::optional<Point2d> at;
         std::optional<double> size;
@@ -28,9 +29,10 @@ namespace kicad::board {
 
         /// The square of side `size` centred on the position, widened on every
         /// side by half the line width.
-        [[nodiscard]] geometry::Box2d boundingBox() const;
+        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
 
-        friend bool operator==(const Target&, const Target&) = default;
+        friend bool operator==(const TargetItem&, const TargetItem&) = default;
     };
 
 }  // namespace kicad::board

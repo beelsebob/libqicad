@@ -7,11 +7,12 @@
 #include <variant>
 #include <vector>
 
-#include "KiCad/Board/Graphic.hpp"
+#include "KiCad/Board/GraphicItem.hpp"
 #include "KiCad/Board/Nets.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
 #include "KiCad/Unrecognized.hpp"
+#include "KiCad/Item.hpp"
 
 namespace kicad::board {
 
@@ -95,7 +96,7 @@ namespace kicad::board {
     /// A primitive of a custom pad's `primitives`: a graphic, or a record kept as
     /// it is.  A primitive's `(width W)` is held as its stroke's width; a
     /// primitive is written with `(width W)` unless its stroke says more.
-    using PadPrimitive = std::variant<Graphic, Comment, Unrecognized>;
+    using PadPrimitive = std::variant<GraphicItem, Comment, Unrecognized>;
 
     enum class PadstackMode {
         Normal,          ///< `normal`: one shape on every copper layer.
@@ -154,7 +155,7 @@ namespace kicad::board {
     };
 
     /// `(pad NUMBER TYPE SHAPE MEMBER ...)`
-    struct Pad {
+    struct Pad : kicad::Item {
         std::string number;
         PadType type = PadType::Smd;
         PadShape shape = PadShape::Rectangle;
@@ -206,7 +207,8 @@ namespace kicad::board {
         /// size (widened by half of a trapezoid's rectangle delta), the size of
         /// every padstack layer, and its custom primitives, centred on the
         /// pad's position and turned by its angle.
-        [[nodiscard]] geometry::Box2d boundingBox() const;
+        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
 
         friend bool operator==(const Pad&, const Pad&) = default;
     };

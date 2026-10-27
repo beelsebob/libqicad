@@ -9,6 +9,7 @@
 #include "KiCad/Board/Nets.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
+#include "KiCad/Item.hpp"
 
 namespace kicad::board {
 
@@ -45,7 +46,7 @@ namespace kicad::board {
     ///   Polygon: pts                   Curve: pts with exactly four xy points
     ///   Ellipse: center, major_radius, minor_radius, rotation_angle
     ///   EllipseArc: as Ellipse plus start_angle and end_angle
-    struct Graphic {
+    struct GraphicItem : kicad::Item {
         GraphicShape shape = GraphicShape::Line;
         std::optional<Point2d> start;
         std::optional<Point2d> mid;
@@ -73,9 +74,10 @@ namespace kicad::board {
         /// The smallest axis-aligned box containing the shape, widened on every
         /// side by half the stroke width.  Arcs, curves, ellipses and elliptical
         /// arcs are bounded exactly.  A missing point is taken as the origin.
-        [[nodiscard]] geometry::Box2d boundingBox() const;
+        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
 
-        friend bool operator==(const Graphic&, const Graphic&) = default;
+        friend bool operator==(const GraphicItem&, const GraphicItem&) = default;
     };
 
 }  // namespace kicad::board

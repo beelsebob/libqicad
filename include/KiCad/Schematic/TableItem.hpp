@@ -8,14 +8,15 @@
 
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
-#include "KiCad/Schematic/Graphic.hpp"
-#include "KiCad/Schematic/Text.hpp"
+#include "KiCad/Schematic/GraphicItem.hpp"
+#include "KiCad/Schematic/TextItem.hpp"
+#include "KiCad/Item.hpp"
 
 namespace kicad::schematic {
 
     /// `(table_cell "TEXT" ...)`: a text box in a table.  `text` holds the
     /// text, its placement and its effects (see kicad::Text).
-    struct TableCell {
+    struct TableCell : kicad::Item {
         kicad::Text text;
         /// Members of `(effects ...)` other than the typed ones.
         Extra effectsExtra;
@@ -29,12 +30,13 @@ namespace kicad::schematic {
 
         /// The cell's box, as for TextBoxItem::boundingBox(), without a stroke
         /// (a cell has none).
-        [[nodiscard]] geometry::Box2d boundingBox() const;
+        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
 
         friend bool operator==(const TableCell&, const TableCell&) = default;
     };
 
-    struct Table {
+    struct TableItem : kicad::Item {
         std::optional<std::int64_t> columnCount;
         std::optional<TableBorder> border;
         std::optional<TableSeparators> separators;
@@ -50,9 +52,10 @@ namespace kicad::schematic {
         /// every side by half the border stroke width unless the external
         /// border is turned off; the empty box at the origin for a table with
         /// no cells.
-        [[nodiscard]] geometry::Box2d boundingBox() const;
+        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
 
-        friend bool operator==(const Table&, const Table&) = default;
+        friend bool operator==(const TableItem&, const TableItem&) = default;
     };
 
 }  // namespace kicad::schematic

@@ -31,7 +31,7 @@
 #include "KiCad/Document.hpp"
 #include "KiCad/CustomRules/Constraint.hpp"
 #include "KiCad/CustomRules/Expressions.hpp"
-#include "KiCad/CustomRules/Rule.hpp"
+#include "KiCad/CustomRules/RuleItem.hpp"
 #include "KiCad/CustomRules/Versions.hpp"
 #include "KiCad/Unrecognized.hpp"
 
@@ -80,7 +80,7 @@ namespace kicad {
         [[nodiscard]] const std::vector<customRules::Item>& items() const noexcept { return content().items; }
 
         /// The typed rules, in order.
-        [[nodiscard]] std::vector<const customRules::Rule*> rules() const;
+        [[nodiscard]] std::vector<const customRules::RuleItem*> rules() const;
 
         /// Comments before the content.
         [[nodiscard]] const std::vector<Comment>& leadingComments() const noexcept { return content().leadingComments; }

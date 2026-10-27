@@ -8,8 +8,9 @@
 
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
-#include "KiCad/Schematic/Graphic.hpp"
+#include "KiCad/Schematic/GraphicItem.hpp"
 #include "KiCad/Schematic/Property.hpp"
+#include "KiCad/Item.hpp"
 
 namespace kicad::schematic {
 
@@ -47,7 +48,7 @@ namespace kicad::schematic {
     /// effects (or a historical bare `hide` there).  Library text carrying `uuid`, `locked`,
     /// `exclude_from_sim`, `fields_autoplaced` or fields is not valid graphic
     /// text and is kept whole, verbatim.
-    struct TextItem {
+    struct TextItem : kicad::Item {
         TextKind kind = TextKind::Text;
         /// `(text private "TEXT" ...)`: library-internal artwork (symbol libraries).
         bool isPrivate = false;
@@ -65,15 +66,15 @@ namespace kicad::schematic {
         Extra extra;
 
         /// The smallest axis-aligned box containing the text as placed, from
-        /// kicad::Text::measure (which see for `fontPaths`, `useSystemFonts`
+        /// kicad::Text::measure (which see for the fonts looked up in `environment`
         /// and the errors).
-        [[nodiscard]] Result<geometry::Box2d> boundingBox(const std::vector<std::filesystem::path>& fontPaths = {}, bool useSystemFonts = true) const;
+        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
 
         /// The outlines of the text's glyphs as placed, from
-        /// kicad::Text::polygons (which see for `fontPaths`, `useSystemFonts`
+        /// kicad::Text::polygons (which see for the fonts looked up in `environment`
         /// and the errors).
-        [[nodiscard]] Result<std::vector<geometry::Polygon2d>> polygons(const std::vector<std::filesystem::path>& fontPaths = {},
-                                                                        bool useSystemFonts = true) const;
+        [[nodiscard]] Result<std::vector<geometry::Polygon2d>> polygons(const Environment& environment) const;
 
         friend bool operator==(const TextItem&, const TextItem&) = default;
     };
@@ -82,7 +83,7 @@ namespace kicad::schematic {
     /// `text` holds the text, its placement and its effects (see kicad::Text).
     /// Older `(start)`/`(end)` boxes are converted to `at` (angle 0) and `size`
     /// on read.
-    struct TextBoxItem {
+    struct TextBoxItem : kicad::Item {
         /// `(text_box private "TEXT" ...)`: library-internal artwork (symbol libraries).
         bool isPrivate = false;
         kicad::Text text;
@@ -101,17 +102,17 @@ namespace kicad::schematic {
         /// The smallest axis-aligned box containing the box: `size` from the
         /// placement's position, turned about it by its angle, widened on every
         /// side by half the stroke width.  The text inside is not measured.
-        [[nodiscard]] geometry::Box2d boundingBox() const;
+        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
 
         /// The outlines of the text's glyphs, set inside the box: the box less
         /// its margins (none when absent), with the text placed at the edge or
         /// middle its justification names on each axis (centred when absent;
         /// mirrored text starts from the opposite side) and turned with the
         /// box, then outlined by kicad::Text::polygons (which see for
-        /// `fontPaths`, `useSystemFonts` and the errors).  Lines are not
+        /// the fonts looked up in `environment` and the errors).  Lines are not
         /// wrapped to the box's width.
-        [[nodiscard]] Result<std::vector<geometry::Polygon2d>> polygons(const std::vector<std::filesystem::path>& fontPaths = {},
-                                                                        bool useSystemFonts = true) const;
+        [[nodiscard]] Result<std::vector<geometry::Polygon2d>> polygons(const Environment& environment) const;
 
         friend bool operator==(const TextBoxItem&, const TextBoxItem&) = default;
     };

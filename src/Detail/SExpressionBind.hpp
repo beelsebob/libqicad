@@ -756,11 +756,11 @@ namespace kicad::detail::sx {
     /// `presenceLocked`: whether `(locked)` without a value means true.  If not,
     /// the legacy positional `locked` atom immediately after the name is still
     /// accepted.
-    inline std::optional<Group> group(BindContext& c, const List& l, const std::string& path, bool presenceLocked = true) {
+    inline std::optional<GroupItem> group(BindContext& c, const List& l, const std::string& path, bool presenceLocked = true) {
         if (!positional(c, l, path, 0, "a group name")) {
             return std::nullopt;
         }
-        Group g;
+        GroupItem g;
         g.name = l.args[0].atom().value;
         std::size_t first = 1;
         if (!presenceLocked && l.args.size() > 1 && l.args[1].isAtom() && !l.args[1].atom().quoted && l.args[1].atom().value == "locked") {

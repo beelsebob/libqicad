@@ -19,10 +19,10 @@ namespace kicad {
                 std::size_t index = 0;
                 for (const auto& item : rules.items()) {
                     const std::string path = "rule[" + std::to_string(index) + "]";
-                    if (const auto* rule = std::get_if<customRules::Rule>(&item)) {
+                    if (const auto* rule = std::get_if<customRules::RuleItem>(&item)) {
                         this->rule(*rule, path);
                         ++index;
-                    } else if (const auto* unexpanded = std::get_if<customRules::UnexpandedRule>(&item)) {
+                    } else if (const auto* unexpanded = std::get_if<customRules::UnexpandedRuleItem>(&item)) {
                         std::string names;
                         for (const auto& v : unexpanded->variables) {
                             names += (names.empty() ? "${" : ", ${") + v + "}";
@@ -47,7 +47,7 @@ namespace kicad {
                 }
             }
 
-            void rule(const customRules::Rule& rule, const std::string& path) {
+            void rule(const customRules::RuleItem& rule, const std::string& path) {
                 if (rule.condition) {
                     expression(path + "/condition", *rule.condition);
                 }

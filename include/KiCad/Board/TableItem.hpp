@@ -8,12 +8,13 @@
 
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
+#include "KiCad/Item.hpp"
 
 namespace kicad::board {
 
     /// `(table_cell TEXT (start X Y) (end X Y) ...)`: a text box in a table,
     /// whose `text` is held as a TextBoxItem's.
-    struct TableCell {
+    struct TableCell : kicad::Item {
         kicad::Text text;
         /// Members of `(effects ...)` other than the typed ones.
         Extra effectsExtra;
@@ -30,14 +31,15 @@ namespace kicad::board {
 
         /// The smallest axis-aligned box containing the cell's frame, as for
         /// TextBoxItem::boundingBox(), without a stroke (a cell has none).
-        [[nodiscard]] geometry::Box2d boundingBox() const;
+        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
 
         friend bool operator==(const TableCell&, const TableCell&) = default;
     };
 
     /// `(table (column_count N) (layer L) [(border ...)] [(separators ...)]
     /// [(column_widths W...)] [(row_heights H...)] (cells (table_cell ...)...))`
-    struct Table {
+    struct TableItem : kicad::Item {
         std::optional<std::int64_t> columnCount;
         std::optional<bool> locked;
         std::optional<std::string> layer;
@@ -53,9 +55,10 @@ namespace kicad::board {
         /// on every side by half the border stroke width unless the external
         /// border is turned off; the empty box at the origin for a table with
         /// no cells.
-        [[nodiscard]] geometry::Box2d boundingBox() const;
+        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
 
-        friend bool operator==(const Table&, const Table&) = default;
+        friend bool operator==(const TableItem&, const TableItem&) = default;
     };
 
 }  // namespace kicad::board

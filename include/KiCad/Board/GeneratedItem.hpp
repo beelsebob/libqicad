@@ -17,7 +17,7 @@ namespace kicad::board {
     /// are ordinary board items.  Generators of the types `via_stitch` and
     /// `via_stack` belong to later milestones and are refused by the written
     /// format.
-    struct Generated {
+    struct GeneratedItem {
         std::optional<Uuid> uuid;
         std::string type;
         std::optional<std::string> name;
@@ -26,7 +26,7 @@ namespace kicad::board {
         UuidList members;
         Extra extra;
 
-        friend bool operator==(const Generated&, const Generated&) = default;
+        friend bool operator==(const GeneratedItem&, const GeneratedItem&) = default;
     };
 
 }  // namespace kicad::board

@@ -16,13 +16,14 @@
 #include "Detail/ImageResolution.hpp"
 #include "Detail/SExpressionBind.hpp"
 #include "Detail/Schematic.hpp"
+#include "Detail/Shapes.hpp"
 #include "Detail/Unrecognized.hpp"
 #include "KiCad/Schematic.hpp"
 #include "KiCad/SymbolLibrary.hpp"
 
 namespace kicad {
 
-    std::optional<std::string> schematic::Sheet::sheetName() const {
+    std::optional<std::string> schematic::SheetItem::sheetName() const {
         for (const auto& p : properties) {
             if (p.name == "Sheetname") {
                 return p.text.text;
@@ -31,7 +32,7 @@ namespace kicad {
         return std::nullopt;
     }
 
-    std::optional<std::string> schematic::Sheet::sheetFile() const {
+    std::optional<std::string> schematic::SheetItem::sheetFile() const {
         for (const auto& p : properties) {
             if (p.name == "Sheetfile") {
                 return p.text.text;
@@ -166,7 +167,7 @@ namespace kicad::detail::sch {
 
         /// Set a placed symbol's field, adding a hidden one at the symbol's position
         /// when the symbol has no field of that name.
-        void setField(schematic::SymbolInstance& s, std::string_view name, std::string value) {
+        void setField(schematic::SymbolInstanceItem& s, std::string_view name, std::string value) {
             for (auto& p : s.properties) {
                 if (p.name == name) {
                     p.text.text = std::move(value);
@@ -348,21 +349,32 @@ namespace kicad::detail::sch {
 
         // --- graphics ------------------------------------------------------------------
 
-        std::optional<schematic::Shape> shapeOf(std::string_view head) {
+        /// The record a graphic shape is drawn with.
+        enum class ShapeKind {
+            Polyline,
+            Arc,
+            Circle,
+            Rectangle,
+            Bezier,
+            Ellipse,
+            EllipseArc
+        };
+
+        std::optional<ShapeKind> shapeOf(std::string_view head) {
             if (head == "polyline")
-                return schematic::Shape::Polyline;
+                return ShapeKind::Polyline;
             if (head == "arc")
-                return schematic::Shape::Arc;
+                return ShapeKind::Arc;
             if (head == "circle")
-                return schematic::Shape::Circle;
+                return ShapeKind::Circle;
             if (head == "rectangle")
-                return schematic::Shape::Rectangle;
+                return ShapeKind::Rectangle;
             if (head == "bezier")
-                return schematic::Shape::Bezier;
+                return ShapeKind::Bezier;
             if (head == "ellipse")
-                return schematic::Shape::Ellipse;
+                return ShapeKind::Ellipse;
             if (head == "ellipse_arc")
-                return schematic::Shape::EllipseArc;
+                return ShapeKind::EllipseArc;
             return std::nullopt;
         }
 
@@ -370,9 +382,8 @@ namespace kicad::detail::sch {
             return static_cast<std::size_t>(std::ranges::count_if(points, [](const PathElement& e) { return std::holds_alternative<Point2d>(e); }));
         }
 
-        std::optional<schematic::Graphic> graphic(Ctx& c, const List& l, const std::string& path, schematic::Shape shape, Context _where) {
-            schematic::Graphic g;
-            g.shape = shape;
+        std::optional<schematic::GraphicItem> graphic(Ctx& c, const List& l, const std::string& path, ShapeKind shape, Context _where) {
+            schematic::GraphicItem g;
             g.isPrivate = leadingPrivate(c, l);
             Members m(c, l, path);
             const auto pointMember = [&](std::string name, std::optional<Point2d>& out) {
@@ -381,17 +392,28 @@ namespace kicad::detail::sch {
                     return out.has_value();
                 });
             };
-            m.on("pts", [&](const List& p, const std::string& at) { return assign(g.points, points(c, p, at)); });
-            pointMember("start", g.start);
-            pointMember("mid", g.mid);
-            pointMember("end", g.end);
-            pointMember("center", g.center);
-            m.number("radius", g.radius);
-            m.number("major_radius", g.majorRadius);
-            m.number("minor_radius", g.minorRadius);
-            m.angle("rotation_angle", g.rotationAngle);
-            m.angle("start_angle", g.startAngle);
-            m.angle("end_angle", g.endAngle);
+            std::vector<PathElement> points;
+            std::optional<Point2d> start;
+            std::optional<Point2d> mid;
+            std::optional<Point2d> end;
+            std::optional<Point2d> center;
+            std::optional<double> radius;
+            std::optional<double> majorRadius;
+            std::optional<double> minorRadius;
+            std::optional<Angled> rotationAngle;
+            std::optional<Angled> startAngle;
+            std::optional<Angled> endAngle;
+            m.on("pts", [&](const List& p, const std::string& at) { return assign(points, sx::points(c, p, at)); });
+            pointMember("start", start);
+            pointMember("mid", mid);
+            pointMember("end", end);
+            pointMember("center", center);
+            m.number("radius", radius);
+            m.number("major_radius", majorRadius);
+            m.number("minor_radius", minorRadius);
+            m.angle("rotation_angle", rotationAngle);
+            m.angle("start_angle", startAngle);
+            m.angle("end_angle", endAngle);
             strokeMember(c, m, g.stroke);
             fillMember(c, m, g.fill);
             m.on("start_shape", [&](const List& v, const std::string& at) {
@@ -407,38 +429,38 @@ namespace kicad::detail::sch {
             customProperties(c, m, g.customProperties);
             m.run(g.isPrivate ? 1 : 0, g.extra);
             switch (shape) {
-                case schematic::Shape::Polyline:
+                case ShapeKind::Polyline:
                     m.require("pts");
-                    if (!g.points.empty() && xyCount(g.points) < 2) {
+                    if (!points.empty() && xyCount(points) < 2) {
                         c.pc.report(ErrorCode::InvalidDimensions, where(path, l.position), "a polyline needs two or more points");
                         m.invalidate();
                     }
                     break;
-                case schematic::Shape::Bezier:
+                case ShapeKind::Bezier:
                     m.require("pts");
-                    if (!g.points.empty() && xyCount(g.points) != 4) {
+                    if (!points.empty() && xyCount(points) != 4) {
                         c.pc.report(ErrorCode::InvalidDimensions, where(path, l.position), "a bezier has exactly four points (start, two controls, end)");
                         m.invalidate();
                     }
                     break;
-                case schematic::Shape::Arc:
+                case ShapeKind::Arc:
                     m.require("start");
                     m.require("mid");
                     m.require("end");
                     break;
-                case schematic::Shape::Circle:
+                case ShapeKind::Circle:
                     m.require("center");
                     m.require("radius");
                     break;
-                case schematic::Shape::Rectangle:
+                case ShapeKind::Rectangle:
                     m.require("start");
                     m.require("end");
                     break;
-                case schematic::Shape::EllipseArc:
+                case ShapeKind::EllipseArc:
                     m.require("start_angle");
                     m.require("end_angle");
                     [[fallthrough]];
-                case schematic::Shape::Ellipse:
+                case ShapeKind::Ellipse:
                     m.require("center");
                     m.require("major_radius");
                     m.require("minor_radius");
@@ -451,13 +473,53 @@ namespace kicad::detail::sch {
             if (!m.valid()) {
                 return std::nullopt;
             }
+            switch (shape) {
+                case ShapeKind::Polyline:
+                    g.shape = geometry::BRep2d{{detail::pathLoop(points)}};
+                    break;
+                case ShapeKind::Bezier: {
+                    std::vector<Point2d> controls;
+                    for (const auto& element : points) {
+                        if (const auto* p = std::get_if<Point2d>(&element)) {
+                            controls.push_back(*p);
+                        }
+                    }
+                    g.shape = geometry::Bezier2d{controls[0], controls[1], controls[2], controls[3]};
+                    break;
+                }
+                case ShapeKind::Arc: {
+                    const auto arc = detail::arcThrough(*start, *mid, *end);
+                    if (!arc) {
+                        c.pc.report(ErrorCode::InvalidDimensions, where(path, l.position), "an arc's start, mid and end are on a line");
+                        return std::nullopt;
+                    }
+                    g.shape = *arc;
+                    break;
+                }
+                case ShapeKind::Circle:
+                    g.shape = geometry::Circle2d{*center, *radius};
+                    break;
+                case ShapeKind::Rectangle:
+                    if (radius) {
+                        g.shape = geometry::RoundBox2d{{*start, *end}, *radius};
+                    } else {
+                        g.shape = geometry::Box2d{*start, *end};
+                    }
+                    break;
+                case ShapeKind::Ellipse:
+                    g.shape = geometry::Ellipse2d{*center, Vector2d{*majorRadius, *minorRadius}, *rotationAngle};
+                    break;
+                case ShapeKind::EllipseArc:
+                    g.shape = geometry::EllipseArc2d{*center, Vector2d{*majorRadius, *minorRadius}, *rotationAngle, *startAngle, *endAngle - *startAngle};
+                    break;
+            }
             return g;
         }
 
         // --- connectivity --------------------------------------------------------------
 
-        std::optional<schematic::Wire> wire(Ctx& c, const List& l, const std::string& path) {
-            schematic::Wire w;
+        std::optional<schematic::WireItem> wire(Ctx& c, const List& l, const std::string& path) {
+            schematic::WireItem w;
             w.bus = l.head == "bus";
             Members m(c, l, path);
             m.on("pts", [&](const List& p, const std::string& at) {
@@ -486,8 +548,8 @@ namespace kicad::detail::sch {
             return w;
         }
 
-        std::optional<schematic::Junction> junction(Ctx& c, const List& l, const std::string& path) {
-            schematic::Junction j;
+        std::optional<schematic::JunctionItem> junction(Ctx& c, const List& l, const std::string& path) {
+            schematic::JunctionItem j;
             Members m(c, l, path);
             atMember(c, m, j.at, anyAngle);
             m.number("diameter", j.diameter);
@@ -507,8 +569,8 @@ namespace kicad::detail::sch {
             return j;
         }
 
-        std::optional<schematic::NoConnect> noConnect(Ctx& c, const List& l, const std::string& path) {
-            schematic::NoConnect n;
+        std::optional<schematic::NoConnectItem> noConnect(Ctx& c, const List& l, const std::string& path) {
+            schematic::NoConnectItem n;
             Members m(c, l, path);
             atMember(c, m, n.at, anyAngle);
             m.uuid(n.uuid);
@@ -523,8 +585,8 @@ namespace kicad::detail::sch {
             return n;
         }
 
-        std::optional<schematic::BusEntry> busEntry(Ctx& c, const List& l, const std::string& path) {
-            schematic::BusEntry b;
+        std::optional<schematic::BusEntryItem> busEntry(Ctx& c, const List& l, const std::string& path) {
+            schematic::BusEntryItem b;
             Members m(c, l, path);
             atMember(c, m, b.at, anyAngle);
             m.on("size", [&](const List& v, const std::string& at) {
@@ -713,8 +775,8 @@ namespace kicad::detail::sch {
             return cell;
         }
 
-        std::optional<schematic::Table> table(Ctx& c, const List& l, const std::string& path) {
-            schematic::Table t;
+        std::optional<schematic::TableItem> table(Ctx& c, const List& l, const std::string& path) {
+            schematic::TableItem t;
             Members m(c, l, path);
             m.integer("column_count", t.columnCount);
             m.on("border", [&](const List& v, const std::string& at) {
@@ -781,8 +843,8 @@ namespace kicad::detail::sch {
             return static_cast<double>(ppi) / static_cast<double>(oldPpi);
         }
 
-        std::optional<schematic::Image> image(Ctx& c, const List& l, const std::string& path) {
-            schematic::Image img;
+        std::optional<schematic::ImageItem> image(Ctx& c, const List& l, const std::string& path) {
+            schematic::ImageItem img;
             Members m(c, l, path);
             atMember(c, m, img.at, withoutAngle);
             m.number("scale", img.scale);
@@ -818,13 +880,13 @@ namespace kicad::detail::sch {
             return img;
         }
 
-        std::optional<schematic::RuleArea> ruleArea(Ctx& c, const List& l, const std::string& path) {
-            schematic::RuleArea r;
+        std::optional<schematic::RuleAreaItem> ruleArea(Ctx& c, const List& l, const std::string& path) {
+            schematic::RuleAreaItem r;
             Members m(c, l, path);
             assemblyFlags(m, r);
             m.boolean("locked", r.locked, /*legacy=*/true);
             m.on("polyline", [&](const List& v, const std::string& at) {
-                auto g = graphic(c, v, at, schematic::Shape::Polyline, Context::Library);
+                auto g = graphic(c, v, at, ShapeKind::Polyline, Context::Library);
                 if (g) {
                     r.boundary = std::move(*g);
                 }
@@ -839,13 +901,13 @@ namespace kicad::detail::sch {
             return r;
         }
 
-        std::optional<schematic::BusAlias> busAlias(Ctx& c, const List& l, const std::string& path) {
+        std::optional<schematic::BusAliasItem> busAlias(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "an alias name")) {
                 return std::nullopt;
             }
             // Bus aliases kept the old overbar notation until 20210621.
             const bool oldOverbar = c.version < schematic::versions::overbarBusAlias;
-            schematic::BusAlias b;
+            schematic::BusAliasItem b;
             b.name = l.args[0].atom().value;
             if (oldOverbar) {
                 b.name = convertOverbar(b.name, /*library=*/false);
@@ -871,11 +933,11 @@ namespace kicad::detail::sch {
             return b;
         }
 
-        std::optional<schematic::NetChain> netChain(Ctx& c, const List& l, const std::string& path) {
+        std::optional<schematic::NetChainItem> netChain(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "a chain name")) {
                 return std::nullopt;
             }
-            schematic::NetChain n;
+            schematic::NetChainItem n;
             n.name = l.args[0].atom().value;
             Members m(c, l, path);
             const auto end = [&](std::string name, std::optional<schematic::NetChainEnd>& out) {
@@ -1078,7 +1140,7 @@ namespace kicad::detail::sch {
 
         /// Before 20221126 a symbol's instance entries also carried `value` and
         /// `footprint`: they move to the symbol's Value and Footprint fields.
-        void moveInstanceFields(Ctx& c, schematic::SymbolInstance& s, const std::string& path) {
+        void moveInstanceFields(Ctx& c, schematic::SymbolInstanceItem& s, const std::string& path) {
             for (auto& project : s.instances) {
                 for (auto& entry : project.paths) {
                     Extra kept;
@@ -1130,8 +1192,8 @@ namespace kicad::detail::sch {
             return pin;
         }
 
-        std::optional<schematic::SymbolInstance> symbol(Ctx& c, const List& l, const std::string& path) {
-            schematic::SymbolInstance s;
+        std::optional<schematic::SymbolInstanceItem> symbol(Ctx& c, const List& l, const std::string& path) {
+            schematic::SymbolInstanceItem s;
             Members m(c, l, path);
             m.string("lib_name", s.libraryName);
             m.on("lib_id", [&](const List& v, const std::string& at) {
@@ -1250,8 +1312,8 @@ namespace kicad::detail::sch {
             return pin;
         }
 
-        std::optional<schematic::Sheet> sheet(Ctx& c, const List& l, const std::string& path) {
-            schematic::Sheet s;
+        std::optional<schematic::SheetItem> sheet(Ctx& c, const List& l, const std::string& path) {
+            schematic::SheetItem s;
             Members m(c, l, path);
             atMember(c, m, s.at, withoutAngle);
             sizeMember(c, m, s.size);
@@ -1552,7 +1614,7 @@ namespace kicad::detail::sch {
 
         /// A library-symbol shape, in a library or a schematic's cache: one without
         /// a stroke has the default stroke (0.1524 mm, type default).
-        std::optional<schematic::Graphic> libraryShape(Ctx& c, const List& l, const std::string& path, schematic::Shape shape) {
+        std::optional<schematic::GraphicItem> libraryShape(Ctx& c, const List& l, const std::string& path, ShapeKind shape) {
             auto g = graphic(c, l, path, shape, Context::Library);
             if (g && !g->stroke) {
                 g->stroke = Stroke{.width = defaultShapeStrokeWidth, .type = StrokeType::Default, .color = {}, .extra = {}};
@@ -1575,10 +1637,10 @@ namespace kicad::detail::sch {
                             if (!upgraded) {
                                 return true;  // KiCad could not draw it either
                             }
-                            bindItem<Item, schematic::Graphic>(c, items, Node(v), [&] { return libraryShape(c, *upgraded, at, schematic::Shape::Arc); });
+                            bindItem<Item, schematic::GraphicItem>(c, items, Node(v), [&] { return libraryShape(c, *upgraded, at, ShapeKind::Arc); });
                             return true;
                         }
-                        bindItem<Item, schematic::Graphic>(c, items, Node(v), [&] { return libraryShape(c, v, at, *shapeOf(v.head)); });
+                        bindItem<Item, schematic::GraphicItem>(c, items, Node(v), [&] { return libraryShape(c, v, at, *shapeOf(v.head)); });
                         return true;
                     },
                     true);
@@ -2091,7 +2153,7 @@ namespace kicad::detail::sch {
                     if (c.version < schematic::versions::perSymbolInstances && s.rootSheetId) {
                         entry.path = "/" + s.rootSheetId->str() + (entry.path == "/" ? "" : entry.path);
                     }
-                    auto* sheet = itemWithUuid<schematic::Sheet>(s, finalUuid(entry.path));
+                    auto* sheet = itemWithUuid<schematic::SheetItem>(s, finalUuid(entry.path));
                     if (!sheet) {
                         kept.push_back(std::move(entry));
                         continue;
@@ -2107,7 +2169,7 @@ namespace kicad::detail::sch {
             if (!s._legacy.symbolInstances().empty() && c.version < schematic::versions::current) {
                 std::vector<schematic::LegacySymbolSheetInstance> kept;
                 for (auto& entry : s._legacy.symbolInstances()) {
-                    auto* symbol = itemWithUuid<schematic::SymbolInstance>(s, finalUuid(entry.path));
+                    auto* symbol = itemWithUuid<schematic::SymbolInstanceItem>(s, finalUuid(entry.path));
                     if (!symbol) {
                         kept.push_back(std::move(entry));
                         continue;
@@ -2378,31 +2440,31 @@ namespace kicad::detail::sch {
                 continue;
             }
             if (l.head == "symbol") {
-                bindItem<schematic::Item, schematic::SymbolInstance>(c, s.items, n, [&] { return symbol(c, l, at); });
+                bindItem<schematic::Item, schematic::SymbolInstanceItem>(c, s.items, n, [&] { return symbol(c, l, at); });
             } else if (l.head == "wire" || l.head == "bus") {
-                bindItem<schematic::Item, schematic::Wire>(c, s.items, n, [&] { return wire(c, l, at); });
+                bindItem<schematic::Item, schematic::WireItem>(c, s.items, n, [&] { return wire(c, l, at); });
             } else if (const auto shape = shapeOf(l.head)) {
-                bindItem<schematic::Item, schematic::Graphic>(c, s.items, n, [&] { return graphic(c, l, at, *shape, Context::Sheet); });
+                bindItem<schematic::Item, schematic::GraphicItem>(c, s.items, n, [&] { return graphic(c, l, at, *shape, Context::Sheet); });
             } else if (l.head == "junction") {
-                bindItem<schematic::Item, schematic::Junction>(c, s.items, n, [&] { return junction(c, l, at); });
+                bindItem<schematic::Item, schematic::JunctionItem>(c, s.items, n, [&] { return junction(c, l, at); });
             } else if (l.head == "no_connect") {
-                bindItem<schematic::Item, schematic::NoConnect>(c, s.items, n, [&] { return noConnect(c, l, at); });
+                bindItem<schematic::Item, schematic::NoConnectItem>(c, s.items, n, [&] { return noConnect(c, l, at); });
             } else if (l.head == "bus_entry") {
-                bindItem<schematic::Item, schematic::BusEntry>(c, s.items, n, [&] { return busEntry(c, l, at); });
+                bindItem<schematic::Item, schematic::BusEntryItem>(c, s.items, n, [&] { return busEntry(c, l, at); });
             } else if (const auto kind = textKind(l.head)) {
                 bindItem<schematic::Item, schematic::TextItem>(c, s.items, n, [&] { return text(c, l, at, *kind, Context::Sheet); });
             } else if (l.head == "text_box") {
                 bindItem<schematic::Item, schematic::TextBoxItem>(c, s.items, n, [&] { return textBox(c, l, at, Context::Sheet); });
             } else if (l.head == "table") {
-                bindItem<schematic::Item, schematic::Table>(c, s.items, n, [&] { return table(c, l, at); });
+                bindItem<schematic::Item, schematic::TableItem>(c, s.items, n, [&] { return table(c, l, at); });
             } else if (l.head == "image") {
-                bindItem<schematic::Item, schematic::Image>(c, s.items, n, [&] { return image(c, l, at); });
+                bindItem<schematic::Item, schematic::ImageItem>(c, s.items, n, [&] { return image(c, l, at); });
             } else if (l.head == "rule_area") {
-                bindItem<schematic::Item, schematic::RuleArea>(c, s.items, n, [&] { return ruleArea(c, l, at); });
+                bindItem<schematic::Item, schematic::RuleAreaItem>(c, s.items, n, [&] { return ruleArea(c, l, at); });
             } else if (l.head == "sheet") {
-                bindItem<schematic::Item, schematic::Sheet>(c, s.items, n, [&] { return sheet(c, l, at); });
+                bindItem<schematic::Item, schematic::SheetItem>(c, s.items, n, [&] { return sheet(c, l, at); });
             } else if (l.head == "group") {
-                bindItem<schematic::Item, Group>(c, s.items, n, [&]() -> std::optional<Group> {
+                bindItem<schematic::Item, GroupItem>(c, s.items, n, [&]() -> std::optional<GroupItem> {
                     auto g = group(c, l, at);
                     if (g && !g->uuid) {
                         Members m(c, l, at);
@@ -2414,9 +2476,9 @@ namespace kicad::detail::sch {
                     return g;
                 });
             } else if (l.head == "bus_alias") {
-                bindItem<schematic::Item, schematic::BusAlias>(c, s.items, n, [&] { return busAlias(c, l, at); });
+                bindItem<schematic::Item, schematic::BusAliasItem>(c, s.items, n, [&] { return busAlias(c, l, at); });
             } else if (l.head == "net_chain") {
-                bindItem<schematic::Item, schematic::NetChain>(c, s.items, n, [&] { return netChain(c, l, at); });
+                bindItem<schematic::Item, schematic::NetChainItem>(c, s.items, n, [&] { return netChain(c, l, at); });
             } else {
                 s.items.push_back(keptAs<schematic::Item>(n));  // forms this library does not type
             }

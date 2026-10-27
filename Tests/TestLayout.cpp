@@ -182,7 +182,7 @@ TEST_CASE("layout: new and removed children") {
 
     // Removing a whole footprint removes only its lines.
     const auto footprint =
-        std::ranges::find_if(board->items(), [](const kicad::board::Item& item) { return std::holds_alternative<kicad::board::FootprintInstance>(item); });
+        std::ranges::find_if(board->items(), [](const kicad::board::Item& item) { return std::holds_alternative<kicad::board::FootprintInstanceItem>(item); });
     REQUIRE(footprint != board->items().end());
     const auto footprintId = board->itemIds().at(static_cast<std::size_t>(footprint - board->items().begin()));
     REQUIRE_OK(board->transaction("Edit", [&](auto& m) { return m.removeItem(footprintId); }));
@@ -335,8 +335,8 @@ TEST_CASE("layout: a reordering in the model is honoured") {
     // Move the first via before the first segment: the order of different
     // kinds of item is the board's own, not the file's.
     const auto segment =
-        std::ranges::find_if(board->items(), [](const kicad::board::Item& item) { return std::holds_alternative<kicad::board::Segment>(item); });
-    const auto via = std::ranges::find_if(board->items(), [](const kicad::board::Item& item) { return std::holds_alternative<kicad::board::Via>(item); });
+        std::ranges::find_if(board->items(), [](const kicad::board::Item& item) { return std::holds_alternative<kicad::board::SegmentItem>(item); });
+    const auto via = std::ranges::find_if(board->items(), [](const kicad::board::Item& item) { return std::holds_alternative<kicad::board::ViaItem>(item); });
     REQUIRE(segment != board->items().end());
     REQUIRE(via != board->items().end());
     REQUIRE(segment < via);
@@ -512,9 +512,9 @@ TEST_CASE("layout: a new item is laid out like its siblings") {
     REQUIRE_OK(board);
     // A moved copy of an existing via takes the layout of the vias beside
     // it (here one line, with the uuid on a second), not the canonical one.
-    const auto via = std::ranges::find_if(board->items(), [](const kicad::board::Item& item) { return std::holds_alternative<kicad::board::Via>(item); });
+    const auto via = std::ranges::find_if(board->items(), [](const kicad::board::Item& item) { return std::holds_alternative<kicad::board::ViaItem>(item); });
     REQUIRE(via != board->items().end());
-    auto copy = std::get<kicad::board::Via>(*via);
+    auto copy = std::get<kicad::board::ViaItem>(*via);
     copy.at = {42, 43};
     copy.uuid = kicad::Uuid("0b6b1f9a-9999-4c1e-8b7a-000000000001");
     const auto position = static_cast<std::size_t>(via - board->items().begin()) + 1;
@@ -539,7 +539,7 @@ TEST_CASE("layout: a new item of a new kind is readable and takes the file's ind
     writeFile(path, text);
     auto board = kicad::Board::read(path);
     REQUIRE_OK(board);
-    kicad::board::Via via;
+    kicad::board::ViaItem via;
     via.at = {10, 0};
     via.size = 0.3;
     via.drill = 0.1;

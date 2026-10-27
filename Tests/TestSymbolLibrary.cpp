@@ -11,6 +11,21 @@
 
 namespace {
 
+    /// Whether `a` and `b` are within 1e-9 mm of each other.
+    bool near(const kicad::Point2d& a, const kicad::Point2d& b) {
+        return (a - b).magnitude() < 1e-9;
+    }
+
+    /// The circular arc `graphic` holds (failing the test when it holds another shape).
+    kicad::geometry::Arc2d arcOf(const kicad::schematic::GraphicItem& graphic) {
+        const auto* arc = std::get_if<kicad::geometry::Arc2d>(&graphic.shape);
+        if (!arc) {
+            test::fail(__FILE__, __LINE__, "not a circular arc");
+            throw test::Abort{};
+        }
+        return *arc;
+    }
+
     using kicad::ErrorCode;
 
     std::string fixture(const std::string& name) {
@@ -153,25 +168,25 @@ TEST_CASE("symbol library: full fixture parses with typed values") {
     const auto& art = body(r, 0);
     CHECK((kicad::schematic::bodyUnitAndStyle(r, art) == std::pair<std::int64_t, std::int64_t>{0, 1}));
     CHECK(!art.unitName);
-    const auto graphics = all_of<kicad::schematic::Graphic>(art.items);
+    const auto graphics = all_of<kicad::schematic::GraphicItem>(art.items);
     REQUIRE(graphics.size() == 7U);
-    CHECK(graphics[0].shape == kicad::schematic::Shape::Rectangle);
-    CHECK_EQ(*graphics[0].radius, 0.2);
+    REQUIRE(std::holds_alternative<kicad::geometry::RoundBox2d>(graphics[0].shape));
+    CHECK_EQ(std::get<kicad::geometry::RoundBox2d>(graphics[0].shape).radius, 0.2);
     CHECK(!graphics[0].isPrivate);
     CHECK_EQ(graphics[0].customProperties.at(0).name, std::string("kind"));
-    CHECK(graphics[1].shape == kicad::schematic::Shape::Polyline);
+    CHECK(std::holds_alternative<kicad::geometry::BRep2d>(graphics[1].shape));
     CHECK(graphics[1].isPrivate);
     CHECK(graphics[1].startShape->style == kicad::LineEndingStyle::Arrow);
     CHECK_EQ(*graphics[1].startShape->length, 1.0);
     CHECK(graphics[1].endShape->style == kicad::LineEndingStyle::Circle);
     CHECK(graphics[1].stroke->type == kicad::StrokeType::Dash);
-    CHECK(graphics[2].shape == kicad::schematic::Shape::Arc);
-    CHECK((*graphics[2].mid == kicad::Point2d{1, 0}));
+    CHECK(near(arcOf(graphics[2]).midPoint(), kicad::Point2d{1, 0}));
     CHECK(graphics[3].fill->type == kicad::schematic::FillType::Color);
-    CHECK(graphics[4].shape == kicad::schematic::Shape::Bezier);
-    CHECK(graphics[5].shape == kicad::schematic::Shape::Ellipse);
-    CHECK_EQ(*graphics[5].rotationAngle, kicad::Angled::degrees(30.0));
-    CHECK_EQ(*graphics[6].endAngle, kicad::Angled::degrees(90.0));
+    CHECK(std::holds_alternative<kicad::geometry::Bezier2d>(graphics[4].shape));
+    REQUIRE(std::holds_alternative<kicad::geometry::Ellipse2d>(graphics[5].shape));
+    CHECK_EQ(std::get<kicad::geometry::Ellipse2d>(graphics[5].shape).rotation, kicad::Angled::degrees(30.0));
+    REQUIRE(std::holds_alternative<kicad::geometry::EllipseArc2d>(graphics[6].shape));
+    CHECK_EQ(std::get<kicad::geometry::EllipseArc2d>(graphics[6].shape).end(), kicad::Angled::degrees(90.0));
     const auto texts = all_of<kicad::schematic::TextItem>(art.items);
     REQUIRE(texts.size() == 1U);
     CHECK_EQ(*texts[0].text.placement.angle, kicad::Angled::tenthsOfDegree(900.0));  // tenths of a degree, as stored
@@ -383,7 +398,7 @@ TEST_CASE("symbol library: items outside a body move into unit 1, style 1") {
     CHECK_EQ(unit.name, std::string("A_1_1"));
     REQUIRE(unit.items.size() == 3U);
     CHECK(std::holds_alternative<kicad::schematic::LibraryPin>(unit.items[0]));
-    CHECK(std::holds_alternative<kicad::schematic::Graphic>(unit.items[1]));
+    CHECK(std::holds_alternative<kicad::schematic::GraphicItem>(unit.items[1]));
     CHECK(std::holds_alternative<kicad::schematic::TextItem>(unit.items[2]));
     const auto text = parsed->serialize();
     REQUIRE_OK(text);
@@ -566,13 +581,13 @@ TEST_CASE("symbol library: bold stroke-font thickness becomes the base width") {
 namespace {
 
     /// The first graphic of the first body of symbol "A" in a library of `version`.
-    kicad::schematic::Graphic legacyArcUpgrade(const std::string& arc, const std::string& version = "20211013") {
+    kicad::schematic::GraphicItem legacyArcUpgrade(const std::string& arc, const std::string& version = "20211013") {
         const auto parsed = kicad::SymbolLibrary::parse(library("(symbol \"A\" (symbol \"A_1_1\" " + arc + "))", version));
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "parse failed: " + parsed.error().message);
             throw test::Abort{};
         }
-        const auto graphics = all_of<kicad::schematic::Graphic>(body(symbol(*parsed, "A"), 0).items);
+        const auto graphics = all_of<kicad::schematic::GraphicItem>(body(symbol(*parsed, "A"), 0).items);
         if (graphics.empty()) {
             test::fail(__FILE__, __LINE__, "no typed arc");
             throw test::Abort{};
@@ -589,30 +604,31 @@ namespace {
 TEST_CASE("symbol library: legacy arcs are converted to start/mid/end") {
     // The sweep from E to S is 270 degrees, so S to E is used: the quarter arc.
     const auto quarter = legacyArcUpgrade(legacyArc("1 0", "0 1", "0 0"));
-    CHECK(quarter.shape == kicad::schematic::Shape::Arc);
-    CHECK((*quarter.start == kicad::Point2d{1, 0}));
-    CHECK((*quarter.mid == kicad::Point2d{0.707107, 0.707107}));  // rounded to 1e-6 mm
-    CHECK((*quarter.end == kicad::Point2d{0, 1}));
-    CHECK(!quarter.radius);
+    const auto quarterArc = arcOf(quarter);
+    CHECK(near(quarterArc.startPoint(), kicad::Point2d{1, 0}));
+    CHECK(near(quarterArc.midPoint(), kicad::Point2d{0.707107, 0.707107}));  // rounded to 1e-6 mm
+    CHECK(near(quarterArc.endPoint(), kicad::Point2d{0, 1}));
     // The sweep from E to S is 90 degrees: the same quarter arc.
-    CHECK((*legacyArcUpgrade(legacyArc("0 1", "1 0", "0 0")).mid == kicad::Point2d{0.707107, 0.707107}));
+    CHECK(near(arcOf(legacyArcUpgrade(legacyArc("0 1", "1 0", "0 0"))).midPoint(), kicad::Point2d{0.707107, 0.707107}));
     // Exactly 180 degrees: E to S in the positive direction.
-    CHECK((*legacyArcUpgrade(legacyArc("-1 0", "1 0", "0 0")).mid == kicad::Point2d{0, 1}));
-    CHECK((*legacyArcUpgrade(legacyArc("1 0", "-1 0", "0 0")).mid == kicad::Point2d{0, -1}));
+    CHECK(near(arcOf(legacyArcUpgrade(legacyArc("-1 0", "1 0", "0 0"))).midPoint(), kicad::Point2d{0, 1}));
+    CHECK(near(arcOf(legacyArcUpgrade(legacyArc("1 0", "-1 0", "0 0"))).midPoint(), kicad::Point2d{0, -1}));
     // Off the origin; length and angles play no part.
-    CHECK((*legacyArcUpgrade("(arc (start 12 10) (end 10 12) (radius (at 10 10) (length 99) (angles 180 0)) "
-                             "(stroke (width 0) (type default)))")
-                .mid == kicad::Point2d{11.414214, 11.414214}));
+    CHECK(near(arcOf(legacyArcUpgrade("(arc (start 12 10) (end 10 12) (radius (at 10 10) (length 99) (angles 180 0)) "
+                                      "(stroke (width 0) (type default)))"))
+                   .midPoint(),
+               kicad::Point2d{11.414214, 11.414214}));
     // From 20211014 the modern form is required.
     expectError(library("(symbol \"A\" (symbol \"A_1_1\" " + legacyArc("1 0", "0 1", "0 0") + "))", "20211014"), ErrorCode::InvalidValue, "radius");
 
     // The radius is |CE|; the radii are not compared.
-    CHECK((*legacyArcUpgrade(legacyArc("1 0", "0 2", "0 0")).mid == kicad::Point2d{1.414214, 1.414214}));
+    const auto uneven = arcOf(legacyArcUpgrade(legacyArc("1 0", "0 2", "0 0")));
+    CHECK(std::abs((kicad::Point2d{1.414214, 1.414214} - uneven.center).magnitude() - uneven.radius) < 1e-9);
     // Coordinates are rounded to 1e-6 mm first.
     const auto rounded = legacyArcUpgrade(legacyArc("1.0000004 0", "0 1.0000004", "0.0000001 0"));
-    CHECK((*rounded.start == kicad::Point2d{1, 0}));
-    CHECK((*rounded.end == kicad::Point2d{0, 1}));
-    CHECK((*rounded.mid == kicad::Point2d{0.707107, 0.707107}));
+    CHECK(near(arcOf(rounded).startPoint(), kicad::Point2d{1, 0}));
+    CHECK(near(arcOf(rounded).endPoint(), kicad::Point2d{0, 1}));
+    CHECK(near(arcOf(rounded).midPoint(), kicad::Point2d{0.707107, 0.707107}));
 
     // A degenerate construction is dropped: no sweep, S or E at the centre, or
     // a missing endpoint.
@@ -872,7 +888,7 @@ TEST_CASE("symbol library: tolerant reading and compatibility forms") {
     const auto oldPrivate = kicad::SymbolLibrary::parse(
         library("(symbol \"A\" (symbol \"A_1_1\" (circle private (center 0 0) (radius 1) (stroke (width 0) (type default)))))", "20200126"));
     REQUIRE_OK(oldPrivate);
-    CHECK(all_of<kicad::schematic::Graphic>(body(symbol(*oldPrivate, "A"), 0).items).at(0).isPrivate);
+    CHECK(all_of<kicad::schematic::GraphicItem>(body(symbol(*oldPrivate, "A"), 0).items).at(0).isPrivate);
     expectError(library("(symbol \"A\" (symbol \"A_1_1\" (pin private input line (at 0 0 0) (length 1) (name \"\") "
                         "(number \"1\"))))"),
                 ErrorCode::InvalidValue, "private");
@@ -902,7 +918,7 @@ TEST_CASE("symbol library: tolerant reading and compatibility forms") {
     // A shape without a stroke has the default one: 0.1524 mm, type default.
     const auto bare = kicad::SymbolLibrary::parse(library("(symbol \"A\" (symbol \"A_1_1\" (rectangle (start 0 0) (end 1 1))))", "20200126"));
     REQUIRE_OK(bare);
-    const auto shape = all_of<kicad::schematic::Graphic>(body(symbol(*bare, "A"), 0).items).at(0);
+    const auto shape = all_of<kicad::schematic::GraphicItem>(body(symbol(*bare, "A"), 0).items).at(0);
     REQUIRE(shape.stroke);
     CHECK_EQ(*shape.stroke->width, 0.1524);
     CHECK(*shape.stroke->type == kicad::StrokeType::Default);
@@ -912,7 +928,7 @@ TEST_CASE("symbol library: tolerant reading and compatibility forms") {
     // A typed shape built without one is written with it too.
     auto built = bare->content();
     auto& builtSymbol = std::get<kicad::Symbol>(built.symbols.at(0));
-    std::get<kicad::schematic::Graphic>(std::get<kicad::schematic::SymbolBody>(builtSymbol.items().at(0)).items.at(0)).stroke.reset();
+    std::get<kicad::schematic::GraphicItem>(std::get<kicad::schematic::SymbolBody>(builtSymbol.items().at(0)).items.at(0)).stroke.reset();
     const auto builtText = kicad::SymbolLibrary(built).serialize();
     REQUIRE_OK(builtText);
     CHECK(test::flat(*builtText).find("(stroke (width 0.1524) (type default))") != std::string::npos);
@@ -927,9 +943,9 @@ TEST_CASE("symbol library: legacy arcs in a schematic's cache are selected by th
     REQUIRE_OK(sch);
     const auto& cached = body(std::get<kicad::Symbol>(sch->librarySymbols().at(0)), 0);
     REQUIRE(cached.items.size() == 1U);  // the degenerate one is dropped
-    const auto arcs = all_of<kicad::schematic::Graphic>(cached.items);
+    const auto arcs = all_of<kicad::schematic::GraphicItem>(cached.items);
     REQUIRE(arcs.size() == 1U);
-    CHECK((*arcs[0].mid == kicad::Point2d{0.707107, 0.707107}));
+    CHECK(near(arcOf(arcs[0]).midPoint(), kicad::Point2d{0.707107, 0.707107}));
 }
 
 TEST_CASE("symbol library: writer policy") {
@@ -999,14 +1015,14 @@ TEST_CASE("symbol library: items outside a body in a schematic's cache move into
     const auto& cached = std::get<kicad::Symbol>(s->librarySymbols().at(0));
     REQUIRE(cached.items().size() == 3U);
     // A cached shape without a stroke has the default one too.
-    const auto circle = all_of<kicad::schematic::Graphic>(body(cached, 0).items).at(0);
+    const auto circle = all_of<kicad::schematic::GraphicItem>(body(cached, 0).items).at(0);
     REQUIRE(circle.stroke);
     CHECK_EQ(*circle.stroke->width, 0.1524);
     CHECK(*circle.stroke->type == kicad::StrokeType::Default);
     const auto& unit = body(cached, 1);
     CHECK_EQ(unit.name, std::string("L:S_1_1"));
     REQUIRE(unit.items.size() == 2U);
-    CHECK(std::holds_alternative<kicad::schematic::Graphic>(unit.items[0]));
+    CHECK(std::holds_alternative<kicad::schematic::GraphicItem>(unit.items[0]));
     CHECK(std::holds_alternative<kicad::schematic::LibraryPin>(unit.items[1]));
     const auto text = s->serialize();
     REQUIRE_OK(text);

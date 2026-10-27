@@ -8,11 +8,12 @@
 #include "KiCad/Board/Nets.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
+#include "KiCad/Item.hpp"
 
 namespace kicad::board {
 
     /// `segment`: a straight track.
-    struct Segment {
+    struct SegmentItem : kicad::Item {
         Point2d start;
         Point2d end;
         std::optional<double> width;
@@ -24,13 +25,14 @@ namespace kicad::board {
 
         /// The smallest axis-aligned box containing the segment, widened on
         /// every side by half the track width.
-        [[nodiscard]] geometry::Box2d boundingBox() const;
+        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
 
-        friend bool operator==(const Segment&, const Segment&) = default;
+        friend bool operator==(const SegmentItem&, const SegmentItem&) = default;
     };
 
     /// `arc`: a routed arc (start, mid, end).
-    struct TrackArc {
+    struct TrackArcItem : kicad::Item {
         Point2d start;
         Point2d mid;
         Point2d end;
@@ -43,9 +45,10 @@ namespace kicad::board {
 
         /// The smallest axis-aligned box containing the arc, widened on every
         /// side by half the track width.
-        [[nodiscard]] geometry::Box2d boundingBox() const;
+        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
 
-        friend bool operator==(const TrackArc&, const TrackArc&) = default;
+        friend bool operator==(const TrackArcItem&, const TrackArcItem&) = default;
     };
 
     enum class ViaType {
@@ -63,7 +66,7 @@ namespace kicad::board {
     };
 
     /// `(via [blind|buried|micro] MEMBER ...)`
-    struct Via {
+    struct ViaItem : kicad::Item {
         ViaType type = ViaType::Through;
         Point2d at;
         std::optional<double> size;   ///< Diameter.
@@ -79,9 +82,10 @@ namespace kicad::board {
         Extra extra;  ///< Padstack, protection and other members.
 
         /// The square around the via's diameter, centred on its position.
-        [[nodiscard]] geometry::Box2d boundingBox() const;
+        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
 
-        friend bool operator==(const Via&, const Via&) = default;
+        friend bool operator==(const ViaItem&, const ViaItem&) = default;
     };
 
 }  // namespace kicad::board

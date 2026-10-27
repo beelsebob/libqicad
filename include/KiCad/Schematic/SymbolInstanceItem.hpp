@@ -34,7 +34,7 @@ namespace kicad::schematic {
     /// A symbol placed on a schematic sheet, referring to its definition
     /// (kicad::Symbol) by `lib_id`.  In current files `unit`, `body_style`, the five
     /// assembly flags and `uuid` are required; the angle must be cardinal.
-    struct SymbolInstance {
+    struct SymbolInstanceItem {
         std::optional<std::string> libraryName;
         std::string libraryId;
         geometry::RigidTransform at;
@@ -56,7 +56,7 @@ namespace kicad::schematic {
         CustomProperties customProperties;
         Extra extra;
 
-        friend bool operator==(const SymbolInstance&, const SymbolInstance&) = default;
+        friend bool operator==(const SymbolInstanceItem&, const SymbolInstanceItem&) = default;
     };
 
 }  // namespace kicad::schematic

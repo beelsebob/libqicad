@@ -4,11 +4,13 @@
 #include <cmath>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
 #include "Detail/SExpressionEncode.hpp"
 #include "Detail/Schematic.hpp"
+#include "Detail/Shapes.hpp"
 #include "Detail/Unrecognized.hpp"
 #include "KiCad/Schematic.hpp"
 #include "KiCad/SymbolLibrary.hpp"
@@ -113,25 +115,51 @@ namespace kicad::detail::sch {
 
             /// `libraryShape`: a shape in a library symbol, written with the default
             /// stroke when it has none.
-            List graphic(const schematic::Graphic& g, bool libraryShape = false) {
-                static constexpr std::array<std::string_view, 7> heads = {"polyline", "arc", "circle", "rectangle", "bezier", "ellipse", "ellipse_arc"};
-                List l(pick(heads, g.shape));
+            List graphic(const schematic::GraphicItem& g, bool libraryShape = false) {
+                static constexpr std::array<std::string_view, 8> heads = {"polyline", "arc", "circle", "rectangle", "rectangle", "bezier", "ellipse", "ellipse_arc"};
+                List l{std::string(heads[g.shape.index()])};
                 if (g.isPrivate) {
                     l.symbol("private");
                 }
-                if (!g.points.empty()) {
-                    l.add(points(g.points));
-                }
-                optPoint(l, "start", g.start);
-                optPoint(l, "mid", g.mid);
-                optPoint(l, "end", g.end);
-                optPoint(l, "center", g.center);
-                optNumber(l, "radius", g.radius);
-                optNumber(l, "major_radius", g.majorRadius);
-                optNumber(l, "minor_radius", g.minorRadius);
-                optAngle(l, "rotation_angle", g.rotationAngle);
-                optAngle(l, "start_angle", g.startAngle);
-                optAngle(l, "end_angle", g.endAngle);
+                std::visit(
+                    [&](const auto& shape) {
+                        using T = std::decay_t<decltype(shape)>;
+                        if constexpr (std::is_same_v<T, geometry::BRep2d>) {
+                            std::vector<PathElement> path;
+                            for (const auto& loop : shape.loops) {
+                                const auto drawn = loopPath(loop);
+                                path.insert(path.end(), drawn.begin(), drawn.end());
+                            }
+                            l.add(points(path));
+                        } else if constexpr (std::is_same_v<T, geometry::Arc2d>) {
+                            const PathArc points = arcPoints(shape);
+                            l.add(pointForm("start", points.start));
+                            l.add(pointForm("mid", points.mid));
+                            l.add(pointForm("end", points.end));
+                        } else if constexpr (std::is_same_v<T, geometry::Circle2d>) {
+                            l.add(pointForm("center", shape.center));
+                            optNumber(l, "radius", shape.radius);
+                        } else if constexpr (std::is_same_v<T, geometry::Box2d>) {
+                            l.add(pointForm("start", shape.start));
+                            l.add(pointForm("end", shape.end));
+                        } else if constexpr (std::is_same_v<T, geometry::RoundBox2d>) {
+                            l.add(pointForm("start", shape.box.start));
+                            l.add(pointForm("end", shape.box.end));
+                            optNumber(l, "radius", shape.radius);
+                        } else if constexpr (std::is_same_v<T, geometry::Bezier2d>) {
+                            l.add(points({shape.start, shape.control1, shape.control2, shape.end}));
+                        } else {
+                            l.add(pointForm("center", shape.center));
+                            optNumber(l, "major_radius", shape.radii.x());
+                            optNumber(l, "minor_radius", shape.radii.y());
+                            optAngle(l, "rotation_angle", shape.rotation);
+                            if constexpr (std::is_same_v<T, geometry::EllipseArc2d>) {
+                                optAngle(l, "start_angle", shape.start);
+                                optAngle(l, "end_angle", shape.end());
+                            }
+                        }
+                    },
+                    g.shape);
                 if (libraryShape && !g.stroke) {
                     l.add(stroke(Stroke{.width = defaultShapeStrokeWidth, .type = StrokeType::Default, .color = {}, .extra = {}}));
                 }
@@ -150,7 +178,7 @@ namespace kicad::detail::sch {
                 return l;
             }
 
-            List wire(const schematic::Wire& w) {
+            List wire(const schematic::WireItem& w) {
                 List l(w.bus ? "bus" : "wire");
                 l.add(points(w.points));
                 optStroke(l, w.stroke);
@@ -161,7 +189,7 @@ namespace kicad::detail::sch {
                 return l;
             }
 
-            List junction(const schematic::Junction& j) {
+            List junction(const schematic::JunctionItem& j) {
                 List l("junction");
                 l.add(placement(j.at));
                 optNumber(l, "diameter", j.diameter);
@@ -175,7 +203,7 @@ namespace kicad::detail::sch {
                 return l;
             }
 
-            List noConnect(const schematic::NoConnect& n) {
+            List noConnect(const schematic::NoConnectItem& n) {
                 List l("no_connect");
                 l.add(placement(n.at));
                 uuid(l, n.uuid);
@@ -185,7 +213,7 @@ namespace kicad::detail::sch {
                 return l;
             }
 
-            List busEntry(const schematic::BusEntry& b) {
+            List busEntry(const schematic::BusEntryItem& b) {
                 List l("bus_entry");
                 l.add(placement(b.at));
                 optPoint(l, "size", b.size);
@@ -257,7 +285,7 @@ namespace kicad::detail::sch {
                 return l;
             }
 
-            List table(const schematic::Table& t) {
+            List table(const schematic::TableItem& t) {
                 List l("table");
                 optInteger(l, "column_count", t.columnCount);
                 if (t.border) {
@@ -293,7 +321,7 @@ namespace kicad::detail::sch {
                 return l;
             }
 
-            List image(const schematic::Image& img) {
+            List image(const schematic::ImageItem& img) {
                 List l("image");
                 l.add(atWithoutAngle(img.at));
                 optNumber(l, "scale", img.scale);
@@ -317,7 +345,7 @@ namespace kicad::detail::sch {
                 optBool(l, "dnp", t.dnp);
             }
 
-            List ruleArea(const schematic::RuleArea& r) {
+            List ruleArea(const schematic::RuleAreaItem& r) {
                 List l("rule_area");
                 assemblyFlags(l, r);
                 optBool(l, "locked", r.locked);
@@ -327,7 +355,7 @@ namespace kicad::detail::sch {
                 return l;
             }
 
-            static List busAlias(const schematic::BusAlias& b) {
+            static List busAlias(const schematic::BusAliasItem& b) {
                 List l("bus_alias");
                 l.string(b.name);
                 l.add(stringsForm("members", b.members));
@@ -335,7 +363,7 @@ namespace kicad::detail::sch {
                 return l;
             }
 
-            List netChain(const schematic::NetChain& n) {
+            List netChain(const schematic::NetChainItem& n) {
                 List l("net_chain");
                 l.string(n.name);
                 const auto end = [&](std::string head, const std::optional<schematic::NetChainEnd>& e) {
@@ -404,7 +432,7 @@ namespace kicad::detail::sch {
                 return l;
             }
 
-            List symbol(const schematic::SymbolInstance& s) {
+            List symbol(const schematic::SymbolInstanceItem& s) {
                 List l("symbol");
                 optString(l, "lib_name", s.libraryName);
                 l.add(stringForm("lib_id", s.libraryId));
@@ -449,7 +477,7 @@ namespace kicad::detail::sch {
                 return l;
             }
 
-            List sheet(const schematic::Sheet& s) {
+            List sheet(const schematic::SheetItem& s) {
                 List l("sheet");
                 l.add(atWithoutAngle(s.at));
                 List size("size");
@@ -529,7 +557,7 @@ namespace kicad::detail::sch {
                 std::visit(
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
-                        if constexpr (std::is_same_v<T, schematic::Graphic>) {
+                        if constexpr (std::is_same_v<T, schematic::GraphicItem>) {
                             l.add(graphic(v, /*libraryShape=*/true));
                         } else if constexpr (std::is_same_v<T, schematic::TextItem>) {
                             l.add(text(v, /*library=*/true));
@@ -744,35 +772,35 @@ namespace kicad::detail::sch {
             std::visit(
                 [&](const auto& v) {
                     using T = std::decay_t<decltype(v)>;
-                    if constexpr (std::is_same_v<T, schematic::SymbolInstance>) {
+                    if constexpr (std::is_same_v<T, schematic::SymbolInstanceItem>) {
                         root.add(e.symbol(v));
-                    } else if constexpr (std::is_same_v<T, schematic::Wire>) {
+                    } else if constexpr (std::is_same_v<T, schematic::WireItem>) {
                         root.add(e.wire(v));
-                    } else if constexpr (std::is_same_v<T, schematic::Graphic>) {
+                    } else if constexpr (std::is_same_v<T, schematic::GraphicItem>) {
                         root.add(e.graphic(v));
-                    } else if constexpr (std::is_same_v<T, schematic::Junction>) {
+                    } else if constexpr (std::is_same_v<T, schematic::JunctionItem>) {
                         root.add(e.junction(v));
-                    } else if constexpr (std::is_same_v<T, schematic::NoConnect>) {
+                    } else if constexpr (std::is_same_v<T, schematic::NoConnectItem>) {
                         root.add(e.noConnect(v));
-                    } else if constexpr (std::is_same_v<T, schematic::BusEntry>) {
+                    } else if constexpr (std::is_same_v<T, schematic::BusEntryItem>) {
                         root.add(e.busEntry(v));
                     } else if constexpr (std::is_same_v<T, schematic::TextItem>) {
                         root.add(e.text(v));
                     } else if constexpr (std::is_same_v<T, schematic::TextBoxItem>) {
                         root.add(e.textBox(v));
-                    } else if constexpr (std::is_same_v<T, schematic::Table>) {
+                    } else if constexpr (std::is_same_v<T, schematic::TableItem>) {
                         root.add(e.table(v));
-                    } else if constexpr (std::is_same_v<T, schematic::Image>) {
+                    } else if constexpr (std::is_same_v<T, schematic::ImageItem>) {
                         root.add(e.image(v));
-                    } else if constexpr (std::is_same_v<T, schematic::RuleArea>) {
+                    } else if constexpr (std::is_same_v<T, schematic::RuleAreaItem>) {
                         root.add(e.ruleArea(v));
-                    } else if constexpr (std::is_same_v<T, schematic::Sheet>) {
+                    } else if constexpr (std::is_same_v<T, schematic::SheetItem>) {
                         root.add(e.sheet(v));
-                    } else if constexpr (std::is_same_v<T, Group>) {
+                    } else if constexpr (std::is_same_v<T, GroupItem>) {
                         root.add(Encoder::group(v));
-                    } else if constexpr (std::is_same_v<T, schematic::BusAlias>) {
+                    } else if constexpr (std::is_same_v<T, schematic::BusAliasItem>) {
                         root.add(Encoder::busAlias(v));
-                    } else if constexpr (std::is_same_v<T, schematic::NetChain>) {
+                    } else if constexpr (std::is_same_v<T, schematic::NetChainItem>) {
                         root.add(e.netChain(v));
                     } else {
                         root.add(nodeOf(v));

@@ -191,10 +191,10 @@ namespace kicad {
         return spellingOf(severities, value);
     }
 
-    std::vector<const customRules::Rule*> CustomRules::rules() const {
-        std::vector<const customRules::Rule*> out;
+    std::vector<const customRules::RuleItem*> CustomRules::rules() const {
+        std::vector<const customRules::RuleItem*> out;
         for (const auto& item : items()) {
-            if (const auto* rule = std::get_if<customRules::Rule>(&item)) {
+            if (const auto* rule = std::get_if<customRules::RuleItem>(&item)) {
                 out.push_back(rule);
             }
         }
@@ -268,7 +268,7 @@ namespace kicad {
                                 versionMisplacedReported = true;
                             }
                             if (auto variables = textVariables(list); !variables.empty()) {
-                                out.items.emplace_back(customRules::UnexpandedRule{unrecognized(Node(list)), std::move(variables)});
+                                out.items.emplace_back(customRules::UnexpandedRuleItem{unrecognized(Node(list)), std::move(variables)});
                             } else if (auto rule = this->rule(list, path)) {
                                 out.items.emplace_back(std::move(*rule));
                             } else {
@@ -352,8 +352,8 @@ namespace kicad {
                     return args[0]->atom().value;
                 }
 
-                std::optional<customRules::Rule> rule(const List& l, const std::string& path) {
-                    customRules::Rule out;
+                std::optional<customRules::RuleItem> rule(const List& l, const std::string& path) {
+                    customRules::RuleItem out;
                     bool ok = true;  // false: the rule cannot be typed and is kept verbatim
                     if (l.args.empty() || !l.args[0].isAtom()) {
                         report(ErrorCode::MissingRequiredField, where(path, l.position), "the rule has no name");

@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "KiCad/Board/Text.hpp"
+#include "KiCad/Board/TextItem.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
 
@@ -63,7 +63,7 @@ namespace kicad::board {
     /// `(dimension (type TYPE) (layer L) (uuid U) (pts (xy X Y)...) ...)`.  A
     /// dimension in the format before typed dimensions (a measured value as its
     /// first argument) is kept as an Unrecognized form.
-    struct Dimension {
+    struct DimensionItem {
         DimensionType type = DimensionType::Aligned;
         std::optional<bool> locked;
         std::optional<std::string> layer;
@@ -79,7 +79,7 @@ namespace kicad::board {
         std::optional<DimensionStyle> style;
         Extra extra;
 
-        friend bool operator==(const Dimension&, const Dimension&) = default;
+        friend bool operator==(const DimensionItem&, const DimensionItem&) = default;
     };
 
 }  // namespace kicad::board

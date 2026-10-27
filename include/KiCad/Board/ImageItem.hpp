@@ -7,6 +7,7 @@
 
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
+#include "KiCad/Item.hpp"
 
 namespace kicad::board {
 
@@ -14,7 +15,7 @@ namespace kicad::board {
     /// (uuid U))`.  The scale is held with the written format's meaning: for a
     /// file from board::versions::imageScale on it is converted on read to
     /// keep the displayed size (see the specification's PPI correction).
-    struct Image {
+    struct ImageItem : kicad::Item {
         std::optional<Point2d> at;
         std::optional<std::string> layer;
         std::optional<double> scale;  ///< Absent means 1.
@@ -35,9 +36,10 @@ namespace kicad::board {
         /// Fails with ErrorCode::InvalidValue when the data is not base64 or no
         /// available decoder (PNG, BMP, and JPEG when built with libjpeg) can
         /// read its header.
-        [[nodiscard]] Result<geometry::Box2d> boundingBox() const;
+        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
 
-        friend bool operator==(const Image&, const Image&) = default;
+        friend bool operator==(const ImageItem&, const ImageItem&) = default;
     };
 
 }  // namespace kicad::board

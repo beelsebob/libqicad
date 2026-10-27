@@ -107,7 +107,7 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     CHECK_EQ(*texts[0].attributes.text.hidden, true);  // read from inside effects
     CHECK(texts[0].attributes.effectsExtra.empty());
 
-    const auto graphics = all_of<kicad::board::Graphic>(footprint.items());
+    const auto graphics = all_of<kicad::board::GraphicItem>(footprint.items());
     REQUIRE(graphics.size() == 6U);
     CHECK(graphics[1].shape == kicad::board::GraphicShape::Rectangle);
     CHECK_EQ(*graphics[1].radius, 0.1);
@@ -143,8 +143,8 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     CHECK(pads[3].drill->oval);
     CHECK_EQ(pads[3].number, std::string(""));
 
-    CHECK_EQ(all_of<kicad::board::Zone>(footprint.items()).size(), 1U);
-    CHECK_EQ(all_of<kicad::Group>(footprint.items()).size(), 1U);
+    CHECK_EQ(all_of<kicad::board::ZoneItem>(footprint.items()).size(), 1U);
+    CHECK_EQ(all_of<kicad::GroupItem>(footprint.items()).size(), 1U);
     const auto models = all_of<kicad::board::Model3D>(footprint.items());
     REQUIRE(models.size() == 1U);
     CHECK_EQ(*models[0].hide, false);
@@ -276,7 +276,7 @@ TEST_CASE("footprint: legacy forms are converted") {
     CHECK_EQ(*texts[0].attributes.text.hidden, true);
     CHECK_EQ(*texts[0].attributes.text.font.bold, true);
     CHECK(texts[1].role == kicad::board::TextRole::Value);
-    const auto graphics = all_of<kicad::board::Graphic>(footprint.items());
+    const auto graphics = all_of<kicad::board::GraphicItem>(footprint.items());
     REQUIRE(graphics.size() == 2U);
     CHECK_EQ(*graphics[0].stroke->width, 0.12);
     CHECK(*graphics[0].stroke->type == kicad::StrokeType::Solid);
@@ -307,7 +307,7 @@ TEST_CASE("footprint: legacy placement and net references without a board") {
     const std::string zone = R"((zone (net 3) (layer "F.Cu") (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1)))))";
     const auto coded = kicad::Footprint::parse(footprint(zone, "20240101"));
     REQUIRE_OK(coded);
-    const auto zones = all_of<kicad::board::Zone>(coded->items());
+    const auto zones = all_of<kicad::board::ZoneItem>(coded->items());
     REQUIRE(zones.size() == 1U);
     CHECK_EQ(*zones[0].net->_legacy.code, std::int64_t{3});
     CHECK(zones[0].net->name.empty());
@@ -320,7 +320,7 @@ TEST_CASE("footprint: legacy placement and net references without a board") {
     REQUIRE(!instance);
     CHECK(instance.error().code == ErrorCode::ConversionRefused);
     // In a current file (net 3) is a name.
-    CHECK_EQ(all_of<kicad::board::Zone>(kicad::Footprint::parse(footprint(zone))->items()).at(0).net->name, std::string("3"));
+    CHECK_EQ(all_of<kicad::board::ZoneItem>(kicad::Footprint::parse(footprint(zone))->items()).at(0).net->name, std::string("3"));
     auto lenient = kicad::Footprint::parse(footprint(zone, "20240101"), lenientRead);
     REQUIRE_OK(lenient);
     CHECK(lenient->diagnostics.empty());  // nothing is wrong with the input
@@ -409,7 +409,7 @@ TEST_CASE("footprint: a missing version means 20201115") {
     REQUIRE_OK(file);
     CHECK(!file->version());                      // absent stays absent in the model
     CHECK_EQ(*file->tags(), std::string("a|b"));  // '|' is an atom character before 20240706
-    const auto lines = all_of<kicad::board::Graphic>(file->items());
+    const auto lines = all_of<kicad::board::GraphicItem>(file->items());
     REQUIRE(lines.size() == 1U);
     CHECK_EQ(*lines[0].stroke->width, 0.1);  // legacy width, before 20211229
     const auto text = file->serialize();
@@ -443,7 +443,7 @@ TEST_CASE("footprint: cached fills map arc records too") {
         (filled_polygon (layer "F.Cu") (pts (xy 6 5) (arc (start 6 5) (mid 5 6) (end 4 5))))))",
                                                         "20250101"));
     REQUIRE_OK(file);
-    const auto zone = all_of<kicad::board::Zone>(file->items()).at(0);
+    const auto zone = all_of<kicad::board::ZoneItem>(file->items()).at(0);
     CHECK((std::get<kicad::PathArc>(zone.filledPolygons.at(0).points.at(1)) == kicad::PathArc{{0, -1}, {1, 0}, {0, 1}}));
     // Written in the footprint's own frame: a footprint file has no placement.
     const auto text = file->serialize(keepInstance);
@@ -570,7 +570,7 @@ TEST_CASE("footprint: versions") {
     const auto old = kicad::Footprint::parse(R"((module "Old" (layer F.Cu)
         (fp_arc (start 0 0) (end 1 0) (angle 90) (layer F.SilkS) (width 0.1))))");
     REQUIRE_OK(old);
-    CHECK((*all_of<kicad::board::Graphic>(old->items()).at(0).end == kicad::Point2d{0, 1}));
+    CHECK((*all_of<kicad::board::GraphicItem>(old->items()).at(0).end == kicad::Point2d{0, 1}));
 
     // The transform milestone is read, but writing it is a downgrade.
     const auto newer =
@@ -592,7 +592,7 @@ TEST_CASE("footprint: versions") {
     // accepted with `id` as its identity.
     const auto early = kicad::Footprint::parse(R"((footprint "X" (group "g" (id "1") (members))))");
     REQUIRE_OK(early);
-    CHECK_EQ(*all_of<kicad::Group>(early->items()).at(0).uuid, kicad::Uuid("1"));
+    CHECK_EQ(*all_of<kicad::GroupItem>(early->items()).at(0).uuid, kicad::Uuid("1"));
 
     // The item name cannot contain a colon after the library separator.
     auto colon = kicad::Footprint("Lib:Bad:Name");
@@ -607,7 +607,7 @@ TEST_CASE("footprint: board footprints share the new members") {
             (duplicate_pad_numbers_are_jumpers yes) (jumper_pad_groups ("1" "2"))
             (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (property pad_prop_testpoint)))))");
     REQUIRE_OK(board);
-    const auto footprints = all_of<kicad::board::FootprintInstance>(board->items());
+    const auto footprints = all_of<kicad::board::FootprintInstanceItem>(board->items());
     REQUIRE(footprints.size() == 1U);
     CHECK(((footprints[0].footprint.jumperPadGroups)[0] == kicad::StringList{"1", "2"}));
     const auto text = board->serialize();

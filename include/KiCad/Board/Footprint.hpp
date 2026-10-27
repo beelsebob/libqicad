@@ -8,17 +8,17 @@
 #include <variant>
 #include <vector>
 
-#include "KiCad/Board/Dimension.hpp"
+#include "KiCad/Board/DimensionItem.hpp"
 #include "KiCad/Board/FootprintText.hpp"
 #include "KiCad/Board/FootprintVariant.hpp"
-#include "KiCad/Board/Graphic.hpp"
-#include "KiCad/Board/Image.hpp"
+#include "KiCad/Board/GraphicItem.hpp"
+#include "KiCad/Board/ImageItem.hpp"
 #include "KiCad/Board/Model3D.hpp"
 #include "KiCad/Board/Pad.hpp"
-#include "KiCad/Board/ReferencePoint.hpp"
-#include "KiCad/Board/Table.hpp"
-#include "KiCad/Board/Text.hpp"
-#include "KiCad/Board/Zone.hpp"
+#include "KiCad/Board/ReferencePointItem.hpp"
+#include "KiCad/Board/TableItem.hpp"
+#include "KiCad/Board/TextItem.hpp"
+#include "KiCad/Board/ZoneItem.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
 #include "KiCad/EmbeddedFiles.hpp"
@@ -47,7 +47,7 @@ namespace kicad::board {
 
     /// A child of a footprint: typed, or kept as it is (comments, and forms whose
     /// layout the specification does not give: barcodes, constraints, ...).
-    using FootprintItem = std::variant<FootprintProperty, FootprintText, Graphic, TextBoxItem, Table, Image, Dimension, Pad, Zone, Group, Model3D, ExtrudedBody,
-                                       FootprintVariant, ReferencePoint, Comment, Unrecognized>;
+    using FootprintItem = std::variant<FootprintProperty, FootprintText, GraphicItem, TextBoxItem, TableItem, ImageItem, DimensionItem, Pad, ZoneItem, GroupItem, Model3D, ExtrudedBody,
+                                       FootprintVariant, ReferencePointItem, Comment, Unrecognized>;
 
 }  // namespace kicad::board

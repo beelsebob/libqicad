@@ -45,7 +45,7 @@ namespace kicad::customRules {
     /// and only it is kept.
     /// Comments before a constraint belong to that constraint; other comments in
     /// the rule are kept in `extra`.
-    struct Rule {
+    struct RuleItem {
         std::string name;
         std::optional<std::string> condition;
         std::optional<LayerSelector> layer;
@@ -54,24 +54,24 @@ namespace kicad::customRules {
         std::vector<Constraint> constraints;
         Extra extra;
 
-        friend bool operator==(const Rule&, const Rule&) = default;
+        friend bool operator==(const RuleItem&, const RuleItem&) = default;
     };
 
     /// A rule that uses project text variables (`${NAME}`; the `${Class:name}`
     /// component-class selector does not count).  KiCad expands them before it
     /// parses the rules, so the rule cannot be validated without them: it is kept
     /// exactly as written and written back unchanged.
-    struct UnexpandedRule {
+    struct UnexpandedRuleItem {
         Unrecognized rule;
         /// The variable names, in order of first use.
         std::vector<std::string> variables;
 
-        friend bool operator==(const UnexpandedRule&, const UnexpandedRule&) = default;
+        friend bool operator==(const UnexpandedRuleItem&, const UnexpandedRuleItem&) = default;
     };
 
     /// A rule, a rule kept unexpanded, or a node kept as it is: a comment, or
     /// (when read leniently) a top-level form or rule that could not be
     /// interpreted.
-    using Item = std::variant<Rule, UnexpandedRule, Comment, Unrecognized>;
+    using Item = std::variant<RuleItem, UnexpandedRuleItem, Comment, Unrecognized>;
 
 }  // namespace kicad::customRules

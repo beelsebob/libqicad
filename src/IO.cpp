@@ -456,7 +456,7 @@ namespace kicad {
             }
             std::size_t index = 0;
             for (const auto& item : board.items()) {
-                if (const auto* f = std::get_if<board::FootprintInstance>(&item)) {
+                if (const auto* f = std::get_if<board::FootprintInstanceItem>(&item)) {
                     if (f->footprint.version && *f->footprint.version > board::versions::current) {
                         return std::unexpected(newer(*f->footprint.version, "kicad_pcb/footprint[" + std::to_string(index) + "]/version"));
                     }

@@ -4,10 +4,13 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <initializer_list>
 #include <numbers>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -38,6 +41,15 @@ namespace kicad {
             void add(const Box2d& box) {
                 add(box.min());
                 add(box.max());
+            }
+
+            /// Adds `box`, or passes on its error.
+            [[nodiscard]] Result<void> add(const Result<Box2d>& box) {
+                if (!box) {
+                    return std::unexpected(box.error());
+                }
+                add(*box);
+                return {};
             }
 
             /// The box, with start the smaller corner, or the empty box at
@@ -242,10 +254,12 @@ namespace kicad {
 
         /// A table's cells, widened by half its external border's stroke.
         template <class Table>
-        Box2d tableBox(const Table& table) {
+        Result<Box2d> tableBox(const Table& table, const Environment& environment) {
             Bounds bounds;
             for (const auto& cell : table.cells) {
-                bounds.add(cell.boundingBox());
+                if (auto added = bounds.add(cell.boundingBox(environment)); !added) {
+                    return std::unexpected(added.error());
+                }
             }
             double margin = 0.0;
             if (table.border && table.border->external.value_or(true)) {
@@ -353,11 +367,424 @@ namespace kicad {
             return out;
         }
 
+        // Hit testing.  A point hits a stroke when it lies within half the
+        // stroke's width of the line (ends rounded), and hits an area when it
+        // lies inside; items whose shape is not traced exactly here are hit
+        // anywhere in their bounding box.
+
+        /// Whether `point` lies within `reach` of the segment from `a` to `b`.
+        bool nearSegment(const Point2d& point, const Point2d& a, const Point2d& b, double reach) {
+            const Vector2d d = b - a;
+            const double length2 = d.x() * d.x() + d.y() * d.y();
+            double t = 0.0;
+            if (length2 > 0.0) {
+                const Vector2d v = point - a;
+                t = std::clamp((v.x() * d.x() + v.y() * d.y()) / length2, 0.0, 1.0);
+            }
+            return (point - (a + d * t)).magnitude() <= reach;
+        }
+
+        /// Whether `point` lies within `reach` of the circular arc from `start`
+        /// through `mid` to `end` (the segment through them when they are on a line).
+        bool nearArc(const Point2d& point, const Point2d& start, const Point2d& mid, const Point2d& end, double reach) {
+            if ((point - start).magnitude() <= reach || (point - end).magnitude() <= reach) {
+                return true;
+            }
+            const Vector2d b = mid - start;
+            const Vector2d c = end - start;
+            const double d = 2.0 * (b.x() * c.y() - b.y() * c.x());
+            if (d == 0.0) {
+                return nearSegment(point, start, end, reach) || nearSegment(point, start, mid, reach);
+            }
+            const double bb = b.x() * b.x() + b.y() * b.y();
+            const double cc = c.x() * c.x() + c.y() * c.y();
+            const Point2d center = start + Vector2d{(c.y() * bb - b.y() * cc) / d, (b.x() * cc - c.x() * bb) / d};
+            const double radius = (start - center).magnitude();
+            if (std::abs((point - center).magnitude() - radius) > reach) {
+                return false;
+            }
+            const auto angleOf = [&](const Point2d& p) { return std::atan2(p.y() - center.y(), p.x() - center.x()); };
+            const double a0 = angleOf(start);
+            const double sweep = normalised(angleOf(end) - a0);
+            const bool increasing = normalised(angleOf(mid) - a0) <= sweep;
+            const double theta = angleOf(point);
+            return increasing ? normalised(theta - a0) <= sweep : normalised(a0 - theta) <= 2.0 * std::numbers::pi - sweep;
+        }
+
+        /// Whether `point` lies within `reach` of the lines and arcs of a `pts`
+        /// list, joined back to its start when `closed`.
+        bool nearPath(const Point2d& point, const std::vector<PathElement>& path, double reach, bool closed) {
+            std::optional<Point2d> first;
+            std::optional<Point2d> last;
+            const auto join = [&](const Point2d& next) {
+                const bool hit = last && nearSegment(point, *last, next, reach);
+                if (!first) {
+                    first = next;
+                }
+                return hit;
+            };
+            for (const auto& element : path) {
+                if (const auto* p = std::get_if<Point2d>(&element)) {
+                    if (join(*p) || (!last && (point - *p).magnitude() <= reach)) {
+                        return true;
+                    }
+                    last = *p;
+                } else if (const auto* arc = std::get_if<PathArc>(&element)) {
+                    if (join(arc->start) || nearArc(point, arc->start, arc->mid, arc->end, reach)) {
+                        return true;
+                    }
+                    last = arc->end;
+                }
+            }
+            return closed && first && last && nearSegment(point, *last, *first, reach);
+        }
+
+        /// Whether `point` lies inside the closed outline through the points
+        /// of a `pts` list (arcs taken as chords), by the even-odd rule.
+        bool insidePath(const Point2d& point, const std::vector<PathElement>& path) {
+            std::vector<Point2d> corners;
+            for (const auto& element : path) {
+                if (const auto* p = std::get_if<Point2d>(&element)) {
+                    corners.push_back(*p);
+                } else if (const auto* arc = std::get_if<PathArc>(&element)) {
+                    corners.insert(corners.end(), {arc->start, arc->mid, arc->end});
+                }
+            }
+            bool inside = false;
+            for (std::size_t i = 0, j = corners.size() - 1; i < corners.size(); j = i++) {
+                const Point2d& a = corners[i];
+                const Point2d& b = corners[j];
+                if ((a.y() > point.y()) != (b.y() > point.y()) && point.x() < (b.x() - a.x()) * (point.y() - a.y()) / (b.y() - a.y()) + a.x()) {
+                    inside = !inside;
+                }
+            }
+            return inside;
+        }
+
+        /// Whether `point` lies within `reach` of the circular `arc`.
+        bool nearCircularArc(const Point2d& point, const geometry::Arc2d& arc, double reach) {
+            return nearArc(point, arc.startPoint(), arc.midPoint(), arc.endPoint(), reach);
+        }
+
+        /// The distance from `point` to the curve `at(t)` for t from `from` to
+        /// `to`: the nearest of evenly spaced samples, then narrowed down
+        /// between that sample's neighbours.
+        template <class At>
+        double distanceToCurve(const Point2d& point, At at, double from, double to) {
+            constexpr int samples = 64;
+            const double step = (to - from) / samples;
+            const auto distance = [&](double t) { return (at(t) - point).magnitude(); };
+            int nearest = 0;
+            for (int i = 1; i <= samples; ++i) {
+                if (distance(from + i * step) < distance(from + nearest * step)) {
+                    nearest = i;
+                }
+            }
+            double low = from + std::max(nearest - 1, 0) * step;
+            double high = from + std::min(nearest + 1, samples) * step;
+            for (int i = 0; i < 60; ++i) {
+                const double a = low + (high - low) / 3.0;
+                const double b = high - (high - low) / 3.0;
+                if (distance(a) < distance(b)) {
+                    high = b;
+                } else {
+                    low = a;
+                }
+            }
+            return std::min(distance((low + high) / 2.0), distance(from + nearest * step));
+        }
+
+        bool nearEllipseArc(const Point2d& point, const geometry::EllipseArc2d& arc, double reach) {
+            const double from = arc.start.radians();
+            return distanceToCurve(point, [&](double t) { return arc.pointAt(geometry::Angled::radians(t)); }, from, from + arc.sweep.radians()) <= reach;
+        }
+
+        bool nearBezier(const Point2d& point, const geometry::Bezier2d& curve, double reach) {
+            return distanceToCurve(point, [&](double t) { return curve.pointAt(t); }, 0.0, 1.0) <= reach;
+        }
+
+        /// Whether `point` lies on or inside `ellipse`.
+        bool insideEllipse(const Point2d& point, const geometry::Ellipse2d& ellipse) {
+            const Vector2d offset = point - ellipse.center;
+            const double c = ellipse.rotation.cos();
+            const double s = ellipse.rotation.sin();
+            const double along = offset.x() * c + offset.y() * s;
+            const double across = offset.y() * c - offset.x() * s;
+            const double a = ellipse.radii.x();
+            const double b = ellipse.radii.y();
+            return along * along * b * b + across * across * a * a <= a * a * b * b;
+        }
+
+        /// Whether `point` lies on the same side of the line through `start`
+        /// and `end` as `side`, or on that line: the part of a filled arc its
+        /// chord closes off.
+        bool besideChord(const Point2d& point, const Point2d& start, const Point2d& end, const Point2d& side) {
+            const auto cross = [&](const Point2d& p) { return (end - start).x() * (p - start).y() - (end - start).y() * (p - start).x(); };
+            return cross(point) * cross(side) >= 0.0;
+        }
+
+        /// Whether `point` lies within `reach` of an edge of `shape`, each loop
+        /// joined back to its start when `closed`.
+        bool nearEdges(const Point2d& point, const geometry::BRep2d& shape, double reach, bool closed = false) {
+            for (const auto& loop : shape.loops) {
+                for (const auto& edge : loop.edges) {
+                    const bool hit = std::visit(
+                        [&](const auto& e) {
+                            using T = std::decay_t<decltype(e)>;
+                            if constexpr (std::is_same_v<T, geometry::Line2d>) {
+                                return nearSegment(point, e.start, e.end, reach);
+                            } else if constexpr (std::is_same_v<T, geometry::Arc2d>) {
+                                return nearCircularArc(point, e, reach);
+                            } else if constexpr (std::is_same_v<T, geometry::EllipseArc2d>) {
+                                return nearEllipseArc(point, e, reach);
+                            } else {
+                                return nearBezier(point, e, reach);
+                            }
+                        },
+                        edge);
+                    if (hit) {
+                        return true;
+                    }
+                }
+                if (closed && !loop.edges.empty() &&
+                    nearSegment(point, geometry::BRep2d::endPoint(loop.edges.back()), geometry::BRep2d::startPoint(loop.edges.front()), reach)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// Whether `point` lies inside `shape`, each loop closed, by the
+        /// even-odd rule.  Lines are followed exactly and curved edges through
+        /// evenly spaced points along them.
+        bool insideEdges(const Point2d& point, const geometry::BRep2d& shape) {
+            constexpr int samples = 64;
+            bool inside = false;
+            for (const auto& loop : shape.loops) {
+                std::vector<Point2d> corners;
+                for (const auto& edge : loop.edges) {
+                    std::visit(
+                        [&](const auto& e) {
+                            using T = std::decay_t<decltype(e)>;
+                            if constexpr (std::is_same_v<T, geometry::Line2d>) {
+                                corners.push_back(e.start);
+                            } else if constexpr (std::is_same_v<T, geometry::Bezier2d>) {
+                                for (int i = 0; i < samples; ++i) {
+                                    corners.push_back(e.pointAt(static_cast<double>(i) / samples));
+                                }
+                            } else {
+                                for (int i = 0; i < samples; ++i) {
+                                    corners.push_back(e.pointAt(e.start + e.sweep * (static_cast<double>(i) / samples)));
+                                }
+                            }
+                        },
+                        edge);
+                }
+                for (std::size_t i = 0, j = corners.size() - 1; i < corners.size(); j = i++) {
+                    const Point2d& a = corners[i];
+                    const Point2d& b = corners[j];
+                    if ((a.y() > point.y()) != (b.y() > point.y()) && point.x() < (b.x() - a.x()) * (point.y() - a.y()) / (b.y() - a.y()) + a.x()) {
+                        inside = !inside;
+                    }
+                }
+            }
+            return inside;
+        }
+
+        /// Whether `point` lies within `reach` of the outline of `shape`, or
+        /// anywhere inside it when `filled`.  A filled arc or elliptical arc
+        /// is the part of its circle or ellipse its chord closes off, and a
+        /// filled path is closed back to its start.
+        bool hitsShape(const Point2d& point, const schematic::GraphicShape& shape, double reach, bool filled) {
+            return std::visit(
+                [&](const auto& s) {
+                    using T = std::decay_t<decltype(s)>;
+                    if constexpr (std::is_same_v<T, geometry::BRep2d>) {
+                        return (filled && insideEdges(point, s)) || nearEdges(point, s, reach, filled);
+                    } else if constexpr (std::is_same_v<T, geometry::Arc2d>) {
+                        return (filled && (point - s.center).magnitude() <= s.radius && besideChord(point, s.startPoint(), s.endPoint(), s.midPoint())) ||
+                               nearCircularArc(point, s, reach);
+                    } else if constexpr (std::is_same_v<T, geometry::Circle2d>) {
+                        const double distance = (point - s.center).magnitude();
+                        return (filled && distance <= s.radius) || std::abs(distance - s.radius) <= reach;
+                    } else if constexpr (std::is_same_v<T, geometry::Box2d>) {
+                        const Point2d low = s.min();
+                        const Point2d high = s.max();
+                        const Point2d corners[] = {low, {high.x(), low.y()}, high, {low.x(), high.y()}};
+                        return (filled && s.contains(point)) || std::ranges::any_of(std::views::iota(0, 4), [&](int i) {
+                                   return nearSegment(point, corners[i], corners[(i + 1) % 4], reach);
+                               });
+                    } else if constexpr (std::is_same_v<T, geometry::RoundBox2d>) {
+                        return (filled && s.contains(point)) || nearEdges(point, s.brep(), reach);
+                    } else if constexpr (std::is_same_v<T, geometry::Bezier2d>) {
+                        return nearBezier(point, s, reach);
+                    } else if constexpr (std::is_same_v<T, geometry::Ellipse2d>) {
+                        const geometry::EllipseArc2d whole{s.center, s.radii, s.rotation, {}, geometry::Angled::degrees(360.0)};
+                        return (filled && insideEllipse(point, s)) || nearEllipseArc(point, whole, reach);
+                    } else {
+                        return (filled && insideEllipse(point, s.ellipse()) &&
+                                besideChord(point, s.startPoint(), s.endPoint(), s.pointAt(s.start + s.sweep / 2.0))) ||
+                               nearEllipseArc(point, s, reach);
+                    }
+                },
+                shape);
+        }
+
+        /// The shape of a board graphic as the geometry a schematic graphic
+        /// holds, taking a missing point as the origin, or nothing for a
+        /// polygon, which is hit through its `pts`.
+        std::optional<schematic::GraphicShape> boardShape(const board::GraphicItem& item) {
+            const Point2d origin;
+            const Point2d start = item.start.value_or(origin);
+            const Point2d end = item.end.value_or(origin);
+            switch (item.shape) {
+                case board::GraphicShape::Line:
+                    return geometry::BRep2d{{{{geometry::Line2d{start, end}}}}};
+                case board::GraphicShape::Rectangle:
+                    if (item.radius && *item.radius > 0.0) {
+                        return geometry::RoundBox2d{{start, end}, *item.radius};
+                    }
+                    return Box2d{start, end};
+                case board::GraphicShape::Circle: {
+                    const Point2d center = item.center.value_or(origin);
+                    return geometry::Circle2d{center, (item.end.value_or(center) - center).magnitude()};
+                }
+                case board::GraphicShape::Arc:
+                case board::GraphicShape::Polygon:
+                    return std::nullopt;
+                case board::GraphicShape::Curve: {
+                    const auto points = pathPoints(item.points);
+                    if (points.size() != 4) {
+                        return std::nullopt;
+                    }
+                    return geometry::Bezier2d{points[0], points[1], points[2], points[3]};
+                }
+                case board::GraphicShape::Ellipse:
+                case board::GraphicShape::EllipseArc:
+                    break;
+            }
+            const geometry::Ellipse2d ellipse{item.center.value_or(origin), {item.majorRadius.value_or(0.0), item.minorRadius.value_or(0.0)},
+                                              item.rotationAngle.value_or(geometry::Angled{})};
+            if (item.shape == board::GraphicShape::Ellipse) {
+                return ellipse;
+            }
+            // As addEllipse() sweeps it: forward from start to end, the whole
+            // ellipse when they differ by a whole number of turns.
+            const geometry::Angled from = item.startAngle.value_or(geometry::Angled{});
+            const geometry::Angled to = item.endAngle.value_or(geometry::Angled{});
+            double sweep = normalised(to.radians() - from.radians());
+            if (sweep == 0.0 && to.radians() != from.radians()) {
+                sweep = 2.0 * std::numbers::pi;
+            }
+            return geometry::EllipseArc2d{ellipse.center, ellipse.radii, ellipse.rotation, from, geometry::Angled::radians(sweep)};
+        }
+
+        /// `point` taken back through `matrix`, into the frame it places, or
+        /// nothing when the matrix flattens the plane and has no inverse.
+        std::optional<Point2d> localPoint(const Matrix3x3d& matrix, const Point2d& point) {
+            const auto inverse = matrix.inverse();
+            if (!inverse) {
+                return std::nullopt;
+            }
+            return geometry::transformPoint(*inverse, point);
+        }
+
+        /// The closed outline through `corners`.
+        geometry::BRep2d closedOutline(std::initializer_list<Point2d> corners) {
+            geometry::BRep2d::Loop loop;
+            for (auto a = corners.begin(); a != corners.end(); ++a) {
+                loop.edges.emplace_back(geometry::Line2d{*a, a + 1 == corners.end() ? *corners.begin() : *(a + 1)});
+            }
+            return geometry::BRep2d{{loop}};
+        }
+
+        /// The frame a sheet pin's prototype shape is drawn in: the pin
+        /// text's placement, scaled by its height (see Stylesheet::sheetPins).
+        Matrix3x3d sheetPinFrame(const schematic::SheetPin& pin) {
+            return pin.text.placement.matrix() * geometry::scaleMatrix<2>(pin.text.font.height.value_or(0.0));
+        }
+
+        /// The prototype graphics of `pin`'s shape, or none.
+        const std::vector<schematic::GraphicItem>* sheetPinPrototypes(const schematic::SheetPin& pin, const Environment& environment) {
+            const auto found = environment.stylesheet.sheetPins.find(pin.shape);
+            return found == environment.stylesheet.sheetPins.end() ? nullptr : &found->second;
+        }
+
+        /// The members a pad and each layer of its padstack shape themselves
+        /// with.
+        struct PadOutline {
+            board::PadShape shape;
+            Vector2d size;
+            Point2d offset;
+            double roundrectRratio;
+            double chamferRatio;
+            board::ChamferCorners chamfer;
+            Vector2d rectangleDelta;
+            const std::vector<board::PadPrimitive>* primitives;
+        };
+
+        /// Whether `point`, in the pad's own frame, lies on `pad`.
+        ///
+        /// The format describes these members' layout but not their meaning,
+        /// so these are this library's readings: a rounded rectangle's corners
+        /// are rounded to `roundrectRratio` times its smaller side; a chamfer
+        /// cuts each corner named by `chamfer` back `chamferRatio` times the
+        /// smaller side along both edges; a trapezoid's side at -y is
+        /// `rectangleDelta.y()` wider than `size.x()` and its side at +y that
+        /// much narrower, and its side at -x is `rectangleDelta.x()` taller
+        /// than `size.y()` and its side at +x that much shorter; and a custom
+        /// pad is its primitives and the rectangle of its size.
+        bool onPad(const Point2d& point, const PadOutline& pad, const Environment& environment) {
+            const Vector2d p = point - pad.offset;
+            const Vector2d half = pad.size / 2.0;
+            const double smaller = std::min(pad.size.x(), pad.size.y());
+            const Box2d box{half * -1.0, half};
+            switch (pad.shape) {
+                case board::PadShape::Circle:
+                    return p.magnitude() <= half.x();
+                case board::PadShape::Oval:
+                    return geometry::RoundBox2d{box, smaller / 2.0}.contains(p);
+                case board::PadShape::Trapezoid: {
+                    const Vector2d d = pad.rectangleDelta / 2.0;
+                    const auto outline = closedOutline({{-half.x() - d.y(), -half.y() - d.x()},
+                                                        {half.x() + d.y(), -half.y() + d.x()},
+                                                        {half.x() - d.y(), half.y() - d.x()},
+                                                        {-half.x() + d.y(), half.y() + d.x()}});
+                    return insideEdges(p, outline) || nearEdges(p, outline, 0.0, true);
+                }
+                case board::PadShape::Custom:
+                    return box.contains(p) || std::ranges::any_of(*pad.primitives, [&](const auto& primitive) {
+                               const auto* graphic = std::get_if<board::GraphicItem>(&primitive);
+                               return graphic && graphic->hitTest(environment, p);
+                           });
+                case board::PadShape::Rectangle:
+                case board::PadShape::RoundRectangle:
+                    break;
+            }
+            const double radius = pad.shape == board::PadShape::RoundRectangle ? std::clamp(pad.roundrectRratio, 0.0, 0.5) * smaller : 0.0;
+            if (!geometry::RoundBox2d{box, radius}.contains(p)) {
+                return false;
+            }
+            const double cut = std::clamp(pad.chamferRatio, 0.0, 0.5) * smaller;
+            const auto cutAway = [&](bool chamfered, double sx, double sy) {
+                return chamfered && cut > 0.0 && sx * p.x() + sy * p.y() > half.x() + half.y() - cut;
+            };
+            // y grows downward, so the top corners are at -y.
+            return !(cutAway(pad.chamfer.topLeft, -1, -1) || cutAway(pad.chamfer.topRight, 1, -1) || cutAway(pad.chamfer.bottomLeft, -1, 1) ||
+                     cutAway(pad.chamfer.bottomRight, 1, 1));
+        }
+
+        /// Whether `point` lies in `item`'s bounding box (never, when it has none).
+        bool inBoundingBox(const Item& item, const Environment& environment, const Point2d& point) {
+            const auto box = item.boundingBox(environment);
+            return box && box->contains(point);
+        }
+
     }  // namespace
 
     // --- Board ------------------------------------------------------------------
 
-    Box2d board::Graphic::boundingBox() const {
+    Result<Box2d> board::GraphicItem::boundingBox(const Environment&) const {
         const Point2d origin;
         Bounds bounds;
         switch (shape) {
@@ -390,17 +817,17 @@ namespace kicad {
         return widened(bounds.box(), halfWidth(stroke));
     }
 
-    Result<Box2d> board::TextItem::boundingBox(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
-        return text.measure(fontPaths, useSystemFonts);
+    Result<Box2d> board::TextItem::boundingBox(const Environment& environment) const {
+        return text.measure(environment.fontPaths, environment.useSystemFonts);
     }
 
-    Result<std::vector<geometry::Polygon2d>> board::TextItem::polygons(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
-        return text.polygons(fontPaths, useSystemFonts);
+    Result<std::vector<geometry::Polygon2d>> board::TextItem::polygons(const Environment& environment) const {
+        return text.polygons(environment.fontPaths, environment.useSystemFonts);
     }
 
-    Box2d board::TextBoxItem::boundingBox() const { return widened(frameBox(*this), border.value_or(true) ? halfWidth(stroke) : 0.0); }
+    Result<Box2d> board::TextBoxItem::boundingBox(const Environment&) const { return widened(frameBox(*this), border.value_or(true) ? halfWidth(stroke) : 0.0); }
 
-    Result<std::vector<geometry::Polygon2d>> board::TextBoxItem::polygons(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
+    Result<std::vector<geometry::Polygon2d>> board::TextBoxItem::polygons(const Environment& environment) const {
         // The frame in the text's own axes: its corners turned back about the placement.
         const auto inverse = text.placement.matrix().inverse();
         Bounds frame;
@@ -411,36 +838,36 @@ namespace kicad {
         for (const auto& corner : corners) {
             frame.add(geometry::transformPoint(inverse.value_or(Matrix3x3d::identity()), corner));
         }
-        return framedText(text, frame.box(), text.placement, margins).polygons(fontPaths, useSystemFonts);
+        return framedText(text, frame.box(), text.placement, margins).polygons(environment.fontPaths, environment.useSystemFonts);
     }
 
-    Box2d board::TableCell::boundingBox() const { return frameBox(*this); }
+    Result<Box2d> board::TableCell::boundingBox(const Environment&) const { return frameBox(*this); }
 
-    Box2d board::Table::boundingBox() const {
-        return tableBox(*this);
+    Result<Box2d> board::TableItem::boundingBox(const Environment& environment) const {
+        return tableBox(*this, environment);
     }
 
-    Result<Box2d> board::Image::boundingBox() const { return imageBox(data, at.value_or(Point2d{}), scale.value_or(1.0)); }
+    Result<Box2d> board::ImageItem::boundingBox(const Environment&) const { return imageBox(data, at.value_or(Point2d{}), scale.value_or(1.0)); }
 
-    Box2d board::Target::boundingBox() const {
+    Result<Box2d> board::TargetItem::boundingBox(const Environment&) const {
         return widened(square(at.value_or(Point2d{}), size.value_or(0.0)), std::max(width.value_or(0.0), 0.0) / 2.0);
     }
 
-    Box2d board::Segment::boundingBox() const {
+    Result<Box2d> board::SegmentItem::boundingBox(const Environment&) const {
         return widened(Box2d{start, end}, std::max(width.value_or(0.0), 0.0) / 2.0);
     }
 
-    Box2d board::TrackArc::boundingBox() const {
+    Result<Box2d> board::TrackArcItem::boundingBox(const Environment&) const {
         Bounds bounds;
         addArc(bounds, start, mid, end);
         return widened(bounds.box(), std::max(width.value_or(0.0), 0.0) / 2.0);
     }
 
-    Box2d board::Via::boundingBox() const { return square(at, size.value_or(0.0)); }
+    Result<Box2d> board::ViaItem::boundingBox(const Environment&) const { return square(at, size.value_or(0.0)); }
 
-    Box2d board::ReferencePoint::boundingBox() const { return square(at, size.value_or(0.0)); }
+    Result<Box2d> board::ReferencePointItem::boundingBox(const Environment&) const { return square(at, size.value_or(0.0)); }
 
-    Box2d board::Zone::boundingBox() const {
+    Result<Box2d> board::ZoneItem::boundingBox(const Environment&) const {
         Bounds bounds;
         for (const auto& polygon : polygons) {
             addPath(bounds, polygon.points);
@@ -448,7 +875,7 @@ namespace kicad {
         return bounds.box();
     }
 
-    Box2d board::Pad::boundingBox() const {
+    Result<Box2d> board::Pad::boundingBox(const Environment& environment) const {
         Bounds local;
         Vector2d half = size.value_or(Vector2d{}) / 2.0;
         if (shape == PadShape::Trapezoid && rectangleDelta) {
@@ -462,27 +889,31 @@ namespace kicad {
                     local.add(Box2d{offset - *layer.size / 2.0, offset + *layer.size / 2.0});
                 }
                 for (const auto& primitive : layer.primitives) {
-                    if (const auto* graphic = std::get_if<Graphic>(&primitive)) {
-                        local.add(graphic->boundingBox());
+                    if (const auto* graphic = std::get_if<GraphicItem>(&primitive)) {
+                        if (auto added = local.add(graphic->boundingBox(environment)); !added) {
+                            return std::unexpected(added.error());
+                        }
                     }
                 }
             }
         }
         for (const auto& primitive : primitives) {
-            if (const auto* graphic = std::get_if<Graphic>(&primitive)) {
-                local.add(graphic->boundingBox());
+            if (const auto* graphic = std::get_if<GraphicItem>(&primitive)) {
+                if (auto added = local.add(graphic->boundingBox(environment)); !added) {
+                    return std::unexpected(added.error());
+                }
             }
         }
         return local.box().transformed(at.value_or(geometry::RigidTransform{}).matrix());
     }
 
-    Result<Box2d> board::FootprintInstance::boundingBox(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
+    Result<Box2d> board::FootprintInstanceItem::boundingBox(const Environment& environment) const {
         Bounds local;
         const auto addText = [&](const kicad::Text& text) -> Result<void> {
             if (text.hidden.value_or(false)) {
                 return {};
             }
-            const auto box = text.measure(fontPaths, useSystemFonts);
+            const auto box = text.measure(environment.fontPaths, environment.useSystemFonts);
             if (!box) {
                 return std::unexpected(box.error());
             }
@@ -496,9 +927,9 @@ namespace kicad {
                     using Child = std::decay_t<decltype(child)>;
                     if constexpr (std::is_same_v<Child, FootprintText> || std::is_same_v<Child, FootprintProperty>) {
                         added = addText(child.attributes.text);
-                    } else if constexpr (std::is_same_v<Child, Graphic> || std::is_same_v<Child, TextBoxItem> || std::is_same_v<Child, Table> ||
-                                         std::is_same_v<Child, Pad> || std::is_same_v<Child, Zone> || std::is_same_v<Child, ReferencePoint>) {
-                        local.add(child.boundingBox());
+                    } else if constexpr (std::is_same_v<Child, GraphicItem> || std::is_same_v<Child, TextBoxItem> || std::is_same_v<Child, TableItem> ||
+                                         std::is_same_v<Child, Pad> || std::is_same_v<Child, ZoneItem> || std::is_same_v<Child, ReferencePointItem>) {
+                        added = local.add(child.boundingBox(environment));
                     }
                 },
                 item);
@@ -520,81 +951,260 @@ namespace kicad {
 
     // --- Schematic --------------------------------------------------------------
 
-    Box2d schematic::Graphic::boundingBox() const {
-        const Point2d origin;
-        Bounds bounds;
-        switch (shape) {
-            case Shape::Polyline:
-                addPath(bounds, points);
-                break;
-            case Shape::Arc:
-                addArc(bounds, start.value_or(origin), mid.value_or(origin), end.value_or(origin));
-                break;
-            case Shape::Circle: {
-                const Point2d c = center.value_or(origin);
-                const double r = std::abs(radius.value_or(0.0));
-                bounds.add(c - r);
-                bounds.add(c + r);
-                break;
-            }
-            case Shape::Rectangle:
-                bounds.add(start.value_or(origin));
-                bounds.add(end.value_or(origin));
-                break;
-            case Shape::Bezier:
-                addCurve(bounds, points);
-                break;
-            case Shape::Ellipse:
-            case Shape::EllipseArc:
-                addEllipse(bounds, *this, shape == Shape::EllipseArc);
-                break;
-        }
-        return widened(bounds.box(), halfWidth(stroke));
+    Result<Box2d> schematic::GraphicItem::boundingBox(const Environment&) const {
+        const Box2d box = std::visit([](const auto& s) { return Box2d{s.boundingBox()}; }, shape);
+        return widened(box, halfWidth(stroke));
     }
 
-    Result<Box2d> schematic::TextItem::boundingBox(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
-        return text.measure(fontPaths, useSystemFonts);
+    Result<Box2d> schematic::TextItem::boundingBox(const Environment& environment) const {
+        return text.measure(environment.fontPaths, environment.useSystemFonts);
     }
 
-    Result<std::vector<geometry::Polygon2d>> schematic::TextItem::polygons(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
-        return text.polygons(fontPaths, useSystemFonts);
+    Result<std::vector<geometry::Polygon2d>> schematic::TextItem::polygons(const Environment& environment) const {
+        return text.polygons(environment.fontPaths, environment.useSystemFonts);
     }
 
-    Box2d schematic::TextBoxItem::boundingBox() const { return widened(placedBox(text.placement, size), halfWidth(stroke)); }
+    Result<Box2d> schematic::TextBoxItem::boundingBox(const Environment&) const { return widened(placedBox(text.placement, size), halfWidth(stroke)); }
 
-    Result<std::vector<geometry::Polygon2d>> schematic::TextBoxItem::polygons(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
-        return framedText(text, Box2d{{}, size}, text.placement, margins).polygons(fontPaths, useSystemFonts);
+    Result<std::vector<geometry::Polygon2d>> schematic::TextBoxItem::polygons(const Environment& environment) const {
+        return framedText(text, Box2d{{}, size}, text.placement, margins).polygons(environment.fontPaths, environment.useSystemFonts);
     }
 
-    Box2d schematic::Wire::boundingBox() const {
+    Result<Box2d> schematic::WireItem::boundingBox(const Environment&) const {
         Bounds bounds;
         addPath(bounds, points);
         return widened(bounds.box(), halfWidth(stroke));
     }
 
-    Box2d schematic::Junction::boundingBox() const { return square(at.position, std::max(diameter.value_or(0.0), 0.0)); }
+    Result<Box2d> schematic::JunctionItem::boundingBox(const Environment&) const { return square(at.position, std::max(diameter.value_or(0.0), 0.0)); }
 
-    Box2d schematic::NoConnect::boundingBox() const { return {at.position, at.position}; }
+    Result<Box2d> schematic::NoConnectItem::boundingBox(const Environment& environment) const {
+        Bounds local;
+        for (const auto& prototype : environment.stylesheet.noConnect) {
+            if (auto added = local.add(prototype.boundingBox(environment)); !added) {
+                return std::unexpected(added.error());
+            }
+        }
+        if (local.empty()) {
+            return Box2d{at.position, at.position};
+        }
+        return local.box().transformed(at.matrix());
+    }
 
-    Box2d schematic::BusEntry::boundingBox() const {
+    Result<Box2d> schematic::BusEntryItem::boundingBox(const Environment&) const {
         return widened(Box2d{at.position, at.position + size.value_or(Point2d{})}, halfWidth(stroke));
     }
 
-    Result<Box2d> schematic::Image::boundingBox() const { return imageBox(data, at.position, scale.value_or(1.0)); }
-
-    Box2d schematic::RuleArea::boundingBox() const { return boundary.boundingBox(); }
-
-    Result<Box2d> schematic::SheetPin::boundingBox(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
-        return text.measure(fontPaths, useSystemFonts);
+    Result<Box2d> schematic::ImageItem::boundingBox(const Environment&) const {
+        const auto local = imageBox(data, Point2d{}, scale.value_or(1.0));
+        if (!local) {
+            return local;
+        }
+        return local->transformed(at.matrix());
     }
 
-    Box2d schematic::Sheet::boundingBox() const { return widened(placedBox(at, size), halfWidth(stroke)); }
+    Result<Box2d> schematic::RuleAreaItem::boundingBox(const Environment& environment) const { return boundary.boundingBox(environment); }
 
-    Box2d schematic::TableCell::boundingBox() const { return placedBox(text.placement, size); }
-
-    Box2d schematic::Table::boundingBox() const {
-        return tableBox(*this);
+    Result<Box2d> schematic::SheetPin::boundingBox(const Environment& environment) const {
+        Bounds bounds;
+        if (auto added = bounds.add(text.measure(environment.fontPaths, environment.useSystemFonts)); !added) {
+            return std::unexpected(added.error());
+        }
+        if (const auto* prototypes = sheetPinPrototypes(*this, environment)) {
+            const Matrix3x3d frame = sheetPinFrame(*this);
+            for (const auto& prototype : *prototypes) {
+                const auto box = prototype.boundingBox(environment);
+                if (!box) {
+                    return box;
+                }
+                bounds.add(box->transformed(frame));
+            }
+        }
+        return bounds.box();
     }
+
+    Result<Box2d> schematic::SheetItem::boundingBox(const Environment&) const { return widened(placedBox(at, size), halfWidth(stroke)); }
+
+    Result<Box2d> schematic::TableCell::boundingBox(const Environment&) const { return placedBox(text.placement, size); }
+
+    Result<Box2d> schematic::TableItem::boundingBox(const Environment& environment) const {
+        return tableBox(*this, environment);
+    }
+
+    // --- Hit testing ------------------------------------------------------------
+
+    bool board::GraphicItem::hitTest(const Environment&, const Point2d& point) const {
+        const Point2d origin;
+        const double reach = halfWidth(stroke);
+        const bool filled = fill && fill->type && *fill->type != FillType::No;
+        if (shape == GraphicShape::Arc) {
+            return nearArc(point, start.value_or(origin), mid.value_or(origin), end.value_or(origin), reach);
+        }
+        if (const auto geometry = boardShape(*this)) {
+            return hitsShape(point, *geometry, reach, filled);
+        }
+        return (filled && insidePath(point, points)) || nearPath(point, points, reach, shape == GraphicShape::Polygon);
+    }
+
+    bool board::TextItem::hitTest(const Environment& environment, const Point2d& point) const { return inBoundingBox(*this, environment, point); }
+
+    bool board::TextBoxItem::hitTest(const Environment& environment, const Point2d& point) const {
+        if (points.empty()) {
+            return inBoundingBox(*this, environment, point);
+        }
+        // A turned box is held as its corners.
+        const double reach = border.value_or(true) ? halfWidth(stroke) : 0.0;
+        return insidePath(point, points) || nearPath(point, points, reach, true);
+    }
+
+    bool board::TableCell::hitTest(const Environment& environment, const Point2d& point) const { return inBoundingBox(*this, environment, point); }
+
+    bool board::TableItem::hitTest(const Environment& environment, const Point2d& point) const { return inBoundingBox(*this, environment, point); }
+
+    bool board::ImageItem::hitTest(const Environment& environment, const Point2d& point) const { return inBoundingBox(*this, environment, point); }
+
+    bool board::TargetItem::hitTest(const Environment&, const Point2d& point) const {
+        // The format names the target's shape but does not draw it; this
+        // library takes it as two strokes across the square of side `size`,
+        // through the middles of its sides for `plus` and its corners for `x`.
+        const Vector2d p = point - at.value_or(Point2d{});
+        const double half = size.value_or(0.0) / 2.0;
+        const double reach = std::max(width.value_or(0.0), 0.0) / 2.0;
+        if (shape == TargetShape::Plus) {
+            return nearSegment(p, {-half, 0.0}, {half, 0.0}, reach) || nearSegment(p, {0.0, -half}, {0.0, half}, reach);
+        }
+        return nearSegment(p, {-half, -half}, {half, half}, reach) || nearSegment(p, {-half, half}, {half, -half}, reach);
+    }
+
+    bool board::SegmentItem::hitTest(const Environment&, const Point2d& point) const {
+        return nearSegment(point, start, end, std::max(width.value_or(0.0), 0.0) / 2.0);
+    }
+
+    bool board::TrackArcItem::hitTest(const Environment&, const Point2d& point) const {
+        return nearArc(point, start, mid, end, std::max(width.value_or(0.0), 0.0) / 2.0);
+    }
+
+    bool board::ViaItem::hitTest(const Environment&, const Point2d& point) const {
+        return (point - at).magnitude() <= std::max(size.value_or(0.0), 0.0) / 2.0;
+    }
+
+    bool board::ReferencePointItem::hitTest(const Environment& environment, const Point2d& point) const { return inBoundingBox(*this, environment, point); }
+
+    bool board::ZoneItem::hitTest(const Environment&, const Point2d& point) const {
+        return std::ranges::any_of(polygons, [&](const auto& polygon) { return insidePath(point, polygon.points) || nearPath(point, polygon.points, 0.0, true); });
+    }
+
+    bool board::Pad::hitTest(const Environment& environment, const Point2d& point) const {
+        const Point2d local = *localPoint(at.value_or(geometry::RigidTransform{}).matrix(), point);
+        const PadOutline own{shape,
+                             size.value_or(Vector2d{}),
+                             Point2d{},
+                             roundrectRratio.value_or(0.0),
+                             chamferRatio.value_or(0.0),
+                             chamfer.value_or(ChamferCorners{}),
+                             rectangleDelta.value_or(Vector2d{}),
+                             &primitives};
+        if (onPad(local, own, environment)) {
+            return true;
+        }
+        if (!padstack) {
+            return false;
+        }
+        return std::ranges::any_of(padstack->layers, [&](const PadstackLayer& layer) {
+            const PadOutline outline{layer.shape.value_or(shape),
+                                     layer.size.value_or(own.size),
+                                     layer.offset.value_or(Point2d{}),
+                                     layer.roundrectRratio.value_or(own.roundrectRratio),
+                                     layer.chamferRatio.value_or(own.chamferRatio),
+                                     layer.chamfer.value_or(own.chamfer),
+                                     layer.rectangleDelta.value_or(own.rectangleDelta),
+                                     &layer.primitives};
+            return onPad(local, outline, environment);
+        });
+    }
+
+    bool board::FootprintInstanceItem::hitTest(const Environment& environment, const Point2d& point) const {
+        Matrix3x3d matrix = Matrix3x3d::identity();
+        if (transform) {
+            matrix = geometry::translationMatrix(transform->translate) * geometry::rotationMatrix(transform->rotate) *
+                     geometry::scaleMatrix(transform->scale);
+        }
+        const auto local = localPoint(matrix, point);
+        if (!local) {
+            return false;
+        }
+        const auto textHit = [&](const kicad::Text& text) {
+            if (text.hidden.value_or(false)) {
+                return false;
+            }
+            const auto box = text.measure(environment.fontPaths, environment.useSystemFonts);
+            return box && box->contains(*local);
+        };
+        return std::ranges::any_of(footprint.items, [&](const FootprintItem& item) {
+            return std::visit(
+                [&](const auto& child) {
+                    using Child = std::decay_t<decltype(child)>;
+                    if constexpr (std::is_same_v<Child, FootprintText> || std::is_same_v<Child, FootprintProperty>) {
+                        return textHit(child.attributes.text);
+                    } else if constexpr (std::is_base_of_v<kicad::Item, Child>) {
+                        return child.hitTest(environment, *local);
+                    } else {
+                        return false;
+                    }
+                },
+                item);
+        });
+    }
+
+    bool schematic::GraphicItem::hitTest(const Environment&, const Point2d& point) const {
+        return hitsShape(point, shape, halfWidth(stroke), fill && fill->type && *fill->type != FillType::None);
+    }
+
+    bool schematic::TextItem::hitTest(const Environment& environment, const Point2d& point) const { return inBoundingBox(*this, environment, point); }
+
+    bool schematic::TextBoxItem::hitTest(const Environment&, const Point2d& point) const {
+        const Point2d local = *localPoint(text.placement.matrix(), point);
+        return widened(Box2d{{}, size}, halfWidth(stroke)).contains(local);
+    }
+
+    bool schematic::WireItem::hitTest(const Environment&, const Point2d& point) const { return nearPath(point, points, halfWidth(stroke), false); }
+
+    bool schematic::JunctionItem::hitTest(const Environment&, const Point2d& point) const {
+        return (point - at.position).magnitude() <= std::max(diameter.value_or(0.0), 0.0) / 2.0;
+    }
+
+    bool schematic::NoConnectItem::hitTest(const Environment& environment, const Point2d& point) const { return inBoundingBox(*this, environment, point); }
+
+    bool schematic::BusEntryItem::hitTest(const Environment&, const Point2d& point) const {
+        return nearSegment(point, at.position, at.position + size.value_or(Point2d{}), halfWidth(stroke));
+    }
+
+    bool schematic::ImageItem::hitTest(const Environment&, const Point2d& point) const {
+        const auto box = imageBox(data, Point2d{}, scale.value_or(1.0));
+        return box && box->contains(*localPoint(at.matrix(), point));
+    }
+
+    bool schematic::RuleAreaItem::hitTest(const Environment&, const Point2d& point) const {
+        const auto* path = std::get_if<geometry::BRep2d>(&boundary.shape);
+        return path && (insideEdges(point, *path) || nearEdges(point, *path, halfWidth(boundary.stroke), true));
+    }
+
+    bool schematic::SheetPin::hitTest(const Environment& environment, const Point2d& point) const {
+        if (const auto box = text.measure(environment.fontPaths, environment.useSystemFonts); box && box->contains(point)) {
+            return true;
+        }
+        const auto* prototypes = sheetPinPrototypes(*this, environment);
+        const auto local = localPoint(sheetPinFrame(*this), point);
+        return prototypes && local && std::ranges::any_of(*prototypes, [&](const GraphicItem& prototype) {
+                   return hitsShape(*local, prototype.shape, halfWidth(prototype.stroke), true);
+               });
+    }
+
+    bool schematic::SheetItem::hitTest(const Environment& environment, const Point2d& point) const { return inBoundingBox(*this, environment, point); }
+
+    bool schematic::TableCell::hitTest(const Environment& environment, const Point2d& point) const { return inBoundingBox(*this, environment, point); }
+
+    bool schematic::TableItem::hitTest(const Environment& environment, const Point2d& point) const { return inBoundingBox(*this, environment, point); }
 
     // --- Worksheet --------------------------------------------------------------
 

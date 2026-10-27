@@ -20,7 +20,7 @@ namespace {
     }
 
     kicad::board::Item segment(double x, std::optional<kicad::Uuid> uuid = std::nullopt) {
-        kicad::board::Segment s;
+        kicad::board::SegmentItem s;
         s.uuid = std::move(uuid);
         s.start = {0, 0};
         s.end = {x, 0};

@@ -12,16 +12,16 @@
 #include "KiCad/Drawing.hpp"
 #include "KiCad/EmbeddedFiles.hpp"
 #include "KiCad/Schematic/FootprintAssociation.hpp"
-#include "KiCad/Schematic/Graphic.hpp"
+#include "KiCad/Schematic/GraphicItem.hpp"
 #include "KiCad/Schematic/LibraryPin.hpp"
 #include "KiCad/Schematic/Property.hpp"
-#include "KiCad/Schematic/Text.hpp"
+#include "KiCad/Schematic/TextItem.hpp"
 #include "KiCad/Unrecognized.hpp"
 
 namespace kicad::schematic {
 
     /// A child of a library symbol body.
-    using SymbolBodyItem = std::variant<Graphic, TextItem, TextBoxItem, LibraryPin, Comment, Unrecognized>;
+    using SymbolBodyItem = std::variant<GraphicItem, TextItem, TextBoxItem, LibraryPin, Comment, Unrecognized>;
 
     /// A nested `(symbol BODY-NAME ...)` body.  The name encodes the unit and
     /// body style as `LIBRARY-ID_UNIT_STYLE`, where LIBRARY-ID is the complete

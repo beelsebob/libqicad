@@ -7,6 +7,7 @@
 #include "KiCad/Board/Footprint.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Footprint.hpp"
+#include "KiCad/Item.hpp"
 
 namespace kicad::board {
 
@@ -14,7 +15,7 @@ namespace kicad::board {
     /// where and how it is placed.  It is written as one
     /// `(footprint LIB-ID MEMBER ...)` record, the placement members among the
     /// definition's.
-    struct FootprintInstance {
+    struct FootprintInstanceItem : kicad::Item {
         FootprintContent footprint;
         /// The side of the board: "F.Cu" or "B.Cu".  A flipped footprint's
         /// contents are on the back layers too.
@@ -41,11 +42,12 @@ namespace kicad::board {
         /// The smallest axis-aligned box containing the footprint's graphics,
         /// text boxes, tables, pads, zones, reference points and visible text,
         /// moved by `transform`.  Text is measured with kicad::Text::measure
-        /// (which see for `fontPaths`, `useSystemFonts` and the errors).  The
+        /// (which see for the fonts looked up in `environment` and the errors).  The
         /// empty box at the placement for a footprint with none of these.
-        [[nodiscard]] Result<geometry::Box2d> boundingBox(const std::vector<std::filesystem::path>& fontPaths = {}, bool useSystemFonts = true) const;
+        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
 
-        friend bool operator==(const FootprintInstance&, const FootprintInstance&) = default;
+        friend bool operator==(const FootprintInstanceItem&, const FootprintInstanceItem&) = default;
     };
 
 }  // namespace kicad::board

@@ -60,6 +60,7 @@ add_library(kicad_rw
     src/DesignBlock.cpp
     src/DRCExpression.cpp
     src/Font.cpp
+    src/Stylesheet.cpp
     src/FootprintLibrary.cpp
     src/LibraryTable.cpp
     src/Detail/Files.cpp

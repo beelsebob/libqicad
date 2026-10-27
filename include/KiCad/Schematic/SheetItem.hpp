@@ -7,16 +7,17 @@
 
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
-#include "KiCad/Schematic/Graphic.hpp"
+#include "KiCad/Schematic/GraphicItem.hpp"
 #include "KiCad/Schematic/Instances.hpp"
 #include "KiCad/Schematic/Property.hpp"
-#include "KiCad/Schematic/Text.hpp"
+#include "KiCad/Schematic/TextItem.hpp"
+#include "KiCad/Item.hpp"
 
 namespace kicad::schematic {
 
     /// `(pin "TEXT" SHAPE (at X Y ANGLE) (uuid U) (effects ...))` on a sheet.
     /// `text` holds the text, its placement and its effects (see kicad::Text).
-    struct SheetPin {
+    struct SheetPin : kicad::Item {
         kicad::Text text;
         /// Members of `(effects ...)` other than the typed ones.
         Extra effectsExtra;
@@ -25,15 +26,18 @@ namespace kicad::schematic {
         Extra extra;
 
         /// The smallest axis-aligned box containing the text as placed, from
-        /// kicad::Text::measure (which see for `fontPaths`, `useSystemFonts`
-        /// and the errors).
-        [[nodiscard]] Result<geometry::Box2d> boundingBox(const std::vector<std::filesystem::path>& fontPaths = {}, bool useSystemFonts = true) const;
+        /// kicad::Text::measure (which see for the fonts looked up in `environment`
+        /// and the errors), and the stylesheet's prototypes for the pin's shape
+        /// (see Stylesheet::sheetPins).  The pin is hit in the text's box or
+        /// anywhere inside the shape.
+        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
 
         friend bool operator==(const SheetPin&, const SheetPin&) = default;
     };
 
     /// A hierarchical sheet symbol: `(sheet (at X Y) (size W H) ...)`.
-    struct Sheet {
+    struct SheetItem : kicad::Item {
         geometry::RigidTransform at;
         Vector2d size;
         std::optional<bool> excludeFromSimulation;
@@ -57,9 +61,10 @@ namespace kicad::schematic {
         /// The box from the position to the position plus `size`, widened on
         /// every side by half the stroke width.  Pins and properties are not
         /// included.
-        [[nodiscard]] geometry::Box2d boundingBox() const;
+        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
 
-        friend bool operator==(const Sheet&, const Sheet&) = default;
+        friend bool operator==(const SheetItem&, const SheetItem&) = default;
     };
 
 }  // namespace kicad::schematic

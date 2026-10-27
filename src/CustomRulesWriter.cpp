@@ -46,7 +46,7 @@ namespace kicad::detail::dru {
                         }
                         continue;
                     }
-                    if (const auto* unexpanded = std::get_if<customRules::UnexpandedRule>(&item)) {
+                    if (const auto* unexpanded = std::get_if<customRules::UnexpandedRuleItem>(&item)) {
                         if (!nodeOf(unexpanded->rule).isList() || unexpanded->rule.name() != "rule") {
                             return std::unexpected(Error{
                                 ErrorCode::InvalidValue, "rule[" + std::to_string(index) +
@@ -57,7 +57,7 @@ namespace kicad::detail::dru {
                         ++index;
                         continue;
                     }
-                    auto rule = this->rule(std::get<customRules::Rule>(item), "rule[" + std::to_string(index++) + "]");
+                    auto rule = this->rule(std::get<customRules::RuleItem>(item), "rule[" + std::to_string(index++) + "]");
                     if (!rule) {
                         return std::unexpected(rule.error());
                     }
@@ -72,7 +72,7 @@ namespace kicad::detail::dru {
         private:
             void violation(const std::string& path, const std::string& detail) { _violations.push_back(Error{ErrorCode::InvalidValue, path + ": " + detail}); }
 
-            Result<List> rule(const customRules::Rule& rule, const std::string& path) {
+            Result<List> rule(const customRules::RuleItem& rule, const std::string& path) {
                 List out("rule");
                 out.string(rule.name);
                 if (rule.layer) {

@@ -9,6 +9,7 @@
 #include "KiCad/Board/Nets.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
+#include "KiCad/Item.hpp"
 
 namespace kicad::board {
 
@@ -92,7 +93,7 @@ namespace kicad::board {
         friend bool operator==(const FilledPolygon&, const FilledPolygon&) = default;
     };
 
-    struct Zone {
+    struct ZoneItem : kicad::Item {
         std::optional<NetReference> net;
         /// Written as `(layer L)` when there is one layer, else `(layers ...)`.
         StringList layers;
@@ -113,9 +114,10 @@ namespace kicad::board {
         /// The smallest axis-aligned box containing every outline polygon (not
         /// the cached fill); the empty box at the origin for a zone with no
         /// outline points.
-        [[nodiscard]] geometry::Box2d boundingBox() const;
+        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
 
-        friend bool operator==(const Zone&, const Zone&) = default;
+        friend bool operator==(const ZoneItem&, const ZoneItem&) = default;
     };
 
 }  // namespace kicad::board
