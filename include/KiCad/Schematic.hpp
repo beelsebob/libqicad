@@ -56,7 +56,7 @@ namespace kicad {
             std::optional<Generator> generator;
             /// The root sheet's UUID, the root `(uuid U)`; required in current files.
             std::optional<Uuid> rootSheetId;
-            std::optional<Paper> paper;
+            std::optional<PageSetup> pageSetup;
             std::optional<TitleBlock> titleBlock;
             /// Ids must be unique.
             std::vector<schematic::LibraryEntry> librarySymbols;
@@ -142,7 +142,7 @@ namespace kicad {
         /// The root sheet's UUID, the root `(uuid U)`; required in current files.
         [[nodiscard]] const std::optional<Uuid>& rootSheetId() const noexcept { return content().rootSheetId; }
 
-        [[nodiscard]] const std::optional<Paper>& paper() const noexcept { return content().paper; }
+        [[nodiscard]] const std::optional<PageSetup>& pageSetup() const noexcept { return content().pageSetup; }
 
         [[nodiscard]] const std::optional<TitleBlock>& titleBlock() const noexcept { return content().titleBlock; }
 
@@ -272,7 +272,7 @@ namespace kicad {
         void setVersion(std::int64_t value) { set(&schematic::Content::version, std::move(value)); }
         void setGenerator(std::optional<Generator> value) { set(&schematic::Content::generator, std::move(value)); }
         void setRootSheetId(std::optional<Uuid> value) { set(&schematic::Content::rootSheetId, std::move(value)); }
-        void setPaper(std::optional<Paper> value) { set(&schematic::Content::paper, std::move(value)); }
+        void setPageSetup(std::optional<PageSetup> value) { set(&schematic::Content::pageSetup, std::move(value)); }
         void setTitleBlock(std::optional<TitleBlock> value) { set(&schematic::Content::titleBlock, std::move(value)); }
         void setLibrarySymbols(std::vector<schematic::LibraryEntry> value) { set(&schematic::Content::librarySymbols, std::move(value)); }
         void setItems(std::vector<schematic::Item> value) { set(&schematic::Content::items, std::move(value)); }

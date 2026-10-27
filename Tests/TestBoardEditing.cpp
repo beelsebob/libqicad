@@ -105,11 +105,11 @@ TEST_CASE("board editing: field changes are recorded") {
     const auto comments = board.leadingComments();
     REQUIRE_OK(board.transaction("Edit", [](auto& m) {
         m.setNets({});
-        m.setPaper(std::nullopt);
+        m.setPageSetup(std::nullopt);
         m.setLeadingComments({kicad::Comment{"# added"}});
     }));
     CHECK(board.nets().empty());
-    CHECK(!board.paper());
+    CHECK(!board.pageSetup());
     CHECK_EQ(board.leadingComments().size(), 1U);
     board.undo();
     CHECK(board.nets() == nets);
@@ -178,7 +178,7 @@ TEST_CASE("board editing: the saved point") {
 
     // A new transaction after undoing past the saved point discards it.
     board.undo();
-    REQUIRE_OK(board.transaction("Edit", [](auto& m) { m.setPaper(std::nullopt); }));
+    REQUIRE_OK(board.transaction("Edit", [](auto& m) { m.setPageSetup(std::nullopt); }));
     CHECK(board.documentModificationState());
     CHECK(!board.canRedo());
     board.undo();

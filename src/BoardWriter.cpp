@@ -1213,8 +1213,8 @@ namespace kicad::detail::pcb {
             Encoder::extra(g, board.generalSettings()->extra);
             root.add(std::move(g));
         }
-        if (board.paper()) {
-            root.add(e.paper(*board.paper()));
+        if (board.pageSetup()) {
+            root.add(e.pageSetup(*board.pageSetup()));
         }
         if (board.titleBlock()) {
             root.add(Encoder::titleBlock(*board.titleBlock()));

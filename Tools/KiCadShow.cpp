@@ -1531,10 +1531,10 @@ namespace {
                 p.field("legacy_teardrops", g.legacyTeardrops);
                 showVerbatim(p, g.extra);
             });
-            if (b.paper()) {
-                p.line(std::format("paper: {}{}{}", fmt(b.paper()->name),
-                                   b.paper()->width ? std::format(" {} x {} mm", fmt(*b.paper()->width), fmt(b.paper()->height.value_or(0))) : "",
-                                   b.paper()->portrait ? " portrait" : ""));
+            if (b.pageSetup()) {
+                const auto* size = std::get_if<kicad::Vector2d>(&b.pageSetup()->size);
+                p.line(std::format("paper: {}{}", size ? std::format("User {} x {} mm", fmt(size->x()), fmt(size->y())) : fmt(std::get<std::string>(b.pageSetup()->size)),
+                                   b.pageSetup()->portrait ? " portrait" : ""));
             }
             p.group("Title block", b.titleBlock(), [&](const kicad::TitleBlock& t) {
                 p.field("title", t.title);
@@ -1946,10 +1946,10 @@ namespace {
             p.field("generator", s.generator());
             p.field("uuid", s.rootSheetId());
             p.field("embedded_fonts", s.embeddedFonts());
-            if (s.paper()) {
-                p.line(std::format("paper: {}{}{}", fmt(s.paper()->name),
-                                   s.paper()->width ? std::format(" {} x {} mm", fmt(*s.paper()->width), fmt(s.paper()->height.value_or(0))) : "",
-                                   s.paper()->portrait ? " portrait" : ""));
+            if (s.pageSetup()) {
+                const auto* size = std::get_if<kicad::Vector2d>(&s.pageSetup()->size);
+                p.line(std::format("paper: {}{}", size ? std::format("User {} x {} mm", fmt(size->x()), fmt(size->y())) : fmt(std::get<std::string>(s.pageSetup()->size)),
+                                   s.pageSetup()->portrait ? " portrait" : ""));
             }
             p.group("Title block", s.titleBlock(), [&](const kicad::TitleBlock& t) {
                 p.field("title", t.title);

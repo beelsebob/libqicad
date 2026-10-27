@@ -226,6 +226,124 @@ the required frame conversion. Unit conversion, rounding, image scaling,
 legacy arc construction, and footprint placement conversion remain
 format-specific rules.
 
+## Text and environment-variable substitution
+
+### Stored text versus resolved text
+
+A string that permits text substitution stores the source spelling, not its
+displayed result.  Thus `"Batch ${REV}"` remains that exact logical string in
+the file; a renderer, exporter, path resolver, or API expansion operation may
+produce `"Batch A3"` later.  A reader and ordinary lossless writer must not
+expand a stored string merely because it recognizes the notation.  The
+containing format decides which strings are substitution-aware and when they
+are resolved.
+
+There are two deliberately separate substitution systems:
+
+| System | Principal spelling | Normal use |
+| --- | --- | --- |
+| Text variables | `${TOKEN}` | Rendered text, title-block text, fields, and other format-defined text. |
+| Environment variables | `${NAME}`, `$(NAME)`, or `$NAME`; `%NAME%` is also accepted on Windows | Paths, URIs, library-table locations, and an explicitly requested API expansion. |
+
+The common braced spelling is ambiguous by design.  The operation performing
+the expansion selects the system; it does not infer the source from the
+spelling.  A text-only expansion tries only its text resolver.  An
+environment-enabled expansion first performs text resolution, then performs
+environment resolution on the resulting string.  Therefore a project text
+variable of a given name takes precedence over a process environment variable
+when both passes are enabled.
+
+Text-variable names are case-sensitive.  In `${TOKEN}`, the token is the text
+inside the matching braces; nested braces are recognized, so a contextual
+form can contain another substitution, for example
+`${J601:UNIT(${ROW})}`.  An unresolved text token is left visibly as
+`${TOKEN}`.  This is not an empty-string substitution and it must not be
+silently deleted by a writer.
+
+Use `\${TOKEN}` to request the literal displayed text `${TOKEN}` rather than
+substitution.  Similarly, `\@{...}` is literal arithmetic markup.  In a
+normal text-display context the protecting backslash is not displayed.  In an
+internal/raw-preserving context it remains present.  URI resolution is a
+special case: a backslash is a path separator there, so it does not introduce
+this escape.  A path resolver must account for this distinction before
+interpreting Windows-style paths.
+
+Some text contexts also recognise `@{EXPRESSION}`.  Its body is an arithmetic
+expression after any nested `${...}` references have been resolved; it is not
+an environment-variable form.  Arithmetic evaluation and the accepted
+expression language are features of the consuming text context, not a general
+file-parser transformation.  Do not evaluate it in strings that a format has
+not declared as text-bearing.
+
+KiCad's rendered-text resolver may make several passes so that a resolved
+value containing another text reference can itself be resolved.  The maximum
+depth is a user-configurable bounded setting (six by default, with a maximum
+of ten).  Implementations must bound recursion and leave any remaining source
+notation intact rather than loop on self-references.  The IPC
+`expand_text_variables` operation is intentionally a one-pass expansion of
+each supplied string; it does not promise the rendered-text recursion
+behaviour.
+
+### Text-variable lookup order
+
+There is no one global lookup chain because a text item may add a local
+resolver.  The following order is the interoperable model; a source earlier
+in its applicable chain wins over a later source with the same name.
+
+1. The item's own contextual values: for example, a footprint's fields,
+   `REFERENCE`, `VALUE`, layer, pad/net functions, or a placed schematic
+   symbol's fields and instance-dependent values.
+2. The enclosing contextual object: in a schematic, the current sheet's
+   fields, title block, page and hierarchy values, then ancestor sheets; in a
+   board, the board's document values and title block.  Cross-reference forms
+   such as an item reference followed by `:` are resolved at this contextual
+   stage.
+3. Built-in document/project names.  The universally project-backed names are
+   `PROJECTNAME`, `CURRENT_DATE`, `CURRENT_TIME_HH_MM_SS`,
+   `CURRENT_TIME_LOCALE`, `VCSHASH`, and `VCSSHORTHASH`; board and schematic
+   contexts add their documented filename, variant, sheet, drill, and similar
+   names.
+4. The `text_variables` map in the active `.kicad_pro` file.
+5. On a board only, legacy cached board properties are a final compatibility
+   fallback after the live project map.  They do not override a project value.
+
+Title-block names such as `TITLE`, `ISSUE_DATE`, `REVISION`, `COMPANY`,
+and `COMMENT1` through `COMMENT9` are contextual names, and consequently win
+before project-defined text variables.  Reserved built-in names likewise win
+over a same-named entry in `text_variables`.  A clean-room implementation
+should expose the resolver context explicitly rather than claiming that a
+project map alone reproduces the displayed text of a schematic or board.
+
+### Environment-variable lookup order
+
+Environment expansion is normally used only for paths, URIs, library-table
+URIs, and callers that explicitly request it.  It is separate from text
+rendering because process state is host-specific and is not portable project
+content.
+
+For each environment-style reference, lookup proceeds in this order:
+
+1. The active project's built-in and `text_variables` names.
+2. The application's effective process environment.  KiCad's configured
+   environment-variable settings are installed into that effective
+   environment for the application session, and therefore supersede an
+   externally supplied process value of the same name.
+3. For a small set of historical KiCad library-path names only, a compatible
+   current versioned KiCad path variable, if one is available.  This fallback
+   covers the historical 3D-model, symbol-library, footprint-library, and
+   third-party path families; it is not a general fuzzy name lookup.
+
+An unresolved environment reference is retained verbatim.  Environment values
+may themselves contain variable references; expansion recurses with cycle
+detection.  This behaviour is useful for paths but is a reason never to save
+the expanded host result back into a portable project file unless the user
+explicitly requested that materialization.
+
+The IPC `expand_text_variables` operation follows the same split: with
+`expand_env_vars` false it performs text resolution only; with it true it
+performs text resolution first and then the environment lookup above.  The
+operation returns strings in request order and does not modify the document.
+
 ## Text markup and overbars
 
 The modern KiCad overbar markup is `~{TEXT}`: the characters between the

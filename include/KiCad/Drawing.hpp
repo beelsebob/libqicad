@@ -221,13 +221,13 @@ namespace kicad {
 
     /// `(paper NAME [portrait])` or `(paper User WIDTH HEIGHT [portrait])`;
     /// `page` is accepted as the legacy name.
-    struct Paper {
-        std::string name;  ///< e.g. "A4", or "User" with width and height.
-        std::optional<double> width;
-        std::optional<double> height;
+    struct PageSetup {
+        /// A named size such as "A4", or a custom (`User`) size with the
+        /// width in x and the height in y.
+        std::variant<std::string, Vector2d> size;
         bool portrait = false;
 
-        friend bool operator==(const Paper&, const Paper&) = default;
+        friend bool operator==(const PageSetup&, const PageSetup&) = default;
     };
 
     struct TitleBlock {

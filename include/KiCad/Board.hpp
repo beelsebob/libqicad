@@ -84,7 +84,7 @@ namespace kicad {
             /// this library (Generator::currentLibKiCadRw).
             std::optional<Generator> generator;
             std::optional<board::GeneralSettings> generalSettings;
-            std::optional<Paper> paper;
+            std::optional<PageSetup> pageSetup;
             std::optional<TitleBlock> titleBlock;
             std::vector<board::LayerDefinition> layers;
             std::optional<board::Setup> setup;
@@ -136,7 +136,7 @@ namespace kicad {
 
         [[nodiscard]] const std::optional<board::GeneralSettings>& generalSettings() const noexcept { return content().generalSettings; }
 
-        [[nodiscard]] const std::optional<Paper>& paper() const noexcept { return content().paper; }
+        [[nodiscard]] const std::optional<PageSetup>& pageSetup() const noexcept { return content().pageSetup; }
 
         [[nodiscard]] const std::optional<TitleBlock>& titleBlock() const noexcept { return content().titleBlock; }
 
@@ -290,7 +290,7 @@ namespace kicad {
         void setVersion(std::int64_t value) { set(&board::Content::version, std::move(value)); }
         void setGenerator(std::optional<Generator> value) { set(&board::Content::generator, std::move(value)); }
         void setGeneralSettings(std::optional<board::GeneralSettings> value) { set(&board::Content::generalSettings, std::move(value)); }
-        void setPaper(std::optional<Paper> value) { set(&board::Content::paper, std::move(value)); }
+        void setPageSetup(std::optional<PageSetup> value) { set(&board::Content::pageSetup, std::move(value)); }
         void setTitleBlock(std::optional<TitleBlock> value) { set(&board::Content::titleBlock, std::move(value)); }
         void setLayers(std::vector<board::LayerDefinition> value) { set(&board::Content::layers, std::move(value)); }
         void setSetup(std::optional<board::Setup> value) { set(&board::Content::setup, std::move(value)); }

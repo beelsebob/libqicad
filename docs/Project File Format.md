@@ -62,7 +62,7 @@ that supports expansion should do so after parsing.
 | --- | --- | --- |
 | `meta` | object | File identity and schema version. |
 | `sheets`, `boards` | array | Legacy project-manager entries. Each item is a two-element array of a UUID string and display-name string. New implementations can retain but need not create them. |
-| `text_variables` | object | User variable name to text value. These are the project-level substitution variables. |
+| `text_variables` | object | User variable name to text value. These are the project-level substitution variables; see [text and environment-variable substitution](KiCad%20File-Format%20Conventions.md#text-and-environment-variable-substitution) for their spelling, lookup precedence, and the separate environment-expansion pass. |
 | `libraries` | object | Optional arrays `pinned_symbol_libs`, `pinned_footprint_libs`, and `pinned_design_block_libs`; each contains library nicknames in user-preferred order. |
 | `cvpcb.equivalence_files` | array | Paths to CvPcb equivalence files. |
 | `schematic` | object | Schematic-wide settings, described below. |

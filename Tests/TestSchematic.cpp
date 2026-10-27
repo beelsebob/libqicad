@@ -89,7 +89,7 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     const kicad::Schematic& s = *parsed;
     CHECK_EQ(s.version(), 20261015);
     CHECK_EQ(*s.rootSheetId(), kicad::Uuid("a0000000-0000-4000-8000-000000000001"));
-    CHECK_EQ(s.paper()->name, std::string("A4"));
+    CHECK_EQ(std::get<std::string>(s.pageSetup()->size), std::string("A4"));
     CHECK_EQ(*s.embeddedFonts(), false);
 
     // Library cache.
@@ -324,7 +324,7 @@ TEST_CASE("schematic: defined upgrades are applied on read") {
                                         U + ")",
                                     "20200401"));
     REQUIRE_OK(s);
-    CHECK_EQ(s->paper()->name, std::string("A3"));
+    CHECK_EQ(std::get<std::string>(s->pageSetup()->size), std::string("A3"));
     const auto& library = std::get<kicad::Symbol>(s->librarySymbols().at(0));
     const auto prop = all_of<kicad::schematic::Property>(library.items()).at(0);
     CHECK_EQ(prop.text.text, std::string(""));

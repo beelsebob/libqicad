@@ -68,7 +68,7 @@ TEST_CASE("board: full fixture parses with typed values") {
     CHECK_EQ(b.version(), 20260206);
     CHECK_EQ(b.generator()->name, std::string("pcbnew"));
     CHECK_EQ(*b.generalSettings()->thickness, 1.6);
-    CHECK_EQ(b.paper()->name, std::string("A4"));
+    CHECK_EQ(std::get<std::string>(b.pageSetup()->size), std::string("A4"));
     CHECK_EQ(*b.titleBlock()->title, std::string("Test \"board\""));
     CHECK_EQ(*b.titleBlock()->company, std::string("Example\tCo"));
     CHECK_EQ(b.titleBlock()->comments.at(9), std::string("line\nbreak AB"));
@@ -390,8 +390,8 @@ TEST_CASE("board: a 2022 board is converted to the current format") {
     REQUIRE_OK(parsed);
     const kicad::Board& b = *parsed;
     CHECK_EQ(b.version(), 20221018);  // the source version
-    CHECK_EQ(b.paper()->name, std::string("A4"));
-    CHECK(b.paper()->portrait);
+    CHECK_EQ(std::get<std::string>(b.pageSetup()->size), std::string("A4"));
+    CHECK(b.pageSetup()->portrait);
     CHECK_EQ(b.properties().at(0).value, std::string("a|b"));  // '|' allowed before 20240706
 
     const auto footprint = all_of<kicad::board::FootprintInstanceItem>(b.items()).at(0);
@@ -458,7 +458,7 @@ TEST_CASE("board: a 2022 board is converted to the current format") {
 TEST_CASE("board: a 2020 board converts page, module, legacy arcs and widths") {
     const auto parsed = kicad::Board::parse(fixture("legacy_2020.kicad_pcb"));
     REQUIRE_OK(parsed);
-    CHECK_EQ(parsed->paper()->name, std::string("A4"));                                     // from page
+    CHECK_EQ(std::get<std::string>(parsed->pageSetup()->size), std::string("A4"));                                     // from page
     const auto footprint = all_of<kicad::board::FootprintInstanceItem>(parsed->items()).at(0);  // from module
     CHECK_EQ(footprint.footprint.libraryId, std::string("Lib:Arc"));
     // Legacy (start C) (end S) (angle A): S is kept as the start, and the

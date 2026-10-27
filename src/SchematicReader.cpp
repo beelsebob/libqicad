@@ -2396,8 +2396,8 @@ namespace kicad::detail::sch {
             }
             if (l.head == "paper") {
                 if (once("paper")) {
-                    s.paper = paper(c, l, at);
-                    keepIfFailed(s.paper.has_value());
+                    s.pageSetup = pageSetup(c, l, at);
+                    keepIfFailed(s.pageSetup.has_value());
                 }
                 continue;
             }

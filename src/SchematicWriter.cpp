@@ -748,8 +748,8 @@ namespace kicad::detail::sch {
         }
         Encoder::generator(root, schematic.generator());
         Encoder::uuid(root, schematic.rootSheetId());
-        if (schematic.paper()) {
-            root.add(e.paper(*schematic.paper()));
+        if (schematic.pageSetup()) {
+            root.add(e.pageSetup(*schematic.pageSetup()));
         }
         if (schematic.titleBlock()) {
             root.add(Encoder::titleBlock(*schematic.titleBlock()));

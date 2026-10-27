@@ -2820,8 +2820,8 @@ namespace kicad::detail::pcb {
                 if (!once("paper")) {
                     continue;
                 }
-                board.paper = paper(c, l, at);
-                keepIfFailed(board.paper.has_value());
+                board.pageSetup = pageSetup(c, l, at);
+                keepIfFailed(board.pageSetup.has_value());
                 continue;
             }
             if (l.head == "title_block") {

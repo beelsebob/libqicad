@@ -370,14 +370,14 @@ namespace kicad::detail::sx {
             return l;
         }
 
-        List paper(const Paper& p) {
+        List pageSetup(const PageSetup& p) {
             List l("paper");
-            if (p.name == "User") {
+            if (const auto* size = std::get_if<Vector2d>(&p.size)) {
                 l.symbol("User");
-                num(l, p.width.value_or(0.0));
-                num(l, p.height.value_or(0.0));
+                num(l, size->x());
+                num(l, size->y());
             } else {
-                l.string(p.name);
+                l.string(std::get<std::string>(p.size));
             }
             if (p.portrait) {
                 l.symbol("portrait");

@@ -809,23 +809,25 @@ namespace kicad::detail::sx {
             /*repeatable=*/true);
     }
 
-    inline std::optional<Paper> paper(BindContext& c, const List& l, const std::string& path) {
+    inline std::optional<PageSetup> pageSetup(BindContext& c, const List& l, const std::string& path) {
         if (!arity(c, l, path, 1, 4)) {
             return std::nullopt;
         }
-        Paper p;
-        p.name = l.args[0].atom().value;
+        PageSetup p;
+        const std::string& name = l.args[0].atom().value;
+        p.size = name;
         std::size_t next = 1;
-        if (p.name == "User") {
+        if (name == "User") {
             if (l.args.size() < 3) {
                 c.pc.report(ErrorCode::InvalidDimensions, where(path, l.position), "a User paper size requires a width and a height");
                 return std::nullopt;
             }
-            p.width = number(c, l.args[1], path);
-            p.height = number(c, l.args[2], path);
-            if (!p.width || !p.height) {
+            const std::optional<double> width = number(c, l.args[1], path);
+            const std::optional<double> height = number(c, l.args[2], path);
+            if (!width || !height) {
                 return std::nullopt;
             }
+            p.size = Vector2d{*width, *height};
             next = 3;
         }
         if (next < l.args.size()) {
