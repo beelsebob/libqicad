@@ -116,6 +116,20 @@ namespace kicad {
               .textVariables = StringMap{},
               .netSettings = project::NetSettings{.metadata = Metadata{.version = project::versions::netSettings, .filename = std::nullopt, .extra = Json::object()}}}) {}
 
+    void Project::setPath(std::optional<std::filesystem::path> path) {
+        _path = path ? std::optional(std::filesystem::absolute(*path).lexically_normal()) : std::nullopt;
+    }
+
+    Environment Project::environment() const {
+        Environment result;
+        result.project = this;
+        if (textVariables()) {
+            result.textVariables.push_back(*textVariables());
+        }
+        result.projectPath = _path;
+        return result;
+    }
+
     Footprint::Footprint(std::string name)
         : Document(board::FootprintContent{.libraryId = std::move(name), .version = board::footprintVersions::current, .generator = Generator::currentLibKiCadRw}) {}
 
@@ -240,6 +254,7 @@ namespace kicad {
             return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
         }
         result->value.markSaved();
+        result->value.setPath(path);
         return result;
     }
 

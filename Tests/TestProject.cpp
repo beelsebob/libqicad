@@ -319,3 +319,26 @@ TEST_CASE("project: net-class accessors are empty without net_settings") {
     CHECK(project.netClassAssignments().empty());
     CHECK(project.netClassPatterns().empty());
 }
+
+TEST_CASE("project: environment names the project and its file") {
+    namespace fs = std::filesystem;
+    const kicad::Project unread;
+    const auto bare = unread.environment();
+    CHECK(bare.project == &unread);
+    CHECK(!bare.projectPath.has_value());
+
+    const fs::path file = fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_pro";
+    auto project = kicad::Project::read(file);
+    REQUIRE_OK(project);
+    CHECK(project->path() == fs::absolute(file).lexically_normal());
+    const auto environment = project->environment();
+    CHECK(environment.project == &*project);
+    CHECK(environment.projectPath == project->path());
+    REQUIRE(environment.textVariables.size() == 1U);
+    CHECK(environment.textVariables[0] == *project->textVariables());
+    CHECK(environment.schematicCache != nullptr);
+
+    kicad::Project copy{*project};
+    copy.setPath(std::nullopt);
+    CHECK(copy == *project);
+}

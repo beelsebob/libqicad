@@ -104,6 +104,20 @@ namespace kicad {
         /// though references inside it are expanded.
         [[nodiscard]] std::string expandTextVariables(std::string_view text, const Environment& environment) const;
 
+        /// The file this project was read from, made absolute and normal, if
+        /// any.  It is not part of the content: it is neither compared nor
+        /// recorded as a change.
+        [[nodiscard]] const std::optional<std::filesystem::path>& path() const noexcept { return _path; }
+
+        /// Set the file this project stands for, as `path()` reports it.
+        void setPath(std::optional<std::filesystem::path> path);
+
+        /// A basic environment for this project's documents: `project` is this
+        /// project (which must outlive it), `textVariables` holds this
+        /// project's `text_variables` (when present), and `projectPath` is
+        /// `path()`, with every other member left at its default.
+        [[nodiscard]] Environment environment() const;
+
         [[nodiscard]] const std::optional<project::LibrarySettings>& librarySettings() const noexcept { return content().librarySettings; }
 
         [[nodiscard]] const std::optional<project::CvpcbSettings>& cvpcbSettings() const noexcept { return content().cvpcbSettings; }
@@ -174,7 +188,10 @@ namespace kicad {
         /// empty vector means the project is valid).
         [[nodiscard]] std::vector<Error> validate() const;
 
-        friend bool operator==(const Project&, const Project&) = default;
+        friend bool operator==(const Project& a, const Project& b) { return static_cast<const Document&>(a) == static_cast<const Document&>(b); }
+
+    private:
+        std::optional<std::filesystem::path> _path;
     };
 
     /// Changes a Project within Document::transaction, recording each change.
