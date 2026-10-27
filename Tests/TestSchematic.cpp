@@ -1050,3 +1050,50 @@ TEST_CASE("schematic: nets of the whole hierarchy") {
 
     fs::remove_all(directory);
 }
+
+TEST_CASE("schematic: visiting each sheet") {
+    namespace fs = std::filesystem;
+    const fs::path directory = fs::temp_directory_path() / "kicad_rw_for_each_sheet_test";
+    fs::remove_all(directory);
+    fs::create_directories(directory);
+
+    // root places A (which places C) and B; a missing sheet is skipped.
+    REQUIRE_OK(schematicWith({}).write(directory / "c.kicad_sch"));
+    REQUIRE_OK(schematicWith({}).write(directory / "b.kicad_sch"));
+    REQUIRE_OK(schematicWith({sheetNamed("c1", "C", "c.kicad_sch", "/r/a1", "3")}).write(directory / "a.kicad_sch"));
+    auto root = schematicWith({sheetNamed("a1", "A", "a.kicad_sch", "/r", "2"), sheetNamed("mm", "M", "missing.kicad_sch", "/r", "4"),
+                               sheetNamed("b1", "B", "b.kicad_sch", "/r", "5")});
+    kicad::Environment environment;
+    environment.projectPath = directory / "demo.kicad_pro";
+
+    const auto names = [&](auto... order) {
+        std::vector<std::string> result;
+        root.forEachSheet(
+            environment,
+            [&](const kicad::Schematic& document, const kicad::SchematicSheet& sheet) {
+                if (!sheet.parentPath) {
+                    CHECK(&document == &root);
+                }
+                result.push_back(sheet.name.value_or("/"));
+            },
+            order...);
+        return result;
+    };
+    CHECK((names() == std::vector<std::string>{"/", "A", "C", "B"}));
+    CHECK((names(kicad::SheetOrder::DepthFirst) == std::vector<std::string>{"/", "A", "C", "B"}));
+    CHECK((names(kicad::SheetOrder::BreadthFirst) == std::vector<std::string>{"/", "A", "B", "C"}));
+
+    // With an error handler, the missing sheet is reported in its place.
+    for (const auto order : {kicad::SheetOrder::DepthFirst, kicad::SheetOrder::BreadthFirst}) {
+        std::vector<std::string> visited;
+        root.forEachSheet(
+            environment, [&](const kicad::Schematic&, const kicad::SchematicSheet& sheet) { visited.push_back(sheet.name.value_or("/")); },
+            [&](const std::string& parentPath, const kicad::Error&) { visited.push_back("error under " + parentPath); }, order);
+        const std::vector<std::string> expected = order == kicad::SheetOrder::DepthFirst
+                                                      ? std::vector<std::string>{"/", "A", "C", "error under /r", "B"}
+                                                      : std::vector<std::string>{"/", "A", "error under /r", "B", "C"};
+        CHECK((visited == expected));
+    }
+
+    fs::remove_all(directory);
+}

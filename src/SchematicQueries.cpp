@@ -1,4 +1,5 @@
 // Finding things in a schematic.
+#include <map>
 #include <set>
 #include <string>
 #include <utility>
@@ -98,19 +99,16 @@ namespace kicad {
 
     std::vector<NetName> Schematic::nets(const Environment& environment) const {
         NetCollector collector;
-        // Each sheet's own nets, local ones qualified by `scope` (the sheet's
-        // path of sheet names, ending in "/").
-        const auto add = [&](this const auto& self, const SchematicTree& tree, const std::string& scope) -> void {
-            for (const auto& net : (tree.schematic ? *tree.schematic : *this).sheetNets()) {
+        // Each sheet's local nets are qualified by its scope, its path of sheet
+        // names ending in "/"; a parent is always visited before its sheets.
+        std::map<std::string, std::string> scopes;
+        forEachSheet(environment, [&](const Schematic& document, const SchematicSheet& sheet) {
+            const std::string scope = sheet.parentPath ? scopes.at(*sheet.parentPath) + sheet.name.value_or("") + "/" : "/";
+            scopes[sheet.path] = scope;
+            for (const auto& net : document.sheetNets()) {
                 collector.note(net.local ? scope + net.name : net.name);
             }
-            for (const auto& child : tree.children) {
-                if (child) {
-                    self(*child, scope + child->name.value_or("") + "/");
-                }
-            }
-        };
-        add(hierarchy(environment), "/");
+        });
         return std::move(collector.nets);
     }
 

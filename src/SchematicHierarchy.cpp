@@ -1,4 +1,8 @@
 #include <cstdlib>
+#include <deque>
+#include <functional>
+#include <iterator>
+#include <map>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -66,59 +70,55 @@ namespace kicad {
             return fallback;
         }
 
-        std::vector<Result<SchematicTree>> sheetsOf(const Walk& walk, const Schematic& document, const std::string& documentPath,
-                                                     const std::optional<std::filesystem::path>& directory,
-                                                     std::set<std::filesystem::path>& open) {
-            std::vector<Result<SchematicTree>> children;
-            for (const auto& item : document.items()) {
-                const auto* sheet = std::get_if<schematic::SheetItem>(&item);
-                if (!sheet) {
-                    continue;
-                }
-                children.push_back([&]() -> Result<SchematicTree> {
-                    const auto name = sheet->sheetName().value_or("");
-                    if (!sheet->uuid) {
-                        return std::unexpected(Error{ErrorCode::MissingRequiredField, "sheet \"" + name + "\" has no UUID"});
-                    }
-                    SchematicTree node;
-                    node.path = (documentPath == "/" ? "" : documentPath) + "/" + sheet->uuid->str();
-                    node.sheetId = sheet->uuid;
-                    node.page = pageOf(*sheet, documentPath, node.path, walk.projectName);
-                    node.name = sheet->sheetName();
-                    node.file = sheet->sheetFile();
-                    if (!node.file || node.file->empty()) {
-                        return std::unexpected(Error{ErrorCode::MissingRequiredField, "sheet \"" + name + "\" names no file"});
-                    }
-                    std::filesystem::path file = document.expandTextVariables(*node.file, walk.environment);
-                    if (file.is_relative()) {
-                        if (!directory) {
-                            return std::unexpected(Error{ErrorCode::InvalidArgument,
-                                                         "sheet \"" + name + "\": no project path to find \"" + file.string() + "\" from"});
-                        }
-                        file = *directory / file;
-                    }
-                    file = normalPath(file);
-                    node.filePath = file;
-                    if (open.contains(file)) {
-                        return std::unexpected(Error{ErrorCode::InvalidValue, "sheet \"" + name + "\": \"" + file.string() + "\" includes itself"});
-                    }
-                    auto read = walk.cache ? walk.cache->get(file, walk.projectName) : SchematicCache().get(file, walk.projectName);
-                    if (!read) {
-                        return std::unexpected(read.error());
-                    }
-                    node.schematic = std::move(*read);
-                    open.insert(file);
-                    node.children = sheetsOf(walk, *node.schematic, node.path, file.parent_path(), open);
-                    open.erase(file);
-                    return node;
-                }());
+        /// A sheet waiting to be visited, with the files of the sheets above it.
+        struct Pending {
+            std::optional<std::string> parentPath;
+            Result<SchematicSheet> sheet;
+            std::set<std::filesystem::path> open;
+        };
+
+        /// The sheet `sheet` places in `document` (at `documentPath`, in
+        /// `directory`), read, or why it cannot be.
+        Result<SchematicSheet> sheetOf(const Walk& walk, const schematic::SheetItem& sheet, const Schematic& document, const std::string& documentPath,
+                                       const std::optional<std::filesystem::path>& directory, const std::set<std::filesystem::path>& open) {
+            const auto name = sheet.sheetName().value_or("");
+            if (!sheet.uuid) {
+                return std::unexpected(Error{ErrorCode::MissingRequiredField, "sheet \"" + name + "\" has no UUID"});
             }
-            return children;
+            SchematicSheet node;
+            node.parentPath = documentPath;
+            node.path = (documentPath == "/" ? "" : documentPath) + "/" + sheet.uuid->str();
+            node.sheetId = sheet.uuid;
+            node.page = pageOf(sheet, documentPath, node.path, walk.projectName);
+            node.name = sheet.sheetName();
+            node.file = sheet.sheetFile();
+            if (!node.file || node.file->empty()) {
+                return std::unexpected(Error{ErrorCode::MissingRequiredField, "sheet \"" + name + "\" names no file"});
+            }
+            std::filesystem::path file = document.expandTextVariables(*node.file, walk.environment);
+            if (file.is_relative()) {
+                if (!directory) {
+                    return std::unexpected(Error{ErrorCode::InvalidArgument, "sheet \"" + name + "\": no project path to find \"" + file.string() + "\" from"});
+                }
+                file = *directory / file;
+            }
+            file = normalPath(file);
+            node.filePath = file;
+            if (open.contains(file)) {
+                return std::unexpected(Error{ErrorCode::InvalidValue, "sheet \"" + name + "\": \"" + file.string() + "\" includes itself"});
+            }
+            auto read = walk.cache ? walk.cache->get(file, walk.projectName) : SchematicCache().get(file, walk.projectName);
+            if (!read) {
+                return std::unexpected(read.error());
+            }
+            node.schematic = std::move(*read);
+            return node;
         }
 
     }  // namespace
 
-    SchematicTree Schematic::hierarchy(const Environment& environment) const {
+    void Schematic::forEachSheet(const Environment& environment, const std::function<void(const Schematic& document, const SchematicSheet& sheet)>& visit,
+                                 const std::function<void(const std::string& parentPath, const Error& error)>& onError, SheetOrder order) const {
         Walk walk{environment, std::nullopt, {}, environment.schematicCache};
         walk.environment.expandEnvironmentVariables = true;
         std::set<std::filesystem::path> open;
@@ -132,7 +132,7 @@ namespace kicad {
             open.insert(*walk.projectDirectory / (walk.projectName + ".kicad_sch"));
         }
 
-        SchematicTree root;
+        SchematicSheet root;
         root.path = rootSheetId() ? "/" + rootSheetId()->str() : "/";
         root.sheetId = rootSheetId();
         for (const auto& entry : sheetInstances()) {
@@ -141,7 +141,66 @@ namespace kicad {
                 break;
             }
         }
-        root.children = sheetsOf(walk, *this, root.path, walk.projectDirectory, open);
+
+        // Depth first takes from the back, pushing each sheet's children in
+        // reverse; breadth first takes from the front.
+        std::deque<Pending> pending;
+        pending.push_back(Pending{std::nullopt, std::move(root), std::move(open)});
+        while (!pending.empty()) {
+            Pending next = order == SheetOrder::DepthFirst ? std::move(pending.back()) : std::move(pending.front());
+            order == SheetOrder::DepthFirst ? pending.pop_back() : pending.pop_front();
+            if (!next.sheet) {
+                onError(*next.parentPath, next.sheet.error());
+                continue;
+            }
+            const SchematicSheet& sheet = *next.sheet;
+            const Schematic& document = sheet.schematic ? *sheet.schematic : *this;
+            visit(document, sheet);
+            const auto directory = sheet.filePath ? std::optional(sheet.filePath->parent_path()) : walk.projectDirectory;
+            if (sheet.filePath) {
+                next.open.insert(*sheet.filePath);
+            }
+            std::vector<Pending> children;
+            for (const auto& item : document.items()) {
+                if (const auto* placed = std::get_if<schematic::SheetItem>(&item)) {
+                    children.push_back(Pending{sheet.path, sheetOf(walk, *placed, document, sheet.path, directory, next.open), next.open});
+                }
+            }
+            if (order == SheetOrder::DepthFirst) {
+                std::move(children.rbegin(), children.rend(), std::back_inserter(pending));
+            } else {
+                std::move(children.begin(), children.end(), std::back_inserter(pending));
+            }
+        }
+    }
+
+    void Schematic::forEachSheet(const Environment& environment, const std::function<void(const Schematic& document, const SchematicSheet& sheet)>& visit,
+                                 SheetOrder order) const {
+        forEachSheet(environment, visit, [](const std::string&, const Error&) {}, order);
+    }
+
+    SchematicTree Schematic::hierarchy(const Environment& environment) const {
+        SchematicTree root;
+        // Depth first, a sheet's parent is the latest node visited at its path,
+        // and nodes are only added under the sheets still being walked, so
+        // these pointers stay valid while they are needed.
+        std::map<std::string, SchematicTree*> nodes;
+        const auto treeOf = [](const SchematicSheet& sheet) {
+            return SchematicTree{sheet.path, sheet.sheetId, sheet.page, sheet.name, sheet.file, sheet.filePath, sheet.schematic, {}};
+        };
+        forEachSheet(
+            environment,
+            [&](const Schematic&, const SchematicSheet& sheet) {
+                if (!sheet.parentPath) {
+                    root = treeOf(sheet);
+                    nodes[root.path] = &root;
+                    return;
+                }
+                auto& children = nodes.at(*sheet.parentPath)->children;
+                children.push_back(treeOf(sheet));
+                nodes[sheet.path] = &*children.back();
+            },
+            [&](const std::string& parentPath, const Error& error) { nodes.at(parentPath)->children.push_back(std::unexpected(error)); });
         return root;
     }
 

@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -88,6 +89,31 @@ namespace kicad {
 
     class Schematic;
 
+    /// A sheet of the hierarchy of a schematic, as Schematic::forEachSheet
+    /// visits it.
+    struct SchematicSheet {
+        /// The instance path of the sheet placing this one; absent for the root.
+        std::optional<std::string> parentPath;
+        /// The sheet's instance path: `/` followed by the slash-separated sheet
+        /// UUIDs from the root, including this sheet's own (just `/` for a root
+        /// without a UUID).
+        std::string path;
+        /// The final UUID of `path`; absent only for a root without a UUID.
+        std::optional<Uuid> sheetId;
+        /// The page recorded for this use of the sheet, if any.
+        std::optional<std::string> page;
+        /// The `Sheetname` and `Sheetfile` of the sheet symbol; absent for the root.
+        std::optional<std::string> name;
+        std::optional<std::string> file;
+        /// The file read for this sheet; absent for the root.
+        std::optional<std::filesystem::path> filePath;
+        /// The document read for this sheet; null for the root, which is the
+        /// schematic the walk started from.
+        std::shared_ptr<const Schematic> schematic;
+
+        friend bool operator==(const SchematicSheet&, const SchematicSheet&) = default;
+    };
+
     /// A sheet in the hierarchy of a schematic (Schematic::hierarchy), with the
     /// sheets placed in it.
     struct SchematicTree {
@@ -112,6 +138,15 @@ namespace kicad {
         std::vector<Result<SchematicTree>> children;
 
         friend bool operator==(const SchematicTree&, const SchematicTree&) = default;
+    };
+
+    /// The order in which Schematic::forEachSheet visits sheets.
+    enum class SheetOrder {
+        /// Each sheet before the sheets placed in it, which are visited, with
+        /// theirs, in document order before the sheet's next sibling.
+        DepthFirst,
+        /// Level by level from the root, each level in document order.
+        BreadthFirst,
     };
 
     /// A `.kicad_sch` document.
@@ -167,6 +202,21 @@ namespace kicad {
         /// instance entries for the parent's path, preferring the project named
         /// by the stem of `environment.projectPath`.
         [[nodiscard]] SchematicTree hierarchy(const Environment& environment) const;
+
+        /// Calls `visit` with each sheet of the hierarchy with this schematic as
+        /// its root, in `order`, starting with this one: with the sheet's
+        /// document (this schematic for the root) and where it is placed.
+        /// Sheet files are found and read as for hierarchy().  Sheets that
+        /// cannot be read are skipped, with the sheets they would place.
+        void forEachSheet(const Environment& environment, const std::function<void(const Schematic& document, const SchematicSheet& sheet)>& visit,
+                          SheetOrder order = SheetOrder::DepthFirst) const;
+
+        /// As forEachSheet above, calling `onError` in place of `visit` for
+        /// each sheet that cannot be read (in its place in `order`), with the
+        /// path of the sheet placing it.
+        void forEachSheet(const Environment& environment, const std::function<void(const Schematic& document, const SchematicSheet& sheet)>& visit,
+                          const std::function<void(const std::string& parentPath, const Error& error)>& onError,
+                          SheetOrder order = SheetOrder::DepthFirst) const;
 
         /// Ids must be unique.
         [[nodiscard]] const std::vector<schematic::LibraryEntry>& librarySymbols() const noexcept { return content().librarySymbols; }
