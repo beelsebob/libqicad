@@ -122,6 +122,54 @@ namespace kicad {
             return !hasClass && classes.contains("Default");
         }
 
+        /// The names of the copper layers, in stack order.
+        std::vector<std::string> copperLayers(const std::vector<board::LayerDefinition>& layers) {
+            std::vector<std::string> out;
+            for (const auto& layer : layers) {
+                if (layer.name.ends_with(".Cu")) {
+                    out.push_back(layer.name);
+                }
+            }
+            return out;
+        }
+
+        /// Whether the item has a pad or via on the copper layer `name`.
+        bool padOnCopperLayer(const board::Item& item, const std::string& name, const std::vector<std::string>& copper) {
+            const auto position = [&](const std::string& layer) {
+                return std::ranges::find(copper, layer) - copper.begin();
+            };
+            return std::visit(
+                [&](const auto& value) {
+                    using T = std::decay_t<decltype(value)>;
+                    if constexpr (std::is_same_v<T, board::ViaItem>) {
+                        if (!value.layers) {
+                            return true;
+                        }
+                        auto start = position(value.layers->start), end = position(value.layers->end);
+                        const auto at = position(name);
+                        if (start == std::ssize(copper) || end == std::ssize(copper)) {
+                            return false;
+                        }
+                        if (start > end) {
+                            std::swap(start, end);
+                        }
+                        return start <= at && at <= end;
+                    } else if constexpr (std::is_same_v<T, board::FootprintInstanceItem>) {
+                        const bool outer = !copper.empty() && (name == copper.front() || name == copper.back());
+                        return std::ranges::any_of(value.footprint.items, [&](const board::FootprintItem& child) {
+                            const auto* pad = std::get_if<board::Pad>(&child);
+                            return pad && pad->type != board::PadType::NonPlatedThroughHole &&
+                                   std::ranges::any_of(pad->layers, [&](const std::string& layer) {
+                                       return layer == name || layer == "*.Cu" || (outer && layer == "F&B.Cu");
+                                   });
+                        });
+                    } else {
+                        return false;
+                    }
+                },
+                item);
+        }
+
     }  // namespace
 
     const std::vector<NetName>& Board::nets() const {
@@ -223,6 +271,20 @@ namespace kicad {
             }
         }
         return std::nullopt;
+    }
+
+    bool Board::hasPadOnLayer(const board::Item& item, std::uint16_t layerIndex) const {
+        return hasPadOnLayers(item, {layerIndex}).at(layerIndex);
+    }
+
+    std::unordered_map<std::uint16_t, bool> Board::hasPadOnLayers(const board::Item& item, const std::vector<std::uint16_t>& layerIndices) const {
+        const auto copper = copperLayers(layers());
+        std::unordered_map<std::uint16_t, bool> out;
+        for (const auto index : layerIndices) {
+            const auto layer = std::ranges::find(layers(), std::int64_t(index), &board::LayerDefinition::id);
+            out[index] = layer != layers().end() && layer->name.ends_with(".Cu") && padOnCopperLayer(item, layer->name, copper);
+        }
+        return out;
     }
 
 }  // namespace kicad

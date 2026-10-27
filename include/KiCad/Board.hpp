@@ -38,6 +38,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -188,6 +189,20 @@ namespace kicad {
         /// The top-level item with this UUID (an item inside a footprint is not
         /// matched).
         [[nodiscard]] std::optional<board::Item> item(const Uuid& uuid) const;
+
+        // A layer index is a layer's `id` in the layer table.  Only copper
+        // layers (named `*.Cu`) carry pads; their stack order is their order
+        // in the table.  A footprint has a pad on a layer when one of its
+        // plated pads lists the layer, `*.Cu`, or (for an outer layer)
+        // `F&B.Cu`; a via spans its start and end layers inclusive, or every
+        // copper layer without a `layers` pair.  Approximation:
+        // `remove_unused_layers` is not evaluated (it depends on
+        // connectivity), so such pads and vias count on every layer they span.
+
+        /// Whether the item has at least one pad, or via connection, on the layer.
+        [[nodiscard]] bool hasPadOnLayer(const board::Item& item, std::uint16_t layerIndex) const;
+        /// hasPadOnLayer for each of the layers.
+        [[nodiscard]] std::unordered_map<std::uint16_t, bool> hasPadOnLayers(const board::Item& item, const std::vector<std::uint16_t>& layerIndices) const;
 
         // A drill map draws a mark on each hole it selects, and the board's
         // outline (its own and its footprints' Edge.Cuts shapes), all moved by

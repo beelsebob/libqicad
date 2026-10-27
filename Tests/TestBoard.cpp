@@ -1349,3 +1349,34 @@ TEST_CASE("board: finding items") {
     CHECK(std::holds_alternative<board::FootprintInstanceItem>(*found));
     CHECK(!board.item(Uuid("00000000-0000-0000-0000-000000000009")).has_value());
 }
+
+TEST_CASE("board: pads and vias on layers") {
+    const std::string body =
+        "(layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (6 \"In2.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user))\n"
+        "(footprint \"L:SMD\" (layer \"F.Cu\") (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\" \"F.Mask\")))\n"
+        "(footprint \"L:THT\" (layer \"F.Cu\") (pad \"1\" thru_hole circle (at 0 0) (size 1 1) (drill 0.5) (layers \"*.Cu\" \"*.Mask\")))\n"
+        "(footprint \"L:NPTH\" (layer \"F.Cu\") (pad \"\" np_thru_hole circle (at 0 0) (size 1 1) (drill 1) (layers \"*.Cu\")))\n"
+        "(footprint \"L:FB\" (layer \"F.Cu\") (pad \"1\" thru_hole circle (at 0 0) (size 1 1) (drill 0.5) (layers \"F&B.Cu\")))\n"
+        "(via blind (at 0 0) (size 0.6) (drill 0.3) (layers \"In1.Cu\" \"F.Cu\"))\n"
+        "(via (at 0 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\"))\n"
+        "(segment (start 0 0) (end 1 0) (width 0.2) (layer \"F.Cu\"))";
+    const auto b = kicad::Board::parse(board(body));
+    REQUIRE_OK(b);
+    const auto& items = b->items();
+    REQUIRE(items.size() == 7);
+    const std::vector<std::uint16_t> all = {0, 4, 6, 2, 5, 9};
+    const auto expect = [&](std::size_t item, std::vector<bool> on) {
+        const auto map = b->hasPadOnLayers(items[item], all);
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            CHECK(map.at(all[i]) == on[i]);
+            CHECK(b->hasPadOnLayer(items[item], all[i]) == on[i]);
+        }
+    };
+    expect(0, {true, false, false, false, false, false});
+    expect(1, {true, true, true, true, false, false});
+    expect(2, {false, false, false, false, false, false});
+    expect(3, {true, false, false, true, false, false});
+    expect(4, {true, true, false, false, false, false});
+    expect(5, {true, true, true, true, false, false});
+    expect(6, {false, false, false, false, false, false});
+}
