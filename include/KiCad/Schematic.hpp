@@ -24,6 +24,7 @@
 #include "KiCad/Document.hpp"
 #include "KiCad/Drawing.hpp"
 #include "KiCad/EmbeddedFiles.hpp"
+#include "KiCad/Nets.hpp"
 #include "KiCad/Schematic/ConnectivityItems.hpp"
 #include "KiCad/Schematic/FootprintAssociation.hpp"
 #include "KiCad/Schematic/GraphicItem.hpp"
@@ -172,6 +173,24 @@ namespace kicad {
 
         [[nodiscard]] const std::vector<schematic::Item>& items() const noexcept { return content().items; }
 
+        /// The nets the labels of this file name (local, global and hierarchical
+        /// labels; directive labels name none), in order of first use.  Found by
+        /// searching the items, and cached until the content next changes.
+        [[nodiscard]] const std::vector<NetName>& nets() const;
+
+        /// The nets of the whole hierarchy with this schematic as its root (see
+        /// hierarchy()), sheet by sheet in depth-first document order, each net
+        /// once, in order of first use.  Global labels and global power symbols
+        /// name a net as written.  Local and hierarchical labels and local power
+        /// symbols name one only within their sheet, so their names are
+        /// qualified by the sheet's path of sheet names: "/SDA" on the root,
+        /// "/A/SDA" in sheet A placed on it.  (This qualification is the
+        /// library's own convention; the format documents none.)  A power
+        /// symbol is one whose cached definition (by `lib_name`, else `lib_id`)
+        /// has `power`; its net is its `Value` property.  Sheets that cannot be
+        /// read are skipped.  Not cached: the files read may change.
+        [[nodiscard]] std::vector<NetName> nets(const Environment& environment) const;
+
         /// The items of type `type`, in document order.
         template <schematic::ItemType type>
         [[nodiscard]] std::vector<const schematic::ItemOfType<type>*> items() const {
@@ -272,6 +291,9 @@ namespace kicad {
         [[nodiscard]] std::vector<Error> validate() const;
 
         friend bool operator==(const Schematic&, const Schematic&) = default;
+
+    private:
+        detail::Cache<std::vector<NetName>> _nets;
     };
 
     /// Changes a Schematic within Document::transaction, recording each change.

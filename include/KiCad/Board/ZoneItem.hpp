@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "KiCad/Board/Nets.hpp"
+#include "KiCad/Nets.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
 #include "KiCad/Item.hpp"
@@ -94,7 +94,7 @@ namespace kicad::board {
     };
 
     struct ZoneItem : kicad::Item {
-        std::optional<NetReference> net;
+        std::optional<NetName> net;
         /// Written as `(layer L)` when there is one layer, else `(layers ...)`.
         StringList layers;
         std::optional<std::string> name;

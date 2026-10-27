@@ -302,23 +302,18 @@ TEST_CASE("footprint: legacy forms are converted") {
 }
 
 TEST_CASE("footprint: legacy placement and net references without a board") {
-    // A code-only reference is valid legacy syntax, kept unresolved: there is
-    // no net table to resolve it.
+    // A code-only reference is valid legacy syntax, but there is no net table
+    // to resolve it, and a footprint file's net assignments are board-instance
+    // data: it is dropped.
     const std::string zone = R"((zone (net 3) (layer "F.Cu") (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1)))))";
     const auto coded = kicad::Footprint::parse(footprint(zone, "20240101"));
     REQUIRE_OK(coded);
     const auto zones = all_of<kicad::board::ZoneItem>(coded->items());
     REQUIRE(zones.size() == 1U);
-    CHECK_EQ(*zones[0].net->_legacy.code, std::int64_t{3});
-    CHECK(zones[0].net->name.empty());
-    // A library write omits it with the other net assignments; writing it as
-    // board-instance data is refused, since (net 3) would now name net "3".
-    const auto library = coded->serialize();
-    REQUIRE_OK(library);
-    CHECK(library->find("(net") == std::string::npos);
+    CHECK(!zones[0].net);
     const auto instance = coded->serialize(keepInstance);
-    REQUIRE(!instance);
-    CHECK(instance.error().code == ErrorCode::ConversionRefused);
+    REQUIRE_OK(instance);
+    CHECK(instance->find("(net") == std::string::npos);
     // In a current file (net 3) is a name.
     CHECK_EQ(all_of<kicad::board::ZoneItem>(kicad::Footprint::parse(footprint(zone))->items()).at(0).net->name, std::string("3"));
     auto lenient = kicad::Footprint::parse(footprint(zone, "20240101"), lenientRead);

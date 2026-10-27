@@ -53,7 +53,7 @@
 #include "KiCad/Board/Item.hpp"
 #include "KiCad/Board/Layers.hpp"
 #include "KiCad/Board/Model3D.hpp"
-#include "KiCad/Board/Nets.hpp"
+#include "KiCad/Nets.hpp"
 #include "KiCad/Board/Pad.hpp"
 #include "KiCad/Board/ReferencePointItem.hpp"
 #include "KiCad/Board/Setup.hpp"
@@ -89,8 +89,6 @@ namespace kicad {
             std::vector<board::LayerDefinition> layers;
             std::optional<board::Setup> setup;
             std::vector<board::Property> properties;
-            /// Codes must be unique.
-            std::vector<board::NetDefinition> nets;
             std::vector<board::Item> items;
             std::optional<bool> embeddedFonts;
             std::vector<EmbeddedFileEntry> embeddedFiles;
@@ -146,10 +144,13 @@ namespace kicad {
 
         [[nodiscard]] const std::vector<board::Property>& properties() const noexcept { return content().properties; }
 
-        /// Codes must be unique.
-        [[nodiscard]] const std::vector<board::NetDefinition>& nets() const noexcept { return content().nets; }
-
         [[nodiscard]] const std::vector<board::Item>& items() const noexcept { return content().items; }
+
+        /// The nets the items are on (tracks, vias, zones, graphics, and the pads
+        /// and zones of footprints), in order of first use, without the
+        /// unconnected net "".  Found by searching the items, and cached until the
+        /// content next changes.
+        [[nodiscard]] const std::vector<NetName>& nets() const;
 
         [[nodiscard]] const std::optional<bool>& embeddedFonts() const noexcept { return content().embeddedFonts; }
 
@@ -171,10 +172,10 @@ namespace kicad {
         // expression matching the whole name), and in "Default" when it has no
         // other class.
 
-        [[nodiscard]] std::vector<board::Item> items(const board::NetReference& net) const;
-        [[nodiscard]] std::vector<board::Item> items(std::span<const board::NetReference> nets) const;
-        [[nodiscard]] std::vector<board::Item> items(const board::NetClassReference& netClass, const Project& project) const;
-        [[nodiscard]] std::vector<board::Item> items(std::span<const board::NetClassReference> netClasses, const Project& project) const;
+        [[nodiscard]] std::vector<board::Item> items(const NetName& net) const;
+        [[nodiscard]] std::vector<board::Item> items(std::span<const NetName> nets) const;
+        [[nodiscard]] std::vector<board::Item> items(const NetClass& netClass, const Project& project) const;
+        [[nodiscard]] std::vector<board::Item> items(std::span<const NetClass> netClasses, const Project& project) const;
         /// Identifiers of no item are skipped.
         [[nodiscard]] std::vector<board::Item> items(std::span<const ItemId> ids) const;
         [[nodiscard]] std::vector<board::Item> items(std::span<const Uuid> uuids) const;
@@ -206,13 +207,6 @@ namespace kicad {
         [[nodiscard]] std::optional<std::size_t> indexOfProperty(ItemId id) const { return indexIn(&board::Content::properties, id); }
 
         [[nodiscard]] const board::Property* findProperty(ItemId id) const { return findIn(&board::Content::properties, id); }
-
-        /// The identifier of each element of `nets`, by index.
-        [[nodiscard]] const std::vector<ItemId>& netIds() const { return idsOf(&board::Content::nets); }
-
-        [[nodiscard]] std::optional<std::size_t> indexOfNet(ItemId id) const { return indexIn(&board::Content::nets, id); }
-
-        [[nodiscard]] const board::NetDefinition* findNet(ItemId id) const { return findIn(&board::Content::nets, id); }
 
         /// The identifier of each element of `items`, by index.
         [[nodiscard]] const std::vector<ItemId>& itemIds() const { return idsOf(&board::Content::items); }
@@ -277,6 +271,9 @@ namespace kicad {
         [[nodiscard]] std::vector<Error> validate() const;
 
         friend bool operator==(const Board&, const Board&) = default;
+
+    private:
+        detail::Cache<std::vector<NetName>> _nets;
     };
 
     /// Changes a Board within Document::transaction, recording each change.
@@ -295,7 +292,6 @@ namespace kicad {
         void setLayers(std::vector<board::LayerDefinition> value) { set(&board::Content::layers, std::move(value)); }
         void setSetup(std::optional<board::Setup> value) { set(&board::Content::setup, std::move(value)); }
         void setProperties(std::vector<board::Property> value) { set(&board::Content::properties, std::move(value)); }
-        void setNets(std::vector<board::NetDefinition> value) { set(&board::Content::nets, std::move(value)); }
         void setItems(std::vector<board::Item> value) { set(&board::Content::items, std::move(value)); }
         void setEmbeddedFonts(std::optional<bool> value) { set(&board::Content::embeddedFonts, std::move(value)); }
         void setEmbeddedFiles(std::vector<EmbeddedFileEntry> value) { set(&board::Content::embeddedFiles, std::move(value)); }
@@ -317,14 +313,6 @@ namespace kicad {
         [[nodiscard]] Result<void> removeProperty(ItemId id) { return remove(&board::Content::properties, id); }
         /// Replace an element's value; it keeps its identifier and position.
         [[nodiscard]] Result<void> replaceProperty(ItemId id, board::Property value) { return replace(&board::Content::properties, id, std::move(value)); }
-
-        /// Append to `nets`, returning the new element's identifier.
-        ItemId addNet(board::NetDefinition value) { return add(&board::Content::nets, std::move(value)); }
-        /// Insert into `nets` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertNet(std::size_t index, board::NetDefinition value) { return insert(&board::Content::nets, index, std::move(value)); }
-        [[nodiscard]] Result<void> removeNet(ItemId id) { return remove(&board::Content::nets, id); }
-        /// Replace an element's value; it keeps its identifier and position.
-        [[nodiscard]] Result<void> replaceNet(ItemId id, board::NetDefinition value) { return replace(&board::Content::nets, id, std::move(value)); }
 
         /// Append to `items`, returning the new element's identifier.
         ItemId addItem(board::Item value) { return add(&board::Content::items, std::move(value)); }

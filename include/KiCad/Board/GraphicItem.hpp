@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "KiCad/Board/Nets.hpp"
+#include "KiCad/Nets.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
 #include "KiCad/Item.hpp"
@@ -66,7 +66,7 @@ namespace kicad::board {
         /// (refused by the written format).
         std::optional<LineEnding> startShape;
         std::optional<LineEnding> endShape;
-        std::optional<NetReference> net;
+        std::optional<NetName> net;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
         Extra extra;

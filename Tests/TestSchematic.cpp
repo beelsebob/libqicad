@@ -955,3 +955,98 @@ TEST_CASE("schematic: hierarchy without a project path") {
     REQUIRE(!tree.children[0]);
     CHECK(tree.children[0].error().code == kicad::ErrorCode::InvalidArgument);
 }
+
+TEST_CASE("schematic: nets are those its labels name") {
+    auto schematic = kicad::Schematic::parse(fixture("full.kicad_sch"));
+    REQUIRE_OK(schematic);
+    CHECK((schematic->nets() == std::vector<kicad::NetName>{{"SDA"}, {"VCC"}, {"CLK"}}));  // not the directive label
+    const auto first = std::ranges::find_if(schematic->items(), [](const auto& item) {
+        const auto* text = std::get_if<kicad::schematic::TextItem>(&item);
+        return text != nullptr && text->text.text == "SDA";
+    });
+    REQUIRE(first != schematic->items().end());
+    auto renamed = std::get<kicad::schematic::TextItem>(*first);
+    renamed.text.text = "SCL";
+    const auto id = schematic->itemIds().at(static_cast<std::size_t>(first - schematic->items().begin()));
+    REQUIRE_OK(schematic->transaction("Rename", [&](auto& m) { return m.replaceItem(id, renamed); }));
+    CHECK((schematic->nets() == std::vector<kicad::NetName>{{"SCL"}, {"VCC"}, {"CLK"}}));
+}
+
+namespace {
+
+    kicad::schematic::TextItem label(kicad::schematic::TextKind kind, const std::string& name) {
+        kicad::schematic::TextItem t;
+        t.kind = kind;
+        t.text.text = name;
+        t.uuid = kicad::Uuid("label-" + name);
+        if (kind != kicad::schematic::TextKind::Label) {
+            t.shape = kicad::schematic::LabelShape::Input;
+        }
+        return t;
+    }
+
+    kicad::schematic::SymbolInstanceItem powerSymbol(const std::string& libraryId, const std::string& value) {
+        kicad::schematic::SymbolInstanceItem s;
+        s.libraryId = libraryId;
+        s.unit = 1;
+        s.bodyStyle = 1;
+        s.excludeFromSimulation = false;
+        s.inBom = false;
+        s.onBoard = false;
+        s.inPositionFiles = false;
+        s.dnp = false;
+        s.uuid = kicad::Uuid("symbol-" + value);
+        kicad::schematic::Property v;
+        v.name = "Value";
+        v.text.text = value;
+        s.properties = {v};
+        return s;
+    }
+
+    kicad::Symbol powerDefinition(const std::string& libraryId, kicad::schematic::PowerKind kind) {
+        kicad::Symbol s;
+        s.setLibraryId(libraryId);
+        s.setPower(kind);
+        return s;
+    }
+
+}  // namespace
+
+TEST_CASE("schematic: nets of the whole hierarchy") {
+    namespace fs = std::filesystem;
+    using kicad::schematic::TextKind;
+    const fs::path directory = fs::temp_directory_path() / "kicad_rw_hierarchy_nets_test";
+    fs::remove_all(directory);
+    fs::create_directories(directory);
+
+    // a.kicad_sch, placed twice: local names are per sheet, global ones shared.
+    auto sub = schematicWith({});
+    REQUIRE_OK(sub.transaction("Edit", [](auto& m) {
+        m.addItem(label(TextKind::Label, "SDA"));
+        m.addItem(label(TextKind::HierarchicalLabel, "CLK"));
+        m.addItem(label(TextKind::GlobalLabel, "VBUS"));
+        m.addItem(label(TextKind::DirectiveLabel, "SIM"));
+        m.addItem(powerSymbol("power:GND", "GND"));
+        m.addItem(powerSymbol("power:LOCAL", "VREF"));
+        m.addItem(powerSymbol("Device:R", "10k"));
+        m.addLibrarySymbol(powerDefinition("power:GND", kicad::schematic::PowerKind::Global));
+        m.addLibrarySymbol(powerDefinition("power:LOCAL", kicad::schematic::PowerKind::Local));
+        kicad::Symbol resistor;
+        resistor.setLibraryId("Device:R");
+        m.addLibrarySymbol(resistor);
+    }));
+    REQUIRE_OK(sub.write(directory / "a.kicad_sch"));
+
+    auto root = schematicWith({sheetNamed("a1", "A", "a.kicad_sch", "/r", "2"), sheetNamed("a2", "B", "a.kicad_sch", "/r", "3"),
+                               sheetNamed("mm", "M", "missing.kicad_sch", "/r", "4")});
+    REQUIRE_OK(root.transaction("Edit", [](auto& m) {
+        m.addItem(label(TextKind::Label, "SDA"));
+        m.addItem(label(TextKind::GlobalLabel, "VBUS"));
+    }));
+    kicad::Environment environment;
+    environment.projectPath = directory / "demo.kicad_pro";
+    const std::vector<kicad::NetName> expected = {{"/SDA"}, {"VBUS"}, {"/A/SDA"}, {"/A/CLK"}, {"GND"}, {"/A/VREF"}, {"/B/SDA"}, {"/B/CLK"}, {"/B/VREF"}};
+    CHECK((root.nets(environment) == expected));
+
+    fs::remove_all(directory);
+}

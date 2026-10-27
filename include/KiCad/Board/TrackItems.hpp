@@ -5,7 +5,7 @@
 #include <optional>
 #include <string>
 
-#include "KiCad/Board/Nets.hpp"
+#include "KiCad/Nets.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
 #include "KiCad/Item.hpp"
@@ -18,7 +18,7 @@ namespace kicad::board {
         Point2d end;
         std::optional<double> width;
         std::optional<std::string> layer;
-        std::optional<NetReference> net;
+        std::optional<NetName> net;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
         Extra extra;
@@ -38,7 +38,7 @@ namespace kicad::board {
         Point2d end;
         std::optional<double> width;
         std::optional<std::string> layer;
-        std::optional<NetReference> net;
+        std::optional<NetName> net;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
         Extra extra;
@@ -72,7 +72,7 @@ namespace kicad::board {
         std::optional<double> size;   ///< Diameter.
         std::optional<double> drill;  ///< Diameter.
         std::optional<ViaLayers> layers;
-        std::optional<NetReference> net;
+        std::optional<NetName> net;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
         std::optional<bool> free;

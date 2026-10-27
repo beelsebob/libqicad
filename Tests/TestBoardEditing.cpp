@@ -101,18 +101,18 @@ TEST_CASE("board editing: add, replace and remove, then undo and redo") {
 
 TEST_CASE("board editing: field changes are recorded") {
     auto board = fixtureBoard();
-    const auto nets = board.nets();
+    const auto properties = board.properties();
     const auto comments = board.leadingComments();
     REQUIRE_OK(board.transaction("Edit", [](auto& m) {
-        m.setNets({});
+        m.setProperties({});
         m.setPageSetup(std::nullopt);
         m.setLeadingComments({kicad::Comment{"# added"}});
     }));
-    CHECK(board.nets().empty());
+    CHECK(board.properties().empty());
     CHECK(!board.pageSetup());
     CHECK_EQ(board.leadingComments().size(), 1U);
     board.undo();
-    CHECK(board.nets() == nets);
+    CHECK(board.properties() == properties);
     CHECK(board.leadingComments() == comments);
 }
 
@@ -122,7 +122,7 @@ TEST_CASE("board editing: a failed transaction changes nothing") {
 
     // An error returned.
     const auto failed = board.transaction("Edit", [](auto& m) -> kicad::Result<void> {
-        m.setNets({});
+        m.setProperties({});
         return m.removeItem(kicad::ItemId{});  // no such item
     });
     REQUIRE(!failed);
@@ -159,7 +159,7 @@ TEST_CASE("board editing: the saved point") {
     auto board = fixtureBoard();
     CHECK(!board.documentModificationState());
 
-    REQUIRE_OK(board.transaction("Edit", [](auto& m) { m.setNets({}); }));
+    REQUIRE_OK(board.transaction("Edit", [](auto& m) { m.setProperties({}); }));
     CHECK(board.documentModificationState());
     board.undo();
     CHECK(!board.documentModificationState());  // back where it was read
@@ -174,7 +174,7 @@ TEST_CASE("board editing: the saved point") {
     // Revert redoes to the saved point.
     board.revert();
     CHECK(!board.documentModificationState());
-    CHECK(board.nets().empty());
+    CHECK(board.properties().empty());
 
     // A new transaction after undoing past the saved point discards it.
     board.undo();
@@ -198,12 +198,12 @@ TEST_CASE("board editing: a new or parsed board has no saved point") {
 
 TEST_CASE("board editing: copies carry their own history") {
     auto board = fixtureBoard();
-    REQUIRE_OK(board.transaction("Edit", [](auto& m) { m.setNets({}); }));
+    REQUIRE_OK(board.transaction("Edit", [](auto& m) { m.setProperties({}); }));
     kicad::Board copy{board};
     CHECK(copy.documentModificationState());
     CHECK(copy.undo());
-    CHECK(!copy.nets().empty());
-    CHECK(board.nets().empty());
+    CHECK(!copy.properties().empty());
+    CHECK(board.properties().empty());
     CHECK(board.canUndo());
 }
 
@@ -257,16 +257,16 @@ TEST_CASE("board editing: transactions are named for undo and redo") {
     auto board = fixtureBoard();
     CHECK(!board.undoName());
     CHECK(!board.redoName());
-    REQUIRE_OK(board.transaction("Clear nets", [](auto& m) { m.setNets({}); }));
+    REQUIRE_OK(board.transaction("Clear properties", [](auto& m) { m.setProperties({}); }));
     REQUIRE_OK(board.transaction("Add segment", [](auto& m) { m.addItem(segment(1)); }));
     CHECK(board.undoName() == "Add segment");
     REQUIRE(board.undo());
-    CHECK(board.undoName() == "Clear nets");
+    CHECK(board.undoName() == "Clear properties");
     CHECK(board.redoName() == "Add segment");
 
     // A failed or empty transaction adds no step, so takes no name.
     (void)board.transaction("Fails", [](auto& m) { return m.removeItem(kicad::ItemId{}); });
     REQUIRE_OK(board.transaction("Nothing", [](auto&) {}));
-    CHECK(board.undoName() == "Clear nets");
+    CHECK(board.undoName() == "Clear properties");
     CHECK(board.redoName() == "Add segment");
 }

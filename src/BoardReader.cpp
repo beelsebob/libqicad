@@ -32,16 +32,7 @@ namespace kicad::detail::pcb {
 
         // --- shared forms --------------------------------------------------------------
 
-        std::optional<board::NetReference> netReference(Ctx& c, const List& l, const std::string& path) {
-            if (c.version < board::versions::nameNetReferences && c.library && l.args.size() == 1 && l.args[0].isAtom() && !l.args[0].atom().quoted &&
-                sexpr::is_integer(l.args[0].atom().value)) {
-                // A code-only reference kept as such: a footprint file cannot resolve it.
-                const auto code = integer(c, l.args[0], path);
-                if (!code) {
-                    return std::nullopt;
-                }
-                return board::NetReference{.name = {}, ._legacy = {.code = code}};
-            }
+        std::optional<NetName> netName(Ctx& c, const List& l, const std::string& path) {
             if (c.version < board::versions::nameNetReferences) {
                 // The upgrade pass has replaced every valid legacy reference with a
                 // quoted name, and reported any it could not resolve.
@@ -52,7 +43,7 @@ namespace kicad::detail::pcb {
             if (!arity(c, l, path, 1, 1)) {
                 return std::nullopt;
             }
-            return board::NetReference{l.args[0].atom().value};
+            return NetName{l.args[0].atom().value};
         }
 
         std::optional<board::Fill> fill(Ctx& c, const List& l, const std::string& path) {
@@ -257,7 +248,7 @@ namespace kicad::detail::pcb {
                 return g.endShape.has_value();
             });
             m.on("net", [&](const List& n, const std::string& at) {
-                g.net = netReference(c, n, at);
+                g.net = netName(c, n, at);
                 return g.net.has_value();
             });
             m.uuid(g.uuid);
@@ -560,7 +551,7 @@ namespace kicad::detail::pcb {
             });
             m.strings("layers", p.layers);
             m.on("net", [&](const List& n, const std::string& at) {
-                p.net = netReference(c, n, at);
+                p.net = netName(c, n, at);
                 return p.net.has_value();
             });
             m.string("pinfunction", p.pinfunction);
@@ -769,7 +760,7 @@ namespace kicad::detail::pcb {
             board::ZoneItem z;
             Members m(c, l, path);
             m.on("net", [&](const List& n, const std::string& at) {
-                z.net = netReference(c, n, at);
+                z.net = netName(c, n, at);
                 return z.net.has_value();
             });
             m.on("layer", [&](const List& n, const std::string& at) {
@@ -851,7 +842,7 @@ namespace kicad::detail::pcb {
             m.number("width", t.width);
             m.string("layer", t.layer);
             m.on("net", [&c, &t](const List& n, const std::string& at) {
-                t.net = netReference(c, n, at);
+                t.net = netName(c, n, at);
                 return t.net.has_value();
             });
             m.uuid(t.uuid);
@@ -938,7 +929,7 @@ namespace kicad::detail::pcb {
                 return true;
             });
             m.on("net", [&](const List& n, const std::string& at) {
-                v.net = netReference(c, n, at);
+                v.net = netName(c, n, at);
                 return v.net.has_value();
             });
             m.uuid(v.uuid);
@@ -2311,7 +2302,7 @@ namespace kicad::detail::pcb {
             }
             if (c.library) {
                 // There is no net table: a pad keeps the name it gives, never the
-                // code; another object keeps its code, unresolved.
+                // code.  The caller drops another object's code-only reference.
                 if (!inPad) {
                     return;
                 }
@@ -2357,6 +2348,13 @@ namespace kicad::detail::pcb {
                     continue;  // upgraded at its own effective version
                 }
                 if (sub.head == "net" && !isRoot && c.version < board::versions::nameNetReferences) {
+                    if (c.library && l.head != "pad") {
+                        // A code-only reference in a footprint file has no net table
+                        // to resolve it, and a footprint file's net assignments are
+                        // board-instance data: it is dropped.
+                        l.args.erase(l.args.begin() + static_cast<std::ptrdiff_t>(i--));
+                        continue;
+                    }
                     upgradeNet(c, sub, at, l.head == "pad");
                     continue;
                 }
@@ -2748,7 +2746,6 @@ namespace kicad::detail::pcb {
                 c.pc.report(ErrorCode::DuplicateEntry, where(at, l.position), "net code " + std::to_string(*code) + " is defined more than once");
                 continue;
             }
-            board.nets.push_back(board::NetDefinition{*code, l.args[1].atom().value});
             acceptedNets.insert(i);
         }
         if (c.pc.failed()) {

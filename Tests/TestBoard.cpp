@@ -86,8 +86,6 @@ TEST_CASE("board: full fixture parses with typed values") {
     REQUIRE(b.setup()->extra.size() == 1U);  // the plot settings are kept as they are
     CHECK_EQ(std::get<kicad::Unrecognized>(b.setup()->extra[0]).name(), std::string("pcbplotparams"));
     CHECK_EQ(b.properties().at(0).value, std::string("B"));
-    CHECK_EQ(b.nets().size(), 3U);
-    CHECK_EQ(b.nets()[0].name, std::string(""));
     CHECK_EQ(b.leadingComments().size(), 1U);
     CHECK_EQ(b.trailingComments().size(), 1U);
 
@@ -997,11 +995,10 @@ TEST_CASE("board: building a board from code") {
     s.end = {10, 0};
     s.width = 0.25;
     s.layer = "F.Cu";
-    s.net = kicad::board::NetReference{"GND"};
+    s.net = kicad::NetName{"GND"};
     s.uuid = kicad::Uuid("seg");
     REQUIRE_OK(b.transaction("Edit", [&](auto& m) {
         m.setLayers({{0, "F.Cu", kicad::board::LayerType::Signal, false, std::nullopt}, {2, "B.Cu", kicad::board::LayerType::Signal, false, std::nullopt}});
-        m.setNets({{0, ""}, {1, "GND"}});
         m.addItem(s);
         m.addItem(v);
     }));
@@ -1097,23 +1094,30 @@ TEST_CASE("board: files") {
 TEST_CASE("board: finding items") {
     using namespace kicad;
     board::SegmentItem power;
-    power.net = board::NetReference{"+5V"};
+    power.net = kicad::NetName{"+5V"};
     power.uuid = Uuid("00000000-0000-0000-0000-000000000001");
     board::ViaItem signal;
-    signal.net = board::NetReference{"SDA"};
+    signal.net = kicad::NetName{"SDA"};
     signal.uuid = Uuid("00000000-0000-0000-0000-000000000002");
     board::FootprintInstanceItem part;
     part.uuid = Uuid("00000000-0000-0000-0000-000000000003");
     board::Pad pad;
-    pad.net = board::NetReference{"+5V"};
+    pad.net = kicad::NetName{"+5V"};
     part.footprint.items.push_back(pad);
     board::SegmentItem floating;
     board::Content content;
     content.items = {power, signal, part, floating};
     Board board(std::move(content));
 
-    CHECK_EQ(board.items(board::NetReference{"+5V"}).size(), std::size_t{2});
-    const std::vector<board::NetReference> nets = {{"SDA"}, {"+5V"}};
+    // The nets the items use, in order of first use; updated as the items change.
+    CHECK((board.nets() == std::vector<kicad::NetName>{{"+5V"}, {"SDA"}}));
+    REQUIRE_OK(board.transaction("Edit", [&](auto& m) { return m.removeItem(board.itemIds()[0]); }));
+    CHECK((board.nets() == std::vector<kicad::NetName>{{"SDA"}, {"+5V"}}));
+    REQUIRE(board.undo());
+    CHECK((board.nets() == std::vector<kicad::NetName>{{"+5V"}, {"SDA"}}));
+
+    CHECK_EQ(board.items(kicad::NetName{"+5V"}).size(), std::size_t{2});
+    const std::vector<kicad::NetName> nets = {{"SDA"}, {"+5V"}};
     CHECK_EQ(board.items(nets).size(), std::size_t{3});
 
     project::NetSettings settings;
@@ -1121,11 +1125,11 @@ TEST_CASE("board: finding items") {
     project::Content projectContent;
     projectContent.netSettings = settings;
     const Project project(std::move(projectContent));
-    auto powerItems = board.items(board::NetClassReference{"Power"}, project);
+    auto powerItems = board.items(kicad::NetClass{"Power"}, project);
     REQUIRE(powerItems.size() == 2);
     CHECK(std::holds_alternative<board::SegmentItem>(powerItems[0]));
     CHECK(std::holds_alternative<board::FootprintInstanceItem>(powerItems[1]));
-    CHECK_EQ(board.items(board::NetClassReference{"Default"}, project).size(), std::size_t{1});
+    CHECK_EQ(board.items(kicad::NetClass{"Default"}, project).size(), std::size_t{1});
 
     const auto& all = board.itemIds();
     const std::vector<ItemId> ids = {all[3], all[1], ItemId{9999}};

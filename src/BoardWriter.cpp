@@ -24,14 +24,7 @@ namespace kicad::detail::pcb {
         /// Board forms on top of the shared list builders.
         class Encoder : public sx::Encoder {
         public:
-            List net(const board::NetReference& n) {
-                if (n._legacy.code) {
-                    fail(ErrorCode::ConversionRefused,
-                         "net code " + std::to_string(*n._legacy.code) + " is an unresolved legacy reference with no current representation (written as (net " +
-                             std::to_string(*n._legacy.code) + ") it would name a net \"" + std::to_string(*n._legacy.code) + "\")");
-                }
-                return stringForm("net", n.name);
-            }
+            List net(const NetName& n) { return stringForm("net", n.name); }
 
             List referencePoint(const board::ReferencePointItem& p) {
                 List l("point");
@@ -1244,10 +1237,13 @@ namespace kicad::detail::pcb {
             l.string(p.value);
             root.add(std::move(l));
         }
-        for (const auto& n : board.nets()) {
+        // The net table is derived: the unconnected net, then each net the
+        // items name, in order of first use.
+        const auto& nets = board.nets();
+        for (std::size_t code = 0; code <= nets.size(); ++code) {
             List l("net");
-            l.integer(n.code);
-            l.string(n.name);
+            l.integer(static_cast<std::int64_t>(code));
+            l.string(code == 0 ? std::string() : nets[code - 1].name);
             root.add(std::move(l));
         }
         for (const auto& item : board.items()) {

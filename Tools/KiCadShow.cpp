@@ -114,9 +114,7 @@ namespace {
         return corners.empty() ? std::string("(none)") : corners;
     }
 
-    std::string fmt(const kicad::board::NetReference& n) {
-        return n._legacy.code ? std::format("code {} (unresolved legacy reference)", *n._legacy.code) : fmt(n.name);
-    }
+    std::string fmt(const kicad::NetName& n) { return fmt(n.name); }
 
     std::string fmt(const kicad::Margins& m) {
         return std::format("{} {} {} {}", fmt(m.left), fmt(m.top), fmt(m.right), fmt(m.bottom));
@@ -1566,7 +1564,7 @@ namespace {
             if (!b.nets().empty()) {
                 p.section(std::format("Nets ({})", b.nets().size()), [&] {
                     for (const auto& n : b.nets()) {
-                        p.line(std::format("{:>4} {}", n.code, fmt(n.name)));
+                        p.line(fmt(n));
                     }
                 });
             }

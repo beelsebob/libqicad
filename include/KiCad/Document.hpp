@@ -76,6 +76,28 @@ namespace kicad {
             }
         }
 
+        /// A value derived from a document's content, computed when first asked
+        /// for and again once the content has changed (see Document::revision).
+        /// It is not content: caches always compare equal.
+        template <class T>
+        class Cache {
+        public:
+            template <class F>
+            [[nodiscard]] const T& get(std::uint64_t revision, F&& compute) const {
+                if (!_value || _revision != revision) {
+                    _value = std::invoke(std::forward<F>(compute));
+                    _revision = revision;
+                }
+                return *_value;
+            }
+
+            friend bool operator==(const Cache&, const Cache&) noexcept { return true; }
+
+        private:
+            mutable std::optional<T> _value;
+            mutable std::uint64_t _revision = 0;
+        };
+
     }  // namespace detail
 
     /// The base of a document D whose content is a C.
@@ -122,6 +144,7 @@ namespace kicad {
                 return false;
             }
             --_position;
+            ++_revision;
             for (const auto& change : std::views::reverse(_transactions[_position].changes)) {
                 change.unapply(*this);
             }
@@ -133,6 +156,7 @@ namespace kicad {
             if (!canRedo()) {
                 return false;
             }
+            ++_revision;
             for (const auto& change : _transactions[_position].changes) {
                 change.apply(*this);
             }
@@ -171,6 +195,10 @@ namespace kicad {
         /// Make the current point in the history the one the file holds (after a
         /// read or a successful write, both of which leave content unchanged).
         void markSaved() const noexcept { _saved = _position; }
+
+        /// A number that changes whenever the content does (by a transaction,
+        /// undo or redo), for caches of values derived from it.
+        [[nodiscard]] std::uint64_t revision() const noexcept { return _revision; }
 
         /// The identifier of each element of `list`, by index.
         template <class E>
@@ -284,6 +312,8 @@ namespace kicad {
         std::vector<Step> _transactions;
         /// How many of `_transactions` are applied; the rest can be redone.
         std::size_t _position = 0;
+        /// Advanced by every change to the content; never reused.
+        std::uint64_t _revision = 0;
         /// The position at the last read or save, if any.
         mutable std::optional<std::size_t> _saved;
         /// Element identifiers, by the list's offset in the content.
@@ -413,11 +443,13 @@ namespace kicad {
             [[nodiscard]] Base& base() noexcept { return *_document; }
 
             void record(typename Base::Change change) {
+                ++base()._revision;
                 change.apply(base());
                 _changes.push_back(std::move(change));
             }
 
             void rollback() {
+                ++base()._revision;
                 for (const auto& change : std::views::reverse(_changes)) {
                     change.unapply(base());
                 }

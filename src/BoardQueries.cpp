@@ -16,7 +16,7 @@ namespace kicad {
 
         template <class T>
         concept HasNet = requires(const T& item) {
-            { item.net } -> std::convertible_to<const std::optional<board::NetReference>&>;
+            { item.net } -> std::convertible_to<const std::optional<NetName>&>;
         };
 
         template <class T>
@@ -124,9 +124,36 @@ namespace kicad {
 
     }  // namespace
 
-    std::vector<board::Item> Board::items(const board::NetReference& net) const { return items(std::span(&net, 1)); }
+    const std::vector<NetName>& Board::nets() const {
+        return _nets.get(revision(), [this] {
+            std::vector<NetName> nets;
+            std::set<std::string> seen = {""};
+            const auto note = [&](const auto& value) {
+                if constexpr (HasNet<std::decay_t<decltype(value)>>) {
+                    if (value.net && seen.insert(value.net->name).second) {
+                        nets.push_back(*value.net);
+                    }
+                }
+            };
+            for (const auto& item : items()) {
+                std::visit(
+                    [&](const auto& value) {
+                        note(value);
+                        if constexpr (std::is_same_v<std::decay_t<decltype(value)>, board::FootprintInstanceItem>) {
+                            for (const auto& child : value.footprint.items) {
+                                std::visit(note, child);
+                            }
+                        }
+                    },
+                    item);
+            }
+            return nets;
+        });
+    }
 
-    std::vector<board::Item> Board::items(std::span<const board::NetReference> nets) const {
+    std::vector<board::Item> Board::items(const NetName& net) const { return items(std::span(&net, 1)); }
+
+    std::vector<board::Item> Board::items(std::span<const NetName> nets) const {
         std::set<std::string> names;
         for (const auto& net : nets) {
             names.insert(net.name);
@@ -140,11 +167,11 @@ namespace kicad {
         return out;
     }
 
-    std::vector<board::Item> Board::items(const board::NetClassReference& netClass, const Project& project) const {
+    std::vector<board::Item> Board::items(const NetClass& netClass, const Project& project) const {
         return items(std::span(&netClass, 1), project);
     }
 
-    std::vector<board::Item> Board::items(std::span<const board::NetClassReference> netClasses, const Project& project) const {
+    std::vector<board::Item> Board::items(std::span<const NetClass> netClasses, const Project& project) const {
         std::set<std::string> classes;
         for (const auto& netClass : netClasses) {
             classes.insert(netClass.name);

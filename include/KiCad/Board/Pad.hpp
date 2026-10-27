@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "KiCad/Board/GraphicItem.hpp"
-#include "KiCad/Board/Nets.hpp"
+#include "KiCad/Nets.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
 #include "KiCad/Unrecognized.hpp"
@@ -163,7 +163,7 @@ namespace kicad::board {
         std::optional<Vector2d> size;
         std::optional<Drill> drill;
         StringList layers;
-        std::optional<NetReference> net;
+        std::optional<NetName> net;
         std::optional<std::string> pinfunction;
         std::optional<std::string> pintype;
         std::optional<double> roundrectRratio;

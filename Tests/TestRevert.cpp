@@ -183,7 +183,7 @@ TEST_CASE("a design block is unmodified once written") {
 TEST_CASE("documents not read or saved are modified and do not revert") {
     kicad::Board board;
     CHECK(board.documentModificationState());
-    REQUIRE_OK(board.transaction("Edit", [](auto& m) { m.setNets({{}}); }));
+    REQUIRE_OK(board.transaction("Edit", [](auto& m) { m.setProperties({{}}); }));
     const kicad::Board before{board};
     board.revert();
     CHECK(board == before);
@@ -197,7 +197,7 @@ TEST_CASE("comparison ignores history") {
     FixtureCopy file("full.kicad_pcb");
     auto board = value(kicad::Board::read(file.path()));
     const kicad::Board fresh(board.content());
-    REQUIRE_OK(board.transaction("Edit", [](auto& m) { m.setNets({}); }));
+    REQUIRE_OK(board.transaction("Edit", [](auto& m) { m.setProperties({}); }));
     REQUIRE(board.undo());
     CHECK(board == fresh);
     CHECK(board.canRedo());

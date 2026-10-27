@@ -158,6 +158,20 @@ TEST_CASE("layout: an edit changes only its own line") {
     CHECK(*kicad::Board::read(path) == *board);
 }
 
+/// Moves the board's free via from /VCC onto a new net, /SIG.
+static void moveViaToNewNet(kicad::Board& board, auto& m) {
+    for (std::size_t i = 0; i < board.items().size(); ++i) {
+        const auto* via = std::get_if<kicad::board::ViaItem>(&board.items()[i]);
+        if (via && via->net && via->net->name == "/VCC") {
+            auto moved = *via;
+            moved.net = kicad::NetName{"/SIG"};
+            REQUIRE_OK(m.replaceItem(board.itemIds()[i], moved));
+            return;
+        }
+    }
+    test::fail(__FILE__, __LINE__, "no via on /VCC");
+}
+
 TEST_CASE("layout: new and removed children") {
     TempDirectory directory;
     const fs::path path = savedBoard(directory, readFile(data / "full.kicad_pcb"));
@@ -166,12 +180,10 @@ TEST_CASE("layout: new and removed children") {
     REQUIRE_OK(board);
 
     // A new net goes beside the other nets, indented like them.
-    auto nets = board->nets();
-    nets.push_back(kicad::board::NetDefinition{3, "/SIG"});
-    REQUIRE_OK(board->transaction("Edit", [&](auto& m) { m.setNets(nets); }));
+    REQUIRE_OK(board->transaction("Edit", [&](auto& m) { moveViaToNewNet(*board, m); }));
     REQUIRE_OK(board->write(path));
     std::string after = readFile(path);
-    CHECK_EQ(changedLines(before, after), std::size_t{1});
+    CHECK_EQ(changedLines(before, after), std::size_t{3});  // the new net, and the via's line replaced
     CHECK(after.find("\t(net 2 \"/VCC\")\n\t(net 3 \"/SIG\")\n") != std::string::npos);
     CHECK(*kicad::Board::read(path) == *board);
 
@@ -218,12 +230,10 @@ TEST_CASE("layout: newline convention and final newline are kept") {
     const fs::path path = savedBoard(directory, toCrlf(readFile(data / "full.kicad_pcb")));
     auto board = kicad::Board::read(path);
     REQUIRE_OK(board);
-    auto nets = board->nets();
-    nets.push_back(kicad::board::NetDefinition{3, "/SIG"});
     auto titleBlock = *board->titleBlock();
     titleBlock.title = "CRLF";
     REQUIRE_OK(board->transaction("Edit", [&](auto& m) {
-        m.setNets(nets);
+        moveViaToNewNet(*board, m);
         m.setTitleBlock(titleBlock);
     }));
     REQUIRE_OK(board->write(path));
@@ -259,6 +269,7 @@ TEST_CASE("layout: comments and unknown children stay where they are") {
         "\t(future_thing 1 2)\n"
         "\t(net 0 \"\")\n"
         "\t(net 1 \"GND\")\n"
+        "\t(segment (start 0 0) (end 1 0) (width 0.25) (layer \"F.Cu\") (net \"GND\"))\n"
         ")\n";
     writeFile(path, text);
     auto board = kicad::Board::read(path);
@@ -266,11 +277,12 @@ TEST_CASE("layout: comments and unknown children stay where they are") {
     REQUIRE_OK(board->write(path));
     CHECK(readFile(path) == text);
 
-    auto nets = board->nets();
-    nets[1].name = "AGND";
-    REQUIRE_OK(board->transaction("Edit", [&](auto& m) { m.setNets(nets); }));
+    auto segment = std::get<kicad::board::SegmentItem>(board->items().back());
+    segment.net = kicad::NetName{"AGND"};
+    REQUIRE_OK(board->transaction("Edit", [&](auto& m) { return m.replaceItem(board->itemIds().back(), segment); }));
     REQUIRE_OK(board->write(path));
     std::string expected = text;
+    expected.replace(expected.find("\"GND\""), 5, "\"AGND\"");
     expected.replace(expected.find("\"GND\""), 5, "\"AGND\"");
     CHECK(readFile(path) == expected);
 }
