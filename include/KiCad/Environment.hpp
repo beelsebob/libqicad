@@ -5,8 +5,10 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "KiCad/Common.hpp"
@@ -14,8 +16,28 @@
 
 namespace kicad {
 
+    class Board;
+    class CustomRules;
+    class DatabaseLibrary;
+    class DesignBlockLibrary;
+    class Footprint;
+    class FootprintLibrary;
+    class Jobset;
+    class LibraryTable;
+    class LocalState;
     class Project;
     class Schematic;
+    class SymbolLibrary;
+    class SymbolLibraryDirectory;
+    class Worksheet;
+
+    namespace designBlockLibrary {
+        struct Item;
+    }
+
+    namespace libraryTable {
+        enum class Kind;
+    }
 
     /// Schematics read from files, kept by path so that a sheet file used in
     /// several places, or by several calls, is read once.  A failed read is
@@ -70,6 +92,39 @@ namespace kicad {
         /// Whether the process environment is looked in after
         /// `environmentVariables`.
         bool useProcessEnvironment = true;
+
+        /// The file `path` names: its text variables expanded (as by
+        /// `project->expandTextVariables`, when there is a project), then its
+        /// environment variables, with `KIPRJMOD` the directory of
+        /// `projectPath` when no other source defines it.  A relative result
+        /// is found from that directory (left relative without a
+        /// `projectPath`).  The result is normal.
+        [[nodiscard]] std::filesystem::path resolvePath(std::string_view path) const;
+
+        // Each loader reads, strictly, the file resolvePath(path) names with
+        // the class's `read`.  A schematic is read with the stem of
+        // `projectPath` as its ReadOptions::projectName.
+
+        [[nodiscard]] Result<Board> loadBoard(std::string_view path) const;
+        [[nodiscard]] Result<Schematic> loadSchematic(std::string_view path) const;
+        [[nodiscard]] Result<Footprint> loadFootprint(std::string_view path) const;
+        [[nodiscard]] Result<FootprintLibrary> loadFootprintLibrary(std::string_view path) const;
+        [[nodiscard]] Result<SymbolLibrary> loadSymbolLibrary(std::string_view path) const;
+        [[nodiscard]] Result<SymbolLibraryDirectory> loadSymbolLibraryDirectory(std::string_view path) const;
+        [[nodiscard]] Result<designBlockLibrary::Item> loadDesignBlock(std::string_view path) const;
+        [[nodiscard]] Result<DesignBlockLibrary> loadDesignBlockLibrary(std::string_view path) const;
+        [[nodiscard]] Result<DatabaseLibrary> loadDatabaseLibrary(std::string_view path) const;
+        [[nodiscard]] Result<LibraryTable> loadLibraryTable(std::string_view path, libraryTable::Kind kind) const;
+        [[nodiscard]] Result<CustomRules> loadCustomRules(std::string_view path) const;
+        [[nodiscard]] Result<LocalState> loadLocalState(std::string_view path) const;
+        [[nodiscard]] Result<Worksheet> loadWorksheet(std::string_view path) const;
+        [[nodiscard]] Result<Jobset> loadJobset(std::string_view path) const;
+
+        /// The bytes of the image file resolvePath(path) names, which must be
+        /// a PNG or JPEG image (JPEG when built with libjpeg) that decodes
+        /// completely (ErrorCode::InvalidValue otherwise), as a worksheet
+        /// bitmap holds them.
+        [[nodiscard]] Result<std::vector<std::uint8_t>> loadImage(std::string_view path) const;
     };
 
 }  // namespace kicad

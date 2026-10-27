@@ -60,6 +60,7 @@ add_library(kicad_rw
     src/DatabaseLibrary.cpp
     src/DesignBlock.cpp
     src/DRCExpression.cpp
+    src/Environment.cpp
     src/TextVariables.cpp
     src/Font.cpp
     src/Stylesheet.cpp
