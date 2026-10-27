@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -167,5 +168,7 @@ namespace kicad {
 
         friend struct detail::DocumentAccess;
     };
+
+    using SchematicPtr = std::shared_ptr<Schematic>;
 
 }  // namespace kicad

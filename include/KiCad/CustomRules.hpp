@@ -21,6 +21,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -98,6 +99,8 @@ namespace kicad {
 
         friend struct detail::DocumentAccess;
     };
+
+    using CustomRulesPtr = std::shared_ptr<CustomRules>;
 
     /// Everything a strict semantic validator may report about rules KiCad
     /// loads (an empty vector means none): ineffective value clauses, the

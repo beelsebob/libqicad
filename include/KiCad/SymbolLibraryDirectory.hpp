@@ -26,6 +26,7 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -194,5 +195,7 @@ namespace kicad {
 
         friend struct detail::DocumentAccess;
     };
+
+    using SymbolLibraryDirectoryPtr = std::shared_ptr<SymbolLibraryDirectory>;
 
 }  // namespace kicad

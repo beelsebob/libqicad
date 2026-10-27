@@ -13,6 +13,7 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -146,5 +147,7 @@ namespace kicad {
 
         friend struct detail::DocumentAccess;
     };
+
+    using DesignBlockPtr = std::shared_ptr<DesignBlock>;
 
 }  // namespace kicad

@@ -20,6 +20,7 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -121,5 +122,7 @@ namespace kicad {
 
         friend struct detail::DocumentAccess;
     };
+
+    using FootprintLibraryPtr = std::shared_ptr<FootprintLibrary>;
 
 }  // namespace kicad

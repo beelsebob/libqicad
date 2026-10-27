@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -129,6 +130,8 @@ namespace kicad {
 
         friend struct detail::DocumentAccess;
     };
+
+    using JobsetPtr = std::shared_ptr<Jobset>;
 
     /// The jobs dispatched to `output`, in execution order: every interpreted job
     /// in jobs order when `only` is empty, otherwise each listed id that names a

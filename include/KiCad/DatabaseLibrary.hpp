@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -176,6 +177,8 @@ namespace kicad {
 
         friend struct detail::DocumentAccess;
     };
+
+    using DatabaseLibraryPtr = std::shared_ptr<DatabaseLibrary>;
 
     /// The name, within the descriptor's library-table nickname, of the symbol
     /// for the row with `key` in `table`: the sub-library name, `/` and the

@@ -24,6 +24,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -138,5 +139,7 @@ namespace kicad {
 
         friend struct detail::DocumentAccess;
     };
+
+    using WorksheetPtr = std::shared_ptr<Worksheet>;
 
 }  // namespace kicad

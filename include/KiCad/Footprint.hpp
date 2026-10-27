@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -268,5 +269,7 @@ namespace kicad {
 
         friend struct detail::DocumentAccess;
     };
+
+    using FootprintPtr = std::shared_ptr<Footprint>;
 
 }  // namespace kicad

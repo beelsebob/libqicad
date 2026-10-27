@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -136,5 +137,7 @@ namespace kicad {
 
         friend struct detail::DocumentAccess;
     };
+
+    using SymbolLibraryPtr = std::shared_ptr<SymbolLibrary>;
 
 }  // namespace kicad
