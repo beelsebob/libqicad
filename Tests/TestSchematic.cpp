@@ -1097,3 +1097,29 @@ TEST_CASE("schematic: visiting each sheet") {
 
     fs::remove_all(directory);
 }
+
+TEST_CASE("schematic: placeSymbol caches the definition and places its pins") {
+    const auto library = kicad::SymbolLibrary::read(std::string(KICAD_RW_TEST_DATA_DIR) + "/full.kicad_symdir/R.kicad_sym");
+    REQUIRE_OK(library);
+    kicad::Symbol definition = std::get<kicad::Symbol>(library->symbols().at(0));
+    definition.setLibraryId("Device:R");
+
+    kicad::Schematic sheet;
+    const kicad::geometry::RigidTransform at{kicad::Point2d{100.0, 50.0}, std::nullopt};
+    kicad::schematic::SymbolInstanceItem placed;
+    REQUIRE_OK(sheet.transaction("Place", [&](auto& m) { placed = m.placeSymbol(definition, at, "R1"); }));
+    REQUIRE_OK(sheet.transaction("Place", [&](auto& m) { m.placeSymbol(definition, at, "R2", 1); }));
+
+    CHECK_EQ(sheet.librarySymbols().size(), 1U);
+    CHECK_EQ(sheet.items().size(), 2U);
+    CHECK(placed == std::get<kicad::schematic::SymbolInstanceItem>(sheet.items().at(0)));
+    CHECK_EQ(placed.libraryId, std::string("Device:R"));
+    CHECK_EQ(*placed.unit, 1);
+    CHECK(placed.uuid.has_value());
+    CHECK_EQ(placed.pins.size(), 2U);
+    const auto reference = std::ranges::find(placed.properties, std::string("Reference"), &kicad::schematic::Property::name);
+    REQUIRE(reference != placed.properties.end());
+    CHECK_EQ(reference->text.text, std::string("R1"));
+    CHECK(sheet.validate().empty());
+    REQUIRE(sheet.canUndo());
+}

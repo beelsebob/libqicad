@@ -78,6 +78,7 @@ add_library(kicad_rw
     src/LocalStateWriter.cpp
     src/ProjectReader.cpp
     src/ProjectWriter.cpp
+    src/SchematicEditing.cpp
     src/SchematicHierarchy.cpp
     src/SchematicQueries.cpp
     src/SchematicReader.cpp

@@ -382,6 +382,20 @@ namespace kicad {
         void setLeadingComments(std::vector<Comment> value) { set(&schematic::Content::leadingComments, std::move(value)); }
         void setTrailingComments(std::vector<Comment> value) { set(&schematic::Content::trailingComments, std::move(value)); }
 
+        /// Place `symbol` on this sheet at `position`, returning the placed symbol.
+        /// The symbol's definition is cached in `librarySymbols` under its
+        /// libraryId() (which should be the full `LIBRARY:NAME`) unless an entry
+        /// with that id is already there.  The placed symbol takes the
+        /// definition's properties, with `Reference` set to `reference`, each
+        /// moved from library coordinates (Y up) onto the sheet by `position`;
+        /// takes the definition's assembly flags (defaulting to included
+        /// everywhere and not DNP); gets a fresh UUID; and has a placed pin, each
+        /// with a fresh UUID, for every numbered pin of unit `unit` and of the
+        /// common unit 0, body style 1.  A `unit` of 0 places unit 1 (the
+        /// library's own convention).  No `instances` are written, as the
+        /// schematic does not know its project's name.
+        const schematic::SymbolInstanceItem& placeSymbol(const Symbol& symbol, geometry::RigidTransform position, std::string reference, std::uint32_t unit = 0);
+
         /// Append to `librarySymbols`, returning the new element's identifier.
         ItemId addLibrarySymbol(schematic::LibraryEntry value) { return add(&schematic::Content::librarySymbols, std::move(value)); }
         /// Insert into `librarySymbols` before index `index` (at most its size).

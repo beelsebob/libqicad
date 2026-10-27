@@ -439,6 +439,13 @@ namespace kicad {
                 return replace(list, *id, std::move(element));
             }
 
+            /// The element of `list` with identifier `id`, which must exist.
+            template <class E>
+            [[nodiscard]] const E& element(std::vector<E> Content::* list, ItemId id) const {
+                const Base& d = *_document;
+                return (d._content.*list)[*d.indexIn(list, id)];
+            }
+
         private:
             [[nodiscard]] Base& base() noexcept { return *_document; }
 
