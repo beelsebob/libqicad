@@ -84,6 +84,34 @@ namespace kicad {
 
     struct Environment;
 
+    class Schematic;
+
+    /// A sheet in the hierarchy of a schematic (Schematic::hierarchy), with the
+    /// sheets placed in it.
+    struct SchematicTree {
+        /// The sheet's instance path: `/` followed by the slash-separated sheet
+        /// UUIDs from the root, including this sheet's own (just `/` for a root
+        /// without a UUID).
+        std::string path;
+        /// The final UUID of `path`; absent only for a root without a UUID.
+        std::optional<Uuid> sheetId;
+        /// The page recorded for this use of the sheet, if any.
+        std::optional<std::string> page;
+        /// The `Sheetname` and `Sheetfile` of the sheet symbol; absent for the root.
+        std::optional<std::string> name;
+        std::optional<std::string> file;
+        /// The file read for this sheet; absent for the root.
+        std::optional<std::filesystem::path> filePath;
+        /// The document read for this sheet; null for the root, which is the
+        /// schematic hierarchy() was called on.
+        std::shared_ptr<const Schematic> schematic;
+        /// The sheets placed in this one, in document order, each an error when
+        /// its file cannot be found or read, or would include itself.
+        std::vector<Result<SchematicTree>> children;
+
+        friend bool operator==(const SchematicTree&, const SchematicTree&) = default;
+    };
+
     /// A `.kicad_sch` document.
     class Schematic : public Document<Schematic, schematic::Content> {
     public:
@@ -127,6 +155,16 @@ namespace kicad {
         /// give a literal `${` and `@{`; `@{...}` arithmetic is not evaluated,
         /// though references inside it are expanded.
         [[nodiscard]] std::string expandTextVariables(std::string_view text, const Environment& environment) const;
+
+        /// The sheet hierarchy with this schematic as its root, reading each
+        /// sheet's file through `environment.schematicCache`.  A `Sheetfile` has
+        /// its text and environment variables expanded (with `KIPRJMOD` the
+        /// directory of `environment.projectPath`) and, when relative, is
+        /// found from the directory of the file placing it; the root's
+        /// directory is that of `environment.projectPath`.  Pages come from the
+        /// instance entries for the parent's path, preferring the project named
+        /// by the stem of `environment.projectPath`.
+        [[nodiscard]] SchematicTree hierarchy(const Environment& environment) const;
 
         /// Ids must be unique.
         [[nodiscard]] const std::vector<schematic::LibraryEntry>& librarySymbols() const noexcept { return content().librarySymbols; }

@@ -858,3 +858,84 @@ TEST_CASE("schematic: effects hide and href") {
     REQUIRE_OK(text);
     CHECK(test::flat(*text).find("(hide yes) (href \"https://example.com\")") != std::string::npos);
 }
+
+namespace {
+
+    kicad::schematic::SheetItem sheetNamed(const std::string& uuid, const std::string& name, const std::string& file, const std::string& parentPath,
+                                           const std::string& page) {
+        kicad::schematic::SheetItem sheet;
+        sheet.uuid = kicad::Uuid(uuid);
+        kicad::schematic::Property sheetName;
+        sheetName.name = "Sheetname";
+        sheetName.text.text = name;
+        kicad::schematic::Property sheetFile;
+        sheetFile.name = "Sheetfile";
+        sheetFile.text.text = file;
+        sheet.properties = {sheetName, sheetFile};
+        sheet.instances.push_back({.name = "demo", .paths = {{.path = parentPath, .page = page}}});
+        return sheet;
+    }
+
+    kicad::Schematic schematicWith(std::vector<kicad::schematic::SheetItem> sheets) {
+        kicad::schematic::Content content;
+        content.rootSheetId = kicad::Uuid("r");
+        for (auto& sheet : sheets) {
+            content.items.emplace_back(std::move(sheet));
+        }
+        return kicad::Schematic(std::move(content));
+    }
+
+}  // namespace
+
+TEST_CASE("schematic: hierarchy reads sheet files") {
+    namespace fs = std::filesystem;
+    const fs::path directory = fs::temp_directory_path() / "kicad_rw_hierarchy_test";
+    fs::remove_all(directory);
+    fs::create_directories(directory / "sub");
+
+    // demo -> a (sub/a.kicad_sch, by ${KIPRJMOD}) -> b twice (b.kicad_sch beside a); demo -> missing; b -> self.
+    REQUIRE_OK(schematicWith({sheetNamed("bb", "Loop", "b.kicad_sch", "/r/aa/b1", "9")}).write(directory / "sub" / "b.kicad_sch"));
+    REQUIRE_OK(schematicWith({sheetNamed("b1", "B1", "b.kicad_sch", "/r/aa", "3"), sheetNamed("b2", "B2", "b.kicad_sch", "/r/aa", "4")})
+                   .write(directory / "sub" / "a.kicad_sch"));
+    auto root = schematicWith({sheetNamed("aa", "A", "${KIPRJMOD}/sub/a.kicad_sch", "/r", "2"), sheetNamed("mm", "M", "missing.kicad_sch", "/r", "5")});
+    kicad::schematic::SheetInstance rootPage;
+    rootPage.path = "/";
+    rootPage.page = "1";
+    REQUIRE_OK(root.transaction("pages", [&](auto& m) { m.addSheetInstance(rootPage); return kicad::Result<void>{}; }));
+
+    kicad::Environment environment;
+    environment.projectPath = directory / "demo.kicad_pro";
+    const auto tree = root.hierarchy(environment);
+    CHECK(tree.path == "/r");
+    CHECK(tree.page == std::optional<std::string>("1"));
+    REQUIRE(tree.children.size() == 2U);
+
+    REQUIRE_OK(tree.children[0]);
+    const auto& a = *tree.children[0];
+    CHECK(a.path == "/r/aa");
+    CHECK(a.page == std::optional<std::string>("2"));
+    CHECK(a.name == std::optional<std::string>("A"));
+    CHECK(a.filePath == fs::absolute(directory / "sub" / "a.kicad_sch").lexically_normal());
+    REQUIRE(a.children.size() == 2U);
+    REQUIRE_OK(a.children[0]);
+    REQUIRE_OK(a.children[1]);
+    CHECK(a.children[1]->path == "/r/aa/b2");
+    CHECK(a.children[1]->page == std::optional<std::string>("4"));
+    // Read once, through the cache.
+    CHECK(a.children[0]->schematic == a.children[1]->schematic);
+    REQUIRE(a.children[0]->children.size() == 1U);
+    CHECK(!a.children[0]->children[0]);
+    CHECK(a.children[0]->children[0].error().code == kicad::ErrorCode::InvalidValue);
+
+    CHECK(!tree.children[1]);
+    CHECK(tree.children[1].error().code == kicad::ErrorCode::IoError);
+
+    fs::remove_all(directory);
+}
+
+TEST_CASE("schematic: hierarchy without a project path") {
+    const auto tree = schematicWith({sheetNamed("aa", "A", "a.kicad_sch", "/r", "2")}).hierarchy(kicad::Environment{});
+    REQUIRE(tree.children.size() == 1U);
+    REQUIRE(!tree.children[0]);
+    CHECK(tree.children[0].error().code == kicad::ErrorCode::InvalidArgument);
+}
