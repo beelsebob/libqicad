@@ -50,6 +50,15 @@ namespace kicad {
         /// root UUID.
         Schematic();
 
+        /// Copying is explicit (`Schematic copy{other};`), so a copy is never made by
+        /// accident; copy assignment is deleted.  Moves leave the source valid but
+        /// unspecified.
+        explicit Schematic(const Schematic&) = default;
+        Schematic(Schematic&&) noexcept = default;
+        Schematic& operator=(const Schematic&) = delete;
+        Schematic& operator=(Schematic&&) noexcept = default;
+        ~Schematic() = default;
+
         /// The format version the schematic was read from (informational:
         /// writing always declares schematic::versions::current).
         [[nodiscard]] std::int64_t version() const noexcept { return _version; }

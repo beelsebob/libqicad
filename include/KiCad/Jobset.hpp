@@ -37,6 +37,15 @@ namespace kicad {
         /// A new, empty jobset at the current schema version.
         Jobset() = default;
 
+        /// Copying is explicit (`Jobset copy{other};`), so a copy is never made by
+        /// accident; copy assignment is deleted.  Moves leave the source valid but
+        /// unspecified.
+        explicit Jobset(const Jobset&) = default;
+        Jobset(Jobset&&) noexcept = default;
+        Jobset& operator=(const Jobset&) = delete;
+        Jobset& operator=(Jobset&&) noexcept = default;
+        ~Jobset() = default;
+
         /// `meta.version`: the schema version read (or jobset::versions::current).
         [[nodiscard]] std::int64_t version() const noexcept { return _version; }
 

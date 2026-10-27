@@ -413,7 +413,7 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
     const auto base = strict(minimal());
     REQUIRE_OK(base);
 
-    kicad::Jobset upper = *base;
+    kicad::Jobset upper{*base};
     std::get<kicad::jobset::Job>(upper.jobs()[0]).id = kicad::Uuid("11111111-1111-4111-8111-11111111111A");
     const auto refused = upper.serialize();
     REQUIRE(!refused);
@@ -421,7 +421,7 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
     CHECK(refused.error().message.starts_with("/jobs/0/id"));
     CHECK(upper.serialize(kicad::WriteOptions{.validation = Validation::Lenient}).has_value());
 
-    kicad::Jobset repeated = *base;
+    kicad::Jobset repeated{*base};
     std::get<kicad::jobset::Output>(repeated.outputs()[0]).only = {kicad::Uuid(std::string(jobB)), kicad::Uuid(std::string(jobB))};
     const auto twice = repeated.serialize();
     REQUIRE(!twice);
@@ -429,14 +429,14 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
     CHECK(twice.error().message.starts_with("/outputs/0/only/1"));
     CHECK_EQ(repeated.validate().size(), 1U);
 
-    kicad::Jobset duplicate = *base;
+    kicad::Jobset duplicate{*base};
     std::get<kicad::jobset::Job>(duplicate.jobs()[1]).id = kicad::Uuid(std::string(jobA));
     const auto same = duplicate.serialize();
     REQUIRE(!same);
     CHECK(same.error().code == ErrorCode::DuplicateEntry);
 
     // Empty ids, types and output paths; a format on a folder.
-    kicad::Jobset empty = *base;
+    kicad::Jobset empty{*base};
     std::get<kicad::jobset::Job>(empty.jobs()[0]).id = kicad::Uuid();
     std::get<kicad::jobset::Job>(empty.jobs()[1]).type.clear();
     auto& output = std::get<kicad::jobset::Output>(empty.outputs()[0]);
@@ -452,7 +452,7 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
     CHECK(empty.serialize(kicad::WriteOptions{.validation = Validation::Lenient}).has_value());
 
     // Dangling selections and any archive format are written.
-    kicad::Jobset dangling = *base;
+    kicad::Jobset dangling{*base};
     auto& archive = std::get<kicad::jobset::Output>(dangling.outputs()[0]);
     archive.type = kicad::jobset::OutputType::Archive;
     archive.format = "7z";
@@ -462,7 +462,7 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
     CHECK(((*written)["outputs"][0]["only"] == Json::array({"00000000-0000-4000-8000-000000000000"})));
     CHECK(((*written)["outputs"][0]["settings"]["format"] == "7z"));
 
-    kicad::Jobset settings = *base;
+    kicad::Jobset settings{*base};
     std::get<kicad::jobset::Job>(settings.jobs()[0]).settings = "none";
     const auto bad = settings.serialize(kicad::WriteOptions{.validation = Validation::Lenient});
     REQUIRE(!bad);

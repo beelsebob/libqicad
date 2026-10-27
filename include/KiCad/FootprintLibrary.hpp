@@ -54,6 +54,15 @@ namespace kicad {
     public:
         FootprintLibrary() = default;
 
+        /// Copying is explicit (`FootprintLibrary copy{other};`), so a copy is never made by
+        /// accident; copy assignment is deleted.  Moves leave the source valid but
+        /// unspecified.
+        explicit FootprintLibrary(const FootprintLibrary&) = default;
+        FootprintLibrary(FootprintLibrary&&) noexcept = default;
+        FootprintLibrary& operator=(const FootprintLibrary&) = delete;
+        FootprintLibrary& operator=(FootprintLibrary&&) noexcept = default;
+        ~FootprintLibrary() = default;
+
         /// Items sorted by name (byte order).  The directory has no item order of
         /// its own.
         [[nodiscard]] const std::vector<footprintLibrary::Item>& items() const noexcept { return _items; }

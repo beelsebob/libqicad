@@ -26,6 +26,15 @@ namespace kicad {
         /// A new, empty local state stamped with the current schema version.
         LocalState();
 
+        /// Copying is explicit (`LocalState copy{other};`), so a copy is never made by
+        /// accident; copy assignment is deleted.  Moves leave the source valid but
+        /// unspecified.
+        explicit LocalState(const LocalState&) = default;
+        LocalState(LocalState&&) noexcept = default;
+        LocalState& operator=(const LocalState&) = delete;
+        LocalState& operator=(LocalState&&) noexcept = default;
+        ~LocalState() = default;
+
         [[nodiscard]] const std::optional<Metadata>& metadata() const noexcept { return _metadata; }
 
         [[nodiscard]] std::optional<Metadata>& metadata() noexcept { return _metadata; }

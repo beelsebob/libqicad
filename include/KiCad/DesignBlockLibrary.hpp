@@ -33,6 +33,15 @@ namespace kicad {
     public:
         DesignBlockLibrary() = default;
 
+        /// Copying is explicit (`DesignBlockLibrary copy{other};`), so a copy is never made by
+        /// accident; copy assignment is deleted.  Moves leave the source valid but
+        /// unspecified.
+        explicit DesignBlockLibrary(const DesignBlockLibrary&) = default;
+        DesignBlockLibrary(DesignBlockLibrary&&) noexcept = default;
+        DesignBlockLibrary& operator=(const DesignBlockLibrary&) = delete;
+        DesignBlockLibrary& operator=(DesignBlockLibrary&&) noexcept = default;
+        ~DesignBlockLibrary() = default;
+
         /// Blocks sorted by name (byte order).  The directory has no order of its
         /// own.
         [[nodiscard]] const std::vector<designBlockLibrary::Item>& items() const noexcept { return _items; }

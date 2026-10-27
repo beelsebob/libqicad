@@ -230,7 +230,7 @@ TEST_CASE("footprint: library writing omits board-instance data") {
     REQUIRE_OK(instance);
     const auto reread = kicad::Footprint::parse(*instance);
     REQUIRE_OK(reread);
-    auto expected = *file;
+    kicad::Footprint expected{*file};
     expected.generator() = kicad::Generator::currentLibKiCadRw;  // the writer names itself when no generator is given
     CHECK(*reread == expected);
 }

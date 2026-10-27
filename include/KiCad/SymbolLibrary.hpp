@@ -52,6 +52,15 @@ namespace kicad {
         /// A new, empty library at the current format version.
         SymbolLibrary();
 
+        /// Copying is explicit (`SymbolLibrary copy{other};`), so a copy is never made by
+        /// accident; copy assignment is deleted.  Moves leave the source valid but
+        /// unspecified.
+        explicit SymbolLibrary(const SymbolLibrary&) = default;
+        SymbolLibrary(SymbolLibrary&&) noexcept = default;
+        SymbolLibrary& operator=(const SymbolLibrary&) = delete;
+        SymbolLibrary& operator=(SymbolLibrary&&) noexcept = default;
+        ~SymbolLibrary() = default;
+
         /// The format version the library was read from (informational:
         /// writing always declares symbolLibrary::versions::current).
         [[nodiscard]] std::int64_t version() const noexcept { return _version; }

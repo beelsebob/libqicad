@@ -67,7 +67,7 @@ namespace {
     kicad::CustomRules onlyRulesDocument(const std::string& text) {
         auto parsed = kicad::CustomRules::parse(text);
         REQUIRE_OK(parsed);
-        return *parsed;
+        return std::move(*parsed);
     }
 
     /// A fresh, empty directory removed when the test ends.
@@ -189,7 +189,7 @@ TEST_CASE("dru: leading and trailing comments") {
     REQUIRE_OK(text);
     CHECK(text->starts_with("# before\n(version 2)"));
     CHECK(text->ends_with("# after\n# the end\n"));
-    auto expected = *doc;
+    kicad::CustomRules expected{*doc};
     expected.setVersion(kicad::customRules::versions::current);  // always written as current
     CHECK((kicad::CustomRules::parse(*text).value() == expected));
 

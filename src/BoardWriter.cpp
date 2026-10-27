@@ -1181,7 +1181,7 @@ namespace kicad::detail::pcb {
         }
         // A footprint file holds the definition alone, always on the front.
         board::FootprintInstance file;
-        file.footprint = boardInstanceData ? footprint : withoutBoardInstanceData(footprint);
+        file.footprint = boardInstanceData ? Footprint{footprint} : withoutBoardInstanceData(Footprint{footprint});
         file.layer = "F.Cu";
         file.footprint.version() = version;
         if (!file.footprint.generator()) {

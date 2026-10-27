@@ -260,7 +260,7 @@ namespace kicad {
                                                         detail::jsonMetadataVersion)) {
             return std::unexpected(*error);
         }
-        Project copy = project;
+        Project copy{project};
         if (!copy.metadata()) {
             copy.metadata() = Metadata{};
         }
@@ -323,7 +323,7 @@ namespace kicad {
                                                         detail::jsonMetadataVersion)) {
             return std::unexpected(*error);
         }
-        LocalState copy = state;
+        LocalState copy{state};
         if (!copy.metadata()) {
             copy.metadata() = Metadata{};
         }

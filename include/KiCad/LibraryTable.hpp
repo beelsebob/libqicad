@@ -38,6 +38,15 @@ namespace kicad {
         /// An empty table of `kind` at the current version.
         explicit LibraryTable(libraryTable::Kind kind);
 
+        /// Copying is explicit (`LibraryTable copy{other};`), so a copy is never made by
+        /// accident; copy assignment is deleted.  Moves leave the source valid but
+        /// unspecified.
+        explicit LibraryTable(const LibraryTable&) = default;
+        LibraryTable(LibraryTable&&) noexcept = default;
+        LibraryTable& operator=(const LibraryTable&) = delete;
+        LibraryTable& operator=(LibraryTable&&) noexcept = default;
+        ~LibraryTable() = default;
+
         [[nodiscard]] libraryTable::Kind kind() const noexcept { return _kind; }
 
         [[nodiscard]] libraryTable::Kind& kind() noexcept { return _kind; }

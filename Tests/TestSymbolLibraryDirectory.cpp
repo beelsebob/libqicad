@@ -286,7 +286,7 @@ TEST_CASE("symbol library directory: duplicate definitions") {
     CHECK(read->value.members()[0].library.find("R") != nullptr);
     CHECK(read->value.members()[1].library.find("R") != nullptr);
     // The file names decide, not the order of `members`.
-    auto reversed = read->value;
+    kicad::SymbolLibraryDirectory reversed{read->value};
     std::ranges::reverse(reversed.members());
     CHECK_EQ(reversed.memberOf("R")->fileName, std::string("b.kicad_sym"));
     CHECK(reversed.find("R") == reversed.members()[1].library.find("R"));  // [c, b, a]
@@ -301,7 +301,7 @@ TEST_CASE("symbol library directory: duplicate definitions") {
     CHECK(kicad::SymbolLibrary::read(directory.path() / "a.kicad_sym")->find("R") != nullptr);
 
     // Removing the used definition exposes the other one.
-    auto edited = read->value;
+    kicad::SymbolLibraryDirectory edited{read->value};
     REQUIRE(removed(edited, "R"));
     CHECK_EQ(edited.memberOf("R")->fileName, std::string("a.kicad_sym"));
     CHECK((fileNames(directory.path()).size() == 3));
@@ -332,14 +332,14 @@ TEST_CASE("symbol library directory: a bad member fails strictly and is kept in 
     CHECK(mentions(read->diagnostics, ErrorCode::InvalidValue, "\"InBad\", which is not defined"));
 
     // Editing the readable members leaves the unread ones untouched.
-    auto edited = library;
+    kicad::SymbolLibraryDirectory edited{library};
     REQUIRE(removed(edited, "D"));
     REQUIRE_OK(edited.write(directory.path()));
     CHECK_EQ(readFile(directory.path() / "bad.kicad_sym"), badBefore);
     CHECK(fs::exists(directory.path() / "._good.kicad_sym"));
 
     // No member may be stored over an unread one.
-    auto clobber = edited;
+    kicad::SymbolLibraryDirectory clobber{edited};
     clobber.members().push_back(kicad::symbolLibraryDirectory::Member{"bad.kicad_sym", kicad::SymbolLibrary(), std::nullopt});
     CHECK(clobber.write(directory.path()).error().code == ErrorCode::DuplicateEntry);
     CHECK_EQ(readFile(directory.path() / "bad.kicad_sym"), badBefore);
@@ -426,7 +426,7 @@ TEST_CASE("symbol library directory: removing symbols never loses kept material"
 
     REQUIRE_OK(model.write(directory.path(), kicad::WriteOptions{.validation = kicad::Validation::Lenient}));
     CHECK((fileNames(directory.path()) == std::vector<std::string>{"group.kicad_sym", "kept.kicad_sym"}));
-    CHECK((symbolOrder(*kicad::SymbolLibrary::read(directory.path() / "group.kicad_sym", lenient).transform([](const auto& r) { return r.value; })) ==
+    CHECK((symbolOrder(*kicad::SymbolLibrary::read(directory.path() / "group.kicad_sym", lenient).transform([](const auto& r) { return kicad::SymbolLibrary{r.value}; })) ==
            std::vector<std::string>{"B"}));
     CHECK(readFile(directory.path() / "group.kicad_sym").find("future_thing 1") != std::string::npos);
     // The refused removal left the member as it was, so it is saved as usual.
@@ -605,7 +605,7 @@ TEST_CASE("symbol library directory: write refusals") {
     const std::vector<std::string> unusable{"x.kicad_mod",   "sub/x.kicad_sym", "x.KICAD_SYM", "x.kicad_sym.bak", std::string("n\0.kicad_sym", 12),
                                             "\xff.kicad_sym"};
     for (const auto& bad : unusable) {
-        auto model = *library;
+        kicad::SymbolLibraryDirectory model{*library};
         model.members().push_back(kicad::symbolLibraryDirectory::Member{bad, kicad::SymbolLibrary(), std::nullopt});
         const auto written = model.write(directory.path());
         REQUIRE(!written);
@@ -613,14 +613,14 @@ TEST_CASE("symbol library directory: write refusals") {
         CHECK(mentions(model.validate(), ErrorCode::InvalidFileName, "member file"));
     }
     {
-        auto model = *library;
+        kicad::SymbolLibraryDirectory model{*library};
         model.members().push_back(model.members().front());
         model.members().back().library.symbols().clear();
         CHECK(model.write(directory.path()).error().code == ErrorCode::DuplicateEntry);
     }
     {
         // Nothing is changed when any member cannot be written.
-        auto model = *library;
+        kicad::SymbolLibraryDirectory model{*library};
         model.members().front().library.symbols().clear();
         kicad::Symbol invalid;
         invalid.libraryId() = "bad:name";
@@ -634,7 +634,7 @@ TEST_CASE("symbol library directory: write refusals") {
         // An existing member from a newer format is not downgraded silently,
         // and nothing else is written first.
         writeFile(directory.path() / "future.kicad_sym", libraryText(sym("F"), "99999999"));
-        auto model = *library;
+        kicad::SymbolLibraryDirectory model{*library};
         model.members().front().library.symbols().clear();
         model.members().push_back(kicad::symbolLibraryDirectory::Member{"future.kicad_sym", kicad::SymbolLibrary(), std::nullopt});
         CHECK(model.write(directory.path()).error().code == ErrorCode::UnsupportedVersion);

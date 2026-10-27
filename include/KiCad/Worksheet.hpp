@@ -51,6 +51,15 @@ namespace kicad {
         /// its generator.
         Worksheet();
 
+        /// Copying is explicit (`Worksheet copy{other};`), so a copy is never made by
+        /// accident; copy assignment is deleted.  Moves leave the source valid but
+        /// unspecified.
+        explicit Worksheet(const Worksheet&) = default;
+        Worksheet(Worksheet&&) noexcept = default;
+        Worksheet& operator=(const Worksheet&) = delete;
+        Worksheet& operator=(Worksheet&&) noexcept = default;
+        ~Worksheet() = default;
+
         /// The root it was read from (always written as `kicad_wks`).
         [[nodiscard]] worksheet::Root root() const noexcept { return _root; }
 

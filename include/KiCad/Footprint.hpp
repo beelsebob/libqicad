@@ -42,6 +42,15 @@ namespace kicad {
     public:
         Footprint() = default;
 
+        /// Copying is explicit (`Footprint copy{other};`), so a copy is never made by
+        /// accident; copy assignment is deleted.  Moves leave the source valid but
+        /// unspecified.
+        explicit Footprint(const Footprint&) = default;
+        Footprint(Footprint&&) noexcept = default;
+        Footprint& operator=(const Footprint&) = delete;
+        Footprint& operator=(Footprint&&) noexcept = default;
+        ~Footprint() = default;
+
         /// A new, empty library footprint named `name` at the current format
         /// version.
         explicit Footprint(std::string name);

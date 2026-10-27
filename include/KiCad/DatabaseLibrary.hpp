@@ -38,6 +38,15 @@ namespace kicad {
         /// A new, empty descriptor at the current schema version.
         DatabaseLibrary() = default;
 
+        /// Copying is explicit (`DatabaseLibrary copy{other};`), so a copy is never made by
+        /// accident; copy assignment is deleted.  Moves leave the source valid but
+        /// unspecified.
+        explicit DatabaseLibrary(const DatabaseLibrary&) = default;
+        DatabaseLibrary(DatabaseLibrary&&) noexcept = default;
+        DatabaseLibrary& operator=(const DatabaseLibrary&) = delete;
+        DatabaseLibrary& operator=(DatabaseLibrary&&) noexcept = default;
+        ~DatabaseLibrary() = default;
+
         /// `meta.version` as read (required: strict reading refuses a descriptor
         /// without one); the writer always emits the current version.
         [[nodiscard]] std::int64_t version() const noexcept { return _version; }

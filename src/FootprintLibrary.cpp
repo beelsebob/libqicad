@@ -253,7 +253,7 @@ namespace kicad {
                                                    quotedName(member.name) + " on this filesystem"});
             }
         }
-        Footprint item = file;
+        Footprint item{file};
         item.libraryId() = std::string(name);
         return item.write(path, options);
     }

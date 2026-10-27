@@ -335,7 +335,7 @@ TEST_CASE("database library: lenient reading keeps wrongly typed members") {
     CHECK(library.validate().size() == 4U);
 
     // A typed value set later replaces the kept one.
-    auto repaired = library;
+    kicad::DatabaseLibrary repaired{library};
     repaired.libraries()[0].table = "resistors";
     CHECK(written(repaired, kicad::WriteOptions{.validation = Validation::Lenient}).at("libraries")[0].at("table") == "resistors");
 }
@@ -414,12 +414,12 @@ TEST_CASE("database library: a newer version is read but not rewritten") {
     const auto unprovable = library->toJson(kicad::WriteOptions{.allowVersionDowngrade = true});
     REQUIRE(!unprovable);
     CHECK(unprovable.error().code == ErrorCode::ConversionRefused);
-    auto plain = *library;
+    kicad::DatabaseLibrary plain{*library};
     plain.libraries()[0].extra = Json::object();
     const auto downgraded = written(plain, kicad::WriteOptions{.allowVersionDowngrade = true});
     CHECK(downgraded.at("meta").at("version") == 1);
     CHECK(downgraded.at("libraries")[0].at("name") == "Resistors");
-    auto metadataExtension = plain;
+    kicad::DatabaseLibrary metadataExtension{plain};
     metadataExtension.metadataExtra()["schema_hint"] = 2;
     CHECK(!metadataExtension.toJson(kicad::WriteOptions{.allowVersionDowngrade = true}));
     // A known member without a version-1 value type (kept by lenient reading)
@@ -485,18 +485,18 @@ TEST_CASE("database library: canonical output") {
 TEST_CASE("database library: strict writing refuses non-canonical values") {
     auto library = strict(minimal());
     REQUIRE_OK(library);
-    auto slash = *library;
+    kicad::DatabaseLibrary slash{*library};
     slash.libraries()[0].name = "Passives/Resistors";
     checkWriteRefused(slash, ErrorCode::InvalidValue, "/libraries/0/name");
     CHECK(written(slash, kicad::WriteOptions{.validation = Validation::Lenient}).at("libraries")[0].at("name") == "Passives/Resistors");
 
-    auto negative = *library;
+    kicad::DatabaseLibrary negative{*library};
     negative.cache().maxSize = -1;
     checkWriteRefused(negative, ErrorCode::OutOfRange, "/cache/max_size");
     negative.cache().maxSize = 0;
     CHECK(negative.toJson().has_value());
 
-    auto badExtra = *library;
+    kicad::DatabaseLibrary badExtra{*library};
     badExtra.source().extra = Json::array();
     CHECK(!badExtra.toJson());
     CHECK(!library->toJson(kicad::WriteOptions{.indent = 40}));
