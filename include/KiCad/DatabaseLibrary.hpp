@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -36,6 +37,15 @@ namespace kicad {
     public:
         /// A new, empty descriptor at the current schema version.
         DatabaseLibrary() = default;
+
+        /// Copying is explicit (`DatabaseLibrary copy{other};`), so a copy is never made by
+        /// accident; copy assignment is deleted.  Moves leave the source valid but
+        /// unspecified.
+        explicit DatabaseLibrary(const DatabaseLibrary&) = default;
+        DatabaseLibrary(DatabaseLibrary&&) noexcept = default;
+        DatabaseLibrary& operator=(const DatabaseLibrary&) = delete;
+        DatabaseLibrary& operator=(DatabaseLibrary&&) noexcept = default;
+        ~DatabaseLibrary() = default;
 
         /// `meta.version` as read (required: strict reading refuses a descriptor
         /// without one); the writer always emits the current version.
@@ -176,6 +186,8 @@ namespace kicad {
 
         friend struct detail::DocumentAccess;
     };
+
+    using DatabaseLibraryPtr = std::shared_ptr<DatabaseLibrary>;
 
     /// The name, within the descriptor's library-table nickname, of the symbol
     /// for the row with `key` in `table`: the sub-library name, `/` and the

@@ -378,7 +378,7 @@ namespace kicad {
                 result.diagnostics.push_back(std::move(diagnostic));
             }
             symbolLibraryDirectory::Member member{std::move(file.fileName), std::move(read->value), std::nullopt};
-            member.source = symbolLibraryDirectory::MemberSource{std::move(file.path), member.library};
+            member.source = symbolLibraryDirectory::MemberSource{std::move(file.path), SymbolLibrary{member.library}};
             result.value.members().push_back(std::move(member));
         }
         for (auto& problem : libraryProblems(result.value, /*reading=*/true)) {

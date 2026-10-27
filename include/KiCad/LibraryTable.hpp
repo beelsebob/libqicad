@@ -15,6 +15,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -36,6 +37,15 @@ namespace kicad {
     public:
         /// An empty table of `kind` at the current version.
         explicit LibraryTable(libraryTable::Kind kind);
+
+        /// Copying is explicit (`LibraryTable copy{other};`), so a copy is never made by
+        /// accident; copy assignment is deleted.  Moves leave the source valid but
+        /// unspecified.
+        explicit LibraryTable(const LibraryTable&) = default;
+        LibraryTable(LibraryTable&&) noexcept = default;
+        LibraryTable& operator=(const LibraryTable&) = delete;
+        LibraryTable& operator=(LibraryTable&&) noexcept = default;
+        ~LibraryTable() = default;
 
         [[nodiscard]] libraryTable::Kind kind() const noexcept { return _kind; }
 
@@ -130,5 +140,7 @@ namespace kicad {
 
         friend struct detail::DocumentAccess;
     };
+
+    using LibraryTablePtr = std::shared_ptr<LibraryTable>;
 
 }  // namespace kicad

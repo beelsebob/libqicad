@@ -14,6 +14,7 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -44,6 +45,15 @@ namespace kicad {
         /// A new project containing what a minimal writer emits: `meta` with the
         /// current schema version, empty `text_variables`, and `net_settings`.
         Project();
+
+        /// Copying is explicit (`Project copy{other};`), so a copy is never made by
+        /// accident; copy assignment is deleted.  Moves leave the source valid but
+        /// unspecified.
+        explicit Project(const Project&) = default;
+        Project(Project&&) noexcept = default;
+        Project& operator=(const Project&) = delete;
+        Project& operator=(Project&&) noexcept = default;
+        ~Project() = default;
 
         [[nodiscard]] const std::optional<Metadata>& metadata() const noexcept { return _metadata; }
 
@@ -174,5 +184,7 @@ namespace kicad {
 
         friend struct detail::DocumentAccess;
     };
+
+    using ProjectPtr = std::shared_ptr<Project>;
 
 }  // namespace kicad

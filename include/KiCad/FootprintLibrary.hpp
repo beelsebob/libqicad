@@ -20,6 +20,7 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -52,6 +53,15 @@ namespace kicad {
     class FootprintLibrary {
     public:
         FootprintLibrary() = default;
+
+        /// Copying is explicit (`FootprintLibrary copy{other};`), so a copy is never made by
+        /// accident; copy assignment is deleted.  Moves leave the source valid but
+        /// unspecified.
+        explicit FootprintLibrary(const FootprintLibrary&) = default;
+        FootprintLibrary(FootprintLibrary&&) noexcept = default;
+        FootprintLibrary& operator=(const FootprintLibrary&) = delete;
+        FootprintLibrary& operator=(FootprintLibrary&&) noexcept = default;
+        ~FootprintLibrary() = default;
 
         /// Items sorted by name (byte order).  The directory has no item order of
         /// its own.
@@ -121,5 +131,7 @@ namespace kicad {
 
         friend struct detail::DocumentAccess;
     };
+
+    using FootprintLibraryPtr = std::shared_ptr<FootprintLibrary>;
 
 }  // namespace kicad

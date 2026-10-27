@@ -26,6 +26,7 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -56,6 +57,15 @@ namespace kicad {
     class SymbolLibraryDirectory {
     public:
         SymbolLibraryDirectory() = default;
+
+        /// Copying is explicit (`SymbolLibraryDirectory copy{other};`), so a copy is never made by
+        /// accident; copy assignment is deleted.  Moves leave the source valid but
+        /// unspecified.
+        explicit SymbolLibraryDirectory(const SymbolLibraryDirectory&) = default;
+        SymbolLibraryDirectory(SymbolLibraryDirectory&&) noexcept = default;
+        SymbolLibraryDirectory& operator=(const SymbolLibraryDirectory&) = delete;
+        SymbolLibraryDirectory& operator=(SymbolLibraryDirectory&&) noexcept = default;
+        ~SymbolLibraryDirectory() = default;
 
         /// Members sorted by file name (byte order) after a read.  The directory
         /// has no member order of its own, and this order has no meaning.
@@ -194,5 +204,7 @@ namespace kicad {
 
         friend struct detail::DocumentAccess;
     };
+
+    using SymbolLibraryDirectoryPtr = std::shared_ptr<SymbolLibraryDirectory>;
 
 }  // namespace kicad

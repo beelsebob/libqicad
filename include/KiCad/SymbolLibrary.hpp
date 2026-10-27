@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -50,6 +51,15 @@ namespace kicad {
     public:
         /// A new, empty library at the current format version.
         SymbolLibrary();
+
+        /// Copying is explicit (`SymbolLibrary copy{other};`), so a copy is never made by
+        /// accident; copy assignment is deleted.  Moves leave the source valid but
+        /// unspecified.
+        explicit SymbolLibrary(const SymbolLibrary&) = default;
+        SymbolLibrary(SymbolLibrary&&) noexcept = default;
+        SymbolLibrary& operator=(const SymbolLibrary&) = delete;
+        SymbolLibrary& operator=(SymbolLibrary&&) noexcept = default;
+        ~SymbolLibrary() = default;
 
         /// The format version the library was read from (informational:
         /// writing always declares symbolLibrary::versions::current).
@@ -136,5 +146,7 @@ namespace kicad {
 
         friend struct detail::DocumentAccess;
     };
+
+    using SymbolLibraryPtr = std::shared_ptr<SymbolLibrary>;
 
 }  // namespace kicad

@@ -57,7 +57,7 @@ TEST_CASE("files: project write then read") {
     const auto reread = kicad::Project::read(target);
     REQUIRE_OK(reread);
     CHECK_EQ(*reread->metadata()->filename, std::string("copy.kicad_pro"));
-    kicad::Project expected = *source;
+    kicad::Project expected{*source};
     expected.metadata()->filename = "copy.kicad_pro";
     CHECK(*reread == expected);
 }

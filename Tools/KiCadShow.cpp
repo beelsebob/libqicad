@@ -2761,7 +2761,7 @@ int main(int argc, char* argv[]) {
             // Each item as the library writes it: named after its file, in
             // library context.
             for (const auto& item : result->value.items()) {
-                auto fileCopy = item.file;
+                kicad::Footprint fileCopy{item.file};
                 fileCopy.libraryId() = item.name;
                 const auto text = fileCopy.serialize(writeOptions);
                 if (!text) {

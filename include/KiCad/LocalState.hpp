@@ -4,6 +4,7 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -24,6 +25,15 @@ namespace kicad {
     public:
         /// A new, empty local state stamped with the current schema version.
         LocalState();
+
+        /// Copying is explicit (`LocalState copy{other};`), so a copy is never made by
+        /// accident; copy assignment is deleted.  Moves leave the source valid but
+        /// unspecified.
+        explicit LocalState(const LocalState&) = default;
+        LocalState(LocalState&&) noexcept = default;
+        LocalState& operator=(const LocalState&) = delete;
+        LocalState& operator=(LocalState&&) noexcept = default;
+        ~LocalState() = default;
 
         [[nodiscard]] const std::optional<Metadata>& metadata() const noexcept { return _metadata; }
 
@@ -104,5 +114,7 @@ namespace kicad {
 
         friend struct detail::DocumentAccess;
     };
+
+    using LocalStatePtr = std::shared_ptr<LocalState>;
 
 }  // namespace kicad

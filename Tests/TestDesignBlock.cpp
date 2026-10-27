@@ -94,8 +94,8 @@ namespace {
         auto schematic = kicad::Schematic::parse(schematicText);
         auto board = kicad::Board::parse(boardText);
         if (schematic && board) {
-            block.schematic() = *schematic;
-            block.board() = *board;
+            block.schematic() = kicad::Schematic{*schematic};
+            block.board() = kicad::Board{*board};
         }
         return block;
     }
@@ -562,7 +562,7 @@ TEST_CASE("design block: writing a new block") {
 
     // Metadata is written even when empty; a missing payload is not written.
     kicad::DesignBlock boardOnly;
-    boardOnly.board() = block.board();
+    boardOnly.board() = std::optional<kicad::Board>{block.board()};
     REQUIRE_OK(boardOnly.writeToLibrary(temporaryLibrary.path(), "Pins"));
     CHECK_EQ(entries(temporaryLibrary.path() / "Pins.kicad_block"), (std::vector<std::string>{"Pins.json", "Pins.kicad_pcb"}));
     CHECK_EQ(readFile(temporaryLibrary.path() / "Pins.kicad_block" / "Pins.json"),
@@ -622,7 +622,7 @@ TEST_CASE("design block: writing refuses invalid blocks before touching the disk
     CHECK_EQ(entries(temporaryLibrary.path() / "Empty.kicad_block"), std::vector<std::string>{"Empty.json"});
 
     // Invalid metadata fails the whole write.
-    auto duplicates = block;
+    kicad::DesignBlock duplicates{block};
     duplicates.metadata().fields.push_back({"Zeta", "again"});
     CHECK_EQ(duplicates.writeToLibrary(temporaryLibrary.path(), "Dup").error().code, ErrorCode::DuplicateEntry);
     CHECK(!fs::exists(temporaryLibrary.path() / "Dup.kicad_block"));

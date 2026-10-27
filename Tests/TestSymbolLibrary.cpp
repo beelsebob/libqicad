@@ -806,7 +806,7 @@ TEST_CASE("symbol library: a derived symbol types only its canonical members") {
     CHECK(text->find("(in_bom no)") != std::string::npos);
 
     // Typed non-canonical members on a derived symbol are refused strictly.
-    auto typed = *parsed;
+    kicad::SymbolLibrary typed{*parsed};
     typed.find("C")->power() = kicad::schematic::PowerKind::Global;
     const auto refused = typed.serialize();
     CHECK(!refused && refused.error().code == ErrorCode::InvalidValue);
@@ -883,7 +883,7 @@ TEST_CASE("symbol library: tolerant reading and compatibility forms") {
     REQUIRE_OK(bareText);
     CHECK(test::flat(*bareText).find("(stroke (width 0.1524) (type default))") != std::string::npos);
     // A typed shape built without one is written with it too.
-    auto built = *bare;
+    kicad::SymbolLibrary built{*bare};
     std::get<kicad::schematic::Graphic>(std::get<kicad::schematic::SymbolBody>(built.find("A")->items().at(0)).items.at(0)).stroke.reset();
     const auto builtText = built.serialize();
     REQUIRE_OK(builtText);

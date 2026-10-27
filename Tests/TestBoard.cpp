@@ -450,7 +450,7 @@ TEST_CASE("board: a 2022 board is converted to the current format") {
     const auto reread = kicad::Board::parse(*out);
     REQUIRE_OK(reread);
     // Converting again is the identity.
-    kicad::Board expected = b;
+    kicad::Board expected{b};
     expected.version() = kicad::board::versions::current;
     CHECK(*reread == expected);
 }
@@ -706,7 +706,7 @@ TEST_CASE("board: legacy text boxes stay in their frame") {
     expected.footprint.version().reset();
     CHECK(all_of<kicad::board::FootprintInstance>(reread->items()).at(0) == expected);
     // Moved, it cannot be written.
-    auto moved = *b;
+    kicad::Board moved{*b};
     std::get<kicad::board::FootprintInstance>(moved.items().at(0)).transform->translate = {7, 7};
     const auto refused = moved.serialize();
     REQUIRE(!refused);
@@ -736,7 +736,7 @@ TEST_CASE("board: legacy zone outlines with arcs, and unknown outline records") 
     CHECK(test::flat(*out).find("(xy 6 5) (arc (start 6 5) (mid 7 6) (end 5 7))") != std::string::npos);
     CHECK(test::flat(*out).find("(xy 6 5) (bezier (xy 1 1))") != std::string::npos);
     // Moved, the unknown record cannot follow.
-    auto moved = *b;
+    kicad::Board moved{*b};
     std::get<kicad::board::FootprintInstance>(moved.items().at(0)).transform->rotate = 0;
     REQUIRE(!moved.serialize());
 }

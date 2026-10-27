@@ -33,6 +33,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -74,6 +75,15 @@ namespace kicad {
     public:
         /// A new, empty board at the current format version.
         Board();
+
+        /// Copying is explicit (`Board copy{other};`), so a copy is never made by
+        /// accident; copy assignment is deleted.  Moves leave the source valid but
+        /// unspecified.
+        explicit Board(const Board&) = default;
+        Board(Board&&) noexcept = default;
+        Board& operator=(const Board&) = delete;
+        Board& operator=(Board&&) noexcept = default;
+        ~Board() = default;
 
         /// The format version the board was read from (informational: the
         /// content is held version-independently, and writing always declares
@@ -204,5 +214,7 @@ namespace kicad {
 
         friend struct detail::DocumentAccess;
     };
+
+    using BoardPtr = std::shared_ptr<Board>;
 
 }  // namespace kicad

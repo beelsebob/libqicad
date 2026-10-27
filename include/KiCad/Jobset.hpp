@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -35,6 +36,15 @@ namespace kicad {
     public:
         /// A new, empty jobset at the current schema version.
         Jobset() = default;
+
+        /// Copying is explicit (`Jobset copy{other};`), so a copy is never made by
+        /// accident; copy assignment is deleted.  Moves leave the source valid but
+        /// unspecified.
+        explicit Jobset(const Jobset&) = default;
+        Jobset(Jobset&&) noexcept = default;
+        Jobset& operator=(const Jobset&) = delete;
+        Jobset& operator=(Jobset&&) noexcept = default;
+        ~Jobset() = default;
 
         /// `meta.version`: the schema version read (or jobset::versions::current).
         [[nodiscard]] std::int64_t version() const noexcept { return _version; }
@@ -129,6 +139,8 @@ namespace kicad {
 
         friend struct detail::DocumentAccess;
     };
+
+    using JobsetPtr = std::shared_ptr<Jobset>;
 
     /// The jobs dispatched to `output`, in execution order: every interpreted job
     /// in jobs order when `only` is empty, otherwise each listed id that names a

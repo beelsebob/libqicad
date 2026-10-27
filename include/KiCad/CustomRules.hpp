@@ -21,6 +21,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -42,6 +43,15 @@ namespace kicad {
     public:
         /// A document with no rules: `(version 2)`.
         CustomRules() = default;
+
+        /// Copying is explicit (`CustomRules copy{other};`), so a copy is never made by
+        /// accident; copy assignment is deleted.  Moves leave the source valid but
+        /// unspecified.
+        explicit CustomRules(const CustomRules&) = default;
+        CustomRules(CustomRules&&) noexcept = default;
+        CustomRules& operator=(const CustomRules&) = delete;
+        CustomRules& operator=(CustomRules&&) noexcept = default;
+        ~CustomRules() = default;
 
         /// The declared version (retained; always written as customRules::versions::current).
         [[nodiscard]] std::int64_t version() const noexcept { return _version; }
@@ -98,6 +108,8 @@ namespace kicad {
 
         friend struct detail::DocumentAccess;
     };
+
+    using CustomRulesPtr = std::shared_ptr<CustomRules>;
 
     /// Everything a strict semantic validator may report about rules KiCad
     /// loads (an empty vector means none): ineffective value clauses, the

@@ -430,7 +430,7 @@ TEST_CASE("worksheet: JPEG bitmaps are compatible input") {
     CHECK(shape<kicad::Bitmap>(*again, 0).data == bitmap.data);
 
     // A truncated JPEG does not decode completely, although its header reads.
-    kicad::Worksheet truncated = *parsed;
+    kicad::Worksheet truncated{*parsed};
     auto& data = std::get<kicad::Bitmap>(std::get<kicad::worksheet::GeometryItem>(truncated.items()[0]).geometry).data;
     data.resize(data.size() / 2);
     const auto refused = truncated.serialize(kicad::WriteOptions{.validation = Validation::Lenient});

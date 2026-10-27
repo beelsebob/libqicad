@@ -12,6 +12,7 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -31,6 +32,15 @@ namespace kicad {
     class DesignBlockLibrary {
     public:
         DesignBlockLibrary() = default;
+
+        /// Copying is explicit (`DesignBlockLibrary copy{other};`), so a copy is never made by
+        /// accident; copy assignment is deleted.  Moves leave the source valid but
+        /// unspecified.
+        explicit DesignBlockLibrary(const DesignBlockLibrary&) = default;
+        DesignBlockLibrary(DesignBlockLibrary&&) noexcept = default;
+        DesignBlockLibrary& operator=(const DesignBlockLibrary&) = delete;
+        DesignBlockLibrary& operator=(DesignBlockLibrary&&) noexcept = default;
+        ~DesignBlockLibrary() = default;
 
         /// Blocks sorted by name (byte order).  The directory has no order of its
         /// own.
@@ -108,5 +118,7 @@ namespace kicad {
 
         friend struct detail::DocumentAccess;
     };
+
+    using DesignBlockLibraryPtr = std::shared_ptr<DesignBlockLibrary>;
 
 }  // namespace kicad

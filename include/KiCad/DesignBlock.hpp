@@ -13,6 +13,7 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -59,6 +60,15 @@ namespace kicad {
     class DesignBlock {
     public:
         DesignBlock() = default;
+
+        /// Copying is explicit (`DesignBlock copy{other};`), so a copy is never made by
+        /// accident; copy assignment is deleted.  Moves leave the source valid but
+        /// unspecified.
+        explicit DesignBlock(const DesignBlock&) = default;
+        DesignBlock(DesignBlock&&) noexcept = default;
+        DesignBlock& operator=(const DesignBlock&) = delete;
+        DesignBlock& operator=(DesignBlock&&) noexcept = default;
+        ~DesignBlock() = default;
 
         [[nodiscard]] const designBlock::Metadata& metadata() const noexcept { return _metadata; }
 
@@ -146,5 +156,7 @@ namespace kicad {
 
         friend struct detail::DocumentAccess;
     };
+
+    using DesignBlockPtr = std::shared_ptr<DesignBlock>;
 
 }  // namespace kicad
