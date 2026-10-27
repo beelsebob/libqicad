@@ -17,6 +17,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "KiCad/Common.hpp"
@@ -170,6 +171,18 @@ namespace kicad {
         [[nodiscard]] const std::vector<schematic::LibraryEntry>& librarySymbols() const noexcept { return content().librarySymbols; }
 
         [[nodiscard]] const std::vector<schematic::Item>& items() const noexcept { return content().items; }
+
+        /// The items of type `type`, in document order.
+        template <schematic::ItemType type>
+        [[nodiscard]] std::vector<const schematic::ItemOfType<type>*> items() const {
+            std::vector<const schematic::ItemOfType<type>*> result;
+            for (const auto& item : content().items) {
+                if (const auto* typed = std::get_if<static_cast<std::size_t>(type)>(&item)) {
+                    result.push_back(typed);
+                }
+            }
+            return result;
+        }
 
         /// Root sheet instances.  In files before 20221110 these held the whole
         /// hierarchy: entries naming a sheet in this file are moved to that

@@ -6,6 +6,7 @@
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <variant>
 
 #include "KiCad/KiCad.hpp"
@@ -214,6 +215,21 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     CHECK(std::holds_alternative<kicad::Unrecognized>(s.embeddedFiles().at(2)));
     REQUIRE(!s.sheetInstances().empty() && s.sheetInstances().size() == 1U);
     CHECK_EQ(s.sheetInstances().at(0).path, std::string("/"));
+}
+
+TEST_CASE("schematic: items of one type are strongly typed") {
+    const auto parsed = kicad::Schematic::parse(fixture("full.kicad_sch"));
+    REQUIRE_OK(parsed);
+    const kicad::Schematic& s = *parsed;
+    const std::vector<const kicad::schematic::WireItem*> wires = s.items<kicad::schematic::ItemType::wire>();
+    const auto expected = all_of<kicad::schematic::WireItem>(s.items());
+    REQUIRE(wires.size() == expected.size());
+    for (std::size_t i = 0; i < wires.size(); ++i) {
+        CHECK(*wires.at(i) == expected.at(i));
+    }
+    static_assert(std::is_same_v<kicad::schematic::ItemOfType<kicad::schematic::ItemType::sheet>, kicad::schematic::SheetItem>);
+    static_assert(std::is_same_v<kicad::schematic::ItemOfType<kicad::schematic::ItemType::unrecognized>, kicad::Unrecognized>);
+    CHECK_EQ(s.items<kicad::schematic::ItemType::symbolInstance>().size(), all_of<kicad::schematic::SymbolInstanceItem>(s.items()).size());
 }
 
 TEST_CASE("schematic: round trip is lossless") {
