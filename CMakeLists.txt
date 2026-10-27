@@ -50,6 +50,7 @@ endif()
 # --- library ------------------------------------------------------------------
 
 add_library(kicad_rw
+    src/BoardQueries.cpp
     src/BoardReader.cpp
     src/BoardWriter.cpp
     src/Bounds.cpp

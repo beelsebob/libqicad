@@ -1093,3 +1093,50 @@ TEST_CASE("board: files") {
     CHECK(broken.error().message.find("line 2") != std::string::npos);
     fs::remove_all(directory);
 }
+
+TEST_CASE("board: finding items") {
+    using namespace kicad;
+    board::SegmentItem power;
+    power.net = board::NetReference{"+5V"};
+    power.uuid = Uuid("00000000-0000-0000-0000-000000000001");
+    board::ViaItem signal;
+    signal.net = board::NetReference{"SDA"};
+    signal.uuid = Uuid("00000000-0000-0000-0000-000000000002");
+    board::FootprintInstanceItem part;
+    part.uuid = Uuid("00000000-0000-0000-0000-000000000003");
+    board::Pad pad;
+    pad.net = board::NetReference{"+5V"};
+    part.footprint.items.push_back(pad);
+    board::SegmentItem floating;
+    board::Content content;
+    content.items = {power, signal, part, floating};
+    Board board(std::move(content));
+
+    CHECK_EQ(board.items(board::NetReference{"+5V"}).size(), std::size_t{2});
+    const std::vector<board::NetReference> nets = {{"SDA"}, {"+5V"}};
+    CHECK_EQ(board.items(nets).size(), std::size_t{3});
+
+    project::NetSettings settings;
+    settings.netclassPatterns.push_back({.pattern = "+*V", .netclass = "Power", .extra = Json::object()});
+    project::Content projectContent;
+    projectContent.netSettings = settings;
+    const Project project(std::move(projectContent));
+    auto powerItems = board.items(board::NetClassReference{"Power"}, project);
+    REQUIRE(powerItems.size() == 2);
+    CHECK(std::holds_alternative<board::SegmentItem>(powerItems[0]));
+    CHECK(std::holds_alternative<board::FootprintInstanceItem>(powerItems[1]));
+    CHECK_EQ(board.items(board::NetClassReference{"Default"}, project).size(), std::size_t{1});
+
+    const auto& all = board.itemIds();
+    const std::vector<ItemId> ids = {all[3], all[1], ItemId{9999}};
+    CHECK_EQ(board.items(ids).size(), std::size_t{2});
+    CHECK(board.item(all[1]).has_value());
+    CHECK(!board.item(ItemId{9999}).has_value());
+
+    const std::vector<Uuid> uuids = {Uuid("00000000-0000-0000-0000-000000000002")};
+    REQUIRE(board.items(uuids).size() == 1);
+    auto found = board.item(Uuid("00000000-0000-0000-0000-000000000003"));
+    REQUIRE(found.has_value());
+    CHECK(std::holds_alternative<board::FootprintInstanceItem>(*found));
+    CHECK(!board.item(Uuid("00000000-0000-0000-0000-000000000009")).has_value());
+}

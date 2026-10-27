@@ -35,6 +35,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -103,6 +104,8 @@ namespace kicad {
 
     }  // namespace board
 
+    class Project;
+
     /// A `.kicad_pcb` document.
     class Board : public Document<Board, board::Content> {
     public:
@@ -156,6 +159,28 @@ namespace kicad {
 
         /// Comments after the content.
         [[nodiscard]] const std::vector<Comment>& trailingComments() const noexcept { return content().trailingComments; }
+
+        // --- finding items --------------------------------------------------------
+        //
+        // Each lookup returns copies of top-level items, in board order and without
+        // duplicates.  An item is on a net when it, or (for a footprint) any of its
+        // pads or zones, references that net by name.  Net classes come from the
+        // project's `net_settings`: a net is in a class assigned to it explicitly
+        // or through a matching pattern (a `*`/`?` wildcard, or a regular
+        // expression matching the whole name), and in "Default" when it has no
+        // other class.
+
+        [[nodiscard]] std::vector<board::Item> items(const board::NetReference& net) const;
+        [[nodiscard]] std::vector<board::Item> items(std::span<const board::NetReference> nets) const;
+        [[nodiscard]] std::vector<board::Item> items(const board::NetClassReference& netClass, const Project& project) const;
+        [[nodiscard]] std::vector<board::Item> items(std::span<const board::NetClassReference> netClasses, const Project& project) const;
+        /// Identifiers of no item are skipped.
+        [[nodiscard]] std::vector<board::Item> items(std::span<const ItemId> ids) const;
+        [[nodiscard]] std::vector<board::Item> items(std::span<const Uuid> uuids) const;
+        [[nodiscard]] std::optional<board::Item> item(const ItemId& id) const;
+        /// The top-level item with this UUID (an item inside a footprint is not
+        /// matched).
+        [[nodiscard]] std::optional<board::Item> item(const Uuid& uuid) const;
 
         /// The identifier of each element of `layers`, by index.
         [[nodiscard]] const std::vector<ItemId>& layerIds() const { return idsOf(&board::Content::layers); }
