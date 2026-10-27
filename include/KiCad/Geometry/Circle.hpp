@@ -5,10 +5,12 @@
 #include <concepts>
 #include <cstddef>
 #include <numbers>
+#include <utility>
 
 #include "KiCad/Geometry/Angle.hpp"
 #include "KiCad/Geometry/Box.hpp"
 #include "KiCad/Geometry/Ellipse.hpp"
+#include "KiCad/Geometry/Forward.hpp"
 #include "KiCad/Geometry/Matrix.hpp"
 #include "KiCad/Geometry/RigidTransform.hpp"
 #include "KiCad/Geometry/Transform.hpp"
@@ -69,6 +71,17 @@ namespace kicad::geometry {
         /// rotations, mirrors and even scales; transform() moves the circle in
         /// place by a RigidTransform, which keeps it round.
         [[nodiscard]] Ellipse<T> transformed(const Matrix<3, 3, T>& matrix) const noexcept { return ellipse().transformed(matrix); }
+
+        /// The outline as a single loop of one arc, a full turn from the x axis
+        /// toward the y axis.
+        ///
+        /// BRep includes this header, so include KiCad/Geometry/BRep.hpp to
+        /// call this.
+        [[nodiscard]] auto brep() const {
+            typename BRep<T>::Loop loop;
+            loop.edges.emplace_back(Arc<T>{center, radius, Angle<T>::degrees(T{}), Angle<T>::degrees(T{360})});
+            return BRep<T>{{std::move(loop)}};
+        }
 
         friend constexpr bool operator==(const Circle&, const Circle&) noexcept = default;
     };

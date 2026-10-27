@@ -6,9 +6,11 @@
 #include <concepts>
 #include <cstddef>
 #include <numbers>
+#include <utility>
 
 #include "KiCad/Geometry/Angle.hpp"
 #include "KiCad/Geometry/Box.hpp"
+#include "KiCad/Geometry/Forward.hpp"
 #include "KiCad/Geometry/Matrix.hpp"
 #include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Geometry/Vector.hpp"
@@ -114,6 +116,17 @@ namespace kicad::geometry {
             const T lxx = matrix[0, 0], lxy = matrix[1, 0];
             const T lyx = matrix[0, 1], lyy = matrix[1, 1];
             return detail::decompose(lxx * mxx + lxy * myx, lxx * mxy + lxy * myy, lyx * mxx + lyy * myx, lyx * mxy + lyy * myy);
+        }
+
+        /// The outline as a single loop of one elliptical arc, a full turn of
+        /// the parameter from zero.
+        ///
+        /// BRep includes this header, so include KiCad/Geometry/BRep.hpp to
+        /// call this.
+        [[nodiscard]] auto brep() const {
+            typename BRep<T>::Loop loop;
+            loop.edges.emplace_back(EllipseArc<T>{center, radii, rotation, Angle<T>::degrees(T{}), Angle<T>::degrees(T{360})});
+            return BRep<T>{{std::move(loop)}};
         }
 
         friend constexpr bool operator==(const Ellipse&, const Ellipse&) noexcept = default;

@@ -3,10 +3,13 @@
 #include <optional>
 
 #include "KiCad/Geometry/Arc.hpp"
+#include "KiCad/Geometry/BRep.hpp"
 #include "KiCad/Geometry/Bezier.hpp"
 #include "KiCad/Geometry/Circle.hpp"
 #include "KiCad/Geometry/Ellipse.hpp"
+#include "KiCad/Geometry/Polygon.hpp"
 #include "KiCad/Geometry/RigidTransform.hpp"
+#include "KiCad/Geometry/RoundBox.hpp"
 #include "KiCad/Geometry/EllipseArc.hpp"
 #include "KiCad/Geometry/Transform.hpp"
 #include "TestFramework.hpp"
@@ -14,12 +17,14 @@
 using kicad::geometry::Angled;
 using kicad::geometry::Arc2d;
 using kicad::geometry::Bezier2d;
+using kicad::geometry::BRep2d;
 using kicad::geometry::Box2d;
 using kicad::geometry::Circle2d;
 using kicad::geometry::Ellipse2d;
 using kicad::geometry::EllipseArc2d;
 using kicad::geometry::Matrix3x3d;
 using kicad::geometry::rotationMatrix;
+using kicad::geometry::RoundBox2d;
 using kicad::geometry::scaleMatrix;
 using kicad::geometry::translationMatrix;
 using kicad::geometry::Vector2d;
@@ -136,4 +141,101 @@ TEST_CASE("geometry: beziers") {
     CHECK(near(b.boundingBox(), Box2d{{0, 0}, {2, 1.5}}));
     const auto moved = b.transformed(translationMatrix(Vector2d{1, 1}));
     CHECK(near(moved.pointAt(0.5), Vector2d{2, 2.5}));
+}
+
+TEST_CASE("geometry: boundary representations") {
+    using Edge = BRep2d::Edge;
+    // A 4 x 2 rectangle with its right side bulged out by a half circle,
+    // turning from x toward y, and a square hole turning the other way.
+    BRep2d shape{{
+        {{Edge{kicad::geometry::Line2d{{0, 0}, {4, 0}}},
+          Edge{Arc2d{{4, 1}, 1, Angled::degrees(-90), Angled::degrees(180)}},
+          Edge{kicad::geometry::Line2d{{4, 2}, {0, 2}}},
+          Edge{kicad::geometry::Line2d{{0, 2}, {0, 0}}}}},
+        {{Edge{kicad::geometry::Line2d{{1, 0.5}, {1, 1.5}}},
+          Edge{kicad::geometry::Line2d{{1, 1.5}, {2, 1.5}}},
+          Edge{kicad::geometry::Line2d{{2, 1.5}, {2, 0.5}}},
+          Edge{kicad::geometry::Line2d{{2, 0.5}, {1, 0.5}}}}},
+    }};
+    CHECK(shape.closed(1e-12));
+    CHECK(near(shape.loops[0].signedArea(), 8 + pi / 2));
+    CHECK(near(shape.loops[1].signedArea(), -1.0));
+    CHECK(near(shape.signedArea(), 7 + pi / 2));
+    CHECK(near(shape.boundingBox(), Box2d{{0, 0}, {5, 2}}));
+
+    const BRep2d moved = shape.transformed(translationMatrix(Vector2d{3, -1}) * scaleMatrix(Vector2d{-1, 2}));
+    CHECK(std::holds_alternative<EllipseArc2d>(moved.loops[0].edges[1]));
+    CHECK(moved.closed(1e-9));
+    CHECK(near(moved.signedArea(), -2 * (7 + pi / 2)));
+    CHECK(near(moved.boundingBox(), Box2d{{-2, -1}, {3, 3}}));
+
+    // A Bézier closed by a line: under the curve y = 9t(1 - t) and
+    // x = 9t^2 - 6t^3, so the area is 162 times the integral of t^2 (1 - t)^2.
+    const BRep2d lens{{{{Edge{kicad::geometry::Line2d{{3, 0}, {0, 0}}},
+                         Edge{Bezier2d{{0, 0}, {0, 3}, {3, 3}, {3, 0}}}}}}};
+    CHECK(lens.closed());
+    CHECK(near(std::abs(lens.signedArea()), 5.4));
+    CHECK(near(lens.boundingBox(), Box2d{{0, 0}, {3, 2.25}}));
+
+    BRep2d open{{{{Edge{kicad::geometry::Line2d{{0, 0}, {1, 0}}}}}}};
+    CHECK(!open.closed());
+    CHECK((BRep2d{}.boundingBox() == Box2d{}));
+}
+
+TEST_CASE("geometry: round boxes") {
+    const RoundBox2d r{{{4, 2}, {0, 0}}, 0.5};
+    CHECK(r.roundingRadius() == 0.5);
+    CHECK((r.innerBox() == Box2d{{0.5, 0.5}, {3.5, 1.5}}));
+    CHECK((r.boundingBox() == Box2d{{4, 2}, {0, 0}}));
+    CHECK(near(r.area(), 8 - (4 - pi) * 0.25));
+    CHECK(r.contains(Vector2d{2, 0}));
+    CHECK(r.contains(Vector2d{0.2, 0.2}));
+    CHECK(!r.contains(Vector2d{0.1, 0.1}));
+
+    const auto outline = r.brep();
+    CHECK(outline.loops[0].edges.size() == 8);
+    CHECK(outline.closed(1e-12));
+    CHECK(near(outline.signedArea(), r.area()));
+    CHECK(near(outline.boundingBox(), Box2d{{0, 0}, {4, 2}}));
+
+    // Too large a radius makes the short sides semicircles.
+    const RoundBox2d stadium{{{0, 0}, {4, 2}}, 5};
+    CHECK(stadium.roundingRadius() == 1);
+    CHECK(stadium.brep().loops[0].edges.size() == 6);
+    CHECK(near(stadium.brep().signedArea(), 4 + pi));
+    const RoundBox2d square{{{0, 0}, {1, 1}}, 0};
+    CHECK(square.brep().loops[0].edges.size() == 4);
+
+    const kicad::geometry::RoundBox3d cube{{{0, 0, 0}, {2, 2, 2}}, 1};
+    CHECK(cube.contains({1, 1, 1}));
+    CHECK(!cube.contains({0.1, 0.1, 1}));
+    CHECK(cube.contains({1, 0, 1}));
+}
+
+TEST_CASE("geometry: closed shapes as boundary representations") {
+    const Box2d box{{3, 2}, {0, 0}};
+    const auto boxOutline = box.brep();
+    CHECK(boxOutline.loops[0].edges.size() == 4);
+    CHECK(boxOutline.closed());
+    CHECK(near(boxOutline.signedArea(), 6.0));
+    CHECK(near(boxOutline.boundingBox(), Box2d{{0, 0}, {3, 2}}));
+
+    const Circle2d circle{{1, 2}, 3};
+    const auto circleOutline = circle.brep();
+    CHECK(circleOutline.closed(1e-12));
+    CHECK(near(circleOutline.signedArea(), circle.area()));
+    CHECK(near(circleOutline.boundingBox(), circle.boundingBox()));
+
+    const Ellipse2d ellipse{{0, 0}, {2, 1}, Angled::degrees(30)};
+    const auto ellipseOutline = ellipse.brep();
+    CHECK(ellipseOutline.closed(1e-12));
+    CHECK(near(ellipseOutline.signedArea(), ellipse.area()));
+    CHECK(near(ellipseOutline.boundingBox(), ellipse.boundingBox()));
+
+    const kicad::geometry::Polygon2d triangle{{{0, 0}, {0, 2}, {2, 0}}};
+    const auto triangleOutline = triangle.brep();
+    CHECK(triangleOutline.loops[0].edges.size() == 3);
+    CHECK(triangleOutline.closed());
+    CHECK(near(triangleOutline.signedArea(), triangle.signedArea()));
+    CHECK(kicad::geometry::Polygon2d{}.brep().loops[0].edges.empty());
 }

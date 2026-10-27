@@ -1,0 +1,128 @@
+// An axis-aligned box with rounded corners, templated on its dimensionality
+// and the type its corners' elements are stored as, like Box.
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <concepts>
+#include <cstddef>
+#include <numbers>
+#include <type_traits>
+#include <utility>
+
+#include "KiCad/Geometry/Angle.hpp"
+#include "KiCad/Geometry/Arc.hpp"
+#include "KiCad/Geometry/BRep.hpp"
+#include "KiCad/Geometry/Box.hpp"
+#include "KiCad/Geometry/Line.hpp"
+#include "KiCad/Geometry/Vector.hpp"
+
+namespace kicad::geometry {
+
+    /// The `N`-dimensional axis-aligned `box` with its corners, and in three
+    /// or more dimensions its edges, rounded off to `radius`, its elements
+    /// stored as `T`.  It is every point within the rounding radius of the
+    /// box shrunk by that radius on every side, so a radius of zero leaves the
+    /// box as it is.  The rounding radius is `radius` limited to half the
+    /// box's smallest extent, so a radius too large for the box makes its
+    /// narrowest sides fully round.
+    template <std::size_t N, class T>
+        requires(N >= 1 && std::is_arithmetic_v<T>)
+    struct RoundBox {
+        using value_type = T;
+        /// The type areas are computed in (see Vector).
+        using Real = typename Vector<N, T>::Real;
+
+        static constexpr std::size_t dimensions = N;
+
+        Box<N, T> box;
+        T radius{};
+
+        /// The radius the corners are rounded to: `radius`, at least zero and
+        /// at most half the box's smallest extent.
+        [[nodiscard]] constexpr T roundingRadius() const noexcept {
+            const Vector<N, T> extent = box.size();
+            T out = std::max(radius, T{});
+            for (std::size_t i = 0; i < N; ++i) {
+                out = std::min(out, static_cast<T>(extent[i] / 2));
+            }
+            return out;
+        }
+
+        /// The box shrunk by roundingRadius() on every side, whose points the
+        /// rounded corners are centred on, with start the smaller corner and
+        /// end the larger.
+        [[nodiscard]] constexpr Box<N, T> innerBox() const noexcept {
+            const T r = roundingRadius();
+            return {box.min() + Vector<N, T>(r), box.max() - Vector<N, T>(r)};
+        }
+
+        /// The smallest box containing this one: the box itself, corners as
+        /// given.
+        [[nodiscard]] constexpr Box<N, T> boundingBox() const noexcept { return box; }
+
+        /// Whether `point` lies inside the rounded box or on its boundary.
+        [[nodiscard]] bool contains(const Vector<N, T>& point) const noexcept {
+            const Box<N, T> inner = innerBox();
+            Real distance{};
+            for (std::size_t i = 0; i < N; ++i) {
+                const Real outside = std::max({static_cast<Real>(inner.start[i]) - static_cast<Real>(point[i]), static_cast<Real>(point[i]) - static_cast<Real>(inner.end[i]), Real{}});
+                distance += outside * outside;
+            }
+            const Real r = roundingRadius();
+            return distance <= r * r;
+        }
+
+        /// The area enclosed: the box's, less the parts of each corner the
+        /// rounding cuts away.
+        [[nodiscard]] Real area() const noexcept
+            requires(N == 2)
+        {
+            const Vector<2, T> extent = box.size();
+            const Real r = roundingRadius();
+            return static_cast<Real>(extent.x()) * static_cast<Real>(extent.y()) - (4 - std::numbers::pi_v<Real>) * r * r;
+        }
+
+        /// The outline as a single loop turning from the x axis toward the y
+        /// axis, starting along the side at the smallest y: sides as lines and
+        /// corners as quarter arcs, leaving out any of either with no length.
+        /// Transform the result to move the rounded box in ways that don't
+        /// keep it axis-aligned.
+        [[nodiscard]] BRep<T> brep() const
+            requires(N == 2 && std::floating_point<T>)
+        {
+            const T r = roundingRadius();
+            const Box<2, T> inner = innerBox();
+            const Vector<2, T> low = box.min();
+            const Vector<2, T> high = box.max();
+            typename BRep<T>::Loop loop;
+            const auto side = [&](const Vector<2, T>& from, const Vector<2, T>& to) {
+                if (from != to) {
+                    loop.edges.emplace_back(Line<2, T>{from, to});
+                }
+            };
+            const auto corner = [&](const Vector<2, T>& center, T startDegrees) {
+                if (r > T{}) {
+                    loop.edges.emplace_back(Arc<T>{center, r, Angle<T>::degrees(startDegrees), Angle<T>::degrees(T{90})});
+                }
+            };
+            side({inner.start.x(), low.y()}, {inner.end.x(), low.y()});
+            corner({inner.end.x(), inner.start.y()}, T{-90});
+            side({high.x(), inner.start.y()}, {high.x(), inner.end.y()});
+            corner({inner.end.x(), inner.end.y()}, T{0});
+            side({inner.end.x(), high.y()}, {inner.start.x(), high.y()});
+            corner({inner.start.x(), inner.end.y()}, T{90});
+            side({low.x(), inner.end.y()}, {low.x(), inner.start.y()});
+            corner({inner.start.x(), inner.start.y()}, T{180});
+            return {{std::move(loop)}};
+        }
+
+        friend constexpr bool operator==(const RoundBox&, const RoundBox&) noexcept = default;
+    };
+
+    using RoundBox2f = RoundBox<2, float>;
+    using RoundBox2d = RoundBox<2, double>;
+    using RoundBox3f = RoundBox<3, float>;
+    using RoundBox3d = RoundBox<3, double>;
+
+}  // namespace kicad::geometry

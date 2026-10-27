@@ -3,10 +3,13 @@
 #pragma once
 
 #include <algorithm>
+#include <concepts>
 #include <cstddef>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
+#include "KiCad/Geometry/BRep.hpp"
 #include "KiCad/Geometry/Box.hpp"
 #include "KiCad/Geometry/Matrix.hpp"
 #include "KiCad/Geometry/Transform.hpp"
@@ -71,6 +74,18 @@ namespace kicad::geometry {
             Polygon out = *this;
             out.transform(matrix);
             return out;
+        }
+
+        /// The outline as a single loop of lines from each point to the next,
+        /// the last back to the first, turning as the points do.
+        [[nodiscard]] auto brep() const
+            requires(std::floating_point<T>)
+        {
+            typename BRep<T>::Loop loop;
+            for (std::size_t i = 0; i < points.size(); ++i) {
+                loop.edges.emplace_back(Line<2, T>{points[i], points[(i + 1) % points.size()]});
+            }
+            return BRep<T>{{std::move(loop)}};
         }
 
         friend bool operator==(const Polygon&, const Polygon&) = default;

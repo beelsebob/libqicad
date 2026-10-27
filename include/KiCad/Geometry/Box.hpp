@@ -3,9 +3,12 @@
 #pragma once
 
 #include <algorithm>
+#include <concepts>
 #include <cstddef>
 #include <type_traits>
+#include <utility>
 
+#include "KiCad/Geometry/Forward.hpp"
 #include "KiCad/Geometry/Matrix.hpp"
 #include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Geometry/Vector.hpp"
@@ -91,6 +94,24 @@ namespace kicad::geometry {
             Box out = *this;
             out.transform(matrix);
             return out;
+        }
+
+        /// The outline as a single loop of four lines turning from the x axis
+        /// toward the y axis, starting at min().
+        ///
+        /// BRep includes this header, so include KiCad/Geometry/BRep.hpp to
+        /// call this.
+        [[nodiscard]] auto brep() const
+            requires(N == 2 && std::floating_point<T>)
+        {
+            const Vector<2, T> low = min();
+            const Vector<2, T> high = max();
+            const Vector<2, T> corners[] = {low, {high.x(), low.y()}, high, {low.x(), high.y()}};
+            typename BRep<T>::Loop loop;
+            for (std::size_t i = 0; i < 4; ++i) {
+                loop.edges.emplace_back(Line<2, T>{corners[i], corners[(i + 1) % 4]});
+            }
+            return BRep<T>{{std::move(loop)}};
         }
 
         friend constexpr bool operator==(const Box&, const Box&) noexcept = default;
