@@ -229,6 +229,8 @@ namespace kicad {
         // `remove_unused_layers` is not evaluated (it depends on
         // connectivity), so such pads and vias count on every layer they span.
 
+        /// The number of copper layers in the layer table.
+        [[nodiscard]] std::size_t copperLayerCount() const;
         /// Whether the item has at least one pad, or via connection, on the layer.
         [[nodiscard]] bool hasPadOnLayer(const board::Item& item, std::uint16_t layerIndex) const;
         /// hasPadOnLayer for each of the layers.

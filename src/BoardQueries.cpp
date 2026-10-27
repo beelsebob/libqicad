@@ -273,6 +273,10 @@ namespace kicad {
         return std::nullopt;
     }
 
+    std::size_t Board::copperLayerCount() const {
+        return std::size_t(std::ranges::count_if(layers(), [](const auto& layer) { return layer.name.ends_with(".Cu"); }));
+    }
+
     bool Board::hasPadOnLayer(const board::Item& item, std::uint16_t layerIndex) const {
         return hasPadOnLayers(item, {layerIndex}).at(layerIndex);
     }

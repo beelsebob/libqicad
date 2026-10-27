@@ -1398,6 +1398,7 @@ TEST_CASE("board: pads and vias on layers") {
     REQUIRE_OK(b);
     const auto& items = b->items();
     REQUIRE(items.size() == 7);
+    CHECK(b->copperLayerCount() == 4);
     const std::vector<std::uint16_t> all = {0, 4, 6, 2, 5, 9};
     const auto expect = [&](std::size_t item, std::vector<bool> on) {
         const auto map = b->hasPadOnLayers(items[item], all);
