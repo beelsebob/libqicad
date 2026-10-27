@@ -29,6 +29,14 @@ namespace kicad::board {
         friend bool operator==(const NetReference&, const NetReference&) = default;
     };
 
+    /// A net class by name.  Net classes are not recorded in a board; they are
+    /// defined, and assigned to nets, by the project's `net_settings`.
+    struct NetClassReference {
+        std::string name;
+
+        friend bool operator==(const NetClassReference&, const NetClassReference&) = default;
+    };
+
     /// Board-level `(net CODE NAME)`.
     struct NetDefinition {
         std::int64_t code = 0;  ///< 0 is the unconnected net.

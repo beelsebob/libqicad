@@ -1084,3 +1084,47 @@ TEST_CASE("board: files") {
     CHECK(broken.error().message.find("line 2") != std::string::npos);
     fs::remove_all(directory);
 }
+
+TEST_CASE("board: finding items") {
+    using namespace kicad;
+    Board board;
+    board::Segment power;
+    power.net = board::NetReference{"+5V"};
+    power.uuid = Uuid("00000000-0000-0000-0000-000000000001");
+    board::Via signal;
+    signal.net = board::NetReference{"SDA"};
+    signal.uuid = Uuid("00000000-0000-0000-0000-000000000002");
+    board::FootprintInstance part;
+    part.uuid = Uuid("00000000-0000-0000-0000-000000000003");
+    board::Pad pad;
+    pad.net = board::NetReference{"+5V"};
+    part.footprint.items().push_back(pad);
+    board::Segment floating;
+    board.setItems({power, signal, part, floating});
+
+    CHECK_EQ(board.items(board::NetReference{"+5V"}).size(), std::size_t{2});
+    const std::vector<board::NetReference> nets = {{"SDA"}, {"+5V"}};
+    CHECK_EQ(board.items(nets).size(), std::size_t{3});
+
+    Project project;
+    project::NetSettings settings;
+    settings.netclassPatterns.push_back({.pattern = "+*V", .netclass = "Power"});
+    project.setNetSettings(settings);
+    auto powerItems = board.items(board::NetClassReference{"Power"}, project);
+    REQUIRE(powerItems.size() == 2);
+    CHECK(std::holds_alternative<board::Segment>(powerItems[0]));
+    CHECK(std::holds_alternative<board::FootprintInstance>(powerItems[1]));
+    CHECK_EQ(board.items(board::NetClassReference{"Default"}, project).size(), std::size_t{1});
+
+    const std::vector<board::ItemId> ids = {{3}, {1}, {9}};
+    CHECK_EQ(board.items(ids).size(), std::size_t{2});
+    CHECK(board.item(board::ItemId{1}).has_value());
+    CHECK(!board.item(board::ItemId{4}).has_value());
+
+    const std::vector<Uuid> uuids = {Uuid("00000000-0000-0000-0000-000000000002")};
+    REQUIRE(board.items(uuids).size() == 1);
+    auto found = board.item(Uuid("00000000-0000-0000-0000-000000000003"));
+    REQUIRE(found.has_value());
+    CHECK(std::holds_alternative<board::FootprintInstance>(*found));
+    CHECK(!board.item(Uuid("00000000-0000-0000-0000-000000000009")).has_value());
+}

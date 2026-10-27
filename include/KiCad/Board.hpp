@@ -35,6 +35,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -69,6 +70,8 @@
 #include "KiCad/Unrecognized.hpp"
 
 namespace kicad {
+
+    class Project;
 
     /// A `.kicad_pcb` document.
     class Board : public KiCadFile {
@@ -150,6 +153,28 @@ namespace kicad {
         [[nodiscard]] std::vector<board::Item>& items() noexcept { return _items; }
 
         void setItems(std::vector<board::Item> value) { _items = std::move(value); }
+
+        // --- finding items --------------------------------------------------------
+        //
+        // Each lookup returns copies of top-level items, in board order and without
+        // duplicates.  An item is on a net when it, or (for a footprint) any of its
+        // pads or zones, references that net by name.  Net classes come from the
+        // project's `net_settings`: a net is in a class assigned to it explicitly
+        // or through a matching pattern (a `*`/`?` wildcard, or a regular
+        // expression matching the whole name), and in "Default" when it has no
+        // other class.
+
+        [[nodiscard]] std::vector<board::Item> items(const board::NetReference& net) const;
+        [[nodiscard]] std::vector<board::Item> items(std::span<const board::NetReference> nets) const;
+        [[nodiscard]] std::vector<board::Item> items(const board::NetClassReference& netClass, const Project& project) const;
+        [[nodiscard]] std::vector<board::Item> items(std::span<const board::NetClassReference> netClasses, const Project& project) const;
+        /// Ids outside the board are skipped.
+        [[nodiscard]] std::vector<board::Item> items(std::span<const board::ItemId> ids) const;
+        [[nodiscard]] std::vector<board::Item> items(std::span<const Uuid> uuids) const;
+        [[nodiscard]] std::optional<board::Item> item(const board::ItemId& id) const;
+        /// The top-level item with this UUID (an item inside a footprint is not
+        /// matched).
+        [[nodiscard]] std::optional<board::Item> item(const Uuid& uuid) const;
 
         [[nodiscard]] const std::optional<bool>& embeddedFonts() const noexcept { return _embeddedFonts; }
 

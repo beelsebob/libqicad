@@ -1,6 +1,7 @@
 // The top-level objects of a board.  The conventions of Board.hpp apply.
 #pragma once
 
+#include <cstddef>
 #include <variant>
 
 #include "KiCad/Board/Dimension.hpp"
@@ -24,5 +25,13 @@ namespace kicad::board {
     /// items, drill charts and maps, board variants, net chains, ...).
     using Item = std::variant<FootprintInstance, Graphic, TextItem, TextBoxItem, Table, Image, Dimension, Target, Generated, Segment, TrackArc, Via, Zone,
                               Group, ReferencePoint, Comment, Unrecognized>;
+
+    /// A top-level object by its position in Board::items().
+    struct ItemId {
+        std::size_t index = 0;
+
+        friend bool operator==(const ItemId&, const ItemId&) = default;
+        friend auto operator<=>(const ItemId&, const ItemId&) = default;
+    };
 
 }  // namespace kicad::board
