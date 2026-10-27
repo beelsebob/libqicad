@@ -217,6 +217,24 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     CHECK_EQ(s.sheetInstances().at(0).path, std::string("/"));
 }
 
+TEST_CASE("schematic: items of several types keep document order") {
+    const auto parsed = kicad::Schematic::parse(fixture("full.kicad_sch"));
+    REQUIRE_OK(parsed);
+    const kicad::Schematic& s = *parsed;
+    const std::vector<const kicad::schematic::Item*> found = s.items({kicad::schematic::ItemType::wire, kicad::schematic::ItemType::symbolInstance});
+    std::vector<const kicad::schematic::Item*> expected;
+    for (const auto& item : s.items()) {
+        if (std::holds_alternative<kicad::schematic::ItemOfType<kicad::schematic::ItemType::wire>>(item) || std::holds_alternative<kicad::schematic::ItemOfType<kicad::schematic::ItemType::symbolInstance>>(item)) {
+            expected.push_back(&item);
+        }
+    }
+    REQUIRE(!found.empty());
+    CHECK(found == expected);
+    CHECK(s.items(std::vector<kicad::schematic::ItemType>{}).empty());
+    CHECK(s.itemsIf([&](const kicad::schematic::Item& item) { return std::ranges::find(found, &item) != found.end(); }) == found);
+    CHECK(s.itemsIf([](const kicad::schematic::Item&) { return false; }).empty());
+}
+
 TEST_CASE("schematic: items of one type are strongly typed") {
     const auto parsed = kicad::Schematic::parse(fixture("full.kicad_sch"));
     REQUIRE_OK(parsed);

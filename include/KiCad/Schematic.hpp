@@ -10,6 +10,7 @@
 // and older files are converted while they are read.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -242,6 +243,23 @@ namespace kicad {
         /// (sheets are shared through `environment.schematicCache`) until its
         /// content next changes; the hierarchy is walked afresh on every call.
         [[nodiscard]] std::vector<NetName> nets(const Environment& environment) const;
+
+        /// The items whose type is one of `types`, in document order.
+        [[nodiscard]] std::vector<const schematic::Item*> items(const std::vector<schematic::ItemType>& types) const {
+            return itemsIf([&](const schematic::Item& item) { return std::ranges::find(types, static_cast<schematic::ItemType>(item.index())) != types.end(); });
+        }
+
+        /// The items for which `predicate` returns true, in document order.
+        template <typename UnaryPredicate>
+        [[nodiscard]] std::vector<const schematic::Item*> itemsIf(UnaryPredicate predicate) const {
+            std::vector<const schematic::Item*> result;
+            for (const auto& item : content().items) {
+                if (predicate(item)) {
+                    result.push_back(&item);
+                }
+            }
+            return result;
+        }
 
         /// The items of type `type`, in document order.
         template <schematic::ItemType type>

@@ -182,6 +182,24 @@ TEST_CASE("board: full fixture parses with typed values") {
     CHECK_EQ(*groups[0].locked, true);
 }
 
+TEST_CASE("board: items of several types keep document order") {
+    const auto parsed = kicad::Board::parse(fixture("full.kicad_pcb"));
+    REQUIRE_OK(parsed);
+    const kicad::Board& b = *parsed;
+    const std::vector<const kicad::board::Item*> found = b.items({kicad::board::ItemType::segment, kicad::board::ItemType::via});
+    std::vector<const kicad::board::Item*> expected;
+    for (const auto& item : b.items()) {
+        if (std::holds_alternative<kicad::board::ItemOfType<kicad::board::ItemType::segment>>(item) || std::holds_alternative<kicad::board::ItemOfType<kicad::board::ItemType::via>>(item)) {
+            expected.push_back(&item);
+        }
+    }
+    REQUIRE(!found.empty());
+    CHECK(found == expected);
+    CHECK(b.items(std::vector<kicad::board::ItemType>{}).empty());
+    CHECK(b.itemsIf([&](const kicad::board::Item& item) { return std::ranges::find(found, &item) != found.end(); }) == found);
+    CHECK(b.itemsIf([](const kicad::board::Item&) { return false; }).empty());
+}
+
 TEST_CASE("board: items of one type are strongly typed") {
     const auto parsed = kicad::Board::parse(fixture("full.kicad_pcb"));
     REQUIRE_OK(parsed);

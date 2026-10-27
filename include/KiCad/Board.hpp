@@ -31,6 +31,7 @@
 //    placement recorded in board::FootprintInstance::unresolvedFrame.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -151,6 +152,23 @@ namespace kicad {
         [[nodiscard]] const std::vector<board::Property>& properties() const noexcept { return content().properties; }
 
         [[nodiscard]] const std::vector<board::Item>& items() const noexcept { return content().items; }
+
+        /// The items whose type is one of `types`, in document order.
+        [[nodiscard]] std::vector<const board::Item*> items(const std::vector<board::ItemType>& types) const {
+            return itemsIf([&](const board::Item& item) { return std::ranges::find(types, static_cast<board::ItemType>(item.index())) != types.end(); });
+        }
+
+        /// The items for which `predicate` returns true, in document order.
+        template <typename UnaryPredicate>
+        [[nodiscard]] std::vector<const board::Item*> itemsIf(UnaryPredicate predicate) const {
+            std::vector<const board::Item*> result;
+            for (const auto& item : content().items) {
+                if (predicate(item)) {
+                    result.push_back(&item);
+                }
+            }
+            return result;
+        }
 
         /// The items of type `type`, in document order.
         template <board::ItemType type>
