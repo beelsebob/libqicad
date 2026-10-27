@@ -14,8 +14,10 @@
 #pragma once
 
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -111,6 +113,23 @@ namespace kicad {
         [[nodiscard]] const std::optional<project::ErcSettings>& ercSettings() const noexcept { return content().ercSettings; }
 
         [[nodiscard]] const std::optional<project::NetSettings>& netSettings() const noexcept { return content().netSettings; }
+
+        /// The net classes in `net_settings` (empty when it is absent).
+        [[nodiscard]] std::span<const project::NetClass> netClasses() const noexcept {
+            return netSettings() ? std::span<const project::NetClass>(netSettings()->classes) : std::span<const project::NetClass>();
+        }
+
+        /// The explicit net -> net-class assignments in `net_settings` (empty
+        /// when it, or its `netclass_assignments`, is absent or null).
+        [[nodiscard]] const std::map<std::string, StringList>& netClassAssignments() const noexcept {
+            static const std::map<std::string, StringList> none;
+            return netSettings() && netSettings()->netclassAssignments ? *netSettings()->netclassAssignments : none;
+        }
+
+        /// The net-class patterns in `net_settings` (empty when it is absent).
+        [[nodiscard]] std::span<const project::NetClassPattern> netClassPatterns() const noexcept {
+            return netSettings() ? std::span<const project::NetClassPattern>(netSettings()->netclassPatterns) : std::span<const project::NetClassPattern>();
+        }
 
         [[nodiscard]] const std::optional<project::ComponentClassSettings>& componentClassSettings() const noexcept { return content().componentClassSettings; }
 

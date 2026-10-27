@@ -64,6 +64,10 @@ TEST_CASE("project: full fixture parses with typed values") {
 
     REQUIRE(p.netSettings() && !p.netSettings()->classes.empty());
     CHECK_EQ(p.netSettings()->classes.size(), 2U);
+    CHECK_EQ(p.netClasses().size(), 2U);
+    CHECK_EQ(p.netClasses()[0].name, p.netSettings()->classes[0].name);
+    CHECK_EQ(p.netClassPatterns().size(), p.netSettings()->netclassPatterns.size());
+    CHECK_EQ(p.netClassAssignments().size(), p.netSettings()->netclassAssignments ? p.netSettings()->netclassAssignments->size() : 0U);
     CHECK_EQ(*(p.netSettings()->classes)[0].priority, 2147483647);
     CHECK_EQ(*(p.netSettings()->classes)[0].wireWidth, 6.0);
     // null is read as an empty map and remembered.
@@ -307,4 +311,11 @@ TEST_CASE("project: legacy single-string field_names form") {
     const auto json = project->toJson();
     REQUIRE_OK(json);
     CHECK((*json)["schematic"]["drawing"]["field_names"] == "legacy");
+}
+
+TEST_CASE("project: net-class accessors are empty without net_settings") {
+    kicad::Project project;
+    CHECK(project.netClasses().empty());
+    CHECK(project.netClassAssignments().empty());
+    CHECK(project.netClassPatterns().empty());
 }
