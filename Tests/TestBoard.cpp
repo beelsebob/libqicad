@@ -182,6 +182,22 @@ TEST_CASE("board: full fixture parses with typed values") {
     CHECK_EQ(*groups[0].locked, true);
 }
 
+TEST_CASE("board: items of one type are strongly typed") {
+    const auto parsed = kicad::Board::parse(fixture("full.kicad_pcb"));
+    REQUIRE_OK(parsed);
+    const kicad::Board& b = *parsed;
+    const std::vector<const kicad::board::SegmentItem*> segments = b.items<kicad::board::ItemType::segment>();
+    const auto expected = all_of<kicad::board::SegmentItem>(b.items());
+    REQUIRE(!segments.empty());
+    REQUIRE(segments.size() == expected.size());
+    for (std::size_t i = 0; i < segments.size(); ++i) {
+        CHECK(*segments.at(i) == expected.at(i));
+    }
+    static_assert(std::is_same_v<kicad::board::ItemOfType<kicad::board::ItemType::via>, kicad::board::ViaItem>);
+    static_assert(std::is_same_v<kicad::board::ItemOfType<kicad::board::ItemType::unrecognized>, kicad::Unrecognized>);
+    CHECK_EQ(b.items<kicad::board::ItemType::footprintInstance>().size(), all_of<kicad::board::FootprintInstanceItem>(b.items()).size());
+}
+
 TEST_CASE("board: setup and stackup") {
     const std::string body =
         "(setup\n"

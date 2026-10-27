@@ -152,6 +152,18 @@ namespace kicad {
 
         [[nodiscard]] const std::vector<board::Item>& items() const noexcept { return content().items; }
 
+        /// The items of type `type`, in document order.
+        template <board::ItemType type>
+        [[nodiscard]] std::vector<const board::ItemOfType<type>*> items() const {
+            std::vector<const board::ItemOfType<type>*> result;
+            for (const auto& item : content().items) {
+                if (const auto* typed = std::get_if<static_cast<std::size_t>(type)>(&item)) {
+                    result.push_back(typed);
+                }
+            }
+            return result;
+        }
+
         /// The nets the items are on (tracks, vias, zones, graphics, and the pads
         /// and zones of footprints), in order of first use, without the
         /// unconnected net "".  Found by searching the items, and cached until the
