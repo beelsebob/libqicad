@@ -23,6 +23,7 @@ add_executable(kicad_rw_tests
     TestMatrix.cpp
     TestTransform.cpp
     TestGeometry.cpp
+    TestCurves.cpp
     TestFont.cpp
     TestBounds.cpp
     TestRevert.cpp

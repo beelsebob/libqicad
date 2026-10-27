@@ -1,0 +1,102 @@
+// A cubic Bézier curve, templated on its dimensionality and the type its
+// points' elements are stored as, like Vector.
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <concepts>
+#include <cstddef>
+
+#include "KiCad/Geometry/Box.hpp"
+#include "KiCad/Geometry/Matrix.hpp"
+#include "KiCad/Geometry/Transform.hpp"
+#include "KiCad/Geometry/Vector.hpp"
+
+namespace kicad::geometry {
+
+    /// The `N`-dimensional cubic Bézier curve from `start` to `end`, pulled
+    /// toward `control1` and then `control2`, its points' elements stored as
+    /// `T`.
+    template <std::size_t N, std::floating_point T>
+        requires(N >= 1)
+    struct Bezier {
+        using value_type = T;
+
+        static constexpr std::size_t dimensions = N;
+
+        Vector<N, T> start;
+        Vector<N, T> control1;
+        Vector<N, T> control2;
+        Vector<N, T> end;
+
+        /// The point at `t` along the curve: start at 0 and end at 1.
+        [[nodiscard]] constexpr Vector<N, T> pointAt(T t) const noexcept {
+            const T u = 1 - t;
+            return start * (u * u * u) + control1 * (3 * u * u * t) + control2 * (3 * u * t * t) + end * (t * t * t);
+        }
+
+        /// The smallest box containing the curve, with start the smaller
+        /// corner and end the larger.  This is usually smaller than the box
+        /// around the four points, which the curve need not reach.
+        [[nodiscard]] Box<N, T> boundingBox() const noexcept {
+            Box<N, T> out{start, start};
+            const auto include = [&](const Vector<N, T>& point) {
+                for (std::size_t i = 0; i < N; ++i) {
+                    out.start[i] = std::min(out.start[i], point[i]);
+                    out.end[i] = std::max(out.end[i], point[i]);
+                }
+            };
+            include(end);
+            // Along each axis the curve turns back where its derivative,
+            // 3(a t^2 + b t + c), is zero.
+            const auto includeAt = [&](T t) {
+                if (t > T{} && t < T{1}) {
+                    include(pointAt(t));
+                }
+            };
+            for (std::size_t i = 0; i < N; ++i) {
+                const T a = -start[i] + 3 * control1[i] - 3 * control2[i] + end[i];
+                const T b = 2 * (start[i] - 2 * control1[i] + control2[i]);
+                const T c = control1[i] - start[i];
+                if (a == T{}) {
+                    if (b != T{}) {
+                        includeAt(-c / b);
+                    }
+                    continue;
+                }
+                const T discriminant = b * b - 4 * a * c;
+                if (discriminant < T{}) {
+                    continue;
+                }
+                const T root = std::sqrt(discriminant);
+                includeAt((-b + root) / (2 * a));
+                includeAt((-b - root) / (2 * a));
+            }
+            return out;
+        }
+
+        /// Move all four points by `matrix` (see Transform.hpp), which moves
+        /// the whole curve exactly.
+        constexpr void transform(const Matrix<N + 1, N + 1, T>& matrix) noexcept {
+            start = transformPoint(matrix, start);
+            control1 = transformPoint(matrix, control1);
+            control2 = transformPoint(matrix, control2);
+            end = transformPoint(matrix, end);
+        }
+
+        /// This curve with all four points moved by `matrix`.
+        [[nodiscard]] constexpr Bezier transformed(const Matrix<N + 1, N + 1, T>& matrix) const noexcept {
+            Bezier out = *this;
+            out.transform(matrix);
+            return out;
+        }
+
+        friend constexpr bool operator==(const Bezier&, const Bezier&) noexcept = default;
+    };
+
+    using Bezier2f = Bezier<2, float>;
+    using Bezier2d = Bezier<2, double>;
+    using Bezier3f = Bezier<3, float>;
+    using Bezier3d = Bezier<3, double>;
+
+}  // namespace kicad::geometry

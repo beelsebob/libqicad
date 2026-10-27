@@ -1,0 +1,79 @@
+// A circle in the plane, templated on the type its centre's elements and
+// radius are stored as, like Vector.
+#pragma once
+
+#include <concepts>
+#include <cstddef>
+#include <numbers>
+
+#include "KiCad/Geometry/Angle.hpp"
+#include "KiCad/Geometry/Box.hpp"
+#include "KiCad/Geometry/Ellipse.hpp"
+#include "KiCad/Geometry/Matrix.hpp"
+#include "KiCad/Geometry/RigidTransform.hpp"
+#include "KiCad/Geometry/Transform.hpp"
+#include "KiCad/Geometry/Vector.hpp"
+
+namespace kicad::geometry {
+
+    /// The circle of `radius` about `center`, stored as `T`.
+    template <std::floating_point T>
+    struct Circle {
+        using value_type = T;
+        /// The type lengths are computed in (see Vector).
+        using Real = typename Vector<2, T>::Real;
+
+        static constexpr std::size_t dimensions = 2;
+
+        Vector<2, T> center;
+        T radius{};
+
+        /// The point at `angle` around the circle from the x axis, turning
+        /// toward the y axis.
+        [[nodiscard]] Vector<2, T> pointAt(const Angle<T>& angle) const noexcept {
+            return center + Vector<2, T>(angle.cos(), angle.sin()) * radius;
+        }
+
+        /// The distance around the circle.
+        [[nodiscard]] constexpr Real circumference() const noexcept { return 2 * std::numbers::pi_v<Real> * radius; }
+
+        /// The area enclosed.
+        [[nodiscard]] constexpr Real area() const noexcept { return std::numbers::pi_v<Real> * radius * radius; }
+
+        /// The smallest box containing the circle, with start the smaller
+        /// corner and end the larger.
+        [[nodiscard]] constexpr Box<2, T> boundingBox() const noexcept {
+            const Vector<2, T> extent(radius);
+            return {center - extent, center + extent};
+        }
+
+        /// The circle as an Ellipse, its radii both `radius` and its rotation
+        /// zero.
+        [[nodiscard]] constexpr Ellipse<T> ellipse() const noexcept { return {center, Vector<2, T>(radius), Angle<T>::degrees(T{})}; }
+
+        /// Move the circle by `transform`, which keeps it round: the centre
+        /// turns about the origin and moves, and the radius is unchanged.
+        void transform(const RigidTransform& transform) noexcept {
+            center = Vector<2, T>(transformPoint(transform.matrix(), Vector<2, double>(center)));
+        }
+
+        /// This circle moved by `transform`, as transform() leaves it.
+        [[nodiscard]] Circle transformed(const RigidTransform& transform) const noexcept {
+            Circle out = *this;
+            out.transform(transform);
+            return out;
+        }
+
+        /// The ellipse this circle becomes when moved by `matrix` (see
+        /// Transform.hpp).  A circle stays round only under translations,
+        /// rotations, mirrors and even scales; transform() moves the circle in
+        /// place by a RigidTransform, which keeps it round.
+        [[nodiscard]] Ellipse<T> transformed(const Matrix<3, 3, T>& matrix) const noexcept { return ellipse().transformed(matrix); }
+
+        friend constexpr bool operator==(const Circle&, const Circle&) noexcept = default;
+    };
+
+    using Circle2f = Circle<float>;
+    using Circle2d = Circle<double>;
+
+}  // namespace kicad::geometry
