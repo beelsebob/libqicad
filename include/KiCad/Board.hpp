@@ -41,14 +41,18 @@
 #include <utility>
 #include <vector>
 
+#include "KiCad/Board/BarcodeItem.hpp"
 #include "KiCad/Board/BoardMetadata.hpp"
+#include "KiCad/Board/ConstraintItem.hpp"
 #include "KiCad/Board/DimensionItem.hpp"
+#include "KiCad/Board/DrillItems.hpp"
 #include "KiCad/Board/Footprint.hpp"
 #include "KiCad/Board/FootprintInstanceItem.hpp"
 #include "KiCad/Board/FootprintText.hpp"
 #include "KiCad/Board/FootprintVariant.hpp"
 #include "KiCad/Board/GeneratedItem.hpp"
 #include "KiCad/Board/GraphicItem.hpp"
+#include "KiCad/Board/GridItem.hpp"
 #include "KiCad/Board/ImageItem.hpp"
 #include "KiCad/Board/Item.hpp"
 #include "KiCad/Board/Layers.hpp"
@@ -184,6 +188,28 @@ namespace kicad {
         /// The top-level item with this UUID (an item inside a footprint is not
         /// matched).
         [[nodiscard]] std::optional<board::Item> item(const Uuid& uuid) const;
+
+        // A drill map draws a mark on each hole it selects, and the board's
+        // outline (its own and its footprints' Edge.Cuts shapes), all moved by
+        // its offset and stroked at the width of the setup's
+        // drill_symbol_profile (0.15 mm without one).  Pad holes, plated or
+        // not, are on the span F.Cu to B.Cu without flags, vias on their own
+        // layers, and via backdrills on theirs with the backdrill flag; `all`
+        // selects every one, and a specific span those with the same layers
+        // and flags.  Each hole's mark is its group's under the profile:
+        // frozen assignments first, then the remaining groups in order by the
+        // profile's default marks.  Shape marks are drawn exactly; guide
+        // crosses run `size` either side of the hole; outlined slots are
+        // stroked ovals of the hole's size.  Approximations: letter and size
+        // text marks are taken as the square of side `size` (the stroke font
+        // is not laid out).  Both fail with ErrorCode::InvalidArgument when
+        // `id` is no drill map on this board.
+
+        /// The smallest axis-aligned box containing the drill map's marks and
+        /// outline; the empty box at its offset when it has neither.
+        [[nodiscard]] Result<geometry::Box2d> drillMapBoundingBox(ItemId id, const Environment& environment) const;
+        /// Whether `point` lies on one of the drill map's marks or its outline.
+        [[nodiscard]] Result<bool> drillMapHitTest(ItemId id, const Environment& environment, const Point2d& point) const;
 
         /// `text` with its text variables (`${NAME}`) expanded, and then, when
         /// `environment.expandEnvironmentVariables` is set, its environment

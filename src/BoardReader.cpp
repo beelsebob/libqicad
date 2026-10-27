@@ -899,6 +899,8 @@ namespace kicad::detail::pcb {
             return a;
         }
 
+        std::optional<board::ViaProtection> viaProtection(Ctx& c, const List& l, const std::string& path);
+
         std::optional<board::ViaItem> via(Ctx& c, const List& l, const std::string& path) {
             board::ViaItem v;
             Members m(c, l, path);
@@ -921,6 +923,25 @@ namespace kicad::detail::pcb {
             });
             m.number("size", v.size);
             m.number("drill", v.drill);
+            m.on("backdrill", [&](const List& a, const std::string& at) {
+                v.backdrill = layerSpanDrill(c, a, at);
+                return v.backdrill.has_value();
+            });
+            m.on("tertiary_drill", [&](const List& a, const std::string& at) {
+                v.tertiaryDrill = layerSpanDrill(c, a, at);
+                return v.tertiaryDrill.has_value();
+            });
+            const auto protection = [&](std::string head, std::optional<board::ViaProtection>& out) {
+                m.on(std::move(head), [&c, &out](const List& a, const std::string& at) {
+                    out = viaProtection(c, a, at);
+                    return out.has_value();
+                });
+            };
+            protection("tenting", v.tenting);
+            protection("covering", v.covering);
+            protection("plugging", v.plugging);
+            m.boolean("filling", v.filling, /*legacy=*/false);
+            m.boolean("capping", v.capping, /*legacy=*/false);
             m.on("layers", [&](const List& a, const std::string& at) {
                 if (!arity(c, a, at, 2, 2)) {
                     return false;
@@ -1436,9 +1457,8 @@ namespace kicad::detail::pcb {
             return cell;
         }
 
-        std::optional<board::TableItem> table(Ctx& c, const List& l, const std::string& path) {
-            board::TableItem t;
-            Members m(c, l, path);
+        /// The members shared by tables and drill charts.
+        void tableMembers(Ctx& c, Members& m, board::TableItem& t) {
             m.integer("column_count", t.columnCount);
             m.boolean("locked", t.locked, /*legacy=*/false);
             m.string("layer", t.layer);
@@ -1468,11 +1488,48 @@ namespace kicad::detail::pcb {
                 return true;
             });
             m.uuid(t.uuid);
+        }
+
+        std::optional<board::TableItem> table(Ctx& c, const List& l, const std::string& path) {
+            board::TableItem t;
+            Members m(c, l, path);
+            tableMembers(c, m, t);
             m.run(0, t.extra);
             m.require("cells");
             if (!m.valid()) {
                 return std::nullopt;
             }
+            return t;
+        }
+
+        /// Drill charts and maps belong on a documentation layer.  One on
+        /// another layer is kept as it is, and reported.
+        void documentationLayer(Ctx& c, const std::optional<std::string>& layer, const std::string& head, const std::string& path) {
+            static constexpr std::array<std::string_view, 6> named = {"F.Fab", "B.Fab", "Dwgs.User", "Cmts.User", "Eco1.User", "Eco2.User"};
+            if (!layer || std::ranges::find(named, *layer) != named.end()) {
+                return;
+            }
+            if (layer->starts_with("User.")) {
+                const std::string_view digits = std::string_view(*layer).substr(5);
+                int number = 0;
+                const auto [end, ec] = std::from_chars(digits.data(), digits.data() + digits.size(), number);
+                if (ec == std::errc{} && end == digits.data() + digits.size() && !digits.starts_with('0') && number >= 1 && number <= 45) {
+                    return;
+                }
+            }
+            c.pc.report(ErrorCode::InvalidValue, path, "(" + head + " ...) must be on a documentation layer, not " + *layer);
+        }
+
+        std::optional<board::DrillChartItem> drillChart(Ctx& c, const List& l, const std::string& path) {
+            board::DrillChartItem t;
+            Members m(c, l, path);
+            tableMembers(c, m, t);
+            m.run(0, t.extra);
+            m.require("cells");
+            if (!m.valid()) {
+                return std::nullopt;
+            }
+            documentationLayer(c, t.layer, l.head, path);
             return t;
         }
 
@@ -1633,6 +1690,241 @@ namespace kicad::detail::pcb {
                 return std::nullopt;
             }
             return t;
+        }
+
+        /// `(NAME A B)` as a vector.
+        void vectorMember(Ctx& c, Members& m, std::string name, std::optional<Vector2d>& out) {
+            m.on(std::move(name), [&c, &out](const List& v, const std::string& at) {
+                const auto p = point(c, v, at);
+                if (p) {
+                    out = Vector2d{p->x(), p->y()};
+                }
+                return p.has_value();
+            });
+        }
+
+        std::optional<board::BarcodeItem> barcode(Ctx& c, const List& l, const std::string& path) {
+            board::BarcodeItem b;
+            Members m(c, l, path);
+            m.boolean("locked", b.locked, /*legacy=*/false);
+            m.on("at", [&](const List& v, const std::string& at) {
+                b.at = placement(c, v, at);
+                return b.at.has_value();
+            });
+            m.string("layer", b.layer);
+            vectorMember(c, m, "size", b.size);
+            m.string("text", b.text);
+            m.number("text_height", b.textHeight);
+            m.on("type", [&](const List& v, const std::string& at) {
+                if (!arity(c, v, at, 1, 1)) {
+                    return false;
+                }
+                b.type = keyword<board::BarcodeType>(c, v.args[0], at,
+                                                     {{"code39", board::BarcodeType::Code39},
+                                                      {"code128", board::BarcodeType::Code128},
+                                                      {"datamatrix", board::BarcodeType::DataMatrix},
+                                                      {"qr", board::BarcodeType::Qr},
+                                                      {"microqr", board::BarcodeType::MicroQr}});
+                return b.type.has_value();
+            });
+            m.on("ecc_level", [&](const List& v, const std::string& at) {
+                if (!arity(c, v, at, 1, 1)) {
+                    return false;
+                }
+                b.eccLevel = keyword<board::BarcodeEccLevel>(
+                    c, v.args[0], at,
+                    {{"L", board::BarcodeEccLevel::L}, {"M", board::BarcodeEccLevel::M}, {"Q", board::BarcodeEccLevel::Q}, {"H", board::BarcodeEccLevel::H}});
+                return b.eccLevel.has_value();
+            });
+            m.boolean("hide", b.hide, /*legacy=*/false);
+            m.boolean("knockout", b.knockout, /*legacy=*/false);
+            vectorMember(c, m, "margins", b.margins);
+            m.uuid(b.uuid);
+            customProperties(c, m, b.customProperties);
+            m.run(0, b.extra);
+            if (!m.valid()) {
+                return std::nullopt;
+            }
+            return b;
+        }
+
+        /// `(member ITEM-UUID ANCHOR [VERTEX-INDEX])`
+        std::optional<board::ConstraintMember> constraintMember(Ctx& c, const List& l, const std::string& path) {
+            if (!arity(c, l, path, 2, 3)) {
+                return std::nullopt;
+            }
+            const auto item = string(c, l.args[0], path);
+            const auto anchor = keyword<board::ConstraintAnchor>(c, l.args[1], path,
+                                                                 {{"whole", board::ConstraintAnchor::Whole},
+                                                                  {"start", board::ConstraintAnchor::Start},
+                                                                  {"end", board::ConstraintAnchor::End},
+                                                                  {"mid", board::ConstraintAnchor::Mid},
+                                                                  {"center", board::ConstraintAnchor::Center},
+                                                                  {"radius", board::ConstraintAnchor::Radius},
+                                                                  {"vertex", board::ConstraintAnchor::Vertex}});
+            if (!item || !anchor) {
+                return std::nullopt;
+            }
+            board::ConstraintMember member{Uuid(*item), *anchor, std::nullopt};
+            if (l.args.size() == 3) {
+                if (*anchor != board::ConstraintAnchor::Vertex) {
+                    c.pc.report(ErrorCode::InvalidValue, where(path, l.position), "only a vertex member has an index");
+                    return std::nullopt;
+                }
+                member.vertexIndex = integer(c, l.args[2], path);
+                if (!member.vertexIndex) {
+                    return std::nullopt;
+                }
+            }
+            return member;
+        }
+
+        std::optional<board::ConstraintItem> constraint(Ctx& c, const List& l, const std::string& path) {
+            board::ConstraintItem k;
+            Members m(c, l, path);
+            m.on("type", [&](const List& v, const std::string& at) {
+                if (!arity(c, v, at, 1, 1)) {
+                    return false;
+                }
+                const auto type = keyword<board::ConstraintType>(c, v.args[0], at,
+                                                                 {{"undefined", board::ConstraintType::Undefined},
+                                                                  {"coincident", board::ConstraintType::Coincident},
+                                                                  {"horizontal", board::ConstraintType::Horizontal},
+                                                                  {"vertical", board::ConstraintType::Vertical},
+                                                                  {"parallel", board::ConstraintType::Parallel},
+                                                                  {"perpendicular", board::ConstraintType::Perpendicular},
+                                                                  {"collinear", board::ConstraintType::Collinear},
+                                                                  {"symmetric", board::ConstraintType::Symmetric},
+                                                                  {"equal_length", board::ConstraintType::EqualLength},
+                                                                  {"equal_radius", board::ConstraintType::EqualRadius},
+                                                                  {"point_on_line", board::ConstraintType::PointOnLine},
+                                                                  {"midpoint", board::ConstraintType::Midpoint},
+                                                                  {"fixed_position", board::ConstraintType::FixedPosition},
+                                                                  {"fixed_length", board::ConstraintType::FixedLength},
+                                                                  {"concentric", board::ConstraintType::Concentric},
+                                                                  {"fixed_radius", board::ConstraintType::FixedRadius},
+                                                                  {"angular_dimension", board::ConstraintType::AngularDimension},
+                                                                  {"tangent", board::ConstraintType::Tangent},
+                                                                  {"arc_angle", board::ConstraintType::ArcAngle}});
+                if (type) {
+                    k.type = *type;
+                }
+                return type.has_value();
+            });
+            m.uuid(k.uuid);
+            m.on("members", [&](const List& v, const std::string& at) {
+                std::size_t index = 0;
+                for (const auto& n : v.args) {
+                    if (!n.isList() || n.list().head != "member") {
+                        c.pc.report(ErrorCode::InvalidValue, where(at, n.position()), "(members ...) contains member records, found " + describe(n));
+                        return false;
+                    }
+                    auto member = constraintMember(c, n.list(), at + "/member[" + std::to_string(index++) + "]");
+                    if (!member) {
+                        return false;
+                    }
+                    k.members.push_back(std::move(*member));
+                }
+                return true;
+            });
+            m.number("value", k.value);
+            m.boolean("driving", k.driving, /*legacy=*/false);
+            customProperties(c, m, k.customProperties);
+            m.run(0, k.extra);
+            m.require("type");
+            if (!m.valid()) {
+                return std::nullopt;
+            }
+            return k;
+        }
+
+        std::optional<board::GridItem> gridItem(Ctx& c, const List& l, const std::string& path) {
+            if (!positional(c, l, path, 0, "a grid kind")) {
+                return std::nullopt;
+            }
+            const auto kind = keyword<board::GridKind>(c, l.args[0], path, {{"xy", board::GridKind::Cartesian}, {"polar", board::GridKind::Polar}});
+            if (!kind) {
+                return std::nullopt;
+            }
+            board::GridItem g;
+            g.kind = *kind;
+            Members m(c, l, path);
+            pointMember(c, m, "at", g.at);
+            vectorMember(c, m, "extent", g.extent);
+            vectorMember(c, m, "spacing", g.spacing);
+            m.angle("angle", g.angle);
+            m.integer("priority", g.priority);
+            m.integer("tick_interval", g.tickInterval);
+            m.on("affects", [&](const List& v, const std::string& at) {
+                board::GridAffects a;
+                Members am(c, v, at);
+                am.boolean("cursor", a.cursor, /*legacy=*/false);
+                am.boolean("routing", a.routing, /*legacy=*/false);
+                am.boolean("placement", a.placement, /*legacy=*/false);
+                am.run(0, a.extra);
+                if (!am.valid()) {
+                    return false;
+                }
+                g.affects = std::move(a);
+                return true;
+            });
+            m.boolean("locked", g.locked, /*legacy=*/false);
+            m.uuid(g.uuid);
+            customProperties(c, m, g.customProperties);
+            m.run(1, g.extra);
+            if (!m.valid()) {
+                return std::nullopt;
+            }
+            return g;
+        }
+
+        /// `(span all|START END [backdrill] [npth])`
+        std::optional<board::DrillMapSpan> drillMapSpan(Ctx& c, const List& l, const std::string& path) {
+            board::DrillMapSpan s;
+            std::size_t i = 0;
+            if (!l.args.empty() && l.args[0].isAtom() && !l.args[0].atom().quoted && l.args[0].atom().value == "all") {
+                i = 1;
+            } else {
+                if (!arity(c, l, path, 2, 4)) {
+                    return std::nullopt;
+                }
+                s.startLayer = string(c, l.args[0], path);
+                s.endLayer = string(c, l.args[1], path);
+                if (!s.startLayer || !s.endLayer) {
+                    return std::nullopt;
+                }
+                i = 2;
+            }
+            for (; i < l.args.size(); ++i) {
+                const auto flag = keyword<bool>(c, l.args[i], path, {{"backdrill", true}, {"npth", false}});
+                if (!flag) {
+                    return std::nullopt;
+                }
+                (*flag ? s.backdrill : s.npth) = true;
+            }
+            return s;
+        }
+
+        std::optional<board::DrillMapItem> drillMap(Ctx& c, const List& l, const std::string& path) {
+            board::DrillMapItem d;
+            Members m(c, l, path);
+            m.uuid(d.uuid);
+            m.boolean("locked", d.locked, /*legacy=*/false);
+            m.string("layer", d.layer);
+            pointMember(c, m, "offset", d.offset);
+            m.number("size", d.size);
+            m.on("span", [&](const List& v, const std::string& at) {
+                d.span = drillMapSpan(c, v, at);
+                return d.span.has_value();
+            });
+            m.boolean("outline_slots", d.outlineSlots, /*legacy=*/false);
+            m.boolean("guide_cross", d.guideCross, /*legacy=*/false);
+            m.run(0, d.extra);
+            if (!m.valid()) {
+                return std::nullopt;
+            }
+            documentationLayer(c, d.layer, l.head, path);
+            return d;
         }
 
         std::optional<board::GeneratedItem> generated(Ctx& c, const List& l, const std::string& path) {
@@ -1896,6 +2188,8 @@ namespace kicad::detail::pcb {
             child("table", [&c](const List& v, const std::string& at) { return table(c, v, at); });
             child("image", [&c](const List& v, const std::string& at) { return image(c, v, at); });
             child("dimension", [&c](const List& v, const std::string& at) { return dimension(c, v, at); });
+            child("barcode", [&c](const List& v, const std::string& at) { return barcode(c, v, at); });
+            child("constraint", [&c](const List& v, const std::string& at) { return constraint(c, v, at); });
             m.on("embedded_files", [&](const List& v, const std::string& at) { return assign(f.embeddedFiles, embeddedFiles(c, v, at)); });
             static constexpr std::array<std::string_view, 8> kinds = {"line", "rect", "circle", "arc", "poly", "curve", "ellipse", "ellipse_arc"};
             for (const std::string_view kind : kinds) {
@@ -2914,6 +3208,26 @@ namespace kicad::detail::pcb {
             }
             if (l.head == "target") {
                 bindItem<board::Item, board::TargetItem>(c, board.items, n, [&] { return target(c, l, at); });
+                continue;
+            }
+            if (l.head == "barcode") {
+                bindItem<board::Item, board::BarcodeItem>(c, board.items, n, [&] { return barcode(c, l, at); });
+                continue;
+            }
+            if (l.head == "constraint") {
+                bindItem<board::Item, board::ConstraintItem>(c, board.items, n, [&] { return constraint(c, l, at); });
+                continue;
+            }
+            if (l.head == "grid_item") {
+                bindItem<board::Item, board::GridItem>(c, board.items, n, [&] { return gridItem(c, l, at); });
+                continue;
+            }
+            if (l.head == "drill_chart") {
+                bindItem<board::Item, board::DrillChartItem>(c, board.items, n, [&] { return drillChart(c, l, at); });
+                continue;
+            }
+            if (l.head == "drill_map") {
+                bindItem<board::Item, board::DrillMapItem>(c, board.items, n, [&] { return drillMap(c, l, at); });
                 continue;
             }
             if (l.head == "generated") {

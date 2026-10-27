@@ -38,6 +38,9 @@ namespace kicad::board {
         /// From this version pad `die_delay` is in picoseconds; before it, a length
         /// in millimetres.
         inline constexpr std::int64_t dieDelayTime = 20250927;
+        /// From this version a via's absent covering, plugging, filling and
+        /// capping inherit the board's defaults; before it, they are off.
+        inline constexpr std::int64_t viaProtectionDefaults = 20250228;
         /// From this version footprints use `transform` placement; before it, `at`.
         inline constexpr std::int64_t footprintTransform = 20260616;
         // Milestones after the written format.  Their forms cannot be written in it

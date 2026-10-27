@@ -192,6 +192,20 @@ namespace kicad {
 
         void flipItem(board::GeneratedItem& g, const Flip& flip) { flip.layer(g.layer); }
 
+        void flipItem(board::BarcodeItem& b, const Flip& flip) {
+            if (b.at) {
+                b.at->position = flip.point(b.at->position);
+                if (b.at->angle) {
+                    b.at->angle = flip.angle(*b.at->angle);
+                }
+            }
+            flip.layer(b.layer);
+        }
+
+        void flipItem(board::GridItem& g, const Flip& flip) { flip.point(g.at); }
+
+        void flipItem(board::DrillMapItem& d, const Flip& flip) { flip.layer(d.layer); }
+
         void flipItem(board::SegmentItem& s, const Flip& flip) {
             s.start = flip.point(s.start);
             s.end = flip.point(s.end);
@@ -203,14 +217,6 @@ namespace kicad {
             a.mid = flip.point(a.mid);
             a.end = flip.point(a.end);
             flip.layer(a.layer);
-        }
-
-        /// The span's ends swap too, so it still runs from front to back.
-        void flipItem(board::ViaItem& v, const Flip& flip) {
-            v.at = flip.point(v.at);
-            if (v.layers) {
-                v.layers = board::ViaLayers{flip.layer(v.layers->end), flip.layer(v.layers->start)};
-            }
         }
 
         void flipItem(board::ZoneItem& z, const Flip& flip) {
@@ -265,6 +271,21 @@ namespace kicad {
             if (drill) {
                 flip.layer(drill->startLayer);
                 flip.layer(drill->endLayer);
+            }
+        }
+
+        /// The span's ends swap too, so it still runs from front to back.
+        void flipItem(board::ViaItem& v, const Flip& flip) {
+            v.at = flip.point(v.at);
+            if (v.layers) {
+                v.layers = board::ViaLayers{flip.layer(v.layers->end), flip.layer(v.layers->start)};
+            }
+            flipSpan(v.backdrill, flip);
+            flipSpan(v.tertiaryDrill, flip);
+            for (auto* protection : {&v.tenting, &v.covering, &v.plugging}) {
+                if (*protection) {
+                    std::swap((*protection)->front, (*protection)->back);
+                }
             }
         }
 

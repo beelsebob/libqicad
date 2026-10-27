@@ -1,4 +1,5 @@
 // Reading, writing and validating .kicad_pcb boards.
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -41,6 +42,10 @@ namespace {
     }
 
     /// A minimal board around `body`, at `version`.
+    bool near(double a, double b) {
+        return std::abs(a - b) < 1e-9;
+    }
+
     std::string board(const std::string& body, const std::string& version = "20260206") {
         return "(kicad_pcb (version " + version + ") (net 1 \"GND\")\n" + body + "\n)";
     }
@@ -601,9 +606,10 @@ TEST_CASE("board: later milestones are read but not written") {
     expectRefused("(gr_ellipse (center 0 0) (major_radius 5) (minor_radius 3) (rotation_angle 30))", "20260508");
     expectRefused("(net_chains (net_chain (name \"c\")))", "20260512");
     expectRefused("(zone (fill yes (mode thieving)) (polygon (pts (xy 0 0))))", "20260513");
-    expectRefused("(constraint (type \"x\"))", "20260624");
-    expectRefused("(grid_item (at 0 0))", "20260728");
-    expectRefused("(drill_chart (at 0 0))", "20260901");
+    expectRefused("(constraint (type coincident))", "20260624");
+    expectRefused("(grid_item xy (at 0 0))", "20260728");
+    expectRefused("(drill_chart (layer \"Dwgs.User\") (cells))", "20260901");
+    expectRefused("(drill_map (layer \"Dwgs.User\") (span all))", "20260901");
     expectRefused("(footprint \"L:F\" (height 1.75))", "20261017");
     expectRefused(
         "(footprint \"L:F\" (fp_ellipse (center 0 0) (major_radius 5) (minor_radius 3) "
@@ -614,6 +620,205 @@ TEST_CASE("board: later milestones are read but not written") {
     REQUIRE_OK(plain);
     CHECK(!plain->serialize());
     CHECK(plain->serialize(kicad::WriteOptions{.allowVersionDowngrade = true}).has_value());
+}
+
+TEST_CASE("board: barcodes, constraints, grid items, and drill charts and maps") {
+    const auto b = kicad::Board::parse(board(R"((gr_line (start 0 0) (end 10 0) (uuid "l1"))
+        (barcode (locked yes) (at 5 6 90) (layer "F.SilkS") (size 4 4) (text "ABC") (text_height 1) (type qr) (ecc_level M)
+          (hide no) (knockout yes) (margins 0.5 0.5) (uuid "b1"))
+        (constraint (type fixed_length) (uuid "k1") (members (member "l1" whole) (member "gone" vertex 2)) (value 10) (driving no))
+        (grid_item polar (at 1 2) (extent 20 360) (spacing 1 15) (angle 30) (priority 1) (tick_interval 5)
+          (affects (cursor yes) (routing no) (placement yes)) (locked no) (uuid "g1"))
+        (drill_chart (uuid "c1") (layer "Dwgs.User") (units mm) (column_count 1) (cells (table_cell "D" (start 0 0) (end 5 2))))
+        (drill_map (uuid "m1") (layer "Dwgs.User") (offset 3 4) (size 2) (span "F.Cu" "B.Cu" backdrill npth) (outline_slots yes) (guide_cross no))
+        (footprint "L:F" (at 0 0) (barcode (at 1 1 0) (layer "F.SilkS") (text "X") (type code128) (uuid "fb"))
+          (fp_line (start 0 0) (end 1 0) (layer "F.SilkS") (uuid "fl"))
+          (constraint (type horizontal) (uuid "fk") (members (member "fl" start)))))",
+                                             "20261018"));
+    REQUIRE_OK(b);
+    const auto barcode = all_of<kicad::board::BarcodeItem>(b->items()).at(0);
+    CHECK(barcode.type == kicad::board::BarcodeType::Qr);
+    CHECK(barcode.eccLevel == kicad::board::BarcodeEccLevel::M);
+    CHECK((barcode.size == kicad::Vector2d{4, 4}));
+    CHECK(barcode.text == "ABC");
+    CHECK(barcode.knockout == true);
+    const auto constraint = all_of<kicad::board::ConstraintItem>(b->items()).at(0);
+    CHECK(constraint.type == kicad::board::ConstraintType::FixedLength);
+    REQUIRE(constraint.members.size() == 2);
+    CHECK(constraint.members[1].item == kicad::Uuid("gone"));  // dangling, kept
+    CHECK(constraint.members[1].anchor == kicad::board::ConstraintAnchor::Vertex);
+    CHECK(constraint.members[1].vertexIndex == 2);
+    CHECK(constraint.value == 10.0);
+    CHECK(constraint.driving == false);
+    const auto grid = all_of<kicad::board::GridItem>(b->items()).at(0);
+    CHECK(grid.kind == kicad::board::GridKind::Polar);
+    CHECK((grid.extent == kicad::Vector2d{20, 360}));
+    CHECK(grid.tickInterval == 5);
+    CHECK(grid.affects->routing == false);
+    const auto chart = all_of<kicad::board::DrillChartItem>(b->items()).at(0);
+    CHECK(chart.cells.size() == 1);
+    CHECK(chart.extra.size() == 1);  // the generator's units
+    CHECK(all_of<kicad::board::TableItem>(b->items()).empty());
+    const auto map = all_of<kicad::board::DrillMapItem>(b->items()).at(0);
+    CHECK(map.span->startLayer == "F.Cu");
+    CHECK(map.span->backdrill);
+    CHECK(map.span->npth);
+    CHECK((map.offset == kicad::Point2d{3, 4}));
+    const auto footprint = all_of<kicad::board::FootprintInstanceItem>(b->items()).at(0).footprint;
+    CHECK(all_of<kicad::board::BarcodeItem>(footprint.items).at(0).type == kicad::board::BarcodeType::Code128);
+    CHECK(all_of<kicad::board::ConstraintItem>(footprint.items).at(0).members.at(0).anchor == kicad::board::ConstraintAnchor::Start);
+
+    // Malformed members are refused.
+    expectError(board("(constraint (type coincident) (members (member \"a\" start 1)))", "20261018"), kicad::ErrorCode::InvalidValue, "vertex");
+    expectError(board("(barcode (type ean))", "20261018"), kicad::ErrorCode::InvalidValue, "ean");
+
+    // Barcodes are in the written format and are written back as read.
+    const auto current = kicad::Board::parse(board(R"((barcode (at 5 6 90) (layer "F.SilkS") (size 4 3) (text "ABC") (text_height 1) (type datamatrix)
+        (hide no) (knockout no) (margins 0.5 0.25) (uuid "b1")))"));
+    REQUIRE_OK(current);
+    const auto text = current->serialize();
+    REQUIRE_OK(text);
+    CHECK(test::flat(*text).find("(barcode (at 5 6 90) (layer \"F.SilkS\") (size 4 3) (text \"ABC\") (text_height 1) (type datamatrix) (hide no) "
+                                 "(knockout no) (margins 0.5 0.25) (uuid \"b1\"))") != std::string::npos);
+    const auto reread = kicad::Board::parse(*text);
+    REQUIRE_OK(reread);
+    CHECK(all_of<kicad::board::BarcodeItem>(reread->items()) == all_of<kicad::board::BarcodeItem>(current->items()));
+}
+
+TEST_CASE("board: drill charts and maps belong on documentation layers") {
+    const std::string misplaced = board("(drill_map (uuid \"m\") (layer \"F.Cu\") (span all))", "20261018");
+    const auto strict = kicad::Board::parse(misplaced);
+    REQUIRE(!strict);
+    CHECK(strict.error().message.find("documentation layer") != std::string::npos);
+    const auto lenient = kicad::Board::parse(misplaced, kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    REQUIRE_OK(lenient);
+    CHECK(all_of<kicad::board::DrillMapItem>(lenient->value.items()).at(0).layer == "F.Cu");  // kept as it is
+    CHECK(lenient->diagnostics.size() == 1);
+    for (const std::string layer : {"F.Fab", "Cmts.User", "Eco2.User", "User.1", "User.45"}) {
+        REQUIRE_OK(kicad::Board::parse(board("(drill_chart (layer \"" + layer + "\") (cells))", "20261018")));
+    }
+    for (const std::string layer : {"F.SilkS", "Edge.Cuts", "User.46", "User.01"}) {
+        CHECK(!kicad::Board::parse(board("(drill_chart (layer \"" + layer + "\") (cells))", "20261018")));
+    }
+}
+
+TEST_CASE("board: drill-map geometry comes from the board") {
+    const auto read = [](const std::string& setup, const std::string& maps) {
+        return kicad::Board::parse(board(setup + R"((gr_rect (start 0 0) (end 10 10) (layer "Edge.Cuts"))
+            (via (at -1 5) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu"))
+            (via buried (at 3 3) (size 0.6) (drill 0.3) (layers "In1.Cu" "In2.Cu"))
+            (via (at 8 2) (size 0.6) (drill 0.3) (backdrill (size 0.5) (layers "F.Cu" "In1.Cu")) (layers "F.Cu" "B.Cu"))
+            (footprint "L:F" (transform (translate 5 5) (rotate 0) (scale 1 1))
+              (pad "1" thru_hole circle (at 1 0) (size 2 2) (drill 1) (layers "*.Cu"))
+              (pad "2" np_thru_hole circle (at -1 0) (size 2 2) (drill 1) (layers "*.Cu"))
+              (pad "3" thru_hole oval (at 0 3 90) (size 2 4) (drill oval 1 3) (layers "*.Cu")))
+            )" + maps,
+                                         "20261018"));
+    };
+    const kicad::Environment environment;
+
+    // The normal span: through vias and pad holes, plated or not.
+    const auto b = read("", R"((drill_map (uuid "m") (layer "Dwgs.User") (offset 20 0) (size 1) (span "F.Cu" "B.Cu")))");
+    REQUIRE_OK(b);
+    const kicad::ItemId map = b->findByUuid(kicad::Uuid("m")).value();
+    const auto box = b->drillMapBoundingBox(map, environment);
+    REQUIRE_OK(box);
+    CHECK(near(box->min().x(), 18.425));  // half the mark and half the default 0.15 mm stroke
+    CHECK(near(box->max().x(), 30.075));  // the outline, stroked at the profile width
+    CHECK(b->drillMapHitTest(map, environment, {19, 5}).value());       // the through via
+    // Marks are assigned board-wide, plated first, then by diameter, then by
+    // key: the through vias an X, the buried via a circle, the round pad a
+    // plus, the slot a square, then the non-plated backdrill a diamond and
+    // the non-plated pad an X in a circle.
+    CHECK(b->drillMapHitTest(map, environment, {26, 5.5}).value());  // the plated pad's plus
+    CHECK(!b->drillMapHitTest(map, environment, {26.3, 5.3}).value());
+    CHECK(b->drillMapHitTest(map, environment, {24, 5}).value());  // the non-plated pad's X
+    CHECK(!b->drillMapHitTest(map, environment, {24.2, 5}).value());
+    CHECK(!b->drillMapHitTest(map, environment, {23, 3}).value());      // the buried via
+    CHECK(b->drillMapHitTest(map, environment, {20, 7}).value());       // the outline
+    CHECK(!b->drillMapHitTest(map, environment, {22, 8}).value());      // inside, off the outline
+    CHECK(!b->drillMapBoundingBox(b->itemIds().front(), environment));  // not a drill map
+
+    // `all` adds the buried via; a specific span matches its flags exactly.
+    const auto spans = read("", R"((drill_map (uuid "a") (layer "Dwgs.User") (offset 0 0) (size 1) (span all))
+        (drill_map (uuid "b") (layer "Dwgs.User") (offset 0 0) (size 1) (span "In1.Cu" "In2.Cu"))
+        (drill_map (uuid "n") (layer "Dwgs.User") (offset 0 0) (size 1) (span "F.Cu" "B.Cu" npth))
+        (drill_map (uuid "k") (layer "Dwgs.User") (offset 0 0) (size 1) (span "F.Cu" "In1.Cu" backdrill)))");
+    REQUIRE_OK(spans);
+    const auto hits = [&](const char* uuid, kicad::Point2d point) {
+        return spans->drillMapHitTest(spans->findByUuid(kicad::Uuid(uuid)).value(), environment, point).value();
+    };
+    CHECK(hits("a", {3.5, 3}));  // the buried via's circle
+    CHECK(!hits("a", {3, 3}));
+    CHECK(hits("a", {8, 2}));  // the via backdrill
+    CHECK(hits("k", {8, 2.5}));  // only the backdrill's diamond
+    CHECK(!hits("k", {8, 2}));
+    CHECK(!hits("k", {-1, 5}));
+    CHECK(hits("a", {-1, 5}));
+    CHECK(hits("b", {3.5, 3}));
+    CHECK(!hits("b", {-1, 5}));
+    CHECK(!hits("n", {4, 5}));  // primary entries never carry npth
+
+    // A frozen assignment is kept for its group; a letter is drawn as its box.
+    const auto frozen = read(R"((setup (drill_symbol_profile (assignment (key "v1|d1000000|s-|p1|L0-31|k0|m1:0:0:0/1:0:0:0") (mark letter "Q")))))",
+                             R"((drill_map (uuid "f") (layer "Dwgs.User") (offset 0 0) (size 1) (span all)))");
+    REQUIRE_OK(frozen);
+    CHECK(frozen->drillMapHitTest(frozen->findByUuid(kicad::Uuid("f")).value(), environment, {6, 5}).value());
+
+    // Via keys carry the board's effective protection.
+    const auto protectedVias = read(R"((setup (tenting (front yes) (back no))
+        (drill_symbol_profile (group_by span protection) (assignment (key "v1|L1-2|r00000010") (mark letter "P")))))",
+                                    R"((drill_map (uuid "p") (layer "Dwgs.User") (offset 0 0) (size 1) (span all)))");
+    REQUIRE_OK(protectedVias);
+    CHECK(protectedVias->drillMapHitTest(protectedVias->findByUuid(kicad::Uuid("p")).value(), environment, {3, 3}).value());
+
+    // A via's own setting overrides the default; one it lacks inherits it.
+    const auto overridden = read(R"((setup (tenting (front yes) (back no))
+        (drill_symbol_profile (group_by span protection) (assignment (key "v1|L1-2|r01000000") (mark letter "P")))))",
+                                 R"((drill_map (uuid "p") (layer "Dwgs.User") (offset 0 0) (size 1) (span all)))");
+    REQUIRE_OK(overridden);
+    CHECK(!overridden->drillMapHitTest(overridden->findByUuid(kicad::Uuid("p")).value(), environment, {3, 3}).value());  // still inherits tenting
+    const auto own = kicad::Board::parse(board(R"((setup (tenting (front yes) (back no)) (capping yes)
+        (drill_symbol_profile (group_by span protection) (assignment (key "v1|L1-2|r01000001") (mark letter "P"))))
+        (via buried (at 3 3) (size 0.6) (drill 0.3) (layers "In1.Cu" "In2.Cu") (tenting (front no) (back yes)))
+        (drill_map (uuid "p") (layer "Dwgs.User") (offset 0 0) (size 1) (span all)))",
+                                               "20261018"));
+    REQUIRE_OK(own);
+    CHECK(own->drillMapHitTest(own->findByUuid(kicad::Uuid("p")).value(), environment, {3, 3}).value());
+
+    // Via backdrills are written back as read.
+    const auto written = spans->serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient, .allowVersionDowngrade = true});
+    CHECK(!written);  // drill maps are later than the written format
+    const auto via = kicad::Board::parse(board(R"((via (at 8 2) (size 0.6) (drill 0.3) (backdrill (size 0.5) (layers "F.Cu" "In1.Cu")) (layers "F.Cu" "B.Cu")))"));
+    REQUIRE_OK(via);
+    const auto viaText = via->serialize();
+    REQUIRE_OK(viaText);
+    CHECK(test::flat(*viaText).find("(drill 0.3) (backdrill (size 0.5) (layers \"F.Cu\" \"In1.Cu\")) (layers") != std::string::npos);
+    const auto protectedVia = kicad::Board::parse(board(R"((via (at 0 0) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (tenting (front yes)) (filling no)))"));
+    REQUIRE_OK(protectedVia);
+    const auto parsedVia = all_of<kicad::board::ViaItem>(protectedVia->items()).at(0);
+    CHECK(parsedVia.tenting->front == true);
+    CHECK(!parsedVia.tenting->back);
+    CHECK(parsedVia.filling == false);
+    const auto protectedText = protectedVia->serialize();
+    REQUIRE_OK(protectedText);
+    CHECK(test::flat(*protectedText).find("(tenting (front yes)) (filling no)") != std::string::npos);
+
+    // Guide crosses, slot outlines and the profile's stroke width.
+    const auto drawn = read("(setup (drill_symbol_profile (width 0.2)))",
+                            R"((drill_map (uuid "g") (layer "Dwgs.User") (offset 0 0) (size 1) (span all) (guide_cross yes) (outline_slots yes)))");
+    REQUIRE_OK(drawn);
+    const kicad::ItemId g = drawn->findByUuid(kicad::Uuid("g")).value();
+    const auto drawnBox = drawn->drillMapBoundingBox(g, environment);
+    REQUIRE_OK(drawnBox);
+    CHECK(near(drawnBox->min().x(), -2.1));  // the via's cross: size, plus half the stroke
+    CHECK(drawn->drillMapHitTest(g, environment, {-1.9, 5}).value());
+    CHECK(!drawn->drillMapHitTest(g, environment, {-1.9, 5.3}).value());
+    // The slot (1 x 3, turned a quarter) lies along x at (5, 8): its oval's
+    // side is 0.5 from the centre line, its round end 1.5 from the centre.
+    CHECK(drawn->drillMapHitTest(g, environment, {6.5, 8}).value());
+    CHECK(drawn->drillMapHitTest(g, environment, {5.8, 8.5}).value());
+    CHECK(!drawn->drillMapHitTest(g, environment, {5.8, 8.2}).value());
 }
 
 TEST_CASE("board: forms before their milestone") {

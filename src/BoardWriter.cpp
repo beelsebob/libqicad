@@ -228,23 +228,8 @@ namespace kicad::detail::pcb {
                 optNumber(l, "thermal_bridge_width", p.thermalBridgeWidth);
                 optAngle(l, "thermal_bridge_angle", p.thermalBridgeAngle);
                 optNumber(l, "thermal_gap", p.thermalGap);
-                const auto span = [&](std::string head, const std::optional<board::LayerSpanDrill>& d) {
-                    if (!d) {
-                        return;
-                    }
-                    List dl(std::move(head));
-                    optNumber(dl, "size", d->size);
-                    if (d->startLayer || d->endLayer) {
-                        List layers("layers");
-                        layers.string(d->startLayer.value_or(""));
-                        layers.string(d->endLayer.value_or(""));
-                        dl.add(std::move(layers));
-                    }
-                    extra(dl, d->extra);
-                    l.add(std::move(dl));
-                };
-                span("backdrill", p.backdrill);
-                span("tertiary_drill", p.tertiaryDrill);
+                layerSpanDrill(l, "backdrill", p.backdrill);
+                layerSpanDrill(l, "tertiary_drill", p.tertiaryDrill);
                 const auto machining = [&](std::string head, const std::optional<board::PostMachining>& m) {
                     if (!m) {
                         return;
@@ -397,6 +382,23 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
+            /// `(backdrill (size D) (layers START END))` / `(tertiary_drill ...)`.
+            void layerSpanDrill(List& l, std::string head, const std::optional<board::LayerSpanDrill>& d) {
+                if (!d) {
+                    return;
+                }
+                List dl(std::move(head));
+                optNumber(dl, "size", d->size);
+                if (d->startLayer || d->endLayer) {
+                    List layers("layers");
+                    layers.string(d->startLayer.value_or(""));
+                    layers.string(d->endLayer.value_or(""));
+                    dl.add(std::move(layers));
+                }
+                extra(dl, d->extra);
+                l.add(std::move(dl));
+            }
+
             List via(const board::ViaItem& v) {
                 List l("via");
                 static constexpr std::array<std::string_view, 4> types = {"", "blind", "buried", "micro"};
@@ -406,12 +408,21 @@ namespace kicad::detail::pcb {
                 l.add(pointForm("at", v.at));
                 optNumber(l, "size", v.size);
                 optNumber(l, "drill", v.drill);
+                layerSpanDrill(l, "backdrill", v.backdrill);
+                layerSpanDrill(l, "tertiary_drill", v.tertiaryDrill);
                 if (v.layers) {
                     List layers("layers");
                     layers.string(v.layers->start);
                     layers.string(v.layers->end);
                     l.add(std::move(layers));
                 }
+                for (const auto& [head, protection] : {std::pair{"tenting", &v.tenting}, std::pair{"covering", &v.covering}, std::pair{"plugging", &v.plugging}}) {
+                    if (*protection) {
+                        l.add(viaProtection(head, **protection));
+                    }
+                }
+                optBool(l, "filling", v.filling);
+                optBool(l, "capping", v.capping);
                 optBool(l, "free", v.free);
                 optBool(l, "remove_unused_layers", v.removeUnusedLayers);
                 optBool(l, "keep_end_layers", v.keepEndLayers);
@@ -642,6 +653,10 @@ namespace kicad::detail::pcb {
                                 l.add(dimension(v));
                             } else if constexpr (std::is_same_v<T, board::ExtrudedBody>) {
                                 l.add(extrudedBody(v));
+                            } else if constexpr (std::is_same_v<T, board::BarcodeItem>) {
+                                l.add(barcode(v));
+                            } else if constexpr (std::is_same_v<T, board::ConstraintItem>) {
+                                l.add(constraint(v));
                             } else {
                                 l.add(nodeOf(v));
                             }
@@ -811,6 +826,18 @@ namespace kicad::detail::pcb {
 
             List table(const board::TableItem& t) {
                 List l("table");
+                tableMembers(l, t);
+                return l;
+            }
+
+            List drillChart(const board::DrillChartItem& t) {
+                List l("drill_chart");
+                tableMembers(l, t);
+                return l;
+            }
+
+            /// The members shared by tables and drill charts.
+            void tableMembers(List& l, const board::TableItem& t) {
                 optInteger(l, "column_count", t.columnCount);
                 optBool(l, "locked", t.locked);
                 optString(l, "layer", t.layer);
@@ -844,7 +871,6 @@ namespace kicad::detail::pcb {
                 l.add(std::move(cells));
                 uuid(l, t.uuid);
                 extra(l, t.extra);
-                return l;
             }
 
             List image(const board::ImageItem& img) {
@@ -934,6 +960,119 @@ namespace kicad::detail::pcb {
                 uuid(l, t.uuid);
                 extra(l, t.extra);
                 return l;
+            }
+
+            List barcode(const board::BarcodeItem& b) {
+                static constexpr std::array<std::string_view, 5> types = {"code39", "code128", "datamatrix", "qr", "microqr"};
+                static constexpr std::array<std::string_view, 4> levels = {"L", "M", "Q", "H"};
+                List l("barcode");
+                optBool(l, "locked", b.locked);
+                if (b.at) {
+                    l.add(placement(*b.at));
+                }
+                optString(l, "layer", b.layer);
+                optVector(l, "size", b.size);
+                optString(l, "text", b.text);
+                optNumber(l, "text_height", b.textHeight);
+                if (b.type) {
+                    l.add(List("type").symbol(pick(types, *b.type)));
+                }
+                if (b.eccLevel) {
+                    l.add(List("ecc_level").symbol(pick(levels, *b.eccLevel)));
+                }
+                optBool(l, "hide", b.hide);
+                optBool(l, "knockout", b.knockout);
+                optVector(l, "margins", b.margins);
+                uuid(l, b.uuid);
+                custom(l, b.customProperties);
+                extra(l, b.extra);
+                return l;
+            }
+
+            List constraint(const board::ConstraintItem& k) {
+                static constexpr std::array<std::string_view, 19> types = {
+                    "undefined",  "coincident",   "horizontal",        "vertical",      "parallel", "perpendicular",  "collinear",
+                    "symmetric",  "equal_length", "equal_radius",      "point_on_line", "midpoint", "fixed_position", "fixed_length",
+                    "concentric", "fixed_radius", "angular_dimension", "tangent",       "arc_angle"};
+                static constexpr std::array<std::string_view, 7> anchors = {"whole", "start", "end", "mid", "center", "radius", "vertex"};
+                List l("constraint");
+                l.add(List("type").symbol(pick(types, k.type)));
+                uuid(l, k.uuid);
+                List members("members");
+                for (const auto& m : k.members) {
+                    List member("member");
+                    member.string(m.item.str());
+                    member.symbol(pick(anchors, m.anchor));
+                    if (m.vertexIndex) {
+                        member.integer(*m.vertexIndex);
+                    }
+                    members.add(std::move(member));
+                }
+                l.add(std::move(members));
+                optNumber(l, "value", k.value);
+                optBool(l, "driving", k.driving);
+                custom(l, k.customProperties);
+                extra(l, k.extra);
+                return l;
+            }
+
+            List gridItem(const board::GridItem& g) {
+                List l("grid_item");
+                l.symbol(g.kind == board::GridKind::Cartesian ? "xy" : "polar");
+                optPoint(l, "at", g.at);
+                optVector(l, "extent", g.extent);
+                optVector(l, "spacing", g.spacing);
+                optAngle(l, "angle", g.angle);
+                optInteger(l, "priority", g.priority);
+                optInteger(l, "tick_interval", g.tickInterval);
+                if (g.affects) {
+                    List a("affects");
+                    optBool(a, "cursor", g.affects->cursor);
+                    optBool(a, "routing", g.affects->routing);
+                    optBool(a, "placement", g.affects->placement);
+                    extra(a, g.affects->extra);
+                    l.add(std::move(a));
+                }
+                optBool(l, "locked", g.locked);
+                uuid(l, g.uuid);
+                custom(l, g.customProperties);
+                extra(l, g.extra);
+                return l;
+            }
+
+            List drillMap(const board::DrillMapItem& d) {
+                List l("drill_map");
+                uuid(l, d.uuid);
+                optBool(l, "locked", d.locked);
+                optString(l, "layer", d.layer);
+                optPoint(l, "offset", d.offset);
+                optNumber(l, "size", d.size);
+                if (d.span) {
+                    List s("span");
+                    if (d.span->startLayer && d.span->endLayer) {
+                        s.string(*d.span->startLayer);
+                        s.string(*d.span->endLayer);
+                    } else {
+                        s.symbol("all");
+                    }
+                    if (d.span->backdrill) {
+                        s.symbol("backdrill");
+                    }
+                    if (d.span->npth) {
+                        s.symbol("npth");
+                    }
+                    l.add(std::move(s));
+                }
+                optBool(l, "outline_slots", d.outlineSlots);
+                optBool(l, "guide_cross", d.guideCross);
+                extra(l, d.extra);
+                return l;
+            }
+
+            void optVector(List& parent, std::string head, const std::optional<Vector2d>& v) {
+                if (v) {
+                    parent.add(pointForm(std::move(head), Point2d{v->x(), v->y()}));
+                }
             }
 
             static List generated(const board::GeneratedItem& g) {
@@ -1280,6 +1419,16 @@ namespace kicad::detail::pcb {
                         root.add(e.target(v));
                     } else if constexpr (std::is_same_v<T, board::GeneratedItem>) {
                         root.add(Encoder::generated(v));
+                    } else if constexpr (std::is_same_v<T, board::BarcodeItem>) {
+                        root.add(e.barcode(v));
+                    } else if constexpr (std::is_same_v<T, board::ConstraintItem>) {
+                        root.add(e.constraint(v));
+                    } else if constexpr (std::is_same_v<T, board::GridItem>) {
+                        root.add(e.gridItem(v));
+                    } else if constexpr (std::is_same_v<T, board::DrillChartItem>) {
+                        root.add(e.drillChart(v));
+                    } else if constexpr (std::is_same_v<T, board::DrillMapItem>) {
+                        root.add(e.drillMap(v));
                     } else {
                         root.add(nodeOf(v));
                     }

@@ -5,6 +5,8 @@
 #include <optional>
 #include <string>
 
+#include "KiCad/Board/Pad.hpp"
+#include "KiCad/Board/Setup.hpp"
 #include "KiCad/Nets.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
@@ -72,6 +74,17 @@ namespace kicad::board {
         std::optional<double> size;   ///< Diameter.
         std::optional<double> drill;  ///< Diameter.
         std::optional<ViaLayers> layers;
+        /// `(backdrill (size D) (layers START END))`, as for a pad.
+        std::optional<LayerSpanDrill> backdrill;
+        /// `(tertiary_drill ...)`, as `backdrill`.
+        std::optional<LayerSpanDrill> tertiaryDrill;
+        /// Protection overrides; an absent one inherits the board's default
+        /// in the setup (from board::versions::viaProtectionDefaults).
+        std::optional<ViaProtection> tenting;
+        std::optional<ViaProtection> covering;
+        std::optional<ViaProtection> plugging;
+        std::optional<bool> filling;
+        std::optional<bool> capping;
         std::optional<NetName> net;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;

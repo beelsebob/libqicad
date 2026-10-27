@@ -584,3 +584,64 @@ TEST_CASE("Areas are hit inside, and other items in their bounding box") {
     CHECK(item.hitTest(environment, {2.0, 2.0}));
     CHECK(!item.toPolygons());
 }
+
+TEST_CASE("bounds: barcodes and grid items") {
+    kicad::board::BarcodeItem barcode;
+    barcode.at = kicad::geometry::RigidTransform{{10, 20}, kicad::Angled::degrees(90)};
+    barcode.size = kicad::Vector2d{4, 2};
+    auto box = barcode.boundingBox(environment);
+    REQUIRE_OK(box);
+    CHECK(near(box, 9, 18, 11, 22));
+    CHECK(barcode.hitTest(environment, {10.5, 21.5}));
+    CHECK(!barcode.hitTest(environment, {11.5, 20}));
+    barcode.knockout = true;
+    barcode.margins = kicad::Vector2d{1, 0.5};  // in the barcode's own frame
+    box = barcode.boundingBox(environment);
+    REQUIRE_OK(box);
+    CHECK(near(box, 8.5, 17, 11.5, 23));
+    CHECK(barcode.hitTest(environment, {11.25, 20}));
+
+    // Visible text hangs 1 mm below the symbol; knocked out, both are widened
+    // by at least a tenth of the symbol's smaller side.
+    kicad::board::BarcodeItem labelled;
+    labelled.at = kicad::geometry::RigidTransform{{0, 0}, std::nullopt};
+    labelled.size = kicad::Vector2d{4, 2};
+    labelled.text = "AB";
+    labelled.textHeight = 1.0;
+    CHECK(near(labelled.boundingBox(environment), -2, -1, 2, 3.125));
+    CHECK(!labelled.hitTest(environment, {0, 1.5}));
+    CHECK(labelled.hitTest(environment, {0, 2.5}));
+    labelled.hide = true;  // the text only
+    CHECK(near(labelled.boundingBox(environment), -2, -1, 2, 1));
+    labelled.hide = false;
+    labelled.knockout = true;
+    CHECK(near(labelled.boundingBox(environment), -2.2, -1.2, 2.2, 3.325));
+    CHECK(labelled.hitTest(environment, {0, 1.5}));
+
+    kicad::board::DrillMapItem map;
+    CHECK(!map.boundingBox(environment));
+    CHECK(!map.hitTest(environment, {0, 0}));
+
+    kicad::board::GridItem grid;
+    grid.at = kicad::Point2d{5, 5};
+    grid.extent = kicad::Vector2d{3, 1};
+    box = grid.boundingBox(environment);
+    REQUIRE_OK(box);
+    CHECK(near(box, 2, 4, 8, 6));
+    grid.angle = kicad::Angled::degrees(90);
+    CHECK(grid.hitTest(environment, {5, 7.5}));
+    CHECK(!grid.hitTest(environment, {7.5, 5}));
+
+    // A quarter sector from angle zero, turned so it sweeps from +y to -x.
+    kicad::board::GridItem polar;
+    polar.kind = kicad::board::GridKind::Polar;
+    polar.at = kicad::Point2d{0, 0};
+    polar.extent = kicad::Vector2d{2, 90};
+    polar.angle = kicad::Angled::degrees(90);
+    box = polar.boundingBox(environment);
+    REQUIRE_OK(box);
+    CHECK(near(box, -2, 0, 0, 2));
+    CHECK(polar.hitTest(environment, {-1, 1}));
+    CHECK(!polar.hitTest(environment, {1, 1}));
+    CHECK(!polar.hitTest(environment, {-2, 2}));
+}

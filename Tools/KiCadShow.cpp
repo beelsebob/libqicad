@@ -1149,6 +1149,88 @@ namespace {
         });
     }
 
+    void showVector(Printer& p, std::string_view label, const std::optional<kicad::Vector2d>& v, std::string_view unit = "mm") {
+        if (v) {
+            p.line(std::format("{}: {} x {} {}", label, fmt(v->x()), fmt(v->y()), unit));
+        }
+    }
+
+    void showBarcode(Printer& p, const kicad::board::BarcodeItem& b) {
+        static constexpr std::array<std::string_view, 5> types = {"code39", "code128", "datamatrix", "qr", "microqr"};
+        static constexpr std::array<std::string_view, 4> levels = {"L", "M", "Q", "H"};
+        p.section(std::format("Barcode ({}) {}", b.type ? nameOf(types, *b.type) : std::string("?"), b.text ? fmt(*b.text) : std::string()), [&] {
+            p.field("at", b.at);
+            p.field("layer", b.layer);
+            showVector(p, "size", b.size);
+            p.field("text_height", b.textHeight, "mm");
+            if (b.eccLevel) {
+                p.line("ecc_level: " + nameOf(levels, *b.eccLevel));
+            }
+            p.field("hide", b.hide);
+            p.field("knockout", b.knockout);
+            showVector(p, "margins", b.margins);
+            p.field("locked", b.locked);
+            p.field("uuid", b.uuid);
+            showCustom(p, b.customProperties);
+            showVerbatim(p, b.extra);
+        });
+    }
+
+    void showConstraint(Printer& p, const kicad::board::ConstraintItem& k) {
+        static constexpr std::array<std::string_view, 19> types = {"undefined",     "coincident",        "horizontal",     "vertical",     "parallel",
+                                                                   "perpendicular", "collinear",         "symmetric",      "equal_length", "equal_radius",
+                                                                   "point_on_line", "midpoint",          "fixed_position", "fixed_length", "concentric",
+                                                                   "fixed_radius",  "angular_dimension", "tangent",        "arc_angle"};
+        static constexpr std::array<std::string_view, 7> anchors = {"whole", "start", "end", "mid", "center", "radius", "vertex"};
+        p.section("Constraint " + nameOf(types, k.type), [&] {
+            for (const auto& m : k.members) {
+                p.line(std::format("member: {} {}{}", fmt(m.item), nameOf(anchors, m.anchor), m.vertexIndex ? " " + std::to_string(*m.vertexIndex) : ""));
+            }
+            p.field("value", k.value);
+            p.field("driving", k.driving);
+            p.field("uuid", k.uuid);
+            showCustom(p, k.customProperties);
+            showVerbatim(p, k.extra);
+        });
+    }
+
+    void showGridItem(Printer& p, const kicad::board::GridItem& g) {
+        p.section(std::format("Grid item ({})", g.kind == kicad::board::GridKind::Cartesian ? "xy" : "polar"), [&] {
+            p.field("at", g.at);
+            showVector(p, "extent", g.extent, "");
+            showVector(p, "spacing", g.spacing, "");
+            p.field("angle", g.angle);
+            p.field("priority", g.priority);
+            p.field("tick_interval", g.tickInterval);
+            if (g.affects) {
+                p.field("affects cursor", g.affects->cursor);
+                p.field("affects routing", g.affects->routing);
+                p.field("affects placement", g.affects->placement);
+            }
+            p.field("locked", g.locked);
+            p.field("uuid", g.uuid);
+            showCustom(p, g.customProperties);
+            showVerbatim(p, g.extra);
+        });
+    }
+
+    void showDrillMap(Printer& p, const kicad::board::DrillMapItem& d) {
+        p.section("Drill map", [&] {
+            p.field("layer", d.layer);
+            p.field("offset", d.offset);
+            p.field("size", d.size, "mm");
+            if (d.span) {
+                p.line(std::format("span: {}{}{}", d.span->startLayer ? *d.span->startLayer + " .. " + d.span->endLayer.value_or("") : std::string("all"),
+                                   d.span->backdrill ? " backdrill" : "", d.span->npth ? " npth" : ""));
+            }
+            p.field("outline_slots", d.outlineSlots);
+            p.field("guide_cross", d.guideCross);
+            p.field("locked", d.locked);
+            p.field("uuid", d.uuid);
+            showVerbatim(p, d.extra);
+        });
+    }
+
     void showGenerated(Printer& p, const kicad::board::GeneratedItem& g) {
         p.section("Generated " + fmt(g.type), [&] {
             p.field("name", g.name);
@@ -1470,6 +1552,10 @@ namespace {
                             showDimension(p, v);
                         } else if constexpr (std::is_same_v<T, kicad::board::ExtrudedBody>) {
                             showExtrudedBody(p, v);
+                        } else if constexpr (std::is_same_v<T, kicad::board::BarcodeItem>) {
+                            showBarcode(p, v);
+                        } else if constexpr (std::is_same_v<T, kicad::board::ConstraintItem>) {
+                            showConstraint(p, v);
                         } else if constexpr (std::is_same_v<T, kicad::board::FootprintVariant>) {
                             p.section(std::format("Variant {}", fmt(v.name)), [&] {
                                 p.field("dnp", v.dnp);
@@ -1617,6 +1703,17 @@ namespace {
                             showTarget(p, v);
                         } else if constexpr (std::is_same_v<T, kicad::board::GeneratedItem>) {
                             showGenerated(p, v);
+                        } else if constexpr (std::is_same_v<T, kicad::board::BarcodeItem>) {
+                            showBarcode(p, v);
+                        } else if constexpr (std::is_same_v<T, kicad::board::ConstraintItem>) {
+                            showConstraint(p, v);
+                        } else if constexpr (std::is_same_v<T, kicad::board::GridItem>) {
+                            showGridItem(p, v);
+                        } else if constexpr (std::is_same_v<T, kicad::board::DrillChartItem>) {
+                            p.line("Drill chart:");
+                            showPcbTable(p, v);
+                        } else if constexpr (std::is_same_v<T, kicad::board::DrillMapItem>) {
+                            showDrillMap(p, v);
                         } else {
                             p.line("[kept verbatim] " + fmt(v));
                         }

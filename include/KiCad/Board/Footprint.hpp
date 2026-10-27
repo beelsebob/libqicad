@@ -8,6 +8,8 @@
 #include <variant>
 #include <vector>
 
+#include "KiCad/Board/BarcodeItem.hpp"
+#include "KiCad/Board/ConstraintItem.hpp"
 #include "KiCad/Board/DimensionItem.hpp"
 #include "KiCad/Board/FootprintText.hpp"
 #include "KiCad/Board/FootprintVariant.hpp"
@@ -46,8 +48,8 @@ namespace kicad::board {
     };
 
     /// A child of a footprint: typed, or kept as it is (comments, and forms whose
-    /// layout the specification does not give: barcodes, constraints, ...).
+    /// layout the specification does not give).
     using FootprintItem = std::variant<FootprintProperty, FootprintText, GraphicItem, TextBoxItem, TableItem, ImageItem, DimensionItem, Pad, ZoneItem, GroupItem, Model3D, ExtrudedBody,
-                                       FootprintVariant, ReferencePointItem, Comment, Unrecognized>;
+                                       FootprintVariant, ReferencePointItem, BarcodeItem, ConstraintItem, Comment, Unrecognized>;
 
 }  // namespace kicad::board
