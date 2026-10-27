@@ -1,0 +1,406 @@
+// Changing a board through Mutable<Board>.
+#include <algorithm>
+#include <cmath>
+#include <concepts>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <variant>
+
+#include "KiCad/Board.hpp"
+#include "KiCad/Environment.hpp"
+
+namespace kicad {
+
+    namespace {
+
+        /// The inner copper layer number of `name` ("In3.Cu" is 3), if it is one.
+        std::optional<std::int64_t> innerLayerNumber(const std::string& name) {
+            if (name.size() < 6 || !name.starts_with("In") || !name.ends_with(".Cu")) {
+                return std::nullopt;
+            }
+            const std::string digits = name.substr(2, name.size() - 5);
+            if (!std::ranges::all_of(digits, [](char c) { return c >= '0' && c <= '9'; })) {
+                return std::nullopt;
+            }
+            return std::stoll(digits);
+        }
+
+        /// A flip: a reflection of the plane, and the swap of the board's sides.
+        struct Flip {
+            Matrix3x3d matrix;
+            double axisDegrees = 90.0;
+            /// Whether the axis is parallel to neither x nor y.
+            bool oblique = false;
+            std::int64_t innerLayers = 0;
+
+            Flip(const Axis& axis, std::int64_t innerLayers) : matrix(axis.reflection()), axisDegrees(axis.angle().degrees()), innerLayers(innerLayers) {
+                oblique = axis.direction.x() != 0.0 && axis.direction.y() != 0.0;
+            }
+
+            /// The same swap of sides, reflecting across `axis` instead.
+            [[nodiscard]] Flip across(const Axis& axis) const { return {axis, innerLayers}; }
+
+            [[nodiscard]] Point2d point(const Point2d& p) const { return transformPoint(matrix, p); }
+
+            /// The direction `angle` points in, reflected.
+            [[nodiscard]] Angled angle(const Angled& angle) const { return Angled::degrees(2.0 * axisDegrees - angle.degrees()).normalised(); }
+
+            /// The angle of a frame whose own x axis is reversed, to match a frame
+            /// at `angle` reflected: reflecting turns R(a) into R(2θ - a) with y
+            /// reversed, which is R(2θ + 180 - a) with x reversed.
+            [[nodiscard]] Angled mirroredAngle(const Angled& angle) const {
+                return Angled::degrees(2.0 * axisDegrees + 180.0 - angle.degrees()).normalised();
+            }
+
+            [[nodiscard]] std::string layer(const std::string& name) const {
+                if (name.starts_with("F.")) {
+                    return "B." + name.substr(2);
+                }
+                if (name.starts_with("B.")) {
+                    return "F." + name.substr(2);
+                }
+                if (const auto number = innerLayerNumber(name); number && *number >= 1 && *number <= innerLayers) {
+                    return "In" + std::to_string(innerLayers + 1 - *number) + ".Cu";
+                }
+                return name;
+            }
+
+            void layer(std::optional<std::string>& name) const {
+                if (name) {
+                    *name = layer(*name);
+                }
+            }
+
+            void layers(StringList& names) const {
+                for (auto& name : names) {
+                    name = layer(name);
+                }
+            }
+
+            void point(std::optional<Point2d>& p) const {
+                if (p) {
+                    *p = point(*p);
+                }
+            }
+
+            void points(std::vector<PathElement>& elements) const {
+                for (auto& element : elements) {
+                    if (auto* p = std::get_if<Point2d>(&element)) {
+                        *p = point(*p);
+                    } else if (auto* arc = std::get_if<PathArc>(&element)) {
+                        arc->start = point(arc->start);
+                        arc->mid = point(arc->mid);
+                        arc->end = point(arc->end);
+                    }
+                }
+            }
+
+            /// Text is mirrored, so its frame turns as one with x reversed.
+            void text(Text& t) const {
+                t.placement.position = point(t.placement.position);
+                const Angled turned = mirroredAngle(t.placement.angle.value_or(Angled{}));
+                if (t.placement.angle || turned.degrees() != 0.0) {
+                    t.placement.angle = turned;
+                }
+                Justification justification = t.justification.value_or(Justification{});
+                justification.mirror = !justification.mirror;
+                t.justification = justification;
+            }
+        };
+
+        /// The four corners of the box from `start` to `end`.
+        std::vector<PathElement> corners(const Point2d& start, const Point2d& end) {
+            return {start, Point2d{end.x(), start.y()}, end, Point2d{start.x(), end.y()}};
+        }
+
+        /// A text box or table cell.  One without corner points is given them
+        /// when its sides would no longer be parallel to the axes.
+        template <class B>
+        void flipBox(B& box, const Flip& flip) {
+            if (flip.oblique && box.points.empty() && box.end) {
+                box.points = corners(box.text.placement.position, *box.end);
+            }
+            flip.text(box.text);
+            flip.point(box.end);
+            flip.points(box.points);
+            flip.layer(box.layer);
+        }
+
+        void flipItem(board::GraphicItem& g, const Flip& flip) {
+            if (g.shape == board::GraphicShape::Rectangle && flip.oblique && g.radius.value_or(0.0) == 0.0) {
+                g.shape = board::GraphicShape::Polygon;
+                g.points = corners(g.start.value_or(Point2d{}), g.end.value_or(Point2d{}));
+                g.start.reset();
+                g.end.reset();
+                g.radius.reset();
+            }
+            flip.point(g.start);
+            flip.point(g.mid);
+            flip.point(g.end);
+            flip.point(g.center);
+            flip.points(g.points);
+            if (g.rotationAngle) {
+                g.rotationAngle = flip.angle(*g.rotationAngle);
+            }
+            // Reflecting an ellipse's frame reverses its parameter, so the arc
+            // from s to e becomes the arc from -e to -s.
+            if (g.startAngle && g.endAngle) {
+                const Angled start = Angled::degrees(-g.endAngle->degrees());
+                g.endAngle = Angled::degrees(-g.startAngle->degrees());
+                g.startAngle = start;
+            }
+            flip.layer(g.layer);
+        }
+
+        void flipItem(board::TextItem& t, const Flip& flip) {
+            flip.text(t.text);
+            flip.layer(t.layer);
+        }
+
+        void flipItem(board::TextBoxItem& t, const Flip& flip) { flipBox(t, flip); }
+
+        void flipItem(board::TableItem& t, const Flip& flip) {
+            for (auto& cell : t.cells) {
+                flipBox(cell, flip);
+            }
+            flip.layer(t.layer);
+        }
+
+        void flipItem(board::ImageItem& i, const Flip& flip) {
+            flip.point(i.at);
+            flip.layer(i.layer);
+        }
+
+        void flipItem(board::DimensionItem& d, const Flip& flip) {
+            flip.points(d.points);
+            if (d.type == board::DimensionType::Aligned && d.height) {
+                *d.height = -*d.height;
+            }
+            if (d.text) {
+                flipItem(*d.text, flip);
+            }
+            flip.layer(d.layer);
+        }
+
+        void flipItem(board::TargetItem& t, const Flip& flip) {
+            flip.point(t.at);
+            flip.layer(t.layer);
+        }
+
+        void flipItem(board::GeneratedItem& g, const Flip& flip) { flip.layer(g.layer); }
+
+        void flipItem(board::SegmentItem& s, const Flip& flip) {
+            s.start = flip.point(s.start);
+            s.end = flip.point(s.end);
+            flip.layer(s.layer);
+        }
+
+        void flipItem(board::TrackArcItem& a, const Flip& flip) {
+            a.start = flip.point(a.start);
+            a.mid = flip.point(a.mid);
+            a.end = flip.point(a.end);
+            flip.layer(a.layer);
+        }
+
+        /// The span's ends swap too, so it still runs from front to back.
+        void flipItem(board::ViaItem& v, const Flip& flip) {
+            v.at = flip.point(v.at);
+            if (v.layers) {
+                v.layers = board::ViaLayers{flip.layer(v.layers->end), flip.layer(v.layers->start)};
+            }
+        }
+
+        void flipItem(board::ZoneItem& z, const Flip& flip) {
+            flip.layers(z.layers);
+            for (auto& polygon : z.polygons) {
+                flip.points(polygon.points);
+            }
+            for (auto& polygon : z.filledPolygons) {
+                flip.points(polygon.points);
+                flip.layer(polygon.layer);
+            }
+        }
+
+        void flipItem(board::ReferencePointItem& r, const Flip& flip) {
+            r.at = flip.point(r.at);
+            flip.layer(r.layer);
+        }
+
+        void flipItem(board::TextAttributes& t, const Flip& flip) {
+            flip.text(t.text);
+            flip.layer(t.layer);
+        }
+
+        void flipItem(board::FootprintText& t, const Flip& flip) { flipItem(t.attributes, flip); }
+
+        void flipItem(board::FootprintProperty& p, const Flip& flip) { flipItem(p.attributes, flip); }
+
+        void flipItem(board::ExtrudedBody& b, const Flip& flip) { flip.layer(b.layer); }
+
+        void flipPrimitives(std::vector<board::PadPrimitive>& primitives, const Flip& flip) {
+            for (auto& primitive : primitives) {
+                if (auto* g = std::get_if<board::GraphicItem>(&primitive)) {
+                    flipItem(*g, flip);
+                }
+            }
+        }
+
+        void flipChamfer(std::optional<board::ChamferCorners>& chamfer) {
+            if (chamfer) {
+                std::swap(chamfer->topLeft, chamfer->bottomLeft);
+                std::swap(chamfer->topRight, chamfer->bottomRight);
+            }
+        }
+
+        void flipDelta(std::optional<Point2d>& delta) {
+            if (delta) {
+                delta->y() = -delta->y();
+            }
+        }
+
+        void flipSpan(std::optional<board::LayerSpanDrill>& drill, const Flip& flip) {
+            if (drill) {
+                flip.layer(drill->startLayer);
+                flip.layer(drill->endLayer);
+            }
+        }
+
+        /// The pad's own shape is mirrored across its x axis, which reflecting
+        /// its frame leaves it with.
+        void flipItem(board::Pad& p, const Flip& flip) {
+            const Flip local = flip.across(Axis::X);
+            if (p.at) {
+                p.at->position = flip.point(p.at->position);
+                const Angled turned = flip.angle(p.at->angle.value_or(Angled{}));
+                if (p.at->angle || turned.degrees() != 0.0) {
+                    p.at->angle = turned;
+                }
+            }
+            if (p.drill) {
+                local.point(p.drill->offset);
+            }
+            flip.layers(p.layers);
+            flip.layers(p.zoneLayerConnections);
+            flipDelta(p.rectangleDelta);
+            flipChamfer(p.chamfer);
+            if (p.thermalBridgeAngle) {
+                p.thermalBridgeAngle = local.angle(*p.thermalBridgeAngle);
+            }
+            flipSpan(p.backdrill, flip);
+            flipSpan(p.tertiaryDrill, flip);
+            std::swap(p.frontPostMachining, p.backPostMachining);
+            flipPrimitives(p.primitives, local);
+            if (p.padstack) {
+                for (auto& layer : p.padstack->layers) {
+                    layer.name = flip.layer(layer.name);
+                    local.point(layer.offset);
+                    flipDelta(layer.rectangleDelta);
+                    flipChamfer(layer.chamfer);
+                    if (layer.thermalBridgeAngle) {
+                        layer.thermalBridgeAngle = local.angle(*layer.thermalBridgeAngle);
+                    }
+                    flipPrimitives(layer.primitives, local);
+                }
+            }
+        }
+
+        /// The frame is reflected and its x axis reversed, so the children are
+        /// mirrored across their own y axis.
+        void flipFrame(board::FootprintTransform& frame, const Flip& flip) {
+            frame.translate = flip.point(frame.translate);
+            frame.rotate = flip.mirroredAngle(frame.rotate);
+        }
+
+        void flipItem(board::FootprintInstanceItem& f, const Flip& flip) {
+            board::FootprintTransform frame = f.transform.value_or(board::FootprintTransform{});
+            flipFrame(frame, flip);
+            f.transform = frame;
+            if (f.unresolvedFrame) {
+                flipFrame(*f.unresolvedFrame, flip);
+            }
+            flip.layer(f.layer);
+            flip.layers(f.footprint.privateLayers);
+            const Flip local = flip.across(Axis::Y);
+            for (auto& child : f.footprint.items) {
+                std::visit(
+                    [&](auto& c) {
+                        if constexpr (requires { flipItem(c, local); }) {
+                            flipItem(c, local);
+                        }
+                    },
+                    child);
+            }
+        }
+
+        /// The smallest box containing `a` and `b`.
+        geometry::Box2d unite(const geometry::Box2d& a, const geometry::Box2d& b) {
+            return {Point2d{std::min(a.min().x(), b.min().x()), std::min(a.min().y(), b.min().y())},
+                    Point2d{std::max(a.max().x(), b.max().x()), std::max(a.max().y(), b.max().y())}};
+        }
+
+        /// The box around the parts of `item` this library can bound.
+        std::optional<geometry::Box2d> bounds(const board::Item& item, const Environment& environment) {
+            return std::visit(
+                [&](const auto& i) -> std::optional<geometry::Box2d> {
+                    using T = std::remove_cvref_t<decltype(i)>;
+                    if constexpr (std::derived_from<T, kicad::Item>) {
+                        auto box = i.boundingBox(environment);
+                        return box ? std::optional(*box) : std::nullopt;
+                    } else if constexpr (std::is_same_v<T, board::DimensionItem>) {
+                        std::optional<geometry::Box2d> box;
+                        for (const auto& element : i.points) {
+                            if (const auto* p = std::get_if<Point2d>(&element)) {
+                                box = box ? unite(*box, {*p, *p}) : geometry::Box2d{*p, *p};
+                            }
+                        }
+                        return box;
+                    } else {
+                        return std::nullopt;
+                    }
+                },
+                item);
+        }
+
+    }  // namespace
+
+    void Mutable<Board>::flipItems(std::span<board::Item> items, Axis axis) {
+        const auto inner = std::ranges::count_if(document().layers(), [](const board::LayerDefinition& l) { return innerLayerNumber(l.name).has_value(); });
+        const Flip flip(axis, inner);
+        for (auto& item : items) {
+            std::visit(
+                [&](auto& i) {
+                    if constexpr (requires { flipItem(i, flip); }) {
+                        flipItem(i, flip);
+                    }
+                },
+                item);
+            const ItemId id = std::visit(
+                [](const auto& i) {
+                    if constexpr (std::derived_from<std::remove_cvref_t<decltype(i)>, kicad::Item>) {
+                        return i.id;
+                    } else {
+                        return ItemId{};
+                    }
+                },
+                item);
+            if (id != ItemId{}) {
+                (void)replaceItem(id, item);
+            }
+        }
+    }
+
+    void Mutable<Board>::flipItems(std::span<board::Item> items) {
+        const Environment environment;
+        std::optional<geometry::Box2d> box;
+        for (const auto& item : items) {
+            if (const auto b = bounds(item, environment)) {
+                box = box ? unite(*box, *b) : *b;
+            }
+        }
+        flipItems(items, box ? Axis::vertical((box->min() + box->max()) * 0.5) : Axis::Y);
+    }
+
+}  // namespace kicad

@@ -153,7 +153,7 @@ namespace kicad {
     class Schematic : public Document<Schematic, schematic::Content> {
     public:
         /// A document holding `content`, with no undo history and no file.
-        explicit Schematic(schematic::Content content) : Document(std::move(content)) {}
+        explicit Schematic(schematic::Content content) : Document(std::move(content)) { numberItems(&schematic::Content::items); }
 
         /// A new, empty schematic at the current format version, with a fresh
         /// root UUID.

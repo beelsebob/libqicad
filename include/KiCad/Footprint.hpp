@@ -89,7 +89,7 @@ namespace kicad {
     class Footprint : public Document<Footprint, board::FootprintContent> {
     public:
         /// A document holding `content`, with no undo history and no file.
-        explicit Footprint(board::FootprintContent content) : Document(std::move(content)) {}
+        explicit Footprint(board::FootprintContent content) : Document(std::move(content)) { numberItems(&board::FootprintContent::items); }
 
         Footprint() = default;
 

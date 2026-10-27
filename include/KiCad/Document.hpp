@@ -26,18 +26,6 @@
 
 namespace kicad {
 
-    /// Identifies one element of one of a document's lists while the document
-    /// is in memory.  It stays with the element through other changes, undo and
-    /// redo, and copies of the document; it is not written, and a document read
-    /// again numbers its elements afresh.  Identifiers are unique within their
-    /// list, and are given in order: a list's elements are numbered from 1 when
-    /// it is first used, and each element added later takes the next number.
-    struct ItemId {
-        std::uint64_t value = 0;
-
-        friend auto operator<=>(const ItemId&, const ItemId&) = default;
-    };
-
     template <class D, class C>
     class Document;
 
@@ -73,6 +61,19 @@ namespace kicad {
                 return std::visit([](const auto& alternative) { return uuidOf(alternative); }, element);
             } else {
                 return nullptr;
+            }
+        }
+
+        /// Give `element` the identifier `id`, when it holds one (Item::id), or
+        /// the alternative a variant holds does.
+        template <class E>
+        void setItemId(E& element, ItemId id) {
+            if constexpr (requires { element.id; }) {
+                if constexpr (std::is_same_v<std::remove_cvref_t<decltype(element.id)>, ItemId>) {
+                    element.id = id;
+                }
+            } else if constexpr (requires { std::variant_size<E>::value; }) {
+                std::visit([id](auto& alternative) { setItemId(alternative, id); }, element);
             }
         }
 
@@ -191,6 +192,18 @@ namespace kicad {
         Document() = default;
 
         explicit Document(C content) : _content(std::move(content)) {}
+
+        /// Number the elements of `list` now, giving each its identifier (see
+        /// Item::id).  Constructors call it for the lists that hold Items, whose
+        /// elements must carry their identifiers from the start.
+        template <class E>
+        void numberItems(std::vector<E> C::* list) {
+            const auto& all = ids(list);
+            auto& elements = _content.*list;
+            for (std::size_t i = 0; i < elements.size(); ++i) {
+                detail::setItemId(elements[i], all[i]);
+            }
+        }
 
         /// Make the current point in the history the one the file holds (after a
         /// read or a successful write, both of which leave content unchanged).
@@ -358,8 +371,9 @@ namespace kicad {
             void set(std::vector<E> Content::* list, std::vector<E> value) {
                 std::vector<ItemId> after;
                 after.reserve(value.size());
-                for (std::size_t i = 0; i < value.size(); ++i) {
+                for (auto& element : value) {
                     after.push_back(base().newId(list));
+                    setItemId(element, after.back());
                 }
                 record({[list, value = std::move(value), after = std::move(after)](Base& d) {
                             auto& ids = d.ids(list);
@@ -384,6 +398,7 @@ namespace kicad {
                     return std::unexpected(Error{ErrorCode::InvalidArgument, "index " + std::to_string(index) + " is past the end of the list"});
                 }
                 const ItemId id = base().newId(list);
+                setItemId(element, id);
                 record({[list, index, element = std::move(element), id](Base& d) {
                             auto& ids = d.ids(list);
                             const auto offset = static_cast<std::ptrdiff_t>(index);
@@ -425,6 +440,7 @@ namespace kicad {
                 if (!index) {
                     return std::unexpected(noElement(id));
                 }
+                setItemId(element, id);
                 record({[list, index = *index, element = std::move(element)](Base& d) { (d._content.*list)[index] = element; },
                         [list, index = *index, before = (base()._content.*list)[*index]](Base& d) { (d._content.*list)[index] = before; }});
                 return {};

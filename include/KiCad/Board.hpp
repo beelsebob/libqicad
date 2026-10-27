@@ -67,6 +67,7 @@
 #include "KiCad/Document.hpp"
 #include "KiCad/Drawing.hpp"
 #include "KiCad/EmbeddedFiles.hpp"
+#include "KiCad/Geometry/Axis.hpp"
 #include "KiCad/Unrecognized.hpp"
 
 namespace kicad {
@@ -109,7 +110,7 @@ namespace kicad {
     class Board : public Document<Board, board::Content> {
     public:
         /// A document holding `content`, with no undo history and no file.
-        explicit Board(board::Content content) : Document(std::move(content)) {}
+        explicit Board(board::Content content) : Document(std::move(content)) { numberItems(&board::Content::items); }
 
         /// A new, empty board at the current format version.
         Board();
@@ -297,6 +298,32 @@ namespace kicad {
         void setEmbeddedFiles(std::vector<EmbeddedFileEntry> value) { set(&board::Content::embeddedFiles, std::move(value)); }
         void setLeadingComments(std::vector<Comment> value) { set(&board::Content::leadingComments, std::move(value)); }
         void setTrailingComments(std::vector<Comment> value) { set(&board::Content::trailingComments, std::move(value)); }
+
+        /// Flip `items` to the other side of the board, mirroring them across
+        /// `axis`, and replace the board's items with the same identifiers
+        /// (Item::id) by the flipped values (items with none, or none on the
+        /// board, are only flipped in `items`).  Points are reflected and angles turned to
+        /// match; front and back layers swap (`F.` and `B.` names), and inner
+        /// copper layers are taken in the reverse order of the board's stack.
+        /// Text is mirrored, by toggling its justification's `mirror`.
+        /// Conventions chosen by this library, where the format specification
+        /// gives none:
+        ///  * A footprint's placement keeps a unit scale: its children are
+        ///    mirrored across its own y axis (as turning it over about that axis
+        ///    does), and it is turned to match.  3D models are not changed.
+        ///  * A pad keeps its shape and is mirrored across its own x axis: its
+        ///    offsets and rectangle delta are reflected as vectors, its chamfered
+        ///    corners swap top for bottom, and custom primitives are mirrored.
+        ///  * An aligned dimension's height changes sign.
+        ///  * Across an axis that is not parallel to x or y, a rectangle without
+        ///    rounded corners becomes a polygon, and a text box or table cell
+        ///    without corner points is given them.
+        void flipItems(std::span<board::Item> items, Axis axis);
+        /// As flipItems(items, axis), across the vertical line through the
+        /// centre of the box around the items (each bounded as Item::boundingBox
+        /// gives, with a default Environment; those it cannot bound are left
+        /// out of the box; the y axis when none can be bounded).
+        void flipItems(std::span<board::Item> items);
 
         /// Append to `layers`, returning the new element's identifier.
         ItemId addLayer(board::LayerDefinition value) { return add(&board::Content::layers, std::move(value)); }

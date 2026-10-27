@@ -19,6 +19,19 @@
 
 namespace kicad {
 
+    /// Identifies one element of one of a document's lists while the document
+    /// is in memory.  It stays with the element through other changes, undo and
+    /// redo, and copies of the document; it is not written, and a document read
+    /// again numbers its elements afresh.  An element that is a kicad::Item also
+    /// holds its identifier (Item::id).  Identifiers are unique within their
+    /// list, and are given in order: a list's elements are numbered from 1 when
+    /// it is first used, and each element added later takes the next number.
+    struct ItemId {
+        std::uint64_t value = 0;
+
+        friend auto operator<=>(const ItemId&, const ItemId&) = default;
+    };
+
     /// JSON value type used for preserved (unknown or uninterpreted) data.
     using Json = nlohmann::json;
 

@@ -20,6 +20,11 @@ namespace kicad {
     public:
         virtual ~Item() = default;
 
+        /// The identifier of the item in the document list that holds it (see
+        /// ItemId), kept in step by the document; a copy keeps it.  Zero for an
+        /// item in no document's list.  It is not compared.
+        ItemId id;
+
         /// The smallest box containing the item, with resources looked up in
         /// `environment`.
         [[nodiscard]] virtual Result<geometry::Box2d> boundingBox(const Environment& environment) const = 0;
@@ -31,8 +36,9 @@ namespace kicad {
         /// The item's outline as polygons, when it has one.
         [[nodiscard]] virtual std::optional<std::vector<geometry::Polygon2d>> toPolygons() const { return std::nullopt; }
 
-        /// Items hold no state here, so derived items compare by their own members.
-        friend bool operator==(const Item&, const Item&) = default;
+        /// The identifier is not content, so derived items compare by their own
+        /// members.
+        friend bool operator==(const Item&, const Item&) noexcept { return true; }
 
     protected:
         Item() = default;

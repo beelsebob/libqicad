@@ -15,6 +15,7 @@
 #include "KiCad/FootprintLibrary.hpp"
 #include "KiCad/Geometry/Angle.hpp"
 #include "KiCad/Geometry/Arc.hpp"
+#include "KiCad/Geometry/Axis.hpp"
 #include "KiCad/Geometry/Bezier.hpp"
 #include "KiCad/Geometry/BRep.hpp"
 #include "KiCad/Geometry/Box.hpp"

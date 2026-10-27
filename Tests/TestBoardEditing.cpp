@@ -1,5 +1,8 @@
 // Changing boards through transactions: item identifiers, undo and redo,
 // rollback, and the saved point documentModificationState compares with.
+#include <algorithm>
+#include <cmath>
+#include <concepts>
 #include <filesystem>
 #include <set>
 #include <stdexcept>
@@ -269,4 +272,141 @@ TEST_CASE("board editing: transactions are named for undo and redo") {
     REQUIRE_OK(board.transaction("Nothing", [](auto&) {}));
     CHECK(board.undoName() == "Clear properties");
     CHECK(board.redoName() == "Add segment");
+}
+
+TEST_CASE("board editing: flipItems mirrors items to the other side and replaces them by UUID") {
+    using kicad::Angled;
+    using kicad::Point2d;
+    auto board = fixtureBoard();
+    REQUIRE_OK(board.transaction("Layers", [&](auto& m) {
+        auto layers = m.document().layers();
+        layers.push_back({1, "In1.Cu", kicad::board::LayerType::Signal, false, std::nullopt});
+        layers.push_back({2, "In2.Cu", kicad::board::LayerType::Signal, false, std::nullopt});
+        m.setLayers(std::move(layers));
+    }));
+
+    kicad::board::SegmentItem track = std::get<kicad::board::SegmentItem>(segment(4));
+    track.start = {2, 1};
+    track.end = {6, 3};
+    kicad::board::ViaItem via;
+    via.at = {2, 1};
+    via.size = 0.6;
+    via.layers = kicad::board::ViaLayers{"F.Cu", "In1.Cu"};
+    kicad::board::TextItem text;
+    text.text.text = "X";
+    text.text.placement = {Point2d{6, 3}, Angled::degrees(30)};
+    text.layer = "F.SilkS";
+    std::vector<kicad::ItemId> ids;
+    REQUIRE_OK(board.transaction("Add", [&](auto& m) { ids = {m.addItem(track), m.addItem(via), m.addItem(text)}; }));
+
+    // The board's copies carry their identifiers, which find the items again
+    // without UUIDs.
+    std::vector<kicad::board::Item> items;
+    for (const auto id : ids) {
+        items.push_back(*board.find(id));
+    }
+    CHECK(std::get<kicad::board::SegmentItem>(items[0]).id == ids[0]);
+    REQUIRE_OK(board.transaction("Flip", [&](auto& m) { m.flipItems(items, kicad::Axis::vertical({10, 0})); }));
+    const auto& flippedTrack = std::get<kicad::board::SegmentItem>(items[0]);
+    CHECK((flippedTrack.start == Point2d{18, 1}));
+    CHECK((flippedTrack.end == Point2d{14, 3}));
+    CHECK(flippedTrack.layer == "B.Cu");
+    const auto& flippedVia = std::get<kicad::board::ViaItem>(items[1]);
+    CHECK((flippedVia.layers == kicad::board::ViaLayers{"In2.Cu", "B.Cu"}));
+    const auto& flippedText = std::get<kicad::board::TextItem>(items[2]);
+    CHECK(flippedText.layer == "B.SilkS");
+    CHECK(flippedText.text.justification->mirror);
+    CHECK(std::abs(flippedText.text.placement.angle->degrees() - 330) < 1e-9);
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        CHECK(*board.find(ids[i]) == items[i]);
+    }
+
+    // Without an axis, the items flip about the middle of their box, which
+    // stays where it is.
+    std::vector<kicad::board::Item> tracks{*board.find(ids[0])};
+    REQUIRE_OK(board.transaction("Flip", [&](auto& m) { m.flipItems(tracks); }));
+    const auto& about = std::get<kicad::board::SegmentItem>(tracks[0]);
+    CHECK(std::abs(about.start.x() - 14) < 1e-9);
+    CHECK(std::abs(about.end.x() - 18) < 1e-9);
+    CHECK((std::get<kicad::board::SegmentItem>(*board.find(ids[0])).start == about.start));
+    CHECK(board.undo());
+    CHECK(board.undo());
+    CHECK(*board.find(ids[0]) == kicad::board::Item{track});
+    CHECK(std::get<kicad::board::SegmentItem>(*board.find(ids[0])).id == ids[0]);
+}
+
+TEST_CASE("board editing: flipItems turns a footprint over, mirroring its children in its own frame") {
+    using kicad::Angled;
+    using kicad::Point2d;
+    auto board = fixtureBoard();
+    kicad::board::FootprintInstanceItem footprint;
+    footprint.uuid = kicad::newUuid();
+    footprint.layer = "F.Cu";
+    footprint.transform = kicad::board::FootprintTransform{Point2d{5, 5}, Angled::degrees(90)};
+    kicad::board::Pad pad;
+    pad.at = kicad::geometry::RigidTransform{Point2d{1, 2}, std::nullopt};
+    pad.layers = {"F.Cu", "F.Mask"};
+    pad.chamfer = kicad::board::ChamferCorners{true, false, false, false};
+    footprint.footprint.items.push_back(pad);
+
+    kicad::ItemId id;
+    REQUIRE_OK(board.transaction("Add", [&](auto& m) { id = m.addItem(footprint); }));
+    std::vector<kicad::board::Item> items{*board.find(id)};
+    REQUIRE_OK(board.transaction("Flip", [&](auto& m) { m.flipItems(items, kicad::Axis::Y); }));
+    const auto& flipped = std::get<kicad::board::FootprintInstanceItem>(items[0]);
+    CHECK(flipped.layer == "B.Cu");
+    CHECK((flipped.transform->translate == Point2d{-5, 5}));
+    CHECK(std::abs(flipped.transform->rotate.degrees() - 270) < 1e-9);
+    const auto& flippedPad = std::get<kicad::board::Pad>(flipped.footprint.items[0]);
+    CHECK((flippedPad.at->position == Point2d{-1, 2}));
+    CHECK(std::abs(flippedPad.at->angle->degrees() - 180) < 1e-9);
+    CHECK((flippedPad.layers == kicad::StringList{"B.Cu", "B.Mask"}));
+    CHECK(flippedPad.chamfer->bottomLeft);
+    CHECK(*board.find(id) == items[0]);
+
+    // The pad lands where reflecting its old board position puts it.
+    const auto before = kicad::transformPoint(kicad::translationMatrix(Point2d{5, 5}) * kicad::rotationMatrix(Angled::degrees(90)), Point2d{1, 2});
+    const auto after = kicad::transformPoint(kicad::translationMatrix(flipped.transform->translate) * kicad::rotationMatrix(flipped.transform->rotate), flippedPad.at->position);
+    CHECK(std::abs(after.x() + before.x()) < 1e-9);
+    CHECK(std::abs(after.y() - before.y()) < 1e-9);
+}
+
+TEST_CASE("board editing: items carry their identifiers") {
+    auto board = fixtureBoard();
+    const auto idOf = [](const kicad::board::Item& item) {
+        return std::visit(
+            [](const auto& i) {
+                if constexpr (std::derived_from<std::remove_cvref_t<decltype(i)>, kicad::Item>) {
+                    return i.id;
+                } else {
+                    return kicad::ItemId{};
+                }
+            },
+            item);
+    };
+    const auto check = [&] {
+        for (std::size_t i = 0; i < board.items().size(); ++i) {
+            const auto id = idOf(board.items()[i]);
+            CHECK((id == kicad::ItemId{} || id == board.itemIds()[i]));
+        }
+    };
+    CHECK(std::ranges::any_of(board.items(), [&](const auto& item) { return idOf(item) != kicad::ItemId{}; }));
+    check();
+
+    // A value given with another identifier takes the one it is stored under.
+    auto moved = std::get<kicad::board::SegmentItem>(segment(3));
+    moved.id = kicad::ItemId{999};
+    kicad::ItemId added;
+    REQUIRE_OK(board.transaction("Edit", [&](auto& m) -> kicad::Result<void> {
+        added = m.addItem(moved);
+        return m.replaceItem(board.itemIds().front(), moved);
+    }));
+    CHECK(idOf(*board.find(added)) == added);
+    check();
+    REQUIRE_OK(board.transaction("Edit", [&](auto& m) { m.setItems({segment(1), segment(2)}); }));
+    check();
+    CHECK(board.undo());
+    check();
+    const kicad::Board copy{board};
+    CHECK(copy.items() == board.items());
 }
