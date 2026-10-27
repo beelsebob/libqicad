@@ -67,6 +67,8 @@ namespace kicad {
 
     }  // namespace project
 
+    struct Environment;
+
     /// A `.kicad_pro` document.
     class Project : public Document<Project, project::Content> {
     public:
@@ -89,6 +91,16 @@ namespace kicad {
         [[nodiscard]] const std::optional<Metadata>& metadata() const noexcept { return content().metadata; }
 
         [[nodiscard]] const std::optional<StringMap>& textVariables() const noexcept { return content().textVariables; }
+
+        /// `text` with its text variables (`${NAME}`) expanded, and then, when
+        /// `environment.expandEnvironmentVariables` is set, its environment
+        /// variables (`${NAME}`, `$(NAME)`, `$NAME`, and `%NAME%` on Windows).
+        /// Text variables are looked up in
+        /// `environment.textVariables`, then this project's
+        /// `text_variables` (`environment.project` is not used).  Unresolved references are kept verbatim; `\${` and `\@{`
+        /// give a literal `${` and `@{`; `@{...}` arithmetic is not evaluated,
+        /// though references inside it are expanded.
+        [[nodiscard]] std::string expandTextVariables(std::string_view text, const Environment& environment) const;
 
         [[nodiscard]] const std::optional<project::LibrarySettings>& librarySettings() const noexcept { return content().librarySettings; }
 

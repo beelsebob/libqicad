@@ -105,6 +105,7 @@ namespace kicad {
     }  // namespace board
 
     class Project;
+    struct Environment;
 
     /// A `.kicad_pcb` document.
     class Board : public Document<Board, board::Content> {
@@ -181,6 +182,16 @@ namespace kicad {
         /// The top-level item with this UUID (an item inside a footprint is not
         /// matched).
         [[nodiscard]] std::optional<board::Item> item(const Uuid& uuid) const;
+
+        /// `text` with its text variables (`${NAME}`) expanded, and then, when
+        /// `environment.expandEnvironmentVariables` is set, its environment
+        /// variables (`${NAME}`, `$(NAME)`, `$NAME`, and `%NAME%` on Windows).
+        /// Text variables are looked up in
+        /// `environment.textVariables`, the title block, the `text_variables`
+        /// of `environment.project`, then the legacy board properties.  Unresolved references are kept verbatim; `\${` and `\@{`
+        /// give a literal `${` and `@{`; `@{...}` arithmetic is not evaluated,
+        /// though references inside it are expanded.
+        [[nodiscard]] std::string expandTextVariables(std::string_view text, const Environment& environment) const;
 
         /// The identifier of each element of `layers`, by index.
         [[nodiscard]] const std::vector<ItemId>& layerIds() const { return idsOf(&board::Content::layers); }

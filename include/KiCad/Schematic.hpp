@@ -82,6 +82,8 @@ namespace kicad {
 
     }  // namespace schematic
 
+    struct Environment;
+
     /// A `.kicad_sch` document.
     class Schematic : public Document<Schematic, schematic::Content> {
     public:
@@ -115,6 +117,16 @@ namespace kicad {
         [[nodiscard]] const std::optional<Paper>& paper() const noexcept { return content().paper; }
 
         [[nodiscard]] const std::optional<TitleBlock>& titleBlock() const noexcept { return content().titleBlock; }
+
+        /// `text` with its text variables (`${NAME}`) expanded, and then, when
+        /// `environment.expandEnvironmentVariables` is set, its environment
+        /// variables (`${NAME}`, `$(NAME)`, `$NAME`, and `%NAME%` on Windows).
+        /// Text variables are looked up in
+        /// `environment.textVariables`, the title block, then the
+        /// `text_variables` of `environment.project`.  Unresolved references are kept verbatim; `\${` and `\@{`
+        /// give a literal `${` and `@{`; `@{...}` arithmetic is not evaluated,
+        /// though references inside it are expanded.
+        [[nodiscard]] std::string expandTextVariables(std::string_view text, const Environment& environment) const;
 
         /// Ids must be unique.
         [[nodiscard]] const std::vector<schematic::LibraryEntry>& librarySymbols() const noexcept { return content().librarySymbols; }
