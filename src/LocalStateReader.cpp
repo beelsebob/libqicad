@@ -167,14 +167,14 @@ namespace kicad {
             r.remaining(v.preferences, anyString);
         });
 
-        const auto localStateDocument = objectOf<LocalState>([](ObjectReader& r, LocalState& v) {
-            r.optional("meta", v.metadata(), MetadataParser{});
-            r.optional("board", v.board(), boardState);
-            r.optional("schematic", v.schematic(), schematicState);
-            r.optional("project", v.project(), localProjectState);
-            r.optional("open_jobsets", v.openJobsets(), stringList);
-            r.optional("net_inspector_panel", v.netInspectorPanel(), AnyObjectParser{});
-            r.optional("git", v.gitSettings(), gitSettings);
+        const auto localStateDocument = objectOf<localState::Content>([](ObjectReader& r, localState::Content& v) {
+            r.optional("meta", v.metadata, MetadataParser{});
+            r.optional("board", v.board, boardState);
+            r.optional("schematic", v.schematic, schematicState);
+            r.optional("project", v.project, localProjectState);
+            r.optional("open_jobsets", v.openJobsets, stringList);
+            r.optional("net_inspector_panel", v.netInspectorPanel, AnyObjectParser{});
+            r.optional("git", v.gitSettings, gitSettings);
         });
 
     }  // namespace
@@ -188,7 +188,7 @@ namespace kicad {
         if (ctx.failed()) {
             return std::unexpected(*ctx.fatal());
         }
-        return ReadResult<LocalState>{std::move(parsed).value_or(blank<LocalState>()), ctx.takeDiagnostics()};
+        return ReadResult<LocalState>{LocalState(std::move(parsed).value_or(localState::Content{})), ctx.takeDiagnostics()};
     }
 
 }  // namespace kicad

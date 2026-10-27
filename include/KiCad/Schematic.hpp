@@ -20,9 +20,9 @@
 #include <vector>
 
 #include "KiCad/Common.hpp"
+#include "KiCad/Document.hpp"
 #include "KiCad/Drawing.hpp"
 #include "KiCad/EmbeddedFiles.hpp"
-#include "KiCad/KiCadFile.hpp"
 #include "KiCad/Schematic/Connectivity.hpp"
 #include "KiCad/Schematic/FootprintAssociation.hpp"
 #include "KiCad/Schematic/Graphic.hpp"
@@ -43,9 +43,51 @@
 
 namespace kicad {
 
+    namespace schematic {
+
+        /// The content of a Schematic: a plain value, which readers fill and other
+        /// documents embed.
+        struct Content {
+            /// The format version the schematic was read from (informational:
+            /// writing always declares schematic::versions::current).
+            std::int64_t version = schematic::versions::current;
+            /// The program that wrote the document, as read; a new document names
+            /// this library (Generator::currentLibKiCadRw).
+            std::optional<Generator> generator;
+            /// The root sheet's UUID, the root `(uuid U)`; required in current files.
+            std::optional<Uuid> rootSheetId;
+            std::optional<Paper> paper;
+            std::optional<TitleBlock> titleBlock;
+            /// Ids must be unique.
+            std::vector<schematic::LibraryEntry> librarySymbols;
+            std::vector<schematic::Item> items;
+            /// Root sheet instances.  In files before 20221110 these held the whole
+            /// hierarchy: entries naming a sheet in this file are moved to that
+            /// sheet's `instances` on read (paths before 20221002 are first prefixed
+            /// with the root UUID).
+            std::vector<schematic::SheetInstance> sheetInstances;
+            std::optional<bool> embeddedFonts;
+            std::vector<EmbeddedFileEntry> embeddedFiles;
+            /// Members kept only for older files: read and written back as the
+            /// format requires, but not to be created by new code.  The leading
+            /// underscore marks them as legacy.
+            schematic::Legacy _legacy;
+            /// Comments before the content.
+            std::vector<Comment> leadingComments;
+            /// Comments after the content.
+            std::vector<Comment> trailingComments;
+
+            friend bool operator==(const Content&, const Content&) = default;
+        };
+
+    }  // namespace schematic
+
     /// A `.kicad_sch` document.
-    class Schematic : public KiCadFile {
+    class Schematic : public Document<Schematic, schematic::Content> {
     public:
+        /// A document holding `content`, with no undo history and no file.
+        explicit Schematic(schematic::Content content) : Document(std::move(content)) {}
+
         /// A new, empty schematic at the current format version, with a fresh
         /// root UUID.
         Schematic();
@@ -61,80 +103,89 @@ namespace kicad {
 
         /// The format version the schematic was read from (informational:
         /// writing always declares schematic::versions::current).
-        [[nodiscard]] std::int64_t version() const noexcept { return _version; }
-
-        [[nodiscard]] std::int64_t& version() noexcept { return _version; }
-
-        void setVersion(std::int64_t value) noexcept { _version = value; }
+        [[nodiscard]] std::int64_t version() const noexcept { return content().version; }
 
         /// The program that wrote the document, as read; a new document names
         /// this library (Generator::currentLibKiCadRw).
-        [[nodiscard]] const std::optional<Generator>& generator() const noexcept { return _generator; }
-
-        [[nodiscard]] std::optional<Generator>& generator() noexcept { return _generator; }
-
-        void setGenerator(std::optional<Generator> value) { _generator = std::move(value); }
+        [[nodiscard]] const std::optional<Generator>& generator() const noexcept { return content().generator; }
 
         /// The root sheet's UUID, the root `(uuid U)`; required in current files.
-        [[nodiscard]] const std::optional<Uuid>& rootSheetId() const noexcept { return _rootSheetId; }
+        [[nodiscard]] const std::optional<Uuid>& rootSheetId() const noexcept { return content().rootSheetId; }
 
-        [[nodiscard]] std::optional<Uuid>& rootSheetId() noexcept { return _rootSheetId; }
+        [[nodiscard]] const std::optional<Paper>& paper() const noexcept { return content().paper; }
 
-        void setRootSheetId(std::optional<Uuid> value) { _rootSheetId = std::move(value); }
-
-        [[nodiscard]] const std::optional<Paper>& paper() const noexcept { return _paper; }
-
-        [[nodiscard]] std::optional<Paper>& paper() noexcept { return _paper; }
-
-        void setPaper(std::optional<Paper> value) { _paper = std::move(value); }
-
-        [[nodiscard]] const std::optional<TitleBlock>& titleBlock() const noexcept { return _titleBlock; }
-
-        [[nodiscard]] std::optional<TitleBlock>& titleBlock() noexcept { return _titleBlock; }
-
-        void setTitleBlock(std::optional<TitleBlock> value) { _titleBlock = std::move(value); }
+        [[nodiscard]] const std::optional<TitleBlock>& titleBlock() const noexcept { return content().titleBlock; }
 
         /// Ids must be unique.
-        [[nodiscard]] const std::vector<schematic::LibraryEntry>& librarySymbols() const noexcept { return _librarySymbols; }
+        [[nodiscard]] const std::vector<schematic::LibraryEntry>& librarySymbols() const noexcept { return content().librarySymbols; }
 
-        [[nodiscard]] std::vector<schematic::LibraryEntry>& librarySymbols() noexcept { return _librarySymbols; }
-
-        void setLibrarySymbols(std::vector<schematic::LibraryEntry> value) { _librarySymbols = std::move(value); }
-
-        [[nodiscard]] const std::vector<schematic::Item>& items() const noexcept { return _items; }
-
-        [[nodiscard]] std::vector<schematic::Item>& items() noexcept { return _items; }
-
-        void setItems(std::vector<schematic::Item> value) { _items = std::move(value); }
+        [[nodiscard]] const std::vector<schematic::Item>& items() const noexcept { return content().items; }
 
         /// Root sheet instances.  In files before 20221110 these held the whole
         /// hierarchy: entries naming a sheet in this file are moved to that
         /// sheet's `instances` on read (paths before 20221002 are first prefixed
         /// with the root UUID).
-        [[nodiscard]] const std::vector<schematic::SheetInstance>& sheetInstances() const noexcept { return _sheetInstances; }
+        [[nodiscard]] const std::vector<schematic::SheetInstance>& sheetInstances() const noexcept { return content().sheetInstances; }
 
-        [[nodiscard]] std::vector<schematic::SheetInstance>& sheetInstances() noexcept { return _sheetInstances; }
+        [[nodiscard]] const std::optional<bool>& embeddedFonts() const noexcept { return content().embeddedFonts; }
 
-        void setSheetInstances(std::vector<schematic::SheetInstance> value) { _sheetInstances = std::move(value); }
-
-        [[nodiscard]] const std::optional<bool>& embeddedFonts() const noexcept { return _embeddedFonts; }
-
-        [[nodiscard]] std::optional<bool>& embeddedFonts() noexcept { return _embeddedFonts; }
-
-        void setEmbeddedFonts(std::optional<bool> value) { _embeddedFonts = std::move(value); }
-
-        [[nodiscard]] const std::vector<EmbeddedFileEntry>& embeddedFiles() const noexcept { return _embeddedFiles; }
-
-        [[nodiscard]] std::vector<EmbeddedFileEntry>& embeddedFiles() noexcept { return _embeddedFiles; }
-
-        void setEmbeddedFiles(std::vector<EmbeddedFileEntry> value) { _embeddedFiles = std::move(value); }
+        [[nodiscard]] const std::vector<EmbeddedFileEntry>& embeddedFiles() const noexcept { return content().embeddedFiles; }
 
         /// Members kept only for older files: read and written back as the
         /// format requires, but not to be created by new code.  The leading
         /// underscore marks them as legacy.
-        [[nodiscard]] const schematic::Legacy& _legacy() const noexcept { return _legacyFields; }
+        [[nodiscard]] const schematic::Legacy& _legacy() const noexcept { return content()._legacy; }
 
-        [[nodiscard]] schematic::Legacy& _legacy() noexcept { return _legacyFields; }
+        /// Comments before the content.
+        [[nodiscard]] const std::vector<Comment>& leadingComments() const noexcept { return content().leadingComments; }
+
+        /// Comments after the content.
+        [[nodiscard]] const std::vector<Comment>& trailingComments() const noexcept { return content().trailingComments; }
+
+        /// The identifier of each element of `librarySymbols`, by index.
+        [[nodiscard]] const std::vector<ItemId>& librarySymbolIds() const { return idsOf(&schematic::Content::librarySymbols); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOfLibrarySymbol(ItemId id) const { return indexIn(&schematic::Content::librarySymbols, id); }
+
+        [[nodiscard]] const schematic::LibraryEntry* findLibrarySymbol(ItemId id) const { return findIn(&schematic::Content::librarySymbols, id); }
+
+        /// The identifier of each element of `items`, by index.
+        [[nodiscard]] const std::vector<ItemId>& itemIds() const { return idsOf(&schematic::Content::items); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOf(ItemId id) const { return indexIn(&schematic::Content::items, id); }
+
+        [[nodiscard]] const schematic::Item* find(ItemId id) const { return findIn(&schematic::Content::items, id); }
+
+        /// The item whose own `uuid` is this one (see Document::findByUuidIn).
+        [[nodiscard]] Result<ItemId> findByUuid(const Uuid& uuid) const { return findByUuidIn(&schematic::Content::items, uuid); }
+
+        /// The identifier of each element of `sheetInstances`, by index.
+        [[nodiscard]] const std::vector<ItemId>& sheetInstanceIds() const { return idsOf(&schematic::Content::sheetInstances); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOfSheetInstance(ItemId id) const { return indexIn(&schematic::Content::sheetInstances, id); }
+
+        [[nodiscard]] const schematic::SheetInstance* findSheetInstance(ItemId id) const { return findIn(&schematic::Content::sheetInstances, id); }
+
+        /// The identifier of each element of `embeddedFiles`, by index.
+        [[nodiscard]] const std::vector<ItemId>& embeddedFileIds() const { return idsOf(&schematic::Content::embeddedFiles); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOfEmbeddedFile(ItemId id) const { return indexIn(&schematic::Content::embeddedFiles, id); }
+
+        [[nodiscard]] const EmbeddedFileEntry* findEmbeddedFile(ItemId id) const { return findIn(&schematic::Content::embeddedFiles, id); }
+
+        /// The identifier of each element of `leadingComments`, by index.
+        [[nodiscard]] const std::vector<ItemId>& leadingCommentIds() const { return idsOf(&schematic::Content::leadingComments); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOfLeadingComment(ItemId id) const { return indexIn(&schematic::Content::leadingComments, id); }
+
+        [[nodiscard]] const Comment* findLeadingComment(ItemId id) const { return findIn(&schematic::Content::leadingComments, id); }
+
+        /// The identifier of each element of `trailingComments`, by index.
+        [[nodiscard]] const std::vector<ItemId>& trailingCommentIds() const { return idsOf(&schematic::Content::trailingComments); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOfTrailingComment(ItemId id) const { return indexIn(&schematic::Content::trailingComments, id); }
+
+        [[nodiscard]] const Comment* findTrailingComment(ItemId id) const { return findIn(&schematic::Content::trailingComments, id); }
 
         // --- reading and writing --------------------------------------------------
         //
@@ -158,24 +209,81 @@ namespace kicad {
         [[nodiscard]] std::vector<Error> validate() const;
 
         friend bool operator==(const Schematic&, const Schematic&) = default;
+    };
 
-    private:
-        explicit Schematic(detail::Blank) {}
+    /// Changes a Schematic within Document::transaction, recording each change.
+    /// List operations fail with ErrorCode::InvalidArgument when no element has
+    /// the identifier given, or an index is out of range.
+    template <>
+    class Mutable<Schematic> : public detail::MutableBase<Schematic> {
+    public:
+        using MutableBase::MutableBase;
 
-        std::int64_t _version = schematic::versions::current;
-        std::optional<Generator> _generator;
-        std::optional<Uuid> _rootSheetId;
-        std::optional<Paper> _paper;
-        std::optional<TitleBlock> _titleBlock;
-        std::vector<schematic::LibraryEntry> _librarySymbols;
-        std::vector<schematic::Item> _items;
-        std::vector<schematic::SheetInstance> _sheetInstances;
-        std::optional<bool> _embeddedFonts;
-        std::vector<EmbeddedFileEntry> _embeddedFiles;
+        void setVersion(std::int64_t value) { set(&schematic::Content::version, std::move(value)); }
+        void setGenerator(std::optional<Generator> value) { set(&schematic::Content::generator, std::move(value)); }
+        void setRootSheetId(std::optional<Uuid> value) { set(&schematic::Content::rootSheetId, std::move(value)); }
+        void setPaper(std::optional<Paper> value) { set(&schematic::Content::paper, std::move(value)); }
+        void setTitleBlock(std::optional<TitleBlock> value) { set(&schematic::Content::titleBlock, std::move(value)); }
+        void setLibrarySymbols(std::vector<schematic::LibraryEntry> value) { set(&schematic::Content::librarySymbols, std::move(value)); }
+        void setItems(std::vector<schematic::Item> value) { set(&schematic::Content::items, std::move(value)); }
+        void setSheetInstances(std::vector<schematic::SheetInstance> value) { set(&schematic::Content::sheetInstances, std::move(value)); }
+        void setEmbeddedFonts(std::optional<bool> value) { set(&schematic::Content::embeddedFonts, std::move(value)); }
+        void setEmbeddedFiles(std::vector<EmbeddedFileEntry> value) { set(&schematic::Content::embeddedFiles, std::move(value)); }
+        void _setLegacy(schematic::Legacy value) { set(&schematic::Content::_legacy, std::move(value)); }
+        void setLeadingComments(std::vector<Comment> value) { set(&schematic::Content::leadingComments, std::move(value)); }
+        void setTrailingComments(std::vector<Comment> value) { set(&schematic::Content::trailingComments, std::move(value)); }
 
-        schematic::Legacy _legacyFields;
+        /// Append to `librarySymbols`, returning the new element's identifier.
+        ItemId addLibrarySymbol(schematic::LibraryEntry value) { return add(&schematic::Content::librarySymbols, std::move(value)); }
+        /// Insert into `librarySymbols` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertLibrarySymbol(std::size_t index, schematic::LibraryEntry value) { return insert(&schematic::Content::librarySymbols, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeLibrarySymbol(ItemId id) { return remove(&schematic::Content::librarySymbols, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceLibrarySymbol(ItemId id, schematic::LibraryEntry value) { return replace(&schematic::Content::librarySymbols, id, std::move(value)); }
 
-        friend struct detail::DocumentAccess;
+        /// Append to `items`, returning the new element's identifier.
+        ItemId addItem(schematic::Item value) { return add(&schematic::Content::items, std::move(value)); }
+        /// Insert into `items` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertItem(std::size_t index, schematic::Item value) { return insert(&schematic::Content::items, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeItem(ItemId id) { return remove(&schematic::Content::items, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceItem(ItemId id, schematic::Item value) { return replace(&schematic::Content::items, id, std::move(value)); }
+        /// As removeItem(ItemId), finding the element by its own UUID.
+        [[nodiscard]] Result<void> removeItem(const Uuid& uuid) { return remove(&schematic::Content::items, uuid); }
+        /// As replaceItem(ItemId, ...), finding the element by its own UUID.
+        [[nodiscard]] Result<void> replaceItem(const Uuid& uuid, schematic::Item value) { return replace(&schematic::Content::items, uuid, std::move(value)); }
+
+        /// Append to `sheetInstances`, returning the new element's identifier.
+        ItemId addSheetInstance(schematic::SheetInstance value) { return add(&schematic::Content::sheetInstances, std::move(value)); }
+        /// Insert into `sheetInstances` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertSheetInstance(std::size_t index, schematic::SheetInstance value) { return insert(&schematic::Content::sheetInstances, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeSheetInstance(ItemId id) { return remove(&schematic::Content::sheetInstances, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceSheetInstance(ItemId id, schematic::SheetInstance value) { return replace(&schematic::Content::sheetInstances, id, std::move(value)); }
+
+        /// Append to `embeddedFiles`, returning the new element's identifier.
+        ItemId addEmbeddedFile(EmbeddedFileEntry value) { return add(&schematic::Content::embeddedFiles, std::move(value)); }
+        /// Insert into `embeddedFiles` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertEmbeddedFile(std::size_t index, EmbeddedFileEntry value) { return insert(&schematic::Content::embeddedFiles, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeEmbeddedFile(ItemId id) { return remove(&schematic::Content::embeddedFiles, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceEmbeddedFile(ItemId id, EmbeddedFileEntry value) { return replace(&schematic::Content::embeddedFiles, id, std::move(value)); }
+
+        /// Append to `leadingComments`, returning the new element's identifier.
+        ItemId addLeadingComment(Comment value) { return add(&schematic::Content::leadingComments, std::move(value)); }
+        /// Insert into `leadingComments` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertLeadingComment(std::size_t index, Comment value) { return insert(&schematic::Content::leadingComments, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeLeadingComment(ItemId id) { return remove(&schematic::Content::leadingComments, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceLeadingComment(ItemId id, Comment value) { return replace(&schematic::Content::leadingComments, id, std::move(value)); }
+
+        /// Append to `trailingComments`, returning the new element's identifier.
+        ItemId addTrailingComment(Comment value) { return add(&schematic::Content::trailingComments, std::move(value)); }
+        /// Insert into `trailingComments` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertTrailingComment(std::size_t index, Comment value) { return insert(&schematic::Content::trailingComments, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeTrailingComment(ItemId id) { return remove(&schematic::Content::trailingComments, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceTrailingComment(ItemId id, Comment value) { return replace(&schematic::Content::trailingComments, id, std::move(value)); }
     };
 
     using SchematicPtr = std::shared_ptr<Schematic>;

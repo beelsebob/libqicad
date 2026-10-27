@@ -231,14 +231,14 @@ TEST_CASE("footprint: library writing omits board-instance data") {
     const auto reread = kicad::Footprint::parse(*instance);
     REQUIRE_OK(reread);
     kicad::Footprint expected{*file};
-    expected.generator() = kicad::Generator::currentLibKiCadRw;  // the writer names itself when no generator is given
+    REQUIRE_OK(expected.transaction("Edit", [&](auto& m) { m.setGenerator(kicad::Generator::currentLibKiCadRw); })); // the writer names itself when no generator is given
     CHECK(*reread == expected);
 }
 
 TEST_CASE("footprint: writer declares the current version and a generator") {
     auto file = kicad::Footprint("New");
-    file.generator().reset();
-    file.version() = 20200101;
+    REQUIRE_OK(file.transaction("Edit", [&](auto& m) { m.setGenerator(std::nullopt); }));
+    REQUIRE_OK(file.transaction("Edit", [&](auto& m) { m.setVersion(20200101); }));
     const auto text = file.serialize();
     REQUIRE_OK(text);
     CHECK(text->find("(footprint \"New\"") != std::string::npos);
@@ -246,7 +246,7 @@ TEST_CASE("footprint: writer declares the current version and a generator") {
     CHECK(text->find("(generator \"kicad_rw\")") != std::string::npos);
     CHECK(text->ends_with(")\n") || text->ends_with(")"));
 
-    file.version() = 20990101;
+    REQUIRE_OK(file.transaction("Edit", [&](auto& m) { m.setVersion(20990101); }));
     const auto newer = file.serialize();
     REQUIRE(!newer);
     CHECK(newer.error().code == ErrorCode::UnsupportedVersion);
@@ -609,7 +609,7 @@ TEST_CASE("footprint: board footprints share the new members") {
     REQUIRE_OK(board);
     const auto footprints = all_of<kicad::board::FootprintInstance>(board->items());
     REQUIRE(footprints.size() == 1U);
-    CHECK(((footprints[0].footprint.jumperPadGroups())[0] == kicad::StringList{"1", "2"}));
+    CHECK(((footprints[0].footprint.jumperPadGroups)[0] == kicad::StringList{"1", "2"}));
     const auto text = board->serialize();
     REQUIRE_OK(text);
     CHECK(test::flat(*text).find("(jumper_pad_groups (\"1\" \"2\"))") != std::string::npos);

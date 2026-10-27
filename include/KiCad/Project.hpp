@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "KiCad/Common.hpp"
+#include "KiCad/Document.hpp"
 #include "KiCad/Project/BoardDefaults.hpp"
 #include "KiCad/Project/BoardExportSettings.hpp"
 #include "KiCad/Project/BoardSettings.hpp"
@@ -39,9 +40,39 @@
 
 namespace kicad {
 
+    namespace project {
+
+        /// The content of a Project: a plain value, which readers fill and other
+        /// documents embed.
+        struct Content {
+            std::optional<Metadata> metadata;
+            std::optional<StringMap> textVariables;
+            std::optional<project::LibrarySettings> librarySettings;
+            std::optional<project::CvpcbSettings> cvpcbSettings;
+            std::optional<project::SchematicSettings> schematicSettings;
+            std::optional<project::ErcSettings> ercSettings;
+            std::optional<project::NetSettings> netSettings;
+            std::optional<project::ComponentClassSettings> componentClassSettings;
+            std::optional<project::TuningProfiles> tuningProfiles;
+            std::optional<project::BoardSettings> boardSettings;
+            std::optional<project::PcbnewSettings> pcbnewSettings;
+            Json extra = Json::object();
+            /// Members kept only for older files: read and written back as the
+            /// format requires, but not to be created by new code.  The leading
+            /// underscore marks them as legacy.
+            project::Legacy _legacy;
+
+            friend bool operator==(const Content&, const Content&) = default;
+        };
+
+    }  // namespace project
+
     /// A `.kicad_pro` document.
-    class Project {
+    class Project : public Document<Project, project::Content> {
     public:
+        /// A document holding `content`, with no undo history and no file.
+        explicit Project(project::Content content) : Document(std::move(content)) {}
+
         /// A new project containing what a minimal writer emits: `meta` with the
         /// current schema version, empty `text_variables`, and `net_settings`.
         Project();
@@ -55,84 +86,34 @@ namespace kicad {
         Project& operator=(Project&&) noexcept = default;
         ~Project() = default;
 
-        [[nodiscard]] const std::optional<Metadata>& metadata() const noexcept { return _metadata; }
+        [[nodiscard]] const std::optional<Metadata>& metadata() const noexcept { return content().metadata; }
 
-        [[nodiscard]] std::optional<Metadata>& metadata() noexcept { return _metadata; }
+        [[nodiscard]] const std::optional<StringMap>& textVariables() const noexcept { return content().textVariables; }
 
-        void setMetadata(std::optional<Metadata> value) { _metadata = std::move(value); }
+        [[nodiscard]] const std::optional<project::LibrarySettings>& librarySettings() const noexcept { return content().librarySettings; }
 
-        [[nodiscard]] const std::optional<StringMap>& textVariables() const noexcept { return _textVariables; }
+        [[nodiscard]] const std::optional<project::CvpcbSettings>& cvpcbSettings() const noexcept { return content().cvpcbSettings; }
 
-        [[nodiscard]] std::optional<StringMap>& textVariables() noexcept { return _textVariables; }
+        [[nodiscard]] const std::optional<project::SchematicSettings>& schematicSettings() const noexcept { return content().schematicSettings; }
 
-        void setTextVariables(std::optional<StringMap> value) { _textVariables = std::move(value); }
+        [[nodiscard]] const std::optional<project::ErcSettings>& ercSettings() const noexcept { return content().ercSettings; }
 
-        [[nodiscard]] const std::optional<project::LibrarySettings>& librarySettings() const noexcept { return _librarySettings; }
+        [[nodiscard]] const std::optional<project::NetSettings>& netSettings() const noexcept { return content().netSettings; }
 
-        [[nodiscard]] std::optional<project::LibrarySettings>& librarySettings() noexcept { return _librarySettings; }
+        [[nodiscard]] const std::optional<project::ComponentClassSettings>& componentClassSettings() const noexcept { return content().componentClassSettings; }
 
-        void setLibrarySettings(std::optional<project::LibrarySettings> value) { _librarySettings = std::move(value); }
+        [[nodiscard]] const std::optional<project::TuningProfiles>& tuningProfiles() const noexcept { return content().tuningProfiles; }
 
-        [[nodiscard]] const std::optional<project::CvpcbSettings>& cvpcbSettings() const noexcept { return _cvpcbSettings; }
+        [[nodiscard]] const std::optional<project::BoardSettings>& boardSettings() const noexcept { return content().boardSettings; }
 
-        [[nodiscard]] std::optional<project::CvpcbSettings>& cvpcbSettings() noexcept { return _cvpcbSettings; }
+        [[nodiscard]] const std::optional<project::PcbnewSettings>& pcbnewSettings() const noexcept { return content().pcbnewSettings; }
 
-        void setCvpcbSettings(std::optional<project::CvpcbSettings> value) { _cvpcbSettings = std::move(value); }
-
-        [[nodiscard]] const std::optional<project::SchematicSettings>& schematicSettings() const noexcept { return _schematicSettings; }
-
-        [[nodiscard]] std::optional<project::SchematicSettings>& schematicSettings() noexcept { return _schematicSettings; }
-
-        void setSchematicSettings(std::optional<project::SchematicSettings> value) { _schematicSettings = std::move(value); }
-
-        [[nodiscard]] const std::optional<project::ErcSettings>& ercSettings() const noexcept { return _ercSettings; }
-
-        [[nodiscard]] std::optional<project::ErcSettings>& ercSettings() noexcept { return _ercSettings; }
-
-        void setErcSettings(std::optional<project::ErcSettings> value) { _ercSettings = std::move(value); }
-
-        [[nodiscard]] const std::optional<project::NetSettings>& netSettings() const noexcept { return _netSettings; }
-
-        [[nodiscard]] std::optional<project::NetSettings>& netSettings() noexcept { return _netSettings; }
-
-        void setNetSettings(std::optional<project::NetSettings> value) { _netSettings = std::move(value); }
-
-        [[nodiscard]] const std::optional<project::ComponentClassSettings>& componentClassSettings() const noexcept { return _componentClassSettings; }
-
-        [[nodiscard]] std::optional<project::ComponentClassSettings>& componentClassSettings() noexcept { return _componentClassSettings; }
-
-        void setComponentClassSettings(std::optional<project::ComponentClassSettings> value) { _componentClassSettings = std::move(value); }
-
-        [[nodiscard]] const std::optional<project::TuningProfiles>& tuningProfiles() const noexcept { return _tuningProfiles; }
-
-        [[nodiscard]] std::optional<project::TuningProfiles>& tuningProfiles() noexcept { return _tuningProfiles; }
-
-        void setTuningProfiles(std::optional<project::TuningProfiles> value) { _tuningProfiles = std::move(value); }
-
-        [[nodiscard]] const std::optional<project::BoardSettings>& boardSettings() const noexcept { return _boardSettings; }
-
-        [[nodiscard]] std::optional<project::BoardSettings>& boardSettings() noexcept { return _boardSettings; }
-
-        void setBoardSettings(std::optional<project::BoardSettings> value) { _boardSettings = std::move(value); }
-
-        [[nodiscard]] const std::optional<project::PcbnewSettings>& pcbnewSettings() const noexcept { return _pcbnewSettings; }
-
-        [[nodiscard]] std::optional<project::PcbnewSettings>& pcbnewSettings() noexcept { return _pcbnewSettings; }
-
-        void setPcbnewSettings(std::optional<project::PcbnewSettings> value) { _pcbnewSettings = std::move(value); }
-
-        [[nodiscard]] const Json& extra() const noexcept { return _extra; }
-
-        [[nodiscard]] Json& extra() noexcept { return _extra; }
-
-        void setExtra(Json value) { _extra = std::move(value); }
+        [[nodiscard]] const Json& extra() const noexcept { return content().extra; }
 
         /// Members kept only for older files: read and written back as the
         /// format requires, but not to be created by new code.  The leading
         /// underscore marks them as legacy.
-        [[nodiscard]] const project::Legacy& _legacy() const noexcept { return _legacyFields; }
-
-        [[nodiscard]] project::Legacy& _legacy() noexcept { return _legacyFields; }
+        [[nodiscard]] const project::Legacy& _legacy() const noexcept { return content()._legacy; }
 
         // --- reading and writing --------------------------------------------------
 
@@ -163,26 +144,29 @@ namespace kicad {
         [[nodiscard]] std::vector<Error> validate() const;
 
         friend bool operator==(const Project&, const Project&) = default;
+    };
 
-    private:
-        explicit Project(detail::Blank) {}
+    /// Changes a Project within Document::transaction, recording each change.
+    /// List operations fail with ErrorCode::InvalidArgument when no element has
+    /// the identifier given, or an index is out of range.
+    template <>
+    class Mutable<Project> : public detail::MutableBase<Project> {
+    public:
+        using MutableBase::MutableBase;
 
-        std::optional<Metadata> _metadata;
-        std::optional<StringMap> _textVariables;
-        std::optional<project::LibrarySettings> _librarySettings;
-        std::optional<project::CvpcbSettings> _cvpcbSettings;
-        std::optional<project::SchematicSettings> _schematicSettings;
-        std::optional<project::ErcSettings> _ercSettings;
-        std::optional<project::NetSettings> _netSettings;
-        std::optional<project::ComponentClassSettings> _componentClassSettings;
-        std::optional<project::TuningProfiles> _tuningProfiles;
-        std::optional<project::BoardSettings> _boardSettings;
-        std::optional<project::PcbnewSettings> _pcbnewSettings;
-        Json _extra = Json::object();
-
-        project::Legacy _legacyFields;
-
-        friend struct detail::DocumentAccess;
+        void setMetadata(std::optional<Metadata> value) { set(&project::Content::metadata, std::move(value)); }
+        void setTextVariables(std::optional<StringMap> value) { set(&project::Content::textVariables, std::move(value)); }
+        void setLibrarySettings(std::optional<project::LibrarySettings> value) { set(&project::Content::librarySettings, std::move(value)); }
+        void setCvpcbSettings(std::optional<project::CvpcbSettings> value) { set(&project::Content::cvpcbSettings, std::move(value)); }
+        void setSchematicSettings(std::optional<project::SchematicSettings> value) { set(&project::Content::schematicSettings, std::move(value)); }
+        void setErcSettings(std::optional<project::ErcSettings> value) { set(&project::Content::ercSettings, std::move(value)); }
+        void setNetSettings(std::optional<project::NetSettings> value) { set(&project::Content::netSettings, std::move(value)); }
+        void setComponentClassSettings(std::optional<project::ComponentClassSettings> value) { set(&project::Content::componentClassSettings, std::move(value)); }
+        void setTuningProfiles(std::optional<project::TuningProfiles> value) { set(&project::Content::tuningProfiles, std::move(value)); }
+        void setBoardSettings(std::optional<project::BoardSettings> value) { set(&project::Content::boardSettings, std::move(value)); }
+        void setPcbnewSettings(std::optional<project::PcbnewSettings> value) { set(&project::Content::pcbnewSettings, std::move(value)); }
+        void setExtra(Json value) { set(&project::Content::extra, std::move(value)); }
+        void _setLegacy(project::Legacy value) { set(&project::Content::_legacy, std::move(value)); }
     };
 
     using ProjectPtr = std::shared_ptr<Project>;

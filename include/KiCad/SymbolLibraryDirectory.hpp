@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "KiCad/Common.hpp"
+#include "KiCad/Document.hpp"
 #include "KiCad/Symbol.hpp"
 #include "KiCad/SymbolLibraryDirectory/Members.hpp"
 
@@ -53,9 +54,36 @@ namespace kicad {
     /// storage placement only, never the symbol's identity.
     [[nodiscard]] std::string symbolLibraryMemberFileName(std::string_view symbolName);
 
+    namespace symbolLibraryDirectory {
+
+        /// The content of a SymbolLibraryDirectory: a plain value, which readers fill and other
+        /// documents embed.
+        struct Content {
+            /// Members sorted by file name (byte order) after a read.  The directory
+            /// has no member order of its own, and this order has no meaning.
+            std::vector<symbolLibraryDirectory::Member> members;
+            /// Members that could not be read, sorted by file name.  Always empty
+            /// after a strict read, which fails instead.
+            std::vector<symbolLibraryDirectory::MemberFailure> failures;
+            /// File names of members that were read and have since lost their last
+            /// symbol (removeSymbol records them).  Writing deletes these files,
+            /// unless a member of that name is written instead, after checking that
+            /// each still parses and holds nothing but symbols and comments; any
+            /// other file is kept unchanged and the save refused.  Writing deletes
+            /// no other file.
+            std::vector<std::string> removedMembers;
+
+            friend bool operator==(const Content&, const Content&) = default;
+        };
+
+    }  // namespace symbolLibraryDirectory
+
     /// The contents of a symbol-library directory.
-    class SymbolLibraryDirectory {
+    class SymbolLibraryDirectory : public Document<SymbolLibraryDirectory, symbolLibraryDirectory::Content> {
     public:
+        /// A document holding `content`, with no undo history and no file.
+        explicit SymbolLibraryDirectory(symbolLibraryDirectory::Content content) : Document(std::move(content)) {}
+
         SymbolLibraryDirectory() = default;
 
         /// Copying is explicit (`SymbolLibraryDirectory copy{other};`), so a copy is never made by
@@ -69,19 +97,11 @@ namespace kicad {
 
         /// Members sorted by file name (byte order) after a read.  The directory
         /// has no member order of its own, and this order has no meaning.
-        [[nodiscard]] const std::vector<symbolLibraryDirectory::Member>& members() const noexcept { return _members; }
-
-        [[nodiscard]] std::vector<symbolLibraryDirectory::Member>& members() noexcept { return _members; }
-
-        void setMembers(std::vector<symbolLibraryDirectory::Member> value) { _members = std::move(value); }
+        [[nodiscard]] const std::vector<symbolLibraryDirectory::Member>& members() const noexcept { return content().members; }
 
         /// Members that could not be read, sorted by file name.  Always empty
         /// after a strict read, which fails instead.
-        [[nodiscard]] const std::vector<symbolLibraryDirectory::MemberFailure>& failures() const noexcept { return _failures; }
-
-        [[nodiscard]] std::vector<symbolLibraryDirectory::MemberFailure>& failures() noexcept { return _failures; }
-
-        void setFailures(std::vector<symbolLibraryDirectory::MemberFailure> value) { _failures = std::move(value); }
+        [[nodiscard]] const std::vector<symbolLibraryDirectory::MemberFailure>& failures() const noexcept { return content().failures; }
 
         /// File names of members that were read and have since lost their last
         /// symbol (removeSymbol records them).  Writing deletes these files,
@@ -89,40 +109,36 @@ namespace kicad {
         /// each still parses and holds nothing but symbols and comments; any
         /// other file is kept unchanged and the save refused.  Writing deletes
         /// no other file.
-        [[nodiscard]] const std::vector<std::string>& removedMembers() const noexcept { return _removedMembers; }
-
-        [[nodiscard]] std::vector<std::string>& removedMembers() noexcept { return _removedMembers; }
-
-        void setRemovedMembers(std::vector<std::string> value) { _removedMembers = std::move(value); }
+        [[nodiscard]] const std::vector<std::string>& removedMembers() const noexcept { return content().removedMembers; }
 
         /// The typed symbol with exactly this name, or nullptr.  With duplicate
         /// definitions, the one in the member with the greatest file name.
         [[nodiscard]] const Symbol* find(std::string_view name) const;
-        [[nodiscard]] Symbol* find(std::string_view name);
         /// The member holding find(name), or nullptr.
         [[nodiscard]] const symbolLibraryDirectory::Member* memberOf(std::string_view name) const;
-        [[nodiscard]] symbolLibraryDirectory::Member* memberOf(std::string_view name);
         /// The name of every typed symbol in every member, sorted, each once.
         [[nodiscard]] std::vector<std::string> symbolNames() const;
 
-        /// Add a new symbol, in a new member named
-        /// symbolLibraryMemberFileName(symbol.lib_id) holding only it.  Fails
-        /// with ErrorCode::DuplicateEntry when the library already defines the
-        /// name, or when a member or failure already has that file name (the
-        /// mapping is not reversible, so an unrelated member could otherwise be
-        /// replaced), and with ErrorCode::InvalidFileName when the name cannot be
-        /// stored as a file name.
-        [[nodiscard]] Result<void> addSymbol(Symbol symbol);
-        /// Remove the definition find(name) returns, if any, and return whether
-        /// there was one.  A member left with other symbols stays, and writing
-        /// rewrites it.  A member left with nothing but comments is removed too,
-        /// and its file name recorded in `removedMembers`, so that writing
-        /// deletes its file.  Removing the last symbol of a member that also
-        /// holds kept material (unknown forms, or symbols kept verbatim) fails
-        /// with ErrorCode::InvalidArgument and changes nothing: that material
-        /// could be kept neither by deleting the file nor by keeping it
-        /// unchanged.
-        [[nodiscard]] Result<bool> removeSymbol(std::string_view name);
+        /// The identifier of each element of `members`, by index.
+        [[nodiscard]] const std::vector<ItemId>& memberIds() const { return idsOf(&symbolLibraryDirectory::Content::members); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOfMember(ItemId id) const { return indexIn(&symbolLibraryDirectory::Content::members, id); }
+
+        [[nodiscard]] const symbolLibraryDirectory::Member* findMember(ItemId id) const { return findIn(&symbolLibraryDirectory::Content::members, id); }
+
+        /// The identifier of each element of `failures`, by index.
+        [[nodiscard]] const std::vector<ItemId>& failureIds() const { return idsOf(&symbolLibraryDirectory::Content::failures); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOfFailure(ItemId id) const { return indexIn(&symbolLibraryDirectory::Content::failures, id); }
+
+        [[nodiscard]] const symbolLibraryDirectory::MemberFailure* findFailure(ItemId id) const { return findIn(&symbolLibraryDirectory::Content::failures, id); }
+
+        /// The identifier of each element of `removedMembers`, by index.
+        [[nodiscard]] const std::vector<ItemId>& removedMemberIds() const { return idsOf(&symbolLibraryDirectory::Content::removedMembers); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOfRemovedMember(ItemId id) const { return indexIn(&symbolLibraryDirectory::Content::removedMembers, id); }
+
+        [[nodiscard]] const std::string* findRemovedMember(ItemId id) const { return findIn(&symbolLibraryDirectory::Content::removedMembers, id); }
 
         // --- reading and writing --------------------------------------------------
         //
@@ -174,8 +190,9 @@ namespace kicad {
         /// write is serialized, and every existing file it would replace is checked
         /// for a newer format version (refused unless options allow the downgrade),
         /// before any file is changed.  The library-wide checks cover every member,
-        /// written or not.  The model is not updated: a member written once is
+        /// written or not.  The members are not updated: a member written once is
         /// written again by the next save unless the directory is read afresh.
+        /// Only the directory documentModificationState compares with changes.
         [[nodiscard]] Result<void> write(const std::filesystem::path& directory, const WriteOptions& options = {}) const;
 
         /// Every problem strict writing would report for this library: each
@@ -194,15 +211,63 @@ namespace kicad {
         [[nodiscard]] Result<SymbolLibrary> pack() const;
 
         friend bool operator==(const SymbolLibraryDirectory&, const SymbolLibraryDirectory&) = default;
+    };
 
-    private:
-        explicit SymbolLibraryDirectory(detail::Blank) {}
+    /// Changes a SymbolLibraryDirectory within Document::transaction, recording each change.
+    /// List operations fail with ErrorCode::InvalidArgument when no element has
+    /// the identifier given, or an index is out of range.
+    template <>
+    class Mutable<SymbolLibraryDirectory> : public detail::MutableBase<SymbolLibraryDirectory> {
+    public:
+        using MutableBase::MutableBase;
 
-        std::vector<symbolLibraryDirectory::Member> _members;
-        std::vector<symbolLibraryDirectory::MemberFailure> _failures;
-        std::vector<std::string> _removedMembers;
+        /// Add a new symbol, in a new member named
+        /// symbolLibraryMemberFileName(symbol.lib_id) holding only it.  Fails
+        /// with ErrorCode::DuplicateEntry when the library already defines the
+        /// name, or when a member or failure already has that file name (the
+        /// mapping is not reversible, so an unrelated member could otherwise be
+        /// replaced), and with ErrorCode::InvalidFileName when the name cannot be
+        /// stored as a file name.
+        [[nodiscard]] Result<void> addSymbol(Symbol symbol);
 
-        friend struct detail::DocumentAccess;
+        /// Remove the definition SymbolLibraryDirectory::find(name) returns, if any, and return whether
+        /// there was one.  A member left with other symbols stays, and writing
+        /// rewrites it.  A member left with nothing but comments is removed too,
+        /// and its file name recorded in `removedMembers`, so that writing
+        /// deletes its file.  Removing the last symbol of a member that also
+        /// holds kept material (unknown forms, or symbols kept verbatim) fails
+        /// with ErrorCode::InvalidArgument and changes nothing: that material
+        /// could be kept neither by deleting the file nor by keeping it
+        /// unchanged.
+        [[nodiscard]] Result<bool> removeSymbol(std::string_view name);
+
+        void setMembers(std::vector<symbolLibraryDirectory::Member> value) { set(&symbolLibraryDirectory::Content::members, std::move(value)); }
+        void setFailures(std::vector<symbolLibraryDirectory::MemberFailure> value) { set(&symbolLibraryDirectory::Content::failures, std::move(value)); }
+        void setRemovedMembers(std::vector<std::string> value) { set(&symbolLibraryDirectory::Content::removedMembers, std::move(value)); }
+
+        /// Append to `members`, returning the new element's identifier.
+        ItemId addMember(symbolLibraryDirectory::Member value) { return add(&symbolLibraryDirectory::Content::members, std::move(value)); }
+        /// Insert into `members` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertMember(std::size_t index, symbolLibraryDirectory::Member value) { return insert(&symbolLibraryDirectory::Content::members, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeMember(ItemId id) { return remove(&symbolLibraryDirectory::Content::members, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceMember(ItemId id, symbolLibraryDirectory::Member value) { return replace(&symbolLibraryDirectory::Content::members, id, std::move(value)); }
+
+        /// Append to `failures`, returning the new element's identifier.
+        ItemId addFailure(symbolLibraryDirectory::MemberFailure value) { return add(&symbolLibraryDirectory::Content::failures, std::move(value)); }
+        /// Insert into `failures` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertFailure(std::size_t index, symbolLibraryDirectory::MemberFailure value) { return insert(&symbolLibraryDirectory::Content::failures, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeFailure(ItemId id) { return remove(&symbolLibraryDirectory::Content::failures, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceFailure(ItemId id, symbolLibraryDirectory::MemberFailure value) { return replace(&symbolLibraryDirectory::Content::failures, id, std::move(value)); }
+
+        /// Append to `removedMembers`, returning the new element's identifier.
+        ItemId addRemovedMember(std::string value) { return add(&symbolLibraryDirectory::Content::removedMembers, std::move(value)); }
+        /// Insert into `removedMembers` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertRemovedMember(std::size_t index, std::string value) { return insert(&symbolLibraryDirectory::Content::removedMembers, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeRemovedMember(ItemId id) { return remove(&symbolLibraryDirectory::Content::removedMembers, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceRemovedMember(ItemId id, std::string value) { return replace(&symbolLibraryDirectory::Content::removedMembers, id, std::move(value)); }
     };
 
     using SymbolLibraryDirectoryPtr = std::shared_ptr<SymbolLibraryDirectory>;

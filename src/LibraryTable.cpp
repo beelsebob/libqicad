@@ -100,7 +100,7 @@ namespace kicad {
         return !nickname.empty() && nickname.find(':') == std::string_view::npos;
     }
 
-    LibraryTable::LibraryTable(libraryTable::Kind kind) : _kind(kind), _version(libraryTable::versions::current) {}
+    LibraryTable::LibraryTable(libraryTable::Kind kind) : Document(libraryTable::Content{.kind = kind, .version = libraryTable::versions::current}) {}
 
     const libraryTable::Row* LibraryTable::find(std::string_view nickname) const {
         const auto it = std::ranges::find_if(rows().rbegin(), rows().rend(), [&](const libraryTable::Row& row) { return row.name == nickname; });
@@ -378,9 +378,9 @@ namespace kicad {
             TableParser(std::string_view text, libraryTable::Kind kind) : _lexer(text), _kind(kind) {}
 
             /// The table, with each row's position.
-            Result<std::pair<LibraryTable, std::vector<Position>>> run() {
-                auto table = detail::blank<LibraryTable>();
-                table.setKind(_kind);
+            Result<std::pair<libraryTable::Content, std::vector<Position>>> run() {
+                libraryTable::Content table;
+                table.kind = _kind;
                 std::vector<Position> positions;
                 auto open = expectOpen("the table must begin with (" + std::string(libraryTable::rootRecord(_kind)));
                 if (!open) {
@@ -418,7 +418,7 @@ namespace kicad {
                         return std::unexpected(head.error());
                     }
                     if (head->text == "version") {
-                        if (versionSeen || !table.rows().empty()) {
+                        if (versionSeen || !table.rows.empty()) {
                             return std::unexpected(
                                 syntaxError(head->position, versionSeen ? "the version is given more than once" : "the version must precede the rows"));
                         }
@@ -427,14 +427,14 @@ namespace kicad {
                         if (!value) {
                             return std::unexpected(value.error());
                         }
-                        table.version() = parseVersion(*value);
+                        table.version = parseVersion(*value);
                     } else if (head->text == "lib") {
                         positions.push_back(token->position);
                         auto row = parseRow(token->position);
                         if (!row) {
                             return std::unexpected(row.error());
                         }
-                        table.rows().push_back(std::move(*row));
+                        table.rows.push_back(std::move(*row));
                     } else {
                         return std::unexpected(syntaxError(head->position, "unknown table member (" + head->text + " ...)"));
                     }
@@ -622,7 +622,8 @@ namespace kicad {
         if (!parsed) {
             return std::unexpected(parsed.error());
         }
-        auto& [table, positions] = *parsed;
+        auto& [content, positions] = *parsed;
+        LibraryTable table(std::move(content));
         auto problems = rowProblems(table, [&](std::size_t i) { return location(positions[i]); });
         if (!problems.empty() && options.validation == Validation::Strict) {
             return std::unexpected(std::move(problems.front()));
@@ -647,6 +648,7 @@ namespace kicad {
         if (!result) {
             return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
         }
+        result->value.markSaved();
         return result;
     }
 
@@ -788,7 +790,11 @@ namespace kicad {
         const std::string written = detail::layout::preservingText(
             path, std::move(*text), options, detail::layout::libraryTableSyntax(),
             detail::layout::lenientReader([kind = table.kind()](std::string_view t, const ReadOptions& o) { return LibraryTable::parse(t, kind, o); }));
-        return detail::writeFileAtomically(path, written);
+        auto saved = detail::writeFileAtomically(path, written);
+        if (saved) {
+            markSaved();
+        }
+        return saved;
     }
 
     std::vector<Error> LibraryTable::validate() const {

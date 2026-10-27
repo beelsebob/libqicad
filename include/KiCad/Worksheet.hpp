@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "KiCad/Common.hpp"
+#include "KiCad/Document.hpp"
 #include "KiCad/Unrecognized.hpp"
 #include "KiCad/Worksheet/Coordinate.hpp"
 #include "KiCad/Worksheet/GeometryItem.hpp"
@@ -43,9 +44,33 @@
 
 namespace kicad {
 
+    namespace worksheet {
+
+        /// The content of a Worksheet: a plain value, which readers fill and other
+        /// documents embed.
+        struct Content {
+            /// The root it was read from (always written as `kicad_wks`).
+            worksheet::Root root = worksheet::Root::KicadWorksheet;
+            /// The declared version (0 for `page_layout`); always written as
+            /// worksheet::versions::current.
+            std::int64_t version = worksheet::versions::current;
+            /// The producer recorded in the file read.  A writer must identify
+            /// itself, so Generator::currentLibKiCadRw is always written.
+            std::optional<Generator> generator;
+            worksheet::Setup setup;
+            std::vector<worksheet::Item> items;
+
+            friend bool operator==(const Content&, const Content&) = default;
+        };
+
+    }  // namespace worksheet
+
     /// A whole `.kicad_wks` document.
-    class Worksheet {
+    class Worksheet : public Document<Worksheet, worksheet::Content> {
     public:
+        /// A document holding `content`, with no undo history and no file.
+        explicit Worksheet(worksheet::Content content) : Document(std::move(content)) {}
+
         /// An empty worksheet with the default setup.
         /// A new, empty worksheet with the default setup, naming this library as
         /// its generator.
@@ -61,39 +86,26 @@ namespace kicad {
         ~Worksheet() = default;
 
         /// The root it was read from (always written as `kicad_wks`).
-        [[nodiscard]] worksheet::Root root() const noexcept { return _root; }
-
-        [[nodiscard]] worksheet::Root& root() noexcept { return _root; }
-
-        void setRoot(worksheet::Root value) noexcept { _root = value; }
+        [[nodiscard]] const worksheet::Root& root() const noexcept { return content().root; }
 
         /// The declared version (0 for `page_layout`); always written as
         /// worksheet::versions::current.
-        [[nodiscard]] std::int64_t version() const noexcept { return _version; }
-
-        [[nodiscard]] std::int64_t& version() noexcept { return _version; }
-
-        void setVersion(std::int64_t value) noexcept { _version = value; }
+        [[nodiscard]] std::int64_t version() const noexcept { return content().version; }
 
         /// The producer recorded in the file read.  A writer must identify
         /// itself, so Generator::currentLibKiCadRw is always written.
-        [[nodiscard]] const std::optional<Generator>& generator() const noexcept { return _generator; }
+        [[nodiscard]] const std::optional<Generator>& generator() const noexcept { return content().generator; }
 
-        [[nodiscard]] std::optional<Generator>& generator() noexcept { return _generator; }
+        [[nodiscard]] const worksheet::Setup& setup() const noexcept { return content().setup; }
 
-        void setGenerator(std::optional<Generator> value) { _generator = std::move(value); }
+        [[nodiscard]] const std::vector<worksheet::Item>& items() const noexcept { return content().items; }
 
-        [[nodiscard]] const worksheet::Setup& setup() const noexcept { return _setup; }
+        /// The identifier of each element of `items`, by index.
+        [[nodiscard]] const std::vector<ItemId>& itemIds() const { return idsOf(&worksheet::Content::items); }
 
-        [[nodiscard]] worksheet::Setup& setup() noexcept { return _setup; }
+        [[nodiscard]] std::optional<std::size_t> indexOf(ItemId id) const { return indexIn(&worksheet::Content::items, id); }
 
-        void setSetup(worksheet::Setup value) { _setup = std::move(value); }
-
-        [[nodiscard]] const std::vector<worksheet::Item>& items() const noexcept { return _items; }
-
-        [[nodiscard]] std::vector<worksheet::Item>& items() noexcept { return _items; }
-
-        void setItems(std::vector<worksheet::Item> value) { _items = std::move(value); }
+        [[nodiscard]] const worksheet::Item* find(ItemId id) const { return findIn(&worksheet::Content::items, id); }
 
         // --- reading and writing --------------------------------------------------
         //
@@ -136,17 +148,29 @@ namespace kicad {
         [[nodiscard]] std::vector<Error> validate() const;
 
         friend bool operator==(const Worksheet&, const Worksheet&) = default;
+    };
 
-    private:
-        explicit Worksheet(detail::Blank) {}
+    /// Changes a Worksheet within Document::transaction, recording each change.
+    /// List operations fail with ErrorCode::InvalidArgument when no element has
+    /// the identifier given, or an index is out of range.
+    template <>
+    class Mutable<Worksheet> : public detail::MutableBase<Worksheet> {
+    public:
+        using MutableBase::MutableBase;
 
-        worksheet::Root _root = worksheet::Root::KicadWorksheet;
-        std::int64_t _version = worksheet::versions::current;
-        std::optional<Generator> _generator;
-        worksheet::Setup _setup;
-        std::vector<worksheet::Item> _items;
+        void setRoot(worksheet::Root value) { set(&worksheet::Content::root, std::move(value)); }
+        void setVersion(std::int64_t value) { set(&worksheet::Content::version, std::move(value)); }
+        void setGenerator(std::optional<Generator> value) { set(&worksheet::Content::generator, std::move(value)); }
+        void setSetup(worksheet::Setup value) { set(&worksheet::Content::setup, std::move(value)); }
+        void setItems(std::vector<worksheet::Item> value) { set(&worksheet::Content::items, std::move(value)); }
 
-        friend struct detail::DocumentAccess;
+        /// Append to `items`, returning the new element's identifier.
+        ItemId addItem(worksheet::Item value) { return add(&worksheet::Content::items, std::move(value)); }
+        /// Insert into `items` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertItem(std::size_t index, worksheet::Item value) { return insert(&worksheet::Content::items, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeItem(ItemId id) { return remove(&worksheet::Content::items, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceItem(ItemId id, worksheet::Item value) { return replace(&worksheet::Content::items, id, std::move(value)); }
     };
 
     using WorksheetPtr = std::shared_ptr<Worksheet>;

@@ -33,7 +33,7 @@ namespace kicad::detail::sch {
     };
 
     /// Bind a `(kicad_sch ...)` tree.  Returns std::nullopt only after reporting.
-    std::optional<Schematic> bindSchematic(Ctx& ctx, const sexpr::List& root);
+    std::optional<schematic::Content> bindSchematic(Ctx& ctx, const sexpr::List& root);
 
     /// Encode a schematic as a `(kicad_sch ...)` tree declaring `version`.
     /// Values that cannot be written fail; `violations` receives writer-policy
@@ -46,7 +46,7 @@ namespace kicad::detail::sch {
 
     /// Bind a `(kicad_symbol_lib ...)` tree; `ctx.library` must be set.  Returns
     /// std::nullopt only after reporting.
-    std::optional<SymbolLibrary> bindSymbolLibrary(Ctx& ctx, const sexpr::List& root);
+    std::optional<symbolLibrary::Content> bindSymbolLibrary(Ctx& ctx, const sexpr::List& root);
 
     /// Encode a symbol library as a `(kicad_symbol_lib ...)` tree declaring
     /// `version`.  Values that cannot be written fail; `violations` receives

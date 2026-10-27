@@ -377,12 +377,12 @@ TEST_CASE("jobset: a new jobset is written canonically") {
     kicad::jobset::Job drc = kicad::jobset::makeJob("pcb_drc");
     drc.settings["output_filename"] = "drc.rpt";
     const kicad::Uuid drcId = drc.id;
-    jobset.jobs().emplace_back(std::move(drc));
-    jobset.jobs().emplace_back(kicad::jobset::makeJob("sch_erc"));
+    REQUIRE_OK(jobset.transaction("Edit", [&](auto& m) { m.addJob(std::move(drc)); }));
+    REQUIRE_OK(jobset.transaction("Edit", [&](auto& m) { m.addJob(kicad::jobset::makeJob("sch_erc")); }));
     kicad::jobset::Output archive = kicad::jobset::makeOutput(kicad::jobset::OutputType::Archive, "fab.zip");
     archive.only = {drcId};
-    jobset.outputs().emplace_back(std::move(archive));
-    jobset.outputs().emplace_back(kicad::jobset::makeOutput(kicad::jobset::OutputType::Folder, "out"));
+    REQUIRE_OK(jobset.transaction("Edit", [&](auto& m) { m.addOutput(std::move(archive)); }));
+    REQUIRE_OK(jobset.transaction("Edit", [&](auto& m) { m.addOutput(kicad::jobset::makeOutput(kicad::jobset::OutputType::Folder, "out")); }));
 
     const auto document = jobset.toJson();
     REQUIRE_OK(document);
@@ -414,7 +414,11 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
     REQUIRE_OK(base);
 
     kicad::Jobset upper{*base};
-    std::get<kicad::jobset::Job>(upper.jobs()[0]).id = kicad::Uuid("11111111-1111-4111-8111-11111111111A");
+    {
+        auto changed = upper.jobs()[0];
+        std::get<kicad::jobset::Job>(changed).id = kicad::Uuid("11111111-1111-4111-8111-11111111111A");
+        REQUIRE_OK(upper.transaction("Edit", [&](auto& m) { return m.replaceJob(upper.jobIds()[0], changed); }));
+    }
     const auto refused = upper.serialize();
     REQUIRE(!refused);
     CHECK(refused.error().code == ErrorCode::InvalidValue);
@@ -422,7 +426,11 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
     CHECK(upper.serialize(kicad::WriteOptions{.validation = Validation::Lenient}).has_value());
 
     kicad::Jobset repeated{*base};
-    std::get<kicad::jobset::Output>(repeated.outputs()[0]).only = {kicad::Uuid(std::string(jobB)), kicad::Uuid(std::string(jobB))};
+    {
+        auto changed = repeated.outputs()[0];
+        std::get<kicad::jobset::Output>(changed).only = {kicad::Uuid(std::string(jobB)), kicad::Uuid(std::string(jobB))};
+        REQUIRE_OK(repeated.transaction("Edit", [&](auto& m) { return m.replaceOutput(repeated.outputIds()[0], changed); }));
+    }
     const auto twice = repeated.serialize();
     REQUIRE(!twice);
     CHECK(twice.error().code == ErrorCode::DuplicateEntry);
@@ -430,18 +438,34 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
     CHECK_EQ(repeated.validate().size(), 1U);
 
     kicad::Jobset duplicate{*base};
-    std::get<kicad::jobset::Job>(duplicate.jobs()[1]).id = kicad::Uuid(std::string(jobA));
+    {
+        auto changed = duplicate.jobs()[1];
+        std::get<kicad::jobset::Job>(changed).id = kicad::Uuid(std::string(jobA));
+        REQUIRE_OK(duplicate.transaction("Edit", [&](auto& m) { return m.replaceJob(duplicate.jobIds()[1], changed); }));
+    }
     const auto same = duplicate.serialize();
     REQUIRE(!same);
     CHECK(same.error().code == ErrorCode::DuplicateEntry);
 
     // Empty ids, types and output paths; a format on a folder.
     kicad::Jobset empty{*base};
-    std::get<kicad::jobset::Job>(empty.jobs()[0]).id = kicad::Uuid();
-    std::get<kicad::jobset::Job>(empty.jobs()[1]).type.clear();
-    auto& output = std::get<kicad::jobset::Output>(empty.outputs()[0]);
-    output.outputPath = "";
-    output.format = "zip";
+    {
+        auto changed = empty.jobs()[0];
+        std::get<kicad::jobset::Job>(changed).id = kicad::Uuid();
+        REQUIRE_OK(empty.transaction("Edit", [&](auto& m) { return m.replaceJob(empty.jobIds()[0], changed); }));
+    }
+    {
+        auto changed = empty.jobs()[1];
+        std::get<kicad::jobset::Job>(changed).type.clear();
+        REQUIRE_OK(empty.transaction("Edit", [&](auto& m) { return m.replaceJob(empty.jobIds()[1], changed); }));
+    }
+    {
+        auto changed = empty.outputs()[0];
+        auto& output = std::get<kicad::jobset::Output>(changed);
+        output.outputPath = "";
+        output.format = "zip";
+        REQUIRE_OK(empty.transaction("Edit", [&](auto& m) { return m.replaceOutput(empty.outputIds()[0], changed); }));
+    }
     const auto empties = empty.validate();
     REQUIRE(empties.size() == 4U);
     CHECK(empties[0].message.starts_with("/jobs/0/id"));
@@ -453,17 +477,25 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
 
     // Dangling selections and any archive format are written.
     kicad::Jobset dangling{*base};
-    auto& archive = std::get<kicad::jobset::Output>(dangling.outputs()[0]);
-    archive.type = kicad::jobset::OutputType::Archive;
-    archive.format = "7z";
-    archive.only = {kicad::Uuid("00000000-0000-4000-8000-000000000000")};
+    {
+        auto changed = dangling.outputs()[0];
+        auto& archive = std::get<kicad::jobset::Output>(changed);
+        archive.type = kicad::jobset::OutputType::Archive;
+        archive.format = "7z";
+        archive.only = {kicad::Uuid("00000000-0000-4000-8000-000000000000")};
+        REQUIRE_OK(dangling.transaction("Edit", [&](auto& m) { return m.replaceOutput(dangling.outputIds()[0], changed); }));
+    }
     const auto written = dangling.toJson();
     REQUIRE_OK(written);
     CHECK(((*written)["outputs"][0]["only"] == Json::array({"00000000-0000-4000-8000-000000000000"})));
     CHECK(((*written)["outputs"][0]["settings"]["format"] == "7z"));
 
     kicad::Jobset settings{*base};
-    std::get<kicad::jobset::Job>(settings.jobs()[0]).settings = "none";
+    {
+        auto changed = settings.jobs()[0];
+        std::get<kicad::jobset::Job>(changed).settings = "none";
+        REQUIRE_OK(settings.transaction("Edit", [&](auto& m) { return m.replaceJob(settings.jobIds()[0], changed); }));
+    }
     const auto bad = settings.serialize(kicad::WriteOptions{.validation = Validation::Lenient});
     REQUIRE(!bad);
     CHECK(bad.error().code == ErrorCode::TypeMismatch);

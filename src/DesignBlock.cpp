@@ -332,7 +332,7 @@ namespace kicad {
             }
             if (member.hasMetadata) {
                 if (auto metadata = readMetadataFile(member.metadataPath(), options)) {
-                    item.block.metadata() = std::move(metadata->value);
+                    item.block.metadata = std::move(metadata->value);
                     result.diagnostics.insert(result.diagnostics.end(), std::make_move_iterator(metadata->diagnostics.begin()),
                                               std::make_move_iterator(metadata->diagnostics.end()));
                 } else if (!problem(designBlock::Part::Metadata, metadata.error())) {
@@ -342,7 +342,7 @@ namespace kicad {
             if (parts.schematic && member.hasSchematic) {
                 const fs::path path = member.schematicPath();
                 if (auto schematic = Schematic::read(path, options)) {
-                    item.block.schematic() = std::move(schematic->value);
+                    item.block.schematic = schematic->value.content();
                     takeDiagnostics(path, schematic->diagnostics);
                 } else if (!problem(designBlock::Part::Schematic, schematic.error())) {
                     return std::unexpected(schematic.error());
@@ -351,7 +351,7 @@ namespace kicad {
             if (parts.board && member.hasBoard) {
                 const fs::path path = member.boardPath();
                 if (auto board = Board::read(path, options)) {
-                    item.block.board() = std::move(board->value);
+                    item.block.board = board->value.content();
                     takeDiagnostics(path, board->diagnostics);
                 } else if (!problem(designBlock::Part::Board, board.error())) {
                     return std::unexpected(board.error());
@@ -395,14 +395,14 @@ namespace kicad {
         Result<BlockFiles> serializeBlock(const fs::path& target, std::string_view name, const DesignBlock& block, const WriteOptions& options) {
             BlockFiles files;
             if (block.schematic()) {
-                auto text = block.schematic()->serialize(options);
+                auto text = Schematic(*block.schematic()).serialize(options);
                 if (!text) {
                     return std::unexpected(prefixed(blockFile(target, name, schematicExtension), text.error()));
                 }
                 files.schematic = std::move(*text);
             }
             if (block.board()) {
-                auto text = block.board()->serialize(options);
+                auto text = Board(*block.board()).serialize(options);
                 if (!text) {
                     return std::unexpected(prefixed(blockFile(target, name, boardExtension), text.error()));
                 }
@@ -571,11 +571,6 @@ namespace kicad {
         return it == items().end() ? nullptr : &*it;
     }
 
-    designBlockLibrary::Item* DesignBlockLibrary::find(std::string_view name) {
-        const auto it = std::ranges::find(items(), name, &designBlockLibrary::Item::name);
-        return it == items().end() ? nullptr : &*it;
-    }
-
     // --- metadata --------------------------------------------------------------------
 
     Result<ReadResult<designBlock::Metadata>> designBlock::Metadata::parse(std::string_view text, const ReadOptions& options) {
@@ -691,10 +686,10 @@ namespace kicad {
         }
         add("metadata", block.metadata().validate());
         if (block.schematic()) {
-            add("schematic payload", block.schematic()->validate());
+            add("schematic payload", Schematic(*block.schematic()).validate());
         }
         if (block.board()) {
-            add("board payload", block.board()->validate());
+            add("board payload", Board(*block.board()).validate());
         }
         return problems;
     }
@@ -756,6 +751,7 @@ namespace kicad {
             return std::unexpected(members.error());
         }
         ReadResult<DesignBlockLibrary> result;
+        designBlockLibrary::Content content;
         for (auto& member : *members) {
             std::string name = member.name;
             fs::path path = member.path;
@@ -764,20 +760,20 @@ namespace kicad {
                 if (options.validation == Validation::Strict) {
                     return std::unexpected(read.error());
                 }
-                result.value.failures().push_back(designBlockLibrary::Failure{std::move(name), std::move(path), read.error()});
+                content.failures.push_back(designBlockLibrary::Failure{std::move(name), std::move(path), read.error()});
                 continue;
             }
             result.diagnostics.insert(result.diagnostics.end(), std::make_move_iterator(read->diagnostics.begin()),
                                       std::make_move_iterator(read->diagnostics.end()));
-            result.value.items().push_back(std::move(read->value));
+            content.items.push_back(std::move(read->value));
         }
         // A portability warning only, in both modes: the names remain distinct
         // blocks.
         std::map<std::u32string, std::vector<std::string>> byKey;
-        for (const auto& item : result.value.items()) {
+        for (const auto& item : content.items) {
             byKey[portabilityKey(item.name)].push_back(item.name);
         }
-        for (const auto& failure : result.value.failures()) {
+        for (const auto& failure : content.failures) {
             byKey[portabilityKey(failure.name)].push_back(failure.name);
         }
         for (auto& [key, names] : byKey) {
@@ -785,11 +781,13 @@ namespace kicad {
                 continue;
             }
             std::ranges::sort(names);
-            result.value.portabilityWarnings().push_back(Error{
+            content.portabilityWarnings.push_back(Error{
                 ErrorCode::DuplicateEntry, quoted(directory) + ": design block names " + joinNames(names) +
                                                " differ only in case or Unicode normalization; the library is "
                                                "not portable to every host filesystem"});
         }
+        result.value = DesignBlockLibrary(std::move(content));
+        result.value.markSaved();
         return result;
     }
 
@@ -853,13 +851,19 @@ namespace kicad {
         }
         std::error_code ec;
         const auto status = fs::symlink_status(target, ec);
+        Result<void> written;
         if (status.type() == fs::file_type::not_found) {
-            return createBlock(target, name, *files);
-        }
-        if (!fs::is_directory(target, ec)) {
+            written = createBlock(target, name, *files);
+        } else if (!fs::is_directory(target, ec)) {
             return std::unexpected(Error{ErrorCode::IoError, quoted(target) + ": exists and is not a directory"});
+        } else {
+            written = updateBlock(target, name, std::move(*files), options);
         }
-        return updateBlock(target, name, std::move(*files), options);
+        if (written) {
+            // The parts a read takes are those this block holds.
+            markSaved();
+        }
+        return written;
     }
 
     Result<void> DesignBlockLibrary::deleteItem(const fs::path& directory, std::string_view name, bool removeUnrelated) {

@@ -179,10 +179,14 @@ TEST_CASE("validation: lenient mode reports duplicate keys") {
 TEST_CASE("validation: writer rejects invalid models") {
     {
         kicad::Project p;
-        p.netSettings() = kicad::project::NetSettings{};
-        p.netSettings()->classes = std::vector<kicad::project::NetClass>(2);
-        p.netSettings()->classes.at(0).name = "Default";
-        p.netSettings()->classes.at(1).name = "Default";
+        REQUIRE_OK(p.transaction("Edit", [&](auto& m) { m.setNetSettings(kicad::project::NetSettings{}); }));
+        {
+            auto changed = *p.netSettings();
+            changed.classes = std::vector<kicad::project::NetClass>(2);
+            changed.classes.at(0).name = "Default";
+            changed.classes.at(1).name = "Default";
+            REQUIRE_OK(p.transaction("Edit", [&](auto& m) { m.setNetSettings(changed); }));
+        }
         const auto r = p.serialize();
         REQUIRE(!r);
         CHECK(r.error().code == kicad::ErrorCode::DuplicateEntry);
@@ -191,9 +195,13 @@ TEST_CASE("validation: writer rejects invalid models") {
     }
     {
         kicad::Project p;
-        p.boardSettings() = kicad::project::BoardSettings{};
-        p.boardSettings()->viewports = std::vector<kicad::project::Viewport>(1);
-        p.boardSettings()->viewports.at(0).x = std::numeric_limits<double>::quiet_NaN();
+        REQUIRE_OK(p.transaction("Edit", [&](auto& m) { m.setBoardSettings(kicad::project::BoardSettings{}); }));
+        {
+            auto changed = *p.boardSettings();
+            changed.viewports = std::vector<kicad::project::Viewport>(1);
+            changed.viewports.at(0).x = std::numeric_limits<double>::quiet_NaN();
+            REQUIRE_OK(p.transaction("Edit", [&](auto& m) { m.setBoardSettings(changed); }));
+        }
         // Non-finite numbers cannot be written even leniently.
         const auto r = p.serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient});
         REQUIRE(!r);
@@ -202,7 +210,7 @@ TEST_CASE("validation: writer rejects invalid models") {
     }
     {
         kicad::Project p;
-        p.textVariables() = kicad::StringMap{{"A", std::string("\xC3\x28")}};
+        REQUIRE_OK(p.transaction("Edit", [&](auto& m) { m.setTextVariables(kicad::StringMap{{"A", std::string("\xC3\x28")}}); }));
         const auto r = p.serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient});
         REQUIRE(!r);
         CHECK(r.error().code == kicad::ErrorCode::InvalidEncoding);
@@ -213,26 +221,46 @@ TEST_CASE("validation: writer rejects invalid models") {
         kicad::project::ComponentClassCondition c;
         c.kind = kicad::project::ConditionKind::Side;
         a.conditions = std::vector{c, c};
-        p.componentClassSettings() = kicad::project::ComponentClassSettings{};
-        p.componentClassSettings()->assignments = std::vector{a};
+        REQUIRE_OK(p.transaction("Edit", [&](auto& m) { m.setComponentClassSettings(kicad::project::ComponentClassSettings{}); }));
+        {
+            auto changed = *p.componentClassSettings();
+            changed.assignments = std::vector{a};
+            REQUIRE_OK(p.transaction("Edit", [&](auto& m) { m.setComponentClassSettings(changed); }));
+        }
         const auto r = p.serialize();
         REQUIRE(!r);
         CHECK(r.error().code == kicad::ErrorCode::DuplicateEntry);
     }
     {
         kicad::Project p;
-        p.netSettings() = kicad::project::NetSettings{};
-        p.netSettings()->extra = kicad::Json::array();
+        REQUIRE_OK(p.transaction("Edit", [&](auto& m) { m.setNetSettings(kicad::project::NetSettings{}); }));
+        {
+            auto changed = *p.netSettings();
+            changed.extra = kicad::Json::array();
+            REQUIRE_OK(p.transaction("Edit", [&](auto& m) { m.setNetSettings(changed); }));
+        }
         const auto r = p.serialize();
         REQUIRE(!r);
         CHECK(r.error().code == kicad::ErrorCode::TypeMismatch);
     }
     {
         kicad::Project p;
-        p.boardSettings() = kicad::project::BoardSettings{};
-        p.boardSettings()->designSettings = kicad::project::DesignSettings{};
-        p.boardSettings()->designSettings->rules = kicad::project::DesignRules{};
-        p.boardSettings()->designSettings->rules->minLimits["clearance"] = 0.1;
+        REQUIRE_OK(p.transaction("Edit", [&](auto& m) { m.setBoardSettings(kicad::project::BoardSettings{}); }));
+        {
+            auto changed = *p.boardSettings();
+            changed.designSettings = kicad::project::DesignSettings{};
+            REQUIRE_OK(p.transaction("Edit", [&](auto& m) { m.setBoardSettings(changed); }));
+        }
+        {
+            auto changed = *p.boardSettings();
+            changed.designSettings->rules = kicad::project::DesignRules{};
+            REQUIRE_OK(p.transaction("Edit", [&](auto& m) { m.setBoardSettings(changed); }));
+        }
+        {
+            auto changed = *p.boardSettings();
+            changed.designSettings->rules->minLimits["clearance"] = 0.1;
+            REQUIRE_OK(p.transaction("Edit", [&](auto& m) { m.setBoardSettings(changed); }));
+        }
         const auto r = p.serialize();
         REQUIRE(!r);
         CHECK(r.error().code == kicad::ErrorCode::InvalidValue);

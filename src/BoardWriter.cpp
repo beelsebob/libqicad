@@ -437,8 +437,8 @@ namespace kicad::detail::pcb {
             /// outlines board coordinates.  Records a failure when that is not
             /// possible.
             board::FootprintInstance legacyFrame(board::FootprintInstance instance) {
-                Footprint& f = instance.footprint;
-                const std::string what = "footprint \"" + f.libraryId() + "\"";
+                board::FootprintContent& f = instance.footprint;
+                const std::string what = "footprint \"" + f.libraryId + "\"";
                 // Text boxes kept in the legacy frame of the placement they were read
                 // with stay valid only under that same placement.
                 const bool keptFrame = instance.unresolvedFrame.has_value();
@@ -487,7 +487,7 @@ namespace kicad::detail::pcb {
                         a.text.placement.angle = angle == Angled::degrees(0.0) ? std::optional<Angled>{} : std::optional<Angled>{angle};
                     }
                 };
-                for (auto& item : f.items()) {
+                for (auto& item : f.items) {
                     if (auto* text = std::get_if<board::FootprintText>(&item)) {
                         absolute(text->attributes);
                     } else if (auto* property = std::get_if<board::FootprintProperty>(&item)) {
@@ -523,18 +523,18 @@ namespace kicad::detail::pcb {
             /// (in a board, the board version governs and none is written).
             List footprint(const board::FootprintInstance& source, bool standalone) {
                 const board::FootprintInstance instance = legacyFrame(source);
-                const Footprint& f = instance.footprint;
-                if (const auto colon = f.libraryId().find(':'); colon != std::string::npos && f.libraryId().find(':', colon + 1) != std::string::npos) {
-                    fail(ErrorCode::InvalidValue, "footprint \"" + f.libraryId() +
+                const board::FootprintContent& f = instance.footprint;
+                if (const auto colon = f.libraryId.find(':'); colon != std::string::npos && f.libraryId.find(':', colon + 1) != std::string::npos) {
+                    fail(ErrorCode::InvalidValue, "footprint \"" + f.libraryId +
                                                       "\": the first colon separates the library from the item name, "
                                                       "which cannot contain one");
                 }
                 List l("footprint");
-                l.string(f.libraryId());
+                l.string(f.libraryId);
                 if (standalone) {
-                    optInteger(l, "version", f.version());
+                    optInteger(l, "version", f.version);
                 }
-                generator(l, f.generator());
+                generator(l, f.generator);
                 optString(l, "layer", instance.layer);
                 uuid(l, instance.uuid);
                 if (instance.transform) {
@@ -544,59 +544,59 @@ namespace kicad::detail::pcb {
                 }
                 optBool(l, "locked", instance.locked);
                 optBool(l, "placed", instance.placed);
-                optString(l, "descr", f.description());
-                optString(l, "tags", f.tags());
+                optString(l, "descr", f.description);
+                optString(l, "tags", f.tags);
                 optString(l, "path", instance.path);
                 optString(l, "sheetname", instance.sheetname);
                 optString(l, "sheetfile", instance.sheetfile);
-                if (!f.attributes().empty()) {
+                if (!f.attributes.empty()) {
                     List attr("attr");
-                    for (const auto& a : f.attributes()) {
+                    for (const auto& a : f.attributes) {
                         attr.symbol(a);
                     }
                     l.add(std::move(attr));
                 }
-                if (!f.privateLayers().empty()) {
-                    l.add(stringsForm("private_layers", f.privateLayers()));
+                if (!f.privateLayers.empty()) {
+                    l.add(stringsForm("private_layers", f.privateLayers));
                 }
-                optNumber(l, "height", f.height());
-                if (!f.netTiePadGroups().empty()) {
-                    l.add(stringsForm("net_tie_pad_groups", f.netTiePadGroups()));
+                optNumber(l, "height", f.height);
+                if (!f.netTiePadGroups.empty()) {
+                    l.add(stringsForm("net_tie_pad_groups", f.netTiePadGroups));
                 }
-                optBool(l, "duplicate_pad_numbers_are_jumpers", f.duplicatePadNumbersAreJumpers());
-                if (!f.jumperPadGroups().empty()) {
+                optBool(l, "duplicate_pad_numbers_are_jumpers", f.duplicatePadNumbersAreJumpers);
+                if (!f.jumperPadGroups.empty()) {
                     List groups("jumper_pad_groups");
-                    for (const auto& g : f.jumperPadGroups()) {
+                    for (const auto& g : f.jumperPadGroups) {
                         groups.add(stringsForm("", g));  // a group has no head keyword
                     }
                     l.add(std::move(groups));
                 }
-                optNumber(l, "solder_mask_margin", f.solderMaskMargin());
-                optNumber(l, "solder_paste_margin", f.solderPasteMargin());
-                optNumber(l, "solder_paste_margin_ratio", f.solderPasteMarginRatio());
-                optNumber(l, "clearance", f.clearance());
-                zoneConnect(l, f.zoneConnect());
-                if (!f.componentClasses().empty()) {
+                optNumber(l, "solder_mask_margin", f.solderMaskMargin);
+                optNumber(l, "solder_paste_margin", f.solderPasteMargin);
+                optNumber(l, "solder_paste_margin_ratio", f.solderPasteMarginRatio);
+                optNumber(l, "clearance", f.clearance);
+                zoneConnect(l, f.zoneConnect);
+                if (!f.componentClasses.empty()) {
                     List classes("component_classes");
-                    for (const auto& c : f.componentClasses()) {
+                    for (const auto& c : f.componentClasses) {
                         classes.add(stringForm("class", c));
                     }
                     l.add(std::move(classes));
                 }
-                optBool(l, "embedded_fonts", f.embeddedFonts());
-                if (!f.embeddedFiles().empty()) {
-                    l.add(embeddedFiles(f.embeddedFiles()));
+                optBool(l, "embedded_fonts", f.embeddedFonts);
+                if (!f.embeddedFiles.empty()) {
+                    l.add(embeddedFiles(f.embeddedFiles));
                 }
-                if (!f.stackup().empty()) {
+                if (!f.stackup.empty()) {
                     List stackup("stackup");
-                    for (const auto& layer : f.stackup()) {
+                    for (const auto& layer : f.stackup) {
                         stackup.add(stringForm("layer", layer));
                     }
                     l.add(std::move(stackup));
                 }
-                if (!f.units().empty()) {
+                if (!f.units.empty()) {
                     List units("units");
-                    for (const auto& u : f.units()) {
+                    for (const auto& u : f.units) {
                         List unit("unit");
                         unit.add(stringForm("name", u.name));
                         unit.add(stringsForm("pins", u.pins));
@@ -605,8 +605,8 @@ namespace kicad::detail::pcb {
                     }
                     l.add(std::move(units));
                 }
-                custom(l, f.customProperties());
-                for (const auto& item : f.items()) {
+                custom(l, f.customProperties);
+                for (const auto& item : f.items) {
                     std::visit(
                         [&](const auto& v) {
                             using T = std::decay_t<decltype(v)>;
@@ -1136,12 +1136,12 @@ namespace kicad::detail::pcb {
         /// it: without net assignments, UUIDs, or a `library:` prefix on the name.
         /// A group keeps its own UUID and those of its members, so that it stays
         /// meaningful.  UUIDs inside forms kept verbatim are not touched.
-        Footprint withoutBoardInstanceData(Footprint f) {
-            if (const auto colon = f.libraryId().find(':'); colon != std::string::npos) {
-                f.libraryId().erase(0, colon + 1);
+        board::FootprintContent withoutBoardInstanceData(board::FootprintContent f) {
+            if (const auto colon = f.libraryId.find(':'); colon != std::string::npos) {
+                f.libraryId.erase(0, colon + 1);
             }
             std::set<Uuid> referenced;
-            for (const auto& item : f.items()) {
+            for (const auto& item : f.items) {
                 if (const auto* group = std::get_if<Group>(&item)) {
                     referenced.insert(group->members.begin(), group->members.end());
                 }
@@ -1151,7 +1151,7 @@ namespace kicad::detail::pcb {
                     uuid.reset();
                 }
             };
-            for (auto& item : f.items()) {
+            for (auto& item : f.items) {
                 if (auto* pad = std::get_if<board::Pad>(&item)) {
                     pad->net.reset();
                     pad->pinfunction.reset();
@@ -1174,20 +1174,20 @@ namespace kicad::detail::pcb {
 
     }  // namespace
 
-    Result<sexpr::List> encodeFootprintFile(const Footprint& footprint, std::int64_t version, bool boardInstanceData) {
-        if (const auto colon = footprint.libraryId().find(':'); colon != std::string::npos && footprint.libraryId().find(':', colon + 1) != std::string::npos) {
+    Result<sexpr::List> encodeFootprintFile(const board::FootprintContent& footprint, std::int64_t version, bool boardInstanceData) {
+        if (const auto colon = footprint.libraryId.find(':'); colon != std::string::npos && footprint.libraryId.find(':', colon + 1) != std::string::npos) {
             return std::unexpected(Error{
-                ErrorCode::InvalidValue, "footprint \"" + footprint.libraryId() +
+                ErrorCode::InvalidValue, "footprint \"" + footprint.libraryId +
                                              "\": the first colon separates the library from the item name, which "
                                              "cannot contain one"});
         }
         // A footprint file holds the definition alone, always on the front.
         board::FootprintInstance file;
-        file.footprint = boardInstanceData ? Footprint{footprint} : withoutBoardInstanceData(Footprint{footprint});
+        file.footprint = boardInstanceData ? footprint : withoutBoardInstanceData(footprint);
         file.layer = "F.Cu";
-        file.footprint.version() = version;
-        if (!file.footprint.generator()) {
-            file.footprint.generator() = Generator::currentLibKiCadRw;
+        file.footprint.version = version;
+        if (!file.footprint.generator) {
+            file.footprint.generator = Generator::currentLibKiCadRw;
         }
         Encoder e;
         List root = e.footprint(file, /*standalone=*/true);

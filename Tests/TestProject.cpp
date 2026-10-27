@@ -181,7 +181,11 @@ TEST_CASE("project: unknown members survive and typed members win") {
     CHECK((*project).netSettings()->classes.at(0).extra.at("x-class").at("a") == 1);
 
     // A typed member overrides an `extra` member with the same name.
-    project->netSettings()->classes.at(0).extra["name"] = "Shadowed";
+    {
+        auto changed = *project->netSettings();
+        changed.classes.at(0).extra["name"] = "Shadowed";
+        REQUIRE_OK(project->transaction("Edit", [&](auto& m) { m.setNetSettings(changed); }));
+    }
     const auto json = project->toJson();
     REQUIRE_OK(json);
     CHECK((*json)["net_settings"]["classes"][0]["name"] == "Default");
@@ -227,7 +231,7 @@ TEST_CASE("project: null net_settings maps") {
                                  "net_chain_classes": null, "net_chain_netclasses": null}})";
     auto project = kicad::Project::parse(text);
     REQUIRE_OK(project);  // null is valid for these four maps, even strictly
-    auto& net = *project->netSettings();
+    auto net = *project->netSettings();
     CHECK(net.netclassAssignments && net.netclassAssignments->empty());
     CHECK_EQ(net.nullMaps.size(), 4U);
 
@@ -239,6 +243,7 @@ TEST_CASE("project: null net_settings maps") {
 
     // An edited map is written as an object.
     (*net.netclassAssignments)["/GND"] = kicad::StringList{"Power"};
+    REQUIRE_OK(project->transaction("Edit", [&](auto& m) { m.setNetSettings(net); }));
     const auto edited = project->toJson();
     REQUIRE_OK(edited);
     CHECK((*edited)["net_settings"]["netclass_assignments"]["/GND"][0] == "Power");
@@ -246,6 +251,7 @@ TEST_CASE("project: null net_settings maps") {
 
     // Only the four nullable maps may be listed.
     net.nullMaps.insert("classes");
+    REQUIRE_OK(project->transaction("Edit", [&](auto& m) { m.setNetSettings(net); }));
     const auto bad = project->toJson();
     REQUIRE(!bad);
     CHECK(bad.error().code == kicad::ErrorCode::InvalidValue);
@@ -260,13 +266,13 @@ TEST_CASE("project: building a project from code") {
     cls.clearance = 0.2;
     net.classes = std::vector{cls};
     net.netclassAssignments = std::map<std::string, kicad::StringList>{};
-    project.netSettings() = net;
+    REQUIRE_OK(project.transaction("Edit", [&](auto& m) { m.setNetSettings(net); }));
 
     kicad::project::ErcSettings erc;
     kicad::project::PinMap map{};
     map[1][1] = kicad::project::PinConflict::Error;
     erc.pinMap = map;
-    project.ercSettings() = erc;
+    REQUIRE_OK(project.transaction("Edit", [&](auto& m) { m.setErcSettings(erc); }));
 
     kicad::project::ComponentClassAssignment assignment;
     assignment.conditionsOperator = kicad::project::ConditionsOperator::All;
@@ -276,8 +282,12 @@ TEST_CASE("project: building a project from code") {
     kicad::project::ComponentClassCondition second = first;
     second.suffix = "2";
     assignment.conditions = std::vector{first, second};
-    project.componentClassSettings() = kicad::project::ComponentClassSettings{};
-    project.componentClassSettings()->assignments = std::vector{assignment};
+    REQUIRE_OK(project.transaction("Edit", [&](auto& m) { m.setComponentClassSettings(kicad::project::ComponentClassSettings{}); }));
+    {
+        auto changed = *project.componentClassSettings();
+        changed.assignments = std::vector{assignment};
+        REQUIRE_OK(project.transaction("Edit", [&](auto& m) { m.setComponentClassSettings(changed); }));
+    }
 
     const auto text = project.serialize();
     REQUIRE_OK(text);

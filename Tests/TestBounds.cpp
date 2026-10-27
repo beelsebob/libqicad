@@ -182,7 +182,7 @@ TEST_CASE("Footprint instances bound their contents moved by the transform") {
     pad.size = Vector2d{2.0, 1.0};
     pad.at = RigidTransform{{3.0, 0.0}, std::nullopt};
     kicad::board::FootprintInstance instance;
-    instance.footprint.setItems({pad});
+    instance.footprint.items = {pad};
     instance.transform = kicad::board::FootprintTransform{.translate = {100.0, 50.0}, .rotate = Angled::degrees(90.0)};
     const auto box = instance.boundingBox({}, false);
     REQUIRE_OK(box);

@@ -2051,11 +2051,11 @@ namespace kicad::detail::sch {
         }
 
         template <class T>
-        T* itemWithUuid(Schematic& s, std::string_view uuid) {
+        T* itemWithUuid(schematic::Content& s, std::string_view uuid) {
             if (uuid.empty()) {
                 return nullptr;
             }
-            for (auto& item : s.items()) {
+            for (auto& item : s.items) {
                 if (auto* v = std::get_if<T>(&item); v && v->uuid && v->uuid->str() == uuid) {
                     return v;
                 }
@@ -2084,12 +2084,12 @@ namespace kicad::detail::sch {
 
         /// Move historical root instance stores to the sheets and symbols they name.
         /// Entries for objects in other files of the hierarchy stay at the root.
-        void upgradeInstances(Ctx& c, Schematic& s) {
-            if (!s.sheetInstances().empty() && c.version < schematic::versions::perSheetInstances) {
+        void upgradeInstances(Ctx& c, schematic::Content& s) {
+            if (!s.sheetInstances.empty() && c.version < schematic::versions::perSheetInstances) {
                 std::vector<schematic::SheetInstance> kept;
-                for (auto& entry : s.sheetInstances()) {
-                    if (c.version < schematic::versions::perSymbolInstances && s.rootSheetId()) {
-                        entry.path = "/" + s.rootSheetId()->str() + (entry.path == "/" ? "" : entry.path);
+                for (auto& entry : s.sheetInstances) {
+                    if (c.version < schematic::versions::perSymbolInstances && s.rootSheetId) {
+                        entry.path = "/" + s.rootSheetId->str() + (entry.path == "/" ? "" : entry.path);
                     }
                     auto* sheet = itemWithUuid<schematic::Sheet>(s, finalUuid(entry.path));
                     if (!sheet) {
@@ -2102,11 +2102,11 @@ namespace kicad::detail::sch {
                     }
                     target.extra.insert(target.extra.end(), entry.extra.begin(), entry.extra.end());
                 }
-                s.sheetInstances() = std::move(kept);
+                s.sheetInstances = std::move(kept);
             }
-            if (!s._legacy().symbolInstances().empty() && c.version < schematic::versions::current) {
+            if (!s._legacy.symbolInstances().empty() && c.version < schematic::versions::current) {
                 std::vector<schematic::LegacySymbolSheetInstance> kept;
-                for (auto& entry : s._legacy().symbolInstances()) {
+                for (auto& entry : s._legacy.symbolInstances()) {
                     auto* symbol = itemWithUuid<schematic::SymbolInstance>(s, finalUuid(entry.path));
                     if (!symbol) {
                         kept.push_back(std::move(entry));
@@ -2127,7 +2127,7 @@ namespace kicad::detail::sch {
                         setField(*symbol, "Footprint", untilde(c, std::move(*entry.footprint)));
                     }
                 }
-                s._legacy().symbolInstances() = std::move(kept);
+                s._legacy.symbolInstances() = std::move(kept);
             }
         }
 
@@ -2240,7 +2240,7 @@ namespace kicad::detail::sch {
 
     }  // namespace
 
-    std::optional<Schematic> bindSchematic(Ctx& c, const List& root) {
+    std::optional<schematic::Content> bindSchematic(Ctx& c, const List& root) {
         const std::string path = "kicad_sch";
         if (root.head != "kicad_sch") {
             c.pc.report(ErrorCode::InvalidValue, where(path, root.position), "the document must be a (kicad_sch ...) list, found (" + root.head + " ...)");
@@ -2284,8 +2284,8 @@ namespace kicad::detail::sch {
             return std::nullopt;
         }
 
-        auto s = blank<Schematic>();
-        s.version() = *version;
+        schematic::Content s;
+        s.version = *version;
         std::map<std::string, std::size_t> counts;
         std::set<std::string> headerSeen;
         for (const auto& n : current.args) {
@@ -2293,7 +2293,7 @@ namespace kicad::detail::sch {
                 return std::nullopt;
             }
             if (!n.isList()) {
-                s.items().push_back(keptAs<schematic::Item>(n));
+                s.items.push_back(keptAs<schematic::Item>(n));
                 continue;
             }
             const List& l = n.list();
@@ -2301,14 +2301,14 @@ namespace kicad::detail::sch {
             const auto once = [&](std::string_view name) {
                 if (!headerSeen.insert(std::string(name)).second) {
                     c.pc.report(ErrorCode::DuplicateEntry, where(at, l.position), "(" + std::string(name) + " ...) may appear only once");
-                    s.items().push_back(keptAs<schematic::Item>(n));
+                    s.items.push_back(keptAs<schematic::Item>(n));
                     return false;
                 }
                 return true;
             };
             const auto keepIfFailed = [&](bool ok) {
                 if (!ok && !c.pc.failed()) {
-                    s.items().push_back(keptAs<schematic::Item>(n));
+                    s.items.push_back(keptAs<schematic::Item>(n));
                 }
             };
             if (l.head == "version") {
@@ -2320,89 +2320,89 @@ namespace kicad::detail::sch {
                 }
                 auto value = singleString(c, l, at);
                 if (value) {
-                    generatorMember(s.generator(), l.head, std::move(*value));
+                    generatorMember(s.generator, l.head, std::move(*value));
                 }
                 keepIfFailed(value.has_value());
                 continue;
             }
             if (l.head == "uuid") {
                 if (once("uuid")) {
-                    s.rootSheetId() = singleUuid(c, l, at);
-                    keepIfFailed(s.rootSheetId().has_value());
+                    s.rootSheetId = singleUuid(c, l, at);
+                    keepIfFailed(s.rootSheetId.has_value());
                 }
                 continue;
             }
             if (l.head == "paper") {
                 if (once("paper")) {
-                    s.paper() = paper(c, l, at);
-                    keepIfFailed(s.paper().has_value());
+                    s.paper = paper(c, l, at);
+                    keepIfFailed(s.paper.has_value());
                 }
                 continue;
             }
             if (l.head == "title_block") {
                 if (once("title_block")) {
-                    s.titleBlock() = titleBlock(c, l, at);
-                    keepIfFailed(s.titleBlock().has_value());
+                    s.titleBlock = titleBlock(c, l, at);
+                    keepIfFailed(s.titleBlock.has_value());
                 }
                 continue;
             }
             if (l.head == "lib_symbols") {
                 if (once("lib_symbols")) {
-                    keepIfFailed(assign(s.librarySymbols(), librarySymbols(c, l, at)));
+                    keepIfFailed(assign(s.librarySymbols, librarySymbols(c, l, at)));
                 }
                 continue;
             }
             if (l.head == "sheet_instances") {
                 if (once("sheet_instances")) {
-                    keepIfFailed(assign(s.sheetInstances(), pathList<schematic::SheetInstance>(c, l, at, sheetInstance)));
+                    keepIfFailed(assign(s.sheetInstances, pathList<schematic::SheetInstance>(c, l, at, sheetInstance)));
                 }
                 continue;
             }
             if (l.head == "symbol_instances") {
                 if (once("symbol_instances")) {
-                    keepIfFailed(assign(s._legacy().symbolInstances(), pathList<schematic::LegacySymbolSheetInstance>(c, l, at, legacySymbolInstance)));
+                    keepIfFailed(assign(s._legacy.symbolInstances(), pathList<schematic::LegacySymbolSheetInstance>(c, l, at, legacySymbolInstance)));
                 }
                 continue;
             }
             if (l.head == "embedded_fonts") {
                 if (once("embedded_fonts")) {
-                    s.embeddedFonts() = boolean(c, l, at, /*legacy=*/false);
-                    keepIfFailed(s.embeddedFonts().has_value());
+                    s.embeddedFonts = boolean(c, l, at, /*legacy=*/false);
+                    keepIfFailed(s.embeddedFonts.has_value());
                 }
                 continue;
             }
             if (l.head == "embedded_files") {
                 if (once("embedded_files")) {
-                    keepIfFailed(assign(s.embeddedFiles(), embeddedFiles(c, l, at)));
+                    keepIfFailed(assign(s.embeddedFiles, embeddedFiles(c, l, at)));
                 }
                 continue;
             }
             if (l.head == "symbol") {
-                bindItem<schematic::Item, schematic::SymbolInstance>(c, s.items(), n, [&] { return symbol(c, l, at); });
+                bindItem<schematic::Item, schematic::SymbolInstance>(c, s.items, n, [&] { return symbol(c, l, at); });
             } else if (l.head == "wire" || l.head == "bus") {
-                bindItem<schematic::Item, schematic::Wire>(c, s.items(), n, [&] { return wire(c, l, at); });
+                bindItem<schematic::Item, schematic::Wire>(c, s.items, n, [&] { return wire(c, l, at); });
             } else if (const auto shape = shapeOf(l.head)) {
-                bindItem<schematic::Item, schematic::Graphic>(c, s.items(), n, [&] { return graphic(c, l, at, *shape, Context::Sheet); });
+                bindItem<schematic::Item, schematic::Graphic>(c, s.items, n, [&] { return graphic(c, l, at, *shape, Context::Sheet); });
             } else if (l.head == "junction") {
-                bindItem<schematic::Item, schematic::Junction>(c, s.items(), n, [&] { return junction(c, l, at); });
+                bindItem<schematic::Item, schematic::Junction>(c, s.items, n, [&] { return junction(c, l, at); });
             } else if (l.head == "no_connect") {
-                bindItem<schematic::Item, schematic::NoConnect>(c, s.items(), n, [&] { return noConnect(c, l, at); });
+                bindItem<schematic::Item, schematic::NoConnect>(c, s.items, n, [&] { return noConnect(c, l, at); });
             } else if (l.head == "bus_entry") {
-                bindItem<schematic::Item, schematic::BusEntry>(c, s.items(), n, [&] { return busEntry(c, l, at); });
+                bindItem<schematic::Item, schematic::BusEntry>(c, s.items, n, [&] { return busEntry(c, l, at); });
             } else if (const auto kind = textKind(l.head)) {
-                bindItem<schematic::Item, schematic::TextItem>(c, s.items(), n, [&] { return text(c, l, at, *kind, Context::Sheet); });
+                bindItem<schematic::Item, schematic::TextItem>(c, s.items, n, [&] { return text(c, l, at, *kind, Context::Sheet); });
             } else if (l.head == "text_box") {
-                bindItem<schematic::Item, schematic::TextBoxItem>(c, s.items(), n, [&] { return textBox(c, l, at, Context::Sheet); });
+                bindItem<schematic::Item, schematic::TextBoxItem>(c, s.items, n, [&] { return textBox(c, l, at, Context::Sheet); });
             } else if (l.head == "table") {
-                bindItem<schematic::Item, schematic::Table>(c, s.items(), n, [&] { return table(c, l, at); });
+                bindItem<schematic::Item, schematic::Table>(c, s.items, n, [&] { return table(c, l, at); });
             } else if (l.head == "image") {
-                bindItem<schematic::Item, schematic::Image>(c, s.items(), n, [&] { return image(c, l, at); });
+                bindItem<schematic::Item, schematic::Image>(c, s.items, n, [&] { return image(c, l, at); });
             } else if (l.head == "rule_area") {
-                bindItem<schematic::Item, schematic::RuleArea>(c, s.items(), n, [&] { return ruleArea(c, l, at); });
+                bindItem<schematic::Item, schematic::RuleArea>(c, s.items, n, [&] { return ruleArea(c, l, at); });
             } else if (l.head == "sheet") {
-                bindItem<schematic::Item, schematic::Sheet>(c, s.items(), n, [&] { return sheet(c, l, at); });
+                bindItem<schematic::Item, schematic::Sheet>(c, s.items, n, [&] { return sheet(c, l, at); });
             } else if (l.head == "group") {
-                bindItem<schematic::Item, Group>(c, s.items(), n, [&]() -> std::optional<Group> {
+                bindItem<schematic::Item, Group>(c, s.items, n, [&]() -> std::optional<Group> {
                     auto g = group(c, l, at);
                     if (g && !g->uuid) {
                         Members m(c, l, at);
@@ -2414,20 +2414,20 @@ namespace kicad::detail::sch {
                     return g;
                 });
             } else if (l.head == "bus_alias") {
-                bindItem<schematic::Item, schematic::BusAlias>(c, s.items(), n, [&] { return busAlias(c, l, at); });
+                bindItem<schematic::Item, schematic::BusAlias>(c, s.items, n, [&] { return busAlias(c, l, at); });
             } else if (l.head == "net_chain") {
-                bindItem<schematic::Item, schematic::NetChain>(c, s.items(), n, [&] { return netChain(c, l, at); });
+                bindItem<schematic::Item, schematic::NetChain>(c, s.items, n, [&] { return netChain(c, l, at); });
             } else {
-                s.items().push_back(keptAs<schematic::Item>(n));  // forms this library does not type
+                s.items.push_back(keptAs<schematic::Item>(n));  // forms this library does not type
             }
         }
         if (c.pc.failed()) {
             return std::nullopt;
         }
         // The root UUID: allocated for files that predate it.
-        if (!s.rootSheetId()) {
+        if (!s.rootSheetId) {
             if (c.version < schematic::versions::rootUuid) {
-                s.rootSheetId() = newUuid();
+                s.rootSheetId = newUuid();
             } else {
                 c.pc.report(ErrorCode::MissingRequiredField, where(path, root.position),
                             "(kicad_sch ...) requires a root (uuid ...) in a file of format " + std::to_string(c.version));
@@ -2441,7 +2441,7 @@ namespace kicad::detail::sch {
         return s;
     }
 
-    std::optional<SymbolLibrary> bindSymbolLibrary(Ctx& c, const List& root) {
+    std::optional<symbolLibrary::Content> bindSymbolLibrary(Ctx& c, const List& root) {
         const std::string path = "kicad_symbol_lib";
         if (root.head != "kicad_symbol_lib") {
             c.pc.report(ErrorCode::InvalidValue, where(path, root.position),
@@ -2489,8 +2489,8 @@ namespace kicad::detail::sch {
             }
         }
 
-        auto library = blank<SymbolLibrary>();
-        library.version() = *version;
+        symbolLibrary::Content library;
+        library.version = *version;
         std::set<std::string> headerSeen;
         std::set<std::string> names;  // symbols defined so far
         std::size_t index = 0;
@@ -2499,7 +2499,7 @@ namespace kicad::detail::sch {
                 return std::nullopt;
             }
             if (!n.isList()) {
-                library.symbols().push_back(keptAs<symbolLibrary::Entry>(n));  // comments
+                library.symbols.push_back(keptAs<symbolLibrary::Entry>(n));  // comments
                 continue;
             }
             const List& l = n.list();
@@ -2510,48 +2510,48 @@ namespace kicad::detail::sch {
                 const std::string at = path + "/" + l.head;
                 if (!headerSeen.insert(l.head).second) {
                     c.pc.report(ErrorCode::DuplicateEntry, where(at, l.position), "(" + l.head + " ...) may appear only once");
-                    library.symbols().push_back(keptAs<symbolLibrary::Entry>(n));
+                    library.symbols.push_back(keptAs<symbolLibrary::Entry>(n));
                     continue;
                 }
                 if (l.head == "host") {
                     // (host eeschema [HOST-VERSION]): kept, not written
                     if (!arity(c, l, at, 1, 2)) {
                         if (!c.pc.failed()) {
-                            library.symbols().push_back(keptAs<symbolLibrary::Entry>(n));
+                            library.symbols.push_back(keptAs<symbolLibrary::Entry>(n));
                         }
                         continue;
                     }
-                    library._legacy().host() = symbolLibrary::LegacyHost{l.args[0].atom().value, std::nullopt};
+                    library._legacy.host() = symbolLibrary::LegacyHost{l.args[0].atom().value, std::nullopt};
                     if (l.args.size() == 2) {
-                        library._legacy().host()->version = l.args[1].atom().value;
+                        library._legacy.host()->version = l.args[1].atom().value;
                     }
                     continue;
                 }
                 auto value = singleString(c, l, at);
                 if (!value) {
                     if (!c.pc.failed()) {
-                        library.symbols().push_back(keptAs<symbolLibrary::Entry>(n));
+                        library.symbols.push_back(keptAs<symbolLibrary::Entry>(n));
                     }
                     continue;
                 }
-                generatorMember(library.generator(), l.head, std::move(*value));
+                generatorMember(library.generator, l.head, std::move(*value));
                 continue;
             }
             if (l.head != "symbol") {
-                library.symbols().push_back(keptAs<symbolLibrary::Entry>(n));  // forms this library does not type
+                library.symbols.push_back(keptAs<symbolLibrary::Entry>(n));  // forms this library does not type
                 continue;
             }
             const std::string at = path + "/symbol[" + std::to_string(index++) + "]";
             auto s = librarySymbol(c, l, at);
             if (!s) {
                 if (!c.pc.failed()) {
-                    library.symbols().push_back(keptAs<symbolLibrary::Entry>(n));
+                    library.symbols.push_back(keptAs<symbolLibrary::Entry>(n));
                 }
                 continue;
             }
             if (names.contains(s->libraryId())) {
                 c.pc.report(ErrorCode::DuplicateEntry, where(at, l.position), "symbol \"" + s->libraryId() + "\" is defined more than once");
-                library.symbols().push_back(keptAs<symbolLibrary::Entry>(n));
+                library.symbols.push_back(keptAs<symbolLibrary::Entry>(n));
                 continue;
             }
             if (s->extends() && !names.contains(*s->extends()) && !c.directoryMember) {
@@ -2560,7 +2560,7 @@ namespace kicad::detail::sch {
                             "symbol \"" + s->libraryId() + "\" extends \"" + *s->extends() + "\", which is not defined before it in this library");
             }
             names.insert(s->libraryId());
-            library.symbols().emplace_back(std::move(*s));
+            library.symbols.emplace_back(std::move(*s));
         }
         if (c.pc.failed()) {
             return std::nullopt;

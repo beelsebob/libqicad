@@ -62,9 +62,14 @@ off, `Font::measureText` fails with `RenderingFailed`). The library installs a C
 ## Usage
 
 Each file type is represented by a class (`Project`, `Board`, `Schematic`,
-...) that provides accessors to get at the various things stored in that file.
-A project file, for example, is read, inspected, edited and written back like
-this:
+...) that provides read-only accessors to get at the various things stored in
+that file, over a plain content struct (`project::Content`, `board::Content`,
+...).  A document is changed only through a named `transaction`, whose
+`Mutable` records every change: transactions can be undone and redone (their
+names, from `undoName()` and `redoName()`, can label an undo menu), and
+`documentModificationState()` says whether the document is where it was last
+read or saved.  A project file, for example, is read, inspected, edited and
+written back like this:
 
 ```cpp
 #include <KiCad/KiCad.hpp>
@@ -84,11 +89,9 @@ if (netSettings) {
     }
 }
 
-std::optional<StringMap>& textVariables = project->textVariables();
-if (!textVariables) {
-    textVariables.emplace();
-}
-(*textVariables)["REV"] = "C";
+StringMap textVariables = project->textVariables().value_or(StringMap{});
+textVariables["REV"] = "C";
+Result<void> changed = project->transaction("Set revision", [&](Mutable<Project>& m) { m.setTextVariables(textVariables); });
 
 Result<void> written = project->write("board.kicad_pro");
 if (!written) {
@@ -107,6 +110,14 @@ for (const board::Item& item : board->items()) {
     }
 }
 // ...and forms the library does not type are kicad::Unrecognized items.
+
+// Each element of a list has an ItemId; items with a UUID can be found by it.
+board->transaction("Add via", [&](Mutable<Board>& m) -> Result<void> {
+    ItemId added = m.addItem(board::Via{});
+    return m.removeItem(Uuid("0b6b1f9a-0000-4c1e-8b7a-0000000000aa"));
+});
+std::println("Undo {}", board->undoName().value_or(""));  // "Undo Add via"
+board->undo();
 ```
 
 ### Command-line tools

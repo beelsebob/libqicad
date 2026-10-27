@@ -190,7 +190,7 @@ TEST_CASE("dru: leading and trailing comments") {
     CHECK(text->starts_with("# before\n(version 2)"));
     CHECK(text->ends_with("# after\n# the end\n"));
     kicad::CustomRules expected{*doc};
-    expected.setVersion(kicad::customRules::versions::current);  // always written as current
+    REQUIRE_OK(expected.transaction("Edit", [&](auto& m) { m.setVersion(kicad::customRules::versions::current); })); // always written as current
     CHECK((kicad::CustomRules::parse(*text).value() == expected));
 
     // With no rules, comments after the version are trailing too.
@@ -740,7 +740,7 @@ TEST_CASE("dru: writer policy") {
     width.min = "0.2mm";
     width.max = "(0.2mm + 1mil) * 2";
     r.constraints.push_back(width);
-    doc.items().emplace_back(r);
+    REQUIRE_OK(doc.transaction("Edit", [&](auto& m) { m.addItem(r); }));
     auto text = doc.serialize();
     REQUIRE_OK(text);
     CHECK_EQ(*text, std::string("(version 2)\n"
@@ -763,7 +763,7 @@ TEST_CASE("dru: writer policy") {
     kicad::customRules::Constraint path;
     path.type = ConstraintType::ReturnPath;
     br.constraints = {spokes, path};
-    bad.items().emplace_back(br);
+    REQUIRE_OK(bad.transaction("Edit", [&](auto& m) { m.addItem(br); }));
     const auto refused = bad.serialize();
     REQUIRE(!refused);
     CHECK(refused.error().message.find("min, opt and max cannot be used") != std::string::npos);
@@ -802,12 +802,12 @@ TEST_CASE("dru: writer policy") {
     kicad::customRules::Rule er;
     er.name = "e";
     er.condition = "A.Type = 'x'";
-    expr.items().emplace_back(er);
+    REQUIRE_OK(expr.transaction("Edit", [&](auto& m) { m.addItem(er); }));
     CHECK(!expr.serialize());
 
     // Versions newer than the supported one are not silently discarded.
     kicad::CustomRules newer = kicad::CustomRules();
-    newer.version() = 3;
+    REQUIRE_OK(newer.transaction("Edit", [&](auto& m) { m.setVersion(3); }));
     const auto downgrade = newer.serialize();
     REQUIRE(!downgrade);
     CHECK(downgrade.error().code == ErrorCode::UnsupportedVersion);

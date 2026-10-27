@@ -430,10 +430,10 @@ TEST_CASE("worksheet: JPEG bitmaps are compatible input") {
     CHECK(shape<kicad::Bitmap>(*again, 0).data == bitmap.data);
 
     // A truncated JPEG does not decode completely, although its header reads.
-    kicad::Worksheet truncated{*parsed};
-    auto& data = std::get<kicad::Bitmap>(std::get<kicad::worksheet::GeometryItem>(truncated.items()[0]).geometry).data;
+    auto truncated = parsed->content();
+    auto& data = std::get<kicad::Bitmap>(std::get<kicad::worksheet::GeometryItem>(truncated.items[0]).geometry).data;
     data.resize(data.size() / 2);
-    const auto refused = truncated.serialize(kicad::WriteOptions{.validation = Validation::Lenient});
+    const auto refused = kicad::Worksheet(truncated).serialize(kicad::WriteOptions{.validation = Validation::Lenient});
     REQUIRE(!refused);
     CHECK(contains(refused.error().message, "decodes completely"));
 }
@@ -532,7 +532,7 @@ TEST_CASE("worksheet: undecodable image bytes are kept leniently but never writt
     none.scale = 1.0;
     kicad::worksheet::GeometryItem noneItem;
     noneItem.geometry = none;
-    empty.items().emplace_back(noneItem);
+    REQUIRE_OK(empty.transaction("Edit", [&](auto& m) { m.addItem(noneItem); }));
     const auto refused = empty.serialize(kicad::WriteOptions{.validation = Validation::Lenient});
     REQUIRE(!refused);
     CHECK(refused.error().code == ErrorCode::MissingRequiredField);
@@ -548,7 +548,7 @@ TEST_CASE("worksheet: a new worksheet is written canonically") {
     t.anchor = Anchor::LeftTop;
     t.text.font.width = 2;
     t.text.font.height = 1;
-    w.items().emplace_back(t);
+    REQUIRE_OK(w.transaction("Edit", [&](auto& m) { m.addItem(t); }));
     kicad::worksheet::GeometryItem l;
     l.name = "edge";
     l.geometry = kicad::Line{.line = {kicad::Vector2d{0, 0}, kicad::Vector2d{1.25, -3}}};
@@ -556,7 +556,7 @@ TEST_CASE("worksheet: a new worksheet is written canonically") {
     l.repeat = 3;
     l.incrementY = 0.5;
     l.comment = "note";
-    w.items().emplace_back(l);
+    REQUIRE_OK(w.transaction("Edit", [&](auto& m) { m.addItem(l); }));
     const std::string text = serialize(w);
     CHECK(contains(text, "(generator \"kicad_rw\")"));
     CHECK(contains(test::flat(text), "(tbtext \"Line one\\nLine \\\"two\\\"\" (name \"\") (pos 5 6 ltcorner) (font (size 2 1)))"));
@@ -573,7 +573,7 @@ TEST_CASE("worksheet: a polygon's position and rotation are its placement") {
     p.geometry = kicad::Polygon{
         .placement = kicad::geometry::RigidTransform{{3, 4}, kicad::Angled::degrees(30.0)}, .contours = {kicad::geometry::Polygon2d{{{0, 0}, {1, 0}, {1, 1}}}}};
     p.anchor = Anchor::LeftBottom;
-    w.items().emplace_back(p);
+    REQUIRE_OK(w.transaction("Edit", [&](auto& m) { m.addItem(p); }));
     const std::string text = serialize(w);
     CHECK(contains(test::flat(text), "(polygon (name \"\") (pos 3 4 lbcorner) (rotate 30) (pts (xy 0 0) (xy 1 0) (xy 1 1)))"));
     const auto again = kicad::Worksheet::parse(text);
@@ -610,7 +610,7 @@ TEST_CASE("worksheet: text members a worksheet cannot hold") {
     t.text.font.height = 3;
     const auto written = [&](const kicad::worksheet::TextItem& item, Validation validation) {
         kicad::Worksheet w = kicad::Worksheet();
-        w.items().emplace_back(item);
+        REQUIRE_OK(w.transaction("Edit", [&](auto& m) { m.addItem(item); }));
         return w.serialize(kicad::WriteOptions{.validation = validation});
     };
     // A missing font size component comes from the setup, leniently only.
@@ -640,7 +640,7 @@ TEST_CASE("worksheet: strict writing refuses out-of-range values") {
     kicad::worksheet::GeometryItem r;
     r.geometry = kicad::Rectangle{};
     r.repeat = 0;
-    w.items().emplace_back(r);
+    REQUIRE_OK(w.transaction("Edit", [&](auto& m) { m.addItem(r); }));
     const auto strict = w.serialize();
     REQUIRE(!strict);
     CHECK(strict.error().code == ErrorCode::OutOfRange);
@@ -648,7 +648,11 @@ TEST_CASE("worksheet: strict writing refuses out-of-range values") {
     CHECK_EQ(w.validate().size(), std::size_t{1});
 
     kicad::Worksheet comment = kicad::Worksheet();
-    comment.setup().extra.emplace_back(kicad::Comment{" note"});
+    {
+        auto setup = comment.setup();
+        setup.extra.emplace_back(kicad::Comment{" note"});
+        REQUIRE_OK(comment.transaction("Edit", [&](auto& m) { m.setSetup(setup); }));
+    }
     CHECK(!comment.serialize(kicad::WriteOptions{.validation = Validation::Lenient}));
 }
 

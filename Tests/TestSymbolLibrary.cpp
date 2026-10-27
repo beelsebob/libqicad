@@ -241,7 +241,7 @@ TEST_CASE("symbol library: fixture round-trips through the writer") {
 
 TEST_CASE("symbol library: a new library is written by kicad_rw") {
     auto l = kicad::SymbolLibrary();
-    l.generator().reset();
+    REQUIRE_OK(l.transaction("Edit", [&](auto& m) { m.setGenerator(std::nullopt); }));
     kicad::Symbol s;
     s.libraryId() = "Q";
     kicad::schematic::SymbolBody b;
@@ -253,7 +253,7 @@ TEST_CASE("symbol library: a new library is written by kicad_rw") {
     p.number = kicad::schematic::PinText{kicad::Text{.text = "1"}, {}, {}};
     b.items.emplace_back(p);
     s.items().emplace_back(b);
-    l.symbols().emplace_back(s);
+    REQUIRE_OK(l.transaction("Edit", [&](auto& m) { m.addSymbol(s); }));
     const auto text = l.serialize();
     REQUIRE_OK(text);
     CHECK(text->find("(generator \"kicad_rw\")") != std::string::npos);
@@ -631,7 +631,8 @@ TEST_CASE("symbol library: legacy arcs are converted to start/mid/end") {
 TEST_CASE("symbol library: library text angles are written in tenths of a degree") {
     auto parsed = kicad::SymbolLibrary::parse(library("(symbol \"A\" (symbol \"A_1_1\" (text \"t\" (at 1 2 900) (effects (font (size 1 1))))))"));
     REQUIRE_OK(parsed);
-    auto& a = std::get<kicad::Symbol>(parsed->symbols().at(0));
+    auto content = parsed->content();
+    auto& a = std::get<kicad::Symbol>(content.symbols.at(0));
     kicad::schematic::SymbolBody* b = nullptr;
     for (auto& item : a.items()) {
         if (auto* candidate = std::get_if<kicad::schematic::SymbolBody>(&item)) {
@@ -644,7 +645,7 @@ TEST_CASE("symbol library: library text angles are written in tenths of a degree
 
     // An angle held in another unit is converted to tenths when written.
     text.text.placement.angle = kicad::Angled::degrees(45.0);
-    const auto written = parsed->serialize();
+    const auto written = kicad::SymbolLibrary(content).serialize();
     REQUIRE_OK(written);
     CHECK(written->find("(at 1 2 450)") != std::string::npos);
 }
@@ -797,7 +798,7 @@ TEST_CASE("symbol library: names are local and canonical") {
     auto l = kicad::SymbolLibrary();
     kicad::Symbol bad;
     bad.libraryId() = "Lib:Part";
-    l.symbols().emplace_back(bad);
+    REQUIRE_OK(l.transaction("Edit", [&](auto& m) { m.addSymbol(bad); }));
     const auto refused = l.serialize();
     CHECK(!refused && refused.error().code == ErrorCode::InvalidValue);
 }
@@ -828,11 +829,15 @@ TEST_CASE("symbol library: a derived symbol types only its canonical members") {
     CHECK(text->find("(in_bom no)") != std::string::npos);
 
     // Typed non-canonical members on a derived symbol are refused strictly.
-    kicad::SymbolLibrary typed{*parsed};
-    typed.find("C")->power() = kicad::schematic::PowerKind::Global;
-    const auto refused = typed.serialize();
+    auto typed = parsed->content();
+    for (auto& entry : typed.symbols) {
+        if (auto* s = std::get_if<kicad::Symbol>(&entry); s && s->libraryId() == "C") {
+            s->power() = kicad::schematic::PowerKind::Global;
+        }
+    }
+    const auto refused = kicad::SymbolLibrary(typed).serialize();
     CHECK(!refused && refused.error().code == ErrorCode::InvalidValue);
-    CHECK(typed.serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient}));
+    CHECK(kicad::SymbolLibrary(typed).serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient}));
 }
 
 TEST_CASE("symbol library: pin maps and associations") {
@@ -905,9 +910,10 @@ TEST_CASE("symbol library: tolerant reading and compatibility forms") {
     REQUIRE_OK(bareText);
     CHECK(test::flat(*bareText).find("(stroke (width 0.1524) (type default))") != std::string::npos);
     // A typed shape built without one is written with it too.
-    kicad::SymbolLibrary built{*bare};
-    std::get<kicad::schematic::Graphic>(std::get<kicad::schematic::SymbolBody>(built.find("A")->items().at(0)).items.at(0)).stroke.reset();
-    const auto builtText = built.serialize();
+    auto built = bare->content();
+    auto& builtSymbol = std::get<kicad::Symbol>(built.symbols.at(0));
+    std::get<kicad::schematic::Graphic>(std::get<kicad::schematic::SymbolBody>(builtSymbol.items().at(0)).items.at(0)).stroke.reset();
+    const auto builtText = kicad::SymbolLibrary(built).serialize();
     REQUIRE_OK(builtText);
     CHECK(test::flat(*builtText).find("(stroke (width 0.1524) (type default))") != std::string::npos);
 }

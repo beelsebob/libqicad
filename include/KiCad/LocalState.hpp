@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "KiCad/Common.hpp"
+#include "KiCad/Document.hpp"
 #include "KiCad/LocalState/BoardState.hpp"
 #include "KiCad/LocalState/GitSettings.hpp"
 #include "KiCad/LocalState/ProjectState.hpp"
@@ -20,9 +21,32 @@
 
 namespace kicad {
 
+    namespace localState {
+
+        /// The content of a LocalState: a plain value, which readers fill and other
+        /// documents embed.
+        struct Content {
+            std::optional<Metadata> metadata;
+            std::optional<localState::BoardState> board;
+            std::optional<localState::SchematicState> schematic;
+            std::optional<localState::ProjectState> project;
+            StringList openJobsets;
+            /// UI state with no stable schema; retained verbatim (must be an object).
+            std::optional<Json> netInspectorPanel;
+            std::optional<localState::GitSettings> gitSettings;
+            Json extra = Json::object();
+
+            friend bool operator==(const Content&, const Content&) = default;
+        };
+
+    }  // namespace localState
+
     /// A `.kicad_prl` document.
-    class LocalState {
+    class LocalState : public Document<LocalState, localState::Content> {
     public:
+        /// A document holding `content`, with no undo history and no file.
+        explicit LocalState(localState::Content content) : Document(std::move(content)) {}
+
         /// A new, empty local state stamped with the current schema version.
         LocalState();
 
@@ -35,54 +59,29 @@ namespace kicad {
         LocalState& operator=(LocalState&&) noexcept = default;
         ~LocalState() = default;
 
-        [[nodiscard]] const std::optional<Metadata>& metadata() const noexcept { return _metadata; }
+        [[nodiscard]] const std::optional<Metadata>& metadata() const noexcept { return content().metadata; }
 
-        [[nodiscard]] std::optional<Metadata>& metadata() noexcept { return _metadata; }
+        [[nodiscard]] const std::optional<localState::BoardState>& board() const noexcept { return content().board; }
 
-        void setMetadata(std::optional<Metadata> value) { _metadata = std::move(value); }
+        [[nodiscard]] const std::optional<localState::SchematicState>& schematic() const noexcept { return content().schematic; }
 
-        [[nodiscard]] const std::optional<localState::BoardState>& board() const noexcept { return _board; }
+        [[nodiscard]] const std::optional<localState::ProjectState>& project() const noexcept { return content().project; }
 
-        [[nodiscard]] std::optional<localState::BoardState>& board() noexcept { return _board; }
-
-        void setBoard(std::optional<localState::BoardState> value) { _board = std::move(value); }
-
-        [[nodiscard]] const std::optional<localState::SchematicState>& schematic() const noexcept { return _schematic; }
-
-        [[nodiscard]] std::optional<localState::SchematicState>& schematic() noexcept { return _schematic; }
-
-        void setSchematic(std::optional<localState::SchematicState> value) { _schematic = std::move(value); }
-
-        [[nodiscard]] const std::optional<localState::ProjectState>& project() const noexcept { return _project; }
-
-        [[nodiscard]] std::optional<localState::ProjectState>& project() noexcept { return _project; }
-
-        void setProject(std::optional<localState::ProjectState> value) { _project = std::move(value); }
-
-        [[nodiscard]] const StringList& openJobsets() const noexcept { return _openJobsets; }
-
-        [[nodiscard]] StringList& openJobsets() noexcept { return _openJobsets; }
-
-        void setOpenJobsets(StringList value) { _openJobsets = std::move(value); }
+        [[nodiscard]] const StringList& openJobsets() const noexcept { return content().openJobsets; }
 
         /// UI state with no stable schema; retained verbatim (must be an object).
-        [[nodiscard]] const std::optional<Json>& netInspectorPanel() const noexcept { return _netInspectorPanel; }
+        [[nodiscard]] const std::optional<Json>& netInspectorPanel() const noexcept { return content().netInspectorPanel; }
 
-        [[nodiscard]] std::optional<Json>& netInspectorPanel() noexcept { return _netInspectorPanel; }
+        [[nodiscard]] const std::optional<localState::GitSettings>& gitSettings() const noexcept { return content().gitSettings; }
 
-        void setNetInspectorPanel(std::optional<Json> value) { _netInspectorPanel = std::move(value); }
+        [[nodiscard]] const Json& extra() const noexcept { return content().extra; }
 
-        [[nodiscard]] const std::optional<localState::GitSettings>& gitSettings() const noexcept { return _gitSettings; }
+        /// The identifier of each element of `openJobsets`, by index.
+        [[nodiscard]] const std::vector<ItemId>& openJobsetIds() const { return idsOf(&localState::Content::openJobsets); }
 
-        [[nodiscard]] std::optional<localState::GitSettings>& gitSettings() noexcept { return _gitSettings; }
+        [[nodiscard]] std::optional<std::size_t> indexOfOpenJobset(ItemId id) const { return indexIn(&localState::Content::openJobsets, id); }
 
-        void setGitSettings(std::optional<localState::GitSettings> value) { _gitSettings = std::move(value); }
-
-        [[nodiscard]] const Json& extra() const noexcept { return _extra; }
-
-        [[nodiscard]] Json& extra() noexcept { return _extra; }
-
-        void setExtra(Json value) { _extra = std::move(value); }
+        [[nodiscard]] const std::string* findOpenJobset(ItemId id) const { return findIn(&localState::Content::openJobsets, id); }
 
         // --- reading and writing --------------------------------------------------
 
@@ -99,20 +98,32 @@ namespace kicad {
         [[nodiscard]] std::vector<Error> validate() const;
 
         friend bool operator==(const LocalState&, const LocalState&) = default;
+    };
 
-    private:
-        explicit LocalState(detail::Blank) {}
+    /// Changes a LocalState within Document::transaction, recording each change.
+    /// List operations fail with ErrorCode::InvalidArgument when no element has
+    /// the identifier given, or an index is out of range.
+    template <>
+    class Mutable<LocalState> : public detail::MutableBase<LocalState> {
+    public:
+        using MutableBase::MutableBase;
 
-        std::optional<Metadata> _metadata;
-        std::optional<localState::BoardState> _board;
-        std::optional<localState::SchematicState> _schematic;
-        std::optional<localState::ProjectState> _project;
-        StringList _openJobsets;
-        std::optional<Json> _netInspectorPanel;
-        std::optional<localState::GitSettings> _gitSettings;
-        Json _extra = Json::object();
+        void setMetadata(std::optional<Metadata> value) { set(&localState::Content::metadata, std::move(value)); }
+        void setBoard(std::optional<localState::BoardState> value) { set(&localState::Content::board, std::move(value)); }
+        void setSchematic(std::optional<localState::SchematicState> value) { set(&localState::Content::schematic, std::move(value)); }
+        void setProject(std::optional<localState::ProjectState> value) { set(&localState::Content::project, std::move(value)); }
+        void setOpenJobsets(StringList value) { set(&localState::Content::openJobsets, std::move(value)); }
+        void setNetInspectorPanel(std::optional<Json> value) { set(&localState::Content::netInspectorPanel, std::move(value)); }
+        void setGitSettings(std::optional<localState::GitSettings> value) { set(&localState::Content::gitSettings, std::move(value)); }
+        void setExtra(Json value) { set(&localState::Content::extra, std::move(value)); }
 
-        friend struct detail::DocumentAccess;
+        /// Append to `openJobsets`, returning the new element's identifier.
+        ItemId addOpenJobset(std::string value) { return add(&localState::Content::openJobsets, std::move(value)); }
+        /// Insert into `openJobsets` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertOpenJobset(std::size_t index, std::string value) { return insert(&localState::Content::openJobsets, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeOpenJobset(ItemId id) { return remove(&localState::Content::openJobsets, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceOpenJobset(ItemId id, std::string value) { return replace(&localState::Content::openJobsets, id, std::move(value)); }
     };
 
     using LocalStatePtr = std::shared_ptr<LocalState>;

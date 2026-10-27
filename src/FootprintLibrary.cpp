@@ -116,11 +116,6 @@ namespace kicad {
         return it == items().end() ? nullptr : &*it;
     }
 
-    footprintLibrary::Item* FootprintLibrary::find(std::string_view name) {
-        const auto it = std::ranges::find(items(), name, &footprintLibrary::Item::name);
-        return it == items().end() ? nullptr : &*it;
-    }
-
     Result<void> FootprintLibrary::create(const fs::path& directory) {
         const fs::path named = directory.has_filename() ? directory : directory.parent_path();
         if (named.extension() != footprintLibrarySuffix) {
@@ -160,28 +155,29 @@ namespace kicad {
             return std::unexpected(members.error());
         }
         ReadResult<FootprintLibrary> result;
+        footprintLibrary::Content content;
         for (auto& member : *members) {
             auto read = Footprint::read(member.path, options);
             if (!read) {
                 if (options.validation == Validation::Strict) {
                     return std::unexpected(read.error());
                 }
-                result.value.failures().push_back(footprintLibrary::Failure{std::move(member.name), std::move(member.path), read.error()});
+                content.failures.push_back(footprintLibrary::Failure{std::move(member.name), std::move(member.path), read.error()});
                 continue;
             }
             for (auto& diagnostic : read->diagnostics) {
                 diagnostic.message = quoted(member.path) + ": " + diagnostic.message;
                 result.diagnostics.push_back(std::move(diagnostic));
             }
-            result.value.items().push_back(footprintLibrary::Item{std::move(member.name), std::move(member.path), std::move(read->value)});
+            content.items.push_back(footprintLibrary::Item{std::move(member.name), std::move(member.path), read->value.content()});
         }
         if (options.validation == Validation::Lenient) {
             // A portability warning only: the names remain distinct items.
             std::map<std::string, std::vector<std::string>> byFoldedName;
-            for (const auto& item : result.value.items()) {
+            for (const auto& item : content.items) {
                 byFoldedName[foldAsciiCase(item.name)].push_back(item.name);
             }
-            for (const auto& failure : result.value.failures()) {
+            for (const auto& failure : content.failures) {
                 byFoldedName[foldAsciiCase(failure.name)].push_back(failure.name);
             }
             for (auto& [folded, names] : byFoldedName) {
@@ -199,6 +195,8 @@ namespace kicad {
                                                    "case-insensitive filesystems"});
             }
         }
+        result.value = FootprintLibrary(std::move(content));
+        result.value.markSaved();
         return result;
     }
 
@@ -253,9 +251,9 @@ namespace kicad {
                                                    quotedName(member.name) + " on this filesystem"});
             }
         }
-        Footprint item{file};
-        item.libraryId() = std::string(name);
-        return item.write(path, options);
+        auto item = file.content();
+        item.libraryId = std::string(name);
+        return Footprint(std::move(item)).write(path, options);
     }
 
     Result<void> FootprintLibrary::deleteItem(const fs::path& directory, std::string_view name) {

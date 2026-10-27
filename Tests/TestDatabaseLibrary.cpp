@@ -336,7 +336,11 @@ TEST_CASE("database library: lenient reading keeps wrongly typed members") {
 
     // A typed value set later replaces the kept one.
     kicad::DatabaseLibrary repaired{library};
-    repaired.libraries()[0].table = "resistors";
+    {
+        auto changed = repaired.libraries()[0];
+        changed.table = "resistors";
+        REQUIRE_OK(repaired.transaction("Edit", [&](auto& m) { return m.replaceLibrary(repaired.libraryIds()[0], changed); }));
+    }
     CHECK(written(repaired, kicad::WriteOptions{.validation = Validation::Lenient}).at("libraries")[0].at("table") == "resistors");
 }
 
@@ -415,12 +419,20 @@ TEST_CASE("database library: a newer version is read but not rewritten") {
     REQUIRE(!unprovable);
     CHECK(unprovable.error().code == ErrorCode::ConversionRefused);
     kicad::DatabaseLibrary plain{*library};
-    plain.libraries()[0].extra = Json::object();
+    {
+        auto changed = plain.libraries()[0];
+        changed.extra = Json::object();
+        REQUIRE_OK(plain.transaction("Edit", [&](auto& m) { return m.replaceLibrary(plain.libraryIds()[0], changed); }));
+    }
     const auto downgraded = written(plain, kicad::WriteOptions{.allowVersionDowngrade = true});
     CHECK(downgraded.at("meta").at("version") == 1);
     CHECK(downgraded.at("libraries")[0].at("name") == "Resistors");
     kicad::DatabaseLibrary metadataExtension{plain};
-    metadataExtension.metadataExtra()["schema_hint"] = 2;
+    {
+        auto changed = metadataExtension.metadataExtra();
+        changed["schema_hint"] = 2;
+        REQUIRE_OK(metadataExtension.transaction("Edit", [&](auto& m) { m.setMetadataExtra(changed); }));
+    }
     CHECK(!metadataExtension.toJson(kicad::WriteOptions{.allowVersionDowngrade = true}));
     // A known member without a version-1 value type (kept by lenient reading)
     // also defeats the proof.
@@ -467,15 +479,27 @@ TEST_CASE("database library: canonical output") {
 
     // Required table and field members are written even when empty.
     kicad::DatabaseLibrary library;
-    library.libraries().emplace_back().fields.emplace_back();
+    kicad::databaseLibrary::TableMapping empty;
+    empty.fields.emplace_back();
+    REQUIRE_OK(library.transaction("Edit", [&](auto& m) { m.addLibrary(empty); }));
     const auto table = written(library).at("libraries")[0];
     CHECK(table == Json::parse(R"({"name": "", "table": "", "key": "", "symbols": "", "footprints": "",
                                    "properties": {}, "fields": [{"column": "", "name": ""}]})"));
 
     // Order is kept.
-    library.libraries()[0].name = "B";
-    library.libraries().emplace_back().name = "A";
-    library.libraries()[0].fields.emplace_back().name = "Second";
+    {
+        auto changed = library.libraries()[0];
+        changed.name = "B";
+        REQUIRE_OK(library.transaction("Edit", [&](auto& m) { return m.replaceLibrary(library.libraryIds()[0], changed); }));
+    }
+    kicad::databaseLibrary::TableMapping a;
+    a.name = "A";
+    REQUIRE_OK(library.transaction("Edit", [&](auto& m) { m.addLibrary(a); }));
+    {
+        auto changed = library.libraries()[0];
+        changed.fields.emplace_back().name = "Second";
+        REQUIRE_OK(library.transaction("Edit", [&](auto& m) { return m.replaceLibrary(library.libraryIds()[0], changed); }));
+    }
     const auto ordered = written(library);
     CHECK(ordered.at("libraries")[0].at("name") == "B");
     CHECK(ordered.at("libraries")[1].at("name") == "A");
@@ -486,18 +510,34 @@ TEST_CASE("database library: strict writing refuses non-canonical values") {
     auto library = strict(minimal());
     REQUIRE_OK(library);
     kicad::DatabaseLibrary slash{*library};
-    slash.libraries()[0].name = "Passives/Resistors";
+    {
+        auto changed = slash.libraries()[0];
+        changed.name = "Passives/Resistors";
+        REQUIRE_OK(slash.transaction("Edit", [&](auto& m) { return m.replaceLibrary(slash.libraryIds()[0], changed); }));
+    }
     checkWriteRefused(slash, ErrorCode::InvalidValue, "/libraries/0/name");
     CHECK(written(slash, kicad::WriteOptions{.validation = Validation::Lenient}).at("libraries")[0].at("name") == "Passives/Resistors");
 
     kicad::DatabaseLibrary negative{*library};
-    negative.cache().maxSize = -1;
+    {
+        auto changed = negative.cache();
+        changed.maxSize = -1;
+        REQUIRE_OK(negative.transaction("Edit", [&](auto& m) { m.setCache(changed); }));
+    }
     checkWriteRefused(negative, ErrorCode::OutOfRange, "/cache/max_size");
-    negative.cache().maxSize = 0;
+    {
+        auto changed = negative.cache();
+        changed.maxSize = 0;
+        REQUIRE_OK(negative.transaction("Edit", [&](auto& m) { m.setCache(changed); }));
+    }
     CHECK(negative.toJson().has_value());
 
     kicad::DatabaseLibrary badExtra{*library};
-    badExtra.source().extra = Json::array();
+    {
+        auto changed = badExtra.source();
+        changed.extra = Json::array();
+        REQUIRE_OK(badExtra.transaction("Edit", [&](auto& m) { m.setSource(changed); }));
+    }
     CHECK(!badExtra.toJson());
     CHECK(!library->toJson(kicad::WriteOptions{.indent = 40}));
 }
@@ -549,7 +589,7 @@ TEST_CASE("database library: symbol names") {
     REQUIRE_OK(library);
     const auto& table = library->libraries()[0];
     CHECK_EQ(kicad::databaseSymbolName(*library, table, "R:1"), std::string("Resistors/R_1"));
-    library->globallyUniqueKeys() = true;
+    REQUIRE_OK(library->transaction("Edit", [&](auto& m) { m.setGloballyUniqueKeys(true); }));
     CHECK_EQ(kicad::databaseSymbolName(*library, table, "R:1"), std::string("R_1"));
 }
 
@@ -557,7 +597,7 @@ TEST_CASE("database library: files") {
     TempDirectory directory;
     const auto path = directory.path() / "parts.kicad_dbl";
     auto library = kicad::DatabaseLibrary();
-    library.name() = "Parts";
+    REQUIRE_OK(library.transaction("Edit", [&](auto& m) { m.setName("Parts"); }));
     REQUIRE_OK(library.write(path));
     const auto reread = kicad::DatabaseLibrary::read(path);
     REQUIRE_OK(reread);

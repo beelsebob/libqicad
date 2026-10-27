@@ -110,7 +110,7 @@ namespace {
         }
         const kicad::WriteOptions writeOptions{.validation = options.validation};
         for (const auto& item : result->value.items()) {
-            if (auto written = item.file.writeToLibrary(*output, item.name, writeOptions); !written) {
+            if (auto written = kicad::Footprint(item.file).writeToLibrary(*output, item.name, writeOptions); !written) {
                 printError(*output, written.error());
                 ok = false;
             }
@@ -200,7 +200,7 @@ namespace {
         const std::string name = directoryName(*output).stem().string();
         const fs::path library = output->has_filename() ? output->parent_path() : output->parent_path().parent_path();
         const kicad::WriteOptions writeOptions{.validation = options.validation};
-        if (auto written = result->value.block.writeToLibrary(library.empty() ? fs::path(".") : library, name, writeOptions); !written) {
+        if (auto written = kicad::DesignBlock(result->value.block).writeToLibrary(library.empty() ? fs::path(".") : library, name, writeOptions); !written) {
             printError(*output, written.error());
             return false;
         }
@@ -251,7 +251,7 @@ namespace {
             if (!item.problems.empty()) {
                 continue;
             }
-            if (auto written = item.block.writeToLibrary(*output, item.name, writeOptions); !written) {
+            if (auto written = kicad::DesignBlock(item.block).writeToLibrary(*output, item.name, writeOptions); !written) {
                 printError(*output, written.error());
                 ok = false;
             }

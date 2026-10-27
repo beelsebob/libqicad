@@ -225,7 +225,7 @@ namespace kicad {
                 }
 
                 std::optional<CustomRules> document(const std::vector<Node>& nodes) {
-                    CustomRules out;
+                    customRules::Content out;
                     bool haveVersion = false;
                     bool versionMisplacedReported = false;
                     std::size_t ruleIndex = 0;
@@ -235,15 +235,15 @@ namespace kicad {
                         }
                         if (node.isComment()) {
                             if (haveVersion || ruleIndex > 0) {
-                                out.items().push_back(keptAs<customRules::Item>(node));
+                                out.items.push_back(keptAs<customRules::Item>(node));
                             } else {
-                                out.leadingComments().push_back(Comment{node.comment().text});
+                                out.leadingComments.push_back(Comment{node.comment().text});
                             }
                             continue;
                         }
                         if (!node.isList()) {
                             report(ErrorCode::InvalidSyntax, where("(document root)", node.position()), "top-level " + describe(node) + " is not a list");
-                            out.items().push_back(keptAs<customRules::Item>(node));
+                            out.items.push_back(keptAs<customRules::Item>(node));
                             continue;
                         }
                         const List& list = node.list();
@@ -252,12 +252,12 @@ namespace kicad {
                                 report(
                                     ErrorCode::InvalidValue, where("version", list.position),
                                     haveVersion ? "the document has more than one (version ...) list" : "(version ...) must be the first list of the document");
-                                out.items().push_back(keptAs<customRules::Item>(node));
+                                out.items.push_back(keptAs<customRules::Item>(node));
                                 continue;
                             }
                             haveVersion = true;
                             if (const auto v = sx::singleInteger(_bind, list, where("version", list.position))) {
-                                out.version() = *v;
+                                out.version = *v;
                             }
                             continue;
                         }
@@ -268,36 +268,36 @@ namespace kicad {
                                 versionMisplacedReported = true;
                             }
                             if (auto variables = textVariables(list); !variables.empty()) {
-                                out.items().emplace_back(customRules::UnexpandedRule{unrecognized(Node(list)), std::move(variables)});
+                                out.items.emplace_back(customRules::UnexpandedRule{unrecognized(Node(list)), std::move(variables)});
                             } else if (auto rule = this->rule(list, path)) {
-                                out.items().emplace_back(std::move(*rule));
+                                out.items.emplace_back(std::move(*rule));
                             } else {
-                                out.items().push_back(keptAs<customRules::Item>(node));  // kept verbatim (lenient)
+                                out.items.push_back(keptAs<customRules::Item>(node));  // kept verbatim (lenient)
                             }
                             continue;
                         }
                         report(ErrorCode::InvalidValue, where("(document root)", list.position),
                                (list.head.empty() ? std::string("a list without a keyword") : "unknown top-level form (" + list.head + " ...)") +
                                    "; expected (version ...) or (rule ...)");
-                        out.items().push_back(keptAs<customRules::Item>(node));
+                        out.items.push_back(keptAs<customRules::Item>(node));
                     }
                     if (!haveVersion && ruleIndex == 0) {
                         report(ErrorCode::MissingRequiredField, "(document root)", "the (version ...) list is missing");
                     }
                     // Comments after the last rule are the file's trailing comments.
-                    auto& items = out.items();
+                    auto& items = out.items;
                     auto trailing = items.end();
                     while (trailing != items.begin() && std::holds_alternative<Comment>(*std::prev(trailing))) {
                         --trailing;
                     }
                     for (auto it = trailing; it != items.end(); ++it) {
-                        out.trailingComments().push_back(std::get<Comment>(std::move(*it)));
+                        out.trailingComments.push_back(std::get<Comment>(std::move(*it)));
                     }
                     items.erase(trailing, items.end());
                     if (_pc.failed()) {
                         return std::nullopt;
                     }
-                    return out;
+                    return CustomRules(std::move(out));
                 }
 
             private:

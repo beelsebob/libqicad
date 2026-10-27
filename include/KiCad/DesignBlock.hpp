@@ -22,6 +22,7 @@
 
 #include "KiCad/Board.hpp"
 #include "KiCad/Common.hpp"
+#include "KiCad/Document.hpp"
 #include "KiCad/DesignBlock/Metadata.hpp"
 #include "KiCad/DesignBlock/Reading.hpp"
 #include "KiCad/Schematic.hpp"
@@ -55,10 +56,29 @@ namespace kicad {
     /// identified byte for byte: this is for portability warnings.
     [[nodiscard]] bool designBlockNamesCollide(std::string_view a, std::string_view b);
 
+    namespace designBlock {
+
+        /// The content of a DesignBlock: a plain value, which readers fill and other
+        /// documents embed.
+        struct Content {
+            designBlock::Metadata metadata;
+            /// `NAME.kicad_sch`: present when the block offers a schematic.
+            std::optional<schematic::Content> schematic;
+            /// `NAME.kicad_pcb`: present when the block offers a board.
+            std::optional<board::Content> board;
+
+            friend bool operator==(const Content&, const Content&) = default;
+        };
+
+    }  // namespace designBlock
+
     /// A design block's contents.  Its name is not stored in it: it is the name of
     /// the directory it is read from or written to.
-    class DesignBlock {
+    class DesignBlock : public Document<DesignBlock, designBlock::Content> {
     public:
+        /// A document holding `content`, with no undo history and no file.
+        explicit DesignBlock(designBlock::Content content) : Document(std::move(content)) {}
+
         DesignBlock() = default;
 
         /// Copying is explicit (`DesignBlock copy{other};`), so a copy is never made by
@@ -70,25 +90,13 @@ namespace kicad {
         DesignBlock& operator=(DesignBlock&&) noexcept = default;
         ~DesignBlock() = default;
 
-        [[nodiscard]] const designBlock::Metadata& metadata() const noexcept { return _metadata; }
-
-        [[nodiscard]] designBlock::Metadata& metadata() noexcept { return _metadata; }
-
-        void setMetadata(designBlock::Metadata value) { _metadata = std::move(value); }
+        [[nodiscard]] const designBlock::Metadata& metadata() const noexcept { return content().metadata; }
 
         /// `NAME.kicad_sch`: present when the block offers a schematic.
-        [[nodiscard]] const std::optional<Schematic>& schematic() const noexcept { return _schematic; }
-
-        [[nodiscard]] std::optional<Schematic>& schematic() noexcept { return _schematic; }
-
-        void setSchematic(std::optional<Schematic> value) { _schematic = std::move(value); }
+        [[nodiscard]] const std::optional<schematic::Content>& schematic() const noexcept { return content().schematic; }
 
         /// `NAME.kicad_pcb`: present when the block offers a board.
-        [[nodiscard]] const std::optional<Board>& board() const noexcept { return _board; }
-
-        [[nodiscard]] std::optional<Board>& board() noexcept { return _board; }
-
-        void setBoard(std::optional<Board> value) { _board = std::move(value); }
+        [[nodiscard]] const std::optional<board::Content>& board() const noexcept { return content().board; }
 
         // --- reading and writing --------------------------------------------------
         //
@@ -146,15 +154,19 @@ namespace kicad {
         [[nodiscard]] Result<void> writeToLibrary(const std::filesystem::path& directory, std::string_view name, const WriteOptions& options = {}) const;
 
         friend bool operator==(const DesignBlock&, const DesignBlock&) = default;
+    };
 
-    private:
-        explicit DesignBlock(detail::Blank) {}
+    /// Changes a DesignBlock within Document::transaction, recording each change.
+    /// List operations fail with ErrorCode::InvalidArgument when no element has
+    /// the identifier given, or an index is out of range.
+    template <>
+    class Mutable<DesignBlock> : public detail::MutableBase<DesignBlock> {
+    public:
+        using MutableBase::MutableBase;
 
-        designBlock::Metadata _metadata;
-        std::optional<Schematic> _schematic;
-        std::optional<Board> _board;
-
-        friend struct detail::DocumentAccess;
+        void setMetadata(designBlock::Metadata value) { set(&designBlock::Content::metadata, std::move(value)); }
+        void setSchematic(std::optional<schematic::Content> value) { set(&designBlock::Content::schematic, std::move(value)); }
+        void setBoard(std::optional<board::Content> value) { set(&designBlock::Content::board, std::move(value)); }
     };
 
     using DesignBlockPtr = std::shared_ptr<DesignBlock>;

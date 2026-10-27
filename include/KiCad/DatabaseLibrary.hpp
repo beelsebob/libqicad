@@ -26,15 +26,48 @@
 #include <vector>
 
 #include "KiCad/Common.hpp"
+#include "KiCad/Document.hpp"
 #include "KiCad/DatabaseLibrary/Connection.hpp"
 #include "KiCad/DatabaseLibrary/TableMapping.hpp"
 #include "KiCad/DatabaseLibrary/Versions.hpp"
 
 namespace kicad {
 
+    namespace databaseLibrary {
+
+        /// The content of a DatabaseLibrary: a plain value, which readers fill and other
+        /// documents embed.
+        struct Content {
+            /// `meta.version` as read (required: strict reading refuses a descriptor
+            /// without one); the writer always emits the current version.
+            std::int64_t version = databaseLibrary::versions::current;
+            /// `meta.filename`: advisory only, kept as read and never updated.
+            std::optional<std::string> filename;
+            /// Unknown members of `meta`.
+            Json metadataExtra = Json::object();
+            /// Display name; default "".  Not the library-table nickname.
+            std::optional<std::string> name;
+            /// Default "".
+            std::optional<std::string> description;
+            databaseLibrary::Source source;
+            std::vector<databaseLibrary::TableMapping> libraries;
+            databaseLibrary::Cache cache;
+            /// Whether a row key alone identifies a symbol across every mapping, so
+            /// that keys are not prefixed by the sub-library name.  Default false.
+            std::optional<bool> globallyUniqueKeys;
+            Json extra = Json::object();
+
+            friend bool operator==(const Content&, const Content&) = default;
+        };
+
+    }  // namespace databaseLibrary
+
     /// A `.kicad_dbl` document.
-    class DatabaseLibrary {
+    class DatabaseLibrary : public Document<DatabaseLibrary, databaseLibrary::Content> {
     public:
+        /// A document holding `content`, with no undo history and no file.
+        explicit DatabaseLibrary(databaseLibrary::Content content) : Document(std::move(content)) {}
+
         /// A new, empty descriptor at the current schema version.
         DatabaseLibrary() = default;
 
@@ -49,71 +82,31 @@ namespace kicad {
 
         /// `meta.version` as read (required: strict reading refuses a descriptor
         /// without one); the writer always emits the current version.
-        [[nodiscard]] std::int64_t version() const noexcept { return _version; }
-
-        [[nodiscard]] std::int64_t& version() noexcept { return _version; }
-
-        void setVersion(std::int64_t value) noexcept { _version = value; }
+        [[nodiscard]] std::int64_t version() const noexcept { return content().version; }
 
         /// `meta.filename`: advisory only, kept as read and never updated.
-        [[nodiscard]] const std::optional<std::string>& filename() const noexcept { return _filename; }
-
-        [[nodiscard]] std::optional<std::string>& filename() noexcept { return _filename; }
-
-        void setFilename(std::optional<std::string> value) { _filename = std::move(value); }
+        [[nodiscard]] const std::optional<std::string>& filename() const noexcept { return content().filename; }
 
         /// Unknown members of `meta`.
-        [[nodiscard]] const Json& metadataExtra() const noexcept { return _metadataExtra; }
-
-        [[nodiscard]] Json& metadataExtra() noexcept { return _metadataExtra; }
-
-        void setMetadataExtra(Json value) { _metadataExtra = std::move(value); }
+        [[nodiscard]] const Json& metadataExtra() const noexcept { return content().metadataExtra; }
 
         /// Display name; default "".  Not the library-table nickname.
-        [[nodiscard]] const std::optional<std::string>& name() const noexcept { return _name; }
-
-        [[nodiscard]] std::optional<std::string>& name() noexcept { return _name; }
-
-        void setName(std::optional<std::string> value) { _name = std::move(value); }
+        [[nodiscard]] const std::optional<std::string>& name() const noexcept { return content().name; }
 
         /// Default "".
-        [[nodiscard]] const std::optional<std::string>& description() const noexcept { return _description; }
+        [[nodiscard]] const std::optional<std::string>& description() const noexcept { return content().description; }
 
-        [[nodiscard]] std::optional<std::string>& description() noexcept { return _description; }
+        [[nodiscard]] const databaseLibrary::Source& source() const noexcept { return content().source; }
 
-        void setDescription(std::optional<std::string> value) { _description = std::move(value); }
+        [[nodiscard]] const std::vector<databaseLibrary::TableMapping>& libraries() const noexcept { return content().libraries; }
 
-        [[nodiscard]] const databaseLibrary::Source& source() const noexcept { return _source; }
-
-        [[nodiscard]] databaseLibrary::Source& source() noexcept { return _source; }
-
-        void setSource(databaseLibrary::Source value) { _source = std::move(value); }
-
-        [[nodiscard]] const std::vector<databaseLibrary::TableMapping>& libraries() const noexcept { return _libraries; }
-
-        [[nodiscard]] std::vector<databaseLibrary::TableMapping>& libraries() noexcept { return _libraries; }
-
-        void setLibraries(std::vector<databaseLibrary::TableMapping> value) { _libraries = std::move(value); }
-
-        [[nodiscard]] const databaseLibrary::Cache& cache() const noexcept { return _cache; }
-
-        [[nodiscard]] databaseLibrary::Cache& cache() noexcept { return _cache; }
-
-        void setCache(databaseLibrary::Cache value) { _cache = std::move(value); }
+        [[nodiscard]] const databaseLibrary::Cache& cache() const noexcept { return content().cache; }
 
         /// Whether a row key alone identifies a symbol across every mapping, so
         /// that keys are not prefixed by the sub-library name.  Default false.
-        [[nodiscard]] const std::optional<bool>& globallyUniqueKeys() const noexcept { return _globallyUniqueKeys; }
+        [[nodiscard]] const std::optional<bool>& globallyUniqueKeys() const noexcept { return content().globallyUniqueKeys; }
 
-        [[nodiscard]] std::optional<bool>& globallyUniqueKeys() noexcept { return _globallyUniqueKeys; }
-
-        void setGloballyUniqueKeys(std::optional<bool> value) { _globallyUniqueKeys = std::move(value); }
-
-        [[nodiscard]] const Json& extra() const noexcept { return _extra; }
-
-        [[nodiscard]] Json& extra() noexcept { return _extra; }
-
-        void setExtra(Json value) { _extra = std::move(value); }
+        [[nodiscard]] const Json& extra() const noexcept { return content().extra; }
 
         /// Whether the descriptor declares a schema newer than this library
         /// understands.  Its material is kept, but it is not rewritten as the
@@ -122,6 +115,13 @@ namespace kicad {
 
         /// The first table mapping with this sub-library name, or nullptr.
         [[nodiscard]] const databaseLibrary::TableMapping* findTable(std::string_view name) const noexcept;
+
+        /// The identifier of each element of `libraries`, by index.
+        [[nodiscard]] const std::vector<ItemId>& libraryIds() const { return idsOf(&databaseLibrary::Content::libraries); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOfLibrary(ItemId id) const { return indexIn(&databaseLibrary::Content::libraries, id); }
+
+        [[nodiscard]] const databaseLibrary::TableMapping* findLibrary(ItemId id) const { return findIn(&databaseLibrary::Content::libraries, id); }
 
         // --- reading and writing --------------------------------------------------
         //
@@ -169,22 +169,34 @@ namespace kicad {
         [[nodiscard]] std::vector<Error> validate() const;
 
         friend bool operator==(const DatabaseLibrary&, const DatabaseLibrary&) = default;
+    };
 
-    private:
-        explicit DatabaseLibrary(detail::Blank) {}
+    /// Changes a DatabaseLibrary within Document::transaction, recording each change.
+    /// List operations fail with ErrorCode::InvalidArgument when no element has
+    /// the identifier given, or an index is out of range.
+    template <>
+    class Mutable<DatabaseLibrary> : public detail::MutableBase<DatabaseLibrary> {
+    public:
+        using MutableBase::MutableBase;
 
-        std::int64_t _version = databaseLibrary::versions::current;
-        std::optional<std::string> _filename;
-        Json _metadataExtra = Json::object();
-        std::optional<std::string> _name;
-        std::optional<std::string> _description;
-        databaseLibrary::Source _source;
-        std::vector<databaseLibrary::TableMapping> _libraries;
-        databaseLibrary::Cache _cache;
-        std::optional<bool> _globallyUniqueKeys;
-        Json _extra = Json::object();
+        void setVersion(std::int64_t value) { set(&databaseLibrary::Content::version, std::move(value)); }
+        void setFilename(std::optional<std::string> value) { set(&databaseLibrary::Content::filename, std::move(value)); }
+        void setMetadataExtra(Json value) { set(&databaseLibrary::Content::metadataExtra, std::move(value)); }
+        void setName(std::optional<std::string> value) { set(&databaseLibrary::Content::name, std::move(value)); }
+        void setDescription(std::optional<std::string> value) { set(&databaseLibrary::Content::description, std::move(value)); }
+        void setSource(databaseLibrary::Source value) { set(&databaseLibrary::Content::source, std::move(value)); }
+        void setLibraries(std::vector<databaseLibrary::TableMapping> value) { set(&databaseLibrary::Content::libraries, std::move(value)); }
+        void setCache(databaseLibrary::Cache value) { set(&databaseLibrary::Content::cache, std::move(value)); }
+        void setGloballyUniqueKeys(std::optional<bool> value) { set(&databaseLibrary::Content::globallyUniqueKeys, std::move(value)); }
+        void setExtra(Json value) { set(&databaseLibrary::Content::extra, std::move(value)); }
 
-        friend struct detail::DocumentAccess;
+        /// Append to `libraries`, returning the new element's identifier.
+        ItemId addLibrary(databaseLibrary::TableMapping value) { return add(&databaseLibrary::Content::libraries, std::move(value)); }
+        /// Insert into `libraries` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertLibrary(std::size_t index, databaseLibrary::TableMapping value) { return insert(&databaseLibrary::Content::libraries, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeLibrary(ItemId id) { return remove(&databaseLibrary::Content::libraries, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceLibrary(ItemId id, databaseLibrary::TableMapping value) { return replace(&databaseLibrary::Content::libraries, id, std::move(value)); }
     };
 
     using DatabaseLibraryPtr = std::shared_ptr<DatabaseLibrary>;

@@ -1,0 +1,272 @@
+// Changing boards through transactions: item identifiers, undo and redo,
+// rollback, and the saved point documentModificationState compares with.
+#include <filesystem>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+#include "KiCad/KiCad.hpp"
+#include "TestFramework.hpp"
+
+namespace {
+
+    namespace fs = std::filesystem;
+
+    kicad::Board fixtureBoard() {
+        auto board = kicad::Board::read(fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_pcb");
+        REQUIRE_OK(board);
+        return std::move(*board);
+    }
+
+    kicad::board::Item segment(double x, std::optional<kicad::Uuid> uuid = std::nullopt) {
+        kicad::board::Segment s;
+        s.uuid = std::move(uuid);
+        s.start = {0, 0};
+        s.end = {x, 0};
+        s.width = 0.25;
+        s.layer = "F.Cu";
+        return s;
+    }
+
+    /// A board's file in a fresh directory, removed when the test ends.
+    class TempBoardPath {
+    public:
+        TempBoardPath() : _path(fs::temp_directory_path() / "kicad_rw_board_editing_test.kicad_pcb") { fs::remove(_path); }
+
+        ~TempBoardPath() {
+            std::error_code ignored;
+            fs::remove(_path, ignored);
+        }
+
+        TempBoardPath(const TempBoardPath&) = delete;
+        TempBoardPath& operator=(const TempBoardPath&) = delete;
+
+        [[nodiscard]] const fs::path& path() const { return _path; }
+
+    private:
+        fs::path _path;
+    };
+
+}  // namespace
+
+TEST_CASE("board editing: items read are numbered uniquely") {
+    const auto board = fixtureBoard();
+    REQUIRE(!board.items().empty());
+    CHECK_EQ(board.itemIds().size(), board.items().size());
+    const std::set<kicad::ItemId> unique(board.itemIds().begin(), board.itemIds().end());
+    CHECK_EQ(unique.size(), board.items().size());
+    for (std::size_t i = 0; i < board.items().size(); ++i) {
+        CHECK(board.indexOf(board.itemIds()[i]) == i);
+        CHECK(board.find(board.itemIds()[i]) == &board.items()[i]);
+    }
+    CHECK(board.find(kicad::ItemId{}) == nullptr);
+}
+
+TEST_CASE("board editing: add, replace and remove, then undo and redo") {
+    auto board = fixtureBoard();
+    const kicad::Board original{board};
+    const auto firstId = board.itemIds().front();
+
+    kicad::ItemId added;
+    REQUIRE_OK(board.transaction("Edit", [&](kicad::Mutable<kicad::Board>& m) -> kicad::Result<void> {
+        added = m.addItem(segment(5));
+        if (auto r = m.replaceItem(firstId, segment(7)); !r) {
+            return r;
+        }
+        CHECK(m.document().items().front() == segment(7));
+        return {};
+    }));
+    CHECK(*board.find(added) == segment(5));
+    CHECK(*board.find(firstId) == segment(7));
+    CHECK_EQ(board.items().size(), original.items().size() + 1);
+
+    REQUIRE_OK(board.transaction("Edit", [&](auto& m) { return m.removeItem(firstId); }));
+    CHECK(board.find(firstId) == nullptr);
+
+    // Undo returns every item, with its identifier, to where it was.
+    CHECK(board.undo());
+    CHECK(*board.find(firstId) == segment(7));
+    CHECK(board.undo());
+    CHECK(board == original);
+    CHECK(board.itemIds() == original.itemIds());
+    CHECK(!board.undo());
+
+    CHECK(board.redo());
+    CHECK(board.redo());
+    CHECK(!board.redo());
+    CHECK(board.find(firstId) == nullptr);
+    CHECK(*board.find(added) == segment(5));
+}
+
+TEST_CASE("board editing: field changes are recorded") {
+    auto board = fixtureBoard();
+    const auto nets = board.nets();
+    const auto comments = board.leadingComments();
+    REQUIRE_OK(board.transaction("Edit", [](auto& m) {
+        m.setNets({});
+        m.setPaper(std::nullopt);
+        m.setLeadingComments({kicad::Comment{"# added"}});
+    }));
+    CHECK(board.nets().empty());
+    CHECK(!board.paper());
+    CHECK_EQ(board.leadingComments().size(), 1U);
+    board.undo();
+    CHECK(board.nets() == nets);
+    CHECK(board.leadingComments() == comments);
+}
+
+TEST_CASE("board editing: a failed transaction changes nothing") {
+    auto board = fixtureBoard();
+    const kicad::Board original{board};
+
+    // An error returned.
+    const auto failed = board.transaction("Edit", [](auto& m) -> kicad::Result<void> {
+        m.setNets({});
+        return m.removeItem(kicad::ItemId{});  // no such item
+    });
+    REQUIRE(!failed);
+    CHECK(failed.error().code == kicad::ErrorCode::InvalidArgument);
+    CHECK(board == original);
+    CHECK(!board.canUndo());
+
+    // An exception thrown.
+    bool thrown = false;
+    try {
+        (void)board.transaction("Edit", [](auto& m) {
+            (void)m.addItem(segment(1));
+            throw std::runtime_error("stop");
+        });
+    } catch (const std::runtime_error&) {
+        thrown = true;
+    }
+    CHECK(thrown);
+    CHECK(board == original);
+    CHECK(board.itemIds() == original.itemIds());
+    CHECK(!board.canUndo());
+    CHECK(!board.documentModificationState());
+}
+
+TEST_CASE("board editing: a transaction that changes nothing is no step") {
+    auto board = fixtureBoard();
+    REQUIRE_OK(board.transaction("Edit", [](auto&) {}));
+    CHECK(!board.canUndo());
+    CHECK(!board.documentModificationState());
+}
+
+TEST_CASE("board editing: the saved point") {
+    TempBoardPath file;
+    auto board = fixtureBoard();
+    CHECK(!board.documentModificationState());
+
+    REQUIRE_OK(board.transaction("Edit", [](auto& m) { m.setNets({}); }));
+    CHECK(board.documentModificationState());
+    board.undo();
+    CHECK(!board.documentModificationState());  // back where it was read
+    board.redo();
+    CHECK(board.documentModificationState());
+
+    REQUIRE_OK(board.write(file.path()));
+    CHECK(!board.documentModificationState());
+    board.undo();
+    CHECK(board.documentModificationState());
+
+    // Revert redoes to the saved point.
+    board.revert();
+    CHECK(!board.documentModificationState());
+    CHECK(board.nets().empty());
+
+    // A new transaction after undoing past the saved point discards it.
+    board.undo();
+    REQUIRE_OK(board.transaction("Edit", [](auto& m) { m.setPaper(std::nullopt); }));
+    CHECK(board.documentModificationState());
+    CHECK(!board.canRedo());
+    board.undo();
+    CHECK(board.documentModificationState());
+    const kicad::Board before{board};
+    board.revert();
+    CHECK(board == before);
+}
+
+TEST_CASE("board editing: a new or parsed board has no saved point") {
+    kicad::Board board;
+    CHECK(board.documentModificationState());
+    auto parsed = kicad::Board::parse("(kicad_pcb (version 20260206))");
+    REQUIRE_OK(parsed);
+    CHECK(parsed->documentModificationState());
+}
+
+TEST_CASE("board editing: copies carry their own history") {
+    auto board = fixtureBoard();
+    REQUIRE_OK(board.transaction("Edit", [](auto& m) { m.setNets({}); }));
+    kicad::Board copy{board};
+    CHECK(copy.documentModificationState());
+    CHECK(copy.undo());
+    CHECK(!copy.nets().empty());
+    CHECK(board.nets().empty());
+    CHECK(board.canUndo());
+}
+
+TEST_CASE("board editing: items are found by their own UUID") {
+    auto board = fixtureBoard();
+    const kicad::Uuid uuid("0b6b1f9a-0000-4c1e-8b7a-0000000000aa");
+    kicad::ItemId added;
+    REQUIRE_OK(board.transaction("Edit", [&](auto& m) { added = m.addItem(segment(5, uuid)); }));
+    const auto found = board.findByUuid(uuid);
+    REQUIRE_OK(found);
+    CHECK(*found == added);
+
+    REQUIRE_OK(board.transaction("Edit", [&](auto& m) { return m.replaceItem(uuid, segment(9, uuid)); }));
+    CHECK(*board.find(added) == segment(9, uuid));
+    REQUIRE_OK(board.transaction("Edit", [&](auto& m) { return m.removeItem(uuid); }));
+    CHECK(board.find(added) == nullptr);
+
+    // Missing: an error, and the transaction changes nothing.
+    const auto missing = board.findByUuid(uuid);
+    REQUIRE(!missing);
+    CHECK(missing.error().code == kicad::ErrorCode::InvalidArgument);
+    const kicad::Board before{board};
+    const auto removed = board.transaction("Edit", [&](auto& m) { return m.removeItem(uuid); });
+    REQUIRE(!removed);
+    CHECK(board == before);
+}
+
+TEST_CASE("board editing: a UUID two items share finds neither") {
+    auto board = fixtureBoard();
+    const kicad::Uuid uuid("0b6b1f9a-0000-4c1e-8b7a-0000000000bb");
+    REQUIRE_OK(board.transaction("Edit", [&](auto& m) {
+        m.addItem(segment(1, uuid));
+        m.addItem(segment(2, uuid));
+    }));
+    const auto found = board.findByUuid(uuid);
+    REQUIRE(!found);
+    CHECK(found.error().code == kicad::ErrorCode::DuplicateEntry);
+    const auto replaced = board.transaction("Edit", [&](auto& m) { return m.replaceItem(uuid, segment(3)); });
+    REQUIRE(!replaced);
+    CHECK(replaced.error().code == kicad::ErrorCode::DuplicateEntry);
+}
+
+TEST_CASE("board editing: items without a UUID are not found by one") {
+    auto board = fixtureBoard();
+    REQUIRE_OK(board.transaction("Edit", [](auto& m) { m.addItem(segment(1)); }));
+    CHECK(!board.findByUuid(kicad::Uuid()));
+    CHECK(!board.findByUuid(kicad::Uuid("not-present")));
+}
+
+TEST_CASE("board editing: transactions are named for undo and redo") {
+    auto board = fixtureBoard();
+    CHECK(!board.undoName());
+    CHECK(!board.redoName());
+    REQUIRE_OK(board.transaction("Clear nets", [](auto& m) { m.setNets({}); }));
+    REQUIRE_OK(board.transaction("Add segment", [](auto& m) { m.addItem(segment(1)); }));
+    CHECK(board.undoName() == "Add segment");
+    REQUIRE(board.undo());
+    CHECK(board.undoName() == "Clear nets");
+    CHECK(board.redoName() == "Add segment");
+
+    // A failed or empty transaction adds no step, so takes no name.
+    (void)board.transaction("Fails", [](auto& m) { return m.removeItem(kicad::ItemId{}); });
+    REQUIRE_OK(board.transaction("Nothing", [](auto&) {}));
+    CHECK(board.undoName() == "Clear nets");
+    CHECK(board.redoName() == "Add segment");
+}

@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "KiCad/Common.hpp"
+#include "KiCad/Document.hpp"
 #include "KiCad/FootprintLibrary/Members.hpp"
 
 namespace kicad {
@@ -49,9 +50,29 @@ namespace kicad {
     /// names.
     [[nodiscard]] bool isPortableFootprintItemName(std::string_view name) noexcept;
 
+    namespace footprintLibrary {
+
+        /// The content of a FootprintLibrary: a plain value, which readers fill and other
+        /// documents embed.
+        struct Content {
+            /// Items sorted by name (byte order).  The directory has no item order of
+            /// its own.
+            std::vector<footprintLibrary::Item> items;
+            /// Members that could not be read, sorted by name.  Always empty after a
+            /// strict read, which fails instead.
+            std::vector<footprintLibrary::Failure> failures;
+
+            friend bool operator==(const Content&, const Content&) = default;
+        };
+
+    }  // namespace footprintLibrary
+
     /// The contents of a footprint-library directory when it was read.
-    class FootprintLibrary {
+    class FootprintLibrary : public Document<FootprintLibrary, footprintLibrary::Content> {
     public:
+        /// A document holding `content`, with no undo history and no file.
+        explicit FootprintLibrary(footprintLibrary::Content content) : Document(std::move(content)) {}
+
         FootprintLibrary() = default;
 
         /// Copying is explicit (`FootprintLibrary copy{other};`), so a copy is never made by
@@ -65,23 +86,28 @@ namespace kicad {
 
         /// Items sorted by name (byte order).  The directory has no item order of
         /// its own.
-        [[nodiscard]] const std::vector<footprintLibrary::Item>& items() const noexcept { return _items; }
-
-        [[nodiscard]] std::vector<footprintLibrary::Item>& items() noexcept { return _items; }
-
-        void setItems(std::vector<footprintLibrary::Item> value) { _items = std::move(value); }
+        [[nodiscard]] const std::vector<footprintLibrary::Item>& items() const noexcept { return content().items; }
 
         /// Members that could not be read, sorted by name.  Always empty after a
         /// strict read, which fails instead.
-        [[nodiscard]] const std::vector<footprintLibrary::Failure>& failures() const noexcept { return _failures; }
-
-        [[nodiscard]] std::vector<footprintLibrary::Failure>& failures() noexcept { return _failures; }
-
-        void setFailures(std::vector<footprintLibrary::Failure> value) { _failures = std::move(value); }
+        [[nodiscard]] const std::vector<footprintLibrary::Failure>& failures() const noexcept { return content().failures; }
 
         /// The item with exactly this name, or nullptr.
         [[nodiscard]] const footprintLibrary::Item* find(std::string_view name) const;
-        [[nodiscard]] footprintLibrary::Item* find(std::string_view name);
+
+        /// The identifier of each element of `items`, by index.
+        [[nodiscard]] const std::vector<ItemId>& itemIds() const { return idsOf(&footprintLibrary::Content::items); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOf(ItemId id) const { return indexIn(&footprintLibrary::Content::items, id); }
+
+        [[nodiscard]] const footprintLibrary::Item* find(ItemId id) const { return findIn(&footprintLibrary::Content::items, id); }
+
+        /// The identifier of each element of `failures`, by index.
+        [[nodiscard]] const std::vector<ItemId>& failureIds() const { return idsOf(&footprintLibrary::Content::failures); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOfFailure(ItemId id) const { return indexIn(&footprintLibrary::Content::failures, id); }
+
+        [[nodiscard]] const footprintLibrary::Failure* findFailure(ItemId id) const { return findIn(&footprintLibrary::Content::failures, id); }
 
         // --- reading and writing --------------------------------------------------
         //
@@ -122,14 +148,34 @@ namespace kicad {
         [[nodiscard]] static Result<void> deleteLibrary(const std::filesystem::path& directory, bool removeNonMembers = false);
 
         friend bool operator==(const FootprintLibrary&, const FootprintLibrary&) = default;
+    };
 
-    private:
-        explicit FootprintLibrary(detail::Blank) {}
+    /// Changes a FootprintLibrary within Document::transaction, recording each change.
+    /// List operations fail with ErrorCode::InvalidArgument when no element has
+    /// the identifier given, or an index is out of range.
+    template <>
+    class Mutable<FootprintLibrary> : public detail::MutableBase<FootprintLibrary> {
+    public:
+        using MutableBase::MutableBase;
 
-        std::vector<footprintLibrary::Item> _items;
-        std::vector<footprintLibrary::Failure> _failures;
+        void setItems(std::vector<footprintLibrary::Item> value) { set(&footprintLibrary::Content::items, std::move(value)); }
+        void setFailures(std::vector<footprintLibrary::Failure> value) { set(&footprintLibrary::Content::failures, std::move(value)); }
 
-        friend struct detail::DocumentAccess;
+        /// Append to `items`, returning the new element's identifier.
+        ItemId addItem(footprintLibrary::Item value) { return add(&footprintLibrary::Content::items, std::move(value)); }
+        /// Insert into `items` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertItem(std::size_t index, footprintLibrary::Item value) { return insert(&footprintLibrary::Content::items, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeItem(ItemId id) { return remove(&footprintLibrary::Content::items, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceItem(ItemId id, footprintLibrary::Item value) { return replace(&footprintLibrary::Content::items, id, std::move(value)); }
+
+        /// Append to `failures`, returning the new element's identifier.
+        ItemId addFailure(footprintLibrary::Failure value) { return add(&footprintLibrary::Content::failures, std::move(value)); }
+        /// Insert into `failures` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertFailure(std::size_t index, footprintLibrary::Failure value) { return insert(&footprintLibrary::Content::failures, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeFailure(ItemId id) { return remove(&footprintLibrary::Content::failures, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceFailure(ItemId id, footprintLibrary::Failure value) { return replace(&footprintLibrary::Content::failures, id, std::move(value)); }
     };
 
     using FootprintLibraryPtr = std::shared_ptr<FootprintLibrary>;

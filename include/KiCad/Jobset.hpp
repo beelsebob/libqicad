@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "KiCad/Common.hpp"
+#include "KiCad/Document.hpp"
 #include "KiCad/Jobset/Entries.hpp"
 #include "KiCad/Jobset/Job.hpp"
 #include "KiCad/Jobset/KeptRecord.hpp"
@@ -31,9 +32,30 @@
 
 namespace kicad {
 
+    namespace jobset {
+
+        /// The content of a Jobset: a plain value, which readers fill and other
+        /// documents embed.
+        struct Content {
+            /// `meta.version`: the schema version read (or jobset::versions::current).
+            std::int64_t version = jobset::versions::current;
+            /// Unknown members of `meta`.
+            Json metadataExtra = Json::object();
+            std::vector<jobset::JobEntry> jobs;
+            std::vector<jobset::OutputEntry> outputs;
+            Json extra = Json::object();
+
+            friend bool operator==(const Content&, const Content&) = default;
+        };
+
+    }  // namespace jobset
+
     /// A `.kicad_jobset` document.
-    class Jobset {
+    class Jobset : public Document<Jobset, jobset::Content> {
     public:
+        /// A document holding `content`, with no undo history and no file.
+        explicit Jobset(jobset::Content content) : Document(std::move(content)) {}
+
         /// A new, empty jobset at the current schema version.
         Jobset() = default;
 
@@ -47,40 +69,34 @@ namespace kicad {
         ~Jobset() = default;
 
         /// `meta.version`: the schema version read (or jobset::versions::current).
-        [[nodiscard]] std::int64_t version() const noexcept { return _version; }
-
-        [[nodiscard]] std::int64_t& version() noexcept { return _version; }
-
-        void setVersion(std::int64_t value) noexcept { _version = value; }
+        [[nodiscard]] std::int64_t version() const noexcept { return content().version; }
 
         /// Unknown members of `meta`.
-        [[nodiscard]] const Json& metadataExtra() const noexcept { return _metadataExtra; }
+        [[nodiscard]] const Json& metadataExtra() const noexcept { return content().metadataExtra; }
 
-        [[nodiscard]] Json& metadataExtra() noexcept { return _metadataExtra; }
+        [[nodiscard]] const std::vector<jobset::JobEntry>& jobs() const noexcept { return content().jobs; }
 
-        void setMetadataExtra(Json value) { _metadataExtra = std::move(value); }
+        [[nodiscard]] const std::vector<jobset::OutputEntry>& outputs() const noexcept { return content().outputs; }
 
-        [[nodiscard]] const std::vector<jobset::JobEntry>& jobs() const noexcept { return _jobs; }
-
-        [[nodiscard]] std::vector<jobset::JobEntry>& jobs() noexcept { return _jobs; }
-
-        void setJobs(std::vector<jobset::JobEntry> value) { _jobs = std::move(value); }
-
-        [[nodiscard]] const std::vector<jobset::OutputEntry>& outputs() const noexcept { return _outputs; }
-
-        [[nodiscard]] std::vector<jobset::OutputEntry>& outputs() noexcept { return _outputs; }
-
-        void setOutputs(std::vector<jobset::OutputEntry> value) { _outputs = std::move(value); }
-
-        [[nodiscard]] const Json& extra() const noexcept { return _extra; }
-
-        [[nodiscard]] Json& extra() noexcept { return _extra; }
-
-        void setExtra(Json value) { _extra = std::move(value); }
+        [[nodiscard]] const Json& extra() const noexcept { return content().extra; }
 
         /// The interpreted job with this id (the first, if lenient reading kept
         /// duplicates), or nullptr.
         [[nodiscard]] const jobset::Job* findJob(const Uuid& id) const noexcept;
+
+        /// The identifier of each element of `jobs`, by index.
+        [[nodiscard]] const std::vector<ItemId>& jobIds() const { return idsOf(&jobset::Content::jobs); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOfJob(ItemId id) const { return indexIn(&jobset::Content::jobs, id); }
+
+        [[nodiscard]] const jobset::JobEntry* findJob(ItemId id) const { return findIn(&jobset::Content::jobs, id); }
+
+        /// The identifier of each element of `outputs`, by index.
+        [[nodiscard]] const std::vector<ItemId>& outputIds() const { return idsOf(&jobset::Content::outputs); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOfOutput(ItemId id) const { return indexIn(&jobset::Content::outputs, id); }
+
+        [[nodiscard]] const jobset::OutputEntry* findOutput(ItemId id) const { return findIn(&jobset::Content::outputs, id); }
 
         // --- reading and writing --------------------------------------------------
         //
@@ -127,17 +143,37 @@ namespace kicad {
         [[nodiscard]] std::vector<Error> validate() const;
 
         friend bool operator==(const Jobset&, const Jobset&) = default;
+    };
 
-    private:
-        explicit Jobset(detail::Blank) {}
+    /// Changes a Jobset within Document::transaction, recording each change.
+    /// List operations fail with ErrorCode::InvalidArgument when no element has
+    /// the identifier given, or an index is out of range.
+    template <>
+    class Mutable<Jobset> : public detail::MutableBase<Jobset> {
+    public:
+        using MutableBase::MutableBase;
 
-        std::int64_t _version = jobset::versions::current;
-        Json _metadataExtra = Json::object();
-        std::vector<jobset::JobEntry> _jobs;
-        std::vector<jobset::OutputEntry> _outputs;
-        Json _extra = Json::object();
+        void setVersion(std::int64_t value) { set(&jobset::Content::version, std::move(value)); }
+        void setMetadataExtra(Json value) { set(&jobset::Content::metadataExtra, std::move(value)); }
+        void setJobs(std::vector<jobset::JobEntry> value) { set(&jobset::Content::jobs, std::move(value)); }
+        void setOutputs(std::vector<jobset::OutputEntry> value) { set(&jobset::Content::outputs, std::move(value)); }
+        void setExtra(Json value) { set(&jobset::Content::extra, std::move(value)); }
 
-        friend struct detail::DocumentAccess;
+        /// Append to `jobs`, returning the new element's identifier.
+        ItemId addJob(jobset::JobEntry value) { return add(&jobset::Content::jobs, std::move(value)); }
+        /// Insert into `jobs` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertJob(std::size_t index, jobset::JobEntry value) { return insert(&jobset::Content::jobs, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeJob(ItemId id) { return remove(&jobset::Content::jobs, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceJob(ItemId id, jobset::JobEntry value) { return replace(&jobset::Content::jobs, id, std::move(value)); }
+
+        /// Append to `outputs`, returning the new element's identifier.
+        ItemId addOutput(jobset::OutputEntry value) { return add(&jobset::Content::outputs, std::move(value)); }
+        /// Insert into `outputs` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertOutput(std::size_t index, jobset::OutputEntry value) { return insert(&jobset::Content::outputs, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeOutput(ItemId id) { return remove(&jobset::Content::outputs, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceOutput(ItemId id, jobset::OutputEntry value) { return replace(&jobset::Content::outputs, id, std::move(value)); }
     };
 
     using JobsetPtr = std::shared_ptr<Jobset>;

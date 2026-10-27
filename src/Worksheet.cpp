@@ -80,7 +80,7 @@ namespace kicad {
         return spellingOf(pageOptions, pages);
     }
 
-    Worksheet::Worksheet() : _generator(Generator::currentLibKiCadRw) {}
+    Worksheet::Worksheet() : Document(worksheet::Content{.generator = Generator::currentLibKiCadRw}) {}
 
     Point2d worksheet::resolveCoordinate(const worksheet::Coordinate& coordinate, const worksheet::Setup& setup, const Vector2d& page, std::int64_t copy,
                                          double incrementX, double incrementY) {
@@ -261,13 +261,13 @@ namespace kicad {
                 if (!found) {
                     return std::unexpected(Error{ErrorCode::MissingRequiredField, "(document): the document has no root list"});
                 }
-                auto out = detail::blank<Worksheet>();
+                worksheet::Content out;
                 if (found->head == "kicad_wks") {
-                    out.root() = worksheet::Root::KicadWorksheet;
+                    out.root = worksheet::Root::KicadWorksheet;
                 } else if (found->head == "drawing_sheet") {
-                    out.root() = worksheet::Root::DrawingSheet;
+                    out.root = worksheet::Root::DrawingSheet;
                 } else if (found->head == "page_layout") {
-                    out.root() = worksheet::Root::PageLayout;
+                    out.root = worksheet::Root::PageLayout;
                 } else {
                     return std::unexpected(Error{
                         ErrorCode::InvalidValue,
@@ -279,7 +279,7 @@ namespace kicad {
                 if (_pc.failed()) {
                     return std::unexpected(*_pc.fatal());
                 }
-                return out;
+                return Worksheet(std::move(out));
             }
 
         private:
@@ -287,9 +287,9 @@ namespace kicad {
 
             /// The declared version: the first child must be a version record, and
             /// of several the last one wins.
-            void bindVersion(const List& root, Worksheet& out) {
-                const bool versioned = out.root() != worksheet::Root::PageLayout;
-                out.version() = versioned ? worksheet::versions::current : 0;
+            void bindVersion(const List& root, worksheet::Content& out) {
+                const bool versioned = out.root != worksheet::Root::PageLayout;
+                out.version = versioned ? worksheet::versions::current : 0;
                 bool found = false;
                 for (std::size_t i = 0; i < root.args.size() && !_pc.failed(); ++i) {
                     const Node& node = root.args[i];
@@ -303,21 +303,21 @@ namespace kicad {
                     }
                     found = true;
                     if (const auto version = sx::singleInteger(_c, v, path)) {
-                        out.version() = *version;
+                        out.version = *version;
                     }
                 }
                 if (!found && versioned) {
                     _pc.report(ErrorCode::MissingRequiredField, where(_root, root.position), "(" + _root + " ...) requires a (version ...) record");
                 }
-                if (out.version() > worksheet::versions::current) {
+                if (out.version > worksheet::versions::current) {
                     _pc.report(ErrorCode::UnsupportedVersion, _root + "/version",
-                               "format version " + std::to_string(out.version()) + " is newer than the newest supported version " +
+                               "format version " + std::to_string(out.version) + " is newer than the newest supported version " +
                                    std::to_string(worksheet::versions::current));
                 }
-                _c.version = out.version();
+                _c.version = out.version;
             }
 
-            void bindRoot(const List& root, Worksheet& out) {
+            void bindRoot(const List& root, worksheet::Content& out) {
                 // The version decides how items are read, so it is settled first.
                 bindVersion(root, out);
                 std::size_t itemIndex = 0;
@@ -326,7 +326,7 @@ namespace kicad {
                     const Node& node = root.args[i];
                     if (node.isAtom()) {
                         _pc.report(ErrorCode::InvalidValue, where(_root, node.position()), "unexpected " + describe(node) + " in (" + _root + " ...)");
-                        out.items().push_back(unrecognized(node));
+                        out.items.push_back(unrecognized(node));
                         continue;
                     }
                     const List& l = node.list();
@@ -335,13 +335,13 @@ namespace kicad {
                     }
                     if (l.head == "generator" || l.head == "generator_version") {
                         if (auto v = sx::singleString(_c, l, _root + "/" + l.head)) {
-                            detail::sx::generatorMember(out.generator(), l.head, std::move(*v));
+                            detail::sx::generatorMember(out.generator, l.head, std::move(*v));
                         }
                         continue;
                     }
                     if (l.head == "setup") {
                         // Applied in order on top of the settings so far.
-                        setup(l, _root + "/setup[" + std::to_string(setupIndex++) + "]", out.setup());
+                        setup(l, _root + "/setup[" + std::to_string(setupIndex++) + "]", out.setup);
                         continue;
                     }
                     const std::string path = _root + "/" + l.head + "[" + std::to_string(itemIndex) + "]";
@@ -359,14 +359,14 @@ namespace kicad {
                     } else {
                         _pc.report(ErrorCode::InvalidValue, where(_root, l.position),
                                    "unknown record (" + l.head + " ...); expected setup, line, rect, polygon, bitmap or tbtext");
-                        out.items().push_back(unrecognized(node));
+                        out.items.push_back(unrecognized(node));
                         continue;
                     }
                     ++itemIndex;
                     if (item) {
-                        out.items().push_back(std::move(*item));
+                        out.items.push_back(std::move(*item));
                     } else {
-                        out.items().push_back(unrecognized(node));  // kept verbatim (lenient)
+                        out.items.push_back(unrecognized(node));  // kept verbatim (lenient)
                     }
                 }
             }
@@ -888,6 +888,7 @@ namespace kicad {
         if (!result) {
             return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
         }
+        result->value.markSaved();
         return result;
     }
 
@@ -1234,7 +1235,11 @@ namespace kicad {
         const std::string written =
             detail::layout::preservingText(path, std::move(*text), options, detail::layout::sexprSyntax(),
                                            detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return Worksheet::parse(t, o); }));
-        return detail::writeFileAtomically(path, written);
+        auto saved = detail::writeFileAtomically(path, written);
+        if (saved) {
+            markSaved();
+        }
+        return saved;
     }
 
     std::vector<Error> Worksheet::validate() const {

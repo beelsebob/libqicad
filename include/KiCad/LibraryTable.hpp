@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "KiCad/Common.hpp"
+#include "KiCad/Document.hpp"
 #include "KiCad/LibraryTable/Kind.hpp"
 #include "KiCad/LibraryTable/Options.hpp"
 #include "KiCad/LibraryTable/Resolution.hpp"
@@ -32,9 +33,30 @@
 
 namespace kicad {
 
+    namespace libraryTable {
+
+        /// The content of a LibraryTable: a plain value, which readers fill and other
+        /// documents embed.
+        struct Content {
+            libraryTable::Kind kind = libraryTable::Kind::Footprint;
+            /// The declared version, or nothing when it is missing or not an integer
+            /// (accepted for compatibility).  The writer always declares
+            /// libraryTable::versions::current.
+            std::optional<std::int64_t> version;
+            /// Rows in file order, which the writer keeps.
+            std::vector<libraryTable::Row> rows;
+
+            friend bool operator==(const Content&, const Content&) = default;
+        };
+
+    }  // namespace libraryTable
+
     /// A library table document.
-    class LibraryTable {
+    class LibraryTable : public Document<LibraryTable, libraryTable::Content> {
     public:
+        /// A document holding `content`, with no undo history and no file.
+        explicit LibraryTable(libraryTable::Content content) : Document(std::move(content)) {}
+
         /// An empty table of `kind` at the current version.
         explicit LibraryTable(libraryTable::Kind kind);
 
@@ -47,32 +69,27 @@ namespace kicad {
         LibraryTable& operator=(LibraryTable&&) noexcept = default;
         ~LibraryTable() = default;
 
-        [[nodiscard]] libraryTable::Kind kind() const noexcept { return _kind; }
-
-        [[nodiscard]] libraryTable::Kind& kind() noexcept { return _kind; }
-
-        void setKind(libraryTable::Kind value) noexcept { _kind = value; }
+        [[nodiscard]] const libraryTable::Kind& kind() const noexcept { return content().kind; }
 
         /// The declared version, or nothing when it is missing or not an integer
         /// (accepted for compatibility).  The writer always declares
         /// libraryTable::versions::current.
-        [[nodiscard]] const std::optional<std::int64_t>& version() const noexcept { return _version; }
-
-        [[nodiscard]] std::optional<std::int64_t>& version() noexcept { return _version; }
-
-        void setVersion(std::optional<std::int64_t> value) { _version = std::move(value); }
+        [[nodiscard]] const std::optional<std::int64_t>& version() const noexcept { return content().version; }
 
         /// Rows in file order, which the writer keeps.
-        [[nodiscard]] const std::vector<libraryTable::Row>& rows() const noexcept { return _rows; }
-
-        [[nodiscard]] std::vector<libraryTable::Row>& rows() noexcept { return _rows; }
-
-        void setRows(std::vector<libraryTable::Row> value) { _rows = std::move(value); }
+        [[nodiscard]] const std::vector<libraryTable::Row>& rows() const noexcept { return content().rows; }
 
         /// The row with exactly this nickname, or nullptr.  When a (non-canonical)
         /// table defines it more than once, the last definition is the one used.
         [[nodiscard]] const libraryTable::Row* find(std::string_view nickname) const;
         [[nodiscard]] libraryTable::Row* find(std::string_view nickname);
+
+        /// The identifier of each element of `rows`, by index.
+        [[nodiscard]] const std::vector<ItemId>& rowIds() const { return idsOf(&libraryTable::Content::rows); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOfRow(ItemId id) const { return indexIn(&libraryTable::Content::rows, id); }
+
+        [[nodiscard]] const libraryTable::Row* findRow(ItemId id) const { return findIn(&libraryTable::Content::rows, id); }
 
         // --- reading and writing --------------------------------------------------
         //
@@ -130,15 +147,27 @@ namespace kicad {
                                                                                          const libraryTable::ResolveOptions& options = {});
 
         friend bool operator==(const LibraryTable&, const LibraryTable&) = default;
+    };
 
-    private:
-        explicit LibraryTable(detail::Blank) {}
+    /// Changes a LibraryTable within Document::transaction, recording each change.
+    /// List operations fail with ErrorCode::InvalidArgument when no element has
+    /// the identifier given, or an index is out of range.
+    template <>
+    class Mutable<LibraryTable> : public detail::MutableBase<LibraryTable> {
+    public:
+        using MutableBase::MutableBase;
 
-        libraryTable::Kind _kind = libraryTable::Kind::Footprint;
-        std::optional<std::int64_t> _version;
-        std::vector<libraryTable::Row> _rows;
+        void setKind(libraryTable::Kind value) { set(&libraryTable::Content::kind, std::move(value)); }
+        void setVersion(std::optional<std::int64_t> value) { set(&libraryTable::Content::version, std::move(value)); }
+        void setRows(std::vector<libraryTable::Row> value) { set(&libraryTable::Content::rows, std::move(value)); }
 
-        friend struct detail::DocumentAccess;
+        /// Append to `rows`, returning the new element's identifier.
+        ItemId addRow(libraryTable::Row value) { return add(&libraryTable::Content::rows, std::move(value)); }
+        /// Insert into `rows` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertRow(std::size_t index, libraryTable::Row value) { return insert(&libraryTable::Content::rows, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeRow(ItemId id) { return remove(&libraryTable::Content::rows, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceRow(ItemId id, libraryTable::Row value) { return replace(&libraryTable::Content::rows, id, std::move(value)); }
     };
 
     using LibraryTablePtr = std::shared_ptr<LibraryTable>;

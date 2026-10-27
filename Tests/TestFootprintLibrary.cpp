@@ -125,12 +125,12 @@ TEST_CASE("footprint library: the item name is the file stem, not the record nam
     REQUIRE_OK(library);
     REQUIRE(library->items().size() == 1);
     CHECK_EQ(library->items()[0].name, std::string("Stem"));
-    CHECK_EQ(library->items()[0].file.libraryId(), std::string("RecordName"));
+    CHECK_EQ(library->items()[0].file.libraryId, std::string("RecordName"));
     CHECK(library->find("RecordName") == nullptr);
 
     const auto item = kicad::FootprintLibrary::readItem(temporaryLibrary.path(), "Stem");
     REQUIRE_OK(item);
-    CHECK(*item == library->items()[0].file);
+    CHECK(item->content() == library->items()[0].file);
 }
 
 TEST_CASE("footprint library: a missing or non-directory library fails") {
@@ -248,10 +248,10 @@ TEST_CASE("footprint library: writing an item") {
     const auto reread = kicad::FootprintLibrary::read(temporaryLibrary.path());
     REQUIRE_OK(reread);
     REQUIRE(reread->find("New.Part") != nullptr);
-    CHECK_EQ(reread->find("New.Part")->file.libraryId(), std::string("New.Part"));
+    CHECK_EQ(reread->find("New.Part")->file.libraryId, std::string("New.Part"));
 
     // Saving again replaces only that member.
-    file->description() = "updated";
+    REQUIRE_OK(file->transaction("Edit", [&](auto& m) { m.setDescription("updated"); }));
     REQUIRE_OK(file->writeToLibrary(temporaryLibrary.path(), "New.Part"));
     CHECK(kicad::FootprintLibrary::readItem(temporaryLibrary.path(), "New.Part")->description() == "updated");
     CHECK_EQ(readFile(temporaryLibrary.path() / "Other.kicad_mod"), otherBefore);
@@ -365,7 +365,7 @@ TEST_CASE("footprint library: existing members are read whatever their names") {
     CHECK(kicad::FootprintLibrary::readItem(temporaryLibrary.path(), "CON").has_value());
     CHECK(kicad::FootprintLibrary::readItem(temporaryLibrary.path(), longName).has_value());
     // Writing them back under those names is refused by the write policy.
-    CHECK(library->find("CON")->file.writeToLibrary(temporaryLibrary.path(), "CON").error().code == ErrorCode::InvalidFileName);
+    CHECK(kicad::Footprint(library->find("CON")->file).writeToLibrary(temporaryLibrary.path(), "CON").error().code == ErrorCode::InvalidFileName);
     REQUIRE_OK(kicad::FootprintLibrary::deleteItem(temporaryLibrary.path(), "CON"));
 }
 

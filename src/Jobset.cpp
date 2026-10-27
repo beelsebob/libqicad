@@ -253,7 +253,7 @@ namespace kicad {
         }
 
         template <class Entry, class Record>
-        std::vector<std::pair<Uuid, std::string>> idsOf(const std::vector<Entry>& entries, std::string_view array) {
+        std::vector<std::pair<Uuid, std::string>> entryIds(const std::vector<Entry>& entries, std::string_view array) {
             std::vector<std::pair<Uuid, std::string>> ids;
             for (std::size_t i = 0; i < entries.size(); ++i) {
                 if (const auto* record = std::get_if<Record>(&entries[i])) {
@@ -265,7 +265,7 @@ namespace kicad {
 
         /// `meta`: exactly a positive integer version, which must not be newer than
         /// the supported one.
-        void readMetadata(ParseContext& ctx, const Json& document, Jobset& out) {
+        void readMetadata(ParseContext& ctx, const Json& document, jobset::Content& out) {
             const auto it = document.find("meta");
             if (it == document.end()) {
                 ctx.report(ErrorCode::MissingRequiredField, "", "required member \"meta\" is missing");
@@ -276,17 +276,17 @@ namespace kicad {
                 return;
             }
             ObjectReader m(ctx, *it, "/meta");
-            m.required("version", out.version(), IntegerParser{.min = 1, .max = std::nullopt});
+            m.required("version", out.version, IntegerParser{.min = 1, .max = std::nullopt});
             if (ctx.failed()) {
                 return;
             }
-            if (m.valid() && out.version() > jobset::versions::current) {
+            if (m.valid() && out.version > jobset::versions::current) {
                 ctx.report(ErrorCode::UnsupportedVersion, "/meta/version",
-                           "schema version " + std::to_string(out.version()) + " is newer than the newest supported version " +
+                           "schema version " + std::to_string(out.version) + " is newer than the newest supported version " +
                                std::to_string(jobset::versions::current));
             }
-            out.metadataExtra() = m.finish();
-            out.metadataExtra().erase("version");
+            out.metadataExtra = m.finish();
+            out.metadataExtra.erase("version");
         }
 
     }  // namespace
@@ -296,26 +296,26 @@ namespace kicad {
             return std::unexpected(Error{ErrorCode::TypeMismatch, displayPath("") + ": expected an object, found " + describe(document)});
         }
         ParseContext ctx(options.validation);
-        Jobset out;
+        jobset::Content out;
         readMetadata(ctx, document, out);
         ObjectReader r(ctx, document, "");
-        r.required("jobs", out.jobs(), arrayOf(JobEntryParser{}));
-        r.required("outputs", out.outputs(), arrayOf(OutputEntryParser{}));
+        r.required("jobs", out.jobs, arrayOf(JobEntryParser{}));
+        r.required("outputs", out.outputs, arrayOf(OutputEntryParser{}));
         if (!ctx.failed()) {
-            reportDuplicates(ctx, idsOf<jobset::JobEntry, jobset::Job>(out.jobs(), "/jobs"), "job");
+            reportDuplicates(ctx, entryIds<jobset::JobEntry, jobset::Job>(out.jobs, "/jobs"), "job");
         }
         if (!ctx.failed()) {
-            reportDuplicates(ctx, idsOf<jobset::OutputEntry, jobset::Output>(out.outputs(), "/outputs"), "output");
+            reportDuplicates(ctx, entryIds<jobset::OutputEntry, jobset::Output>(out.outputs, "/outputs"), "output");
         }
         if (ctx.failed()) {
             return std::unexpected(*ctx.fatal());
         }
-        out.extra() = r.finish();
+        out.extra = r.finish();
         // Always written from the typed members.
-        out.extra().erase("meta");
-        out.extra().erase("jobs");
-        out.extra().erase("outputs");
-        return ReadResult<Jobset>{std::move(out), ctx.takeDiagnostics()};
+        out.extra.erase("meta");
+        out.extra.erase("jobs");
+        out.extra.erase("outputs");
+        return ReadResult<Jobset>{Jobset(std::move(out)), ctx.takeDiagnostics()};
     }
 
     Result<ReadResult<Jobset>> Jobset::parse(std::string_view text, const ReadOptions& options) {
@@ -358,6 +358,7 @@ namespace kicad {
         if (!result) {
             return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
         }
+        result->value.markSaved();
         return result;
     }
 
@@ -559,7 +560,11 @@ namespace kicad {
         const std::string written =
             detail::layout::preservingText(path, std::move(*text), options, detail::layout::jsonSyntax(false),
                                            detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return Jobset::parse(t, o); }));
-        return writeFileAtomically(path, written);
+        auto saved = writeFileAtomically(path, written);
+        if (saved) {
+            markSaved();
+        }
+        return saved;
     }
 
     std::vector<Error> Jobset::validate() const {

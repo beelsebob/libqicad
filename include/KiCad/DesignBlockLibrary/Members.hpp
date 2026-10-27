@@ -43,7 +43,7 @@ namespace kicad::designBlockLibrary {
         /// What was read.  A payload that was not asked for, or that could not
         /// be read, is absent; metadata that could not be read is the defaults.
         /// The block can be placed in an editor only when its payload is here.
-        DesignBlock block;
+        designBlock::Content block;
         /// What best-effort reading could not use.  Always empty after a strict
         /// read, which fails instead.
         std::vector<designBlock::Problem> problems;

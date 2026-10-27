@@ -10,7 +10,7 @@
 //    ReadOptions::textVariables, the reader does the same; otherwise a rule
 //    that uses one is kept as written, unvalidated (customRules::UnexpandedRule).
 //  * Comments before the `(version ...)` list and after the last rule are the
-//    file's leading and trailing comments (KiCadFile); `CustomRules::items`
+//    file's leading and trailing comments (customRules::Content); `items`
 //    keeps the rules and the comments between them in document order.  Other
 //    typed objects keep comments (and, when read leniently, clauses that
 //    could not be interpreted) in `extra`, written after the typed members.
@@ -28,19 +28,40 @@
 #include <vector>
 
 #include "KiCad/Common.hpp"
+#include "KiCad/Document.hpp"
 #include "KiCad/CustomRules/Constraint.hpp"
 #include "KiCad/CustomRules/Expressions.hpp"
 #include "KiCad/CustomRules/Rule.hpp"
 #include "KiCad/CustomRules/Versions.hpp"
-#include "KiCad/KiCadFile.hpp"
 #include "KiCad/Unrecognized.hpp"
 
 namespace kicad {
 
+    namespace customRules {
+
+        /// The content of a CustomRules: a plain value, which readers fill and other
+        /// documents embed.
+        struct Content {
+            /// The declared version (retained; always written as customRules::versions::current).
+            std::int64_t version = customRules::versions::current;
+            std::vector<customRules::Item> items;
+            /// Comments before the content.
+            std::vector<Comment> leadingComments;
+            /// Comments after the content.
+            std::vector<Comment> trailingComments;
+
+            friend bool operator==(const Content&, const Content&) = default;
+        };
+
+    }  // namespace customRules
+
     /// A whole `.kicad_dru` document.  Rules apply in item order: a later
     /// matching rule replaces the values supplied by an earlier one.
-    class CustomRules : public KiCadFile {
+    class CustomRules : public Document<CustomRules, customRules::Content> {
     public:
+        /// A document holding `content`, with no undo history and no file.
+        explicit CustomRules(customRules::Content content) : Document(std::move(content)) {}
+
         /// A document with no rules: `(version 2)`.
         CustomRules() = default;
 
@@ -54,20 +75,39 @@ namespace kicad {
         ~CustomRules() = default;
 
         /// The declared version (retained; always written as customRules::versions::current).
-        [[nodiscard]] std::int64_t version() const noexcept { return _version; }
+        [[nodiscard]] std::int64_t version() const noexcept { return content().version; }
 
-        [[nodiscard]] std::int64_t& version() noexcept { return _version; }
-
-        void setVersion(std::int64_t value) noexcept { _version = value; }
-
-        [[nodiscard]] const std::vector<customRules::Item>& items() const noexcept { return _items; }
-
-        [[nodiscard]] std::vector<customRules::Item>& items() noexcept { return _items; }
-
-        void setItems(std::vector<customRules::Item> value) { _items = std::move(value); }
+        [[nodiscard]] const std::vector<customRules::Item>& items() const noexcept { return content().items; }
 
         /// The typed rules, in order.
         [[nodiscard]] std::vector<const customRules::Rule*> rules() const;
+
+        /// Comments before the content.
+        [[nodiscard]] const std::vector<Comment>& leadingComments() const noexcept { return content().leadingComments; }
+
+        /// Comments after the content.
+        [[nodiscard]] const std::vector<Comment>& trailingComments() const noexcept { return content().trailingComments; }
+
+        /// The identifier of each element of `items`, by index.
+        [[nodiscard]] const std::vector<ItemId>& itemIds() const { return idsOf(&customRules::Content::items); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOf(ItemId id) const { return indexIn(&customRules::Content::items, id); }
+
+        [[nodiscard]] const customRules::Item* find(ItemId id) const { return findIn(&customRules::Content::items, id); }
+
+        /// The identifier of each element of `leadingComments`, by index.
+        [[nodiscard]] const std::vector<ItemId>& leadingCommentIds() const { return idsOf(&customRules::Content::leadingComments); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOfLeadingComment(ItemId id) const { return indexIn(&customRules::Content::leadingComments, id); }
+
+        [[nodiscard]] const Comment* findLeadingComment(ItemId id) const { return findIn(&customRules::Content::leadingComments, id); }
+
+        /// The identifier of each element of `trailingComments`, by index.
+        [[nodiscard]] const std::vector<ItemId>& trailingCommentIds() const { return idsOf(&customRules::Content::trailingComments); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOfTrailingComment(ItemId id) const { return indexIn(&customRules::Content::trailingComments, id); }
+
+        [[nodiscard]] const Comment* findTrailingComment(ItemId id) const { return findIn(&customRules::Content::trailingComments, id); }
 
         // --- reading and writing --------------------------------------------------
         //
@@ -99,14 +139,44 @@ namespace kicad {
         [[nodiscard]] std::vector<Error> validate() const;
 
         friend bool operator==(const CustomRules&, const CustomRules&) = default;
+    };
 
-    private:
-        explicit CustomRules(detail::Blank) {}
+    /// Changes a CustomRules within Document::transaction, recording each change.
+    /// List operations fail with ErrorCode::InvalidArgument when no element has
+    /// the identifier given, or an index is out of range.
+    template <>
+    class Mutable<CustomRules> : public detail::MutableBase<CustomRules> {
+    public:
+        using MutableBase::MutableBase;
 
-        std::int64_t _version = customRules::versions::current;
-        std::vector<customRules::Item> _items;
+        void setVersion(std::int64_t value) { set(&customRules::Content::version, std::move(value)); }
+        void setItems(std::vector<customRules::Item> value) { set(&customRules::Content::items, std::move(value)); }
+        void setLeadingComments(std::vector<Comment> value) { set(&customRules::Content::leadingComments, std::move(value)); }
+        void setTrailingComments(std::vector<Comment> value) { set(&customRules::Content::trailingComments, std::move(value)); }
 
-        friend struct detail::DocumentAccess;
+        /// Append to `items`, returning the new element's identifier.
+        ItemId addItem(customRules::Item value) { return add(&customRules::Content::items, std::move(value)); }
+        /// Insert into `items` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertItem(std::size_t index, customRules::Item value) { return insert(&customRules::Content::items, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeItem(ItemId id) { return remove(&customRules::Content::items, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceItem(ItemId id, customRules::Item value) { return replace(&customRules::Content::items, id, std::move(value)); }
+
+        /// Append to `leadingComments`, returning the new element's identifier.
+        ItemId addLeadingComment(Comment value) { return add(&customRules::Content::leadingComments, std::move(value)); }
+        /// Insert into `leadingComments` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertLeadingComment(std::size_t index, Comment value) { return insert(&customRules::Content::leadingComments, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeLeadingComment(ItemId id) { return remove(&customRules::Content::leadingComments, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceLeadingComment(ItemId id, Comment value) { return replace(&customRules::Content::leadingComments, id, std::move(value)); }
+
+        /// Append to `trailingComments`, returning the new element's identifier.
+        ItemId addTrailingComment(Comment value) { return add(&customRules::Content::trailingComments, std::move(value)); }
+        /// Insert into `trailingComments` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertTrailingComment(std::size_t index, Comment value) { return insert(&customRules::Content::trailingComments, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeTrailingComment(ItemId id) { return remove(&customRules::Content::trailingComments, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceTrailingComment(ItemId id, Comment value) { return replace(&customRules::Content::trailingComments, id, std::move(value)); }
     };
 
     using CustomRulesPtr = std::shared_ptr<CustomRules>;

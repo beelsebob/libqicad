@@ -23,7 +23,7 @@ namespace kicad::symbolLibraryDirectory {
     /// The file a member was read from, and what was read from it.
     struct MemberSource {
         std::filesystem::path path;
-        SymbolLibrary library;
+        symbolLibrary::Content library;
 
         friend bool operator==(const MemberSource&, const MemberSource&) = default;
     };
@@ -33,7 +33,7 @@ namespace kicad::symbolLibraryDirectory {
         /// The file name inside the directory, extension included.  Writing
         /// stores `library` under this name.
         std::string fileName;
-        SymbolLibrary library;
+        symbolLibrary::Content library;
         /// Set when the member was read (a copy of the document as read), unset
         /// for a new one.  Writing leaves a member's file alone while `library`
         /// still equals the source's and the file to write is the source file.

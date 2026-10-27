@@ -658,21 +658,21 @@ namespace kicad {
 
         // --- root --------------------------------------------------------------------
 
-        const auto projectDocument = objectOf<Project>([](ObjectReader& r, Project& v) {
-            r.optional("meta", v.metadata(), metadata);
-            r.optional("sheets", v._legacy().sheets(), arrayOf(LegacyEntryParser{}));
-            r.optional("boards", v._legacy().boards(), arrayOf(LegacyEntryParser{}));
-            r.optional("text_variables", v.textVariables(), mapOf(anyString));
-            r.optional("libraries", v.librarySettings(), librarySettings);
-            r.optional("cvpcb", v.cvpcbSettings(), cvpcbSettings);
-            r.optional("schematic", v.schematicSettings(), schematicSettings);
-            r.optional("erc", v.ercSettings(), ercSettings);
-            r.optional("net_settings", v.netSettings(), netSettings);
-            r.optional("component_class_settings", v.componentClassSettings(), componentClassSettings);
-            r.optional("tuning_profiles", v.tuningProfiles(), tuningProfiles);
-            r.optional("time_domain_parameters", v._legacy().timeDomainParameters(), AnyObjectParser{});
-            r.optional("board", v.boardSettings(), boardSettings);
-            r.optional("pcbnew", v.pcbnewSettings(), pcbnewSettings);
+        const auto projectDocument = objectOf<project::Content>([](ObjectReader& r, project::Content& v) {
+            r.optional("meta", v.metadata, metadata);
+            r.optional("sheets", v._legacy.sheets(), arrayOf(LegacyEntryParser{}));
+            r.optional("boards", v._legacy.boards(), arrayOf(LegacyEntryParser{}));
+            r.optional("text_variables", v.textVariables, mapOf(anyString));
+            r.optional("libraries", v.librarySettings, librarySettings);
+            r.optional("cvpcb", v.cvpcbSettings, cvpcbSettings);
+            r.optional("schematic", v.schematicSettings, schematicSettings);
+            r.optional("erc", v.ercSettings, ercSettings);
+            r.optional("net_settings", v.netSettings, netSettings);
+            r.optional("component_class_settings", v.componentClassSettings, componentClassSettings);
+            r.optional("tuning_profiles", v.tuningProfiles, tuningProfiles);
+            r.optional("time_domain_parameters", v._legacy.timeDomainParameters(), AnyObjectParser{});
+            r.optional("board", v.boardSettings, boardSettings);
+            r.optional("pcbnew", v.pcbnewSettings, pcbnewSettings);
         });
 
     }  // namespace
@@ -688,7 +688,7 @@ namespace kicad {
         }
         // The root object can only be rejected through a reported problem,
         // which in strict mode is caught above.
-        return ReadResult<Project>{std::move(parsed).value_or(blank<Project>()), ctx.takeDiagnostics()};
+        return ReadResult<Project>{Project(std::move(parsed).value_or(project::Content{})), ctx.takeDiagnostics()};
     }
 
 }  // namespace kicad

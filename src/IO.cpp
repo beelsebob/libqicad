@@ -111,18 +111,18 @@ namespace kicad {
 
     // The members the specification lists for a minimal interoperable writer.
     Project::Project()
-        : _metadata(Metadata{.version = project::versions::current, .filename = std::nullopt, .extra = Json::object()}),
-          _textVariables(StringMap{}),
-          _netSettings(project::NetSettings{}) {
-        _netSettings->metadata = Metadata{.version = project::versions::netSettings, .filename = std::nullopt, .extra = Json::object()};
-    }
+        : Document(project::Content{
+              .metadata = Metadata{.version = project::versions::current, .filename = std::nullopt, .extra = Json::object()},
+              .textVariables = StringMap{},
+              .netSettings = project::NetSettings{.metadata = Metadata{.version = project::versions::netSettings, .filename = std::nullopt, .extra = Json::object()}}}) {}
 
     Footprint::Footprint(std::string name)
-        : _libraryId(std::move(name)), _version(board::footprintVersions::current), _generator(Generator::currentLibKiCadRw) {}
+        : Document(board::FootprintContent{.libraryId = std::move(name), .version = board::footprintVersions::current, .generator = Generator::currentLibKiCadRw}) {}
 
-    Board::Board() : _generator(Generator::currentLibKiCadRw) {}
+    Board::Board() : Document(board::Content{.generator = Generator::currentLibKiCadRw}) {}
 
-    LocalState::LocalState() : _metadata(Metadata{.version = localState::versions::current, .filename = std::nullopt, .extra = Json::object()}) {}
+    LocalState::LocalState()
+        : Document(localState::Content{.metadata = Metadata{.version = localState::versions::current, .filename = std::nullopt, .extra = Json::object()}}) {}
 
     // --- files ---------------------------------------------------------------------
 
@@ -239,6 +239,7 @@ namespace kicad {
         if (!result) {
             return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
         }
+        result->value.markSaved();
         return result;
     }
 
@@ -264,12 +265,12 @@ namespace kicad {
                                                         detail::jsonMetadataVersion)) {
             return std::unexpected(*error);
         }
-        Project copy{project};
-        if (!copy.metadata()) {
-            copy.metadata() = Metadata{};
+        auto copy = project.content();
+        if (!copy.metadata) {
+            copy.metadata = Metadata{};
         }
-        copy.metadata()->filename = path.filename().string();
-        auto text = copy.serialize(options);
+        copy.metadata->filename = path.filename().string();
+        auto text = Project(std::move(copy)).serialize(options);
         if (!text) {
             return std::unexpected(text.error());
         }
@@ -277,7 +278,11 @@ namespace kicad {
         const std::string written =
             detail::layout::preservingText(path, std::move(*text), options, detail::layout::jsonSyntax(true),
                                            detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return Project::parse(t, o); }));
-        return writeTextFileAtomically(path, written);
+        auto saved = writeTextFileAtomically(path, written);
+        if (saved) {
+            markSaved();
+        }
+        return saved;
     }
 
     // --- .kicad_prl ------------------------------------------------------------------
@@ -302,6 +307,7 @@ namespace kicad {
         if (!result) {
             return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
         }
+        result->value.markSaved();
         return result;
     }
 
@@ -327,12 +333,12 @@ namespace kicad {
                                                         detail::jsonMetadataVersion)) {
             return std::unexpected(*error);
         }
-        LocalState copy{state};
-        if (!copy.metadata()) {
-            copy.metadata() = Metadata{};
+        auto copy = state.content();
+        if (!copy.metadata) {
+            copy.metadata = Metadata{};
         }
-        copy.metadata()->filename = path.filename().string();
-        auto text = copy.serialize(options);
+        copy.metadata->filename = path.filename().string();
+        auto text = LocalState(std::move(copy)).serialize(options);
         if (!text) {
             return std::unexpected(text.error());
         }
@@ -340,7 +346,11 @@ namespace kicad {
         const std::string written =
             detail::layout::preservingText(path, std::move(*text), options, detail::layout::jsonSyntax(true),
                                            detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return LocalState::parse(t, o); }));
-        return writeTextFileAtomically(path, written);
+        auto saved = writeTextFileAtomically(path, written);
+        if (saved) {
+            markSaved();
+        }
+        return saved;
     }
 
     namespace {
@@ -371,7 +381,6 @@ namespace kicad {
     // --- .kicad_pcb ------------------------------------------------------------------
 
     Result<ReadResult<Board>> boardFromSexpr(const std::vector<sexpr::Node>& document, const ReadOptions& options) {
-        auto board = detail::blank<Board>();
         const auto root = singleRoot(document, "kicad_pcb");
         if (!root) {
             return std::unexpected(root.error());
@@ -387,13 +396,13 @@ namespace kicad {
             auto diagnostics = pc.takeDiagnostics();
             return std::unexpected(diagnostics.empty() ? Error{ErrorCode::InvalidValue, "the document is not a board"} : diagnostics.front());
         }
-        board = std::move(*bound);
+        board::Content board = std::move(*bound);
         for (std::size_t i = 0; i < document.size(); ++i) {
             if (document[i].isComment()) {
-                (i < *root ? board.leadingComments() : board.trailingComments()).push_back(Comment{document[i].comment().text});
+                (i < *root ? board.leadingComments : board.trailingComments).push_back(Comment{document[i].comment().text});
             }
         }
-        return ReadResult<Board>{std::move(board), pc.takeDiagnostics()};
+        return ReadResult<Board>{Board(std::move(board)), pc.takeDiagnostics()};
     }
 
     Result<ReadResult<Board>> Board::parse(std::string_view text, const ReadOptions& options) {
@@ -420,6 +429,7 @@ namespace kicad {
         if (!result) {
             return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
         }
+        result->value.markSaved();
         return result;
     }
 
@@ -447,8 +457,8 @@ namespace kicad {
             std::size_t index = 0;
             for (const auto& item : board.items()) {
                 if (const auto* f = std::get_if<board::FootprintInstance>(&item)) {
-                    if (f->footprint.version() && *f->footprint.version() > board::versions::current) {
-                        return std::unexpected(newer(*f->footprint.version(), "kicad_pcb/footprint[" + std::to_string(index) + "]/version"));
+                    if (f->footprint.version && *f->footprint.version > board::versions::current) {
+                        return std::unexpected(newer(*f->footprint.version, "kicad_pcb/footprint[" + std::to_string(index) + "]/version"));
                     }
                     ++index;
                 }
@@ -518,7 +528,11 @@ namespace kicad {
         const std::string written =
             detail::layout::preservingText(path, std::move(*text), options, detail::layout::sexprSyntax(detail::pcb::parseOptions, true),
                                            detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return Board::parse(t, o); }));
-        return writeTextFileAtomically(path, written);
+        auto saved = writeTextFileAtomically(path, written);
+        if (saved) {
+            markSaved();
+        }
+        return saved;
     }
 
     std::vector<Error> Board::validate() const {
@@ -561,13 +575,13 @@ namespace kicad {
             auto diagnostics = pc.takeDiagnostics();
             return std::unexpected(diagnostics.empty() ? Error{ErrorCode::InvalidValue, "the document is not a footprint"} : diagnostics.front());
         }
-        Footprint file = std::move(*bound);
+        board::FootprintContent file = std::move(*bound);
         for (std::size_t i = 0; i < document.size(); ++i) {
             if (document[i].isComment()) {
-                (i < *root ? file.leadingComments() : file.trailingComments()).push_back(Comment{document[i].comment().text});
+                (i < *root ? file.leadingComments : file.trailingComments).push_back(Comment{document[i].comment().text});
             }
         }
-        return ReadResult<Footprint>{std::move(file), pc.takeDiagnostics()};
+        return ReadResult<Footprint>{Footprint(std::move(file)), pc.takeDiagnostics()};
     }
 
     Result<ReadResult<Footprint>> Footprint::parse(std::string_view text, const ReadOptions& options) {
@@ -594,6 +608,7 @@ namespace kicad {
         if (!result) {
             return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
         }
+        result->value.markSaved();
         return result;
     }
 
@@ -637,7 +652,7 @@ namespace kicad {
         if (!version) {
             return std::unexpected(version.error());
         }
-        auto root = detail::pcb::encodeFootprintFile(file, *version, options.keepBoardInstanceData);
+        auto root = detail::pcb::encodeFootprintFile(file.content(), *version, options.keepBoardInstanceData);
         if (!root) {
             return std::unexpected(root.error());
         }
@@ -678,7 +693,11 @@ namespace kicad {
         const std::string written =
             detail::layout::preservingText(path, std::move(*text), options, detail::layout::sexprSyntax(detail::pcb::parseOptions, true),
                                            detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return Footprint::parse(t, o); }));
-        return writeTextFileAtomically(path, written);
+        auto saved = writeTextFileAtomically(path, written);
+        if (saved) {
+            markSaved();
+        }
+        return saved;
     }
 
     std::vector<Error> Footprint::validate(const WriteOptions& options) const {
@@ -687,7 +706,7 @@ namespace kicad {
         if (auto version = footprintWriteVersion(file, false); !version) {
             problems.push_back(version.error());
         }
-        auto root = detail::pcb::encodeFootprintFile(file, board::footprintVersions::current, options.keepBoardInstanceData);
+        auto root = detail::pcb::encodeFootprintFile(file.content(), board::footprintVersions::current, options.keepBoardInstanceData);
         if (!root) {
             problems.push_back(root.error());
             return problems;
@@ -706,7 +725,7 @@ namespace kicad {
 
     // --- .kicad_sch ------------------------------------------------------------------
 
-    Schematic::Schematic() : _generator(Generator::currentLibKiCadRw), _rootSheetId(newUuid()) {}
+    Schematic::Schematic() : Document(schematic::Content{.generator = Generator::currentLibKiCadRw, .rootSheetId = newUuid()}) {}
 
     Result<ReadResult<Schematic>> schematicFromSexpr(const std::vector<sexpr::Node>& document, const ReadOptions& options) {
         const auto root = singleRoot(document, "kicad_sch");
@@ -725,10 +744,10 @@ namespace kicad {
         }
         for (std::size_t i = 0; i < document.size(); ++i) {
             if (document[i].isComment()) {
-                (i < *root ? bound->leadingComments() : bound->trailingComments()).push_back(Comment{document[i].comment().text});
+                (i < *root ? bound->leadingComments : bound->trailingComments).push_back(Comment{document[i].comment().text});
             }
         }
-        return ReadResult<Schematic>{std::move(*bound), pc.takeDiagnostics()};
+        return ReadResult<Schematic>{Schematic(std::move(*bound)), pc.takeDiagnostics()};
     }
 
     Result<ReadResult<Schematic>> Schematic::parse(std::string_view text, const ReadOptions& options) {
@@ -755,6 +774,7 @@ namespace kicad {
         if (!result) {
             return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
         }
+        result->value.markSaved();
         return result;
     }
 
@@ -840,7 +860,11 @@ namespace kicad {
         const std::string written =
             detail::layout::preservingText(path, std::move(*text), options, detail::layout::sexprSyntax(),
                                            detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return Schematic::parse(t, o); }));
-        return writeTextFileAtomically(path, written);
+        auto saved = writeTextFileAtomically(path, written);
+        if (saved) {
+            markSaved();
+        }
+        return saved;
     }
 
     std::vector<Error> Schematic::validate() const {
@@ -870,7 +894,7 @@ namespace kicad {
 
     // --- .kicad_sym ------------------------------------------------------------------
 
-    SymbolLibrary::SymbolLibrary() : _generator(Generator::currentLibKiCadRw) {}
+    SymbolLibrary::SymbolLibrary() : Document(symbolLibrary::Content{.generator = Generator::currentLibKiCadRw}) {}
 
     const Symbol* SymbolLibrary::find(std::string_view name) const {
         for (const auto& entry : symbols()) {
@@ -879,10 +903,6 @@ namespace kicad {
             }
         }
         return nullptr;
-    }
-
-    Symbol* SymbolLibrary::find(std::string_view name) {
-        return const_cast<Symbol*>(std::as_const(*this).find(name));
     }
 
     namespace {
@@ -908,10 +928,10 @@ namespace kicad {
             }
             for (std::size_t i = 0; i < document.size(); ++i) {
                 if (document[i].isComment()) {
-                    (i < *root ? bound->leadingComments() : bound->trailingComments()).push_back(Comment{document[i].comment().text});
+                    (i < *root ? bound->leadingComments : bound->trailingComments).push_back(Comment{document[i].comment().text});
                 }
             }
-            return ReadResult<SymbolLibrary>{std::move(*bound), pc.takeDiagnostics()};
+            return ReadResult<SymbolLibrary>{SymbolLibrary(std::move(*bound)), pc.takeDiagnostics()};
         }
 
         Result<ReadResult<SymbolLibrary>> parseLibraryText(std::string_view text, const ReadOptions& options, bool member) {
@@ -953,7 +973,11 @@ namespace kicad {
     }
 
     Result<ReadResult<SymbolLibrary>> SymbolLibrary::read(const std::filesystem::path& path, const ReadOptions& options) {
-        return readLibraryFile(path, options, false);
+        auto read = readLibraryFile(path, options, false);
+        if (read) {
+            read->value.markSaved();
+        }
+        return read;
     }
 
     Result<SymbolLibrary> SymbolLibrary::read(const std::filesystem::path& path) {
@@ -1079,7 +1103,11 @@ namespace kicad {
         const std::string written =
             detail::layout::preservingText(path, std::move(*text), options, detail::layout::sexprSyntax(detail::sch::libraryParseOptions),
                                            detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return SymbolLibrary::parse(t, o); }));
-        return writeTextFileAtomically(path, written);
+        auto saved = writeTextFileAtomically(path, written);
+        if (saved) {
+            markSaved();
+        }
+        return saved;
     }
 
     std::vector<Error> SymbolLibrary::validate() const {
@@ -1179,6 +1207,7 @@ namespace kicad {
         if (!result) {
             return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
         }
+        result->value.markSaved();
         return result;
     }
 
@@ -1273,7 +1302,11 @@ namespace kicad {
         const std::string written =
             detail::layout::preservingText(path, std::move(*text), options, detail::layout::sexprSyntax(detail::dru::parseOptions),
                                            detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return CustomRules::parse(t, o); }));
-        return writeTextFileAtomically(path, written);
+        auto saved = writeTextFileAtomically(path, written);
+        if (saved) {
+            markSaved();
+        }
+        return saved;
     }
 
     std::vector<Error> CustomRules::validate() const {

@@ -63,16 +63,52 @@
 #include "KiCad/Board/Versions.hpp"
 #include "KiCad/Board/Zone.hpp"
 #include "KiCad/Common.hpp"
+#include "KiCad/Document.hpp"
 #include "KiCad/Drawing.hpp"
 #include "KiCad/EmbeddedFiles.hpp"
-#include "KiCad/KiCadFile.hpp"
 #include "KiCad/Unrecognized.hpp"
 
 namespace kicad {
 
+    namespace board {
+
+        /// The content of a Board: a plain value, which readers fill and other
+        /// documents embed.
+        struct Content {
+            /// The format version the board was read from (informational: the
+            /// content is held version-independently, and writing always declares
+            /// board::versions::current).
+            std::int64_t version = board::versions::current;
+            /// The program that wrote the document, as read; a new document names
+            /// this library (Generator::currentLibKiCadRw).
+            std::optional<Generator> generator;
+            std::optional<board::GeneralSettings> generalSettings;
+            std::optional<Paper> paper;
+            std::optional<TitleBlock> titleBlock;
+            std::vector<board::LayerDefinition> layers;
+            std::optional<board::Setup> setup;
+            std::vector<board::Property> properties;
+            /// Codes must be unique.
+            std::vector<board::NetDefinition> nets;
+            std::vector<board::Item> items;
+            std::optional<bool> embeddedFonts;
+            std::vector<EmbeddedFileEntry> embeddedFiles;
+            /// Comments before the content.
+            std::vector<Comment> leadingComments;
+            /// Comments after the content.
+            std::vector<Comment> trailingComments;
+
+            friend bool operator==(const Content&, const Content&) = default;
+        };
+
+    }  // namespace board
+
     /// A `.kicad_pcb` document.
-    class Board : public KiCadFile {
+    class Board : public Document<Board, board::Content> {
     public:
+        /// A document holding `content`, with no undo history and no file.
+        explicit Board(board::Content content) : Document(std::move(content)) {}
+
         /// A new, empty board at the current format version.
         Board();
 
@@ -88,80 +124,90 @@ namespace kicad {
         /// The format version the board was read from (informational: the
         /// content is held version-independently, and writing always declares
         /// board::versions::current).
-        [[nodiscard]] std::int64_t version() const noexcept { return _version; }
-
-        [[nodiscard]] std::int64_t& version() noexcept { return _version; }
-
-        void setVersion(std::int64_t value) noexcept { _version = value; }
+        [[nodiscard]] std::int64_t version() const noexcept { return content().version; }
 
         /// The program that wrote the document, as read; a new document names
         /// this library (Generator::currentLibKiCadRw).
-        [[nodiscard]] const std::optional<Generator>& generator() const noexcept { return _generator; }
+        [[nodiscard]] const std::optional<Generator>& generator() const noexcept { return content().generator; }
 
-        [[nodiscard]] std::optional<Generator>& generator() noexcept { return _generator; }
+        [[nodiscard]] const std::optional<board::GeneralSettings>& generalSettings() const noexcept { return content().generalSettings; }
 
-        void setGenerator(std::optional<Generator> value) { _generator = std::move(value); }
+        [[nodiscard]] const std::optional<Paper>& paper() const noexcept { return content().paper; }
 
-        [[nodiscard]] const std::optional<board::GeneralSettings>& generalSettings() const noexcept { return _generalSettings; }
+        [[nodiscard]] const std::optional<TitleBlock>& titleBlock() const noexcept { return content().titleBlock; }
 
-        [[nodiscard]] std::optional<board::GeneralSettings>& generalSettings() noexcept { return _generalSettings; }
+        [[nodiscard]] const std::vector<board::LayerDefinition>& layers() const noexcept { return content().layers; }
 
-        void setGeneralSettings(std::optional<board::GeneralSettings> value) { _generalSettings = std::move(value); }
+        [[nodiscard]] const std::optional<board::Setup>& setup() const noexcept { return content().setup; }
 
-        [[nodiscard]] const std::optional<Paper>& paper() const noexcept { return _paper; }
-
-        [[nodiscard]] std::optional<Paper>& paper() noexcept { return _paper; }
-
-        void setPaper(std::optional<Paper> value) { _paper = std::move(value); }
-
-        [[nodiscard]] const std::optional<TitleBlock>& titleBlock() const noexcept { return _titleBlock; }
-
-        [[nodiscard]] std::optional<TitleBlock>& titleBlock() noexcept { return _titleBlock; }
-
-        void setTitleBlock(std::optional<TitleBlock> value) { _titleBlock = std::move(value); }
-
-        [[nodiscard]] const std::vector<board::LayerDefinition>& layers() const noexcept { return _layers; }
-
-        [[nodiscard]] std::vector<board::LayerDefinition>& layers() noexcept { return _layers; }
-
-        void setLayers(std::vector<board::LayerDefinition> value) { _layers = std::move(value); }
-
-        [[nodiscard]] const std::optional<board::Setup>& setup() const noexcept { return _setup; }
-
-        [[nodiscard]] std::optional<board::Setup>& setup() noexcept { return _setup; }
-
-        void setSetup(std::optional<board::Setup> value) { _setup = std::move(value); }
-
-        [[nodiscard]] const std::vector<board::Property>& properties() const noexcept { return _properties; }
-
-        [[nodiscard]] std::vector<board::Property>& properties() noexcept { return _properties; }
-
-        void setProperties(std::vector<board::Property> value) { _properties = std::move(value); }
+        [[nodiscard]] const std::vector<board::Property>& properties() const noexcept { return content().properties; }
 
         /// Codes must be unique.
-        [[nodiscard]] const std::vector<board::NetDefinition>& nets() const noexcept { return _nets; }
+        [[nodiscard]] const std::vector<board::NetDefinition>& nets() const noexcept { return content().nets; }
 
-        [[nodiscard]] std::vector<board::NetDefinition>& nets() noexcept { return _nets; }
+        [[nodiscard]] const std::vector<board::Item>& items() const noexcept { return content().items; }
 
-        void setNets(std::vector<board::NetDefinition> value) { _nets = std::move(value); }
+        [[nodiscard]] const std::optional<bool>& embeddedFonts() const noexcept { return content().embeddedFonts; }
 
-        [[nodiscard]] const std::vector<board::Item>& items() const noexcept { return _items; }
+        [[nodiscard]] const std::vector<EmbeddedFileEntry>& embeddedFiles() const noexcept { return content().embeddedFiles; }
 
-        [[nodiscard]] std::vector<board::Item>& items() noexcept { return _items; }
+        /// Comments before the content.
+        [[nodiscard]] const std::vector<Comment>& leadingComments() const noexcept { return content().leadingComments; }
 
-        void setItems(std::vector<board::Item> value) { _items = std::move(value); }
+        /// Comments after the content.
+        [[nodiscard]] const std::vector<Comment>& trailingComments() const noexcept { return content().trailingComments; }
 
-        [[nodiscard]] const std::optional<bool>& embeddedFonts() const noexcept { return _embeddedFonts; }
+        /// The identifier of each element of `layers`, by index.
+        [[nodiscard]] const std::vector<ItemId>& layerIds() const { return idsOf(&board::Content::layers); }
 
-        [[nodiscard]] std::optional<bool>& embeddedFonts() noexcept { return _embeddedFonts; }
+        [[nodiscard]] std::optional<std::size_t> indexOfLayer(ItemId id) const { return indexIn(&board::Content::layers, id); }
 
-        void setEmbeddedFonts(std::optional<bool> value) { _embeddedFonts = std::move(value); }
+        [[nodiscard]] const board::LayerDefinition* findLayer(ItemId id) const { return findIn(&board::Content::layers, id); }
 
-        [[nodiscard]] const std::vector<EmbeddedFileEntry>& embeddedFiles() const noexcept { return _embeddedFiles; }
+        /// The identifier of each element of `properties`, by index.
+        [[nodiscard]] const std::vector<ItemId>& propertyIds() const { return idsOf(&board::Content::properties); }
 
-        [[nodiscard]] std::vector<EmbeddedFileEntry>& embeddedFiles() noexcept { return _embeddedFiles; }
+        [[nodiscard]] std::optional<std::size_t> indexOfProperty(ItemId id) const { return indexIn(&board::Content::properties, id); }
 
-        void setEmbeddedFiles(std::vector<EmbeddedFileEntry> value) { _embeddedFiles = std::move(value); }
+        [[nodiscard]] const board::Property* findProperty(ItemId id) const { return findIn(&board::Content::properties, id); }
+
+        /// The identifier of each element of `nets`, by index.
+        [[nodiscard]] const std::vector<ItemId>& netIds() const { return idsOf(&board::Content::nets); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOfNet(ItemId id) const { return indexIn(&board::Content::nets, id); }
+
+        [[nodiscard]] const board::NetDefinition* findNet(ItemId id) const { return findIn(&board::Content::nets, id); }
+
+        /// The identifier of each element of `items`, by index.
+        [[nodiscard]] const std::vector<ItemId>& itemIds() const { return idsOf(&board::Content::items); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOf(ItemId id) const { return indexIn(&board::Content::items, id); }
+
+        [[nodiscard]] const board::Item* find(ItemId id) const { return findIn(&board::Content::items, id); }
+
+        /// The item whose own `uuid` is this one (see Document::findByUuidIn).
+        [[nodiscard]] Result<ItemId> findByUuid(const Uuid& uuid) const { return findByUuidIn(&board::Content::items, uuid); }
+
+        /// The identifier of each element of `embeddedFiles`, by index.
+        [[nodiscard]] const std::vector<ItemId>& embeddedFileIds() const { return idsOf(&board::Content::embeddedFiles); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOfEmbeddedFile(ItemId id) const { return indexIn(&board::Content::embeddedFiles, id); }
+
+        [[nodiscard]] const EmbeddedFileEntry* findEmbeddedFile(ItemId id) const { return findIn(&board::Content::embeddedFiles, id); }
+
+        /// The identifier of each element of `leadingComments`, by index.
+        [[nodiscard]] const std::vector<ItemId>& leadingCommentIds() const { return idsOf(&board::Content::leadingComments); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOfLeadingComment(ItemId id) const { return indexIn(&board::Content::leadingComments, id); }
+
+        [[nodiscard]] const Comment* findLeadingComment(ItemId id) const { return findIn(&board::Content::leadingComments, id); }
+
+        /// The identifier of each element of `trailingComments`, by index.
+        [[nodiscard]] const std::vector<ItemId>& trailingCommentIds() const { return idsOf(&board::Content::trailingComments); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOfTrailingComment(ItemId id) const { return indexIn(&board::Content::trailingComments, id); }
+
+        [[nodiscard]] const Comment* findTrailingComment(ItemId id) const { return findIn(&board::Content::trailingComments, id); }
 
         // --- reading and writing --------------------------------------------------
         //
@@ -195,24 +241,90 @@ namespace kicad {
         [[nodiscard]] std::vector<Error> validate() const;
 
         friend bool operator==(const Board&, const Board&) = default;
+    };
 
-    private:
-        explicit Board(detail::Blank) {}
+    /// Changes a Board within Document::transaction, recording each change.
+    /// List operations fail with ErrorCode::InvalidArgument when no element has
+    /// the identifier given, or an index is out of range.
+    template <>
+    class Mutable<Board> : public detail::MutableBase<Board> {
+    public:
+        using MutableBase::MutableBase;
 
-        std::int64_t _version = board::versions::current;
-        std::optional<Generator> _generator;
-        std::optional<board::GeneralSettings> _generalSettings;
-        std::optional<Paper> _paper;
-        std::optional<TitleBlock> _titleBlock;
-        std::vector<board::LayerDefinition> _layers;
-        std::optional<board::Setup> _setup;
-        std::vector<board::Property> _properties;
-        std::vector<board::NetDefinition> _nets;
-        std::vector<board::Item> _items;
-        std::optional<bool> _embeddedFonts;
-        std::vector<EmbeddedFileEntry> _embeddedFiles;
+        void setVersion(std::int64_t value) { set(&board::Content::version, std::move(value)); }
+        void setGenerator(std::optional<Generator> value) { set(&board::Content::generator, std::move(value)); }
+        void setGeneralSettings(std::optional<board::GeneralSettings> value) { set(&board::Content::generalSettings, std::move(value)); }
+        void setPaper(std::optional<Paper> value) { set(&board::Content::paper, std::move(value)); }
+        void setTitleBlock(std::optional<TitleBlock> value) { set(&board::Content::titleBlock, std::move(value)); }
+        void setLayers(std::vector<board::LayerDefinition> value) { set(&board::Content::layers, std::move(value)); }
+        void setSetup(std::optional<board::Setup> value) { set(&board::Content::setup, std::move(value)); }
+        void setProperties(std::vector<board::Property> value) { set(&board::Content::properties, std::move(value)); }
+        void setNets(std::vector<board::NetDefinition> value) { set(&board::Content::nets, std::move(value)); }
+        void setItems(std::vector<board::Item> value) { set(&board::Content::items, std::move(value)); }
+        void setEmbeddedFonts(std::optional<bool> value) { set(&board::Content::embeddedFonts, std::move(value)); }
+        void setEmbeddedFiles(std::vector<EmbeddedFileEntry> value) { set(&board::Content::embeddedFiles, std::move(value)); }
+        void setLeadingComments(std::vector<Comment> value) { set(&board::Content::leadingComments, std::move(value)); }
+        void setTrailingComments(std::vector<Comment> value) { set(&board::Content::trailingComments, std::move(value)); }
 
-        friend struct detail::DocumentAccess;
+        /// Append to `layers`, returning the new element's identifier.
+        ItemId addLayer(board::LayerDefinition value) { return add(&board::Content::layers, std::move(value)); }
+        /// Insert into `layers` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertLayer(std::size_t index, board::LayerDefinition value) { return insert(&board::Content::layers, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeLayer(ItemId id) { return remove(&board::Content::layers, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceLayer(ItemId id, board::LayerDefinition value) { return replace(&board::Content::layers, id, std::move(value)); }
+
+        /// Append to `properties`, returning the new element's identifier.
+        ItemId addProperty(board::Property value) { return add(&board::Content::properties, std::move(value)); }
+        /// Insert into `properties` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertProperty(std::size_t index, board::Property value) { return insert(&board::Content::properties, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeProperty(ItemId id) { return remove(&board::Content::properties, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceProperty(ItemId id, board::Property value) { return replace(&board::Content::properties, id, std::move(value)); }
+
+        /// Append to `nets`, returning the new element's identifier.
+        ItemId addNet(board::NetDefinition value) { return add(&board::Content::nets, std::move(value)); }
+        /// Insert into `nets` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertNet(std::size_t index, board::NetDefinition value) { return insert(&board::Content::nets, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeNet(ItemId id) { return remove(&board::Content::nets, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceNet(ItemId id, board::NetDefinition value) { return replace(&board::Content::nets, id, std::move(value)); }
+
+        /// Append to `items`, returning the new element's identifier.
+        ItemId addItem(board::Item value) { return add(&board::Content::items, std::move(value)); }
+        /// Insert into `items` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertItem(std::size_t index, board::Item value) { return insert(&board::Content::items, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeItem(ItemId id) { return remove(&board::Content::items, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceItem(ItemId id, board::Item value) { return replace(&board::Content::items, id, std::move(value)); }
+        /// As removeItem(ItemId), finding the element by its own UUID.
+        [[nodiscard]] Result<void> removeItem(const Uuid& uuid) { return remove(&board::Content::items, uuid); }
+        /// As replaceItem(ItemId, ...), finding the element by its own UUID.
+        [[nodiscard]] Result<void> replaceItem(const Uuid& uuid, board::Item value) { return replace(&board::Content::items, uuid, std::move(value)); }
+
+        /// Append to `embeddedFiles`, returning the new element's identifier.
+        ItemId addEmbeddedFile(EmbeddedFileEntry value) { return add(&board::Content::embeddedFiles, std::move(value)); }
+        /// Insert into `embeddedFiles` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertEmbeddedFile(std::size_t index, EmbeddedFileEntry value) { return insert(&board::Content::embeddedFiles, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeEmbeddedFile(ItemId id) { return remove(&board::Content::embeddedFiles, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceEmbeddedFile(ItemId id, EmbeddedFileEntry value) { return replace(&board::Content::embeddedFiles, id, std::move(value)); }
+
+        /// Append to `leadingComments`, returning the new element's identifier.
+        ItemId addLeadingComment(Comment value) { return add(&board::Content::leadingComments, std::move(value)); }
+        /// Insert into `leadingComments` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertLeadingComment(std::size_t index, Comment value) { return insert(&board::Content::leadingComments, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeLeadingComment(ItemId id) { return remove(&board::Content::leadingComments, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceLeadingComment(ItemId id, Comment value) { return replace(&board::Content::leadingComments, id, std::move(value)); }
+
+        /// Append to `trailingComments`, returning the new element's identifier.
+        ItemId addTrailingComment(Comment value) { return add(&board::Content::trailingComments, std::move(value)); }
+        /// Insert into `trailingComments` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertTrailingComment(std::size_t index, Comment value) { return insert(&board::Content::trailingComments, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeTrailingComment(ItemId id) { return remove(&board::Content::trailingComments, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceTrailingComment(ItemId id, Comment value) { return replace(&board::Content::trailingComments, id, std::move(value)); }
     };
 
     using BoardPtr = std::shared_ptr<Board>;

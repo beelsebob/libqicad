@@ -44,11 +44,11 @@ namespace kicad::detail::pcb {
     inline constexpr sexpr::ParseOptions parseOptions{.allowHeadlessLists = true};
 
     /// Bind a `(kicad_pcb ...)` tree.  Returns std::nullopt only after reporting.
-    std::optional<Board> bindBoard(Ctx& ctx, const sexpr::List& root);
+    std::optional<board::Content> bindBoard(Ctx& ctx, const sexpr::List& root);
 
     /// Bind a footprint-library file's `(footprint ...)` (or legacy `module`)
     /// tree.  Returns std::nullopt only after reporting.
-    std::optional<Footprint> bindFootprintFile(Ctx& ctx, const sexpr::List& root);
+    std::optional<board::FootprintContent> bindFootprintFile(Ctx& ctx, const sexpr::List& root);
 
     /// Encode a board as a `(kicad_pcb ...)` tree declaring `version`.  Fails
     /// only for values that cannot be written at all (non-finite numbers,
@@ -58,6 +58,6 @@ namespace kicad::detail::pcb {
     /// Encode a footprint-library file's root list declaring `version`.  Without
     /// `boardInstanceData`, the members describing a placed footprint are
     /// omitted.  Fails only for values that cannot be written at all.
-    Result<sexpr::List> encodeFootprintFile(const Footprint& footprint, std::int64_t version, bool boardInstanceData);
+    Result<sexpr::List> encodeFootprintFile(const board::FootprintContent& footprint, std::int64_t version, bool boardInstanceData);
 
 }  // namespace kicad::detail::pcb

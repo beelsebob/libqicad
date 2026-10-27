@@ -26,7 +26,7 @@
 #include <vector>
 
 #include "KiCad/Common.hpp"
-#include "KiCad/KiCadFile.hpp"
+#include "KiCad/Document.hpp"
 #include "KiCad/Symbol.hpp"
 #include "KiCad/SymbolLibrary/Entry.hpp"
 #include "KiCad/SymbolLibrary/Legacy.hpp"
@@ -46,9 +46,39 @@ namespace kicad {
     /// without `<`, `>`, `"`, `\`, `:`, tab, CR or LF.
     [[nodiscard]] bool isCanonicalSymbolName(std::string_view name) noexcept;
 
+    namespace symbolLibrary {
+
+        /// The content of a SymbolLibrary: a plain value, which readers fill and other
+        /// documents embed.
+        struct Content {
+            /// The format version the library was read from (informational:
+            /// writing always declares symbolLibrary::versions::current).
+            std::int64_t version = symbolLibrary::versions::current;
+            /// Written as Generator::currentLibKiCadRw when unset.
+            std::optional<Generator> generator;
+            /// Symbols in file order (a parent precedes every symbol extending it).
+            /// Names must be unique.
+            std::vector<symbolLibrary::Entry> symbols;
+            /// Members kept only for older files: read and written back as the
+            /// format requires, but not to be created by new code.  The leading
+            /// underscore marks them as legacy.
+            symbolLibrary::Legacy _legacy;
+            /// Comments before the content.
+            std::vector<Comment> leadingComments;
+            /// Comments after the content.
+            std::vector<Comment> trailingComments;
+
+            friend bool operator==(const Content&, const Content&) = default;
+        };
+
+    }  // namespace symbolLibrary
+
     /// A `.kicad_sym` document.
-    class SymbolLibrary : public KiCadFile {
+    class SymbolLibrary : public Document<SymbolLibrary, symbolLibrary::Content> {
     public:
+        /// A document holding `content`, with no undo history and no file.
+        explicit SymbolLibrary(symbolLibrary::Content content) : Document(std::move(content)) {}
+
         /// A new, empty library at the current format version.
         SymbolLibrary();
 
@@ -63,37 +93,49 @@ namespace kicad {
 
         /// The format version the library was read from (informational:
         /// writing always declares symbolLibrary::versions::current).
-        [[nodiscard]] std::int64_t version() const noexcept { return _version; }
-
-        [[nodiscard]] std::int64_t& version() noexcept { return _version; }
-
-        void setVersion(std::int64_t value) noexcept { _version = value; }
+        [[nodiscard]] std::int64_t version() const noexcept { return content().version; }
 
         /// Written as Generator::currentLibKiCadRw when unset.
-        [[nodiscard]] const std::optional<Generator>& generator() const noexcept { return _generator; }
-
-        [[nodiscard]] std::optional<Generator>& generator() noexcept { return _generator; }
-
-        void setGenerator(std::optional<Generator> value) { _generator = std::move(value); }
+        [[nodiscard]] const std::optional<Generator>& generator() const noexcept { return content().generator; }
 
         /// Symbols in file order (a parent precedes every symbol extending it).
         /// Names must be unique.
-        [[nodiscard]] const std::vector<symbolLibrary::Entry>& symbols() const noexcept { return _symbols; }
-
-        [[nodiscard]] std::vector<symbolLibrary::Entry>& symbols() noexcept { return _symbols; }
-
-        void setSymbols(std::vector<symbolLibrary::Entry> value) { _symbols = std::move(value); }
+        [[nodiscard]] const std::vector<symbolLibrary::Entry>& symbols() const noexcept { return content().symbols; }
 
         /// The typed symbol with this name, or nullptr.
         [[nodiscard]] const Symbol* find(std::string_view name) const;
-        [[nodiscard]] Symbol* find(std::string_view name);
 
         /// Members kept only for older files: read and written back as the
         /// format requires, but not to be created by new code.  The leading
         /// underscore marks them as legacy.
-        [[nodiscard]] const symbolLibrary::Legacy& _legacy() const noexcept { return _legacyFields; }
+        [[nodiscard]] const symbolLibrary::Legacy& _legacy() const noexcept { return content()._legacy; }
 
-        [[nodiscard]] symbolLibrary::Legacy& _legacy() noexcept { return _legacyFields; }
+        /// Comments before the content.
+        [[nodiscard]] const std::vector<Comment>& leadingComments() const noexcept { return content().leadingComments; }
+
+        /// Comments after the content.
+        [[nodiscard]] const std::vector<Comment>& trailingComments() const noexcept { return content().trailingComments; }
+
+        /// The identifier of each element of `symbols`, by index.
+        [[nodiscard]] const std::vector<ItemId>& symbolIds() const { return idsOf(&symbolLibrary::Content::symbols); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOfSymbol(ItemId id) const { return indexIn(&symbolLibrary::Content::symbols, id); }
+
+        [[nodiscard]] const symbolLibrary::Entry* findSymbol(ItemId id) const { return findIn(&symbolLibrary::Content::symbols, id); }
+
+        /// The identifier of each element of `leadingComments`, by index.
+        [[nodiscard]] const std::vector<ItemId>& leadingCommentIds() const { return idsOf(&symbolLibrary::Content::leadingComments); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOfLeadingComment(ItemId id) const { return indexIn(&symbolLibrary::Content::leadingComments, id); }
+
+        [[nodiscard]] const Comment* findLeadingComment(ItemId id) const { return findIn(&symbolLibrary::Content::leadingComments, id); }
+
+        /// The identifier of each element of `trailingComments`, by index.
+        [[nodiscard]] const std::vector<ItemId>& trailingCommentIds() const { return idsOf(&symbolLibrary::Content::trailingComments); }
+
+        [[nodiscard]] std::optional<std::size_t> indexOfTrailingComment(ItemId id) const { return indexIn(&symbolLibrary::Content::trailingComments, id); }
+
+        [[nodiscard]] const Comment* findTrailingComment(ItemId id) const { return findIn(&symbolLibrary::Content::trailingComments, id); }
 
         // --- reading and writing --------------------------------------------------
         //
@@ -134,17 +176,46 @@ namespace kicad {
         [[nodiscard]] Result<SymbolLibraryDirectory> unpack() const;
 
         friend bool operator==(const SymbolLibrary&, const SymbolLibrary&) = default;
+    };
 
-    private:
-        explicit SymbolLibrary(detail::Blank) {}
+    /// Changes a SymbolLibrary within Document::transaction, recording each change.
+    /// List operations fail with ErrorCode::InvalidArgument when no element has
+    /// the identifier given, or an index is out of range.
+    template <>
+    class Mutable<SymbolLibrary> : public detail::MutableBase<SymbolLibrary> {
+    public:
+        using MutableBase::MutableBase;
 
-        std::int64_t _version = symbolLibrary::versions::current;
-        std::optional<Generator> _generator;
-        std::vector<symbolLibrary::Entry> _symbols;
+        void setVersion(std::int64_t value) { set(&symbolLibrary::Content::version, std::move(value)); }
+        void setGenerator(std::optional<Generator> value) { set(&symbolLibrary::Content::generator, std::move(value)); }
+        void setSymbols(std::vector<symbolLibrary::Entry> value) { set(&symbolLibrary::Content::symbols, std::move(value)); }
+        void _setLegacy(symbolLibrary::Legacy value) { set(&symbolLibrary::Content::_legacy, std::move(value)); }
+        void setLeadingComments(std::vector<Comment> value) { set(&symbolLibrary::Content::leadingComments, std::move(value)); }
+        void setTrailingComments(std::vector<Comment> value) { set(&symbolLibrary::Content::trailingComments, std::move(value)); }
 
-        symbolLibrary::Legacy _legacyFields;
+        /// Append to `symbols`, returning the new element's identifier.
+        ItemId addSymbol(symbolLibrary::Entry value) { return add(&symbolLibrary::Content::symbols, std::move(value)); }
+        /// Insert into `symbols` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertSymbol(std::size_t index, symbolLibrary::Entry value) { return insert(&symbolLibrary::Content::symbols, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeSymbol(ItemId id) { return remove(&symbolLibrary::Content::symbols, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceSymbol(ItemId id, symbolLibrary::Entry value) { return replace(&symbolLibrary::Content::symbols, id, std::move(value)); }
 
-        friend struct detail::DocumentAccess;
+        /// Append to `leadingComments`, returning the new element's identifier.
+        ItemId addLeadingComment(Comment value) { return add(&symbolLibrary::Content::leadingComments, std::move(value)); }
+        /// Insert into `leadingComments` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertLeadingComment(std::size_t index, Comment value) { return insert(&symbolLibrary::Content::leadingComments, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeLeadingComment(ItemId id) { return remove(&symbolLibrary::Content::leadingComments, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceLeadingComment(ItemId id, Comment value) { return replace(&symbolLibrary::Content::leadingComments, id, std::move(value)); }
+
+        /// Append to `trailingComments`, returning the new element's identifier.
+        ItemId addTrailingComment(Comment value) { return add(&symbolLibrary::Content::trailingComments, std::move(value)); }
+        /// Insert into `trailingComments` before index `index` (at most its size).
+        [[nodiscard]] Result<ItemId> insertTrailingComment(std::size_t index, Comment value) { return insert(&symbolLibrary::Content::trailingComments, index, std::move(value)); }
+        [[nodiscard]] Result<void> removeTrailingComment(ItemId id) { return remove(&symbolLibrary::Content::trailingComments, id); }
+        /// Replace an element's value; it keeps its identifier and position.
+        [[nodiscard]] Result<void> replaceTrailingComment(ItemId id, Comment value) { return replace(&symbolLibrary::Content::trailingComments, id, std::move(value)); }
     };
 
     using SymbolLibraryPtr = std::shared_ptr<SymbolLibrary>;

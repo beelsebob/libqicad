@@ -1783,13 +1783,13 @@ namespace kicad::detail::pcb {
                 return std::nullopt;
             }
             board::FootprintInstance instance;
-            Footprint& f = instance.footprint;
-            f.libraryId() = l.args[0].atom().value;
+            board::FootprintContent& f = instance.footprint;
+            f.libraryId = l.args[0].atom().value;
 
             // Member forms of the footprint itself.
             Members m(c, l, path);
-            m.integer("version", f.version());
-            m.generator(f.generator());
+            m.integer("version", f.version);
+            m.generator(f.generator);
             m.string("layer", instance.layer);
             m.uuid(instance.uuid);
             m.on("at", [&](const List& v, const std::string& at) {
@@ -1806,61 +1806,61 @@ namespace kicad::detail::pcb {
             });
             m.boolean("locked", instance.locked, /*legacy=*/true);
             m.boolean("placed", instance.placed, /*legacy=*/true);
-            m.string("descr", f.description());
-            m.string("tags", f.tags());
+            m.string("descr", f.description);
+            m.string("tags", f.tags);
             m.string("path", instance.path);
             m.string("sheetname", instance.sheetname);
             m.string("sheetfile", instance.sheetfile);
-            m.on("attr", [&](const List& v, const std::string& at) { return assign(f.attributes(), footprintAttributes(c, v, at)); });
-            m.strings("private_layers", f.privateLayers());
-            m.number("height", f.height());
-            m.strings("net_tie_pad_groups", f.netTiePadGroups());
-            m.boolean("duplicate_pad_numbers_are_jumpers", f.duplicatePadNumbersAreJumpers(), /*legacy=*/false);
-            m.on("jumper_pad_groups", [&](const List& v, const std::string& at) { return assign(f.jumperPadGroups(), jumperPadGroups(c, v, at)); });
-            m.number("solder_mask_margin", f.solderMaskMargin());
-            m.number("solder_paste_margin", f.solderPasteMargin());
-            m.number("solder_paste_margin_ratio", f.solderPasteMarginRatio());
-            m.number("clearance", f.clearance());
-            zoneConnection(c, m, f.zoneConnect());
-            m.on("component_classes", [&](const List& v, const std::string& at) { return assign(f.componentClasses(), namedValues(c, v, at, "class")); });
-            m.boolean("embedded_fonts", f.embeddedFonts(), /*legacy=*/false);
-            m.on("stackup", [&](const List& v, const std::string& at) { return assign(f.stackup(), namedValues(c, v, at, "layer")); });
-            m.on("units", [&](const List& v, const std::string& at) { return assign(f.units(), footprintUnits(c, v, at)); });
-            customProperties(c, m, f.customProperties());
+            m.on("attr", [&](const List& v, const std::string& at) { return assign(f.attributes, footprintAttributes(c, v, at)); });
+            m.strings("private_layers", f.privateLayers);
+            m.number("height", f.height);
+            m.strings("net_tie_pad_groups", f.netTiePadGroups);
+            m.boolean("duplicate_pad_numbers_are_jumpers", f.duplicatePadNumbersAreJumpers, /*legacy=*/false);
+            m.on("jumper_pad_groups", [&](const List& v, const std::string& at) { return assign(f.jumperPadGroups, jumperPadGroups(c, v, at)); });
+            m.number("solder_mask_margin", f.solderMaskMargin);
+            m.number("solder_paste_margin", f.solderPasteMargin);
+            m.number("solder_paste_margin_ratio", f.solderPasteMarginRatio);
+            m.number("clearance", f.clearance);
+            zoneConnection(c, m, f.zoneConnect);
+            m.on("component_classes", [&](const List& v, const std::string& at) { return assign(f.componentClasses, namedValues(c, v, at, "class")); });
+            m.boolean("embedded_fonts", f.embeddedFonts, /*legacy=*/false);
+            m.on("stackup", [&](const List& v, const std::string& at) { return assign(f.stackup, namedValues(c, v, at, "layer")); });
+            m.on("units", [&](const List& v, const std::string& at) { return assign(f.units, footprintUnits(c, v, at)); });
+            customProperties(c, m, f.customProperties);
 
             // Children: typed where possible, everything else kept in place.
             m.on(
                 "property",
                 [&](const List& v, const std::string& at) {
-                    bindItem<board::FootprintItem, board::FootprintProperty>(c, f.items(), Node(v), [&] { return footprintProperty(c, v, at); });
+                    bindItem<board::FootprintItem, board::FootprintProperty>(c, f.items, Node(v), [&] { return footprintProperty(c, v, at); });
                     return true;
                 },
                 true);
             m.on(
                 "fp_text",
                 [&](const List& v, const std::string& at) {
-                    bindItem<board::FootprintItem, board::FootprintText>(c, f.items(), Node(v), [&] { return footprintText(c, v, at); });
+                    bindItem<board::FootprintItem, board::FootprintText>(c, f.items, Node(v), [&] { return footprintText(c, v, at); });
                     return true;
                 },
                 true);
             m.on(
                 "pad",
                 [&](const List& v, const std::string& at) {
-                    bindItem<board::FootprintItem, board::Pad>(c, f.items(), Node(v), [&] { return pad(c, v, at); });
+                    bindItem<board::FootprintItem, board::Pad>(c, f.items, Node(v), [&] { return pad(c, v, at); });
                     return true;
                 },
                 true);
             m.on(
                 "zone",
                 [&](const List& v, const std::string& at) {
-                    bindItem<board::FootprintItem, board::Zone>(c, f.items(), Node(v), [&] { return zone(c, v, at); });
+                    bindItem<board::FootprintItem, board::Zone>(c, f.items, Node(v), [&] { return zone(c, v, at); });
                     return true;
                 },
                 true);
             m.on(
                 "group",
                 [&](const List& v, const std::string& at) {
-                    bindItem<board::FootprintItem, Group>(c, f.items(), Node(v), [&] { return group(c, v, at, /*presenceLocked=*/false); });
+                    bindItem<board::FootprintItem, Group>(c, f.items, Node(v), [&] { return group(c, v, at, /*presenceLocked=*/false); });
                     return true;
                 },
                 true);
@@ -1870,24 +1870,24 @@ namespace kicad::detail::pcb {
                     if (!v.args.empty() && v.args[0].isList() && v.args[0].list().head == "type") {
                         // A typed 3D body: `extruded` is typed; a type not yet known
                         // is kept as it is.  Neither is a path model.
-                        bindItem<board::FootprintItem, board::ExtrudedBody>(c, f.items(), Node(v), [&] { return extrudedBody(c, v, at); });
+                        bindItem<board::FootprintItem, board::ExtrudedBody>(c, f.items, Node(v), [&] { return extrudedBody(c, v, at); });
                         return true;
                     }
-                    bindItem<board::FootprintItem, board::Model3D>(c, f.items(), Node(v), [&] { return model(c, v, at); });
+                    bindItem<board::FootprintItem, board::Model3D>(c, f.items, Node(v), [&] { return model(c, v, at); });
                     return true;
                 },
                 true);
             m.on(
                 "point",
                 [&](const List& v, const std::string& at) {
-                    bindItem<board::FootprintItem, board::ReferencePoint>(c, f.items(), Node(v), [&] { return referencePoint(c, v, at); });
+                    bindItem<board::FootprintItem, board::ReferencePoint>(c, f.items, Node(v), [&] { return referencePoint(c, v, at); });
                     return true;
                 },
                 true);
             m.on(
                 "variant",
                 [&](const List& v, const std::string& at) {
-                    bindItem<board::FootprintItem, board::FootprintVariant>(c, f.items(), Node(v), [&] { return footprintVariant(c, v, at); });
+                    bindItem<board::FootprintItem, board::FootprintVariant>(c, f.items, Node(v), [&] { return footprintVariant(c, v, at); });
                     return true;
                 },
                 true);
@@ -1896,7 +1896,7 @@ namespace kicad::detail::pcb {
                 m.on(
                     std::move(head),
                     [&c, &f, bind](const List& v, const std::string& at) {
-                        bindItem<board::FootprintItem, T>(c, f.items(), Node(v), [&] { return bind(v, at); });
+                        bindItem<board::FootprintItem, T>(c, f.items, Node(v), [&] { return bind(v, at); });
                         return true;
                     },
                     true);
@@ -1905,7 +1905,7 @@ namespace kicad::detail::pcb {
             child("table", [&c](const List& v, const std::string& at) { return table(c, v, at); });
             child("image", [&c](const List& v, const std::string& at) { return image(c, v, at); });
             child("dimension", [&c](const List& v, const std::string& at) { return dimension(c, v, at); });
-            m.on("embedded_files", [&](const List& v, const std::string& at) { return assign(f.embeddedFiles(), embeddedFiles(c, v, at)); });
+            m.on("embedded_files", [&](const List& v, const std::string& at) { return assign(f.embeddedFiles, embeddedFiles(c, v, at)); });
             static constexpr std::array<std::string_view, 8> kinds = {"line", "rect", "circle", "arc", "poly", "curve", "ellipse", "ellipse_arc"};
             for (const std::string_view kind : kinds) {
                 const std::string head = "fp_" + std::string(kind);
@@ -1913,13 +1913,13 @@ namespace kicad::detail::pcb {
                     head,
                     [&c, &f, head](const List& v, const std::string& at) {
                         const auto shape = graphicShape(head, "fp_");
-                        bindItem<board::FootprintItem, board::Graphic>(c, f.items(), Node(v), [&] { return graphic(c, v, at, *shape); });
+                        bindItem<board::FootprintItem, board::Graphic>(c, f.items, Node(v), [&] { return graphic(c, v, at, *shape); });
                         return true;
                     },
                     true);
             }
             // Children no handler claims are kept verbatim at their position.
-            m.run(1, [&f](const Node& node) { f.items().push_back(keptAs<board::FootprintItem>(node)); });
+            m.run(1, [&f](const Node& node) { f.items.push_back(keptAs<board::FootprintItem>(node)); });
             if (!m.valid()) {
                 return std::nullopt;
             }
@@ -2686,7 +2686,7 @@ namespace kicad::detail::pcb {
 
     }  // namespace
 
-    std::optional<Board> bindBoard(Ctx& c, const List& root) {
+    std::optional<board::Content> bindBoard(Ctx& c, const List& root) {
         const std::string path = "kicad_pcb";
         if (root.head != "kicad_pcb") {
             c.pc.report(ErrorCode::InvalidValue, where(path, root.position), "the document must be a (kicad_pcb ...) list, found (" + root.head + " ...)");
@@ -2726,8 +2726,8 @@ namespace kicad::detail::pcb {
             return std::nullopt;
         }
 
-        auto board = blank<Board>();
-        board.version() = *version;
+        board::Content board;
+        board.version = *version;
         std::set<std::size_t> acceptedNets;  // indices into current.args
         std::size_t netIndex = 0;
         for (std::size_t i = 0; i < current.args.size(); ++i) {
@@ -2748,7 +2748,7 @@ namespace kicad::detail::pcb {
                 c.pc.report(ErrorCode::DuplicateEntry, where(at, l.position), "net code " + std::to_string(*code) + " is defined more than once");
                 continue;
             }
-            board.nets().push_back(board::NetDefinition{*code, l.args[1].atom().value});
+            board.nets.push_back(board::NetDefinition{*code, l.args[1].atom().value});
             acceptedNets.insert(i);
         }
         if (c.pc.failed()) {
@@ -2771,7 +2771,7 @@ namespace kicad::detail::pcb {
                 return std::nullopt;
             }
             if (!n.isList()) {
-                board.items().push_back(keptAs<board::Item>(n));  // comments (and stray atoms) kept in place
+                board.items.push_back(keptAs<board::Item>(n));  // comments (and stray atoms) kept in place
                 continue;
             }
             const List& l = n.list();
@@ -2779,14 +2779,14 @@ namespace kicad::detail::pcb {
             const auto once = [&](std::string_view name) {
                 if (!headerSeen.insert(std::string(name)).second) {
                     c.pc.report(ErrorCode::DuplicateEntry, where(at, l.position), "(" + std::string(name) + " ...) may appear only once");
-                    board.items().push_back(keptAs<board::Item>(n));
+                    board.items.push_back(keptAs<board::Item>(n));
                     return false;
                 }
                 return true;
             };
             const auto keepIfFailed = [&](bool ok) {
                 if (!ok && !c.pc.failed()) {
-                    board.items().push_back(keptAs<board::Item>(n));
+                    board.items.push_back(keptAs<board::Item>(n));
                 }
             };
 
@@ -2803,7 +2803,7 @@ namespace kicad::detail::pcb {
                 }
                 auto value = singleString(c, l, at);
                 if (value) {
-                    generatorMember(board.generator(), l.head, std::move(*value));
+                    generatorMember(board.generator, l.head, std::move(*value));
                 }
                 keepIfFailed(value.has_value());
                 continue;
@@ -2812,44 +2812,44 @@ namespace kicad::detail::pcb {
                 if (!once("general")) {
                     continue;
                 }
-                board.generalSettings() = general(c, l, at);
-                keepIfFailed(board.generalSettings().has_value());
+                board.generalSettings = general(c, l, at);
+                keepIfFailed(board.generalSettings.has_value());
                 continue;
             }
             if (l.head == "paper") {
                 if (!once("paper")) {
                     continue;
                 }
-                board.paper() = paper(c, l, at);
-                keepIfFailed(board.paper().has_value());
+                board.paper = paper(c, l, at);
+                keepIfFailed(board.paper.has_value());
                 continue;
             }
             if (l.head == "title_block") {
                 if (!once("title_block")) {
                     continue;
                 }
-                board.titleBlock() = titleBlock(c, l, at);
-                keepIfFailed(board.titleBlock().has_value());
+                board.titleBlock = titleBlock(c, l, at);
+                keepIfFailed(board.titleBlock.has_value());
                 continue;
             }
             if (l.head == "layers") {
                 if (!once("layers")) {
                     continue;
                 }
-                keepIfFailed(assign(board.layers(), layerDefinitions(c, l, at)));
+                keepIfFailed(assign(board.layers, layerDefinitions(c, l, at)));
                 continue;
             }
             if (l.head == "setup") {
                 if (!once("setup")) {
                     continue;
                 }
-                board.setup() = setup(c, l, at);
-                keepIfFailed(board.setup().has_value());
+                board.setup = setup(c, l, at);
+                keepIfFailed(board.setup.has_value());
                 continue;
             }
             if (l.head == "property") {
                 if (arity(c, l, at, 2, 2)) {
-                    board.properties().push_back(board::Property{l.args[0].atom().value, l.args[1].atom().value});
+                    board.properties.push_back(board::Property{l.args[0].atom().value, l.args[1].atom().value});
                 } else {
                     keepIfFailed(false);
                 }
@@ -2858,7 +2858,7 @@ namespace kicad::detail::pcb {
             if (l.head == "footprint") {
                 const Placed& how = placed[index];
                 const VersionScope scope(c, effectiveVersion(c, l));
-                bindItem<board::Item, board::FootprintInstance>(c, board.items(), n, [&] {
+                bindItem<board::Item, board::FootprintInstance>(c, board.items, n, [&] {
                     auto f = footprint(c, l, at);
                     if (f) {
                         f->unresolvedFrame = how.unresolvedFrame;
@@ -2868,77 +2868,77 @@ namespace kicad::detail::pcb {
                 continue;
             }
             if (l.head == "segment") {
-                bindItem<board::Item, board::Segment>(c, board.items(), n, [&] { return segment(c, l, at); });
+                bindItem<board::Item, board::Segment>(c, board.items, n, [&] { return segment(c, l, at); });
                 continue;
             }
             if (l.head == "arc") {
-                bindItem<board::Item, board::TrackArc>(c, board.items(), n, [&] { return trackArc(c, l, at); });
+                bindItem<board::Item, board::TrackArc>(c, board.items, n, [&] { return trackArc(c, l, at); });
                 continue;
             }
             if (l.head == "via") {
-                bindItem<board::Item, board::Via>(c, board.items(), n, [&] { return via(c, l, at); });
+                bindItem<board::Item, board::Via>(c, board.items, n, [&] { return via(c, l, at); });
                 continue;
             }
             if (l.head == "zone") {
-                bindItem<board::Item, board::Zone>(c, board.items(), n, [&] { return zone(c, l, at); });
+                bindItem<board::Item, board::Zone>(c, board.items, n, [&] { return zone(c, l, at); });
                 continue;
             }
             if (l.head == "point") {
-                bindItem<board::Item, board::ReferencePoint>(c, board.items(), n, [&] { return referencePoint(c, l, at); });
+                bindItem<board::Item, board::ReferencePoint>(c, board.items, n, [&] { return referencePoint(c, l, at); });
                 continue;
             }
             if (l.head == "group") {
-                bindItem<board::Item, Group>(c, board.items(), n, [&] { return group(c, l, at, /*presenceLocked=*/false); });
+                bindItem<board::Item, Group>(c, board.items, n, [&] { return group(c, l, at, /*presenceLocked=*/false); });
                 continue;
             }
             if (const auto shape = graphicShape(l.head, "gr_")) {
-                bindItem<board::Item, board::Graphic>(c, board.items(), n, [&] { return graphic(c, l, at, *shape); });
+                bindItem<board::Item, board::Graphic>(c, board.items, n, [&] { return graphic(c, l, at, *shape); });
                 continue;
             }
             if (l.head == "gr_text") {
-                bindItem<board::Item, board::TextItem>(c, board.items(), n, [&] { return boardText(c, l, at); });
+                bindItem<board::Item, board::TextItem>(c, board.items, n, [&] { return boardText(c, l, at); });
                 continue;
             }
             if (l.head == "gr_text_box") {
-                bindItem<board::Item, board::TextBoxItem>(c, board.items(), n, [&] { return textBox(c, l, at); });
+                bindItem<board::Item, board::TextBoxItem>(c, board.items, n, [&] { return textBox(c, l, at); });
                 continue;
             }
             if (l.head == "table") {
-                bindItem<board::Item, board::Table>(c, board.items(), n, [&] { return table(c, l, at); });
+                bindItem<board::Item, board::Table>(c, board.items, n, [&] { return table(c, l, at); });
                 continue;
             }
             if (l.head == "image") {
-                bindItem<board::Item, board::Image>(c, board.items(), n, [&] { return image(c, l, at); });
+                bindItem<board::Item, board::Image>(c, board.items, n, [&] { return image(c, l, at); });
                 continue;
             }
             if (l.head == "dimension") {
-                bindItem<board::Item, board::Dimension>(c, board.items(), n, [&] { return dimension(c, l, at); });
+                bindItem<board::Item, board::Dimension>(c, board.items, n, [&] { return dimension(c, l, at); });
                 continue;
             }
             if (l.head == "target") {
-                bindItem<board::Item, board::Target>(c, board.items(), n, [&] { return target(c, l, at); });
+                bindItem<board::Item, board::Target>(c, board.items, n, [&] { return target(c, l, at); });
                 continue;
             }
             if (l.head == "generated") {
-                bindItem<board::Item, board::Generated>(c, board.items(), n, [&] { return generated(c, l, at); });
+                bindItem<board::Item, board::Generated>(c, board.items, n, [&] { return generated(c, l, at); });
                 continue;
             }
             if (l.head == "embedded_fonts") {
                 if (!once("embedded_fonts")) {
                     continue;
                 }
-                board.embeddedFonts() = boolean(c, l, at, /*legacy=*/false);
-                keepIfFailed(board.embeddedFonts().has_value());
+                board.embeddedFonts = boolean(c, l, at, /*legacy=*/false);
+                keepIfFailed(board.embeddedFonts.has_value());
                 continue;
             }
             if (l.head == "embedded_files") {
                 if (!once("embedded_files")) {
                     continue;
                 }
-                keepIfFailed(assign(board.embeddedFiles(), embeddedFiles(c, l, at)));
+                keepIfFailed(assign(board.embeddedFiles, embeddedFiles(c, l, at)));
                 continue;
             }
-            board.items().push_back(keptAs<board::Item>(n));  // forms this library does not type
+            board.items.push_back(keptAs<board::Item>(n));  // forms this library does not type
         }
         if (c.pc.failed()) {
             return std::nullopt;
@@ -2946,7 +2946,7 @@ namespace kicad::detail::pcb {
         return board;
     }
 
-    std::optional<Footprint> bindFootprintFile(Ctx& c, const List& root) {
+    std::optional<board::FootprintContent> bindFootprintFile(Ctx& c, const List& root) {
         c.library = true;
         if (root.head != "footprint" && root.head != "module") {
             c.pc.report(ErrorCode::InvalidValue, where(root.head, root.position), "the document must be a (footprint ...) list, found (" + root.head + " ...)");

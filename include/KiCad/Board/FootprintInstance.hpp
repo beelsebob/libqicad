@@ -15,7 +15,7 @@ namespace kicad::board {
     /// `(footprint LIB-ID MEMBER ...)` record, the placement members among the
     /// definition's.
     struct FootprintInstance {
-        Footprint footprint;
+        FootprintContent footprint;
         /// The side of the board: "F.Cu" or "B.Cu".  A flipped footprint's
         /// contents are on the back layers too.
         std::optional<std::string> layer;

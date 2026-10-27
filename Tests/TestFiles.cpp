@@ -58,7 +58,11 @@ TEST_CASE("files: project write then read") {
     REQUIRE_OK(reread);
     CHECK_EQ(*reread->metadata()->filename, std::string("copy.kicad_pro"));
     kicad::Project expected{*source};
-    expected.metadata()->filename = "copy.kicad_pro";
+    {
+        auto changed = *expected.metadata();
+        changed.filename = "copy.kicad_pro";
+        REQUIRE_OK(expected.transaction("Edit", [&](auto& m) { m.setMetadata(changed); }));
+    }
     CHECK(*reread == expected);
 }
 

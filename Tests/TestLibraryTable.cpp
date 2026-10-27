@@ -199,16 +199,16 @@ TEST_CASE("library table: semantic checks, strict and lenient") {
 
 TEST_CASE("library table: canonical writing") {
     auto table = kicad::LibraryTable(Kind::Footprint);
-    table.rows().push_back(kicad::libraryTable::Row{
+    REQUIRE_OK(table.transaction("Edit", [&](auto& m) { m.addRow(kicad::libraryTable::Row{
         .name = "R",
         .type = "kicad",
         .uri = "${KIPRJMOD}\\libs\\R.pretty",
         .options = "",
         .description = "say \"hi\"\n\tC:\\",
         .hidden = true,
-        .disabled = true});
-    table.rows().push_back(kicad::libraryTable::Row{.name = "Web", .type = "HTTP", .uri = "a\\b", .options = "k=v", .description = ""});
-    table.rows().push_back(kicad::libraryTable::Row{.name = "More", .type = "TABLE", .uri = "sub\\fp-lib-table", .options = "", .description = ""});
+        .disabled = true}); }));
+    REQUIRE_OK(table.transaction("Edit", [&](auto& m) { m.addRow(kicad::libraryTable::Row{.name = "Web", .type = "HTTP", .uri = "a\\b", .options = "k=v", .description = ""}); }));
+    REQUIRE_OK(table.transaction("Edit", [&](auto& m) { m.addRow(kicad::libraryTable::Row{.name = "More", .type = "TABLE", .uri = "sub\\fp-lib-table", .options = "", .description = ""}); }));
     const auto text = table.serialize();
     REQUIRE_OK(text);
     // One row member per line.
@@ -247,7 +247,7 @@ TEST_CASE("library table: canonical writing") {
 
     // Symbol types are exact: "kicad" is some other backend, kept as is.
     auto symbols = kicad::LibraryTable(Kind::Symbol);
-    symbols.rows().push_back(kicad::libraryTable::Row{.name = "S", .type = "kicad", .uri = "x\\y.kicad_sym", .options = "", .description = ""});
+    REQUIRE_OK(symbols.transaction("Edit", [&](auto& m) { m.addRow(kicad::libraryTable::Row{.name = "S", .type = "kicad", .uri = "x\\y.kicad_sym", .options = "", .description = ""}); }));
     const auto symbolText = symbols.serialize();
     REQUIRE_OK(symbolText);
     CHECK(symbolText->starts_with("(sym_lib_table\n"));
@@ -269,14 +269,18 @@ TEST_CASE("library table: round trip keeps rows") {
 
 TEST_CASE("library table: strict and lenient writing") {
     auto table = kicad::LibraryTable(Kind::Footprint);
-    table.rows().push_back(kicad::libraryTable::Row{.name = "a:b", .type = "KiCad", .uri = "x", .options = "", .description = ""});
+    REQUIRE_OK(table.transaction("Edit", [&](auto& m) { m.addRow(kicad::libraryTable::Row{.name = "a:b", .type = "KiCad", .uri = "x", .options = "", .description = ""}); }));
     auto strict = table.serialize();
     REQUIRE(!strict);
     CHECK(strict.error().code == ErrorCode::InvalidValue);
     const kicad::WriteOptions lenient{.validation = kicad::Validation::Lenient};
     CHECK(table.serialize(lenient));
 
-    table.rows()[0] = kicad::libraryTable::Row{.name = std::nullopt, .type = "KiCad", .uri = "x", .options = "", .description = ""};
+    {
+        auto changed = table.rows()[0];
+        changed = kicad::libraryTable::Row{.name = std::nullopt, .type = "KiCad", .uri = "x", .options = "", .description = ""};
+        REQUIRE_OK(table.transaction("Edit", [&](auto& m) { return m.replaceRow(table.rowIds()[0], changed); }));
+    }
     strict = table.serialize();
     REQUIRE(!strict);
     CHECK(strict.error().code == ErrorCode::MissingRequiredField);
@@ -284,15 +288,23 @@ TEST_CASE("library table: strict and lenient writing") {
     REQUIRE_OK(partial);
     CHECK(test::flat(*partial).find("(lib (type \"KiCad\")") != std::string::npos);
 
-    table.rows()[0] = kicad::libraryTable::Row{.name = "A", .type = "KiCad", .uri = "x", .options = "", .description = ""};
-    table.rows().push_back(table.rows()[0]);
+    {
+        auto changed = table.rows()[0];
+        changed = kicad::libraryTable::Row{.name = "A", .type = "KiCad", .uri = "x", .options = "", .description = ""};
+        REQUIRE_OK(table.transaction("Edit", [&](auto& m) { return m.replaceRow(table.rowIds()[0], changed); }));
+    }
+    REQUIRE_OK(table.transaction("Edit", [&](auto& m) { m.addRow(table.rows()[0]); }));
     strict = table.serialize();
     REQUIRE(!strict);
     CHECK(strict.error().code == ErrorCode::DuplicateEntry);
     CHECK(table.validate().size() == 1);
 
-    table.rows().pop_back();
-    table.rows()[0].description = "\xC0";
+    REQUIRE_OK(table.transaction("Edit", [&](auto& m) { return m.removeRow(table.rowIds().back()); }));
+    {
+        auto changed = table.rows()[0];
+        changed.description = "\xC0";
+        REQUIRE_OK(table.transaction("Edit", [&](auto& m) { return m.replaceRow(table.rowIds()[0], changed); }));
+    }
     const auto bad = table.serialize(lenient);
     REQUIRE(!bad);
     CHECK(bad.error().code == ErrorCode::InvalidEncoding);
@@ -300,7 +312,7 @@ TEST_CASE("library table: strict and lenient writing") {
 
 TEST_CASE("library table: newer versions are not downgraded silently") {
     auto table = kicad::LibraryTable(Kind::Symbol);
-    table.version() = 8;
+    REQUIRE_OK(table.transaction("Edit", [&](auto& m) { m.setVersion(8); }));
     auto text = table.serialize();
     REQUIRE(!text);
     CHECK(text.error().code == ErrorCode::UnsupportedVersion);
@@ -311,7 +323,7 @@ TEST_CASE("library table: newer versions are not downgraded silently") {
     const TempDirectory directory;
     const auto path = directory.path() / "sym-lib-table";
     writeFile(path, "(sym_lib_table (version 9))");
-    table.version() = 7;
+    REQUIRE_OK(table.transaction("Edit", [&](auto& m) { m.setVersion(7); }));
     auto written = table.write(path);
     REQUIRE(!written);
     CHECK(written.error().code == ErrorCode::UnsupportedVersion);
@@ -336,7 +348,7 @@ TEST_CASE("library table: files") {
     CHECK(missing.error().code == ErrorCode::IoError);
 
     auto table = kicad::LibraryTable(Kind::Footprint);
-    table.rows().push_back(kicad::libraryTable::Row{.name = "R", .type = "KiCad", .uri = "${KIPRJMOD}/R.pretty", .options = "", .description = ""});
+    REQUIRE_OK(table.transaction("Edit", [&](auto& m) { m.addRow(kicad::libraryTable::Row{.name = "R", .type = "KiCad", .uri = "${KIPRJMOD}/R.pretty", .options = "", .description = ""}); }));
     REQUIRE_OK(table.write(path));
     const auto reread = kicad::LibraryTable::read(path, Kind::Footprint);
     REQUIRE_OK(reread);

@@ -148,7 +148,9 @@ TEST_CASE("layout: an edit changes only its own line") {
 
     auto board = kicad::Board::read(path);
     REQUIRE_OK(board);
-    board->titleBlock()->title = "Renamed";
+    auto renamed = *board->titleBlock();
+    renamed.title = "Renamed";
+    REQUIRE_OK(board->transaction("Edit", [&](auto& m) { m.setTitleBlock(renamed); }));
     REQUIRE_OK(board->write(path));
     const std::string after = readFile(path);
     CHECK_EQ(changedLines(before, after), std::size_t{2});  // one line out, one in
@@ -164,7 +166,9 @@ TEST_CASE("layout: new and removed children") {
     REQUIRE_OK(board);
 
     // A new net goes beside the other nets, indented like them.
-    board->nets().push_back(kicad::board::NetDefinition{3, "/SIG"});
+    auto nets = board->nets();
+    nets.push_back(kicad::board::NetDefinition{3, "/SIG"});
+    REQUIRE_OK(board->transaction("Edit", [&](auto& m) { m.setNets(nets); }));
     REQUIRE_OK(board->write(path));
     std::string after = readFile(path);
     CHECK_EQ(changedLines(before, after), std::size_t{1});
@@ -172,7 +176,7 @@ TEST_CASE("layout: new and removed children") {
     CHECK(*kicad::Board::read(path) == *board);
 
     // Removing it restores the file exactly.
-    board->nets().pop_back();
+    REQUIRE(board->undo());
     REQUIRE_OK(board->write(path));
     CHECK(readFile(path) == before);
 
@@ -180,7 +184,8 @@ TEST_CASE("layout: new and removed children") {
     const auto footprint =
         std::ranges::find_if(board->items(), [](const kicad::board::Item& item) { return std::holds_alternative<kicad::board::FootprintInstance>(item); });
     REQUIRE(footprint != board->items().end());
-    board->items().erase(footprint);
+    const auto footprintId = board->itemIds().at(static_cast<std::size_t>(footprint - board->items().begin()));
+    REQUIRE_OK(board->transaction("Edit", [&](auto& m) { return m.removeItem(footprintId); }));
     REQUIRE_OK(board->write(path));
     after = readFile(path);
     const auto removed = lines(before).size() - lines(after).size();
@@ -201,7 +206,9 @@ TEST_CASE("layout: changed numbers, unchanged spellings") {
 
     auto board = kicad::Board::read(path);
     REQUIRE_OK(board);
-    board->generalSettings()->thickness = 0.8;
+    auto general = *board->generalSettings();
+    general.thickness = 0.8;
+    REQUIRE_OK(board->transaction("Edit", [&](auto& m) { m.setGeneralSettings(general); }));
     REQUIRE_OK(board->write(path));
     CHECK(readFile(path).find("(thickness 0.8)") != std::string::npos);
 }
@@ -211,8 +218,14 @@ TEST_CASE("layout: newline convention and final newline are kept") {
     const fs::path path = savedBoard(directory, toCrlf(readFile(data / "full.kicad_pcb")));
     auto board = kicad::Board::read(path);
     REQUIRE_OK(board);
-    board->nets().push_back(kicad::board::NetDefinition{3, "/SIG"});
-    board->titleBlock()->title = "CRLF";
+    auto nets = board->nets();
+    nets.push_back(kicad::board::NetDefinition{3, "/SIG"});
+    auto titleBlock = *board->titleBlock();
+    titleBlock.title = "CRLF";
+    REQUIRE_OK(board->transaction("Edit", [&](auto& m) {
+        m.setNets(nets);
+        m.setTitleBlock(titleBlock);
+    }));
     REQUIRE_OK(board->write(path));
     const std::string after = readFile(path);
     CHECK(after.find("(net 3 \"/SIG\")\r\n") != std::string::npos);
@@ -253,7 +266,9 @@ TEST_CASE("layout: comments and unknown children stay where they are") {
     REQUIRE_OK(board->write(path));
     CHECK(readFile(path) == text);
 
-    board->nets()[1].name = "AGND";
+    auto nets = board->nets();
+    nets[1].name = "AGND";
+    REQUIRE_OK(board->transaction("Edit", [&](auto& m) { m.setNets(nets); }));
     REQUIRE_OK(board->write(path));
     std::string expected = text;
     expected.replace(expected.find("\"GND\""), 5, "\"AGND\"");
@@ -276,8 +291,10 @@ TEST_CASE("layout: JSON member order, indentation and comments are kept") {
     REQUIRE_OK(project->write(path));
     CHECK(readFile(path) == text);
 
-    (*project->textVariables())["alpha"] = "3";
-    (*project->textVariables())["mid"] = "new";
+    auto variables = *project->textVariables();
+    variables["alpha"] = "3";
+    variables["mid"] = "new";
+    REQUIRE_OK(project->transaction("Edit", [&](auto& m) { m.setTextVariables(variables); }));
     REQUIRE_OK(project->write(path));
     const std::string after = readFile(path);
     CHECK(after.find("// hand-maintained") != std::string::npos);
@@ -300,7 +317,11 @@ TEST_CASE("layout: new JSON members follow the file's indentation") {
     REQUIRE_OK(jobset);
     REQUIRE_OK(jobset->write(path));
     const std::string before = readFile(path);
-    std::get<kicad::jobset::Job>(jobset->jobs()[0]).description = "Changed";
+    {
+        auto changed = jobset->jobs()[0];
+        std::get<kicad::jobset::Job>(changed).description = "Changed";
+        REQUIRE_OK(jobset->transaction("Edit", [&](auto& m) { return m.replaceJob(jobset->jobIds()[0], changed); }));
+    }
     REQUIRE_OK(jobset->write(path));
     CHECK_EQ(changedLines(before, readFile(path)), std::size_t{2});
     CHECK(readFile(path).find("      \"description\": \"Changed\",\n") != std::string::npos);
@@ -319,22 +340,39 @@ TEST_CASE("layout: a reordering in the model is honoured") {
     REQUIRE(segment != board->items().end());
     REQUIRE(via != board->items().end());
     REQUIRE(segment < via);
-    std::rotate(segment, via, via + 1);
+    const auto segmentIndex = static_cast<std::size_t>(segment - board->items().begin());
+    const auto viaIndex = static_cast<std::size_t>(via - board->items().begin());
+    const auto viaId = board->itemIds().at(viaIndex);
+    const kicad::board::Item moved = *via;
+    REQUIRE_OK(board->transaction("Edit", [&](auto& m) -> kicad::Result<void> {
+        if (auto r = m.removeItem(viaId); !r) {
+            return r;
+        }
+        return m.insertItem(segmentIndex, moved).transform([](auto) {});
+    }));
     REQUIRE_OK(board->write(path));
     CHECK(*kicad::Board::read(path) == *board);
 
     // The same holds for an ordered mapping.
     kicad::DesignBlock block;
-    block.board() = kicad::Board{};
-    block.metadata().fields = {{"A", "1"}, {"B", "2"}};
+    REQUIRE_OK(block.transaction("Edit", [&](auto& m) { m.setBoard(kicad::Board{}.content()); }));
+    {
+        auto changed = block.metadata();
+        changed.fields = {{"A", "1"}, {"B", "2"}};
+        REQUIRE_OK(block.transaction("Edit", [&](auto& m) { m.setMetadata(changed); }));
+    }
     const fs::path library = directory.file("L.kicad_blocks");
     fs::create_directories(library);
     REQUIRE_OK(block.writeToLibrary(library, "X"));
-    std::ranges::reverse(block.metadata().fields);
+    {
+        auto changed = block.metadata();
+        std::ranges::reverse(changed.fields);
+        REQUIRE_OK(block.transaction("Edit", [&](auto& m) { m.setMetadata(changed); }));
+    }
     REQUIRE_OK(block.writeToLibrary(library, "X"));
     const auto reread = kicad::DesignBlock::read(library / "X.kicad_block");
     REQUIRE_OK(reread);
-    CHECK(reread->block.metadata().fields == block.metadata().fields);
+    CHECK(reread->block.metadata.fields == block.metadata().fields);
 }
 
 TEST_CASE("layout: normalize asks for the canonical text") {
@@ -479,7 +517,8 @@ TEST_CASE("layout: a new item is laid out like its siblings") {
     auto copy = std::get<kicad::board::Via>(*via);
     copy.at = {42, 43};
     copy.uuid = kicad::Uuid("0b6b1f9a-9999-4c1e-8b7a-000000000001");
-    board->items().insert(via + 1, copy);
+    const auto position = static_cast<std::size_t>(via - board->items().begin()) + 1;
+    REQUIRE_OK(board->transaction("Edit", [&](auto& m) { return m.insertItem(position, copy).transform([](auto) {}); }));
     REQUIRE_OK(board->write(path));
     const std::string after = readFile(path);
     CHECK(*kicad::Board::read(path) == *board);
@@ -506,7 +545,7 @@ TEST_CASE("layout: a new item of a new kind is readable and takes the file's ind
     via.drill = 0.1;
     via.layers = kicad::board::ViaLayers{"F.Cu", "B.Cu"};
     via.uuid = kicad::Uuid("0b6b1f9a-9999-4c1e-8b7a-000000000002");
-    board->items().emplace_back(via);
+    REQUIRE_OK(board->transaction("Edit", [&](auto& m) { m.addItem(via); }));
     REQUIRE_OK(board->write(path));
     const std::string after = readFile(path);
     CHECK(*kicad::Board::read(path) == *board);

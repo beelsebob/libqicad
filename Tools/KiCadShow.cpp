@@ -1492,7 +1492,7 @@ namespace {
     void showFootprintLibrary(Printer& p, const std::filesystem::path& directory, const kicad::FootprintLibrary& library) {
         p.section(std::format("Footprint library {}: {} item(s)", directory.string(), library.items().size()), [&] {
             for (const auto& item : library.items()) {
-                p.section(std::format("Item {}", fmt(item.name)), [&] { showFootprintFile(p, item.path, item.file); });
+                p.section(std::format("Item {}", fmt(item.name)), [&] { showFootprintFile(p, item.path, kicad::Footprint(item.file)); });
             }
             for (const auto& failure : library.failures()) {
                 p.line(std::format("Item {} could not be read: {}: {}", fmt(failure.name), kicad::to_string(failure.error.code), failure.error.message));
@@ -1558,7 +1558,7 @@ namespace {
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
                         if constexpr (std::is_same_v<T, kicad::board::FootprintInstance>) {
-                            showFootprint(p, v.footprint, &v);
+                            showFootprint(p, kicad::Footprint(v.footprint), &v);
                         } else if constexpr (std::is_same_v<T, kicad::board::Graphic>) {
                             showGraphic(p, v, "gr_");
                         } else if constexpr (std::is_same_v<T, kicad::board::Segment>) {
@@ -2140,7 +2140,7 @@ namespace {
                               library.members().size()),
                   [&] {
                       for (const auto& member : library.members()) {
-                          showSymbolLibrary(p, directory / member.fileName, member.library);
+                          showSymbolLibrary(p, directory / member.fileName, kicad::SymbolLibrary(member.library));
                       }
                       for (const auto& failure : library.failures()) {
                           p.line(std::format("Member {} could not be read: {}: {}", fmt(failure.fileName), kicad::to_string(failure.error.code),
@@ -2599,7 +2599,7 @@ namespace {
                 return has ? "present" : "absent";
             };
             p.line(std::format("schematic: {}, board: {}, metadata: {}", present(item.hasSchematic), present(item.hasBoard), present(item.hasMetadata)));
-            const auto& m = item.block.metadata();
+            const auto& m = item.block.metadata;
             p.line("description: " + fmt(m.description));
             p.line("keywords: " + fmt(m.keywords));
             if (m.fields.empty()) {
@@ -2618,11 +2618,11 @@ namespace {
                 p.line(std::format("[{} unavailable] {}: {}", kicad::designBlock::to_string(problem.part), kicad::to_string(problem.error.code),
                                    problem.error.message));
             }
-            if (item.block.schematic()) {
-                showSchematic(p, item.path / (item.name + ".kicad_sch"), *item.block.schematic());
+            if (item.block.schematic) {
+                showSchematic(p, item.path / (item.name + ".kicad_sch"), kicad::Schematic(*item.block.schematic));
             }
-            if (item.block.board()) {
-                showBoard(p, item.path / (item.name + ".kicad_pcb"), *item.block.board());
+            if (item.block.board) {
+                showBoard(p, item.path / (item.name + ".kicad_pcb"), kicad::Board(*item.block.board));
             }
         });
     }
@@ -2642,21 +2642,21 @@ namespace {
     /// Each file of a block as the library writes it.
     int printNormalizedDesignBlock(const kicad::designBlockLibrary::Item& item, const kicad::WriteOptions& options) {
         const std::string prefix = "==> " + item.path.filename().string() + "/" + item.name;
-        if (item.block.schematic()) {
-            const auto text = item.block.schematic()->serialize(options);
+        if (item.block.schematic) {
+            const auto text = kicad::Schematic(*item.block.schematic).serialize(options);
             if (!text) {
                 return fail(text.error());
             }
             std::cout << prefix << ".kicad_sch <==\n" << *text;
         }
-        if (item.block.board()) {
-            const auto text = item.block.board()->serialize(options);
+        if (item.block.board) {
+            const auto text = kicad::Board(*item.block.board).serialize(options);
             if (!text) {
                 return fail(text.error());
             }
             std::cout << prefix << ".kicad_pcb <==\n" << *text;
         }
-        const auto text = item.block.metadata().serialize(options);
+        const auto text = item.block.metadata.serialize(options);
         if (!text) {
             return fail(text.error());
         }
@@ -2735,7 +2735,7 @@ int main(int argc, char* argv[]) {
         if (normalized) {
             // Each member as the library writes it.
             for (const auto& member : result->value.members()) {
-                const auto text = member.library.serializeAsMember(writeOptions);
+                const auto text = kicad::SymbolLibrary(member.library).serializeAsMember(writeOptions);
                 if (!text) {
                     return fail(text.error());
                 }
@@ -2760,9 +2760,9 @@ int main(int argc, char* argv[]) {
             // Each item as the library writes it: named after its file, in
             // library context.
             for (const auto& item : result->value.items()) {
-                kicad::Footprint fileCopy{item.file};
-                fileCopy.libraryId() = item.name;
-                const auto text = fileCopy.serialize(writeOptions);
+                auto fileCopy = item.file;
+                fileCopy.libraryId = item.name;
+                const auto text = kicad::Footprint(std::move(fileCopy)).serialize(writeOptions);
                 if (!text) {
                     return fail(text.error());
                 }

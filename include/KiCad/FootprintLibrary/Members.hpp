@@ -26,7 +26,7 @@ namespace kicad::footprintLibrary {
         /// identity, and the one written when the item is saved.
         std::string name;
         std::filesystem::path path;
-        Footprint file;
+        board::FootprintContent file;
 
         friend bool operator==(const Item&, const Item&) = default;
     };

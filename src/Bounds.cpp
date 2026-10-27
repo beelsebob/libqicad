@@ -489,7 +489,7 @@ namespace kicad {
             local.add(*box);
             return {};
         };
-        for (const auto& item : footprint.items()) {
+        for (const auto& item : footprint.items) {
             Result<void> added;
             std::visit(
                 [&](const auto& child) {

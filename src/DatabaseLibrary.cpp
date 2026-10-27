@@ -225,20 +225,20 @@ namespace kicad {
         /// A newer version is read (its unknown material is kept like any other) and
         /// marked (isNewerVersion(), and a diagnostic in lenient mode); it is the
         /// writer that refuses it.
-        void readMetadata(ParseContext& ctx, const Json& metadata, DatabaseLibrary& out) {
+        void readMetadata(ParseContext& ctx, const Json& metadata, databaseLibrary::Content& out) {
             ObjectReader m(ctx, metadata, "/meta");
-            m.required("version", out.version(), IntegerParser{.min = 0, .max = std::nullopt});
-            m.optional("filename", out.filename(), anyString);
+            m.required("version", out.version, IntegerParser{.min = 0, .max = std::nullopt});
+            m.optional("filename", out.filename, anyString);
             if (ctx.failed()) {
                 return;
             }
-            if (ctx.lenient() && out.isNewerVersion()) {
+            if (ctx.lenient() && out.version > databaseLibrary::versions::current) {
                 ctx.report(ErrorCode::UnsupportedVersion, "/meta/version",
-                           "schema version " + std::to_string(out.version()) + " is newer than the newest supported version " +
+                           "schema version " + std::to_string(out.version) + " is newer than the newest supported version " +
                                std::to_string(databaseLibrary::versions::current));
             }
-            out.metadataExtra() = m.finish();
-            out.metadataExtra().erase("version");
+            out.metadataExtra = m.finish();
+            out.metadataExtra.erase("version");
         }
 
         /// Version 0 named the Description and footprint-filter columns with
@@ -262,7 +262,7 @@ namespace kicad {
             return std::unexpected(Error{ErrorCode::TypeMismatch, displayPath("") + ": expected an object, found " + describe(document)});
         }
         ParseContext ctx(options.validation);
-        DatabaseLibrary out;
+        databaseLibrary::Content out;
         ObjectReader r(ctx, document, "");
         // The version decides how the tables are read, so meta comes first.
         Json metadata = Json::object();
@@ -270,28 +270,28 @@ namespace kicad {
         if (r.valid()) {
             readMetadata(ctx, metadata, out);
         }
-        r.optional("name", out.name(), anyString);
-        r.optional("description", out.description(), anyString);
-        readMember(r, "source", out.source(), sourceRecord);
-        readMember(r, "libraries", out.libraries(), arrayOf(tableRecord));
-        readMember(r, "cache", out.cache(), cacheRecord);
-        r.optional("globally_unique_keys", out.globallyUniqueKeys(), boolean);
+        r.optional("name", out.name, anyString);
+        r.optional("description", out.description, anyString);
+        readMember(r, "source", out.source, sourceRecord);
+        readMember(r, "libraries", out.libraries, arrayOf(tableRecord));
+        readMember(r, "cache", out.cache, cacheRecord);
+        r.optional("globally_unique_keys", out.globallyUniqueKeys, boolean);
         if (!ctx.failed()) {
-            for (const auto& [path, message] : duplicateNames(out.libraries())) {
+            for (const auto& [path, message] : duplicateNames(out.libraries)) {
                 ctx.report(ErrorCode::DuplicateEntry, path, message);
             }
         }
         if (ctx.failed()) {
             return std::unexpected(*ctx.fatal());
         }
-        if (out.version() == databaseLibrary::versions::legacy) {
-            for (auto& table : out.libraries()) {
+        if (out.version == databaseLibrary::versions::legacy) {
+            for (auto& table : out.libraries) {
                 upgradeLegacyFields(table);
             }
         }
-        out.extra() = r.finish();
-        out.extra().erase("meta");  // Always written from the typed members.
-        return ReadResult<DatabaseLibrary>{std::move(out), ctx.takeDiagnostics()};
+        out.extra = r.finish();
+        out.extra.erase("meta");  // Always written from the typed members.
+        return ReadResult<DatabaseLibrary>{DatabaseLibrary(std::move(out)), ctx.takeDiagnostics()};
     }
 
     Result<ReadResult<DatabaseLibrary>> DatabaseLibrary::parse(std::string_view text, const ReadOptions& options) {
@@ -334,6 +334,7 @@ namespace kicad {
         if (!result) {
             return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
         }
+        result->value.markSaved();
         return result;
     }
 
@@ -566,7 +567,11 @@ namespace kicad {
         const std::string written = detail::layout::preservingText(
             path, std::move(*text), options, detail::layout::jsonSyntax(true),
             detail::layout::lenientReader([](std::string_view t, const ReadOptions& o) { return DatabaseLibrary::parse(t, o); }));
-        return writeFileAtomically(path, written);
+        auto saved = writeFileAtomically(path, written);
+        if (saved) {
+            markSaved();
+        }
+        return saved;
     }
 
     std::vector<Error> DatabaseLibrary::validate() const {

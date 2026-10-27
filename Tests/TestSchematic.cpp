@@ -778,14 +778,14 @@ TEST_CASE("schematic: building a schematic from code") {
     kicad::schematic::Wire w;
     w.points = {kicad::Point2d{0, 0}, kicad::Point2d{10, 0}};
     w.uuid = kicad::newUuid();
-    s.items().emplace_back(w);
+    REQUIRE_OK(s.transaction("Edit", [&](auto& m) { m.addItem(w); }));
     kicad::schematic::TextItem label;
     label.kind = kicad::schematic::TextKind::HierarchicalLabel;
     label.text.text = "OUT";
     label.text.placement = kicad::geometry::RigidTransform{{10, 0}, kicad::Angled::degrees(180.0)};
     label.shape = kicad::schematic::LabelShape::Output;
     label.uuid = kicad::newUuid();
-    s.items().emplace_back(label);
+    REQUIRE_OK(s.transaction("Edit", [&](auto& m) { m.addItem(label); }));
     kicad::schematic::SymbolInstance sym;
     sym.libraryId = "Device:R";
     sym.at = kicad::geometry::RigidTransform{{5, 5}, kicad::Angled::degrees(0.0)};
@@ -804,7 +804,7 @@ TEST_CASE("schematic: building a schematic from code") {
     reference.text.placement = kicad::geometry::RigidTransform{{5, 4}, kicad::Angled::degrees(0.0)};
     sym.properties.push_back(reference);
     sym.pins.push_back(kicad::schematic::SymbolInstancePin{"1", kicad::newUuid(), std::nullopt});
-    s.items().emplace_back(sym);
+    REQUIRE_OK(s.transaction("Edit", [&](auto& m) { m.addItem(sym); }));
 
     const auto text = s.serialize();
     REQUIRE_OK(text);
@@ -818,7 +818,7 @@ TEST_CASE("schematic: building a schematic from code") {
     kicad::Schematic bad = kicad::Schematic();
     kicad::schematic::Wire nameless;
     nameless.points = {kicad::Point2d{0, 0}, kicad::Point2d{1, 0}};
-    bad.items().emplace_back(nameless);
+    REQUIRE_OK(bad.transaction("Edit", [&](auto& m) { m.addItem(nameless); }));
     const auto refused = bad.serialize();
     REQUIRE(!refused);
     CHECK(refused.error().code == kicad::ErrorCode::MissingRequiredField);
