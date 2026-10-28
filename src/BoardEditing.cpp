@@ -37,7 +37,6 @@
 #include "KiCad/Geometry/Box.hpp"
 #include "KiCad/Indirect.hpp"
 #include "KiCad/Item.hpp"
-#include "KiCad/Schematic.hpp"
 
 namespace kicad {
 
