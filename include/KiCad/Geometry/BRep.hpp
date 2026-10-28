@@ -181,13 +181,7 @@ namespace kicad::geometry {
         /// y axis when the inputs' do.
         [[nodiscard]] BRep united(const BRep& other, T tolerance = T{}) const {
             if (tolerance <= T{}) {
-                Box<2, T> box = boundingBox();
-                const Box<2, T> otherBox = other.boundingBox();
-                T extent{};
-                for (std::size_t i = 0; i < 2; ++i) {
-                    extent = std::max({extent, std::abs(box.start[i]), std::abs(box.end[i]), std::abs(otherBox.start[i]), std::abs(otherBox.end[i])});
-                }
-                tolerance = std::max(extent, T{1}) * std::sqrt(std::numeric_limits<T>::epsilon()) / 16;
+                tolerance = std::max(defaultTolerance(), other.defaultTolerance());
             }
 
             // Where each edge must be split: where it crosses an edge of the
@@ -225,6 +219,47 @@ namespace kicad::geometry {
             return stitch(std::move(kept), tolerance);
         }
 
+        /// This shape with its loops' crossings resolved: the region where
+        /// the loops wind round a point a nonzero number of times, bounded by
+        /// loops that don't cross themselves or each other, so that it can
+        /// be given to united().  Every edge of the result is a piece of an
+        /// edge of this shape, so curves stay curves.  Outer loops turn from
+        /// the x axis toward the y axis and holes the other way, whichever
+        /// way this shape's loops turn.  Points closer than `tolerance` count
+        /// as the same, as united() takes it.
+        [[nodiscard]] BRep simplified(T tolerance = T{}) const {
+            if (tolerance <= T{}) {
+                tolerance = defaultTolerance();
+            }
+            const auto splits = splitParameters(*this, *this, tolerance);
+            // Each piece is kept where the winding is zero on one side of it
+            // and not on the other, turned so the inside is on its left.
+            // Pieces running along each other are kept once, as the first.
+            const T reach = tolerance * 8;
+            std::vector<Edge> kept;
+            BRep keptSoFar;
+            for (std::size_t l = 0; l < loops.size(); ++l) {
+                for (std::size_t e = 0; e < loops[l].edges.size(); ++e) {
+                    const Edge& edge = loops[l].edges[e];
+                    const auto& at = splits[l][e];
+                    for (std::size_t i = 0; i + 1 < at.size(); ++i) {
+                        const T mid = (at[i] + at[i + 1]) / 2;
+                        const Vector<2, T> point = pointAt(edge, mid);
+                        const Vector<2, T> side = leftOf(derivativeAt(edge, mid)) * reach;
+                        const bool left = winding(point + side) != 0;
+                        const bool right = winding(point - side) != 0;
+                        if (left == right || boundaryDirection(keptSoFar, point, tolerance)) {
+                            continue;
+                        }
+                        const Edge part = piece(edge, at[i], at[i + 1]);
+                        kept.push_back(left ? part : reversed(part));
+                        keptSoFar.loops.push_back(Loop{{kept.back()}});
+                    }
+                }
+            }
+            return stitch(std::move(kept), tolerance);
+        }
+
         /// `edge` run from its end to its start.
         [[nodiscard]] static Edge reversed(const Edge& edge) noexcept {
             return std::visit(
@@ -249,9 +284,9 @@ namespace kicad::geometry {
         /// the x axis toward the y axis, holes the other way.  Lines and
         /// circular arcs give exact outlines of lines and arcs.  Elliptical
         /// arcs and Béziers have offsets no edge here can follow exactly, so
-        /// their sides are Béziers close to the true offset, and are only
-        /// right while `thickness / 2` is less than the edge's tightest radius
-        /// of curvature; beyond that the inner side folds over itself.  A
+        /// their sides are Béziers close to the true offset.  Where the edge
+        /// bends tighter than `thickness / 2` the offset folds over itself,
+        /// and simplified() trims the folds away.  A
         /// thickness of zero or less gives an empty shape.
         [[nodiscard]] static BRep stroke(const Edge& edge, T thickness) {
             const T h = thickness / 2;
@@ -270,11 +305,11 @@ namespace kicad::geometry {
                         const auto pieces = std::max<std::size_t>(4, static_cast<std::size_t>(std::ceil(std::abs(sweep) * 16 / std::numbers::pi_v<T>)));
                         const auto jet = [&](T s) { return ellipseJet(e, s); };
                         if (std::abs(sweep) >= 2 * std::numbers::pi_v<T>) {
-                            return strokeClosedCurve(jet, pieces, h);
+                            return strokeClosedCurve(jet, pieces, h).simplified();
                         }
-                        return strokeOpenCurve(jet, pieces, h);
+                        return strokeOpenCurve(jet, pieces, h).simplified();
                     } else {
-                        return strokeOpenCurve([&](T t) { return bezierJet(e, t); }, 16, h);
+                        return strokeOpenCurve([&](T t) { return bezierJet(e, t); }, 16, h).simplified();
                     }
                 },
                 edge);
@@ -297,6 +332,16 @@ namespace kicad::geometry {
         friend bool operator==(const BRep&, const BRep&) = default;
 
     private:
+        // A tolerance in proportion to the shape's size.
+        [[nodiscard]] T defaultTolerance() const noexcept {
+            const Box<2, T> box = boundingBox();
+            T extent{};
+            for (std::size_t i = 0; i < 2; ++i) {
+                extent = std::max({extent, std::abs(box.start[i]), std::abs(box.end[i])});
+            }
+            return std::max(extent, T{1}) * std::sqrt(std::numeric_limits<T>::epsilon()) / 16;
+        }
+
         // A curve's point and its first and second derivatives at a
         // parameter.
         struct Jet {
@@ -469,7 +514,8 @@ namespace kicad::geometry {
                 right = right.reversed();
             }
             // Turning the right way, the outer loop is on the right.  The
-            // inner loop vanishes once it would turn the wrong way.
+            // inner loop vanishes once it would turn the wrong way; where it
+            // only folds in places, simplified() trims the folds.
             BRep out{{std::move(right)}};
             if (left.signedArea() > T{}) {
                 out.loops.push_back(left.reversed());
@@ -680,6 +726,10 @@ namespace kicad::geometry {
                     for (const auto& otherLoop : other.loops) {
                         for (const auto& otherEdge : otherLoop.edges) {
                             if (!overlap(box, edgeBox(otherEdge), tolerance)) {
+                                continue;
+                            }
+                            // An edge's crossings with itself are everywhere.
+                            if (&edge == &otherEdge) {
                                 continue;
                             }
                             for (const auto& [s, t] : crossings(edge, otherEdge, tolerance)) {

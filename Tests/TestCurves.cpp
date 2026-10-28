@@ -2,6 +2,7 @@
 #include <cmath>
 #include <numbers>
 #include <optional>
+#include <vector>
 
 #include "KiCad/Geometry/Arc.hpp"
 #include "KiCad/Geometry/BRep.hpp"
@@ -61,6 +62,26 @@ namespace {
             }
         }
         return true;
+    }
+
+    // The area of the points within `h` of the polyline through `points`,
+    // counted on a grid of spacing `step` over `box`.
+    double reachArea(const std::vector<Vector2d>& points, double h, const Box2d& box, double step) {
+        long inside = 0;
+        for (double x = box.min().x() - h; x <= box.max().x() + h; x += step) {
+            for (double y = box.min().y() - h; y <= box.max().y() + h; y += step) {
+                const Vector2d p{x, y};
+                for (std::size_t i = 0; i + 1 < points.size(); ++i) {
+                    const Vector2d d = points[i + 1] - points[i];
+                    const double t = std::clamp((p - points[i]).dot(d) / d.dot(d), 0.0, 1.0);
+                    if ((points[i] + d * t - p).magnitude() <= h) {
+                        ++inside;
+                        break;
+                    }
+                }
+            }
+        }
+        return static_cast<double>(inside) * step * step;
     }
 
 }  // namespace
@@ -385,4 +406,43 @@ TEST_CASE("geometry: strokes as boundary representations") {
     // A stroked BRep takes in every edge.
     const BRep2d boxStroke = Box2d{{0, 0}, {4, 3}}.brep().stroked(2);
     CHECK(near(boxStroke.signedArea(), frame.signedArea()));
+}
+
+TEST_CASE("geometry: strokes trim where their sides fold") {
+    // A Bézier bending back on itself far tighter than the pen.
+    const Bezier2d hairpin{{0, 0}, {4, 0}, {4, 1}, {0, 1}};
+    const BRep2d bent = hairpin.strokeBrep(2);
+    CHECK(bent.closed(1e-9));
+    std::vector<Vector2d> along;
+    for (int i = 0; i <= 400; ++i) {
+        along.push_back(hairpin.pointAt(i / 400.0));
+    }
+    const double expected = reachArea(along, 1, hairpin.boundingBox(), 0.01);
+    CHECK(std::abs(bent.signedArea() - expected) < 0.01 * expected);
+    // The result can be joined with other shapes.
+    CHECK(near(bent.united(bent).signedArea(), bent.signedArea()));
+
+    // An ellipse whose ends bend tighter than the pen, but which is wider
+    // than it: the hole keeps only its unfolded part.
+    const Ellipse2d ellipse{{0, 0}, {4, 1.5}, Angled::degrees(0)};
+    const BRep2d ring = ellipse.strokeBrep(1.5);
+    CHECK(ring.closed(1e-9));
+    CHECK(ring.loops.size() == 2);
+    along.clear();
+    for (int i = 0; i <= 720; ++i) {
+        along.push_back(ellipse.pointAt(Angled::degrees(i * 0.5)));
+    }
+    const double ringExpected = reachArea(along, 0.75, ellipse.boundingBox(), 0.01);
+    CHECK(std::abs(ring.signedArea() - ringExpected) < 0.01 * ringExpected);
+
+    // A loop crossing itself resolves to where it winds nonzero, turning
+    // the usual way: a bow tie of two triangles, one of which turned the
+    // other way.
+    BRep2d eight;
+    eight.loops.push_back({{kicad::geometry::Line2d{{0, 0}, {1, 1}}, kicad::geometry::Line2d{{1, 1}, {1, 0}}, kicad::geometry::Line2d{{1, 0}, {0, 1}}, kicad::geometry::Line2d{{0, 1}, {0, 0}}}});
+    const BRep2d resolved = eight.simplified();
+    CHECK(near(resolved.signedArea(), 0.5));
+    for (const auto& loop : resolved.loops) {
+        CHECK(loop.signedArea() > 0);
+    }
 }
