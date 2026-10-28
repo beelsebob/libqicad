@@ -138,7 +138,7 @@ namespace {
     }
 
     std::string fmt(const kicad::ExtraItem& e) {
-        return std::visit([](const auto& v) { return fmt(v); }, e);
+        return kicad::visit([](const auto& v) { return fmt(v); }, e);
     }
 
     std::string fmt(const kicad::worksheet::Coordinate& c) {
@@ -146,11 +146,11 @@ namespace {
     }
 
     std::string fmt(const kicad::PathElement& e) {
-        return std::visit([](const auto& v) { return fmt(v); }, e);
+        return kicad::visit([](const auto& v) { return fmt(v); }, e);
     }
 
     std::string fmt(const kicad::geometry::BRep2d::Edge& e) {
-        return std::visit(
+        return kicad::visit(
             [](const auto& v) {
                 using T = std::decay_t<decltype(v)>;
                 if constexpr (std::is_same_v<T, kicad::geometry::Line2d>) {
@@ -275,8 +275,8 @@ namespace {
         }
         p.group("Drawing", s.drawing, [&](const kicad::project::SchematicDrawing& d) {
             if (d.fieldNames) {
-                if (std::holds_alternative<std::string>(*d.fieldNames)) {
-                    p.line(std::format("field_names (legacy form): {}", fmt(std::get<std::string>(*d.fieldNames))));
+                if (kicad::holdsAlternative<std::string>(*d.fieldNames)) {
+                    p.line(std::format("field_names (legacy form): {}", fmt(kicad::get<std::string>(*d.fieldNames))));
                 } else {
                     p.section("Field name templates", [&] {
                         for (const auto& f : std::get<0>(*d.fieldNames)) {
@@ -815,11 +815,11 @@ namespace {
     /// variant, and return whether there was any.
     template <class... Ts>
     bool showKept(Printer& p, const std::variant<Ts...>& v) {
-        if (const auto* c = std::get_if<kicad::Comment>(&v)) {
+        if (const auto* c = kicad::getIf<kicad::Comment>(&v)) {
             p.line(fmt(*c));
             return true;
         }
-        if (const auto* u = std::get_if<kicad::Unrecognized>(&v)) {
+        if (const auto* u = kicad::getIf<kicad::Unrecognized>(&v)) {
             p.line("[kept verbatim] " + fmt(*u));
             return true;
         }
@@ -994,7 +994,7 @@ namespace {
     void showPrimitives(Printer& p, const std::vector<kicad::board::PadPrimitive>& items) {
         p.section("Primitives", [&] {
             for (const auto& item : items) {
-                if (const auto* g = std::get_if<kicad::board::GraphicItem>(&item)) {
+                if (const auto* g = kicad::getIf<kicad::board::GraphicItem>(&item)) {
                     showGraphic(p, *g, "gr_");
                 } else {
                     showKept(p, item);
@@ -1509,7 +1509,7 @@ namespace {
             }
             showCustom(p, f.customProperties());
             for (const auto& item : f.items()) {
-                std::visit(
+                kicad::visit(
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
                         if constexpr (std::is_same_v<T, kicad::board::FootprintProperty>) {
@@ -1616,8 +1616,9 @@ namespace {
                 showVerbatim(p, g.extra);
             });
             if (b.pageSetup()) {
-                const auto* size = std::get_if<kicad::Vector2d>(&b.pageSetup()->size);
-                p.line(std::format("paper: {}{}", size ? std::format("User {} x {} mm", fmt(size->x()), fmt(size->y())) : fmt(std::get<std::string>(b.pageSetup()->size)),
+                const auto* size = kicad::getIf<kicad::Vector2d>(&b.pageSetup()->size);
+                p.line(std::format("paper: {}{}",
+                                   size ? std::format("User {} x {} mm", fmt(size->x()), fmt(size->y())) : fmt(kicad::get<std::string>(b.pageSetup()->size)),
                                    b.pageSetup()->portrait ? " portrait" : ""));
             }
             p.group("Title block", b.titleBlock(), [&](const kicad::TitleBlock& t) {
@@ -1655,7 +1656,7 @@ namespace {
                 });
             }
             for (const auto& item : b.items()) {
-                std::visit(
+                kicad::visit(
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
                         if constexpr (std::is_same_v<T, kicad::board::FootprintInstanceItem>) {
@@ -1758,7 +1759,7 @@ namespace {
     void showSchematicGraphic(Printer& p, const kicad::schematic::GraphicItem& g) {
         static constexpr std::array<std::string_view, 8> kinds = {"polyline", "arc", "circle", "rectangle", "rectangle", "bezier", "ellipse", "ellipse_arc"};
         p.section(std::string(kinds[g.shape.index()]) + (g.isPrivate ? " (private)" : ""), [&] {
-            std::visit(
+            kicad::visit(
                 [&](const auto& shape) {
                     using T = std::decay_t<decltype(shape)>;
                     if constexpr (std::is_same_v<T, kicad::geometry::BRep2d>) {
@@ -1891,7 +1892,7 @@ namespace {
     /// A library symbol's drawing item.
     template <class Item>
     void showLibraryItem(Printer& p, const Item& item) {
-        std::visit(
+        kicad::visit(
             [&](const auto& v) {
                 using T = std::decay_t<decltype(v)>;
                 if constexpr (std::is_same_v<T, kicad::schematic::GraphicItem>) {
@@ -1916,7 +1917,7 @@ namespace {
                 if (showKept(p, entry)) {
                     continue;
                 }
-                const auto& f = std::get<kicad::EmbeddedFile>(entry);
+                const auto& f = kicad::get<kicad::EmbeddedFile>(entry);
                 std::size_t chars = 0;
                 for (const auto& chunk : f.data.value_or(kicad::StringList{})) {
                     chars += chunk.size();
@@ -1955,10 +1956,10 @@ namespace {
                 }
             }
             for (const auto& item : library.items()) {
-                if (std::holds_alternative<kicad::schematic::Property>(item)) {
-                    showSchematicProperty(p, std::get<kicad::schematic::Property>(item));
-                } else if (std::holds_alternative<kicad::schematic::SymbolBody>(item)) {
-                    const auto& body = std::get<kicad::schematic::SymbolBody>(item);
+                if (kicad::holdsAlternative<kicad::schematic::Property>(item)) {
+                    showSchematicProperty(p, kicad::get<kicad::schematic::Property>(item));
+                } else if (kicad::holdsAlternative<kicad::schematic::SymbolBody>(item)) {
+                    const auto& body = kicad::get<kicad::schematic::SymbolBody>(item);
                     const auto unitStyle = kicad::schematic::bodyUnitAndStyle(library, body);
                     p.section(
                         std::format("Body {}{}", fmt(body.name), unitStyle ? std::format(" (unit {}, style {})", unitStyle->first, unitStyle->second) : ""),
@@ -2042,8 +2043,9 @@ namespace {
             p.field("uuid", s.rootSheetId());
             p.field("embedded_fonts", s.embeddedFonts());
             if (s.pageSetup()) {
-                const auto* size = std::get_if<kicad::Vector2d>(&s.pageSetup()->size);
-                p.line(std::format("paper: {}{}", size ? std::format("User {} x {} mm", fmt(size->x()), fmt(size->y())) : fmt(std::get<std::string>(s.pageSetup()->size)),
+                const auto* size = kicad::getIf<kicad::Vector2d>(&s.pageSetup()->size);
+                p.line(std::format("paper: {}{}",
+                                   size ? std::format("User {} x {} mm", fmt(size->x()), fmt(size->y())) : fmt(kicad::get<std::string>(s.pageSetup()->size)),
                                    s.pageSetup()->portrait ? " portrait" : ""));
             }
             p.group("Title block", s.titleBlock(), [&](const kicad::TitleBlock& t) {
@@ -2059,8 +2061,8 @@ namespace {
             if (!s.librarySymbols().empty()) {
                 p.section(std::format("Library symbols ({})", s.librarySymbols().size()), [&] {
                     for (const auto& entry : s.librarySymbols()) {
-                        if (std::holds_alternative<kicad::Symbol>(entry)) {
-                            showLibrarySymbol(p, std::get<kicad::Symbol>(entry));
+                        if (kicad::holdsAlternative<kicad::Symbol>(entry)) {
+                            showLibrarySymbol(p, kicad::get<kicad::Symbol>(entry));
                         } else {
                             showKept(p, entry);
                         }
@@ -2068,7 +2070,7 @@ namespace {
                 });
             }
             for (const auto& item : s.items()) {
-                std::visit(
+                kicad::visit(
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
                         if constexpr (std::is_same_v<T, kicad::schematic::SymbolInstanceItem>) {
@@ -2175,7 +2177,7 @@ namespace {
                             p.section("Rule area", [&] {
                                 showAssemblyFlags(p, v);
                                 p.field("locked", v.locked);
-                                if (const auto* boundary = std::get_if<kicad::geometry::BRep2d>(&v.boundary.shape); boundary && !boundary->loops.empty()) {
+                                if (const auto* boundary = kicad::getIf<kicad::geometry::BRep2d>(&v.boundary.shape); boundary && !boundary->loops.empty()) {
                                     p.line("boundary: " + fmt(boundary->loops.front().edges));
                                 }
                                 showCustom(p, v.customProperties);
@@ -2257,7 +2259,7 @@ namespace {
                 p.line("host (historical): " + fmt(l._legacy().host()->name) + (l._legacy().host()->version ? " " + fmt(*l._legacy().host()->version) : ""));
             }
             for (const auto& entry : l.symbols()) {
-                if (const auto* s = std::get_if<kicad::Symbol>(&entry)) {
+                if (const auto* s = kicad::getIf<kicad::Symbol>(&entry)) {
                     showLibrarySymbol(p, *s);
                 } else {
                     showKept(p, entry);
@@ -2352,7 +2354,7 @@ namespace {
                 if (showKept(p, item)) {
                     continue;
                 }
-                if (const auto* unexpanded = std::get_if<kicad::customRules::UnexpandedRuleItem>(&item)) {
+                if (const auto* unexpanded = kicad::getIf<kicad::customRules::UnexpandedRuleItem>(&item)) {
                     std::string names;
                     for (const auto& v : unexpanded->variables) {
                         names += (names.empty() ? "${" : ", ${") + v + "}";
@@ -2360,7 +2362,7 @@ namespace {
                     p.section("Rule using text variables " + names + " (not validated)", [&] { p.line("[kept verbatim] " + fmt(unexpanded->rule)); });
                     continue;
                 }
-                const auto& rule = std::get<kicad::customRules::RuleItem>(item);
+                const auto& rule = kicad::get<kicad::customRules::RuleItem>(item);
                 p.section("Rule " + fmt(rule.name), [&] {
                     if (rule.condition) {
                         const auto info = kicad::customRules::checkExpression(*rule.condition);
@@ -2478,7 +2480,7 @@ namespace {
             }
             return out;
         };
-        std::visit(
+        kicad::visit(
             [&](const auto& g) {
                 using T = std::decay_t<decltype(g)>;
                 if constexpr (std::is_same_v<T, kicad::Line> || std::is_same_v<T, kicad::Rectangle>) {
@@ -2536,7 +2538,7 @@ namespace {
                 showVerbatim(p, s.extra);
             });
             for (const auto& item : w.items()) {
-                std::visit(
+                kicad::visit(
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
                         if constexpr (std::is_same_v<T, kicad::Unrecognized>) {
@@ -2586,11 +2588,11 @@ namespace {
             p.unknown(j.metadataExtra());
             p.line(std::format("{} job(s), {} output(s)", j.jobs().size(), j.outputs().size()));
             for (const auto& entry : j.jobs()) {
-                if (const auto* kept = std::get_if<kicad::jobset::KeptRecord>(&entry)) {
+                if (const auto* kept = kicad::getIf<kicad::jobset::KeptRecord>(&entry)) {
                     p.line("[kept verbatim] job " + fmt(kept->record));
                     continue;
                 }
-                const auto& job = std::get<kicad::jobset::Job>(entry);
+                const auto& job = kicad::get<kicad::jobset::Job>(entry);
                 std::string note;
                 if (!job.isRegistered()) {
                     note = " (unavailable: type not registered)";
@@ -2611,11 +2613,11 @@ namespace {
                 });
             }
             for (const auto& entry : j.outputs()) {
-                if (const auto* kept = std::get_if<kicad::jobset::KeptRecord>(&entry)) {
+                if (const auto* kept = kicad::getIf<kicad::jobset::KeptRecord>(&entry)) {
                     p.line("[kept verbatim] output " + fmt(kept->record));
                     continue;
                 }
-                const auto& output = std::get<kicad::jobset::Output>(entry);
+                const auto& output = kicad::get<kicad::jobset::Output>(entry);
                 const std::string path = output.outputPath ? fmt(*output.outputPath) : "(no output path)";
                 p.section(std::format("Output {} {}", kicad::jobset::to_string(output.type), path), [&] {
                     p.line("id: " + output.id.str() + (output.idAllocated ? " (allocated: the record had none)" : ""));

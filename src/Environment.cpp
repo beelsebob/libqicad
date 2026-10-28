@@ -9,7 +9,9 @@
 #include "Detail/ImageResolution.hpp"
 #include "Detail/Paths.hpp"
 #include "KiCad/Board.hpp"
+#include "KiCad/Board/Items.hpp"
 #include "KiCad/CustomRules.hpp"
+#include "KiCad/CustomRules/RuleItem.hpp"
 #include "KiCad/DatabaseLibrary.hpp"
 #include "KiCad/DesignBlock.hpp"
 #include "KiCad/DesignBlockLibrary.hpp"
@@ -21,9 +23,11 @@
 #include "KiCad/LocalState.hpp"
 #include "KiCad/Project.hpp"
 #include "KiCad/Schematic.hpp"
+#include "KiCad/Schematic/Items.hpp"
 #include "KiCad/SymbolLibrary.hpp"
 #include "KiCad/SymbolLibraryDirectory.hpp"
 #include "KiCad/Worksheet.hpp"
+#include "KiCad/Worksheet/Items.hpp"
 
 namespace kicad {
 

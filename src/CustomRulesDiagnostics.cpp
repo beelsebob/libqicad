@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "KiCad/CustomRules.hpp"
+#include "KiCad/CustomRules/RuleItem.hpp"
 
 namespace kicad {
 
@@ -19,17 +20,17 @@ namespace kicad {
                 std::size_t index = 0;
                 for (const auto& item : rules.items()) {
                     const std::string path = "rule[" + std::to_string(index) + "]";
-                    if (const auto* rule = std::get_if<customRules::RuleItem>(&item)) {
+                    if (const auto* rule = kicad::getIf<customRules::RuleItem>(&item)) {
                         this->rule(*rule, path);
                         ++index;
-                    } else if (const auto* unexpanded = std::get_if<customRules::UnexpandedRuleItem>(&item)) {
+                    } else if (const auto* unexpanded = kicad::getIf<customRules::UnexpandedRuleItem>(&item)) {
                         std::string names;
                         for (const auto& v : unexpanded->variables) {
                             names += (names.empty() ? "${" : ", ${") + v + "}";
                         }
                         add(path, "not validated: the rule uses text variables " + names);
                         ++index;
-                    } else if (const auto* node = std::get_if<Unrecognized>(&item); node && node->name() == "rule") {
+                    } else if (const auto* node = kicad::getIf<Unrecognized>(&item); node && node->name() == "rule") {
                         ++index;
                     }
                 }

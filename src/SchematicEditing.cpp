@@ -6,12 +6,13 @@
 #include <variant>
 
 #include "KiCad/Schematic.hpp"
+#include "KiCad/Schematic/Items.hpp"
 
 namespace kicad {
 
     const schematic::SymbolInstanceItem& Mutable<Schematic>::placeSymbol(const Symbol& symbol, geometry::RigidTransform position, std::string reference, std::uint32_t unit) {
         const bool cached = std::ranges::any_of(document().librarySymbols(), [&](const schematic::LibraryEntry& entry) {
-            const auto* definition = std::get_if<Symbol>(&entry);
+            const auto* definition = kicad::getIf<Symbol>(&entry);
             return definition != nullptr && definition->libraryId() == symbol.libraryId();
         });
         if (!cached) {
@@ -39,7 +40,7 @@ namespace kicad {
         // Library coordinates have Y up and the sheet Y down: flip, then place.
         const Matrix3x3d toSheet = position.matrix();
         for (const auto& item : symbol.items()) {
-            if (const auto* property = std::get_if<schematic::Property>(&item)) {
+            if (const auto* property = kicad::getIf<schematic::Property>(&item)) {
                 schematic::Property p = *property;
                 const Point2d& at = p.text.placement.position;
                 p.text.placement.position = transformPoint(toSheet, Point2d{at.x(), -at.y()});
@@ -47,13 +48,13 @@ namespace kicad {
                     p.text.text = reference;
                 }
                 placed.properties.push_back(std::move(p));
-            } else if (const auto* body = std::get_if<schematic::SymbolBody>(&item)) {
+            } else if (const auto* body = kicad::getIf<schematic::SymbolBody>(&item)) {
                 const auto unitAndStyle = schematic::bodyUnitAndStyle(bodyNaming, *body);
                 if (!unitAndStyle || (unitAndStyle->first != 0 && unitAndStyle->first != placedUnit) || unitAndStyle->second != 1) {
                     continue;
                 }
                 for (const auto& bodyItem : body->items) {
-                    const auto* pin = std::get_if<schematic::LibraryPin>(&bodyItem);
+                    const auto* pin = kicad::getIf<schematic::LibraryPin>(&bodyItem);
                     if (pin != nullptr && pin->number && !pin->number->text.text.empty()) {
                         placed.pins.push_back(schematic::SymbolInstancePin{pin->number->text.text, newUuid(), std::nullopt});
                     }
@@ -61,7 +62,7 @@ namespace kicad {
             }
         }
 
-        return std::get<schematic::SymbolInstanceItem>(element(&schematic::Content::items, addItem(std::move(placed))));
+        return kicad::get<schematic::SymbolInstanceItem>(element(&schematic::Content::items, addItem(std::move(placed))));
     }
 
 }  // namespace kicad

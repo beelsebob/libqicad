@@ -161,7 +161,7 @@ TEST_CASE("layout: an edit changes only its own line") {
 /// Moves the board's free via from /VCC onto a new net, /SIG.
 static void moveViaToNewNet(kicad::Board& board, auto& m) {
     for (std::size_t i = 0; i < board.items().size(); ++i) {
-        const auto* via = std::get_if<kicad::board::ViaItem>(&board.items()[i]);
+        const auto* via = kicad::getIf<kicad::board::ViaItem>(&board.items()[i]);
         if (via && via->net && via->net->name == "/VCC") {
             auto moved = *via;
             moved.net = kicad::NetName{"/SIG"};
@@ -194,7 +194,7 @@ TEST_CASE("layout: new and removed children") {
 
     // Removing a whole footprint removes only its lines.
     const auto footprint =
-        std::ranges::find_if(board->items(), [](const kicad::board::Item& item) { return std::holds_alternative<kicad::board::FootprintInstanceItem>(item); });
+        std::ranges::find_if(board->items(), [](const kicad::board::Item& item) { return kicad::holdsAlternative<kicad::board::FootprintInstanceItem>(item); });
     REQUIRE(footprint != board->items().end());
     const auto footprintId = board->itemIds().at(static_cast<std::size_t>(footprint - board->items().begin()));
     REQUIRE_OK(board->transaction("Edit", [&](auto& m) { return m.removeItem(footprintId); }));
@@ -277,7 +277,7 @@ TEST_CASE("layout: comments and unknown children stay where they are") {
     REQUIRE_OK(board->write(path));
     CHECK(readFile(path) == text);
 
-    auto segment = std::get<kicad::board::SegmentItem>(board->items().back());
+    auto segment = kicad::get<kicad::board::SegmentItem>(board->items().back());
     segment.net = kicad::NetName{"AGND"};
     REQUIRE_OK(board->transaction("Edit", [&](auto& m) { return m.replaceItem(board->itemIds().back(), segment); }));
     REQUIRE_OK(board->write(path));
@@ -331,7 +331,7 @@ TEST_CASE("layout: new JSON members follow the file's indentation") {
     const std::string before = readFile(path);
     {
         auto changed = jobset->jobs()[0];
-        std::get<kicad::jobset::Job>(changed).description = "Changed";
+        kicad::get<kicad::jobset::Job>(changed).description = "Changed";
         REQUIRE_OK(jobset->transaction("Edit", [&](auto& m) { return m.replaceJob(jobset->jobIds()[0], changed); }));
     }
     REQUIRE_OK(jobset->write(path));
@@ -347,8 +347,8 @@ TEST_CASE("layout: a reordering in the model is honoured") {
     // Move the first via before the first segment: the order of different
     // kinds of item is the board's own, not the file's.
     const auto segment =
-        std::ranges::find_if(board->items(), [](const kicad::board::Item& item) { return std::holds_alternative<kicad::board::SegmentItem>(item); });
-    const auto via = std::ranges::find_if(board->items(), [](const kicad::board::Item& item) { return std::holds_alternative<kicad::board::ViaItem>(item); });
+        std::ranges::find_if(board->items(), [](const kicad::board::Item& item) { return kicad::holdsAlternative<kicad::board::SegmentItem>(item); });
+    const auto via = std::ranges::find_if(board->items(), [](const kicad::board::Item& item) { return kicad::holdsAlternative<kicad::board::ViaItem>(item); });
     REQUIRE(segment != board->items().end());
     REQUIRE(via != board->items().end());
     REQUIRE(segment < via);
@@ -524,9 +524,9 @@ TEST_CASE("layout: a new item is laid out like its siblings") {
     REQUIRE_OK(board);
     // A moved copy of an existing via takes the layout of the vias beside
     // it (here one line, with the uuid on a second), not the canonical one.
-    const auto via = std::ranges::find_if(board->items(), [](const kicad::board::Item& item) { return std::holds_alternative<kicad::board::ViaItem>(item); });
+    const auto via = std::ranges::find_if(board->items(), [](const kicad::board::Item& item) { return kicad::holdsAlternative<kicad::board::ViaItem>(item); });
     REQUIRE(via != board->items().end());
-    auto copy = std::get<kicad::board::ViaItem>(*via);
+    auto copy = kicad::get<kicad::board::ViaItem>(*via);
     copy.at = {42, 43};
     copy.uuid = kicad::Uuid("0b6b1f9a-9999-4c1e-8b7a-000000000001");
     const auto position = static_cast<std::size_t>(via - board->items().begin()) + 1;

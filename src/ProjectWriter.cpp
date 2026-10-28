@@ -103,7 +103,7 @@ namespace kicad::detail {
     }
 
     static Json encode(WriteContext& ctx, const std::string& path, const project::FieldNames& v) {
-        return std::visit([&](const auto& alternative) { return encode(ctx, path, alternative); }, v);
+        return kicad::visit([&](const auto& alternative) { return encode(ctx, path, alternative); }, v);
     }
 
     static Json encode(WriteContext& ctx, const std::string& path, const project::SchematicDrawing& v) {

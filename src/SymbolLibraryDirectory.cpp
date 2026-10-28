@@ -68,7 +68,7 @@ namespace kicad {
         /// Whether an entry is kept material: anything but a typed symbol or a
         /// comment.
         bool isKeptMaterial(const symbolLibrary::Entry& entry) {
-            return std::holds_alternative<Unrecognized>(entry);
+            return kicad::holdsAlternative<Unrecognized>(entry);
         }
 
         /// Storage problems of the model itself: unusable or repeated member file
@@ -101,7 +101,7 @@ namespace kicad {
         }
 
         const Symbol* typedSymbol(const symbolLibrary::Entry& entry) {
-            return std::get_if<Symbol>(&entry);
+            return kicad::getIf<Symbol>(&entry);
         }
 
         /// The index in `library.symbols` of the typed symbol named `name`.
@@ -601,7 +601,7 @@ namespace kicad {
         }
         if (unpacked.members.empty()) {
             const bool keptMaterial =
-                std::ranges::any_of(pending, [](const symbolLibrary::Entry& entry) { return std::holds_alternative<Unrecognized>(entry); });
+                std::ranges::any_of(pending, [](const symbolLibrary::Entry& entry) { return kicad::holdsAlternative<Unrecognized>(entry); });
             if (keptMaterial) {
                 return std::unexpected(Error{ErrorCode::ConversionRefused, "the library holds kept material but no symbol to store it with"});
             }

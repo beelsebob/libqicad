@@ -213,9 +213,9 @@ namespace kicad {
         /// The points and arcs of a `pts` list.
         void addPath(Bounds& bounds, const std::vector<PathElement>& path) {
             for (const auto& element : path) {
-                if (const auto* point = std::get_if<Point2d>(&element)) {
+                if (const auto* point = kicad::getIf<Point2d>(&element)) {
                     bounds.add(*point);
-                } else if (const auto* arc = std::get_if<PathArc>(&element)) {
+                } else if (const auto* arc = kicad::getIf<PathArc>(&element)) {
                     addArc(bounds, arc->start, arc->mid, arc->end);
                 }
             }
@@ -225,7 +225,7 @@ namespace kicad {
         std::vector<Point2d> pathPoints(const std::vector<PathElement>& path) {
             std::vector<Point2d> out;
             for (const auto& element : path) {
-                if (const auto* point = std::get_if<Point2d>(&element)) {
+                if (const auto* point = kicad::getIf<Point2d>(&element)) {
                     out.push_back(*point);
                 }
             }
@@ -450,12 +450,12 @@ namespace kicad {
                 return hit;
             };
             for (const auto& element : path) {
-                if (const auto* p = std::get_if<Point2d>(&element)) {
+                if (const auto* p = kicad::getIf<Point2d>(&element)) {
                     if (join(*p) || (!last && (point - *p).magnitude() <= reach)) {
                         return true;
                     }
                     last = *p;
-                } else if (const auto* arc = std::get_if<PathArc>(&element)) {
+                } else if (const auto* arc = kicad::getIf<PathArc>(&element)) {
                     if (join(arc->start) || nearArc(point, arc->start, arc->mid, arc->end, reach)) {
                         return true;
                     }
@@ -470,9 +470,9 @@ namespace kicad {
         bool insidePath(const Point2d& point, const std::vector<PathElement>& path) {
             std::vector<Point2d> corners;
             for (const auto& element : path) {
-                if (const auto* p = std::get_if<Point2d>(&element)) {
+                if (const auto* p = kicad::getIf<Point2d>(&element)) {
                     corners.push_back(*p);
-                } else if (const auto* arc = std::get_if<PathArc>(&element)) {
+                } else if (const auto* arc = kicad::getIf<PathArc>(&element)) {
                     corners.insert(corners.end(), {arc->start, arc->mid, arc->end});
                 }
             }
@@ -554,7 +554,7 @@ namespace kicad {
         bool nearEdges(const Point2d& point, const geometry::BRep2d& shape, double reach, bool closed = false) {
             for (const auto& loop : shape.loops) {
                 for (const auto& edge : loop.edges) {
-                    const bool hit = std::visit(
+                    const bool hit = kicad::visit(
                         [&](const auto& e) {
                             using T = std::decay_t<decltype(e)>;
                             if constexpr (std::is_same_v<T, geometry::Line2d>) {
@@ -589,7 +589,7 @@ namespace kicad {
             for (const auto& loop : shape.loops) {
                 std::vector<Point2d> corners;
                 for (const auto& edge : loop.edges) {
-                    std::visit(
+                    kicad::visit(
                         [&](const auto& e) {
                             using T = std::decay_t<decltype(e)>;
                             if constexpr (std::is_same_v<T, geometry::Line2d>) {
@@ -622,7 +622,7 @@ namespace kicad {
         /// is the part of its circle or ellipse its chord closes off, and a
         /// filled path is closed back to its start.
         bool hitsShape(const Point2d& point, const schematic::GraphicShape& shape, double reach, bool filled) {
-            return std::visit(
+            return kicad::visit(
                 [&](const auto& s) {
                     using T = std::decay_t<decltype(s)>;
                     if constexpr (std::is_same_v<T, geometry::BRep2d>) {
@@ -780,7 +780,7 @@ namespace kicad {
                 }
                 case board::PadShape::Custom:
                     return box.contains(p) || std::ranges::any_of(*pad.primitives, [&](const auto& primitive) {
-                               const auto* graphic = std::get_if<board::GraphicItem>(&primitive);
+                               const auto* graphic = kicad::getIf<board::GraphicItem>(&primitive);
                                return graphic && graphic->hitTest(environment, p);
                            });
                 case board::PadShape::Rectangle:
@@ -838,7 +838,7 @@ namespace kicad {
             bounds.add(Box2d{pad.offset - half, pad.offset + half});
             if (pad.shape == board::PadShape::Custom) {
                 for (const auto& primitive : *pad.primitives) {
-                    if (const auto* graphic = std::get_if<board::GraphicItem>(&primitive)) {
+                    if (const auto* graphic = kicad::getIf<board::GraphicItem>(&primitive)) {
                         const auto box = graphic->boundingBox(environment);
                         if (!box) {
                             return box;
@@ -1059,7 +1059,7 @@ namespace kicad {
         };
         for (const auto& item : footprint.items) {
             Result<void> added;
-            std::visit(
+            kicad::visit(
                 [&](const auto& child) {
                     using Child = std::decay_t<decltype(child)>;
                     if constexpr (std::is_same_v<Child, FootprintText> || std::is_same_v<Child, FootprintProperty>) {
@@ -1090,7 +1090,7 @@ namespace kicad {
     // --- Schematic --------------------------------------------------------------
 
     Result<Box2d> schematic::GraphicItem::boundingBox(const Environment&) const {
-        const Box2d box = std::visit([](const auto& s) { return Box2d{s.boundingBox()}; }, shape);
+        const Box2d box = kicad::visit([](const auto& s) { return Box2d{s.boundingBox()}; }, shape);
         return widened(box, halfWidth(stroke));
     }
 
@@ -1305,7 +1305,7 @@ namespace kicad {
             return box && box->contains(*local);
         };
         return std::ranges::any_of(footprint.items, [&](const FootprintItem& item) {
-            return std::visit(
+            return kicad::visit(
                 [&](const auto& child) {
                     using Child = std::decay_t<decltype(child)>;
                     if constexpr (std::is_same_v<Child, FootprintText> || std::is_same_v<Child, FootprintProperty>) {
@@ -1352,7 +1352,7 @@ namespace kicad {
     }
 
     bool schematic::RuleAreaItem::hitTest(const Environment&, const Point2d& point) const {
-        const auto* path = std::get_if<geometry::BRep2d>(&boundary.shape);
+        const auto* path = kicad::getIf<geometry::BRep2d>(&boundary.shape);
         return path && (insideEdges(point, *path) || nearEdges(point, *path, halfWidth(boundary.stroke), true));
     }
 
@@ -1384,7 +1384,7 @@ namespace kicad {
         };
         // A bitmap's box about the origin, decoded once for every copy.
         Box2d bitmap;
-        if (const auto* shape = std::get_if<Bitmap>(&geometry)) {
+        if (const auto* shape = kicad::getIf<Bitmap>(&geometry)) {
             const auto box = imageBox(shape->data, Point2d{}, shape->scale.value_or(1.0));
             if (!box) {
                 return std::unexpected(box.error());
@@ -1395,7 +1395,7 @@ namespace kicad {
         for (std::int64_t copy = 0; copy < copies(*this); ++copy) {
             Bounds item;
             std::vector<Point2d> positions;
-            std::visit(
+            kicad::visit(
                 [&](const auto& shape) {
                     using Shape = std::decay_t<decltype(shape)>;
                     if constexpr (std::is_same_v<Shape, Line> || std::is_same_v<Shape, Rectangle>) {
@@ -1734,7 +1734,7 @@ namespace kicad {
             std::vector<DrillHole> holes;
             const board::DrillMapSpan normal{"F.Cu", "B.Cu", false, false};
             for (const auto& item : board.items) {
-                if (const auto* via = std::get_if<board::ViaItem>(&item)) {
+                if (const auto* via = kicad::getIf<board::ViaItem>(&item)) {
                     const board::ViaLayers layers = via->layers.value_or(board::ViaLayers{"F.Cu", "B.Cu"});
                     holes.push_back(DrillHole{via->at, std::nullopt, board::DrillMapSpan{layers.start, layers.end, false, false}, via->drill.value_or(0.0), true, 0,
                                               via->type == board::ViaType::Through ? 1 : 2, protectionOf(*via)});
@@ -1743,12 +1743,11 @@ namespace kicad {
                                                   board::DrillMapSpan{via->backdrill->startLayer, via->backdrill->endLayer, true, false},
                                                   via->backdrill->size.value_or(0.0), false, 1, 3, "00000000"});
                     }
-                } else if (const auto* f = std::get_if<board::FootprintInstanceItem>(&item)) {
+                } else if (const auto* f = kicad::getIf<board::FootprintInstanceItem>(&item)) {
                     const Matrix3x3d matrix = footprintMatrix(*f);
                     for (const auto& child : f->footprint.items) {
-                        const auto* pad = std::get_if<board::Pad>(&child);
-                        if (pad == nullptr || !pad->drill ||
-                            (pad->type != board::PadType::ThroughHole && pad->type != board::PadType::NonPlatedThroughHole)) {
+                        const auto* pad = kicad::getIf<board::Pad>(&child);
+                        if (pad == nullptr || !pad->drill || (pad->type != board::PadType::ThroughHole && pad->type != board::PadType::NonPlatedThroughHole)) {
                             continue;
                         }
                         const Matrix3x3d frame = matrix * pad->at.value_or(geometry::RigidTransform{}).matrix() *
@@ -1804,9 +1803,9 @@ namespace kicad {
                     }
                 }
                 for (auto& e : g.points) {
-                    if (auto* p = std::get_if<Point2d>(&e)) {
+                    if (auto* p = kicad::getIf<Point2d>(&e)) {
                         move(*p);
-                    } else if (auto* arc = std::get_if<PathArc>(&e)) {
+                    } else if (auto* arc = kicad::getIf<PathArc>(&e)) {
                         move(arc->start);
                         move(arc->mid);
                         move(arc->end);
@@ -1818,11 +1817,11 @@ namespace kicad {
                 art.outline.push_back(std::move(g));
             };
             for (const auto& item : board.items) {
-                if (const auto* g = std::get_if<board::GraphicItem>(&item)) {
+                if (const auto* g = kicad::getIf<board::GraphicItem>(&item)) {
                     outline(*g, Matrix3x3d::identity());
-                } else if (const auto* f = std::get_if<board::FootprintInstanceItem>(&item)) {
+                } else if (const auto* f = kicad::getIf<board::FootprintInstanceItem>(&item)) {
                     for (const auto& child : f->footprint.items) {
-                        if (const auto* line = std::get_if<board::GraphicItem>(&child)) {
+                        if (const auto* line = kicad::getIf<board::GraphicItem>(&child)) {
                             outline(*line, footprintMatrix(*f));
                         }
                     }
@@ -1841,7 +1840,7 @@ namespace kicad {
 
         Result<const board::DrillMapItem*> drillMapOf(const Board& board, ItemId id) {
             const board::Item* item = board.find(id);
-            const auto* map = item != nullptr ? std::get_if<board::DrillMapItem>(item) : nullptr;
+            const auto* map = item != nullptr ? kicad::getIf<board::DrillMapItem>(item) : nullptr;
             if (map == nullptr) {
                 return std::unexpected(Error{ErrorCode::InvalidArgument, "the item is not a drill map on this board"});
             }

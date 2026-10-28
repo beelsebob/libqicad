@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "KiCad/CustomRules/Constraint.hpp"
+#include "KiCad/CustomRules/Item.hpp"
 #include "KiCad/Drawing.hpp"
 #include "KiCad/Unrecognized.hpp"
 
@@ -68,10 +69,5 @@ namespace kicad::customRules {
 
         friend bool operator==(const UnexpandedRuleItem&, const UnexpandedRuleItem&) = default;
     };
-
-    /// A rule, a rule kept unexpanded, or a node kept as it is: a comment, or
-    /// (when read leniently) a top-level form or rule that could not be
-    /// interpreted.
-    using Item = std::variant<RuleItem, UnexpandedRuleItem, Comment, Unrecognized>;
 
 }  // namespace kicad::customRules

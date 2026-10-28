@@ -42,7 +42,7 @@ TEST_CASE("project: full fixture parses with typed values") {
     const auto& drawing = *p.schematicSettings()->drawing;
     CHECK_EQ(*drawing.junctionSizeChoice, 3);
     REQUIRE(drawing.fieldNames);
-    REQUIRE(std::holds_alternative<std::vector<kicad::project::FieldNameTemplate>>(*drawing.fieldNames));
+    REQUIRE(kicad::holdsAlternative<std::vector<kicad::project::FieldNameTemplate>>(*drawing.fieldNames));
     CHECK_EQ(*std::get<0>(*drawing.fieldNames)[0].name, std::string("MPN"));
     CHECK_EQ(*drawing.defaultTextSize, 50.0);
     CHECK_EQ(*drawing.labelSizeRatio, 0.375);
@@ -307,7 +307,7 @@ TEST_CASE("project: building a project from code") {
 TEST_CASE("project: legacy single-string field_names form") {
     const auto project = kicad::Project::parse(R"({"schematic": {"drawing": {"field_names": "legacy"}}})");
     REQUIRE_OK(project);
-    CHECK(std::get<std::string>(*project->schematicSettings()->drawing->fieldNames) == "legacy");
+    CHECK(kicad::get<std::string>(*project->schematicSettings()->drawing->fieldNames) == "legacy");
     const auto json = project->toJson();
     REQUIRE_OK(json);
     CHECK((*json)["schematic"]["drawing"]["field_names"] == "legacy");

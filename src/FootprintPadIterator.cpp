@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "KiCad/Board.hpp"
+#include "KiCad/Board/Items.hpp"
 #include "KiCad/Footprint.hpp"
 
 namespace kicad {

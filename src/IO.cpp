@@ -471,7 +471,7 @@ namespace kicad {
             }
             std::size_t index = 0;
             for (const auto& item : board.items()) {
-                if (const auto* f = std::get_if<board::FootprintInstanceItem>(&item)) {
+                if (const auto* f = kicad::getIf<board::FootprintInstanceItem>(&item)) {
                     if (f->footprint.version && *f->footprint.version > board::versions::current) {
                         return std::unexpected(newer(*f->footprint.version, "kicad_pcb/footprint[" + std::to_string(index) + "]/version"));
                     }
@@ -913,7 +913,7 @@ namespace kicad {
 
     const Symbol* SymbolLibrary::find(std::string_view name) const {
         for (const auto& entry : symbols()) {
-            if (const auto* s = std::get_if<Symbol>(&entry); s && s->libraryId() == name) {
+            if (const auto* s = kicad::getIf<Symbol>(&entry); s && s->libraryId() == name) {
                 return s;
             }
         }

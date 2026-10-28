@@ -1,0 +1,20 @@
+// Every item a board or footprint holds, defined.
+#pragma once
+
+#include "KiCad/Board/BarcodeItem.hpp"
+#include "KiCad/Board/ConstraintItem.hpp"
+#include "KiCad/Board/DimensionItem.hpp"
+#include "KiCad/Board/DrillItems.hpp"
+#include "KiCad/Board/FootprintInstanceItem.hpp"
+#include "KiCad/Board/GeneratedItem.hpp"
+#include "KiCad/Board/GraphicItem.hpp"
+#include "KiCad/Board/GridItem.hpp"
+#include "KiCad/Board/ImageItem.hpp"
+#include "KiCad/Board/Item.hpp"
+#include "KiCad/Board/ReferencePointItem.hpp"
+#include "KiCad/Board/TableItem.hpp"
+#include "KiCad/Board/TargetItem.hpp"
+#include "KiCad/Board/TextItem.hpp"
+#include "KiCad/Board/TrackItems.hpp"
+#include "KiCad/Board/ZoneItem.hpp"
+#include "KiCad/Drawing.hpp"

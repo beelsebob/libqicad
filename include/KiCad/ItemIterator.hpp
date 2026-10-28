@@ -9,6 +9,8 @@
 #include <variant>
 #include <vector>
 
+#include "KiCad/Indirect.hpp"
+
 namespace kicad {
 
     /// A forward iterator over the elements of a vector of item variants that
@@ -105,10 +107,20 @@ namespace kicad {
 
     namespace itemFilter {
 
-        /// Accepts the items holding alternative `index`, yielding that alternative.
+        /// Accepts the items holding alternative `index`, yielding that
+        /// alternative (the value it points to, for an Indirect).
         template <class Item, std::size_t index>
         struct OfType {
-            [[nodiscard]] const std::variant_alternative_t<index, Item>* operator()(const Item& item) const noexcept { return std::get_if<index>(&item); }
+            using Value = Unwrapped<std::variant_alternative_t<index, Item>>;
+
+            [[nodiscard]] const Value* operator()(const Item& item) const noexcept {
+                const auto* alternative = std::get_if<index>(&item);
+                if constexpr (detail::isIndirect<std::variant_alternative_t<index, Item>>) {
+                    return alternative ? alternative->get() : nullptr;
+                } else {
+                    return alternative;
+                }
+            }
         };
 
         /// Accepts the items holding any of a set of alternatives.

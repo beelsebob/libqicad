@@ -10,6 +10,7 @@
 #include <variant>
 
 #include "KiCad/Board.hpp"
+#include "KiCad/Board/Items.hpp"
 #include "KiCad/Environment.hpp"
 
 namespace kicad {
@@ -88,9 +89,9 @@ namespace kicad {
 
             void points(std::vector<PathElement>& elements) const {
                 for (auto& element : elements) {
-                    if (auto* p = std::get_if<Point2d>(&element)) {
+                    if (auto* p = kicad::getIf<Point2d>(&element)) {
                         *p = point(*p);
-                    } else if (auto* arc = std::get_if<PathArc>(&element)) {
+                    } else if (auto* arc = kicad::getIf<PathArc>(&element)) {
                         arc->start = point(arc->start);
                         arc->mid = point(arc->mid);
                         arc->end = point(arc->end);
@@ -248,7 +249,7 @@ namespace kicad {
 
         void flipPrimitives(std::vector<board::PadPrimitive>& primitives, const Flip& flip) {
             for (auto& primitive : primitives) {
-                if (auto* g = std::get_if<board::GraphicItem>(&primitive)) {
+                if (auto* g = kicad::getIf<board::GraphicItem>(&primitive)) {
                     flipItem(*g, flip);
                 }
             }
@@ -346,7 +347,7 @@ namespace kicad {
             flip.layers(f.footprint.privateLayers);
             const Flip local = flip.across(Axis::Y);
             for (auto& child : f.footprint.items) {
-                std::visit(
+                kicad::visit(
                     [&](auto& c) {
                         if constexpr (requires { flipItem(c, local); }) {
                             flipItem(c, local);
@@ -364,7 +365,7 @@ namespace kicad {
 
         /// The box around the parts of `item` this library can bound.
         std::optional<geometry::Box2d> bounds(const board::Item& item, const Environment& environment) {
-            return std::visit(
+            return kicad::visit(
                 [&](const auto& i) -> std::optional<geometry::Box2d> {
                     using T = std::remove_cvref_t<decltype(i)>;
                     if constexpr (std::derived_from<T, kicad::Item>) {
@@ -373,7 +374,7 @@ namespace kicad {
                     } else if constexpr (std::is_same_v<T, board::DimensionItem>) {
                         std::optional<geometry::Box2d> box;
                         for (const auto& element : i.points) {
-                            if (const auto* p = std::get_if<Point2d>(&element)) {
+                            if (const auto* p = kicad::getIf<Point2d>(&element)) {
                                 box = box ? unite(*box, {*p, *p}) : geometry::Box2d{*p, *p};
                             }
                         }
@@ -391,14 +392,14 @@ namespace kicad {
         const auto inner = std::ranges::count_if(document().layers(), [](const board::LayerDefinition& l) { return innerLayerNumber(l.name).has_value(); });
         const Flip flip(axis, inner);
         for (auto& item : items) {
-            std::visit(
+            kicad::visit(
                 [&](auto& i) {
                     if constexpr (requires { flipItem(i, flip); }) {
                         flipItem(i, flip);
                     }
                 },
                 item);
-            const ItemId id = std::visit(
+            const ItemId id = kicad::visit(
                 [](const auto& i) {
                     if constexpr (std::derived_from<std::remove_cvref_t<decltype(i)>, kicad::Item>) {
                         return i.id;

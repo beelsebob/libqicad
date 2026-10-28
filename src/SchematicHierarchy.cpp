@@ -14,6 +14,7 @@
 
 #include "KiCad/Environment.hpp"
 #include "KiCad/Schematic.hpp"
+#include "KiCad/Schematic/Items.hpp"
 
 namespace kicad {
 
@@ -162,7 +163,7 @@ namespace kicad {
             }
             std::vector<Pending> children;
             for (const auto& item : document.items()) {
-                if (const auto* placed = std::get_if<schematic::SheetItem>(&item)) {
+                if (const auto* placed = kicad::getIf<schematic::SheetItem>(&item)) {
                     children.push_back(Pending{sheet.path, sheetOf(walk, *placed, document, sheet.path, directory, next.open), next.open});
                 }
             }

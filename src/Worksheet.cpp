@@ -915,7 +915,7 @@ namespace kicad {
                 root.add(setup(w.setup()));
                 std::size_t index = 0;
                 for (const auto& item : w.items()) {
-                    std::visit(
+                    kicad::visit(
                         [&](const auto& v) {
                             using T = std::decay_t<decltype(v)>;
                             if constexpr (std::is_same_v<T, Unrecognized>) {
@@ -947,7 +947,7 @@ namespace kicad {
             /// worksheet writer must not create.
             void extras(List& l, const Extra& extra, const std::string& path) {
                 for (const auto& n : extra) {
-                    if (std::holds_alternative<Comment>(n)) {
+                    if (kicad::holdsAlternative<Comment>(n)) {
                         fail(ErrorCode::InvalidValue, path + ": a comment cannot be written to a worksheet");
                     }
                     l.add(nodeOf(n));
@@ -1012,7 +1012,7 @@ namespace kicad {
             }
 
             List geometry(const worksheet::GeometryItem& item, const std::string& path) {
-                return std::visit(
+                return kicad::visit(
                     [&](const auto& g) {
                         using T = std::decay_t<decltype(g)>;
                         if constexpr (std::is_same_v<T, Line>) {

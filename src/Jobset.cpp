@@ -72,7 +72,7 @@ namespace kicad {
 
     const jobset::Job* Jobset::findJob(const Uuid& id) const noexcept {
         for (const auto& entry : jobs()) {
-            if (const auto* job = std::get_if<jobset::Job>(&entry); job && job->id == id) {
+            if (const auto* job = kicad::getIf<jobset::Job>(&entry); job && job->id == id) {
                 return job;
             }
         }
@@ -102,7 +102,7 @@ namespace kicad {
         std::vector<const jobset::Job*> selected;
         if (output.only.empty()) {
             for (const auto& entry : jobset.jobs()) {
-                if (const auto* job = std::get_if<jobset::Job>(&entry)) {
+                if (const auto* job = kicad::getIf<jobset::Job>(&entry)) {
                     selected.push_back(job);
                 }
             }
@@ -256,7 +256,7 @@ namespace kicad {
         std::vector<std::pair<Uuid, std::string>> entryIds(const std::vector<Entry>& entries, std::string_view array) {
             std::vector<std::pair<Uuid, std::string>> ids;
             for (std::size_t i = 0; i < entries.size(); ++i) {
-                if (const auto* record = std::get_if<Record>(&entries[i])) {
+                if (const auto* record = kicad::getIf<Record>(&entries[i])) {
                     ids.emplace_back(record->id, childPath(indexPath(array, i), "id"));
                 }
             }
@@ -410,7 +410,7 @@ namespace kicad {
             metadata.required("version", jobset::versions::current);
             Json jobs = Json::array();
             for (std::size_t i = 0; i < jobset.jobs().size(); ++i) {
-                std::visit(
+                kicad::visit(
                     [&](const auto& entry) {
                         using T = std::decay_t<decltype(entry)>;
                         if constexpr (std::is_same_v<T, jobset::Job>) {
@@ -423,7 +423,7 @@ namespace kicad {
             }
             Json outputs = Json::array();
             for (std::size_t i = 0; i < jobset.outputs().size(); ++i) {
-                std::visit(
+                kicad::visit(
                     [&](const auto& entry) {
                         using T = std::decay_t<decltype(entry)>;
                         if constexpr (std::is_same_v<T, jobset::Output>) {
@@ -466,7 +466,7 @@ namespace kicad {
                 }
             };
             for (std::size_t i = 0; i < jobset.jobs().size(); ++i) {
-                if (const auto* job = std::get_if<jobset::Job>(&jobset.jobs()[i])) {
+                if (const auto* job = kicad::getIf<jobset::Job>(&jobset.jobs()[i])) {
                     const std::string path = indexPath("/jobs", i);
                     checkId(job->id, childPath(path, "id"));
                     if (job->type.empty()) {
@@ -475,7 +475,7 @@ namespace kicad {
                 }
             }
             for (std::size_t i = 0; i < jobset.outputs().size(); ++i) {
-                const auto* output = std::get_if<jobset::Output>(&jobset.outputs()[i]);
+                const auto* output = kicad::getIf<jobset::Output>(&jobset.outputs()[i]);
                 if (!output) {
                     continue;
                 }

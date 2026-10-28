@@ -194,7 +194,7 @@ namespace kicad {
     std::vector<const customRules::RuleItem*> CustomRules::rules() const {
         std::vector<const customRules::RuleItem*> out;
         for (const auto& item : items()) {
-            if (const auto* rule = std::get_if<customRules::RuleItem>(&item)) {
+            if (const auto* rule = kicad::getIf<customRules::RuleItem>(&item)) {
                 out.push_back(rule);
             }
         }
@@ -287,11 +287,11 @@ namespace kicad {
                     // Comments after the last rule are the file's trailing comments.
                     auto& items = out.items;
                     auto trailing = items.end();
-                    while (trailing != items.begin() && std::holds_alternative<Comment>(*std::prev(trailing))) {
+                    while (trailing != items.begin() && kicad::holdsAlternative<Comment>(*std::prev(trailing))) {
                         --trailing;
                     }
                     for (auto it = trailing; it != items.end(); ++it) {
-                        out.trailingComments.push_back(std::get<Comment>(std::move(*it)));
+                        out.trailingComments.push_back(kicad::get<Comment>(std::move(*it)));
                     }
                     items.erase(trailing, items.end());
                     if (_pc.failed()) {

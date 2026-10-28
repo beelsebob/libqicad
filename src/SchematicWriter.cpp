@@ -13,6 +13,7 @@
 #include "Detail/Shapes.hpp"
 #include "Detail/Unrecognized.hpp"
 #include "KiCad/Schematic.hpp"
+#include "KiCad/Schematic/Items.hpp"
 #include "KiCad/SymbolLibrary.hpp"
 
 namespace kicad::detail::sch {
@@ -121,7 +122,7 @@ namespace kicad::detail::sch {
                 if (g.isPrivate) {
                     l.symbol("private");
                 }
-                std::visit(
+                kicad::visit(
                     [&](const auto& shape) {
                         using T = std::decay_t<decltype(shape)>;
                         if constexpr (std::is_same_v<T, geometry::BRep2d>) {
@@ -554,7 +555,7 @@ namespace kicad::detail::sch {
             }
 
             void bodyItem(List& l, const schematic::SymbolBodyItem& item) {
-                std::visit(
+                kicad::visit(
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
                         if constexpr (std::is_same_v<T, schematic::GraphicItem>) {
@@ -621,7 +622,7 @@ namespace kicad::detail::sch {
                 // The assembly and simulation flags are recognized overrides.
                 const bool typedExtension = s.power() || s.pinNames() || s.pinNumbers() || s.bodyStyles() || s.duplicatePinNumbersAreJumpers() ||
                                             !s.jumperPinGroups().empty() || std::ranges::any_of(s.items(), [](const schematic::SymbolItem& item) {
-                                                return !std::holds_alternative<schematic::Property>(item) && !isKept(item);
+                                                return !kicad::holdsAlternative<schematic::Property>(item) && !isKept(item);
                                             });
                 if (typedExtension) {
                     refuse(ErrorCode::InvalidValue,
@@ -700,7 +701,7 @@ namespace kicad::detail::sch {
                     }
                 };
                 for (const auto& item : s.items()) {
-                    std::visit(
+                    kicad::visit(
                         [&](const auto& v) {
                             using T = std::decay_t<decltype(v)>;
                             if constexpr (std::is_same_v<T, schematic::Property>) {
@@ -760,8 +761,8 @@ namespace kicad::detail::sch {
         if (!schematic.librarySymbols().empty()) {
             List libs("lib_symbols");
             for (const auto& entry : schematic.librarySymbols()) {
-                if (std::holds_alternative<Symbol>(entry)) {
-                    libs.add(e.librarySymbol(std::get<Symbol>(entry)));
+                if (kicad::holdsAlternative<Symbol>(entry)) {
+                    libs.add(e.librarySymbol(kicad::get<Symbol>(entry)));
                 } else {
                     libs.add(nodeOf(entry));
                 }
@@ -769,7 +770,7 @@ namespace kicad::detail::sch {
             root.add(std::move(libs));
         }
         for (const auto& item : schematic.items()) {
-            std::visit(
+            kicad::visit(
                 [&](const auto& v) {
                     using T = std::decay_t<decltype(v)>;
                     if constexpr (std::is_same_v<T, schematic::SymbolInstanceItem>) {
@@ -855,7 +856,7 @@ namespace kicad::detail::sch {
         // producer is recorded.
         Encoder::generator(root, library.generator().value_or(Generator::currentLibKiCadRw));
         for (const auto& entry : library.symbols()) {
-            if (const auto* s = std::get_if<Symbol>(&entry)) {
+            if (const auto* s = kicad::getIf<Symbol>(&entry)) {
                 root.add(e.librarySymbol(*s));
             } else {
                 root.add(nodeOf(entry));

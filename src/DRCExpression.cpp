@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "KiCad/CustomRules.hpp"
+#include "KiCad/CustomRules/RuleItem.hpp"
 
 namespace kicad {
 

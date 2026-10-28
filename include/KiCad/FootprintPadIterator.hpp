@@ -8,6 +8,7 @@
 
 #include "KiCad/Board/Footprint.hpp"
 #include "KiCad/Board/Pad.hpp"
+#include "KiCad/Indirect.hpp"
 
 namespace kicad {
 
@@ -43,11 +44,12 @@ namespace kicad {
         /// An iterator at the first pad of the footprints among `items` (a
         /// board's items), the other items being skipped.
         template <class Items>
-            requires requires(const Items& items) { std::get_if<board::FootprintInstanceItem>(&items[0]); }
+            requires requires(const Items& items) { kicad::getIf<board::FootprintInstanceItem>(&items[0]); }
         explicit FootprintPadIterator(const Items& items) : FootprintPadIterator(&items, items.size(), &_footprintAmong<Items>) {}
 
         /// The pad the iterator is at.
-        [[nodiscard]] reference operator*() const { return *std::get_if<board::Pad>(&(*_items)[_item]); }
+        [[nodiscard]] reference operator*() const { return *kicad::getIf<board::Pad>(&(*_items)[_item]); }
+
         [[nodiscard]] pointer operator->() const { return &**this; }
 
         /// The footprint holding the current pad.
@@ -94,7 +96,7 @@ namespace kicad {
 
         template <class Items>
         static const board::FootprintContent* _footprintAmong(const void* source, std::size_t index) {
-            const auto* instance = std::get_if<board::FootprintInstanceItem>(&(*static_cast<const Items*>(source))[index]);
+            const auto* instance = kicad::getIf<board::FootprintInstanceItem>(&(*static_cast<const Items*>(source))[index]);
             return instance ? &instance->footprint : nullptr;
         }
 
@@ -108,7 +110,7 @@ namespace kicad {
             while (!_atEnd()) {
                 if (_items) {
                     for (; _item < _items->size(); ++_item) {
-                        if (std::holds_alternative<board::Pad>((*_items)[_item])) {
+                        if (kicad::holdsAlternative<board::Pad>((*_items)[_item])) {
                             return;
                         }
                     }

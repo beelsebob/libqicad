@@ -8,19 +8,11 @@
 #include <variant>
 #include <vector>
 
-#include "KiCad/Board/BarcodeItem.hpp"
-#include "KiCad/Board/ConstraintItem.hpp"
-#include "KiCad/Board/DimensionItem.hpp"
 #include "KiCad/Board/FootprintText.hpp"
 #include "KiCad/Board/FootprintVariant.hpp"
-#include "KiCad/Board/GraphicItem.hpp"
-#include "KiCad/Board/ImageItem.hpp"
+#include "KiCad/Board/ItemPtrs.hpp"
 #include "KiCad/Board/Model3D.hpp"
 #include "KiCad/Board/Pad.hpp"
-#include "KiCad/Board/ReferencePointItem.hpp"
-#include "KiCad/Board/TableItem.hpp"
-#include "KiCad/Board/TextItem.hpp"
-#include "KiCad/Board/ZoneItem.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
 #include "KiCad/EmbeddedFiles.hpp"
@@ -49,7 +41,9 @@ namespace kicad::board {
 
     /// A child of a footprint: typed, or kept as it is (comments, and forms whose
     /// layout the specification does not give).
-    using FootprintItem = std::variant<FootprintProperty, FootprintText, GraphicItem, TextBoxItem, TableItem, ImageItem, DimensionItem, Pad, ZoneItem, GroupItem, Model3D, ExtrudedBody,
-                                       FootprintVariant, ReferencePointItem, BarcodeItem, ConstraintItem, Comment, Unrecognized>;
+    /// Items are held by pointer, as in board::Item.
+    using FootprintItem =
+        std::variant<FootprintProperty, FootprintText, GraphicItemPtr, TextBoxItemPtr, TableItemPtr, ImageItemPtr, DimensionItemPtr, Pad, ZoneItemPtr,
+                     GroupItemPtr, Model3D, ExtrudedBody, FootprintVariant, ReferencePointItemPtr, BarcodeItemPtr, ConstraintItemPtr, Comment, Unrecognized>;
 
 }  // namespace kicad::board

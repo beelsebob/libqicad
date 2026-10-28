@@ -4,12 +4,17 @@
 #include <utility>
 
 #include "KiCad/Board.hpp"
+#include "KiCad/Board/Items.hpp"
+#include "KiCad/Environment.hpp"
 #include "KiCad/Footprint.hpp"
 #include "KiCad/LibraryTable.hpp"
 #include "KiCad/Worksheet.hpp"
 #include "KiCad/Environment.hpp"
 #include "KiCad/Project.hpp"
 #include "KiCad/Schematic.hpp"
+#include "KiCad/Schematic/Items.hpp"
+#include "KiCad/Worksheet.hpp"
+#include "KiCad/Worksheet/Items.hpp"
 #include "TestFramework.hpp"
 
 using kicad::Board;

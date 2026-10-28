@@ -23,8 +23,8 @@ namespace {
     std::vector<T> all_of(const Items& items) {
         std::vector<T> out;
         for (const auto& item : items) {
-            if (std::holds_alternative<T>(item)) {
-                out.push_back(std::get<T>(item));
+            if (kicad::holdsAlternative<T>(item)) {
+                out.push_back(kicad::get<T>(item));
             }
         }
         return out;
@@ -35,7 +35,7 @@ namespace {
     std::vector<kicad::Unrecognized> rawLists(const Items& items, const std::string& head) {
         std::vector<kicad::Unrecognized> out;
         for (const auto& item : items) {
-            if (const auto* kept = std::get_if<kicad::Unrecognized>(&item); kept && kept->name() == head) {
+            if (const auto* kept = kicad::getIf<kicad::Unrecognized>(&item); kept && kept->name() == head) {
                 out.push_back(*kept);
             }
         }
@@ -90,12 +90,12 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     const kicad::Schematic& s = *parsed;
     CHECK_EQ(s.version(), 20261015);
     CHECK_EQ(*s.rootSheetId(), kicad::Uuid("a0000000-0000-4000-8000-000000000001"));
-    CHECK_EQ(std::get<std::string>(s.pageSetup()->size), std::string("A4"));
+    CHECK_EQ(kicad::get<std::string>(s.pageSetup()->size), std::string("A4"));
     CHECK_EQ(*s.embeddedFonts(), false);
 
     // Library cache.
     REQUIRE(!s.librarySymbols().empty() && s.librarySymbols().size() == 1U);
-    const auto& library = std::get<kicad::Symbol>(s.librarySymbols().at(0));
+    const auto& library = kicad::get<kicad::Symbol>(s.librarySymbols().at(0));
     CHECK(*library.power() == kicad::schematic::PowerKind::Local);
     CHECK_EQ(*library.pinNumbers()->hide, true);
     CHECK_EQ(*library.pinNames()->offset, 0.0);
@@ -110,7 +110,7 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     REQUIRE(bodies.size() == 2U);
     CHECK((kicad::schematic::bodyUnitAndStyle(library, bodies[0]) == std::pair<std::int64_t, std::int64_t>{0, 1}));
     CHECK((kicad::schematic::bodyUnitAndStyle(library, bodies[1]) == std::pair<std::int64_t, std::int64_t>{1, 1}));
-    CHECK(std::holds_alternative<kicad::geometry::Box2d>(all_of<kicad::schematic::GraphicItem>(bodies[0].items).at(0).shape));
+    CHECK(kicad::holdsAlternative<kicad::geometry::Box2d>(all_of<kicad::schematic::GraphicItem>(bodies[0].items).at(0).shape));
     const auto pins = all_of<kicad::schematic::LibraryPin>(bodies[1].items);
     REQUIRE(pins.size() == 2U);
     CHECK(pins[0].type == kicad::schematic::PinElectricalType::Passive);
@@ -139,9 +139,9 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     CHECK(graphics[0].endShape->style == kicad::LineEndingStyle::Arrow);
     CHECK_EQ(*graphics[0].endShape->width, 0.5);
     CHECK(graphics[1].fill->type == kicad::schematic::FillType::Color);
-    CHECK(std::holds_alternative<kicad::geometry::Bezier2d>(graphics[3].shape));
-    REQUIRE(std::holds_alternative<kicad::geometry::EllipseArc2d>(graphics[4].shape));
-    CHECK_EQ(std::get<kicad::geometry::EllipseArc2d>(graphics[4].shape).end(), kicad::Angled::degrees(90.0));
+    CHECK(kicad::holdsAlternative<kicad::geometry::Bezier2d>(graphics[3].shape));
+    REQUIRE(kicad::holdsAlternative<kicad::geometry::EllipseArc2d>(graphics[4].shape));
+    CHECK_EQ(kicad::get<kicad::geometry::EllipseArc2d>(graphics[4].shape).end(), kicad::Angled::degrees(90.0));
 
     const auto texts = all_of<kicad::schematic::TextItem>(s.items());
     REQUIRE(texts.size() == 5U);
@@ -169,8 +169,8 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     CHECK_EQ(*img.scale, 1.5);
     CHECK_EQ(img.data.size(), 2U);
     const auto area = all_of<kicad::schematic::RuleAreaItem>(s.items()).at(0);
-    REQUIRE(std::holds_alternative<kicad::geometry::BRep2d>(area.boundary.shape));
-    CHECK_EQ(std::get<kicad::geometry::BRep2d>(area.boundary.shape).loops.at(0).edges.size(), 2U);  // three points
+    REQUIRE(kicad::holdsAlternative<kicad::geometry::BRep2d>(area.boundary.shape));
+    CHECK_EQ(kicad::get<kicad::geometry::BRep2d>(area.boundary.shape).loops.at(0).edges.size(), 2U);  // three points
     CHECK_EQ(*area.inBom, true);
 
     const auto symbol = all_of<kicad::schematic::SymbolInstanceItem>(s.items()).at(0);
@@ -203,16 +203,16 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     CHECK_EQ(chain.nets.size(), 2U);
     CHECK(rawLists(s.items(), "embedded_files").empty());
     REQUIRE(!s.embeddedFiles().empty() && s.embeddedFiles().size() == 3U);
-    const auto& bare = std::get<kicad::EmbeddedFile>(s.embeddedFiles().at(0));
+    const auto& bare = kicad::get<kicad::EmbeddedFile>(s.embeddedFiles().at(0));
     CHECK_EQ(bare.name, std::string("x"));
     CHECK(bare.type == kicad::EmbeddedFileType::Other);
     CHECK(!bare.data.has_value());
-    const auto& font = std::get<kicad::EmbeddedFile>(s.embeddedFiles().at(1));
+    const auto& font = kicad::get<kicad::EmbeddedFile>(s.embeddedFiles().at(1));
     CHECK(font.type == kicad::EmbeddedFileType::Font);
     CHECK((*font.data == kicad::StringList{"KLUv/QBYaQAA", "AAAA"}));
     CHECK_EQ(*font.checksum, std::string("0123ABCD"));
     // An unsupported record is preserved as it is.
-    CHECK(std::holds_alternative<kicad::Unrecognized>(s.embeddedFiles().at(2)));
+    CHECK(kicad::holdsAlternative<kicad::Unrecognized>(s.embeddedFiles().at(2)));
     REQUIRE(!s.sheetInstances().empty() && s.sheetInstances().size() == 1U);
     CHECK_EQ(s.sheetInstances().at(0).path, std::string("/"));
 }
@@ -224,7 +224,8 @@ TEST_CASE("schematic: items of several types keep document order") {
     const std::vector<const kicad::schematic::Item*> found = s.items({kicad::schematic::ItemType::wire, kicad::schematic::ItemType::symbolInstance}).pointers();
     std::vector<const kicad::schematic::Item*> expected;
     for (const auto& item : s.items()) {
-        if (std::holds_alternative<kicad::schematic::ItemOfType<kicad::schematic::ItemType::wire>>(item) || std::holds_alternative<kicad::schematic::ItemOfType<kicad::schematic::ItemType::symbolInstance>>(item)) {
+        if (kicad::holdsAlternative<kicad::schematic::ItemOfType<kicad::schematic::ItemType::wire>>(item) ||
+            kicad::holdsAlternative<kicad::schematic::ItemOfType<kicad::schematic::ItemType::symbolInstance>>(item)) {
             expected.push_back(&item);
         }
     }
@@ -289,7 +290,7 @@ TEST_CASE("schematic: colours round-trip their digits") {
     // with no exact binary form reads back and writes out as it was.
     const auto s = kicad::Schematic::parse(sch("(junction (at 0 0) (diameter 0) (color 12 34 56 0.6) " + U + ")"));
     REQUIRE_OK(s);
-    const auto junction = std::get<kicad::schematic::JunctionItem>(s->items().at(0));
+    const auto junction = kicad::get<kicad::schematic::JunctionItem>(s->items().at(0));
     CHECK((*junction.color == kicad::Color4f(12, 34, 56, 0.6f)));
     const auto text = s->serialize();
     REQUIRE_OK(text);
@@ -339,7 +340,7 @@ TEST_CASE("schematic: booleans follow the version rules") {
                                     "(symbol \"L:S_1_1\" (pin input line hide))))",
                                     "20240901"));
     REQUIRE_OK(old);
-    const auto& library = std::get<kicad::Symbol>(old->librarySymbols().at(0));
+    const auto& library = kicad::get<kicad::Symbol>(old->librarySymbols().at(0));
     CHECK(*library.pinNames()->hide && *library.pinNumbers()->hide);
     expectError(sch("(lib_symbols (symbol \"L:S\" (pin_names (hide))))"), ErrorCode::InvalidDimensions, "hide");
     // Property hide is never a presence form; show_name, do_not_autoplace and locked may be.
@@ -359,8 +360,8 @@ TEST_CASE("schematic: defined upgrades are applied on read") {
                                         U + ")",
                                     "20200401"));
     REQUIRE_OK(s);
-    CHECK_EQ(std::get<std::string>(s->pageSetup()->size), std::string("A3"));
-    const auto& library = std::get<kicad::Symbol>(s->librarySymbols().at(0));
+    CHECK_EQ(kicad::get<std::string>(s->pageSetup()->size), std::string("A3"));
+    const auto& library = kicad::get<kicad::Symbol>(s->librarySymbols().at(0));
     const auto prop = all_of<kicad::schematic::Property>(library.items()).at(0);
     CHECK_EQ(prop.text.text, std::string(""));
     CHECK(prop.extra.empty());  // legacy id dropped
@@ -523,7 +524,7 @@ TEST_CASE("schematic: old overbar notation is converted") {
     CHECK_EQ(alias.name, std::string("~{BUS}"));
     CHECK_EQ(alias.members.at(0), std::string("~{D0}"));
 
-    const auto& library = std::get<kicad::Symbol>(s->librarySymbols().at(0));
+    const auto& library = kicad::get<kicad::Symbol>(s->librarySymbols().at(0));
     const auto props = all_of<kicad::schematic::Property>(library.items());
     CHECK_EQ(props[0].text.text, std::string("~{Q}"));
     CHECK_EQ(props[1].text.text, std::string("~N~"));  // only Value fields
@@ -731,9 +732,9 @@ TEST_CASE("schematic: specification clarifications") {
     // Library pins have no UUID member: one is kept as unknown data.
     const auto pinUuid = kicad::Schematic::parse(sch("(lib_symbols (symbol \"L:S\" (symbol \"L:S_1_1\" (pin input line " + U + "))))"));
     REQUIRE_OK(pinUuid);
-    const auto& library = std::get<kicad::Symbol>(pinUuid->librarySymbols().at(0));
+    const auto& library = kicad::get<kicad::Symbol>(pinUuid->librarySymbols().at(0));
     const auto pin = all_of<kicad::schematic::LibraryPin>(all_of<kicad::schematic::SymbolBody>(library.items()).at(0).items).at(0);
-    CHECK_EQ(std::get<kicad::Unrecognized>(pin.extra.at(0)).name(), std::string("uuid"));
+    CHECK_EQ(kicad::get<kicad::Unrecognized>(pin.extra.at(0)).name(), std::string("uuid"));
 
     // There is no tstamp spelling: it is not a UUID.
     expectError(sch("(junction (at 0 0) (tstamp \"a0000000-0000-4000-8000-0000000000bb\"))"), ErrorCode::MissingRequiredField, "(uuid ...)");
@@ -741,7 +742,7 @@ TEST_CASE("schematic: specification clarifications") {
     REQUIRE_OK(stamped);
     const auto wire = all_of<kicad::schematic::WireItem>(stamped->items()).at(0);
     CHECK(canonicalUuid(*wire.uuid));
-    CHECK_EQ(std::get<kicad::Unrecognized>(wire.extra.at(0)).name(), std::string("tstamp"));
+    CHECK_EQ(kicad::get<kicad::Unrecognized>(wire.extra.at(0)).name(), std::string("tstamp"));
 
     // A legacy text box has no rotation: its text angle becomes 0.
     const auto box = kicad::Schematic::parse(sch("(text_box \"T\" (at 5 5 90) (start 1 2) (end 11 7) " + U + ")", "20220101"));
@@ -751,7 +752,7 @@ TEST_CASE("schematic: specification clarifications") {
     // Embedded-file data is delimited by | atoms, joined to the chunks or not.
     const auto joined = kicad::Schematic::parse(sch("(embedded_files (file (name \"m\") (type model) (data |AAAA BBBB|) (checksum \"C\")))"));
     REQUIRE_OK(joined);
-    CHECK((*std::get<kicad::EmbeddedFile>(joined->embeddedFiles().at(0)).data == kicad::StringList{"AAAA", "BBBB"}));
+    CHECK((*kicad::get<kicad::EmbeddedFile>(joined->embeddedFiles().at(0)).data == kicad::StringList{"AAAA", "BBBB"}));
     expectError(sch("(embedded_files (file (name \"m\") (type model) (data AAAA)))"), ErrorCode::InvalidValue, "delimited by | atoms");
     expectError(sch("(embedded_files (file (name m|n) (type model)))"), ErrorCode::InvalidSyntax, "'|'");
     expectError(sch("(embedded_files (file (name \"m\") (type model) (data | AA$A |)))"), ErrorCode::InvalidValue, "not base64");
@@ -800,7 +801,7 @@ TEST_CASE("schematic: lenient mode keeps invalid data verbatim") {
     REQUIRE_OK(result);
     CHECK_EQ(result->diagnostics.size(), 2U);
     CHECK_EQ(all_of<kicad::schematic::JunctionItem>(result->value.items()).at(0).extra.size(), 1U);
-    CHECK_EQ(std::get<kicad::Unrecognized>(all_of<kicad::schematic::WireItem>(result->value.items()).at(0).extra.at(0)).name(), std::string("pts"));
+    CHECK_EQ(kicad::get<kicad::Unrecognized>(all_of<kicad::schematic::WireItem>(result->value.items()).at(0).extra.at(0)).name(), std::string("pts"));
     const auto out = result->value.serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient});
     REQUIRE_OK(out);
     CHECK(out->find("(diameter big)") != std::string::npos);
@@ -980,11 +981,11 @@ TEST_CASE("schematic: nets are those its labels name") {
     REQUIRE_OK(schematic);
     CHECK((schematic->nets() == std::vector<kicad::NetName>{{"SDA"}, {"VCC"}, {"CLK"}}));  // not the directive label
     const auto first = std::ranges::find_if(schematic->items(), [](const auto& item) {
-        const auto* text = std::get_if<kicad::schematic::TextItem>(&item);
+        const auto* text = kicad::getIf<kicad::schematic::TextItem>(&item);
         return text != nullptr && text->text.text == "SDA";
     });
     REQUIRE(first != schematic->items().end());
-    auto renamed = std::get<kicad::schematic::TextItem>(*first);
+    auto renamed = kicad::get<kicad::schematic::TextItem>(*first);
     renamed.text.text = "SCL";
     const auto id = schematic->itemIds().at(static_cast<std::size_t>(first - schematic->items().begin()));
     REQUIRE_OK(schematic->transaction("Rename", [&](auto& m) { return m.replaceItem(id, renamed); }));
@@ -1120,7 +1121,7 @@ TEST_CASE("schematic: visiting each sheet") {
 TEST_CASE("schematic: placeSymbol caches the definition and places its pins") {
     const auto library = kicad::SymbolLibrary::read(std::string(KICAD_RW_TEST_DATA_DIR) + "/full.kicad_symdir/R.kicad_sym");
     REQUIRE_OK(library);
-    kicad::Symbol definition = std::get<kicad::Symbol>(library->symbols().at(0));
+    kicad::Symbol definition = kicad::get<kicad::Symbol>(library->symbols().at(0));
     definition.setLibraryId("Device:R");
 
     kicad::Schematic sheet;
@@ -1131,7 +1132,7 @@ TEST_CASE("schematic: placeSymbol caches the definition and places its pins") {
 
     CHECK_EQ(sheet.librarySymbols().size(), 1U);
     CHECK_EQ(sheet.items().size(), 2U);
-    CHECK(placed == std::get<kicad::schematic::SymbolInstanceItem>(sheet.items().at(0)));
+    CHECK(placed == kicad::get<kicad::schematic::SymbolInstanceItem>(sheet.items().at(0)));
     CHECK_EQ(placed.libraryId, std::string("Device:R"));
     CHECK_EQ(*placed.unit, 1);
     CHECK(placed.uuid.has_value());

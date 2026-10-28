@@ -12,6 +12,7 @@
 #include "Detail/Board.hpp"
 #include "Detail/SExpressionEncode.hpp"
 #include "KiCad/Board.hpp"
+#include "KiCad/Board/Items.hpp"
 
 namespace kicad::detail::pcb {
 
@@ -115,7 +116,7 @@ namespace kicad::detail::pcb {
             List primitives(const std::vector<board::PadPrimitive>& items) {
                 List l("primitives");
                 for (const auto& item : items) {
-                    if (const auto* g = std::get_if<board::GraphicItem>(&item)) {
+                    if (const auto* g = kicad::getIf<board::GraphicItem>(&item)) {
                         l.add(graphic(*g, "gr_", /*primitive=*/true));
                     } else {
                         l.add(nodeOf(item));
@@ -472,15 +473,15 @@ namespace kicad::detail::pcb {
                 // zone is held in the legacy frame when the footprint was read so.
                 const auto mappable = [](const std::vector<PathElement>& points) {
                     return std::ranges::none_of(points, [](const PathElement& e) {
-                        const auto* n = std::get_if<Unrecognized>(&e);
+                        const auto* n = kicad::getIf<Unrecognized>(&e);
                         return n != nullptr && nodeOf(*n).isList();
                     });
                 };
                 const auto toBoard = [&](std::vector<PathElement>& points) {
                     for (auto& e : points) {
-                        if (auto* p = std::get_if<Point2d>(&e)) {
+                        if (auto* p = kicad::getIf<Point2d>(&e)) {
                             *p = boardPoint(*p);
-                        } else if (auto* arc = std::get_if<PathArc>(&e)) {
+                        } else if (auto* arc = kicad::getIf<PathArc>(&e)) {
                             *arc = PathArc{boardPoint(arc->start), boardPoint(arc->mid), boardPoint(arc->end)};
                         }
                     }
@@ -492,11 +493,11 @@ namespace kicad::detail::pcb {
                     }
                 };
                 for (auto& item : f.items) {
-                    if (auto* text = std::get_if<board::FootprintText>(&item)) {
+                    if (auto* text = kicad::getIf<board::FootprintText>(&item)) {
                         absolute(text->attributes);
-                    } else if (auto* property = std::get_if<board::FootprintProperty>(&item)) {
+                    } else if (auto* property = kicad::getIf<board::FootprintProperty>(&item)) {
                         absolute(property->attributes);
-                    } else if (auto* zone = std::get_if<board::ZoneItem>(&item)) {
+                    } else if (auto* zone = kicad::getIf<board::ZoneItem>(&item)) {
                         const bool allMappable = std::ranges::all_of(zone->polygons, [&](const board::ZonePolygon& p) { return mappable(p.points); }) &&
                                                  std::ranges::all_of(zone->filledPolygons, [&](const board::FilledPolygon& p) { return mappable(p.points); });
                         if (!allMappable) {
@@ -513,10 +514,10 @@ namespace kicad::detail::pcb {
                         for (auto& polygon : zone->filledPolygons) {
                             toBoard(polygon.points);
                         }
-                    } else if (auto* point = std::get_if<board::ReferencePointItem>(&item)) {
+                    } else if (auto* point = kicad::getIf<board::ReferencePointItem>(&item)) {
                         const Point2d turned = rotate(point->at, Point2d{}, t.rotate);
                         point->at = Point2d{turned.x() + t.translate.x(), turned.y() + t.translate.y()};
-                    } else if (std::holds_alternative<board::TextBoxItem>(item) && !keptFrame) {
+                    } else if (kicad::holdsAlternative<board::TextBoxItem>(item) && !keptFrame) {
                         fail(ErrorCode::ConversionRefused, what + " contains (fp_text_box ...), whose frame under (at ...) placement is not specified");
                     }
                 }
@@ -611,7 +612,7 @@ namespace kicad::detail::pcb {
                 }
                 custom(l, f.customProperties);
                 for (const auto& item : f.items) {
-                    std::visit(
+                    kicad::visit(
                         [&](const auto& v) {
                             using T = std::decay_t<decltype(v)>;
                             if constexpr (std::is_same_v<T, board::FootprintProperty>) {
@@ -1274,7 +1275,7 @@ namespace kicad::detail::pcb {
             }
             std::set<Uuid> referenced;
             for (const auto& item : f.items) {
-                if (const auto* group = std::get_if<GroupItem>(&item)) {
+                if (const auto* group = kicad::getIf<GroupItem>(&item)) {
                     referenced.insert(group->members.begin(), group->members.end());
                 }
             }
@@ -1284,20 +1285,20 @@ namespace kicad::detail::pcb {
                 }
             };
             for (auto& item : f.items) {
-                if (auto* pad = std::get_if<board::Pad>(&item)) {
+                if (auto* pad = kicad::getIf<board::Pad>(&item)) {
                     pad->net.reset();
                     pad->pinfunction.reset();
                     pad->pintype.reset();
                     strip(pad->uuid);
-                } else if (auto* graphic = std::get_if<board::GraphicItem>(&item)) {
+                } else if (auto* graphic = kicad::getIf<board::GraphicItem>(&item)) {
                     graphic->net.reset();
                     strip(graphic->uuid);
-                } else if (auto* zone = std::get_if<board::ZoneItem>(&item)) {
+                } else if (auto* zone = kicad::getIf<board::ZoneItem>(&item)) {
                     zone->net.reset();
                     strip(zone->uuid);
-                } else if (auto* property = std::get_if<board::FootprintProperty>(&item)) {
+                } else if (auto* property = kicad::getIf<board::FootprintProperty>(&item)) {
                     strip(property->attributes.uuid);
-                } else if (auto* text = std::get_if<board::FootprintText>(&item)) {
+                } else if (auto* text = kicad::getIf<board::FootprintText>(&item)) {
                     strip(text->attributes.uuid);
                 }
             }
@@ -1386,7 +1387,7 @@ namespace kicad::detail::pcb {
             root.add(std::move(l));
         }
         for (const auto& item : board.items()) {
-            std::visit(
+            kicad::visit(
                 [&](const auto& v) {
                     using T = std::decay_t<decltype(v)>;
                     if constexpr (std::is_same_v<T, board::FootprintInstanceItem>) {
