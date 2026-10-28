@@ -12,6 +12,7 @@
 #include "KiCad/Geometry/Arc.hpp"
 #include "KiCad/Geometry/BRep.hpp"
 #include "KiCad/Geometry/Line.hpp"
+#include "KiCad/Indirect.hpp"
 
 namespace kicad::detail {
 

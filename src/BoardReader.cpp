@@ -18,6 +18,7 @@
 #include "Detail/ImageResolution.hpp"
 #include "Detail/Reader.hpp"
 #include "Detail/SExpressionBind.hpp"
+#include "Detail/Shapes.hpp"
 #include "Detail/Unrecognized.hpp"
 #include "KiCad/Board.hpp"
 #include "KiCad/Board/BarcodeItem.hpp"
@@ -209,36 +210,58 @@ namespace kicad::detail::pcb {
 
         // --- graphics ------------------------------------------------------------------
 
-        std::optional<board::GraphicShape> graphicShape(std::string_view head, std::string_view prefix) {
+        /// The kind of a graphic record, by its name after the `gr_` or `fp_` prefix.
+        enum class GraphicKind {
+            Line,
+            Rectangle,
+            Circle,
+            Arc,
+            Polygon,
+            Curve,
+            Ellipse,
+            EllipseArc
+        };
+
+        std::optional<GraphicKind> graphicShape(std::string_view head, std::string_view prefix) {
             if (!head.starts_with(prefix)) {
                 return std::nullopt;
             }
             const std::string_view kind = head.substr(prefix.size());
             if (kind == "line")
-                return board::GraphicShape::Line;
+                return GraphicKind::Line;
             if (kind == "rect")
-                return board::GraphicShape::Rectangle;
+                return GraphicKind::Rectangle;
             if (kind == "circle")
-                return board::GraphicShape::Circle;
+                return GraphicKind::Circle;
             if (kind == "arc")
-                return board::GraphicShape::Arc;
+                return GraphicKind::Arc;
             if (kind == "poly")
-                return board::GraphicShape::Polygon;
+                return GraphicKind::Polygon;
             if (kind == "curve")
-                return board::GraphicShape::Curve;
+                return GraphicKind::Curve;
             if (kind == "ellipse")
-                return board::GraphicShape::Ellipse;
+                return GraphicKind::Ellipse;
             if (kind == "ellipse_arc")
-                return board::GraphicShape::EllipseArc;
+                return GraphicKind::EllipseArc;
             return std::nullopt;
         }
 
         /// `primitive`: a custom pad's primitive, whose line width is a direct
         /// `(width W)` (held as the stroke's width) unless it has a stroke.
-        std::optional<board::GraphicItem> graphic(Ctx& c, const List& l, const std::string& path, board::GraphicShape shape, bool primitive = false) {
+        std::optional<board::GraphicItem> graphic(Ctx& c, const List& l, const std::string& path, GraphicKind shape, bool primitive = false) {
             board::GraphicItem g;
-            g.shape = shape;
             Members m(c, l, path);
+            std::optional<Point2d> start;
+            std::optional<Point2d> mid;
+            std::optional<Point2d> end;
+            std::optional<Point2d> center;
+            std::optional<double> radius;
+            std::vector<PathElement> pts;
+            std::optional<double> majorRadius;
+            std::optional<double> minorRadius;
+            std::optional<Angled> rotationAngle;
+            std::optional<Angled> startAngle;
+            std::optional<Angled> endAngle;
             std::optional<double> width;
             if (primitive && !childIndex(l, "stroke")) {
                 m.number("width", width);
@@ -249,17 +272,17 @@ namespace kicad::detail::pcb {
                     return out.has_value();
                 });
             };
-            pointMember("start", g.start);
-            pointMember("mid", g.mid);
-            pointMember("end", g.end);
-            pointMember("center", g.center);
-            m.number("radius", g.radius);
-            m.on("pts", [&](const List& p, const std::string& at) { return assign(g.points, points(c, p, at)); });
-            m.number("major_radius", g.majorRadius);
-            m.number("minor_radius", g.minorRadius);
-            m.angle("rotation_angle", g.rotationAngle);
-            m.angle("start_angle", g.startAngle);
-            m.angle("end_angle", g.endAngle);
+            pointMember("start", start);
+            pointMember("mid", mid);
+            pointMember("end", end);
+            pointMember("center", center);
+            m.number("radius", radius);
+            m.on("pts", [&](const List& p, const std::string& at) { return assign(pts, points(c, p, at)); });
+            m.number("major_radius", majorRadius);
+            m.number("minor_radius", minorRadius);
+            m.angle("rotation_angle", rotationAngle);
+            m.angle("start_angle", startAngle);
+            m.angle("end_angle", endAngle);
             m.string("layer", g.layer);
             m.on("stroke", [&](const List& s, const std::string& at) {
                 g.stroke = stroke(c, s, at);
@@ -289,36 +312,36 @@ namespace kicad::detail::pcb {
             }
 
             switch (shape) {
-                case board::GraphicShape::Line:
-                case board::GraphicShape::Rectangle:
+                case GraphicKind::Line:
+                case GraphicKind::Rectangle:
                     m.require("start");
                     m.require("end");
                     break;
-                case board::GraphicShape::Circle:
+                case GraphicKind::Circle:
                     m.require("center");
                     m.require("end");
                     break;
-                case board::GraphicShape::Arc:
+                case GraphicKind::Arc:
                     m.require("start");
                     m.require("mid");
                     m.require("end");
                     break;
-                case board::GraphicShape::Polygon:
+                case GraphicKind::Polygon:
                     m.require("pts");
                     break;
-                case board::GraphicShape::Curve:
+                case GraphicKind::Curve:
                     m.require("pts");
-                    if (!g.points.empty() && std::ranges::count_if(g.points, [](const PathElement& e) { return kicad::holdsAlternative<Point2d>(e); }) != 4) {
+                    if (!pts.empty() && std::ranges::count_if(pts, [](const PathElement& e) { return kicad::holdsAlternative<Point2d>(e); }) != 4) {
                         c.pc.report(ErrorCode::InvalidDimensions, where(path, l.position),
                                     "a curve's pts must hold exactly four xy points (start, two controls, end)");
                         m.invalidate();
                     }
                     break;
-                case board::GraphicShape::EllipseArc:
+                case GraphicKind::EllipseArc:
                     m.require("start_angle");
                     m.require("end_angle");
                     [[fallthrough]];
-                case board::GraphicShape::Ellipse:
+                case GraphicKind::Ellipse:
                     m.require("center");
                     m.require("major_radius");
                     m.require("minor_radius");
@@ -327,6 +350,49 @@ namespace kicad::detail::pcb {
             }
             if (!m.valid()) {
                 return std::nullopt;
+            }
+            switch (shape) {
+                case GraphicKind::Line:
+                    g.shape = geometry::Line2d{*start, *end};
+                    break;
+                case GraphicKind::Rectangle:
+                    if (radius) {
+                        g.shape = geometry::RoundBox2d{{*start, *end}, *radius};
+                    } else {
+                        g.shape = geometry::Box2d{*start, *end};
+                    }
+                    break;
+                case GraphicKind::Circle:
+                    g.shape = geometry::Circle2d{*center, (*end - *center).magnitude()};
+                    break;
+                case GraphicKind::Arc: {
+                    const auto arc = detail::arcThrough(*start, *mid, *end);
+                    if (!arc) {
+                        c.pc.report(ErrorCode::InvalidDimensions, where(path, l.position), "an arc's start, mid and end are on a line");
+                        return std::nullopt;
+                    }
+                    g.shape = *arc;
+                    break;
+                }
+                case GraphicKind::Polygon:
+                    g.shape = geometry::BRep2d{{detail::pathLoop(pts)}};
+                    break;
+                case GraphicKind::Curve: {
+                    std::vector<Point2d> controls;
+                    for (const auto& element : pts) {
+                        if (const auto* p = kicad::getIf<Point2d>(&element)) {
+                            controls.push_back(*p);
+                        }
+                    }
+                    g.shape = geometry::Bezier2d{controls[0], controls[1], controls[2], controls[3]};
+                    break;
+                }
+                case GraphicKind::Ellipse:
+                    g.shape = geometry::Ellipse2d{*center, Vector2d{*majorRadius, *minorRadius}, *rotationAngle};
+                    break;
+                case GraphicKind::EllipseArc:
+                    g.shape = geometry::EllipseArc2d{*center, Vector2d{*majorRadius, *minorRadius}, *rotationAngle, *startAngle, *endAngle - *startAngle};
+                    break;
             }
             return g;
         }

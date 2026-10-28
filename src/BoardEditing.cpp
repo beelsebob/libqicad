@@ -9,6 +9,7 @@
 #include <utility>
 #include <variant>
 
+#include "Detail/Shapes.hpp"
 #include "KiCad/Board.hpp"
 #include "KiCad/Board/BarcodeItem.hpp"
 #include "KiCad/Board/DimensionItem.hpp"
@@ -155,29 +156,60 @@ namespace kicad {
             flip.layer(box.layer);
         }
 
+        /// `arc` reflected: its center moves and it sweeps the other way.
+        geometry::Arc2d flipped(const geometry::Arc2d& arc, const Flip& flip) {
+            return {flip.point(arc.center), arc.radius, flip.angle(arc.start), Angled::degrees(-arc.sweep.degrees())};
+        }
+
+        /// Reflecting an ellipse's frame reverses its parameter, so the arc
+        /// from s to e becomes the arc from -e to -s.
+        geometry::EllipseArc2d flipped(const geometry::EllipseArc2d& arc, const Flip& flip) {
+            return {flip.point(arc.center), arc.radii, flip.angle(arc.rotation), Angled::degrees(-arc.end().degrees()), arc.sweep};
+        }
+
         void flipItem(board::GraphicItem& g, const Flip& flip) {
-            if (g.shape == board::GraphicShape::Rectangle && flip.oblique && g.radius.value_or(0.0) == 0.0) {
-                g.shape = board::GraphicShape::Polygon;
-                g.points = corners(g.start.value_or(Point2d{}), g.end.value_or(Point2d{}));
-                g.start.reset();
-                g.end.reset();
-                g.radius.reset();
+            // A square-cornered rectangle stays axis-aligned only across a
+            // horizontal or vertical axis; across any other it becomes a polygon.
+            if (const auto* round = kicad::getIf<geometry::RoundBox2d>(&g.shape); round && flip.oblique && round->radius == 0.0) {
+                g.shape = round->box;
             }
-            flip.point(g.start);
-            flip.point(g.mid);
-            flip.point(g.end);
-            flip.point(g.center);
-            flip.points(g.points);
-            if (g.rotationAngle) {
-                g.rotationAngle = flip.angle(*g.rotationAngle);
+            if (const auto* box = kicad::getIf<geometry::Box2d>(&g.shape); box && flip.oblique) {
+                g.shape = geometry::BRep2d{{detail::pathLoop(corners(box->start, box->end))}};
             }
-            // Reflecting an ellipse's frame reverses its parameter, so the arc
-            // from s to e becomes the arc from -e to -s.
-            if (g.startAngle && g.endAngle) {
-                const Angled start = Angled::degrees(-g.endAngle->degrees());
-                g.endAngle = Angled::degrees(-g.startAngle->degrees());
-                g.startAngle = start;
-            }
+            kicad::visit(
+                [&](auto& shape) {
+                    using T = std::decay_t<decltype(shape)>;
+                    if constexpr (std::is_same_v<T, geometry::Line2d> || std::is_same_v<T, geometry::Box2d>) {
+                        shape = {flip.point(shape.start), flip.point(shape.end)};
+                    } else if constexpr (std::is_same_v<T, geometry::RoundBox2d>) {
+                        shape.box = {flip.point(shape.box.start), flip.point(shape.box.end)};
+                    } else if constexpr (std::is_same_v<T, geometry::Circle2d>) {
+                        shape.center = flip.point(shape.center);
+                    } else if constexpr (std::is_same_v<T, geometry::Arc2d> || std::is_same_v<T, geometry::EllipseArc2d>) {
+                        shape = flipped(shape, flip);
+                    } else if constexpr (std::is_same_v<T, geometry::BRep2d>) {
+                        for (auto& loop : shape.loops) {
+                            for (auto& edge : loop.edges) {
+                                kicad::visit(
+                                    [&](auto& e) {
+                                        using E = std::decay_t<decltype(e)>;
+                                        if constexpr (std::is_same_v<E, geometry::Arc2d> || std::is_same_v<E, geometry::EllipseArc2d>) {
+                                            e = flipped(e, flip);
+                                        } else {
+                                            e = e.transformed(flip.matrix);
+                                        }
+                                    },
+                                    edge);
+                            }
+                        }
+                    } else if constexpr (std::is_same_v<T, geometry::Bezier2d>) {
+                        shape = shape.transformed(flip.matrix);
+                    } else {
+                        shape.center = flip.point(shape.center);
+                        shape.rotation = flip.angle(shape.rotation);
+                    }
+                },
+                g.shape);
             flip.layer(g.layer);
         }
 

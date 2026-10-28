@@ -11,6 +11,7 @@
 
 #include "Detail/Board.hpp"
 #include "Detail/SExpressionEncode.hpp"
+#include "Detail/Shapes.hpp"
 #include "KiCad/Board.hpp"
 #include "KiCad/Board/BarcodeItem.hpp"
 #include "KiCad/Board/ConstraintItem.hpp"
@@ -88,21 +89,47 @@ namespace kicad::detail::pcb {
             /// `primitive`: a custom pad's primitive, whose line width is written as a
             /// direct `(width W)` when its stroke has nothing more.
             List graphic(const board::GraphicItem& g, std::string_view prefix, bool primitive = false) {
-                static constexpr std::array<std::string_view, 8> kinds = {"line", "rect", "circle", "arc", "poly", "curve", "ellipse", "ellipse_arc"};
-                List l(std::string(prefix) + pick(kinds, g.shape));
-                optPoint(l, "start", g.start);
-                optPoint(l, "mid", g.mid);
-                optPoint(l, "end", g.end);
-                optPoint(l, "center", g.center);
-                optNumber(l, "radius", g.radius);
-                if (!g.points.empty()) {
-                    l.add(points(g.points));
-                }
-                optNumber(l, "major_radius", g.majorRadius);
-                optNumber(l, "minor_radius", g.minorRadius);
-                optAngle(l, "rotation_angle", g.rotationAngle);
-                optAngle(l, "start_angle", g.startAngle);
-                optAngle(l, "end_angle", g.endAngle);
+                static constexpr std::array<std::string_view, 9> kinds = {"line", "rect", "rect", "circle", "arc", "poly", "curve", "ellipse", "ellipse_arc"};
+                List l(std::string(prefix) + std::string(kinds[g.shape.index()]));
+                kicad::visit(
+                    [&](const auto& shape) {
+                        using T = std::decay_t<decltype(shape)>;
+                        if constexpr (std::is_same_v<T, geometry::Line2d> || std::is_same_v<T, geometry::Box2d>) {
+                            l.add(pointForm("start", shape.start));
+                            l.add(pointForm("end", shape.end));
+                        } else if constexpr (std::is_same_v<T, geometry::RoundBox2d>) {
+                            l.add(pointForm("start", shape.box.start));
+                            l.add(pointForm("end", shape.box.end));
+                            optNumber(l, "radius", shape.radius);
+                        } else if constexpr (std::is_same_v<T, geometry::Circle2d>) {
+                            l.add(pointForm("center", shape.center));
+                            l.add(pointForm("end", shape.center + Vector2d{shape.radius, 0.0}));
+                        } else if constexpr (std::is_same_v<T, geometry::Arc2d>) {
+                            const PathArc points = detail::arcPoints(shape);
+                            l.add(pointForm("start", points.start));
+                            l.add(pointForm("mid", points.mid));
+                            l.add(pointForm("end", points.end));
+                        } else if constexpr (std::is_same_v<T, geometry::BRep2d>) {
+                            std::vector<PathElement> path;
+                            for (const auto& loop : shape.loops) {
+                                const auto drawn = detail::loopPath(loop);
+                                path.insert(path.end(), drawn.begin(), drawn.end());
+                            }
+                            l.add(points(path));
+                        } else if constexpr (std::is_same_v<T, geometry::Bezier2d>) {
+                            l.add(points({shape.start, shape.control1, shape.control2, shape.end}));
+                        } else {
+                            l.add(pointForm("center", shape.center));
+                            optNumber(l, "major_radius", shape.radii.x());
+                            optNumber(l, "minor_radius", shape.radii.y());
+                            optAngle(l, "rotation_angle", shape.rotation);
+                            if constexpr (std::is_same_v<T, geometry::EllipseArc2d>) {
+                                optAngle(l, "start_angle", shape.start);
+                                optAngle(l, "end_angle", shape.end());
+                            }
+                        }
+                    },
+                    g.shape);
                 if (g.stroke && primitive && !g.stroke->type && !g.stroke->color && g.stroke->extra.empty()) {
                     optNumber(l, "width", g.stroke->width);
                 } else if (g.stroke) {

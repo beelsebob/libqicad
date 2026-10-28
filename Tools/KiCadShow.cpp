@@ -1051,21 +1051,43 @@ namespace {
     }
 
     void showGraphic(Printer& p, const kicad::board::GraphicItem& g, std::string_view prefix) {
-        static constexpr std::array<std::string_view, 8> kinds = {"line", "rect", "circle", "arc", "poly", "curve", "ellipse", "ellipse_arc"};
-        p.section(std::format("{}{}", prefix, nameOf(kinds, g.shape)), [&] {
-            p.field("start", g.start);
-            p.field("mid", g.mid);
-            p.field("end", g.end);
-            p.field("center", g.center);
-            p.field("radius", g.radius, "mm");
-            if (!g.points.empty()) {
-                p.line("pts: " + fmt(g.points));
-            }
-            p.field("major_radius", g.majorRadius, "mm");
-            p.field("minor_radius", g.minorRadius, "mm");
-            p.field("rotation_angle", g.rotationAngle);
-            p.field("start_angle", g.startAngle);
-            p.field("end_angle", g.endAngle);
+        static constexpr std::array<std::string_view, 9> kinds = {"line", "rect", "rect", "circle", "arc", "poly", "curve", "ellipse", "ellipse_arc"};
+        p.section(std::format("{}{}", prefix, kinds[g.shape.index()]), [&] {
+            kicad::visit(
+                [&](const auto& shape) {
+                    using T = std::decay_t<decltype(shape)>;
+                    if constexpr (std::is_same_v<T, kicad::geometry::Line2d> || std::is_same_v<T, kicad::geometry::Box2d>) {
+                        p.line("start: " + fmt(shape.start));
+                        p.line("end: " + fmt(shape.end));
+                    } else if constexpr (std::is_same_v<T, kicad::geometry::RoundBox2d>) {
+                        p.line("start: " + fmt(shape.box.start));
+                        p.line("end: " + fmt(shape.box.end));
+                        p.line("radius: " + fmt(shape.radius) + " mm");
+                    } else if constexpr (std::is_same_v<T, kicad::geometry::Circle2d>) {
+                        p.line("center: " + fmt(shape.center));
+                        p.line("radius: " + fmt(shape.radius) + " mm");
+                    } else if constexpr (std::is_same_v<T, kicad::geometry::Arc2d>) {
+                        p.line("start: " + fmt(shape.startPoint()));
+                        p.line("mid: " + fmt(shape.midPoint()));
+                        p.line("end: " + fmt(shape.endPoint()));
+                    } else if constexpr (std::is_same_v<T, kicad::geometry::BRep2d>) {
+                        for (const auto& loop : shape.loops) {
+                            p.field("edges", loop.edges);
+                        }
+                    } else if constexpr (std::is_same_v<T, kicad::geometry::Bezier2d>) {
+                        p.line("pts: " + fmt(std::vector{shape.start, shape.control1, shape.control2, shape.end}));
+                    } else {
+                        p.line("center: " + fmt(shape.center));
+                        p.line("major_radius: " + fmt(shape.radii.x()) + " mm");
+                        p.line("minor_radius: " + fmt(shape.radii.y()) + " mm");
+                        p.line("rotation_angle: " + fmt(shape.rotation));
+                        if constexpr (std::is_same_v<T, kicad::geometry::EllipseArc2d>) {
+                            p.line("start_angle: " + fmt(shape.start));
+                            p.line("end_angle: " + fmt(shape.end()));
+                        }
+                    }
+                },
+                g.shape);
             p.field("layer", g.layer);
             p.field("net", g.net);
             showStroke(p, g.stroke);

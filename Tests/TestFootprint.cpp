@@ -6,6 +6,7 @@
 #include <string_view>
 #include <variant>
 
+#include "Detail/Shapes.hpp"
 #include "KiCad/Board.hpp"
 #include "KiCad/Board/FootprintInstanceItem.hpp"
 #include "KiCad/Board/FootprintText.hpp"
@@ -124,12 +125,10 @@ TEST_CASE("footprint: full fixture parses with typed values") {
 
     const auto graphics = all_of<kicad::board::GraphicItem>(footprint.items());
     REQUIRE(graphics.size() == 6U);
-    CHECK(graphics[1].shape == kicad::board::GraphicShape::Rectangle);
-    CHECK_EQ(*graphics[1].radius, 0.1);
+    CHECK_EQ(kicad::get<kicad::geometry::RoundBox2d>(graphics[1].shape).radius, 0.1);
     CHECK(graphics[2].fill->type == kicad::board::FillType::Yes);
-    CHECK(graphics[3].shape == kicad::board::GraphicShape::Arc);
-    CHECK_EQ(graphics[3].mid->y(), -1.45);
-    CHECK(graphics[5].shape == kicad::board::GraphicShape::Curve);
+    CHECK_EQ(kicad::detail::arcPoints(kicad::get<kicad::geometry::Arc2d>(graphics[3].shape)).mid.y(), -1.45);
+    CHECK(kicad::holdsAlternative<kicad::geometry::Bezier2d>(graphics[5].shape));
 
     const auto pads = all_of<kicad::board::Pad>(footprint.items());
     REQUIRE(pads.size() == 4U);
@@ -296,9 +295,10 @@ TEST_CASE("footprint: legacy forms are converted") {
     CHECK_EQ(*graphics[0].stroke->width, 0.12);
     CHECK(*graphics[0].stroke->type == kicad::StrokeType::Solid);
     // Legacy arc: centre (0 0), start (1 0), 90 degrees.
-    CHECK((*graphics[1].start == kicad::Point2d{1, 0}));
-    CHECK((*graphics[1].end == kicad::Point2d{0, 1}));
-    CHECK_EQ(graphics[1].mid->x(), 0.707107);
+    const auto arc = kicad::detail::arcPoints(kicad::get<kicad::geometry::Arc2d>(graphics[1].shape));
+    CHECK((arc.start == kicad::Point2d{1, 0}));
+    CHECK((arc.end == kicad::Point2d{0, 1}));
+    CHECK_EQ(arc.mid.x(), 0.707107);
     const auto pads = all_of<kicad::board::Pad>(footprint.items());
     REQUIRE(pads.size() == 1U);
     CHECK_EQ(pads[0].net->name, std::string("GND"));  // the name, never the code
@@ -580,7 +580,8 @@ TEST_CASE("footprint: versions") {
     const auto old = kicad::Footprint::parse(R"((module "Old" (layer F.Cu)
         (fp_arc (start 0 0) (end 1 0) (angle 90) (layer F.SilkS) (width 0.1))))");
     REQUIRE_OK(old);
-    CHECK((*all_of<kicad::board::GraphicItem>(old->items()).at(0).end == kicad::Point2d{0, 1}));
+    CHECK((kicad::detail::arcPoints(kicad::get<kicad::geometry::Arc2d>(all_of<kicad::board::GraphicItem>(old->items()).at(0).shape)).end ==
+           kicad::Point2d{0, 1}));
 
     // The transform milestone is read, but writing it is a downgrade.
     const auto newer =
