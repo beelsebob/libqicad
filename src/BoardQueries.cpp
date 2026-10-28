@@ -138,13 +138,13 @@ namespace kicad {
         return {"Default"};
     }
 
-    std::vector<board::NetReference> Project::nets(const board::NetClassReference& netClass) const {
+    std::vector<board::NetReference> Board::nets(const board::NetClassReference& netClass, const Project& project) const {
+        const std::set<std::string> classes = {netClass.name};
+        const project::NetSettings* settings = project.netSettings() ? &*project.netSettings() : nullptr;
         std::vector<board::NetReference> out;
-        if (const auto& settings = netSettings()) {
-            for (const auto& [net, classes] : settings->netclassAssignments) {
-                if (std::ranges::find(classes, netClass.name) != classes.end()) {
-                    out.push_back({net});
-                }
+        for (const auto& net : nets()) {
+            if (net.code != 0 && inNetClass(net.name, classes, settings)) {
+                out.push_back({net.name});
             }
         }
         return out;

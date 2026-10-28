@@ -177,6 +177,9 @@ namespace kicad {
         [[nodiscard]] std::vector<board::Item> items(const board::NetReference& net) const;
         [[nodiscard]] std::vector<board::Item> items(std::span<const board::NetReference> nets) const;
         [[nodiscard]] std::vector<board::Item> items(const board::NetClassReference& netClass, const Project& project) const;
+        /// The nets of the net table (other than the unconnected net) that are in a
+        /// net class under the project's net settings, in net-table order.
+        [[nodiscard]] std::vector<board::NetReference> nets(const board::NetClassReference& netClass, const Project& project) const;
         [[nodiscard]] std::vector<board::Item> items(std::span<const board::NetClassReference> netClasses, const Project& project) const;
         /// Identifiers of no item are skipped.
         [[nodiscard]] std::vector<board::Item> items(std::span<const ItemId> ids) const;

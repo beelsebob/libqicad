@@ -123,12 +123,6 @@ namespace kicad {
         /// "Default".
         [[nodiscard]] board::NetClassReference netclass(const board::NetReference& net) const;
 
-        /// The nets explicitly assigned to a net class by `netclass_assignments`.
-        /// Nets that reach the class only through a pattern, or through being
-        /// unassigned ("Default"), cannot be enumerated from the project alone and
-        /// are not included; use Board::items(netClass, project) for those.
-        [[nodiscard]] std::vector<board::NetReference> nets(const board::NetClassReference& netClass) const;
-
         // --- reading and writing --------------------------------------------------
 
         /// Parse JSON text (comments permitted) into a Project, strictly.
