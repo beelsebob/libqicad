@@ -113,6 +113,7 @@ The usual initial members are:
 | `transform` | Board-instance placement transform, described below. |
 | `at` | Legacy board-instance placement: `(at X Y [ANGLE])`. |
 | `descr`, `tags` | `(descr STRING)` and `(tags STRING)`. |
+| `constraint` | Geometric editing relationship, from `20260624`; see [Footprint-scoped geometric constraints](#footprint-scoped-geometric-constraints). |
 
 In a library file, local child coordinates are written directly. It normally
 has neither `at` nor `transform`. In a board, a footprint declaring version
@@ -348,7 +349,13 @@ from the number.
 ## Other child objects
 
 A footprint may additionally contain `zone`, `group`, `point`, `dimension`,
-`constraint`, `variant`, `model`, and typed 3D body records.  Zone outlines
+`constraint`, `variant`, `barcode`, `table`, `model`, and typed 3D body records.
+`barcode` and `table` use the same layouts as their board-level counterparts
+in [PCB File Format — Auxiliary, tabular, and construction
+objects](PCB%20File%20Format.md#auxiliary-tabular-and-construction-objects),
+but all of their geometry is in the footprint's local coordinate frame.
+Drill charts, drill maps, targets, and grid items are board-only and are not
+valid footprint children.  Zone outlines
 and cached fill polygons use `(polygon (pts OUTLINE-POINT...))` and
 `(filled_polygon (pts OUTLINE-POINT...))`, respectively, where an outline
 point is either `(xy X Y)` or `(arc (start X Y) (mid X Y) (end X Y))`. Cached
@@ -366,6 +373,24 @@ A `point` has `(at X Y)`, `(size LENGTH)`, `(layer LAYER-NAME)`, `uuid`, and
 optional custom properties. In a pre-`20260616` footprint its `at` is in board
 coordinates; conversion to library-frame storage applies the full inverse
 footprint transform, including scale.
+
+### Footprint-scoped geometric constraints
+
+A footprint may own the geometric `constraint` form introduced at version
+`20260624`.  Its layout, type names, anchors, optional value, and `driving`
+meaning are exactly those in [PCB File Format — Geometric
+constraints](PCB%20File%20Format.md#geometric-constraints).  The constraint is
+local editing metadata, not a graphic or a pad.
+
+Its member UUIDs are resolved only against direct child items of the same
+footprint.  A constraint cannot join features in different footprints or bind
+to a board-level object.  The usual footprint writer places constraints after
+the graphics, zones, groups, and other member objects they reference.  Preserve
+a member UUID whose target has been deleted as a repairable dangling reference.
+Likewise, retain a UUID that resolves outside the footprint as invalid data
+when lossless reading is required; a semantic validator may report it, but a
+reader must not redirect it to an item in this footprint or discard the
+constraint merely to make it valid.
 
 A conventional external 3D model is:
 

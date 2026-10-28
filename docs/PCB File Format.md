@@ -91,10 +91,11 @@ The following compact layouts use uppercase placeholders, square brackets for an
 | legacy non-pad object net | `(net CODE)` |
 | legacy pad net | `(net CODE NAME)` |
 | board net definition | `(net CODE NAME)` |
-| via | `(via [blind or buried or micro] MEMBER ...)` with `(layers START-LAYER END-LAYER)` |
+| via | `(via [blind or buried or micro] MEMBER ...)` with `(layers START-LAYER END-LAYER)` and optional `(backdrill (size DIAMETER) (layers START-LAYER END-LAYER))` |
 | zone boundary | `(polygon (pts OUTLINE-POINT ...))` |
 | cached zone fill | `(filled_polygon [(layer LAYER)] [(island BOOL)] (pts OUTLINE-POINT ...))` |
 | group | `(group NAME [locked] (uuid UUID) ... (members UUID ...))` |
+| geometric constraint, from `20260624` | `(constraint (type TYPE) (uuid UUID) (members (member ITEM-UUID ANCHOR [VERTEX-INDEX])...) [(value NUMBER)] [(driving yes|no)] ...)` |
 
 ### Header, layers, and identity
 
@@ -149,7 +150,16 @@ Pad `at` is X, Y, and optional degrees; `size` is width then height. `drill` con
 
 A board net definition has integer code then a quoted net name. In current objects, a net reference is a `net` list containing the quoted net name only. For legacy tracks, vias, zones, and graphics, the valid reference is code-only: `(net CODE)`. For legacy pads, the valid reference is code followed by name: `(net CODE NAME)`. A reader must resolve a code-only reference through the board net table; it must not interpret the digits as a name. Do not write either legacy object form in a current file.
 
-A via has a bare `blind`, `buried`, or `micro` atom when that is its type. Through vias have no type atom; `free` is an independent flag, not a via type. Its required practical members are `at` (X Y), `size` (diameter), `drill` (diameter), and `layers` (exactly two layer names, start then end), with optional `net`, `uuid`, and padstack/protection members. Quoted layer names are the portable writer form.
+A via has a bare `blind`, `buried`, or `micro` atom when that is its type. Through vias have no type atom; `free` is an independent flag, not a via type. Its required practical members are `at` (X Y), `size` (diameter), `drill` (diameter), and `layers` (exactly two layer names, start then end), with optional `net`, `uuid`, and padstack/protection members. A via uses the same secondary-drill syntax as a pad: `(backdrill (size DIAMETER) (layers START-LAYER END-LAYER))`; it is a direct via child, normally after `drill` and before its primary `layers` record. `tertiary_drill` has the same layout for the tertiary operation. Quoted layer names are the portable writer form.
+
+Via protection overrides are also direct children. Their forms are `(tenting
+[(front yes|no)] [(back yes|no)])`, `(covering [(front yes|no)] [(back yes|no)])`,
+`(plugging [(front yes|no)] [(back yes|no)])`, `(filling yes|no)`, and
+`(capping yes|no)`. Each present value overrides the corresponding board-level
+default; an absent value inherits it. In files earlier than `20250228`, absent
+covering, plugging, filling, and capping mean `no`, rather than inheritance.
+The `backdrill` and `tertiary_drill` forms have no protection members: their
+serialized operations have all eight drill-symbol protection flags clear.
 
 ### Zones and groups
 
@@ -177,7 +187,8 @@ data before objects, then objects, then relationship data.
 | `net` | Numbered net definition. |
 | `net_chains` | Optional named net-chain grouping and terminal-pad links. |
 | `footprint` | A placed footprint and all of its local content.  `module` is legacy. |
-| `gr_*` | A board-level graphic, text, table, or image. |
+| `gr_*` | A board-level line, rectangle, circle, arc, polygon, curve, ellipse, text, or text box. |
+| `image`, `barcode`, `table`, `drill_chart`, `drill_map` | Reference image, encoded mark, ordinary table, generated drill table, and generated drill-symbol map, respectively. |
 | `segment`, `arc`, `via` | Routed copper. |
 | `zone` | Copper, keepout, or rule-area zone. |
 | `target`, `point`, `grid_item` | Board construction objects. |
@@ -185,6 +196,12 @@ data before objects, then objects, then relationship data.
 | `generated` | Generator identity, settings, and the generated object UUIDs. |
 | `constraint` | Geometric placement constraint. |
 | `embedded_fonts`, `embedded_files` | Embedded-font flag and binary resources. |
+
+DRC markers, ratsnest lines, selection state, render caches other than the
+format-declared text cache, and other editor diagnostics are runtime state, not
+persisted board item types.  They are deliberately absent from this grammar.
+Footprint reference/value fields are serialized as footprint `property`
+records, not as independent top-level board items.
 
 ## Header and descriptive forms
 
@@ -230,6 +247,69 @@ or mask layers respectively.
 `pcbplotparams`.  `tenting`, `covering`, and `plugging` have `front` and `back`
 booleans.  The plot parameter group is output-dialog state; preserve it even if
 not implemented.
+
+`drill_symbol_profile` supplies the symbols used by every drill map and drill
+chart; a map does not store its own marker shape.  Its current form is
+`(drill_symbol_profile [(name STRING)] (group_by KEY...) (default_marks
+POLICY) (size LENGTH) (width LENGTH) (freeze_assignments yes|no)
+(assignment (key STRING) (mark shape INDEX|letter STRING|size_text)
+[(descr STRING)])...)`.  `KEY` is one of `size`, `slot`, `plating`, `span`,
+`operation`, `hole_function`, `protection`, or `post_machining`; `POLICY` is
+`shapes`, `letters`, `shapes_then_letters`, or `size_text`.  The normal default
+profile groups by `size`, `slot`, `plating`, `span`, `operation`, and
+`post_machining`, prefers shapes then letters, uses a 1.5 mm mark and a 0.15 mm
+stroke, and freezes assignments.  An explicit assignment is authoritative when
+`freeze_assignments` is `yes`; otherwise it is retained data but does not
+control regenerated mark choice.
+For shape assignments, indexes 0–11 mean, in order: X, circle, plus, square,
+diamond, X+circle, X+plus, circle+plus, circle+square, circle+diamond,
+plus+square, and X+circle+plus.  A letter assignment draws its letter; a
+`size_text` assignment draws the hole diameter in millimetres with two decimal
+places.  Both text forms use the default KiCad stroke font and the profile
+stroke width.  A profile or assignment unknown to an implementation must be
+retained; exact regenerated symbols then require the profile-aware renderer.
+For a shape mark, let `r = size / 2`. A circle has radius `r`; an X is the two
+diagonals between opposite corners of the `2r` square; a plus is its horizontal
+and vertical centre lines; a diamond joins `(0,+r)`, `(+r,0)`, `(0,-r)`, and
+`(-r,0)`; and a square is inscribed in the circle, with half-side
+`round-to-nearest-nanometre(r / 1.4142)`. A composite mark is the union of its
+named primitives. All parts are centred on the hole and stroked at profile
+`width`.
+
+The `(key STRING)` of an assignment is a stable group identity, not a user
+label.  Begin it with `v1`, then append one component for every enabled
+`group_by` key in this order: `size`, `slot`, `plating`, `span`, `operation`,
+`hole_function`, `protection`, `post_machining`.  Components are:
+`|dN` for minimum drill diameter `N` in nm; `|sWxH` for a slot's stored X/Y
+dimensions in nm or `|s-` for a round hole; `|p0` or `|p1` for non-plated or
+plated; `|LT-B` for top/bottom copper ordinals (`F.Cu` is 0, `In1.Cu` is 1,
+and `B.Cu` is 31); `|k0`, `|k1`, or `|k2` for primary, secondary, or tertiary
+drilling; and `|a0` through `|a8` for unknown, through via, buried/blind/micro
+via, via backdrill, ordinary pad, castellated pad, press-fit pad, mechanical
+hole, or pad backdrill.  An NPTH pad is a mechanical hole (`|a7`), regardless
+of its pad property.  Every backdrill is non-plated (`|p0`), including a via
+backdrill; its host via's plating does not carry into the removed barrel.
+Protection is `|r` followed by eight `0`/`1` flags in
+this order: filled, capped, top covered, bottom covered, top plugged, bottom
+plugged, top tented, bottom tented. These are **effective** flags: a normal via
+uses its own setting where present and otherwise the board's applicable
+via-protection default. A via backdrill has all eight flags clear; the file
+format gives its `backdrill` record no filled or capped member.
+Post-machining has **two** side tuples, encoded as `|mFM:FS:FD:FA/BM:BS:BD:BA`: front,
+then back.  In each tuple, the values are mode (`0` unknown, `1` none, `2`
+counterbore, `3` countersink), size nm, depth nm, and angle in tenths of a
+degree.  If `freeze_assignments` is `yes`, matching stored assignments reserve
+their shapes/letters before new ones are allocated.
+
+Assignments are resolved from the complete board-wide drill-operation pool,
+not separately for each placed chart or map: every normal drill span and every
+via-backdrill span participates before an individual drawing filters the result.
+The remaining groups are ordered plated before non-plated, then ascending
+diameter, then lexicographic key.  `shapes_then_letters` uses the twelve listed
+shapes in that order, then `A` through `Z`, then every two-letter combination
+from `AA` through `ZZ` in lexicographic order.  If all 702 letters are already
+in use, the next letter is `?`; it does not restart at `A`.  `shapes` instead
+reuses shape 0 once those twelve are exhausted.
 
 `stackup` is inside `setup`.  Its `layer` entries identify the canonical layer
 or a dielectric and can contain `type`, `thickness`, `material`, `epsilon_r`,
@@ -298,14 +378,113 @@ use `fill` settings and line-ending forms; preserve unfamiliar style members.
 The same graphic primitives appear inside footprints with names beginning
 `fp_`.
 
-Other board graphics are `gr_text`, `gr_text_box`, `image`, `barcode`,
-`table`, `drill_chart`, and `drill_map`.  Text boxes add a start/end box,
-stroke, fill, text effects, margins, and optional cached rendering state.
-Images reference embedded or external data and include placement and scale.
-Tables consist of table geometry plus cells, columns, and rows; cells have
-their own text and formatting.  Generated tables and maps have generator
-settings that should be retained even if the implementation cannot regenerate
-them.
+The non-shape board graphics are `gr_text` and `gr_text_box`.  Text boxes add
+a start/end box, stroke, fill, text effects, margins, and optional cached
+rendering state.  Images, barcodes, tables, drill charts, and drill maps are
+separate item kinds documented below; they are not `gr_*` records.
+
+### Auxiliary, tabular, and construction objects
+
+The following persisted items are not `gr_*` shapes, despite being visual
+board content.  They are board-level forms unless explicitly stated otherwise.
+All have a UUID and may carry custom properties where the owning version
+permits them.
+
+| Item | Canonical layout and meaning |
+| --- | --- |
+| Construction point | `(point (at X Y) (size LENGTH) (layer LAYER) (uuid UUID) ...)`. A footprint may contain the same form in its local frame. |
+| Target | `(target x|plus (at X Y) (size LENGTH) [(width LENGTH)] (layer LAYER) (uuid UUID) ...)`. It is a drawing/construction target, not a pad or a net endpoint. |
+| Grid item, from `20260728` | `(grid_item xy|polar (at X Y) (extent ...) (spacing ...) [(angle DEGREES)] (priority INTEGER) (tick_interval INTEGER) (affects (cursor yes|no) (routing yes|no) (placement yes|no)) [(locked yes|no)] (uuid UUID) ...)`. Cartesian `extent` and `spacing` each hold two lengths. Polar forms each hold a radial length followed by an angular degree value. |
+| Barcode | `(barcode [(locked yes|no)] (at X Y ANGLE) (layer LAYER) (size WIDTH HEIGHT) (text STRING) (text_height LENGTH) (type code39|code128|datamatrix|qr|microqr) [(ecc_level L|M|Q|H)] (hide yes|no) (knockout yes|no) [(margins X Y)] (uuid UUID) ...)`. Error correction is meaningful only for QR and Micro QR codes. A footprint may contain this same form in its local frame. |
+| Ordinary table | `(table (uuid UUID) [(locked yes|no)] (layer LAYER) TABLE-DATA...)`. `TABLE-DATA` has `column_count`, `column_widths`, `row_heights`, `border`, `separators`, and `cells`. `cells` contains `table_cell` records, each carrying text-box text/effects, `start`/`end` or `pts` geometry, `(span COLUMN-COUNT ROW-COUNT)`, layer, UUID, and formatting. A footprint may contain an ordinary table in its local frame. |
+| Drill chart, from `20260901` | `(drill_chart (uuid UUID) [(locked yes|no)] (layer DOCUMENTATION-LAYER) ... TABLE-DATA...)`. It is a generated table and additionally has optional `units`, `precision`, repeated `column` definitions, `row_keys`, `filter`, `totals`, and `row_shapes`. |
+| Drill map, from `20260901` | `(drill_map (uuid UUID) [(locked yes|no)] (layer DOCUMENTATION-LAYER) (offset X Y) (size LENGTH) (span all|START-LAYER END-LAYER [backdrill] [npth]) (outline_slots yes|no) (guide_cross yes|no) ...)`. |
+
+`border` contains Boolean `external` and `header` plus a `stroke`; `separators`
+similarly contains Boolean `rows` and `cols` plus its `stroke`.  Each ordinary
+table-cell record is a text-box-like `table_cell` form.  Its `knockout` member
+begins at `20260603`.  KiCad requires drill charts and maps to use a
+documentation layer when it loads the native board format.  The accepted set
+is `F.Fab`, `B.Fab`, `Dwgs.User`, `Cmts.User`, `Eco1.User`, `Eco2.User`, and
+`User.1` through `User.45`.  It excludes every copper, paste, mask, adhesive,
+silkscreen, courtyard, `Edge.Cuts`, `Margin`, and `Rescue` layer.  A lossless
+reader may retain a nonconforming record, but must report it as semantically
+invalid; it must neither move it to a documentation layer nor discard it
+merely to make the file valid.  Treat generated-table data as authoritative
+saved editing state, not as content that can be regenerated identically
+without the record.
+
+### Rendering and selection geometry
+
+The following rules describe KiCad's rendering semantics as well as the stored
+form.  They let an implementation reproduce the visible placement and
+selection geometry of these otherwise unusual item kinds.
+
+- A barcode's `(at X Y ANGLE)` is the centre of its requested `(size WIDTH
+  HEIGHT)` symbol rectangle before the specified screen-clockwise rotation.
+  `(hide yes)` hides only the human-readable text; it does not hide the encoded
+  symbol.  When visible, that text uses the ordinary KiCad stroke-text default:
+  both nominal dimensions equal `text_height` and its nominal pen width is
+  `round-to-nearest-nanometre(text_height / 8)`. Board coordinates are stored
+  at a 1 nm internal quantum, so this is not an unrestricted real-number
+  division. Its rendered outline is horizontally centred under
+  the unrotated symbol bounding box, with its top edge exactly 1 mm below that
+  box's bottom edge; the assembled symbol and text are then rotated together.
+  Consequently, its actual glyph outline contributes to the overall bounds and
+  hit geometry.  With `knockout yes`, first form that combined outline and
+  expand its box in each axis by `max(MARGIN-AXIS,
+  ceil-to-0.1-mm(0.10 * min(WIDTH, HEIGHT)))`; that expanded rectangle, with
+  the combined outline removed, is the knockout artwork.  Hit testing first
+  rejects outside the assembled bounding box and then tests the generated
+  artwork, not merely the requested symbol rectangle.  A reader that does not
+  implement barcode encoding or text outlines may expose only a conservative
+  bounds result, clearly marked as approximate; it must not call that result
+  KiCad-exact hit testing.  The barcode record does not serialize font glyph
+  outlines or advance widths. Exact text bounds therefore require a compatible
+  implementation of KiCad's built-in stroke font; they cannot be recovered
+  from this board file alone.
+- A Cartesian grid item's `at` is the centre/origin of its rotated rectangle:
+  its local bounds are `[-extent.x,+extent.x] × [-extent.y,+extent.y]`.
+  `(angle A)` rotates that local geometry by the normal KiCad positive
+  screen-clockwise angle about `at`.  Its visible grid dots, crosses, or lines
+  are generated at the stated spacing inside that region.  A polar grid item's
+  `at` is the apex/centre of its radial sector; `extent` supplies maximum radius
+  and angular sweep, while `spacing` supplies radial and angular pitch.  Its
+  sector begins at local angle zero and sweeps positively through the stated
+  angular extent, then is rotated by `angle`.  Grid hit testing uses the
+  rotated rectangle or sector, not its axis-aligned bounding box.
+- A drill map has no independent `at`: its `offset` translates every generated
+  drill mark and the board-outline artwork together.  The marks are derived
+  from the board's qualifying holes, filtered by `span`; their glyph is chosen
+  by the board's `drill_symbol_profile`, its diameter is `size`, and its stroke
+  width is the profile's `width`.  `guide_cross yes` adds horizontal and
+  vertical strokes centred on each mark, each running from `-size` to `+size`
+  (total length `2 * size`).  `outline_slots yes` also draws each selected slot
+  as a stroked oval with that hole's true dimensions and orientation.  The
+  rendered outline is the current board outline translated by the same offset.
+  That outline is built from `Edge.Cuts` shape primitives only, including
+  eligible footprint shapes; `Edge.Cuts` text, text boxes, zones, images, and
+  other non-shape items do not contribute. The map strokes both board outlines
+  and slot ovals with the profile `width`, not the original Edge.Cuts graphic
+  width. A selected slot therefore has both its ordinary assigned marker and,
+  when `outline_slots` is enabled, its oval outline. Its
+  bounding box consequently depends on the current board outline and holes;
+  it is not a fixed file value.  Point hit testing succeeds on a qualifying
+  mark or on the translated outline, rather than everywhere inside that large
+  bounding box.  Therefore expose exact bounds and hit testing as board-context
+  operations (for example, a board query for a selected drill-map UUID), not as
+  an item-only operation that receives no board.  An item-only API may return
+  “board context required”; it must not substitute the zero-size or
+  offset-only box.
+
+`(span all)` selects every generated drill span: the normal `F.Cu`–`B.Cu`
+span (including plated and non-plated pad holes), every blind, buried, or
+microvia layer pair present on the board, and each via backdrill span. It does
+not add pad backdrills. A specific span is an exact four-part selector: start layer,
+end layer, `backdrill` flag, and `npth` flag. Thus `backdrill` is significant,
+not ignored. Primary map entries combine plated and non-plated holes and have
+the `npth` flag clear; consequently a current file that selects only an
+otherwise-identical `npth` span has no matching generated primary entries.
 
 ## Footprints
 
@@ -321,8 +500,9 @@ properties, and model visibility.  Preserve unknown attributes.
 
 Footprint children include `fp_text`, `fp_text_box`, `fp_line`, `fp_rect`,
 `fp_circle`, `fp_arc`, `fp_poly`, `fp_curve`, `fp_ellipse`, `fp_ellipse_arc`,
-`fp_image`, `fp_text_box`, `pad`, `zone`, `group`, `dimension`, `barcode`, and
-3D `model` forms.  `fp_text` has a role of reference, value, or user text.
+`fp_image`, `pad`, `zone`, `group`, `dimension`, `barcode`, `table`,
+`constraint`, and 3D `model` forms.  `fp_text` has a role of reference, value,
+or user text.
 Properties supersede the older dedicated reference/value text model but both
 must be read.
 
@@ -394,11 +574,54 @@ you do not implement.
 Groups are resolved only after all possible members are available.  Unknown or
 missing referenced UUIDs should not make the rest of a board unreadable.
 
-`constraint` is a placement relationship between object UUIDs.  It contains a
-constraint type, the referenced objects, optional geometry, and a UUID.
+### Geometric constraints
+
+`constraint` is a non-geometrical editing record introduced at version
+`20260624`.  It establishes a geometric relationship between features of other
+items; it has no layer, net, position, plotted shape, or copper of its own.
+It is nevertheless a persisted, UUID-addressable object.  A viewer or editor
+that does not solve constraints must preserve it, because discarding it loses
+parametric editability.
+
+The canonical form is:
+
+`(constraint (type TYPE) (uuid UUID) (members (member ITEM-UUID ANCHOR [VERTEX-INDEX])...) [(value NUMBER)] [(driving yes|no)] [(custom_property NAME VALUE)]...)`
+
+`TYPE` is one of `coincident`, `horizontal`, `vertical`, `parallel`,
+`perpendicular`, `collinear`, `symmetric`, `equal_length`, `equal_radius`,
+`point_on_line`, `midpoint`, `fixed_position`, `fixed_length`, `concentric`,
+`fixed_radius`, `angular_dimension`, `tangent`, or `arc_angle`.  `undefined`
+is a compatibility token for an unresolved type; a writer must not create it
+for a new constraint.
+
+Every `member` identifies an existing item by its UUID and then selects one
+feature of that item.  `ANCHOR` is `whole`, `start`, `end`, `mid`, `center`,
+`radius`, or `vertex`.  Only `vertex` may have the optional integer
+`VERTEX-INDEX`, which selects a rectangle corner or polygon-outline vertex;
+it is zero-based in the stored record.  Other anchors must have exactly the
+two positional values.  Member order is semantic to constraints that use
+ordered roles, so a writer must retain it.
+
+`value` is optional.  For `fixed_length` and `fixed_radius` it is a millimetre
+length.  For `angular_dimension` and `arc_angle` it is decimal degrees.  The
+other relationship types normally carry no value.  `driving` defaults to
+`yes`: a driving constraint enforces its value, while `no` makes a valued
+constraint a reference/measurement constraint.  `custom_property` follows the
+ordinary object-property layout and is available from its own `20260831`
+milestone.
+
+Board-level constraints resolve member UUIDs against the board item namespace.
+They are emitted after the items that they reference.  A missing board member
+is retained as a dangling UUID so that a later repair can restore the
+relationship; do not silently erase the entire constraint.  A reference to an
+item outside the constraint's owning footprint is invalid for a
+footprint-scoped constraint.  Diagnose it if semantic validation is requested,
+but retain the record as invalid data and never rebind it across footprint
+boundaries.
+
 `generated` records the generator type, settings, generated-object UUIDs, and
-its own UUID.  Both are semantic editing data and should be preserved even by a
-viewer.
+its own UUID.  Both generated records and constraints are semantic editing
+data and should be preserved even by a viewer.
 
 `target`, `point`, and `grid_item` are construction aids.  They have placement,
 layer, optional lock state, and UUID.  Do not treat them as electrically
