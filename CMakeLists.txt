@@ -5,6 +5,31 @@ project(kicad_rw
     DESCRIPTION "Clean-room C++23 library for reading and writing KiCad project files"
     LANGUAGES CXX)
 
+# --- build parallelism --------------------------------------------------------
+
+# Each translation unit can take ~2 GB to compile, so on machines with many
+# cores but little memory "-j<cores>" runs out of memory. With Ninja, cap the
+# number of concurrent compiles and links by both cores and physical memory,
+# whatever -j value is passed.
+set(KICAD_RW_MEMORY_PER_JOB_MB 2048 CACHE STRING
+    "Memory to budget for each concurrent compile or link job (Ninja only)")
+if(PROJECT_IS_TOP_LEVEL AND CMAKE_GENERATOR MATCHES "Ninja" AND NOT DEFINED CMAKE_JOB_POOL_COMPILE)
+    cmake_host_system_information(RESULT kicad_rw_cores QUERY NUMBER_OF_LOGICAL_CORES)
+    cmake_host_system_information(RESULT kicad_rw_memory_mb QUERY TOTAL_PHYSICAL_MEMORY)
+    math(EXPR kicad_rw_jobs "${kicad_rw_memory_mb} / ${KICAD_RW_MEMORY_PER_JOB_MB}")
+    if(kicad_rw_jobs GREATER kicad_rw_cores)
+        set(kicad_rw_jobs ${kicad_rw_cores})
+    endif()
+    if(kicad_rw_jobs LESS 1)
+        set(kicad_rw_jobs 1)
+    endif()
+    message(STATUS "kicad_rw: at most ${kicad_rw_jobs} concurrent compile/link jobs "
+        "(${kicad_rw_cores} cores, ${kicad_rw_memory_mb} MB memory)")
+    set_property(GLOBAL APPEND PROPERTY JOB_POOLS kicad_rw_jobs=${kicad_rw_jobs})
+    set(CMAKE_JOB_POOL_COMPILE kicad_rw_jobs)
+    set(CMAKE_JOB_POOL_LINK kicad_rw_jobs)
+endif()
+
 option(KICAD_RW_BUILD_TESTS "Build the kicad_rw unit tests" ${PROJECT_IS_TOP_LEVEL})
 option(KICAD_RW_BUILD_TOOLS "Build the kicad_rw command-line tool" ${PROJECT_IS_TOP_LEVEL})
 option(KICAD_RW_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
