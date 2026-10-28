@@ -1,0 +1,231 @@
+// The outlines of pads, in the frame of the footprint or board holding them.
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+#include <optional>
+#include <ranges>
+#include <string>
+#include <variant>
+
+#include "Detail/Shapes.hpp"
+#include "KiCad/KiCad.hpp"
+
+namespace kicad {
+
+    namespace {
+
+        using geometry::Arc2d;
+        using geometry::BRep2d;
+        using geometry::Line2d;
+
+        /// The arc of the circle about `center` from `from` to `to`, turning
+        /// from the x axis toward the y axis.
+        Arc2d arcBetween(const Point2d& center, double radius, const Point2d& from, const Point2d& to) {
+            const auto angleOf = [&](const Point2d& p) { return std::atan2(p.y() - center.y(), p.x() - center.x()); };
+            constexpr double turn = 2.0 * std::numbers::pi;
+            double sweep = std::fmod(angleOf(to) - angleOf(from), turn);
+            if (sweep < 0.0) {
+                sweep += turn;
+            }
+            return Arc2d{center, radius, geometry::Angled::radians(angleOf(from)), geometry::Angled::radians(sweep)};
+        }
+
+        /// `loop` run the other way round.
+        BRep2d::Loop reversed(const BRep2d::Loop& loop) {
+            BRep2d::Loop out;
+            for (const auto& edge : loop.edges | std::views::reverse) {
+                out.edges.push_back(std::visit(
+                    [](const auto& e) -> BRep2d::Edge {
+                        using E = std::decay_t<decltype(e)>;
+                        if constexpr (std::is_same_v<E, Arc2d>) {
+                            return Arc2d{e.center, e.radius, e.end(), e.sweep * -1.0};
+                        } else if constexpr (std::is_same_v<E, geometry::EllipseArc2d>) {
+                            auto flipped = e;
+                            flipped.start = e.start + e.sweep;
+                            flipped.sweep = e.sweep * -1.0;
+                            return flipped;
+                        } else if constexpr (std::is_same_v<E, Line2d>) {
+                            return Line2d{e.end, e.start};
+                        } else {
+                            return geometry::Bezier2d{e.end, e.control2, e.control1, e.start};
+                        }
+                    },
+                    edge));
+            }
+            return out;
+        }
+
+        /// `loop`, turned to enclose a positive area.
+        BRep2d::Loop filled(BRep2d::Loop loop) { return loop.signedArea() < 0.0 ? reversed(loop) : loop; }
+
+        /// The outline of a custom pad's primitive, in the pad's frame.  Only
+        /// filled rectangles, circles and polygons with no stroke are taken:
+        /// a stroke, or an unfilled shape, has an outline that is an offset
+        /// curve, which a BRep has no edge for.
+        Result<BRep2d::Loop> primitiveLoop(const board::GraphicItem& graphic) {
+            const bool solid = graphic.fill && graphic.fill->type == board::FillType::Yes;
+            const bool stroked = graphic.stroke && graphic.stroke->width.value_or(0.0) > 0.0;
+            if (!solid || stroked) {
+                return std::unexpected(Error{ErrorCode::InvalidArgument, "a custom pad primitive that is stroked, or not filled, has no exact outline"});
+            }
+            switch (graphic.shape) {
+                case board::GraphicShape::Rectangle: {
+                    const geometry::Box2d box{graphic.start.value_or(Point2d{}), graphic.end.value_or(Point2d{})};
+                    return filled(geometry::RoundBox2d{{box.min(), box.max()}, graphic.radius.value_or(0.0)}.brep().loops.at(0));
+                }
+                case board::GraphicShape::Circle: {
+                    const Point2d center = graphic.center.value_or(Point2d{});
+                    return filled(geometry::Circle2d{center, (graphic.end.value_or(Point2d{}) - center).magnitude()}.brep().loops.at(0));
+                }
+                case board::GraphicShape::Polygon:
+                    return filled(detail::pathLoop(graphic.points));
+                default:
+                    return std::unexpected(Error{ErrorCode::InvalidArgument, "a custom pad primitive other than a rectangle, circle or polygon has no exact outline"});
+            }
+        }
+
+        /// The outline of a rectangle of half-extents `half`, its corners
+        /// rounded to `radius` and the corners named by `chamfer` cut back
+        /// `cut` along both edges, as Bounds.cpp's onPad reads them: a corner
+        /// both rounded and chamfered is the part of the rounded corner on the
+        /// inner side of the chamfer.
+        BRep2d::Loop rectangleLoop(const Vector2d& half, double radius, double cut, const board::ChamferCorners& chamfer) {
+            struct Corner {
+                Point2d at;
+                Vector2d toPrevious;
+                Vector2d toNext;
+                bool chamfered;
+            };
+            // Turning from the x axis toward the y axis, starting along the
+            // side at the smallest y.  y grows downward, so the top corners are
+            // at -y.
+            const Corner corners[] = {
+                {{half.x(), -half.y()}, {-1, 0}, {0, 1}, chamfer.topRight},
+                {{half.x(), half.y()}, {0, -1}, {-1, 0}, chamfer.bottomRight},
+                {{-half.x(), half.y()}, {1, 0}, {0, -1}, chamfer.bottomLeft},
+                {{-half.x(), -half.y()}, {0, 1}, {1, 0}, chamfer.topLeft},
+            };
+            BRep2d::Loop loop;
+            std::optional<Point2d> last;
+            std::optional<Point2d> first;
+            const auto lineTo = [&](const Point2d& to) {
+                if (last && *last != to) {
+                    loop.edges.emplace_back(Line2d{*last, to});
+                }
+                if (!first) {
+                    first = to;
+                }
+                last = to;
+            };
+            for (const Corner& c : corners) {
+                // Points of the corner as distances along its two sides.
+                const auto local = [&](double along, double across) { return c.at + c.toPrevious * along + c.toNext * across; };
+                const Point2d center = local(radius, radius);
+                const bool cuts = c.chamfered && cut > 0.0;
+                if (cuts && cut >= radius) {
+                    lineTo(local(cut, 0.0));
+                    lineTo(local(0.0, cut));
+                    continue;
+                }
+                // The chamfer meets the rounded corner where along + across =
+                // cut, at s = cut - 2r about its centre.
+                const double s = cut - 2.0 * radius;
+                const double discriminant = 2.0 * radius * radius - s * s;
+                if (radius > 0.0) {
+                    lineTo(local(radius, 0.0));
+                    if (cuts && discriminant > 0.0) {
+                        const double d = std::sqrt(discriminant);
+                        const Point2d in = local(radius + (s + d) / 2.0, radius + (s - d) / 2.0);
+                        const Point2d out = local(radius + (s - d) / 2.0, radius + (s + d) / 2.0);
+                        loop.edges.emplace_back(arcBetween(center, radius, *last, in));
+                        last = in;
+                        lineTo(out);
+                        loop.edges.emplace_back(arcBetween(center, radius, out, local(0.0, radius)));
+                    } else {
+                        loop.edges.emplace_back(arcBetween(center, radius, *last, local(0.0, radius)));
+                    }
+                    last = local(0.0, radius);
+                } else {
+                    lineTo(c.at);
+                }
+            }
+            lineTo(*first);
+            return loop;
+        }
+
+        /// The outline of `pad` in its own frame (before `at`).
+        Result<BRep2d> padOutline(const board::Pad& pad) {
+            const Vector2d size = pad.size.value_or(Vector2d{});
+            const Vector2d half = size / 2.0;
+            const double smaller = std::min(size.x(), size.y());
+            switch (pad.shape) {
+                case board::PadShape::Circle:
+                    return geometry::Circle2d{Point2d{}, half.x()}.brep();
+                case board::PadShape::Oval:
+                    return geometry::RoundBox2d{{half * -1.0, half}, smaller / 2.0}.brep();
+                case board::PadShape::Trapezoid: {
+                    const Vector2d d = pad.rectangleDelta.value_or(Vector2d{}) / 2.0;
+                    const Point2d corners[] = {{-half.x() - d.y(), -half.y() - d.x()},
+                                               {half.x() + d.y(), -half.y() + d.x()},
+                                               {half.x() - d.y(), half.y() - d.x()},
+                                               {-half.x() + d.y(), half.y() + d.x()}};
+                    BRep2d::Loop loop;
+                    for (std::size_t i = 0; i < 4; ++i) {
+                        loop.edges.emplace_back(Line2d{corners[i], corners[(i + 1) % 4]});
+                    }
+                    return BRep2d{{std::move(loop)}};
+                }
+                case board::PadShape::Custom: {
+                    BRep2d out{{rectangleLoop(half, 0.0, 0.0, {})}};
+                    for (const auto& primitive : pad.primitives) {
+                        if (const auto* graphic = std::get_if<board::GraphicItem>(&primitive)) {
+                            auto loop = primitiveLoop(*graphic);
+                            if (!loop) {
+                                return std::unexpected(loop.error());
+                            }
+                            out.loops.push_back(std::move(*loop));
+                        }
+                    }
+                    return out;
+                }
+                case board::PadShape::Rectangle:
+                case board::PadShape::RoundRectangle:
+                    break;
+            }
+            const double radius = pad.shape == board::PadShape::RoundRectangle ? std::clamp(pad.roundrectRratio.value_or(0.0), 0.0, 0.5) * smaller : 0.0;
+            const double cut = std::clamp(pad.chamferRatio.value_or(0.0), 0.0, 0.5) * smaller;
+            return BRep2d{{rectangleLoop(half, radius, cut, pad.chamfer.value_or(board::ChamferCorners{}))}};
+        }
+
+        /// Whether `pad` is one of `items`, by address.
+        bool holds(const std::vector<board::FootprintItem>& items, const board::Pad& pad) {
+            return std::ranges::any_of(items, [&](const board::FootprintItem& item) { return std::get_if<board::Pad>(&item) == &pad; });
+        }
+
+        Error notHeld(const char* where) { return Error{ErrorCode::InvalidArgument, std::string("the pad is not one of ") + where}; }
+
+    }  // namespace
+
+    Result<geometry::BRep2d> Footprint::brep(const board::Pad& pad) const {
+        if (!holds(items(), pad)) {
+            return std::unexpected(notHeld("this footprint's pads"));
+        }
+        return padOutline(pad).transform([&](BRep2d outline) { return outline.transformed(pad.at.value_or(geometry::RigidTransform{}).matrix()); });
+    }
+
+    Result<geometry::BRep2d> Board::brep(const board::Pad& pad) const {
+        for (const auto& item : items()) {
+            const auto* instance = std::get_if<board::FootprintInstanceItem>(&item);
+            if (!instance || !holds(instance->footprint.items, pad)) {
+                continue;
+            }
+            Matrix3x3d matrix = pad.at.value_or(geometry::RigidTransform{}).matrix();
+            if (const auto& t = instance->transform) {
+                matrix = geometry::translationMatrix(t->translate) * geometry::rotationMatrix(t->rotate) * geometry::scaleMatrix(t->scale) * matrix;
+            }
+            return padOutline(pad).transform([&](BRep2d outline) { return outline.transformed(matrix); });
+        }
+        return std::unexpected(notHeld("this board's footprints' pads"));
+    }
+
+}  // namespace kicad

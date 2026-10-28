@@ -167,6 +167,20 @@ namespace kicad {
         /// Comments after the content.
         [[nodiscard]] const std::vector<Comment>& trailingComments() const noexcept { return content().trailingComments; }
 
+        /// The outline of `pad`, one of this footprint's pads (the very
+        /// object, not a copy), in the footprint's coordinates: moved by the
+        /// pad's `at`.  The outline is the pad's own shape (a padstack's other
+        /// layers are not taken), read as Pad::hitTest reads it, as loops
+        /// enclosing a positive geometry::BRep::Loop::signedArea(): a rounded
+        /// rectangle's corners are arcs, a chamfer is a line, and a custom pad
+        /// is the rectangle of its size and a loop for each primitive, loops
+        /// that overlap each counted in the shape's signedArea().  A custom
+        /// pad's primitives must be filled rectangles, circles or polygons
+        /// with no stroke, since a stroke's outline is an offset curve a BRep
+        /// has no edge for; others, and a pad not held by this footprint, give
+        /// ErrorCode::InvalidArgument.
+        [[nodiscard]] Result<geometry::BRep2d> brep(const board::Pad& pad) const;
+
         /// The identifier of each element of `attributes`, by index.
         [[nodiscard]] const std::vector<ItemId>& attributeIds() const { return idsOf(&board::FootprintContent::attributes); }
 

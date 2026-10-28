@@ -26,6 +26,7 @@ add_executable(kicad_rw_tests
     TestCurves.cpp
     TestFont.cpp
     TestBounds.cpp
+    TestPadShapes.cpp
     TestRevert.cpp
     TestBoardEditing.cpp)
 
