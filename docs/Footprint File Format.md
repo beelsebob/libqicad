@@ -373,9 +373,8 @@ version (the greater of its own and enclosing board versions). A `group` has pos
 identity, optional lock, and `(members UUID...)`, whose UUIDs are bare tokens.
 An outline `pts` list may also contain an `arc` record with `start`, `mid`, and
 `end` points. Apply the full inverse placement transform to every point of
-either outline record. If an unimplemented outline record prevents that mapping,
-do not discard the placement: retain the source instance verbatim, or refuse a
-canonical standalone-library write.
+either outline record. Other outline records are dropped when the zone is read,
+so they never prevent that mapping.
 A `point` has `(at X Y)`, `(size LENGTH)`, `(layer LAYER-NAME)`, `uuid`, and
 optional custom properties. In a pre-`20260616` footprint its `at` is in board
 coordinates; conversion to library-frame storage applies the full inverse

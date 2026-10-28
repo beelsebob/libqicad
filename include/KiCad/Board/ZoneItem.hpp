@@ -9,6 +9,7 @@
 #include "KiCad/Nets.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
+#include "KiCad/Geometry/BRep.hpp"
 #include "KiCad/Item.hpp"
 
 namespace kicad::board {
@@ -28,6 +29,7 @@ namespace kicad::board {
     };
 
     enum class PadConnection {
+        ThermalReliefs,  ///< No keyword.
         Yes,
         No,
         ThroughHoleOnly
@@ -35,8 +37,8 @@ namespace kicad::board {
 
     /// `(connect_pads [MODE] [(clearance X)])`
     struct ZoneConnectPads {
-        std::optional<PadConnection> mode;
-        std::optional<double> clearance;
+        PadConnection mode = PadConnection::ThermalReliefs;
+        double clearance = 0.0;
         Extra extra;
 
         friend bool operator==(const ZoneConnectPads&, const ZoneConnectPads&) = default;
@@ -50,9 +52,10 @@ namespace kicad::board {
     };
 
     /// Zone `(fill [yes] [(mode MODE)] TUNING ...)`; tuning members are in `extra`.
+    /// `(mode polygon)` is the default and is not written.
     struct ZoneFill {
-        std::optional<bool> filled;
-        std::optional<ZoneFillMode> mode;
+        bool filled = false;
+        ZoneFillMode mode = ZoneFillMode::Polygon;
         Extra extra;
 
         friend bool operator==(const ZoneFill&, const ZoneFill&) = default;
@@ -65,29 +68,31 @@ namespace kicad::board {
 
     /// `(keepout (tracks RULE) (vias RULE) (copperpour RULE) (pads RULE) (footprints RULE))`
     struct ZoneKeepout {
-        std::optional<KeepoutRule> tracks;
-        std::optional<KeepoutRule> vias;
-        std::optional<KeepoutRule> copperpour;
-        std::optional<KeepoutRule> pads;
-        std::optional<KeepoutRule> footprints;
+        KeepoutRule tracks = KeepoutRule::NotAllowed;
+        KeepoutRule vias = KeepoutRule::NotAllowed;
+        KeepoutRule copperpour = KeepoutRule::NotAllowed;
+        KeepoutRule pads = KeepoutRule::Allowed;
+        KeepoutRule footprints = KeepoutRule::Allowed;
         Extra extra;
 
         friend bool operator==(const ZoneKeepout&, const ZoneKeepout&) = default;
     };
 
-    /// `(polygon (pts ...))`: the authoritative outline.
+    /// `(polygon (pts ...))`: the authoritative outline, as one loop.  Records
+    /// in `pts` other than `xy` and `arc` are dropped when read.
     struct ZonePolygon {
-        std::vector<PathElement> points;
+        geometry::BRep2d shape;
         Extra extra;
 
         friend bool operator==(const ZonePolygon&, const ZonePolygon&) = default;
     };
 
-    /// `(filled_polygon [(layer L)] [(island BOOL)] (pts ...))`: cached fill.
+    /// `(filled_polygon [(layer L)] [(island BOOL)] (pts ...))`: cached fill, as
+    /// one loop.  An empty layer and a false island are not written.
     struct FilledPolygon {
-        std::optional<std::string> layer;
-        std::optional<bool> island;
-        std::vector<PathElement> points;
+        std::string layer;
+        bool island = false;
+        geometry::BRep2d shape;
         Extra extra;
 
         friend bool operator==(const FilledPolygon&, const FilledPolygon&) = default;
@@ -97,7 +102,7 @@ namespace kicad::board {
         std::optional<NetName> net;
         /// Written as `(layer L)` when there is one layer, else `(layers ...)`.
         StringList layers;
-        std::optional<std::string> name;
+        std::string name;  ///< Not written when empty.
         std::optional<Uuid> uuid;
         std::optional<ZoneHatch> hatch;
         std::optional<std::int64_t> priority;

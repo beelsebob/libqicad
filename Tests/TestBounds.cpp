@@ -192,7 +192,7 @@ TEST_CASE("Tracks, vias, targets and zones") {
     CHECK(near(target.boundingBox(environment), -1.1, -1.1, 1.1, 1.1));
 
     kicad::board::ZoneItem zone;
-    zone.polygons.push_back({.points = {Point2d{1.0, 1.0}, Point2d{5.0, 2.0}, Point2d{3.0, 7.0}}});
+    zone.polygons.push_back({.shape = {{{{kicad::geometry::Line2d{{1.0, 1.0}, {5.0, 2.0}}, kicad::geometry::Line2d{{5.0, 2.0}, {3.0, 7.0}}}}}}});
     CHECK(near(zone.boundingBox(environment), 1.0, 1.0, 5.0, 7.0));
 }
 
@@ -607,7 +607,7 @@ TEST_CASE("Turned images and text boxes are hit in their turned box") {
 
 TEST_CASE("Areas are hit inside, and other items in their bounding box") {
     kicad::board::ZoneItem zone;
-    zone.polygons.push_back({.points = {Point2d{0.0, 0.0}, Point2d{4.0, 0.0}, Point2d{0.0, 4.0}}});
+    zone.polygons.push_back({.shape = {{{{kicad::geometry::Line2d{{0.0, 0.0}, {4.0, 0.0}}, kicad::geometry::Line2d{{4.0, 0.0}, {0.0, 4.0}}}}}}});
     CHECK(zone.hitTest(environment, {1.0, 1.0}));
     CHECK(!zone.hitTest(environment, {3.0, 3.0}));
 

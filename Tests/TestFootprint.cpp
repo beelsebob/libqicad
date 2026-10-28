@@ -343,9 +343,10 @@ TEST_CASE("footprint: legacy placement and net references without a board") {
     const auto boxedLenient = kicad::Footprint::parse(footprint(boxed, "20250101"), lenientRead);
     REQUIRE(!boxedLenient);
     CHECK(boxedLenient.error().code == ErrorCode::ConversionRefused);
-    // So is a zone with an unknown outline record.
+    // A zone's unknown outline record is dropped, so it does not stop the zone
+    // being mapped.
     const std::string oddZone = R"((at 5 5 90) (zone (layer "F.Cu") (polygon (pts (xy 0 0) (bezier (xy 1 1))))))";
-    expectError(footprint(oddZone, "20250101"), ErrorCode::ConversionRefused, "legacy frame");
+    REQUIRE_OK(kicad::Footprint::parse(footprint(oddZone, "20250101")));
     // Under an identity placement the frames coincide, so both are read.
     REQUIRE_OK(kicad::Footprint::parse(footprint(R"((at 0 0) (fp_text_box "t" (start 0 0) (end 1 1)))", "20250101")));
 
@@ -454,7 +455,10 @@ TEST_CASE("footprint: cached fills map arc records too") {
                                                         "20250101"));
     REQUIRE_OK(file);
     const auto zone = all_of<kicad::board::ZoneItem>(file->items()).at(0);
-    CHECK((kicad::get<kicad::PathArc>(zone.filledPolygons.at(0).points.at(1)) == kicad::PathArc{{0, -1}, {1, 0}, {0, 1}}));
+    const auto& arc = kicad::get<kicad::geometry::Arc2d>(zone.filledPolygons.at(0).shape.loops.at(0).edges.at(0));
+    CHECK(((arc.startPoint() - kicad::Point2d{0, -1}).magnitude() < 1e-9));
+    CHECK(((arc.midPoint() - kicad::Point2d{1, 0}).magnitude() < 1e-9));
+    CHECK(((arc.endPoint() - kicad::Point2d{0, 1}).magnitude() < 1e-9));
     // Written in the footprint's own frame: a footprint file has no placement.
     const auto text = file->serialize(keepInstance);
     REQUIRE_OK(text);

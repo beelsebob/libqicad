@@ -33,8 +33,7 @@ namespace kicad::board {
         std::optional<std::string> sheetfile;
         /// Set when the footprint was read in the legacy `at` frame with children
         /// that cannot be mapped into its own frame (text boxes, whose legacy frame
-        /// is not specified, and zones with an outline record other than `xy` or
-        /// `arc`): those are kept as read, expressed under this placement.  The
+        /// is not specified): those are kept as read, expressed under this placement.  The
         /// footprint can then only be written with this same placement, not
         /// moved.
         std::optional<FootprintTransform> unresolvedFrame;

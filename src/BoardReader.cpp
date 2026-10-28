@@ -743,20 +743,23 @@ namespace kicad::detail::pcb {
             board::ZoneConnectPads cp;
             std::size_t first = 0;
             if (!l.args.empty() && l.args[0].isAtom()) {
-                cp.mode = keyword<board::PadConnection>(
+                const auto mode = keyword<board::PadConnection>(
                     c, l.args[0], path,
                     {{"yes", board::PadConnection::Yes}, {"no", board::PadConnection::No}, {"thru_hole_only", board::PadConnection::ThroughHoleOnly}});
-                if (!cp.mode) {
+                if (!mode) {
                     return std::nullopt;
                 }
+                cp.mode = *mode;
                 first = 1;
             }
+            std::optional<double> clearance;
             Members m(c, l, path);
-            m.number("clearance", cp.clearance);
+            m.number("clearance", clearance);
             m.run(first, cp.extra);
             if (!m.valid()) {
                 return std::nullopt;
             }
+            cp.clearance = clearance.value_or(0.0);
             return cp;
         }
 
@@ -775,12 +778,15 @@ namespace kicad::detail::pcb {
                                     std::to_string(c.version));
                     return false;
                 }
-                f.mode = keyword<board::ZoneFillMode>(c, mode.args[0], at,
-                                                      {{"segment", board::ZoneFillMode::Segment},
-                                                       {"polygon", board::ZoneFillMode::Polygon},
-                                                       {"hatch", board::ZoneFillMode::Hatch},
-                                                       {"thieving", board::ZoneFillMode::Thieving}});
-                return f.mode.has_value();
+                const auto v = keyword<board::ZoneFillMode>(c, mode.args[0], at,
+                                                            {{"segment", board::ZoneFillMode::Segment},
+                                                             {"polygon", board::ZoneFillMode::Polygon},
+                                                             {"hatch", board::ZoneFillMode::Hatch},
+                                                             {"thieving", board::ZoneFillMode::Thieving}});
+                if (v) {
+                    f.mode = *v;
+                }
+                return v.has_value();
             });
             m.run(0, f.extra);
             if (!m.valid()) {
@@ -792,14 +798,17 @@ namespace kicad::detail::pcb {
         std::optional<board::ZoneKeepout> keepout(Ctx& c, const List& l, const std::string& path) {
             board::ZoneKeepout k;
             Members m(c, l, path);
-            const auto rule = [&](std::string name, std::optional<board::KeepoutRule>& out) {
+            const auto rule = [&](std::string name, board::KeepoutRule& out) {
                 m.on(std::move(name), [&c, &out](const List& r, const std::string& at) {
                     if (!arity(c, r, at, 1, 1)) {
                         return false;
                     }
-                    out = keyword<board::KeepoutRule>(c, r.args[0], at,
-                                                      {{"allowed", board::KeepoutRule::Allowed}, {"not_allowed", board::KeepoutRule::NotAllowed}});
-                    return out.has_value();
+                    const auto v = keyword<board::KeepoutRule>(c, r.args[0], at,
+                                                               {{"allowed", board::KeepoutRule::Allowed}, {"not_allowed", board::KeepoutRule::NotAllowed}});
+                    if (v) {
+                        out = *v;
+                    }
+                    return v.has_value();
                 });
             };
             rule("tracks", k.tracks);
@@ -820,7 +829,7 @@ namespace kicad::detail::pcb {
             m.on("pts", [&](const List& p, const std::string& at) {
                 auto v = points(c, p, at);
                 if (v) {
-                    polygon.points = std::move(*v);
+                    polygon.shape = geometry::BRep2d{{detail::pathLoop(*v)}};
                 }
                 return v.has_value();
             });
@@ -835,12 +844,14 @@ namespace kicad::detail::pcb {
         std::optional<board::FilledPolygon> filledPolygon(Ctx& c, const List& l, const std::string& path) {
             board::FilledPolygon polygon;
             Members m(c, l, path);
-            m.string("layer", polygon.layer);
-            m.boolean("island", polygon.island, /*legacy=*/false);
+            std::optional<std::string> layer;
+            std::optional<bool> island;
+            m.string("layer", layer);
+            m.boolean("island", island, /*legacy=*/false);
             m.on("pts", [&](const List& p, const std::string& at) {
                 auto v = points(c, p, at);
                 if (v) {
-                    polygon.points = std::move(*v);
+                    polygon.shape = geometry::BRep2d{{detail::pathLoop(*v)}};
                 }
                 return v.has_value();
             });
@@ -849,6 +860,8 @@ namespace kicad::detail::pcb {
             if (!m.valid()) {
                 return std::nullopt;
             }
+            polygon.layer = std::move(layer).value_or(std::string{});
+            polygon.island = island.value_or(false);
             return polygon;
         }
 
@@ -867,7 +880,8 @@ namespace kicad::detail::pcb {
                 return v.has_value();
             });
             m.strings("layers", z.layers);
-            m.string("name", z.name);
+            std::optional<std::string> name;
+            m.string("name", name);
             m.uuid(z.uuid);
             m.on("hatch", [&](const List& h, const std::string& at) {
                 if (!arity(c, h, at, 2, 2)) {
@@ -926,6 +940,7 @@ namespace kicad::detail::pcb {
             if (!m.valid()) {
                 return std::nullopt;
             }
+            z.name = std::move(name).value_or(std::string{});
             return z;
         }
 
@@ -2862,8 +2877,7 @@ namespace kicad::detail::pcb {
         /// How a footprint's placement was read.
         struct Placed {
             /// Children that cannot be mapped (text boxes, whose legacy frame is
-            /// unspecified, and zones with an outline record other than `xy` or
-            /// `arc`) are kept as read, under this placement.
+            /// unspecified) are kept as read, under this placement.
             std::optional<board::FootprintTransform> unresolvedFrame;
         };
 
@@ -2906,24 +2920,16 @@ namespace kicad::detail::pcb {
                     }
                 }
                 // Footprint zone outlines are in board coordinates: map every point
-                // into the footprint frame with the full inverse placement.  A zone
-                // with another outline record stays as read.
+                // into the footprint frame with the full inverse placement.  Other
+                // outline records are dropped when the zone is read.
                 if (l.head == "zone" && !identity) {
                     std::vector<List*> points;
-                    bool mappable = true;
                     for (List* outline : zoneOutlines(l)) {
                         for (auto& e : outline->args) {
-                            const auto record = outlinePoints(e);
-                            if (!record) {
-                                mappable = false;
-                                break;
+                            if (const auto record = outlinePoints(e)) {
+                                points.insert(points.end(), record->begin(), record->end());
                             }
-                            points.insert(points.end(), record->begin(), record->end());
                         }
-                    }
-                    if (!mappable) {
-                        out.unresolvedFrame = t;
-                        continue;
                     }
                     for (List* xy : points) {
                         const auto p = point(c, *xy, path + "/zone/" + xy->head);

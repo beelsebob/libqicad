@@ -106,4 +106,14 @@ namespace kicad::detail {
         return out;
     }
 
+    /// The `pts` list drawing every loop of `shape` in turn (see loopPath()).
+    inline std::vector<PathElement> shapePath(const geometry::BRep2d& shape) {
+        std::vector<PathElement> out;
+        for (const auto& loop : shape.loops) {
+            const auto drawn = loopPath(loop);
+            out.insert(out.end(), drawn.begin(), drawn.end());
+        }
+        return out;
+    }
+
 }  // namespace kicad::detail
