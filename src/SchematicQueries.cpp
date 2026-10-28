@@ -6,7 +6,6 @@
 #include <variant>
 #include <vector>
 
-#include "KiCad/Environment.hpp"
 #include "KiCad/Indirect.hpp"
 #include "KiCad/Nets.hpp"
 #include "KiCad/Schematic.hpp"

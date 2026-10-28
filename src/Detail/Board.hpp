@@ -12,7 +12,6 @@
 #include "Detail/SExpressionBind.hpp"
 #include "KiCad/Board.hpp"
 #include "KiCad/Common.hpp"
-#include "KiCad/Footprint.hpp"
 
 namespace kicad::detail::pcb {
 

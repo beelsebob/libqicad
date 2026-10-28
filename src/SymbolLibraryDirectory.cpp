@@ -21,7 +21,6 @@
 #include "Detail/SymbolLibraryMember.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Indirect.hpp"
-#include "KiCad/Schematic.hpp"
 #include "KiCad/Symbol.hpp"
 #include "KiCad/SymbolLibrary.hpp"
 #include "KiCad/SymbolLibrary/Entry.hpp"

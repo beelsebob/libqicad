@@ -8,7 +8,6 @@
 #include "KiCad/Board.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/CustomRules.hpp"
-#include "KiCad/Footprint.hpp"
 #include "KiCad/Schematic.hpp"
 #include "KiCad/SymbolLibrary.hpp"
 #include "KiCad/Worksheet.hpp"

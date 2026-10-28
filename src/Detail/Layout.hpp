@@ -30,7 +30,6 @@
 #include "Detail/Files.hpp"
 #include "Detail/SExpression.hpp"
 #include "KiCad/Common.hpp"
-#include "KiCad/Json.hpp"
 
 namespace kicad::detail::layout {
 
