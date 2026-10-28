@@ -1487,7 +1487,7 @@ namespace {
     }
 
     void showZone(Printer& p, const kicad::board::ZoneItem& z) {
-        p.section(std::format("Zone {}", z.name ? fmt(*z.name) : "(unnamed)"), [&] {
+        p.section(std::format("Zone {}", !z.name.empty() ? fmt(z.name) : "(unnamed)"), [&] {
             p.field("net", z.net);
             p.field("layers", z.layers);
             p.field("uuid", z.uuid);
@@ -1497,20 +1497,19 @@ namespace {
             }
             p.field("priority", z.priority);
             if (z.connectPads) {
-                static constexpr std::array<std::string_view, 3> modes = {"yes", "no", "thru_hole_only"};
-                p.line(std::format("connect_pads: {}{}", z.connectPads->mode ? nameOf(modes, *z.connectPads->mode) : "(default)",
-                                   z.connectPads->clearance ? std::format(" clearance {} mm", fmt(*z.connectPads->clearance)) : ""));
+                static constexpr std::array<std::string_view, 4> modes = {"thermal_reliefs", "yes", "no", "thru_hole_only"};
+                p.line(std::format("connect_pads: {} clearance {} mm", nameOf(modes, z.connectPads->mode), fmt(z.connectPads->clearance)));
                 showVerbatim(p, z.connectPads->extra);
             }
             p.field("min_thickness", z.minThickness, "mm");
             if (z.fill) {
                 static constexpr std::array<std::string_view, 4> modes = {"segment", "polygon", "hatch", "thieving"};
-                p.line(std::format("fill: {}{}", z.fill->filled ? fmt(*z.fill->filled) : "-", z.fill->mode ? " mode " + nameOf(modes, *z.fill->mode) : ""));
+                p.line(std::format("fill: {} mode {}", fmt(z.fill->filled), nameOf(modes, z.fill->mode)));
                 showVerbatim(p, z.fill->extra);
             }
             if (z.keepout) {
-                const auto rule = [](const std::optional<kicad::board::KeepoutRule>& r) {
-                    return r ? (*r == kicad::board::KeepoutRule::Allowed ? "allowed" : "not allowed") : "-";
+                const auto rule = [](kicad::board::KeepoutRule r) {
+                    return r == kicad::board::KeepoutRule::Allowed ? "allowed" : "not allowed";
                 };
                 p.line(std::format("keepout: tracks {}, vias {}, pads {}, copperpour {}, footprints {}", rule(z.keepout->tracks), rule(z.keepout->vias),
                                    rule(z.keepout->pads), rule(z.keepout->copperpour), rule(z.keepout->footprints)));
@@ -1518,10 +1517,13 @@ namespace {
             }
             p.field("locked", z.locked);
             for (const auto& polygon : z.polygons) {
-                p.line(std::format("outline ({} points): {}", polygon.points.size(), fmt(polygon.points)));
+                for (const auto& loop : polygon.shape.loops) {
+                    p.line(std::format("outline ({} edges): {}", loop.edges.size(), fmt(loop.edges)));
+                }
             }
             for (const auto& polygon : z.filledPolygons) {
-                p.line(std::format("cached fill{} ({} points)", polygon.layer ? " on " + fmt(*polygon.layer) : "", polygon.points.size()));
+                const std::size_t edges = polygon.shape.loops.empty() ? 0 : polygon.shape.loops.front().edges.size();
+                p.line(std::format("cached fill{} ({} edges)", !polygon.layer.empty() ? " on " + fmt(polygon.layer) : "", edges));
             }
             showVerbatim(p, z.extra);
         });

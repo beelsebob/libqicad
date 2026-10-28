@@ -215,10 +215,10 @@ TEST_CASE("board: full fixture parses with typed values") {
     REQUIRE(zones.size() == 2U);
     CHECK_EQ(zones[0].layers.size(), 2U);
     CHECK(zones[0].hatch->style == kicad::board::HatchStyle::Edge);
-    CHECK(*zones[0].fill->filled);
+    CHECK(zones[0].fill->filled);
     CHECK(zones[0].fill->mode == kicad::board::ZoneFillMode::Hatch);
     CHECK_EQ(zones[0].fill->extra.size(), 2U);  // tuning members kept
-    CHECK_EQ(zones[0].filledPolygons.at(0).points.size(), 3U);
+    CHECK_EQ(zones[0].filledPolygons.at(0).shape.loops.at(0).edges.size(), 2U);
     CHECK(zones[1].keepout->tracks == kicad::board::KeepoutRule::NotAllowed);
     CHECK(zones[1].keepout->pads == kicad::board::KeepoutRule::Allowed);
     CHECK(zones[1].connectPads->mode == kicad::board::PadConnection::ThroughHoleOnly);
@@ -501,11 +501,10 @@ TEST_CASE("board: a 2022 board is converted to the current format") {
     CHECK((kicad::get<kicad::geometry::Line2d>(all_of<kicad::board::ShapeItem>(footprint.footprint.items).at(0).shape).start == kicad::Point2d{-1, 0}));
     // A footprint zone is mapped from board coordinates into the footprint frame.
     const auto footprintZone = all_of<kicad::board::ZoneItem>(footprint.footprint.items).at(0);
-    const auto& outline = footprintZone.polygons.at(0).points;
-    REQUIRE(outline.size() == 3U);
-    CHECK((kicad::get<kicad::Point2d>(outline[0]) == kicad::Point2d{0, 0}));
-    CHECK((kicad::get<kicad::Point2d>(outline[1]) == kicad::Point2d{-2, 0}));
-    CHECK((kicad::get<kicad::Point2d>(outline[2]) == kicad::Point2d{-2, -1}));
+    const auto& outline = footprintZone.polygons.at(0).shape.loops.at(0).edges;
+    REQUIRE(outline.size() == 2U);
+    CHECK((kicad::get<kicad::geometry::Line2d>(outline[0]) == kicad::geometry::Line2d{{0, 0}, {-2, 0}}));
+    CHECK((kicad::get<kicad::geometry::Line2d>(outline[1]) == kicad::geometry::Line2d{{-2, 0}, {-2, -1}}));
     CHECK_EQ(footprintZone.net->name, std::string("GND"));  // (net 1) resolved
 
     const auto pad = all_of<kicad::board::Pad>(footprint.footprint.items).at(0);
@@ -1017,22 +1016,18 @@ TEST_CASE("board: legacy zone outlines with arcs, and unknown outline records") 
     const auto zones = all_of<kicad::board::ZoneItem>(footprint.footprint.items);
     REQUIRE(zones.size() == 2U);
     // Every point of an arc record gets the full inverse transform...
-    CHECK((kicad::get<kicad::Point2d>(zones[0].polygons[0].points[0]) == kicad::Point2d{0, -1}));
-    CHECK((kicad::get<kicad::PathArc>(zones[0].polygons[0].points[1]) == kicad::PathArc{{0, -1}, {1, -2}, {2, 0}}));
-    // ...but an unknown record keeps its zone as read, under the placement.
-    CHECK((kicad::get<kicad::Point2d>(zones[1].polygons[0].points[0]) == kicad::Point2d{6, 5}));
-    REQUIRE(footprint.unresolvedFrame.has_value());
-    // Written with that placement, both come back as read.
+    const auto& arc = kicad::get<kicad::geometry::Arc2d>(zones[0].polygons[0].shape.loops.at(0).edges.at(0));
+    CHECK(((arc.startPoint() - kicad::Point2d{0, -1}).magnitude() < 1e-9));
+    CHECK(((arc.endPoint() - kicad::Point2d{2, 0}).magnitude() < 1e-9));
+    // ...and an unknown record is dropped, so it holds nothing in the legacy frame.
+    CHECK(zones[1].polygons[0].shape.loops.at(0).edges.empty());
+    CHECK(!footprint.unresolvedFrame.has_value());
+    // Written with that placement, the arc comes back to its ends as read.
     const auto out = b->serialize();
     REQUIRE_OK(out);
-    CHECK(test::flat(*out).find("(xy 6 5) (arc (start 6 5) (mid 7 6) (end 5 7))") != std::string::npos);
-    CHECK(test::flat(*out).find("(xy 6 5) (bezier (xy 1 1))") != std::string::npos);
-    // Moved, the unknown record cannot follow.
-    kicad::Board moved{*b};
-    auto rotated = kicad::get<kicad::board::FootprintInstanceItem>(moved.items().at(0));
-    rotated.transform->rotate = kicad::Angled::degrees(0.0);
-    REQUIRE_OK(moved.transaction("Edit", [&](auto& m) { return m.replaceItem(moved.itemIds().at(0), rotated); }));
-    REQUIRE(!moved.serialize());
+    CHECK(test::flat(*out).find("(arc (start 6 5) (mid") != std::string::npos);
+    CHECK(test::flat(*out).find("(end 5 7))") != std::string::npos);
+    CHECK(test::flat(*out).find("bezier") == std::string::npos);
 }
 
 TEST_CASE("board: image scales from 20260623") {
@@ -1229,10 +1224,9 @@ TEST_CASE("board: unknown forms and members are preserved") {
     CHECK_EQ(kicad::get<kicad::Unrecognized>(line.extra[0]).name(), std::string("future_member"));
     const auto zone = all_of<kicad::board::ZoneItem>(b->items()).at(0);
     CHECK_EQ(zone.extra.size(), 1U);  // fill_segments
-    // An arc record is typed; an unknown outline record stays in place inside pts.
-    REQUIRE(zone.polygons.at(0).points.size() == 3U);
-    CHECK(kicad::holdsAlternative<kicad::PathArc>(zone.polygons[0].points[1]));
-    CHECK_EQ(kicad::get<kicad::Unrecognized>(zone.polygons[0].points[2]).name(), std::string("spline"));
+    // An arc record is typed; an unknown outline record is dropped.
+    REQUIRE(zone.polygons.at(0).shape.loops.at(0).edges.size() == 1U);
+    CHECK(kicad::holdsAlternative<kicad::geometry::Arc2d>(zone.polygons[0].shape.loops[0].edges[0]));
     CHECK_EQ(all_of<kicad::board::DimensionItem>(b->items()).size(), 1U);
 
     const auto out = b->serialize();

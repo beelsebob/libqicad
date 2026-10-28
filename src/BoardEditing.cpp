@@ -169,6 +169,23 @@ namespace kicad {
             return {flip.point(arc.center), arc.radii, flip.angle(arc.rotation), Angled::degrees(-arc.end().degrees()), arc.sweep};
         }
 
+        void flipShape(geometry::BRep2d& shape, const Flip& flip) {
+            for (auto& loop : shape.loops) {
+                for (auto& edge : loop.edges) {
+                    kicad::visit(
+                        [&](auto& e) {
+                            using E = std::decay_t<decltype(e)>;
+                            if constexpr (std::is_same_v<E, geometry::Arc2d> || std::is_same_v<E, geometry::EllipseArc2d>) {
+                                e = flipped(e, flip);
+                            } else {
+                                e = e.transformed(flip.matrix);
+                            }
+                        },
+                        edge);
+                }
+            }
+        }
+
         void flipItem(board::ShapeItem& g, const Flip& flip) {
             // A square-cornered rectangle stays axis-aligned only across a
             // horizontal or vertical axis; across any other it becomes a polygon.
@@ -190,20 +207,7 @@ namespace kicad {
                     } else if constexpr (std::is_same_v<T, geometry::Arc2d> || std::is_same_v<T, geometry::EllipseArc2d>) {
                         shape = flipped(shape, flip);
                     } else if constexpr (std::is_same_v<T, geometry::BRep2d>) {
-                        for (auto& loop : shape.loops) {
-                            for (auto& edge : loop.edges) {
-                                kicad::visit(
-                                    [&](auto& e) {
-                                        using E = std::decay_t<decltype(e)>;
-                                        if constexpr (std::is_same_v<E, geometry::Arc2d> || std::is_same_v<E, geometry::EllipseArc2d>) {
-                                            e = flipped(e, flip);
-                                        } else {
-                                            e = e.transformed(flip.matrix);
-                                        }
-                                    },
-                                    edge);
-                            }
-                        }
+                        flipShape(shape, flip);
                     } else if constexpr (std::is_same_v<T, geometry::Bezier2d>) {
                         shape = shape.transformed(flip.matrix);
                     } else {
@@ -282,11 +286,13 @@ namespace kicad {
         void flipItem(board::ZoneItem& z, const Flip& flip) {
             flip.layers(z.layers);
             for (auto& polygon : z.polygons) {
-                flip.points(polygon.points);
+                flipShape(polygon.shape, flip);
             }
             for (auto& polygon : z.filledPolygons) {
-                flip.points(polygon.points);
-                flip.layer(polygon.layer);
+                flipShape(polygon.shape, flip);
+                if (!polygon.layer.empty()) {
+                    polygon.layer = flip.layer(polygon.layer);
+                }
             }
         }
 

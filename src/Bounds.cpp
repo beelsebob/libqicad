@@ -561,6 +561,10 @@ namespace kicad {
                         },
                         edge);
                 }
+                // A loop left open is closed back to its start.
+                if (!loop.edges.empty() && !loop.closed()) {
+                    corners.push_back(geometry::BRep2d::endPoint(loop.edges.back()));
+                }
                 for (std::size_t i = 0, j = corners.size() - 1; i < corners.size(); j = i++) {
                     const Point2d& a = corners[i];
                     const Point2d& b = corners[j];
@@ -903,7 +907,9 @@ namespace kicad {
     Result<Box2d> board::ZoneItem::boundingBox(const Environment&) const {
         Bounds bounds;
         for (const auto& polygon : polygons) {
-            addPath(bounds, polygon.points);
+            if (std::ranges::any_of(polygon.shape.loops, [](const auto& loop) { return !loop.edges.empty(); })) {
+                bounds.add(polygon.shape.boundingBox());
+            }
         }
         return bounds.box();
     }
@@ -1148,7 +1154,7 @@ namespace kicad {
     bool board::ReferencePointItem::hitTest(const Environment& environment, const Point2d& point) const { return inBoundingBox(*this, environment, point); }
 
     bool board::ZoneItem::hitTest(const Environment&, const Point2d& point) const {
-        return std::ranges::any_of(polygons, [&](const auto& polygon) { return insidePath(point, polygon.points) || nearPath(point, polygon.points, 0.0, true); });
+        return std::ranges::any_of(polygons, [&](const auto& polygon) { return insideEdges(point, polygon.shape) || nearEdges(point, polygon.shape, 0.0, true); });
     }
 
     bool board::Pad::hitTest(const Environment& environment, const Point2d& point) const {

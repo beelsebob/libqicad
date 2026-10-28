@@ -110,12 +110,7 @@ namespace kicad::detail::pcb {
                             l.add(pointForm("mid", points.mid));
                             l.add(pointForm("end", points.end));
                         } else if constexpr (std::is_same_v<T, geometry::BRep2d>) {
-                            std::vector<PathElement> path;
-                            for (const auto& loop : shape.loops) {
-                                const auto drawn = detail::loopPath(loop);
-                                path.insert(path.end(), drawn.begin(), drawn.end());
-                            }
-                            l.add(points(path));
+                            l.add(points(shapePath(shape)));
                         } else if constexpr (std::is_same_v<T, geometry::Bezier2d>) {
                             l.add(points({shape.start, shape.control1, shape.control2, shape.end}));
                         } else {
@@ -338,7 +333,9 @@ namespace kicad::detail::pcb {
                     }
                 }
                 uuid(l, z.uuid);
-                optString(l, "name", z.name);
+                if (!z.name.empty()) {
+                    l.add(stringForm("name", z.name));
+                }
                 if (z.hatch) {
                     static constexpr std::array<std::string_view, 3> styles = {"none", "edge", "full"};
                     List h("hatch");
@@ -348,10 +345,10 @@ namespace kicad::detail::pcb {
                 }
                 optInteger(l, "priority", z.priority);
                 if (z.connectPads) {
-                    static constexpr std::array<std::string_view, 3> modes = {"yes", "no", "thru_hole_only"};
+                    static constexpr std::array<std::string_view, 4> modes = {"", "yes", "no", "thru_hole_only"};
                     List cp("connect_pads");
-                    if (z.connectPads->mode) {
-                        cp.symbol(pick(modes, *z.connectPads->mode));
+                    if (z.connectPads->mode != board::PadConnection::ThermalReliefs) {
+                        cp.symbol(pick(modes, z.connectPads->mode));
                     }
                     optNumber(cp, "clearance", z.connectPads->clearance);
                     extra(cp, z.connectPads->extra);
@@ -360,12 +357,10 @@ namespace kicad::detail::pcb {
                 optNumber(l, "min_thickness", z.minThickness);
                 if (z.keepout) {
                     List k("keepout");
-                    const auto rule = [&k](std::string name, const std::optional<board::KeepoutRule>& r) {
-                        if (r) {
-                            List entry(std::move(name));
-                            entry.symbol(*r == board::KeepoutRule::Allowed ? "allowed" : "not_allowed");
-                            k.add(std::move(entry));
-                        }
+                    const auto rule = [&k](std::string name, board::KeepoutRule r) {
+                        List entry(std::move(name));
+                        entry.symbol(r == board::KeepoutRule::Allowed ? "allowed" : "not_allowed");
+                        k.add(std::move(entry));
                     };
                     rule("tracks", z.keepout->tracks);
                     rule("vias", z.keepout->vias);
@@ -379,11 +374,11 @@ namespace kicad::detail::pcb {
                     static constexpr std::array<std::string_view, 4> modes = {"segment", "polygon", "hatch", "thieving"};
                     List f("fill");
                     if (z.fill->filled) {
-                        f.symbol(*z.fill->filled ? "yes" : "no");
+                        f.symbol("yes");
                     }
-                    if (z.fill->mode) {
+                    if (z.fill->mode != board::ZoneFillMode::Polygon) {
                         List mode("mode");
-                        mode.symbol(pick(modes, *z.fill->mode));
+                        mode.symbol(pick(modes, z.fill->mode));
                         f.add(std::move(mode));
                     }
                     extra(f, z.fill->extra);
@@ -392,15 +387,19 @@ namespace kicad::detail::pcb {
                 optBool(l, "locked", z.locked);
                 for (const auto& polygon : z.polygons) {
                     List pl("polygon");
-                    pl.add(points(polygon.points));
+                    pl.add(points(shapePath(polygon.shape)));
                     extra(pl, polygon.extra);
                     l.add(std::move(pl));
                 }
                 for (const auto& polygon : z.filledPolygons) {
                     List pl("filled_polygon");
-                    optString(pl, "layer", polygon.layer);
-                    optBool(pl, "island", polygon.island);
-                    pl.add(points(polygon.points));
+                    if (!polygon.layer.empty()) {
+                        pl.add(stringForm("layer", polygon.layer));
+                    }
+                    if (polygon.island) {
+                        optBool(pl, "island", true);
+                    }
+                    pl.add(points(shapePath(polygon.shape)));
                     extra(pl, polygon.extra);
                     l.add(std::move(pl));
                 }
@@ -523,21 +522,17 @@ namespace kicad::detail::pcb {
                     const Point2d turned = rotate(p, Point2d{}, t.rotate);
                     return Point2d{turned.x() + t.translate.x(), turned.y() + t.translate.y()};
                 };
-                // An outline record other than `xy` or `arc` cannot be mapped: such a
-                // zone is held in the legacy frame when the footprint was read so.
-                const auto mappable = [](const std::vector<PathElement>& points) {
-                    return std::ranges::none_of(points, [](const PathElement& e) {
-                        const auto* n = kicad::getIf<Unrecognized>(&e);
-                        return n != nullptr && nodeOf(*n).isList();
-                    });
-                };
-                const auto toBoard = [&](std::vector<PathElement>& points) {
-                    for (auto& e : points) {
-                        if (auto* p = kicad::getIf<Point2d>(&e)) {
-                            *p = boardPoint(*p);
-                        } else if (auto* arc = kicad::getIf<PathArc>(&e)) {
-                            *arc = PathArc{boardPoint(arc->start), boardPoint(arc->mid), boardPoint(arc->end)};
+                const auto toBoard = [&](geometry::BRep2d& shape) {
+                    for (auto& loop : shape.loops) {
+                        std::vector<PathElement> points = detail::loopPath(loop);
+                        for (auto& e : points) {
+                            if (auto* p = kicad::getIf<Point2d>(&e)) {
+                                *p = boardPoint(*p);
+                            } else if (auto* arc = kicad::getIf<PathArc>(&e)) {
+                                *arc = PathArc{boardPoint(arc->start), boardPoint(arc->mid), boardPoint(arc->end)};
+                            }
                         }
+                        loop = detail::pathLoop(points);
                     }
                 };
                 const auto absolute = [&](board::TextAttributes& a) {
@@ -552,21 +547,11 @@ namespace kicad::detail::pcb {
                     } else if (auto* property = kicad::getIf<board::FootprintProperty>(&item)) {
                         absolute(property->attributes);
                     } else if (auto* zone = kicad::getIf<board::ZoneItem>(&item)) {
-                        const bool allMappable = std::ranges::all_of(zone->polygons, [&](const board::ZonePolygon& p) { return mappable(p.points); }) &&
-                                                 std::ranges::all_of(zone->filledPolygons, [&](const board::FilledPolygon& p) { return mappable(p.points); });
-                        if (!allMappable) {
-                            if (!keptFrame) {
-                                fail(ErrorCode::ConversionRefused, what +
-                                                                       " has a zone outline record other than xy or arc, which cannot be moved to "
-                                                                       "board coordinates");
-                            }
-                            continue;  // held in the legacy frame
-                        }
                         for (auto& polygon : zone->polygons) {
-                            toBoard(polygon.points);
+                            toBoard(polygon.shape);
                         }
                         for (auto& polygon : zone->filledPolygons) {
-                            toBoard(polygon.points);
+                            toBoard(polygon.shape);
                         }
                     } else if (auto* point = kicad::getIf<board::ReferencePointItem>(&item)) {
                         const Point2d turned = rotate(point->at, Point2d{}, t.rotate);
