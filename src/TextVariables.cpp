@@ -1,4 +1,7 @@
 #include "KiCad/Board.hpp"
+#include "KiCad/Board/BoardMetadata.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/Drawing.hpp"
 #include "KiCad/Environment.hpp"
 #include "KiCad/Project.hpp"
 #include "KiCad/Schematic.hpp"

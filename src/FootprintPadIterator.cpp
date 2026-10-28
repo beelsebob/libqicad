@@ -1,10 +1,11 @@
+#include "KiCad/Board.hpp"
+#include "KiCad/Board/FootprintInstanceItem.hpp"
+#include "KiCad/Footprint.hpp"
 #include "KiCad/FootprintPadIterator.hpp"
 
 #include <iterator>
 #include <vector>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/Footprint.hpp"
 
 namespace kicad {
 

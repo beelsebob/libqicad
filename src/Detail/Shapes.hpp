@@ -64,9 +64,9 @@ namespace kicad::detail {
             last = next;
         };
         for (const auto& element : path) {
-            if (const auto* point = std::get_if<Point2d>(&element)) {
+            if (const auto* point = kicad::getIf<Point2d>(&element)) {
                 lineTo(*point);
-            } else if (const auto* arc = std::get_if<PathArc>(&element)) {
+            } else if (const auto* arc = kicad::getIf<PathArc>(&element)) {
                 if (last && *last != arc->start) {
                     lineTo(arc->start);
                 }
@@ -89,7 +89,7 @@ namespace kicad::detail {
         std::vector<PathElement> out;
         std::optional<Point2d> last;
         for (const auto& edge : loop.edges) {
-            if (const auto* arc = std::get_if<geometry::Arc2d>(&edge)) {
+            if (const auto* arc = kicad::getIf<geometry::Arc2d>(&edge)) {
                 const PathArc points = arcPoints(*arc);
                 out.emplace_back(points);
                 last = points.end;

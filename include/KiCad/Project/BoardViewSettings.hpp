@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "KiCad/Common.hpp"
+#include "KiCad/Json.hpp"
 
 namespace kicad::project {
 

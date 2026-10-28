@@ -20,7 +20,23 @@
 #include "Detail/SymbolLibraryMember.hpp"
 #include "Detail/Unrecognized.hpp"
 #include "Detail/Writer.hpp"
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Board.hpp"
+#include "KiCad/Board/FootprintInstanceItem.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/CustomRules.hpp"
+#include "KiCad/Document.hpp"
+#include "KiCad/Environment.hpp"
+#include "KiCad/Footprint.hpp"
+#include "KiCad/Indirect.hpp"
+#include "KiCad/Json.hpp"
+#include "KiCad/LocalState.hpp"
+#include "KiCad/Project.hpp"
+#include "KiCad/Project/ComponentClassSettings.hpp"
+#include "KiCad/Project/NetSettings.hpp"
+#include "KiCad/Schematic.hpp"
+#include "KiCad/Symbol.hpp"
+#include "KiCad/SymbolLibrary.hpp"
+#include "KiCad/Unrecognized.hpp"
 
 namespace kicad {
 
@@ -471,7 +487,7 @@ namespace kicad {
             }
             std::size_t index = 0;
             for (const auto& item : board.items()) {
-                if (const auto* f = std::get_if<board::FootprintInstanceItem>(&item)) {
+                if (const auto* f = kicad::getIf<board::FootprintInstanceItem>(&item)) {
                     if (f->footprint.version && *f->footprint.version > board::versions::current) {
                         return std::unexpected(newer(*f->footprint.version, "kicad_pcb/footprint[" + std::to_string(index) + "]/version"));
                     }
@@ -913,7 +929,7 @@ namespace kicad {
 
     const Symbol* SymbolLibrary::find(std::string_view name) const {
         for (const auto& entry : symbols()) {
-            if (const auto* s = std::get_if<Symbol>(&entry); s && s->libraryId() == name) {
+            if (const auto* s = kicad::getIf<Symbol>(&entry); s && s->libraryId() == name) {
                 return s;
             }
         }

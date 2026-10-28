@@ -7,7 +7,10 @@
 #include <string_view>
 #include <system_error>
 
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/DatabaseLibrary.hpp"
+#include "KiCad/DatabaseLibrary/Connection.hpp"
+#include "KiCad/DatabaseLibrary/TableMapping.hpp"
 #include "TestFramework.hpp"
 
 namespace {

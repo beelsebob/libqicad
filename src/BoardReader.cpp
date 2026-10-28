@@ -20,6 +20,36 @@
 #include "Detail/SExpressionBind.hpp"
 #include "Detail/Unrecognized.hpp"
 #include "KiCad/Board.hpp"
+#include "KiCad/Board/BarcodeItem.hpp"
+#include "KiCad/Board/BoardMetadata.hpp"
+#include "KiCad/Board/ConstraintItem.hpp"
+#include "KiCad/Board/DimensionItem.hpp"
+#include "KiCad/Board/DrillItems.hpp"
+#include "KiCad/Board/Footprint.hpp"
+#include "KiCad/Board/FootprintInstanceItem.hpp"
+#include "KiCad/Board/FootprintText.hpp"
+#include "KiCad/Board/FootprintVariant.hpp"
+#include "KiCad/Board/GeneratedItem.hpp"
+#include "KiCad/Board/GraphicItem.hpp"
+#include "KiCad/Board/GridItem.hpp"
+#include "KiCad/Board/ImageItem.hpp"
+#include "KiCad/Board/Item.hpp"
+#include "KiCad/Board/Layers.hpp"
+#include "KiCad/Board/Model3D.hpp"
+#include "KiCad/Board/Pad.hpp"
+#include "KiCad/Board/ReferencePointItem.hpp"
+#include "KiCad/Board/Setup.hpp"
+#include "KiCad/Board/TableItem.hpp"
+#include "KiCad/Board/TargetItem.hpp"
+#include "KiCad/Board/TextItem.hpp"
+#include "KiCad/Board/TrackItems.hpp"
+#include "KiCad/Board/ZoneItem.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/Drawing.hpp"
+#include "KiCad/Footprint.hpp"
+#include "KiCad/Indirect.hpp"
+#include "KiCad/Item.hpp"
+#include "KiCad/Nets.hpp"
 
 namespace kicad::detail::pcb {
 
@@ -278,7 +308,7 @@ namespace kicad::detail::pcb {
                     break;
                 case board::GraphicShape::Curve:
                     m.require("pts");
-                    if (!g.points.empty() && std::ranges::count_if(g.points, [](const PathElement& e) { return std::holds_alternative<Point2d>(e); }) != 4) {
+                    if (!g.points.empty() && std::ranges::count_if(g.points, [](const PathElement& e) { return kicad::holdsAlternative<Point2d>(e); }) != 4) {
                         c.pc.report(ErrorCode::InvalidDimensions, where(path, l.position),
                                     "a curve's pts must hold exactly four xy points (start, two controls, end)");
                         m.invalidate();
@@ -2528,7 +2558,7 @@ namespace kicad::detail::pcb {
             if (!bold || !ti) {
                 return;
             }
-            List& thickness = std::get<List>(font.args[*ti].value);
+            List& thickness = kicad::get<List>(font.args[*ti].value);
             const auto base = singleNumber(c, thickness, path + "/thickness");
             if (!base) {
                 return;
@@ -2636,7 +2666,7 @@ namespace kicad::detail::pcb {
                 if (!child.isList()) {
                     continue;
                 }
-                List& sub = std::get<List>(child.value);
+                List& sub = kicad::get<List>(child.value);
                 const std::string at = path + "/" + sub.head + "[" + std::to_string(counts[sub.head]++) + "]";
                 if (isRoot && sub.head == "footprint") {
                     continue;  // upgraded at its own effective version
@@ -2669,7 +2699,7 @@ namespace kicad::detail::pcb {
                 if (sub.head == "group" && c.version < board::versions::groupIdBefore) {
                     for (auto& member : sub.args) {
                         if (member.isList() && member.list().head == "id") {
-                            std::get<List>(member.value).head = "uuid";  // the former UUID member
+                            kicad::get<List>(member.value).head = "uuid";  // the former UUID member
                         }
                     }
                 }
@@ -2684,7 +2714,7 @@ namespace kicad::detail::pcb {
             if (!record.isList()) {
                 return std::vector<List*>{};  // a comment
             }
-            List& l = std::get<List>(record.value);
+            List& l = kicad::get<List>(record.value);
             if (l.head == "xy") {
                 return std::vector<List*>{&l};
             }
@@ -2694,7 +2724,7 @@ namespace kicad::detail::pcb {
             std::vector<List*> points;
             for (auto& a : l.args) {
                 if (a.isList() && (a.list().head == "start" || a.list().head == "mid" || a.list().head == "end")) {
-                    points.push_back(&std::get<List>(a.value));
+                    points.push_back(&kicad::get<List>(a.value));
                 }
             }
             return points;
@@ -2707,9 +2737,9 @@ namespace kicad::detail::pcb {
                 if (!z.isList() || (z.list().head != "polygon" && z.list().head != "filled_polygon")) {
                     continue;
                 }
-                List& polygon = std::get<List>(z.value);
+                List& polygon = kicad::get<List>(z.value);
                 if (const auto pi = childIndex(polygon, "pts")) {
-                    out.push_back(&std::get<List>(polygon.args[*pi].value));
+                    out.push_back(&kicad::get<List>(polygon.args[*pi].value));
                 }
             }
             return out;
@@ -2795,10 +2825,10 @@ namespace kicad::detail::pcb {
                 if (!child.isList()) {
                     continue;
                 }
-                List& l = std::get<List>(child.value);
+                List& l = kicad::get<List>(child.value);
                 if ((l.head == "fp_text" || l.head == "property") && rotated) {
                     if (const auto ti = childIndex(l, "at")) {
-                        List& textAt = std::get<List>(l.args[*ti].value);
+                        List& textAt = kicad::get<List>(l.args[*ti].value);
                         const auto p = sx::placement(c, textAt, path + "/" + l.head + "/at");
                         if (!p) {
                             return;
@@ -2840,7 +2870,7 @@ namespace kicad::detail::pcb {
                 // Reference points are in board coordinates too.
                 if (l.head == "point") {
                     if (const auto ai = childIndex(l, "at")) {
-                        List& at = std::get<List>(l.args[*ai].value);
+                        List& at = kicad::get<List>(l.args[*ai].value);
                         const auto p = point(c, at, path + "/point/at");
                         if (!p) {
                             return;
@@ -2919,7 +2949,7 @@ namespace kicad::detail::pcb {
             }
             for (auto& child : root.args) {
                 if (child.isList() && (child.list().head == "footprint" || child.list().head == "module")) {
-                    List& f = std::get<List>(child.value);
+                    List& f = kicad::get<List>(child.value);
                     if (effectiveVersion(c, f) >= board::versions::barDelimitsAtoms) {
                         splitBars(c, f, path + "/" + f.head);
                     }
@@ -2945,7 +2975,7 @@ namespace kicad::detail::pcb {
             };
             for (auto& child : root.args) {
                 if (child.isList()) {
-                    List& l = std::get<List>(child.value);
+                    List& l = kicad::get<List>(child.value);
                     const std::string at = path + "/" + l.head;
                     spelling(l, "page", "paper", board::versions::paperSpelling, at);
                     if (l.head == "module") {
@@ -2969,7 +2999,7 @@ namespace kicad::detail::pcb {
                 if (!child.isList() || child.list().head != "footprint") {
                     continue;
                 }
-                List& f = std::get<List>(child.value);
+                List& f = kicad::get<List>(child.value);
                 const std::string at = path + "/footprint[" + std::to_string(index++) + "]";
                 const VersionScope scope(c, effectiveVersion(c, f));
                 upgradeFootprint(c, f, at, placed[i]);

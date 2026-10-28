@@ -16,8 +16,10 @@
 #include "Detail/Paths.hpp"
 #include "Detail/Reader.hpp"
 #include "Detail/Writer.hpp"
+#include "KiCad/Common.hpp"
 #include "KiCad/DatabaseLibrary.hpp"
-#include "KiCad/KiCad.hpp"
+#include "KiCad/DatabaseLibrary/Connection.hpp"
+#include "KiCad/DatabaseLibrary/TableMapping.hpp"
 
 namespace kicad {
     namespace {

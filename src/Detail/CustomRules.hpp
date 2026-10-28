@@ -10,6 +10,7 @@
 #include "Detail/Reader.hpp"
 #include "Detail/SExpression.hpp"
 #include "KiCad/CustomRules.hpp"
+#include "KiCad/CustomRules/RuleItem.hpp"
 
 namespace kicad::detail::dru {
 

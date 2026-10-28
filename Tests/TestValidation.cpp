@@ -3,7 +3,13 @@
 #include <limits>
 #include <string>
 
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/Project.hpp"
+#include "KiCad/Project/BoardSettings.hpp"
+#include "KiCad/Project/BoardViewSettings.hpp"
+#include "KiCad/Project/ComponentClassSettings.hpp"
+#include "KiCad/Project/DesignSettings.hpp"
+#include "KiCad/Project/NetSettings.hpp"
 #include "TestFramework.hpp"
 
 namespace {

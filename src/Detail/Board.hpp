@@ -11,6 +11,7 @@
 #include "Detail/SExpression.hpp"
 #include "Detail/SExpressionBind.hpp"
 #include "KiCad/Board.hpp"
+#include "KiCad/Common.hpp"
 
 namespace kicad::detail::pcb {
 

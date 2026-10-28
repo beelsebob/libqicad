@@ -6,7 +6,27 @@
 #include <string_view>
 #include <variant>
 
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/Drawing.hpp"
+#include "KiCad/EmbeddedFiles.hpp"
+#include "KiCad/Geometry/Arc.hpp"
+#include "KiCad/Geometry/BRep.hpp"
+#include "KiCad/Geometry/Bezier.hpp"
+#include "KiCad/Geometry/Ellipse.hpp"
+#include "KiCad/Geometry/EllipseArc.hpp"
+#include "KiCad/Geometry/RigidTransform.hpp"
+#include "KiCad/Geometry/RoundBox.hpp"
+#include "KiCad/Indirect.hpp"
+#include "KiCad/Schematic.hpp"
+#include "KiCad/Schematic/FootprintAssociation.hpp"
+#include "KiCad/Schematic/GraphicItem.hpp"
+#include "KiCad/Schematic/LibraryPin.hpp"
+#include "KiCad/Schematic/Property.hpp"
+#include "KiCad/Schematic/Symbol.hpp"
+#include "KiCad/Schematic/TextItem.hpp"
+#include "KiCad/Symbol.hpp"
+#include "KiCad/SymbolLibrary.hpp"
+#include "KiCad/Unrecognized.hpp"
 #include "TestFramework.hpp"
 
 namespace {
@@ -18,7 +38,7 @@ namespace {
 
     /// The circular arc `graphic` holds (failing the test when it holds another shape).
     kicad::geometry::Arc2d arcOf(const kicad::schematic::GraphicItem& graphic) {
-        const auto* arc = std::get_if<kicad::geometry::Arc2d>(&graphic.shape);
+        const auto* arc = kicad::getIf<kicad::geometry::Arc2d>(&graphic.shape);
         if (!arc) {
             test::fail(__FILE__, __LINE__, "not a circular arc");
             throw test::Abort{};
@@ -37,8 +57,8 @@ namespace {
     std::vector<T> all_of(const Items& items) {
         std::vector<T> out;
         for (const auto& item : items) {
-            if (std::holds_alternative<T>(item)) {
-                out.push_back(std::get<T>(item));
+            if (kicad::holdsAlternative<T>(item)) {
+                out.push_back(kicad::get<T>(item));
             }
         }
         return out;
@@ -49,7 +69,7 @@ namespace {
     std::vector<kicad::Unrecognized> rawLists(const Items& items, const std::string& head) {
         std::vector<kicad::Unrecognized> out;
         for (const auto& item : items) {
-            if (const auto* kept = std::get_if<kicad::Unrecognized>(&item); kept && kept->name() == head) {
+            if (const auto* kept = kicad::getIf<kicad::Unrecognized>(&item); kept && kept->name() == head) {
                 out.push_back(*kept);
             }
         }
@@ -91,7 +111,7 @@ namespace {
     const kicad::schematic::SymbolBody& body(const kicad::Symbol& s, std::size_t index) {
         std::size_t seen = 0;
         for (const auto& item : s.items()) {
-            if (const auto* b = std::get_if<kicad::schematic::SymbolBody>(&item); b && seen++ == index) {
+            if (const auto* b = kicad::getIf<kicad::schematic::SymbolBody>(&item); b && seen++ == index) {
                 return *b;
             }
         }
@@ -160,7 +180,7 @@ TEST_CASE("symbol library: full fixture parses with typed values") {
     CHECK((r.pinMaps()->maps[0].entries.at(1) == kicad::schematic::SymbolPinMapEntry{"2", "B"}));
     CHECK_EQ(*r.embeddedFonts(), false);
     REQUIRE(!r.embeddedFiles().empty() && r.embeddedFiles().size() == 1U);
-    const auto& file = std::get<kicad::EmbeddedFile>(r.embeddedFiles().at(0));
+    const auto& file = kicad::get<kicad::EmbeddedFile>(r.embeddedFiles().at(0));
     CHECK(file.type == kicad::EmbeddedFileType::Datasheet);
     CHECK((*file.data == kicad::StringList{"KLUv/QBYAQAA"}));
     CHECK_EQ(*file.checksum, std::string("ABCDEF"));
@@ -170,11 +190,11 @@ TEST_CASE("symbol library: full fixture parses with typed values") {
     CHECK(!art.unitName);
     const auto graphics = all_of<kicad::schematic::GraphicItem>(art.items);
     REQUIRE(graphics.size() == 7U);
-    REQUIRE(std::holds_alternative<kicad::geometry::RoundBox2d>(graphics[0].shape));
-    CHECK_EQ(std::get<kicad::geometry::RoundBox2d>(graphics[0].shape).radius, 0.2);
+    REQUIRE(kicad::holdsAlternative<kicad::geometry::RoundBox2d>(graphics[0].shape));
+    CHECK_EQ(kicad::get<kicad::geometry::RoundBox2d>(graphics[0].shape).radius, 0.2);
     CHECK(!graphics[0].isPrivate);
     CHECK_EQ(graphics[0].customProperties.at(0).name, std::string("kind"));
-    CHECK(std::holds_alternative<kicad::geometry::BRep2d>(graphics[1].shape));
+    CHECK(kicad::holdsAlternative<kicad::geometry::BRep2d>(graphics[1].shape));
     CHECK(graphics[1].isPrivate);
     CHECK(graphics[1].startShape->style == kicad::LineEndingStyle::Arrow);
     CHECK_EQ(*graphics[1].startShape->length, 1.0);
@@ -182,11 +202,11 @@ TEST_CASE("symbol library: full fixture parses with typed values") {
     CHECK(graphics[1].stroke->type == kicad::StrokeType::Dash);
     CHECK(near(arcOf(graphics[2]).midPoint(), kicad::Point2d{1, 0}));
     CHECK(graphics[3].fill->type == kicad::schematic::FillType::Color);
-    CHECK(std::holds_alternative<kicad::geometry::Bezier2d>(graphics[4].shape));
-    REQUIRE(std::holds_alternative<kicad::geometry::Ellipse2d>(graphics[5].shape));
-    CHECK_EQ(std::get<kicad::geometry::Ellipse2d>(graphics[5].shape).rotation, kicad::Angled::degrees(30.0));
-    REQUIRE(std::holds_alternative<kicad::geometry::EllipseArc2d>(graphics[6].shape));
-    CHECK_EQ(std::get<kicad::geometry::EllipseArc2d>(graphics[6].shape).end(), kicad::Angled::degrees(90.0));
+    CHECK(kicad::holdsAlternative<kicad::geometry::Bezier2d>(graphics[4].shape));
+    REQUIRE(kicad::holdsAlternative<kicad::geometry::Ellipse2d>(graphics[5].shape));
+    CHECK_EQ(kicad::get<kicad::geometry::Ellipse2d>(graphics[5].shape).rotation, kicad::Angled::degrees(30.0));
+    REQUIRE(kicad::holdsAlternative<kicad::geometry::EllipseArc2d>(graphics[6].shape));
+    CHECK_EQ(kicad::get<kicad::geometry::EllipseArc2d>(graphics[6].shape).end(), kicad::Angled::degrees(90.0));
     const auto texts = all_of<kicad::schematic::TextItem>(art.items);
     REQUIRE(texts.size() == 1U);
     CHECK_EQ(*texts[0].text.placement.angle, kicad::Angled::tenthsOfDegree(900.0));  // tenths of a degree, as stored
@@ -337,7 +357,7 @@ TEST_CASE("symbol library: lexical rules") {
     // ...but the embedded-data delimiters may still touch the chunks.
     const auto joined = kicad::SymbolLibrary::parse(library("(symbol \"A\" (embedded_files (file (name \"f\") (type other) (data |QUJD|) (checksum \"1\"))))"));
     REQUIRE_OK(joined);
-    const auto& f = std::get<kicad::EmbeddedFile>(symbol(*joined, "A").embeddedFiles().at(0));
+    const auto& f = kicad::get<kicad::EmbeddedFile>(symbol(*joined, "A").embeddedFiles().at(0));
     CHECK((*f.data == kicad::StringList{"QUJD"}));
 }
 
@@ -358,8 +378,8 @@ TEST_CASE("symbol library: members are validated") {
     CHECK_EQ(lenient->diagnostics.size(), 1U);
     const auto& items = body(symbol(lenient->value, "A"), 0).items;
     REQUIRE(items.size() == 2U);
-    CHECK(std::holds_alternative<kicad::Unrecognized>(items[0]));
-    CHECK(std::holds_alternative<kicad::schematic::LibraryPin>(items[1]));
+    CHECK(kicad::holdsAlternative<kicad::Unrecognized>(items[0]));
+    CHECK(kicad::holdsAlternative<kicad::schematic::LibraryPin>(items[1]));
 }
 
 TEST_CASE("symbol library: unknown members and unfamiliar bodies are kept") {
@@ -393,13 +413,13 @@ TEST_CASE("symbol library: items outside a body move into unit 1, style 1") {
     REQUIRE_OK(parsed);
     const auto& a = symbol(*parsed, "A");
     REQUIRE(a.items().size() == 2U);
-    CHECK(std::holds_alternative<kicad::schematic::Property>(a.items()[0]));
+    CHECK(kicad::holdsAlternative<kicad::schematic::Property>(a.items()[0]));
     const auto& unit = body(a, 0);  // created for them
     CHECK_EQ(unit.name, std::string("A_1_1"));
     REQUIRE(unit.items.size() == 3U);
-    CHECK(std::holds_alternative<kicad::schematic::LibraryPin>(unit.items[0]));
-    CHECK(std::holds_alternative<kicad::schematic::GraphicItem>(unit.items[1]));
-    CHECK(std::holds_alternative<kicad::schematic::TextItem>(unit.items[2]));
+    CHECK(kicad::holdsAlternative<kicad::schematic::LibraryPin>(unit.items[0]));
+    CHECK(kicad::holdsAlternative<kicad::schematic::GraphicItem>(unit.items[1]));
+    CHECK(kicad::holdsAlternative<kicad::schematic::TextItem>(unit.items[2]));
     const auto text = parsed->serialize();
     REQUIRE_OK(text);
     CHECK(text->find("(rectangle") > positionOf(*text, "(symbol \"A_1_1\""));
@@ -414,7 +434,7 @@ TEST_CASE("symbol library: items outside a body move into unit 1, style 1") {
     const auto& e = symbol(*existing, "A");
     CHECK_EQ(all_of<kicad::schematic::SymbolBody>(e.items()).size(), 2U);
     CHECK_EQ(body(e, 1).items.size(), 3U);
-    CHECK(std::holds_alternative<kicad::schematic::LibraryPin>(body(e, 1).items[0]));
+    CHECK(kicad::holdsAlternative<kicad::schematic::LibraryPin>(body(e, 1).items[0]));
 }
 
 TEST_CASE("symbol library: older files are converted on read") {
@@ -648,15 +668,15 @@ TEST_CASE("symbol library: library text angles are written in tenths of a degree
     auto parsed = kicad::SymbolLibrary::parse(library("(symbol \"A\" (symbol \"A_1_1\" (text \"t\" (at 1 2 900) (effects (font (size 1 1))))))"));
     REQUIRE_OK(parsed);
     auto content = parsed->content();
-    auto& a = std::get<kicad::Symbol>(content.symbols.at(0));
+    auto& a = kicad::get<kicad::Symbol>(content.symbols.at(0));
     kicad::schematic::SymbolBody* b = nullptr;
     for (auto& item : a.items()) {
-        if (auto* candidate = std::get_if<kicad::schematic::SymbolBody>(&item)) {
+        if (auto* candidate = kicad::getIf<kicad::schematic::SymbolBody>(&item)) {
             b = candidate;
         }
     }
     REQUIRE(b != nullptr);
-    auto& text = std::get<kicad::schematic::TextItem>(b->items.at(0));
+    auto& text = kicad::get<kicad::schematic::TextItem>(b->items.at(0));
     CHECK_EQ(*text.text.placement.angle, kicad::Angled::tenthsOfDegree(900.0));
 
     // An angle held in another unit is converted to tenths when written.
@@ -724,10 +744,10 @@ TEST_CASE("symbol library: hidden text stays a text primitive in its body") {
         "(lib_symbols (symbol \"L:S\" (symbol \"L:S_1_1\" (text \"t\" (at 0 0 1800) "
         "(effects (font (size 1 1)) hide))))))");
     REQUIRE_OK(sch);
-    const auto& cached = body(std::get<kicad::Symbol>(sch->librarySymbols().at(0)), 0);
-    REQUIRE(std::holds_alternative<kicad::schematic::TextItem>(cached.items.at(0)));
-    CHECK_EQ(*std::get<kicad::schematic::TextItem>(cached.items[0]).text.placement.angle, kicad::Angled::tenthsOfDegree(1800.0));
-    CHECK_EQ(*std::get<kicad::schematic::TextItem>(cached.items[0]).text.hidden, true);
+    const auto& cached = body(kicad::get<kicad::Symbol>(sch->librarySymbols().at(0)), 0);
+    REQUIRE(kicad::holdsAlternative<kicad::schematic::TextItem>(cached.items.at(0)));
+    CHECK_EQ(*kicad::get<kicad::schematic::TextItem>(cached.items[0]).text.placement.angle, kicad::Angled::tenthsOfDegree(1800.0));
+    CHECK_EQ(*kicad::get<kicad::schematic::TextItem>(cached.items[0]).text.hidden, true);
     const auto schematicText = sch->serialize();
     REQUIRE_OK(schematicText);
     REQUIRE_OK(kicad::Schematic::parse(*schematicText));
@@ -847,7 +867,7 @@ TEST_CASE("symbol library: a derived symbol types only its canonical members") {
     // Typed non-canonical members on a derived symbol are refused strictly.
     auto typed = parsed->content();
     for (auto& entry : typed.symbols) {
-        if (auto* s = std::get_if<kicad::Symbol>(&entry); s && s->libraryId() == "C") {
+        if (auto* s = kicad::getIf<kicad::Symbol>(&entry); s && s->libraryId() == "C") {
             s->power() = kicad::schematic::PowerKind::Global;
         }
     }
@@ -927,8 +947,8 @@ TEST_CASE("symbol library: tolerant reading and compatibility forms") {
     CHECK(test::flat(*bareText).find("(stroke (width 0.1524) (type default))") != std::string::npos);
     // A typed shape built without one is written with it too.
     auto built = bare->content();
-    auto& builtSymbol = std::get<kicad::Symbol>(built.symbols.at(0));
-    std::get<kicad::schematic::GraphicItem>(std::get<kicad::schematic::SymbolBody>(builtSymbol.items().at(0)).items.at(0)).stroke.reset();
+    auto& builtSymbol = kicad::get<kicad::Symbol>(built.symbols.at(0));
+    kicad::get<kicad::schematic::GraphicItem>(kicad::get<kicad::schematic::SymbolBody>(builtSymbol.items().at(0)).items.at(0)).stroke.reset();
     const auto builtText = kicad::SymbolLibrary(built).serialize();
     REQUIRE_OK(builtText);
     CHECK(test::flat(*builtText).find("(stroke (width 0.1524) (type default))") != std::string::npos);
@@ -941,7 +961,7 @@ TEST_CASE("symbol library: legacy arcs in a schematic's cache are selected by th
         "(arc (start 1 0) (end 0 1) (radius (at 0 0) (length 1) (angles 0 90)) (stroke (width 0) (type default))) "
         "(arc (start 1 0) (end 1 0) (radius (at 0 0) (length 1) (angles 0 0)) (stroke (width 0) (type default)))))))");
     REQUIRE_OK(sch);
-    const auto& cached = body(std::get<kicad::Symbol>(sch->librarySymbols().at(0)), 0);
+    const auto& cached = body(kicad::get<kicad::Symbol>(sch->librarySymbols().at(0)), 0);
     REQUIRE(cached.items.size() == 1U);  // the degenerate one is dropped
     const auto arcs = all_of<kicad::schematic::GraphicItem>(cached.items);
     REQUIRE(arcs.size() == 1U);
@@ -1012,7 +1032,7 @@ TEST_CASE("symbol library: items outside a body in a schematic's cache move into
         "(rectangle (start 0 0) (end 1 1) (stroke (width 0) (type default))) " +
         pin("1") + ")))");
     REQUIRE_OK(s);
-    const auto& cached = std::get<kicad::Symbol>(s->librarySymbols().at(0));
+    const auto& cached = kicad::get<kicad::Symbol>(s->librarySymbols().at(0));
     REQUIRE(cached.items().size() == 3U);
     // A cached shape without a stroke has the default one too.
     const auto circle = all_of<kicad::schematic::GraphicItem>(body(cached, 0).items).at(0);
@@ -1022,15 +1042,15 @@ TEST_CASE("symbol library: items outside a body in a schematic's cache move into
     const auto& unit = body(cached, 1);
     CHECK_EQ(unit.name, std::string("L:S_1_1"));
     REQUIRE(unit.items.size() == 2U);
-    CHECK(std::holds_alternative<kicad::schematic::GraphicItem>(unit.items[0]));
-    CHECK(std::holds_alternative<kicad::schematic::LibraryPin>(unit.items[1]));
+    CHECK(kicad::holdsAlternative<kicad::schematic::GraphicItem>(unit.items[0]));
+    CHECK(kicad::holdsAlternative<kicad::schematic::LibraryPin>(unit.items[1]));
     const auto text = s->serialize();
     REQUIRE_OK(text);
     CHECK(text->find("(rectangle") > positionOf(*text, "(symbol \"L:S_1_1\""));
     CHECK(test::flat(*text).find("(stroke (width 0.1524) (type default))") != std::string::npos);
     const auto again = kicad::Schematic::parse(*text);
     REQUIRE_OK(again);
-    CHECK((std::get<kicad::Symbol>(again->librarySymbols().at(0)).items() == cached.items()));
+    CHECK((kicad::get<kicad::Symbol>(again->librarySymbols().at(0)).items() == cached.items()));
 }
 
 TEST_CASE("symbol library: schematic caches keep library-only members verbatim") {
@@ -1039,7 +1059,7 @@ TEST_CASE("symbol library: schematic caches keep library-only members verbatim")
         "(lib_symbols (symbol \"L:S\" (pin_maps (pin_map \"m\" (entry \"1\" \"2\"))) "
         "(symbol \"L:S_1_1\" (unit_name \"U\")))))");
     REQUIRE_OK(s);
-    const auto& cached = std::get<kicad::Symbol>(s->librarySymbols().at(0));
+    const auto& cached = kicad::get<kicad::Symbol>(s->librarySymbols().at(0));
     CHECK(!cached.pinMaps());
     CHECK_EQ(rawLists(cached.items(), "pin_maps").size(), 1U);
     CHECK(!body(cached, 0).unitName);

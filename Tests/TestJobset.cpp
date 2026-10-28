@@ -7,7 +7,12 @@
 #include <system_error>
 #include <variant>
 
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/Indirect.hpp"
+#include "KiCad/Jobset.hpp"
+#include "KiCad/Jobset/Job.hpp"
+#include "KiCad/Jobset/KeptRecord.hpp"
+#include "KiCad/Jobset/Output.hpp"
 #include "TestFramework.hpp"
 
 namespace {
@@ -65,8 +70,8 @@ namespace {
     template <class T>
     const T& entry(const auto& entries, std::size_t index) {
         REQUIRE(index < entries.size());
-        REQUIRE(std::holds_alternative<T>(entries[index]));
-        return std::get<T>(entries[index]);
+        REQUIRE(kicad::holdsAlternative<T>(entries[index]));
+        return kicad::get<T>(entries[index]);
     }
 
     class TempDirectory {
@@ -416,7 +421,7 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
     kicad::Jobset upper{*base};
     {
         auto changed = upper.jobs()[0];
-        std::get<kicad::jobset::Job>(changed).id = kicad::Uuid("11111111-1111-4111-8111-11111111111A");
+        kicad::get<kicad::jobset::Job>(changed).id = kicad::Uuid("11111111-1111-4111-8111-11111111111A");
         REQUIRE_OK(upper.transaction("Edit", [&](auto& m) { return m.replaceJob(upper.jobIds()[0], changed); }));
     }
     const auto refused = upper.serialize();
@@ -428,7 +433,7 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
     kicad::Jobset repeated{*base};
     {
         auto changed = repeated.outputs()[0];
-        std::get<kicad::jobset::Output>(changed).only = {kicad::Uuid(std::string(jobB)), kicad::Uuid(std::string(jobB))};
+        kicad::get<kicad::jobset::Output>(changed).only = {kicad::Uuid(std::string(jobB)), kicad::Uuid(std::string(jobB))};
         REQUIRE_OK(repeated.transaction("Edit", [&](auto& m) { return m.replaceOutput(repeated.outputIds()[0], changed); }));
     }
     const auto twice = repeated.serialize();
@@ -440,7 +445,7 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
     kicad::Jobset duplicate{*base};
     {
         auto changed = duplicate.jobs()[1];
-        std::get<kicad::jobset::Job>(changed).id = kicad::Uuid(std::string(jobA));
+        kicad::get<kicad::jobset::Job>(changed).id = kicad::Uuid(std::string(jobA));
         REQUIRE_OK(duplicate.transaction("Edit", [&](auto& m) { return m.replaceJob(duplicate.jobIds()[1], changed); }));
     }
     const auto same = duplicate.serialize();
@@ -451,17 +456,17 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
     kicad::Jobset empty{*base};
     {
         auto changed = empty.jobs()[0];
-        std::get<kicad::jobset::Job>(changed).id = kicad::Uuid();
+        kicad::get<kicad::jobset::Job>(changed).id = kicad::Uuid();
         REQUIRE_OK(empty.transaction("Edit", [&](auto& m) { return m.replaceJob(empty.jobIds()[0], changed); }));
     }
     {
         auto changed = empty.jobs()[1];
-        std::get<kicad::jobset::Job>(changed).type.clear();
+        kicad::get<kicad::jobset::Job>(changed).type.clear();
         REQUIRE_OK(empty.transaction("Edit", [&](auto& m) { return m.replaceJob(empty.jobIds()[1], changed); }));
     }
     {
         auto changed = empty.outputs()[0];
-        auto& output = std::get<kicad::jobset::Output>(changed);
+        auto& output = kicad::get<kicad::jobset::Output>(changed);
         output.outputPath = "";
         output.format = "zip";
         REQUIRE_OK(empty.transaction("Edit", [&](auto& m) { return m.replaceOutput(empty.outputIds()[0], changed); }));
@@ -479,7 +484,7 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
     kicad::Jobset dangling{*base};
     {
         auto changed = dangling.outputs()[0];
-        auto& archive = std::get<kicad::jobset::Output>(changed);
+        auto& archive = kicad::get<kicad::jobset::Output>(changed);
         archive.type = kicad::jobset::OutputType::Archive;
         archive.format = "7z";
         archive.only = {kicad::Uuid("00000000-0000-4000-8000-000000000000")};
@@ -493,7 +498,7 @@ TEST_CASE("jobset: strict writing refuses non-canonical material") {
     kicad::Jobset settings{*base};
     {
         auto changed = settings.jobs()[0];
-        std::get<kicad::jobset::Job>(changed).settings = "none";
+        kicad::get<kicad::jobset::Job>(changed).settings = "none";
         REQUIRE_OK(settings.transaction("Edit", [&](auto& m) { return m.replaceJob(settings.jobIds()[0], changed); }));
     }
     const auto bad = settings.serialize(kicad::WriteOptions{.validation = Validation::Lenient});

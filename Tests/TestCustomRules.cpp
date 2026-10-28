@@ -7,7 +7,13 @@
 #include <string>
 #include <variant>
 
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/CustomRules.hpp"
+#include "KiCad/CustomRules/Constraint.hpp"
+#include "KiCad/CustomRules/Expressions.hpp"
+#include "KiCad/CustomRules/RuleItem.hpp"
+#include "KiCad/Indirect.hpp"
+#include "KiCad/Unrecognized.hpp"
 #include "TestFramework.hpp"
 
 namespace {
@@ -160,8 +166,8 @@ TEST_CASE("dru: fixture is read with every clause typed") {
     std::size_t comments = 0;
     const kicad::customRules::UnexpandedRuleItem* unexpanded = nullptr;
     for (const auto& item : doc.items()) {
-        comments += std::holds_alternative<kicad::Comment>(item) ? std::size_t{1} : std::size_t{0};
-        if (const auto* u = std::get_if<kicad::customRules::UnexpandedRuleItem>(&item)) {
+        comments += kicad::holdsAlternative<kicad::Comment>(item) ? std::size_t{1} : std::size_t{0};
+        if (const auto* u = kicad::getIf<kicad::customRules::UnexpandedRuleItem>(&item)) {
             unexpanded = u;
         }
     }
@@ -181,7 +187,7 @@ TEST_CASE("dru: leading and trailing comments") {
     REQUIRE(doc->leadingComments().size() == 1U);
     CHECK_EQ(doc->leadingComments()[0].text, std::string(" before"));
     CHECK_EQ(doc->items().size(), std::size_t{3});  // a, the comment between, b
-    CHECK(std::holds_alternative<kicad::Comment>(doc->items()[1]));
+    CHECK(kicad::holdsAlternative<kicad::Comment>(doc->items()[1]));
     REQUIRE(doc->trailingComments().size() == 2U);
     CHECK_EQ(doc->trailingComments()[1].text, std::string(" the end"));
 
@@ -523,7 +529,7 @@ TEST_CASE("dru: text variables") {
     auto parsed = kicad::CustomRules::parse(text);
     REQUIRE_OK(parsed);
     REQUIRE(parsed->items().size() == 2);
-    const auto* kept = std::get_if<kicad::customRules::UnexpandedRuleItem>(&parsed->items()[1]);
+    const auto* kept = kicad::getIf<kicad::customRules::UnexpandedRuleItem>(&parsed->items()[1]);
     REQUIRE(kept != nullptr);
     CHECK((kept->variables == std::vector<std::string>{"NAME", "NET", "CLR"}));
     const auto written = parsed->serialize();
@@ -553,7 +559,7 @@ TEST_CASE("dru: text variables") {
     const auto lenient = kicad::CustomRules::parse(text, lenientOptions);
     REQUIRE_OK(lenient);
     CHECK_EQ(lenient->diagnostics.size(), std::size_t{2});
-    CHECK(std::holds_alternative<kicad::customRules::UnexpandedRuleItem>(lenient->value.items()[1]));
+    CHECK(kicad::holdsAlternative<kicad::customRules::UnexpandedRuleItem>(lenient->value.items()[1]));
 }
 
 TEST_CASE("dru: text variables are expanded once, on every line") {
@@ -572,7 +578,7 @@ TEST_CASE("dru: text variables are expanded once, on every line") {
     // value stays an (unexpanded) variable reference.
     const auto again = kicad::CustomRules::parse(rule("(constraint track_width (min ${W}))"), options);
     REQUIRE_OK(again);
-    CHECK(std::holds_alternative<kicad::customRules::UnexpandedRuleItem>(again->value.items()[0]));
+    CHECK(kicad::holdsAlternative<kicad::customRules::UnexpandedRuleItem>(again->value.items()[0]));
 }
 
 TEST_CASE("dru: semantic diagnostics") {
@@ -700,15 +706,15 @@ TEST_CASE("dru: lenient reading keeps what it cannot interpret") {
     CHECK_EQ(lenient->diagnostics.size(), std::size_t{5});
     const auto& doc = lenient->value;
     REQUIRE(doc.items().size() == 4);
-    CHECK(std::holds_alternative<kicad::Unrecognized>(doc.items()[0]));
-    const auto& good = std::get<kicad::customRules::RuleItem>(doc.items()[1]);
+    CHECK(kicad::holdsAlternative<kicad::Unrecognized>(doc.items()[0]));
+    const auto& good = kicad::get<kicad::customRules::RuleItem>(doc.items()[1]);
     CHECK_EQ(good.constraints.size(), std::size_t{1});
     CHECK_EQ(good.extra.size(), std::size_t{2});
     // A rule whose condition is invalid is not applied unconditionally: it
     // is kept as it is.
-    CHECK(std::holds_alternative<kicad::Unrecognized>(doc.items()[2]));
+    CHECK(kicad::holdsAlternative<kicad::Unrecognized>(doc.items()[2]));
     // A unary constraint under a condition naming B is set aside.
-    const auto& pair = std::get<kicad::customRules::RuleItem>(doc.items()[3]);
+    const auto& pair = kicad::get<kicad::customRules::RuleItem>(doc.items()[3]);
     REQUIRE(pair.constraints.size() == 1);
     CHECK(pair.constraints[0].type == ConstraintType::Clearance);
     CHECK_EQ(pair.extra.size(), std::size_t{1});

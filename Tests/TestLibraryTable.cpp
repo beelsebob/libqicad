@@ -6,7 +6,13 @@
 #include <string>
 #include <vector>
 
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/LibraryTable.hpp"
+#include "KiCad/LibraryTable/Kind.hpp"
+#include "KiCad/LibraryTable/Options.hpp"
+#include "KiCad/LibraryTable/Resolution.hpp"
+#include "KiCad/LibraryTable/Row.hpp"
+#include "KiCad/LibraryTable/Variables.hpp"
 #include "TestFramework.hpp"
 
 namespace {

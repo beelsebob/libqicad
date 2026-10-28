@@ -26,6 +26,7 @@
 #include "KiCad/Nets.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Document.hpp"
+#include "KiCad/Json.hpp"
 #include "KiCad/Project/BoardDefaults.hpp"
 #include "KiCad/Project/BoardExportSettings.hpp"
 #include "KiCad/Project/BoardSettings.hpp"

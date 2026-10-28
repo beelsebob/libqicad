@@ -4,8 +4,12 @@
 #include <vector>
 
 #include "Detail/Writer.hpp"
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Common.hpp"
 #include "KiCad/LocalState.hpp"
+#include "KiCad/LocalState/BoardState.hpp"
+#include "KiCad/LocalState/GitSettings.hpp"
+#include "KiCad/LocalState/ProjectState.hpp"
+#include "KiCad/LocalState/SchematicState.hpp"
 
 // See ProjectWriter.cpp for why encoders live in kicad::detail.
 namespace kicad::detail {

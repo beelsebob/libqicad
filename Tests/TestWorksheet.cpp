@@ -9,7 +9,19 @@
 #include <variant>
 #include <vector>
 
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/Drawing.hpp"
+#include "KiCad/Geometry/Polygon.hpp"
+#include "KiCad/Geometry/RigidTransform.hpp"
+#include "KiCad/Indirect.hpp"
+#include "KiCad/Unrecognized.hpp"
+#include "KiCad/Worksheet.hpp"
+#include "KiCad/Worksheet/Coordinate.hpp"
+#include "KiCad/Worksheet/GeometryItem.hpp"
+#include "KiCad/Worksheet/ItemBase.hpp"
+#include "KiCad/Worksheet/Setup.hpp"
+#include "KiCad/Worksheet/TextItem.hpp"
+#include "KiCad/Worksheet/Versions.hpp"
 #include "TestFramework.hpp"
 
 namespace {
@@ -62,16 +74,16 @@ namespace {
     template <class T>
     const T& item(const kicad::Worksheet& w, std::size_t index) {
         REQUIRE(index < w.items().size());
-        REQUIRE(std::holds_alternative<T>(w.items()[index]));
-        return std::get<T>(w.items()[index]);
+        REQUIRE(kicad::holdsAlternative<T>(w.items()[index]));
+        return kicad::get<T>(w.items()[index]);
     }
 
     /// The geometry of the GeometryItem at `index`.
     template <class T>
     const T& shape(const kicad::Worksheet& w, std::size_t index) {
         const auto& geometry = item<kicad::worksheet::GeometryItem>(w, index).geometry;
-        REQUIRE(std::holds_alternative<T>(geometry));
-        return std::get<T>(geometry);
+        REQUIRE(kicad::holdsAlternative<T>(geometry));
+        return kicad::get<T>(geometry);
     }
 
     std::string serialize(const kicad::Worksheet& w, Validation validation = Validation::Strict) {
@@ -431,7 +443,7 @@ TEST_CASE("worksheet: JPEG bitmaps are compatible input") {
 
     // A truncated JPEG does not decode completely, although its header reads.
     auto truncated = parsed->content();
-    auto& data = std::get<kicad::Bitmap>(std::get<kicad::worksheet::GeometryItem>(truncated.items[0]).geometry).data;
+    auto& data = kicad::get<kicad::Bitmap>(kicad::get<kicad::worksheet::GeometryItem>(truncated.items[0]).geometry).data;
     data.resize(data.size() / 2);
     const auto refused = kicad::Worksheet(truncated).serialize(kicad::WriteOptions{.validation = Validation::Lenient});
     REQUIRE(!refused);
@@ -487,11 +499,11 @@ TEST_CASE("worksheet: lenient reading keeps what it cannot interpret") {
     CHECK_EQ(result.diagnostics.size(), std::size_t{4});
     const auto& w = result.value;
     REQUIRE(w.items().size() == 3);
-    CHECK(std::holds_alternative<kicad::Unrecognized>(w.items()[0]));
+    CHECK(kicad::holdsAlternative<kicad::Unrecognized>(w.items()[0]));
     const auto& line = item<kicad::worksheet::GeometryItem>(w, 1);
     CHECK(line.repeat == std::optional<std::int64_t>(100));  // clamped
     REQUIRE(line.extra.size() == 1);
-    CHECK(std::get<kicad::Unrecognized>(line.extra[0]).name() == "style");
+    CHECK(kicad::get<kicad::Unrecognized>(line.extra[0]).name() == "style");
     const auto& text = item<kicad::worksheet::TextItem>(w, 2).text;
     CHECK(!text.font.color);
     CHECK_EQ(text.font.extra.size(), std::size_t{1});

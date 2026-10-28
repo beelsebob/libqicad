@@ -3,6 +3,7 @@
 #pragma once
 
 #include "KiCad/Common.hpp"
+#include "KiCad/Json.hpp"
 
 namespace kicad::jobset {
 

@@ -13,6 +13,7 @@
 
 #include "KiCad/Common.hpp"
 #include "KiCad/Document.hpp"
+#include "KiCad/Json.hpp"
 #include "KiCad/LocalState/BoardState.hpp"
 #include "KiCad/LocalState/GitSettings.hpp"
 #include "KiCad/LocalState/ProjectState.hpp"

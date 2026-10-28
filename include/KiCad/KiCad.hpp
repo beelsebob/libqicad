@@ -2,8 +2,10 @@
 #pragma once
 
 #include "KiCad/Board.hpp"
+#include "KiCad/Board/Items.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/CustomRules.hpp"
+#include "KiCad/CustomRules/RuleItem.hpp"
 #include "KiCad/DatabaseLibrary.hpp"
 #include "KiCad/DesignBlock.hpp"
 #include "KiCad/DesignBlockLibrary.hpp"
@@ -39,9 +41,11 @@
 #include "KiCad/LocalState.hpp"
 #include "KiCad/Project.hpp"
 #include "KiCad/Schematic.hpp"
+#include "KiCad/Schematic/Items.hpp"
 #include "KiCad/Stylesheet.hpp"
 #include "KiCad/Symbol.hpp"
 #include "KiCad/SymbolLibrary.hpp"
 #include "KiCad/SymbolLibraryDirectory.hpp"
 #include "KiCad/Unrecognized.hpp"
 #include "KiCad/Worksheet.hpp"
+#include "KiCad/Worksheet/Items.hpp"

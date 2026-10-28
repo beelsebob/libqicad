@@ -35,11 +35,9 @@
 #include "KiCad/Document.hpp"
 #include "KiCad/Unrecognized.hpp"
 #include "KiCad/Worksheet/Coordinate.hpp"
-#include "KiCad/Worksheet/GeometryItem.hpp"
 #include "KiCad/Worksheet/Item.hpp"
 #include "KiCad/Worksheet/ItemBase.hpp"
 #include "KiCad/Worksheet/Setup.hpp"
-#include "KiCad/Worksheet/TextItem.hpp"
 #include "KiCad/Worksheet/Versions.hpp"
 
 namespace kicad {

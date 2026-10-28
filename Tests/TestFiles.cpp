@@ -4,7 +4,10 @@
 #include <iterator>
 #include <string>
 
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Board.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/LocalState.hpp"
+#include "KiCad/Project.hpp"
 #include "TestFramework.hpp"
 
 namespace {

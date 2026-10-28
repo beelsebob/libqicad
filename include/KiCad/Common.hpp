@@ -15,7 +15,7 @@
 #include <variant>
 #include <vector>
 
-#include <nlohmann/json.hpp>
+#include <nlohmann/json_fwd.hpp>
 
 namespace kicad {
 
@@ -33,7 +33,7 @@ namespace kicad {
     };
 
     /// JSON value type used for preserved (unknown or uninterpreted) data.
-    using Json = nlohmann::json;
+    using Json = nlohmann::json;  // defined by KiCad/Json.hpp
 
     /// JSON whose objects keep their member order, for the few documents in which
     /// this library keeps that order.
@@ -220,17 +220,6 @@ namespace kicad {
         static const Generator currentLibKiCadRw;
 
         friend bool operator==(const Generator&, const Generator&) = default;
-    };
-
-    /// The `meta` object present at the root of a document and in versioned
-    /// setting groups.
-    struct Metadata {
-        std::optional<std::int64_t> version;
-        /// Non-semantic; only meaningful in a document root.
-        std::optional<std::string> filename;
-        Json extra = Json::object();
-
-        friend bool operator==(const Metadata&, const Metadata&) = default;
     };
 
 }  // namespace kicad

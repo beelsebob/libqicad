@@ -29,6 +29,7 @@
 #include "KiCad/Jobset/KeptRecord.hpp"
 #include "KiCad/Jobset/Output.hpp"
 #include "KiCad/Jobset/Versions.hpp"
+#include "KiCad/Json.hpp"
 
 namespace kicad {
 

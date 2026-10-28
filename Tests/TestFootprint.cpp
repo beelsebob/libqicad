@@ -6,7 +6,22 @@
 #include <string_view>
 #include <variant>
 
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Board.hpp"
+#include "KiCad/Board/FootprintInstanceItem.hpp"
+#include "KiCad/Board/FootprintText.hpp"
+#include "KiCad/Board/FootprintVariant.hpp"
+#include "KiCad/Board/GraphicItem.hpp"
+#include "KiCad/Board/Model3D.hpp"
+#include "KiCad/Board/Pad.hpp"
+#include "KiCad/Board/TextItem.hpp"
+#include "KiCad/Board/ZoneItem.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/Drawing.hpp"
+#include "KiCad/EmbeddedFiles.hpp"
+#include "KiCad/Footprint.hpp"
+#include "KiCad/FootprintPadIterator.hpp"
+#include "KiCad/Indirect.hpp"
+#include "KiCad/Unrecognized.hpp"
 #include "TestFramework.hpp"
 
 namespace {
@@ -22,8 +37,8 @@ namespace {
     std::vector<T> all_of(const Items& items) {
         std::vector<T> out;
         for (const auto& item : items) {
-            if (std::holds_alternative<T>(item)) {
-                out.push_back(std::get<T>(item));
+            if (kicad::holdsAlternative<T>(item)) {
+                out.push_back(kicad::get<T>(item));
             }
         }
         return out;
@@ -34,7 +49,7 @@ namespace {
     std::vector<kicad::Unrecognized> rawLists(const Items& items, const std::string& head) {
         std::vector<kicad::Unrecognized> out;
         for (const auto& item : items) {
-            if (const auto* kept = std::get_if<kicad::Unrecognized>(&item); kept && kept->name() == head) {
+            if (const auto* kept = kicad::getIf<kicad::Unrecognized>(&item); kept && kept->name() == head) {
                 out.push_back(*kept);
             }
         }
@@ -163,7 +178,7 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     CHECK((*box.end == kicad::Point2d{1, 1}));
     CHECK_EQ(*box.layer, std::string("Cmts.User"));
     REQUIRE(!footprint.embeddedFiles().empty() && footprint.embeddedFiles().size() == 1U);
-    const auto& model = std::get<kicad::EmbeddedFile>(footprint.embeddedFiles().at(0));
+    const auto& model = kicad::get<kicad::EmbeddedFile>(footprint.embeddedFiles().at(0));
     CHECK_EQ(model.name, std::string("x.step"));
     CHECK(model.type == kicad::EmbeddedFileType::Model);
     CHECK((*model.data == kicad::StringList{"KLUv/QBY"}));
@@ -439,7 +454,7 @@ TEST_CASE("footprint: cached fills map arc records too") {
                                                         "20250101"));
     REQUIRE_OK(file);
     const auto zone = all_of<kicad::board::ZoneItem>(file->items()).at(0);
-    CHECK((std::get<kicad::PathArc>(zone.filledPolygons.at(0).points.at(1)) == kicad::PathArc{{0, -1}, {1, 0}, {0, 1}}));
+    CHECK((kicad::get<kicad::PathArc>(zone.filledPolygons.at(0).points.at(1)) == kicad::PathArc{{0, -1}, {1, 0}, {0, 1}}));
     // Written in the footprint's own frame: a footprint file has no placement.
     const auto text = file->serialize(keepInstance);
     REQUIRE_OK(text);

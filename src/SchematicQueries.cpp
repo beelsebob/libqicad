@@ -6,7 +6,13 @@
 #include <variant>
 #include <vector>
 
+#include "KiCad/Indirect.hpp"
+#include "KiCad/Nets.hpp"
 #include "KiCad/Schematic.hpp"
+#include "KiCad/Schematic/Symbol.hpp"
+#include "KiCad/Schematic/SymbolInstanceItem.hpp"
+#include "KiCad/Schematic/TextItem.hpp"
+#include "KiCad/Symbol.hpp"
 
 namespace kicad {
 
@@ -17,7 +23,7 @@ namespace kicad {
         const Symbol* definitionOf(const Schematic& schematic, const schematic::SymbolInstanceItem& symbol) {
             const std::string& id = symbol.libraryName ? *symbol.libraryName : symbol.libraryId;
             for (const auto& entry : schematic.librarySymbols()) {
-                const auto* definition = std::get_if<Symbol>(&entry);
+                const auto* definition = kicad::getIf<Symbol>(&entry);
                 if (definition != nullptr && definition->libraryId() == id) {
                     return definition;
                 }
@@ -49,7 +55,7 @@ namespace kicad {
         return _nets.get(revision(), [this] {
             NetCollector collector;
             for (const auto& item : items()) {
-                const auto* text = std::get_if<schematic::TextItem>(&item);
+                const auto* text = kicad::getIf<schematic::TextItem>(&item);
                 if (text != nullptr && text->kind != schematic::TextKind::Text && text->kind != schematic::TextKind::DirectiveLabel) {
                     collector.note(text->text.text);
                 }
@@ -68,7 +74,7 @@ namespace kicad {
                 }
             };
             for (const auto& item : items()) {
-                if (const auto* text = std::get_if<schematic::TextItem>(&item)) {
+                if (const auto* text = kicad::getIf<schematic::TextItem>(&item)) {
                     switch (text->kind) {
                         case schematic::TextKind::GlobalLabel:
                             note(text->text.text, false);
@@ -81,7 +87,7 @@ namespace kicad {
                         case schematic::TextKind::DirectiveLabel:
                             break;
                     }
-                } else if (const auto* symbol = std::get_if<schematic::SymbolInstanceItem>(&item)) {
+                } else if (const auto* symbol = kicad::getIf<schematic::SymbolInstanceItem>(&item)) {
                     const auto* definition = definitionOf(*this, *symbol);
                     if (definition == nullptr || !definition->power()) {
                         continue;

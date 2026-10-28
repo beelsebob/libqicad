@@ -13,6 +13,7 @@
 
 #include "Detail/Paths.hpp"
 #include "Detail/SExpression.hpp"
+#include "KiCad/Json.hpp"
 
 namespace kicad::detail {
 

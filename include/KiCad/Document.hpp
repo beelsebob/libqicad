@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "KiCad/Common.hpp"
+#include "KiCad/Indirect.hpp"
 
 namespace kicad {
 
@@ -46,36 +47,6 @@ namespace kicad {
             template <class, class>
             friend class kicad::Document;
         };
-
-        /// An element's own UUID: its `uuid` member, or that of the alternative
-        /// a variant holds; nullptr when it has none.  No UUID is made up.
-        template <class E>
-        [[nodiscard]] const Uuid* uuidOf(const E& element) {
-            if constexpr (requires { element.uuid; }) {
-                if constexpr (std::is_same_v<std::remove_cvref_t<decltype(element.uuid)>, Uuid>) {
-                    return &element.uuid;
-                } else {
-                    return element.uuid ? &*element.uuid : nullptr;
-                }
-            } else if constexpr (requires { std::variant_size<E>::value; }) {
-                return std::visit([](const auto& alternative) { return uuidOf(alternative); }, element);
-            } else {
-                return nullptr;
-            }
-        }
-
-        /// Give `element` the identifier `id`, when it holds one (Item::id), or
-        /// the alternative a variant holds does.
-        template <class E>
-        void setItemId(E& element, ItemId id) {
-            if constexpr (requires { element.id; }) {
-                if constexpr (std::is_same_v<std::remove_cvref_t<decltype(element.id)>, ItemId>) {
-                    element.id = id;
-                }
-            } else if constexpr (requires { std::variant_size<E>::value; }) {
-                std::visit([id](auto& alternative) { setItemId(alternative, id); }, element);
-            }
-        }
 
         /// A value derived from a document's content, computed when first asked
         /// for and again once the content has changed (see Document::revision).

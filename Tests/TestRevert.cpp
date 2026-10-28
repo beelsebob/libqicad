@@ -6,7 +6,23 @@
 #include <string>
 #include <utility>
 
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Board.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/CustomRules.hpp"
+#include "KiCad/DatabaseLibrary.hpp"
+#include "KiCad/DesignBlock.hpp"
+#include "KiCad/DesignBlockLibrary.hpp"
+#include "KiCad/Footprint.hpp"
+#include "KiCad/FootprintLibrary.hpp"
+#include "KiCad/Jobset.hpp"
+#include "KiCad/LibraryTable.hpp"
+#include "KiCad/LibraryTable/Kind.hpp"
+#include "KiCad/LocalState.hpp"
+#include "KiCad/Project.hpp"
+#include "KiCad/Schematic.hpp"
+#include "KiCad/SymbolLibrary.hpp"
+#include "KiCad/SymbolLibraryDirectory.hpp"
+#include "KiCad/Worksheet.hpp"
 #include "TestFramework.hpp"
 
 namespace {

@@ -7,7 +7,12 @@
 #include <variant>
 #include <vector>
 
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/Indirect.hpp"
+#include "KiCad/Symbol.hpp"
+#include "KiCad/SymbolLibrary.hpp"
+#include "KiCad/SymbolLibraryDirectory.hpp"
+#include "KiCad/SymbolLibraryDirectory/Members.hpp"
 #include "TestFramework.hpp"
 
 namespace {
@@ -115,7 +120,7 @@ namespace {
         REQUIRE(member != nullptr);
         editMember(library, static_cast<std::size_t>(member - library.members().data()), [&](kicad::symbolLibraryDirectory::Member& changed) {
             for (auto& entry : changed.library.symbols) {
-                if (auto* symbol = std::get_if<kicad::Symbol>(&entry); symbol && symbol->libraryId() == name) {
+                if (auto* symbol = kicad::getIf<kicad::Symbol>(&entry); symbol && symbol->libraryId() == name) {
                     edit(*symbol);
                 }
             }
@@ -125,7 +130,7 @@ namespace {
     /// The typed symbol named `name` in a member's content, or nullptr.
     const kicad::Symbol* findIn(const kicad::symbolLibrary::Content& library, const std::string& name) {
         for (const auto& entry : library.symbols) {
-            if (const auto* s = std::get_if<kicad::Symbol>(&entry); s && s->libraryId() == name) {
+            if (const auto* s = kicad::getIf<kicad::Symbol>(&entry); s && s->libraryId() == name) {
                 return s;
             }
         }
@@ -172,7 +177,7 @@ namespace {
     std::vector<std::string> symbolOrder(const kicad::SymbolLibrary& library) {
         std::vector<std::string> names;
         for (const auto& entry : library.symbols()) {
-            if (const auto* s = std::get_if<kicad::Symbol>(&entry)) {
+            if (const auto* s = kicad::getIf<kicad::Symbol>(&entry)) {
                 names.push_back(s->libraryId());
             }
         }

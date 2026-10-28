@@ -23,8 +23,15 @@
 #include "Detail/Reader.hpp"
 #include "Detail/Unicode.hpp"
 #include "Detail/Writer.hpp"
+#include "KiCad/Board.hpp"
+#include "KiCad/Common.hpp"
 #include "KiCad/DesignBlock.hpp"
-#include "KiCad/KiCad.hpp"
+#include "KiCad/DesignBlock/Metadata.hpp"
+#include "KiCad/DesignBlock/Reading.hpp"
+#include "KiCad/DesignBlockLibrary.hpp"
+#include "KiCad/DesignBlockLibrary/Members.hpp"
+#include "KiCad/Indirect.hpp"
+#include "KiCad/Schematic.hpp"
 
 namespace kicad {
     namespace {

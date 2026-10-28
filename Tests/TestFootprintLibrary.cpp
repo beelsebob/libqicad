@@ -5,7 +5,9 @@
 #include <string>
 #include <vector>
 
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/Footprint.hpp"
+#include "KiCad/FootprintLibrary.hpp"
 #include "TestFramework.hpp"
 
 namespace {

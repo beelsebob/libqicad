@@ -30,6 +30,7 @@
 #include "KiCad/DatabaseLibrary/Connection.hpp"
 #include "KiCad/DatabaseLibrary/TableMapping.hpp"
 #include "KiCad/DatabaseLibrary/Versions.hpp"
+#include "KiCad/Json.hpp"
 
 namespace kicad {
 

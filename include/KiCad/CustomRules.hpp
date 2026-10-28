@@ -31,7 +31,7 @@
 #include "KiCad/Document.hpp"
 #include "KiCad/CustomRules/Constraint.hpp"
 #include "KiCad/CustomRules/Expressions.hpp"
-#include "KiCad/CustomRules/RuleItem.hpp"
+#include "KiCad/CustomRules/Item.hpp"
 #include "KiCad/CustomRules/Versions.hpp"
 #include "KiCad/Unrecognized.hpp"
 

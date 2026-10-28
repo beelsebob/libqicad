@@ -104,16 +104,19 @@ Boards work the same way:
 ```cpp
 Result<Board> board = Board::read("board.kicad_pcb");
 for (const board::Item& item : board->items()) {
-    if (std::holds_alternative<board::Via>(item)) {  // typed objects...
-        const board::Via& via = std::get<board::Via>(item);
-        std::println("via at {} {}", via.at.x(), via.at.y());
+    if (const board::ViaItem* via = kicad::getIf<board::ViaItem>(&item)) {  // typed objects...
+        std::println("via at {} {}", via->at.x(), via->at.y());
     }
 }
 // ...and forms the library does not type are kicad::Unrecognized items.
+// Typed items are held by pointer (kicad::Indirect), so Board.hpp need only
+// declare them: kicad::getIf, kicad::get, kicad::holdsAlternative and
+// kicad::visit see through the pointer, and KiCad/Board/Items.hpp (included by
+// KiCad/KiCad.hpp) defines every item.
 
 // Each element of a list has an ItemId; items with a UUID can be found by it.
 board->transaction("Add via", [&](Mutable<Board>& m) -> Result<void> {
-    ItemId added = m.addItem(board::Via{});
+    ItemId added = m.addItem(board::ViaItem{});
     return m.removeItem(Uuid("0b6b1f9a-0000-4c1e-8b7a-0000000000aa"));
 });
 std::println("Undo {}", board->undoName().value_or(""));  // "Undo Add via"
