@@ -31,7 +31,6 @@
 #include "KiCad/Board/FootprintText.hpp"
 #include "KiCad/Board/FootprintVariant.hpp"
 #include "KiCad/Board/GeneratedItem.hpp"
-#include "KiCad/Board/GraphicItem.hpp"
 #include "KiCad/Board/GridItem.hpp"
 #include "KiCad/Board/ImageItem.hpp"
 #include "KiCad/Board/Item.hpp"
@@ -40,6 +39,7 @@
 #include "KiCad/Board/Pad.hpp"
 #include "KiCad/Board/ReferencePointItem.hpp"
 #include "KiCad/Board/Setup.hpp"
+#include "KiCad/Board/ShapeItem.hpp"
 #include "KiCad/Board/TableItem.hpp"
 #include "KiCad/Board/TargetItem.hpp"
 #include "KiCad/Board/TextItem.hpp"
@@ -248,8 +248,8 @@ namespace kicad::detail::pcb {
 
         /// `primitive`: a custom pad's primitive, whose line width is a direct
         /// `(width W)` (held as the stroke's width) unless it has a stroke.
-        std::optional<board::GraphicItem> graphic(Ctx& c, const List& l, const std::string& path, GraphicKind shape, bool primitive = false) {
-            board::GraphicItem g;
+        std::optional<board::ShapeItem> graphic(Ctx& c, const List& l, const std::string& path, GraphicKind shape, bool primitive = false) {
+            board::ShapeItem g;
             Members m(c, l, path);
             std::optional<Point2d> start;
             std::optional<Point2d> mid;
@@ -527,7 +527,7 @@ namespace kicad::detail::pcb {
                     continue;
                 }
                 const std::string at = path + "/" + n.list().head + "[" + std::to_string(index++) + "]";
-                bindItem<board::PadPrimitive, board::GraphicItem>(c, out, n, [&] { return graphic(c, n.list(), at, *shape, /*primitive=*/true); });
+                bindItem<board::PadPrimitive, board::ShapeItem>(c, out, n, [&] { return graphic(c, n.list(), at, *shape, /*primitive=*/true); });
             }
             return out;
         }
@@ -2294,7 +2294,7 @@ namespace kicad::detail::pcb {
                     head,
                     [&c, &f, head](const List& v, const std::string& at) {
                         const auto shape = graphicShape(head, "fp_");
-                        bindItem<board::FootprintItem, board::GraphicItem>(c, f.items, Node(v), [&] { return graphic(c, v, at, *shape); });
+                        bindItem<board::FootprintItem, board::ShapeItem>(c, f.items, Node(v), [&] { return graphic(c, v, at, *shape); });
                         return true;
                     },
                     true);
@@ -3279,7 +3279,7 @@ namespace kicad::detail::pcb {
                 continue;
             }
             if (const auto shape = graphicShape(l.head, "gr_")) {
-                bindItem<board::Item, board::GraphicItem>(c, board.items, n, [&] { return graphic(c, l, at, *shape); });
+                bindItem<board::Item, board::ShapeItem>(c, board.items, n, [&] { return graphic(c, l, at, *shape); });
                 continue;
             }
             if (l.head == "gr_text") {

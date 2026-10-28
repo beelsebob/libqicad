@@ -22,13 +22,13 @@
 #include "KiCad/Board/FootprintText.hpp"
 #include "KiCad/Board/FootprintVariant.hpp"
 #include "KiCad/Board/GeneratedItem.hpp"
-#include "KiCad/Board/GraphicItem.hpp"
 #include "KiCad/Board/GridItem.hpp"
 #include "KiCad/Board/ImageItem.hpp"
 #include "KiCad/Board/Model3D.hpp"
 #include "KiCad/Board/Pad.hpp"
 #include "KiCad/Board/ReferencePointItem.hpp"
 #include "KiCad/Board/Setup.hpp"
+#include "KiCad/Board/ShapeItem.hpp"
 #include "KiCad/Board/TableItem.hpp"
 #include "KiCad/Board/TargetItem.hpp"
 #include "KiCad/Board/TextItem.hpp"
@@ -88,7 +88,7 @@ namespace kicad::detail::pcb {
 
             /// `primitive`: a custom pad's primitive, whose line width is written as a
             /// direct `(width W)` when its stroke has nothing more.
-            List graphic(const board::GraphicItem& g, std::string_view prefix, bool primitive = false) {
+            List graphic(const board::ShapeItem& g, std::string_view prefix, bool primitive = false) {
                 static constexpr std::array<std::string_view, 9> kinds = {"line", "rect", "rect", "circle", "arc", "poly", "curve", "ellipse", "ellipse_arc"};
                 List l(std::string(prefix) + std::string(kinds[g.shape.index()]));
                 kicad::visit(
@@ -170,7 +170,7 @@ namespace kicad::detail::pcb {
             List primitives(const std::vector<board::PadPrimitive>& items) {
                 List l("primitives");
                 for (const auto& item : items) {
-                    if (const auto* g = kicad::getIf<board::GraphicItem>(&item)) {
+                    if (const auto* g = kicad::getIf<board::ShapeItem>(&item)) {
                         l.add(graphic(*g, "gr_", /*primitive=*/true));
                     } else {
                         l.add(nodeOf(item));
@@ -684,7 +684,7 @@ namespace kicad::detail::pcb {
                                 textAttributes(t, v.attributes);
                                 extra(t, v.extra);
                                 l.add(std::move(t));
-                            } else if constexpr (std::is_same_v<T, board::GraphicItem>) {
+                            } else if constexpr (std::is_same_v<T, board::ShapeItem>) {
                                 l.add(graphic(v, "fp_"));
                             } else if constexpr (std::is_same_v<T, board::Pad>) {
                                 l.add(pad(v));
@@ -1344,7 +1344,7 @@ namespace kicad::detail::pcb {
                     pad->pinfunction.reset();
                     pad->pintype.reset();
                     strip(pad->uuid);
-                } else if (auto* graphic = kicad::getIf<board::GraphicItem>(&item)) {
+                } else if (auto* graphic = kicad::getIf<board::ShapeItem>(&item)) {
                     graphic->net.reset();
                     strip(graphic->uuid);
                 } else if (auto* zone = kicad::getIf<board::ZoneItem>(&item)) {
@@ -1446,7 +1446,7 @@ namespace kicad::detail::pcb {
                     using T = std::decay_t<decltype(v)>;
                     if constexpr (std::is_same_v<T, board::FootprintInstanceItem>) {
                         root.add(e.footprint(v, /*standalone=*/false));
-                    } else if constexpr (std::is_same_v<T, board::GraphicItem>) {
+                    } else if constexpr (std::is_same_v<T, board::ShapeItem>) {
                         root.add(e.graphic(v, "gr_"));
                     } else if constexpr (std::is_same_v<T, board::SegmentItem>) {
                         root.add(e.segment(v));

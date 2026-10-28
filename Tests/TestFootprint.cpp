@@ -11,9 +11,9 @@
 #include "KiCad/Board/FootprintInstanceItem.hpp"
 #include "KiCad/Board/FootprintText.hpp"
 #include "KiCad/Board/FootprintVariant.hpp"
-#include "KiCad/Board/GraphicItem.hpp"
 #include "KiCad/Board/Model3D.hpp"
 #include "KiCad/Board/Pad.hpp"
+#include "KiCad/Board/ShapeItem.hpp"
 #include "KiCad/Board/TextItem.hpp"
 #include "KiCad/Board/ZoneItem.hpp"
 #include "KiCad/Common.hpp"
@@ -123,7 +123,7 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     CHECK_EQ(*texts[0].attributes.text.hidden, true);  // read from inside effects
     CHECK(texts[0].attributes.effectsExtra.empty());
 
-    const auto graphics = all_of<kicad::board::GraphicItem>(footprint.items());
+    const auto graphics = all_of<kicad::board::ShapeItem>(footprint.items());
     REQUIRE(graphics.size() == 6U);
     CHECK_EQ(kicad::get<kicad::geometry::RoundBox2d>(graphics[1].shape).radius, 0.1);
     CHECK(graphics[2].fill->type == kicad::board::FillType::Yes);
@@ -290,7 +290,7 @@ TEST_CASE("footprint: legacy forms are converted") {
     CHECK_EQ(*texts[0].attributes.text.hidden, true);
     CHECK_EQ(*texts[0].attributes.text.font.bold, true);
     CHECK(texts[1].role == kicad::board::TextRole::Value);
-    const auto graphics = all_of<kicad::board::GraphicItem>(footprint.items());
+    const auto graphics = all_of<kicad::board::ShapeItem>(footprint.items());
     REQUIRE(graphics.size() == 2U);
     CHECK_EQ(*graphics[0].stroke->width, 0.12);
     CHECK(*graphics[0].stroke->type == kicad::StrokeType::Solid);
@@ -419,7 +419,7 @@ TEST_CASE("footprint: a missing version means 20201115") {
     REQUIRE_OK(file);
     CHECK(!file->version());                      // absent stays absent in the model
     CHECK_EQ(*file->tags(), std::string("a|b"));  // '|' is an atom character before 20240706
-    const auto lines = all_of<kicad::board::GraphicItem>(file->items());
+    const auto lines = all_of<kicad::board::ShapeItem>(file->items());
     REQUIRE(lines.size() == 1U);
     CHECK_EQ(*lines[0].stroke->width, 0.1);  // legacy width, before 20211229
     const auto text = file->serialize();
@@ -580,8 +580,8 @@ TEST_CASE("footprint: versions") {
     const auto old = kicad::Footprint::parse(R"((module "Old" (layer F.Cu)
         (fp_arc (start 0 0) (end 1 0) (angle 90) (layer F.SilkS) (width 0.1))))");
     REQUIRE_OK(old);
-    CHECK((kicad::detail::arcPoints(kicad::get<kicad::geometry::Arc2d>(all_of<kicad::board::GraphicItem>(old->items()).at(0).shape)).end ==
-           kicad::Point2d{0, 1}));
+    CHECK(
+        (kicad::detail::arcPoints(kicad::get<kicad::geometry::Arc2d>(all_of<kicad::board::ShapeItem>(old->items()).at(0).shape)).end == kicad::Point2d{0, 1}));
 
     // The transform milestone is read, but writing it is a downgrade.
     const auto newer =

@@ -40,13 +40,13 @@
 #include "KiCad/Board/FootprintText.hpp"
 #include "KiCad/Board/FootprintVariant.hpp"
 #include "KiCad/Board/GeneratedItem.hpp"
-#include "KiCad/Board/GraphicItem.hpp"
 #include "KiCad/Board/GridItem.hpp"
 #include "KiCad/Board/ImageItem.hpp"
 #include "KiCad/Board/Model3D.hpp"
 #include "KiCad/Board/Pad.hpp"
 #include "KiCad/Board/ReferencePointItem.hpp"
 #include "KiCad/Board/Setup.hpp"
+#include "KiCad/Board/ShapeItem.hpp"
 #include "KiCad/Board/TableItem.hpp"
 #include "KiCad/Board/TargetItem.hpp"
 #include "KiCad/Board/TextItem.hpp"
@@ -101,12 +101,12 @@
 #include "KiCad/Project/TuningProfiles.hpp"
 #include "KiCad/Schematic.hpp"
 #include "KiCad/Schematic/ConnectivityItems.hpp"
-#include "KiCad/Schematic/GraphicItem.hpp"
 #include "KiCad/Schematic/ImageItem.hpp"
 #include "KiCad/Schematic/Instances.hpp"
 #include "KiCad/Schematic/LibraryPin.hpp"
 #include "KiCad/Schematic/Property.hpp"
 #include "KiCad/Schematic/RuleAreaItem.hpp"
+#include "KiCad/Schematic/ShapeItem.hpp"
 #include "KiCad/Schematic/SheetItem.hpp"
 #include "KiCad/Schematic/Symbol.hpp"
 #include "KiCad/Schematic/SymbolInstanceItem.hpp"
@@ -1050,7 +1050,7 @@ namespace {
         }
     }
 
-    void showGraphic(Printer& p, const kicad::board::GraphicItem& g, std::string_view prefix) {
+    void showGraphic(Printer& p, const kicad::board::ShapeItem& g, std::string_view prefix) {
         static constexpr std::array<std::string_view, 9> kinds = {"line", "rect", "rect", "circle", "arc", "poly", "curve", "ellipse", "ellipse_arc"};
         p.section(std::format("{}{}", prefix, kinds[g.shape.index()]), [&] {
             kicad::visit(
@@ -1107,7 +1107,7 @@ namespace {
     void showPrimitives(Printer& p, const std::vector<kicad::board::PadPrimitive>& items) {
         p.section("Primitives", [&] {
             for (const auto& item : items) {
-                if (const auto* g = kicad::getIf<kicad::board::GraphicItem>(&item)) {
+                if (const auto* g = kicad::getIf<kicad::board::ShapeItem>(&item)) {
                     showGraphic(p, *g, "gr_");
                 } else {
                     showKept(p, item);
@@ -1636,7 +1636,7 @@ namespace {
                                 showTextAttributes(p, v.attributes);
                                 showVerbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::board::GraphicItem>) {
+                        } else if constexpr (std::is_same_v<T, kicad::board::ShapeItem>) {
                             showGraphic(p, v, "fp_");
                         } else if constexpr (std::is_same_v<T, kicad::board::Pad>) {
                             showPad(p, v);
@@ -1774,7 +1774,7 @@ namespace {
                         using T = std::decay_t<decltype(v)>;
                         if constexpr (std::is_same_v<T, kicad::board::FootprintInstanceItem>) {
                             showFootprint(p, kicad::Footprint(v.footprint), &v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::GraphicItem>) {
+                        } else if constexpr (std::is_same_v<T, kicad::board::ShapeItem>) {
                             showGraphic(p, v, "gr_");
                         } else if constexpr (std::is_same_v<T, kicad::board::SegmentItem>) {
                             p.section(std::format("Track segment {} -> {}", fmt(v.start), fmt(v.end)), [&] { showTrackTail(p, v); });
@@ -1869,7 +1869,7 @@ namespace {
         });
     }
 
-    void showSchematicGraphic(Printer& p, const kicad::schematic::GraphicItem& g) {
+    void showSchematicGraphic(Printer& p, const kicad::schematic::ShapeItem& g) {
         static constexpr std::array<std::string_view, 8> kinds = {"polyline", "arc", "circle", "rectangle", "rectangle", "bezier", "ellipse", "ellipse_arc"};
         p.section(std::string(kinds[g.shape.index()]) + (g.isPrivate ? " (private)" : ""), [&] {
             kicad::visit(
@@ -2008,7 +2008,7 @@ namespace {
         kicad::visit(
             [&](const auto& v) {
                 using T = std::decay_t<decltype(v)>;
-                if constexpr (std::is_same_v<T, kicad::schematic::GraphicItem>) {
+                if constexpr (std::is_same_v<T, kicad::schematic::ShapeItem>) {
                     showSchematicGraphic(p, v);
                 } else if constexpr (std::is_same_v<T, kicad::schematic::TextItem>) {
                     showSchematicText(p, v);
@@ -2220,7 +2220,7 @@ namespace {
                                 showCustom(p, v.customProperties);
                                 showVerbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::schematic::GraphicItem>) {
+                        } else if constexpr (std::is_same_v<T, kicad::schematic::ShapeItem>) {
                             showSchematicGraphic(p, v);
                         } else if constexpr (std::is_same_v<T, kicad::schematic::JunctionItem>) {
                             p.section("Junction at " + fmt(v.at), [&] {

@@ -17,9 +17,9 @@ namespace kicad::board {
     /// declare them: kicad::visit, kicad::getIf, kicad::get and
     /// kicad::holdsAlternative see through the pointer (see Indirect.hpp), and
     /// Board/Items.hpp defines every item.
-    using Item = std::variant<FootprintInstanceItemPtr, GraphicItemPtr, TextItemPtr, TextBoxItemPtr, TableItemPtr, ImageItemPtr, DimensionItemPtr,
-                              TargetItemPtr, GeneratedItemPtr, SegmentItemPtr, TrackArcItemPtr, ViaItemPtr, ZoneItemPtr, GroupItemPtr, ReferencePointItemPtr,
-                              BarcodeItemPtr, ConstraintItemPtr, GridItemPtr, DrillChartItemPtr, DrillMapItemPtr, Comment, Unrecognized>;
+    using Item = std::variant<FootprintInstanceItemPtr, ShapeItemPtr, TextItemPtr, TextBoxItemPtr, TableItemPtr, ImageItemPtr, DimensionItemPtr, TargetItemPtr,
+                              GeneratedItemPtr, SegmentItemPtr, TrackArcItemPtr, ViaItemPtr, ZoneItemPtr, GroupItemPtr, ReferencePointItemPtr, BarcodeItemPtr,
+                              ConstraintItemPtr, GridItemPtr, DrillChartItemPtr, DrillMapItemPtr, Comment, Unrecognized>;
 
     /// The alternatives of Item, in the same order: each value is the index of
     /// its alternative.

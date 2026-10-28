@@ -26,12 +26,12 @@
 #include "KiCad/Schematic.hpp"
 #include "KiCad/Schematic/ConnectivityItems.hpp"
 #include "KiCad/Schematic/FootprintAssociation.hpp"
-#include "KiCad/Schematic/GraphicItem.hpp"
 #include "KiCad/Schematic/ImageItem.hpp"
 #include "KiCad/Schematic/Instances.hpp"
 #include "KiCad/Schematic/LibraryPin.hpp"
 #include "KiCad/Schematic/Property.hpp"
 #include "KiCad/Schematic/RuleAreaItem.hpp"
+#include "KiCad/Schematic/ShapeItem.hpp"
 #include "KiCad/Schematic/SheetItem.hpp"
 #include "KiCad/Schematic/Symbol.hpp"
 #include "KiCad/Schematic/SymbolInstanceItem.hpp"
@@ -140,7 +140,7 @@ namespace kicad::detail::sch {
 
             /// `libraryShape`: a shape in a library symbol, written with the default
             /// stroke when it has none.
-            List graphic(const schematic::GraphicItem& g, bool libraryShape = false) {
+            List graphic(const schematic::ShapeItem& g, bool libraryShape = false) {
                 static constexpr std::array<std::string_view, 8> heads = {"polyline", "arc", "circle", "rectangle", "rectangle", "bezier", "ellipse", "ellipse_arc"};
                 List l{std::string(heads[g.shape.index()])};
                 if (g.isPrivate) {
@@ -582,7 +582,7 @@ namespace kicad::detail::sch {
                 kicad::visit(
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
-                        if constexpr (std::is_same_v<T, schematic::GraphicItem>) {
+                        if constexpr (std::is_same_v<T, schematic::ShapeItem>) {
                             l.add(graphic(v, /*libraryShape=*/true));
                         } else if constexpr (std::is_same_v<T, schematic::TextItem>) {
                             l.add(text(v, /*library=*/true));
@@ -801,7 +801,7 @@ namespace kicad::detail::sch {
                         root.add(e.symbol(v));
                     } else if constexpr (std::is_same_v<T, schematic::WireItem>) {
                         root.add(e.wire(v));
-                    } else if constexpr (std::is_same_v<T, schematic::GraphicItem>) {
+                    } else if constexpr (std::is_same_v<T, schematic::ShapeItem>) {
                         root.add(e.graphic(v));
                     } else if constexpr (std::is_same_v<T, schematic::JunctionItem>) {
                         root.add(e.junction(v));

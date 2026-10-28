@@ -19,9 +19,9 @@
 #include "KiCad/Indirect.hpp"
 #include "KiCad/Schematic.hpp"
 #include "KiCad/Schematic/FootprintAssociation.hpp"
-#include "KiCad/Schematic/GraphicItem.hpp"
 #include "KiCad/Schematic/LibraryPin.hpp"
 #include "KiCad/Schematic/Property.hpp"
+#include "KiCad/Schematic/ShapeItem.hpp"
 #include "KiCad/Schematic/Symbol.hpp"
 #include "KiCad/Schematic/TextItem.hpp"
 #include "KiCad/Symbol.hpp"
@@ -37,7 +37,7 @@ namespace {
     }
 
     /// The circular arc `graphic` holds (failing the test when it holds another shape).
-    kicad::geometry::Arc2d arcOf(const kicad::schematic::GraphicItem& graphic) {
+    kicad::geometry::Arc2d arcOf(const kicad::schematic::ShapeItem& graphic) {
         const auto* arc = kicad::getIf<kicad::geometry::Arc2d>(&graphic.shape);
         if (!arc) {
             test::fail(__FILE__, __LINE__, "not a circular arc");
@@ -188,7 +188,7 @@ TEST_CASE("symbol library: full fixture parses with typed values") {
     const auto& art = body(r, 0);
     CHECK((kicad::schematic::bodyUnitAndStyle(r, art) == std::pair<std::int64_t, std::int64_t>{0, 1}));
     CHECK(!art.unitName);
-    const auto graphics = all_of<kicad::schematic::GraphicItem>(art.items);
+    const auto graphics = all_of<kicad::schematic::ShapeItem>(art.items);
     REQUIRE(graphics.size() == 7U);
     REQUIRE(kicad::holdsAlternative<kicad::geometry::RoundBox2d>(graphics[0].shape));
     CHECK_EQ(kicad::get<kicad::geometry::RoundBox2d>(graphics[0].shape).radius, 0.2);
@@ -418,7 +418,7 @@ TEST_CASE("symbol library: items outside a body move into unit 1, style 1") {
     CHECK_EQ(unit.name, std::string("A_1_1"));
     REQUIRE(unit.items.size() == 3U);
     CHECK(kicad::holdsAlternative<kicad::schematic::LibraryPin>(unit.items[0]));
-    CHECK(kicad::holdsAlternative<kicad::schematic::GraphicItem>(unit.items[1]));
+    CHECK(kicad::holdsAlternative<kicad::schematic::ShapeItem>(unit.items[1]));
     CHECK(kicad::holdsAlternative<kicad::schematic::TextItem>(unit.items[2]));
     const auto text = parsed->serialize();
     REQUIRE_OK(text);
@@ -601,13 +601,13 @@ TEST_CASE("symbol library: bold stroke-font thickness becomes the base width") {
 namespace {
 
     /// The first graphic of the first body of symbol "A" in a library of `version`.
-    kicad::schematic::GraphicItem legacyArcUpgrade(const std::string& arc, const std::string& version = "20211013") {
+    kicad::schematic::ShapeItem legacyArcUpgrade(const std::string& arc, const std::string& version = "20211013") {
         const auto parsed = kicad::SymbolLibrary::parse(library("(symbol \"A\" (symbol \"A_1_1\" " + arc + "))", version));
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "parse failed: " + parsed.error().message);
             throw test::Abort{};
         }
-        const auto graphics = all_of<kicad::schematic::GraphicItem>(body(symbol(*parsed, "A"), 0).items);
+        const auto graphics = all_of<kicad::schematic::ShapeItem>(body(symbol(*parsed, "A"), 0).items);
         if (graphics.empty()) {
             test::fail(__FILE__, __LINE__, "no typed arc");
             throw test::Abort{};
@@ -908,7 +908,7 @@ TEST_CASE("symbol library: tolerant reading and compatibility forms") {
     const auto oldPrivate = kicad::SymbolLibrary::parse(
         library("(symbol \"A\" (symbol \"A_1_1\" (circle private (center 0 0) (radius 1) (stroke (width 0) (type default)))))", "20200126"));
     REQUIRE_OK(oldPrivate);
-    CHECK(all_of<kicad::schematic::GraphicItem>(body(symbol(*oldPrivate, "A"), 0).items).at(0).isPrivate);
+    CHECK(all_of<kicad::schematic::ShapeItem>(body(symbol(*oldPrivate, "A"), 0).items).at(0).isPrivate);
     expectError(library("(symbol \"A\" (symbol \"A_1_1\" (pin private input line (at 0 0 0) (length 1) (name \"\") "
                         "(number \"1\"))))"),
                 ErrorCode::InvalidValue, "private");
@@ -938,7 +938,7 @@ TEST_CASE("symbol library: tolerant reading and compatibility forms") {
     // A shape without a stroke has the default one: 0.1524 mm, type default.
     const auto bare = kicad::SymbolLibrary::parse(library("(symbol \"A\" (symbol \"A_1_1\" (rectangle (start 0 0) (end 1 1))))", "20200126"));
     REQUIRE_OK(bare);
-    const auto shape = all_of<kicad::schematic::GraphicItem>(body(symbol(*bare, "A"), 0).items).at(0);
+    const auto shape = all_of<kicad::schematic::ShapeItem>(body(symbol(*bare, "A"), 0).items).at(0);
     REQUIRE(shape.stroke);
     CHECK_EQ(*shape.stroke->width, 0.1524);
     CHECK(*shape.stroke->type == kicad::StrokeType::Default);
@@ -948,7 +948,7 @@ TEST_CASE("symbol library: tolerant reading and compatibility forms") {
     // A typed shape built without one is written with it too.
     auto built = bare->content();
     auto& builtSymbol = kicad::get<kicad::Symbol>(built.symbols.at(0));
-    kicad::get<kicad::schematic::GraphicItem>(kicad::get<kicad::schematic::SymbolBody>(builtSymbol.items().at(0)).items.at(0)).stroke.reset();
+    kicad::get<kicad::schematic::ShapeItem>(kicad::get<kicad::schematic::SymbolBody>(builtSymbol.items().at(0)).items.at(0)).stroke.reset();
     const auto builtText = kicad::SymbolLibrary(built).serialize();
     REQUIRE_OK(builtText);
     CHECK(test::flat(*builtText).find("(stroke (width 0.1524) (type default))") != std::string::npos);
@@ -963,7 +963,7 @@ TEST_CASE("symbol library: legacy arcs in a schematic's cache are selected by th
     REQUIRE_OK(sch);
     const auto& cached = body(kicad::get<kicad::Symbol>(sch->librarySymbols().at(0)), 0);
     REQUIRE(cached.items.size() == 1U);  // the degenerate one is dropped
-    const auto arcs = all_of<kicad::schematic::GraphicItem>(cached.items);
+    const auto arcs = all_of<kicad::schematic::ShapeItem>(cached.items);
     REQUIRE(arcs.size() == 1U);
     CHECK(near(arcOf(arcs[0]).midPoint(), kicad::Point2d{0.707107, 0.707107}));
 }
@@ -1035,14 +1035,14 @@ TEST_CASE("symbol library: items outside a body in a schematic's cache move into
     const auto& cached = kicad::get<kicad::Symbol>(s->librarySymbols().at(0));
     REQUIRE(cached.items().size() == 3U);
     // A cached shape without a stroke has the default one too.
-    const auto circle = all_of<kicad::schematic::GraphicItem>(body(cached, 0).items).at(0);
+    const auto circle = all_of<kicad::schematic::ShapeItem>(body(cached, 0).items).at(0);
     REQUIRE(circle.stroke);
     CHECK_EQ(*circle.stroke->width, 0.1524);
     CHECK(*circle.stroke->type == kicad::StrokeType::Default);
     const auto& unit = body(cached, 1);
     CHECK_EQ(unit.name, std::string("L:S_1_1"));
     REQUIRE(unit.items.size() == 2U);
-    CHECK(kicad::holdsAlternative<kicad::schematic::GraphicItem>(unit.items[0]));
+    CHECK(kicad::holdsAlternative<kicad::schematic::ShapeItem>(unit.items[0]));
     CHECK(kicad::holdsAlternative<kicad::schematic::LibraryPin>(unit.items[1]));
     const auto text = s->serialize();
     REQUIRE_OK(text);

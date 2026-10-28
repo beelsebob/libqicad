@@ -7,11 +7,11 @@
 
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
-#include "KiCad/Schematic/GraphicItem.hpp"
+#include "KiCad/Item.hpp"
 #include "KiCad/Schematic/Instances.hpp"
 #include "KiCad/Schematic/Property.hpp"
+#include "KiCad/Schematic/ShapeItem.hpp"
 #include "KiCad/Schematic/TextItem.hpp"
-#include "KiCad/Item.hpp"
 
 namespace kicad::schematic {
 

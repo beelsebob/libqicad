@@ -9,10 +9,10 @@
 #include "KiCad/Board/DrillItems.hpp"
 #include "KiCad/Board/Footprint.hpp"
 #include "KiCad/Board/FootprintInstanceItem.hpp"
-#include "KiCad/Board/GraphicItem.hpp"
 #include "KiCad/Board/GridItem.hpp"
 #include "KiCad/Board/ImageItem.hpp"
 #include "KiCad/Board/Pad.hpp"
+#include "KiCad/Board/ShapeItem.hpp"
 #include "KiCad/Board/TableItem.hpp"
 #include "KiCad/Board/TargetItem.hpp"
 #include "KiCad/Board/TextItem.hpp"
@@ -32,8 +32,8 @@
 #include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Item.hpp"
 #include "KiCad/Schematic/ConnectivityItems.hpp"
-#include "KiCad/Schematic/GraphicItem.hpp"
 #include "KiCad/Schematic/ImageItem.hpp"
+#include "KiCad/Schematic/ShapeItem.hpp"
 #include "KiCad/Schematic/SheetItem.hpp"
 #include "KiCad/Schematic/TableItem.hpp"
 #include "KiCad/Schematic/TextItem.hpp"
@@ -78,19 +78,19 @@ namespace {
 }  // namespace
 
 TEST_CASE("Board graphics bound their shape and half the stroke") {
-    kicad::board::GraphicItem line;
+    kicad::board::ShapeItem line;
     line.shape = kicad::geometry::Line2d{{4.0, 1.0}, {0.0, 3.0}};
     line.stroke = strokeOf(0.2);
     CHECK(near(line.boundingBox(environment), -0.1, 0.9, 4.1, 3.1));
 
-    kicad::board::GraphicItem circle;
+    kicad::board::ShapeItem circle;
     circle.shape = kicad::geometry::Circle2d{{1.0, 1.0}, 5.0};
     CHECK(near(circle.boundingBox(environment), -4.0, -4.0, 6.0, 6.0));
 }
 
 TEST_CASE("Arcs take in the axis extremes they pass") {
     // The upper half of the unit circle (y down), from (1,0) through (0,-1) to (-1,0).
-    kicad::board::GraphicItem arc;
+    kicad::board::ShapeItem arc;
     arc.shape = *kicad::detail::arcThrough({1.0, 0.0}, {0.0, -1.0}, {-1.0, 0.0});
     CHECK(near(arc.boundingBox(environment), -1.0, -1.0, 1.0, 0.0));
 
@@ -108,19 +108,19 @@ TEST_CASE("Arcs take in the axis extremes they pass") {
 }
 
 TEST_CASE("Bezier curves are bounded by their extremes, not their control points") {
-    kicad::schematic::GraphicItem curve;
+    kicad::schematic::ShapeItem curve;
     curve.shape = kicad::geometry::Bezier2d{{0.0, 0.0}, {0.0, 4.0}, {4.0, 4.0}, {4.0, 0.0}};
     CHECK(near(curve.boundingBox(environment), 0.0, 0.0, 4.0, 3.0));
 }
 
 TEST_CASE("Ellipses are bounded by their turned radii") {
-    kicad::schematic::GraphicItem ellipse;
+    kicad::schematic::ShapeItem ellipse;
     ellipse.shape = kicad::geometry::Ellipse2d{{0.0, 0.0}, {3.0, 1.0}, Angled::degrees(90.0)};
     CHECK(near(ellipse.boundingBox(environment), -1.0, -3.0, 1.0, 3.0));
 }
 
 TEST_CASE("Elliptical arcs are bounded by the parametric sweep") {
-    kicad::board::GraphicItem arc;
+    kicad::board::ShapeItem arc;
     const auto ellipseArc = [](double rotation, double start, double sweep) {
         return kicad::geometry::EllipseArc2d{{0.0, 0.0}, {2.0, 1.0}, Angled::degrees(rotation), Angled::degrees(start), Angled::degrees(sweep)};
     };
@@ -436,7 +436,7 @@ TEST_CASE("Strokes are hit within half their width") {
 }
 
 TEST_CASE("Graphics are hit on their outline, and inside when filled") {
-    kicad::schematic::GraphicItem circle;
+    kicad::schematic::ShapeItem circle;
     circle.shape = kicad::geometry::Circle2d{{0.0, 0.0}, 2.0};
     circle.stroke = strokeOf(0.2);
     CHECK(circle.hitTest(environment, {0.0, 2.05}));
@@ -445,26 +445,26 @@ TEST_CASE("Graphics are hit on their outline, and inside when filled") {
     circle.fill = kicad::schematic::Fill{.type = kicad::schematic::FillType::Background};
     CHECK(circle.hitTest(environment, {0.0, 0.0}));
 
-    kicad::schematic::GraphicItem box;
+    kicad::schematic::ShapeItem box;
     box.shape = kicad::geometry::Box2d{{0.0, 0.0}, {4.0, 2.0}};
     box.stroke = strokeOf(0.2);
     CHECK(box.hitTest(environment, {4.05, 1.0}));
     CHECK(!box.hitTest(environment, {2.0, 1.0}));
 
-    kicad::schematic::GraphicItem rounded;
+    kicad::schematic::ShapeItem rounded;
     rounded.shape = kicad::geometry::RoundBox2d{{{0.0, 0.0}, {4.0, 4.0}}, 1.0};
     rounded.stroke = strokeOf(0.2);
     CHECK(rounded.hitTest(environment, {1.0 - std::sqrt(0.5), 1.0 - std::sqrt(0.5)}));
     CHECK(!rounded.hitTest(environment, {0.0, 0.0}));
 
     // The curve passes (2, 3) at its middle, well inside its control points.
-    kicad::schematic::GraphicItem curve;
+    kicad::schematic::ShapeItem curve;
     curve.shape = kicad::geometry::Bezier2d{{0.0, 0.0}, {0.0, 4.0}, {4.0, 4.0}, {4.0, 0.0}};
     curve.stroke = strokeOf(0.2);
     CHECK(curve.hitTest(environment, {2.0, 3.05}));
     CHECK(!curve.hitTest(environment, {2.0, 2.0}));
 
-    kicad::schematic::GraphicItem ellipse;
+    kicad::schematic::ShapeItem ellipse;
     ellipse.shape = kicad::geometry::Ellipse2d{{0.0, 0.0}, {3.0, 1.0}, Angled::degrees(90.0)};
     ellipse.stroke = strokeOf(0.2);
     CHECK(ellipse.hitTest(environment, {0.0, 3.05}));
@@ -476,7 +476,7 @@ TEST_CASE("Graphics are hit on their outline, and inside when filled") {
     CHECK(!ellipse.hitTest(environment, {0.9, 2.5}));
 
     // A filled quarter arc covers the part of its circle beyond the chord.
-    kicad::schematic::GraphicItem arc;
+    kicad::schematic::ShapeItem arc;
     arc.shape = kicad::geometry::EllipseArc2d{{0.0, 0.0}, {2.0, 1.0}, {}, Angled::degrees(0.0), Angled::degrees(90.0)};
     arc.stroke = strokeOf(0.2);
     CHECK(arc.hitTest(environment, {std::sqrt(2.0), std::sqrt(0.5)}));
@@ -485,7 +485,7 @@ TEST_CASE("Graphics are hit on their outline, and inside when filled") {
     CHECK(arc.hitTest(environment, {1.2, 0.6}));
     CHECK(!arc.hitTest(environment, {0.5, 0.2}));
 
-    kicad::board::GraphicItem boardCircle;
+    kicad::board::ShapeItem boardCircle;
     boardCircle.shape = kicad::geometry::Circle2d{{1.0, 1.0}, 5.0};
     boardCircle.stroke = strokeOf(0.2);
     CHECK(boardCircle.hitTest(environment, {6.0, 1.0}));

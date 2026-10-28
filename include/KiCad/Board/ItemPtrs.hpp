@@ -21,7 +21,7 @@ namespace kicad::board {
     struct DrillMapItem;
     struct FootprintInstanceItem;
     struct GeneratedItem;
-    struct GraphicItem;
+    struct ShapeItem;
     struct GridItem;
     struct ImageItem;
     struct ReferencePointItem;
@@ -41,7 +41,7 @@ namespace kicad::board {
     using DrillMapItemPtr = Indirect<DrillMapItem>;
     using FootprintInstanceItemPtr = Indirect<FootprintInstanceItem>;
     using GeneratedItemPtr = Indirect<GeneratedItem>;
-    using GraphicItemPtr = Indirect<GraphicItem>;
+    using ShapeItemPtr = Indirect<ShapeItem>;
     using GridItemPtr = Indirect<GridItem>;
     using ImageItemPtr = Indirect<ImageItem>;
     using ReferencePointItemPtr = Indirect<ReferencePointItem>;

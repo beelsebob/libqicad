@@ -52,7 +52,7 @@ namespace kicad::board {
                                       geometry::Bezier2d, geometry::Ellipse2d, geometry::EllipseArc2d>;
 
     /// A graphic primitive.
-    struct GraphicItem : kicad::Item {
+    struct ShapeItem : kicad::Item {
         GraphicShape shape;
         std::optional<std::string> layer;
         std::optional<Stroke> stroke;
@@ -72,7 +72,7 @@ namespace kicad::board {
         [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
         [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
 
-        friend bool operator==(const GraphicItem&, const GraphicItem&) = default;
+        friend bool operator==(const ShapeItem&, const ShapeItem&) = default;
     };
 
 }  // namespace kicad::board

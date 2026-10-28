@@ -25,7 +25,6 @@
 #include "KiCad/Board/BarcodeItem.hpp"
 #include "KiCad/Board/DrillItems.hpp"
 #include "KiCad/Board/FootprintInstanceItem.hpp"
-#include "KiCad/Board/GraphicItem.hpp"
 #include "KiCad/Board/GridItem.hpp"
 #include "KiCad/Board/ImageItem.hpp"
 #include "KiCad/Board/Item.hpp"
@@ -33,6 +32,7 @@
 #include "KiCad/Board/Pad.hpp"
 #include "KiCad/Board/ReferencePointItem.hpp"
 #include "KiCad/Board/Setup.hpp"
+#include "KiCad/Board/ShapeItem.hpp"
 #include "KiCad/Board/TableItem.hpp"
 #include "KiCad/Board/TargetItem.hpp"
 #include "KiCad/Board/TextItem.hpp"
@@ -58,9 +58,9 @@
 #include "KiCad/Indirect.hpp"
 #include "KiCad/Item.hpp"
 #include "KiCad/Schematic/ConnectivityItems.hpp"
-#include "KiCad/Schematic/GraphicItem.hpp"
 #include "KiCad/Schematic/ImageItem.hpp"
 #include "KiCad/Schematic/RuleAreaItem.hpp"
+#include "KiCad/Schematic/ShapeItem.hpp"
 #include "KiCad/Schematic/SheetItem.hpp"
 #include "KiCad/Schematic/TableItem.hpp"
 #include "KiCad/Schematic/TextItem.hpp"
@@ -640,7 +640,7 @@ namespace kicad {
         }
 
         /// The prototype graphics of `pin`'s shape, or none.
-        const std::vector<schematic::GraphicItem>* sheetPinPrototypes(const schematic::SheetPin& pin, const Environment& environment) {
+        const std::vector<schematic::ShapeItem>* sheetPinPrototypes(const schematic::SheetPin& pin, const Environment& environment) {
             const auto found = environment.stylesheet.sheetPins.find(pin.shape);
             return found == environment.stylesheet.sheetPins.end() ? nullptr : &found->second;
         }
@@ -689,7 +689,7 @@ namespace kicad {
                 }
                 case board::PadShape::Custom:
                     return box.contains(p) || std::ranges::any_of(*pad.primitives, [&](const auto& primitive) {
-                               const auto* graphic = kicad::getIf<board::GraphicItem>(&primitive);
+                               const auto* graphic = kicad::getIf<board::ShapeItem>(&primitive);
                                return graphic && graphic->hitTest(environment, p);
                            });
                 case board::PadShape::Rectangle:
@@ -747,7 +747,7 @@ namespace kicad {
             bounds.add(Box2d{pad.offset - half, pad.offset + half});
             if (pad.shape == board::PadShape::Custom) {
                 for (const auto& primitive : *pad.primitives) {
-                    if (const auto* graphic = kicad::getIf<board::GraphicItem>(&primitive)) {
+                    if (const auto* graphic = kicad::getIf<board::ShapeItem>(&primitive)) {
                         const auto box = graphic->boundingBox(environment);
                         if (!box) {
                             return box;
@@ -769,7 +769,7 @@ namespace kicad {
 
     // --- Board ------------------------------------------------------------------
 
-    Result<Box2d> board::GraphicItem::boundingBox(const Environment&) const {
+    Result<Box2d> board::ShapeItem::boundingBox(const Environment&) const {
         const Box2d box = kicad::visit([](const auto& s) { return Box2d{s.boundingBox()}; }, shape);
         return widened(box, halfWidth(stroke));
     }
@@ -945,7 +945,7 @@ namespace kicad {
                     using Child = std::decay_t<decltype(child)>;
                     if constexpr (std::is_same_v<Child, FootprintText> || std::is_same_v<Child, FootprintProperty>) {
                         added = addText(child.attributes.text);
-                    } else if constexpr (std::is_same_v<Child, GraphicItem> || std::is_same_v<Child, TextBoxItem> || std::is_same_v<Child, TableItem> ||
+                    } else if constexpr (std::is_same_v<Child, ShapeItem> || std::is_same_v<Child, TextBoxItem> || std::is_same_v<Child, TableItem> ||
                                          std::is_same_v<Child, Pad> || std::is_same_v<Child, ZoneItem> || std::is_same_v<Child, ReferencePointItem> ||
                                          std::is_same_v<Child, BarcodeItem>) {
                         added = local.add(child.boundingBox(environment));
@@ -970,7 +970,7 @@ namespace kicad {
 
     // --- Schematic --------------------------------------------------------------
 
-    Result<Box2d> schematic::GraphicItem::boundingBox(const Environment&) const {
+    Result<Box2d> schematic::ShapeItem::boundingBox(const Environment&) const {
         const Box2d box = kicad::visit([](const auto& s) { return Box2d{s.boundingBox()}; }, shape);
         return widened(box, halfWidth(stroke));
     }
@@ -1052,7 +1052,7 @@ namespace kicad {
 
     // --- Hit testing ------------------------------------------------------------
 
-    bool board::GraphicItem::hitTest(const Environment&, const Point2d& point) const {
+    bool board::ShapeItem::hitTest(const Environment&, const Point2d& point) const {
         const bool filled = fill && fill->type && *fill->type != FillType::No;
         return hitsShape(point, shape, halfWidth(stroke), filled);
     }
@@ -1193,7 +1193,7 @@ namespace kicad {
         });
     }
 
-    bool schematic::GraphicItem::hitTest(const Environment&, const Point2d& point) const {
+    bool schematic::ShapeItem::hitTest(const Environment&, const Point2d& point) const {
         return hitsShape(point, shape, halfWidth(stroke), fill && fill->type && *fill->type != FillType::None);
     }
 
@@ -1235,7 +1235,7 @@ namespace kicad {
         }
         const auto* prototypes = sheetPinPrototypes(*this, environment);
         const auto local = localPoint(sheetPinFrame(*this), point);
-        return prototypes && local && std::ranges::any_of(*prototypes, [&](const GraphicItem& prototype) {
+        return prototypes && local && std::ranges::any_of(*prototypes, [&](const ShapeItem& prototype) {
                    return hitsShape(*local, prototype.shape, halfWidth(prototype.stroke), true);
                });
     }
@@ -1565,7 +1565,7 @@ namespace kicad {
         struct DrillMapArtwork {
             std::vector<DrillHole> holes;
             std::vector<std::string> marks;  ///< Each hole's.
-            std::vector<board::GraphicItem> outline;
+            std::vector<board::ShapeItem> outline;
             double size = 0.0;
             double width = 0.0;
             bool guideCross = false;
@@ -1665,7 +1665,7 @@ namespace kicad {
                 }
             }
             // The outline is the Edge.Cuts shapes, stroked at the profile width.
-            const auto outline = [&](board::GraphicItem g, const Matrix3x3d& matrix) {
+            const auto outline = [&](board::ShapeItem g, const Matrix3x3d& matrix) {
                 if (g.layer != "Edge.Cuts") {
                     return;
                 }
@@ -1685,11 +1685,11 @@ namespace kicad {
                 art.outline.push_back(std::move(g));
             };
             for (const auto& item : board.items) {
-                if (const auto* g = kicad::getIf<board::GraphicItem>(&item)) {
+                if (const auto* g = kicad::getIf<board::ShapeItem>(&item)) {
                     outline(*g, Matrix3x3d::identity());
                 } else if (const auto* f = kicad::getIf<board::FootprintInstanceItem>(&item)) {
                     for (const auto& child : f->footprint.items) {
-                        if (const auto* line = kicad::getIf<board::GraphicItem>(&child)) {
+                        if (const auto* line = kicad::getIf<board::ShapeItem>(&child)) {
                             outline(*line, footprintMatrix(*f));
                         }
                     }
@@ -1778,7 +1778,7 @@ namespace kicad {
             }
         }
         const Point2d at = unmoved;
-        return std::ranges::any_of(art.outline, [&](const board::GraphicItem& g) { return g.hitTest(environment, at); });
+        return std::ranges::any_of(art.outline, [&](const board::ShapeItem& g) { return g.hitTest(environment, at); });
     }
 
 }  // namespace kicad

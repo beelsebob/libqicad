@@ -5,7 +5,7 @@
 #include <map>
 #include <vector>
 
-#include "KiCad/Schematic/GraphicItem.hpp"
+#include "KiCad/Schematic/ShapeItem.hpp"
 #include "KiCad/Schematic/TextItem.hpp"
 
 namespace kicad {
@@ -19,7 +19,7 @@ namespace kicad {
     struct Stylesheet {
         /// A no-connect flag, in millimetres about the flag's position before
         /// it is turned by the flag's angle.  By default a cross 1.2 mm across.
-        std::vector<schematic::GraphicItem> noConnect;
+        std::vector<schematic::ShapeItem> noConnect;
         /// A sheet pin's shape by its LabelShape, in units of the pin's text
         /// height, in the frame of the pin text's placement: the pin's
         /// position at the origin and x along the text's angle.  By default
@@ -27,7 +27,7 @@ namespace kicad {
         /// pointing toward the origin for input, away from it for output, a
         /// point at each end for bidirectional and tri-state, and a square for
         /// passive.
-        std::map<schematic::LabelShape, std::vector<schematic::GraphicItem>> sheetPins;
+        std::map<schematic::LabelShape, std::vector<schematic::ShapeItem>> sheetPins;
 
         /// The defaults described above.
         Stylesheet();

@@ -51,7 +51,7 @@ namespace kicad::schematic {
                                       geometry::Ellipse2d, geometry::EllipseArc2d>;
 
     /// A graphic shape.
-    struct GraphicItem : kicad::Item {
+    struct ShapeItem : kicad::Item {
         GraphicShape shape;
         /// `(SHAPE private ...)`: library-internal artwork (symbol libraries).
         bool isPrivate = false;
@@ -70,7 +70,7 @@ namespace kicad::schematic {
         [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
         [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
 
-        friend bool operator==(const GraphicItem&, const GraphicItem&) = default;
+        friend bool operator==(const ShapeItem&, const ShapeItem&) = default;
     };
 
 }  // namespace kicad::schematic

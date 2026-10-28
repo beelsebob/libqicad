@@ -18,7 +18,6 @@
 #include "KiCad/Board/FootprintInstanceItem.hpp"
 #include "KiCad/Board/FootprintText.hpp"
 #include "KiCad/Board/GeneratedItem.hpp"
-#include "KiCad/Board/GraphicItem.hpp"
 #include "KiCad/Board/GridItem.hpp"
 #include "KiCad/Board/ImageItem.hpp"
 #include "KiCad/Board/Item.hpp"
@@ -27,6 +26,7 @@
 #include "KiCad/Board/Model3D.hpp"
 #include "KiCad/Board/Pad.hpp"
 #include "KiCad/Board/ReferencePointItem.hpp"
+#include "KiCad/Board/ShapeItem.hpp"
 #include "KiCad/Board/TableItem.hpp"
 #include "KiCad/Board/TargetItem.hpp"
 #include "KiCad/Board/TextItem.hpp"
@@ -167,7 +167,7 @@ namespace kicad {
             return {flip.point(arc.center), arc.radii, flip.angle(arc.rotation), Angled::degrees(-arc.end().degrees()), arc.sweep};
         }
 
-        void flipItem(board::GraphicItem& g, const Flip& flip) {
+        void flipItem(board::ShapeItem& g, const Flip& flip) {
             // A square-cornered rectangle stays axis-aligned only across a
             // horizontal or vertical axis; across any other it becomes a polygon.
             if (const auto* round = kicad::getIf<geometry::RoundBox2d>(&g.shape); round && flip.oblique && round->radius == 0.0) {
@@ -306,7 +306,7 @@ namespace kicad {
 
         void flipPrimitives(std::vector<board::PadPrimitive>& primitives, const Flip& flip) {
             for (auto& primitive : primitives) {
-                if (auto* g = kicad::getIf<board::GraphicItem>(&primitive)) {
+                if (auto* g = kicad::getIf<board::ShapeItem>(&primitive)) {
                     flipItem(*g, flip);
                 }
             }
