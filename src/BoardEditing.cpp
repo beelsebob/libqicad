@@ -35,6 +35,8 @@
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
 #include "KiCad/Environment.hpp"
+#include "KiCad/Footprint.hpp"
+#include "KiCad/Geometry/RigidTransform.hpp"
 #include "KiCad/Geometry/Box.hpp"
 #include "KiCad/Indirect.hpp"
 #include "KiCad/Item.hpp"
@@ -444,6 +446,15 @@ namespace kicad {
         }
 
     }  // namespace
+
+    const board::FootprintInstanceItem& Mutable<Board>::placeFootprint(const Footprint& footprint, geometry::RigidTransform position) {
+        board::FootprintInstanceItem placed;
+        placed.footprint = footprint.content();
+        placed.layer = "F.Cu";
+        placed.uuid = newUuid();
+        placed.transform = board::FootprintTransform{position.position, position.angle.value_or(Angled::degrees(0)), Point2d{1.0, 1.0}};
+        return kicad::get<board::FootprintInstanceItem>(element(&board::Content::items, addItem(std::move(placed))));
+    }
 
     void Mutable<Board>::flipItems(std::span<board::Item> items, Axis axis) {
         const auto inner = std::ranges::count_if(document().layers(), [](const board::LayerDefinition& l) { return innerLayerNumber(l.name).has_value(); });

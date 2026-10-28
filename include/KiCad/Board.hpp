@@ -57,9 +57,12 @@
 #include "KiCad/FootprintPadIterator.hpp"
 #include "KiCad/ItemIterator.hpp"
 #include "KiCad/Geometry/Axis.hpp"
+#include "KiCad/Geometry/RigidTransform.hpp"
 #include "KiCad/Unrecognized.hpp"
 
 namespace kicad {
+
+    class Footprint;
 
     namespace board {
 
@@ -399,6 +402,14 @@ namespace kicad {
         /// gives, with a default Environment; those it cannot bound are left
         /// out of the box; the y axis when none can be bounded).
         void flipItems(std::span<board::Item> items);
+
+        /// Place `footprint` on the front of this board at `position`, returning
+        /// the placed footprint.  It takes a copy of the definition (its
+        /// `libraryId` should be the full `LIBRARY:NAME`), on `F.Cu`, with a
+        /// fresh UUID and the translation and rotation of `position` (a missing
+        /// angle placing it unrotated).  Its children keep their own UUIDs, as
+        /// groups refer to their members by them.
+        const board::FootprintInstanceItem& placeFootprint(const Footprint& footprint, geometry::RigidTransform position);
 
         /// Append to `layers`, returning the new element's identifier.
         ItemId addLayer(board::LayerDefinition value) { return add(&board::Content::layers, std::move(value)); }

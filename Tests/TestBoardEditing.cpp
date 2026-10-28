@@ -19,6 +19,7 @@
 #include "KiCad/Board/TextItem.hpp"
 #include "KiCad/Board/TrackItems.hpp"
 #include "KiCad/Common.hpp"
+#include "KiCad/Footprint.hpp"
 #include "KiCad/Geometry/RigidTransform.hpp"
 #include "KiCad/Indirect.hpp"
 #include "KiCad/Item.hpp"
@@ -439,4 +440,28 @@ TEST_CASE("board editing: origin reads and sets the auxiliary axis origin") {
     REQUIRE(board.undo());
     CHECK(board.origin() == kicad::Point2d{});
     CHECK(!board.setup().has_value());
+}
+
+TEST_CASE("board editing: placeFootprint adds a copy of the definition at the placement") {
+    using kicad::Angled;
+    using kicad::Point2d;
+    auto board = fixtureBoard();
+    kicad::Footprint definition{"Lib:Part"};
+    kicad::board::Pad pad;
+    pad.at = kicad::geometry::RigidTransform{Point2d{1, 2}, std::nullopt};
+    REQUIRE_OK(definition.transaction("Pad", [&](auto& m) { m.addItem(pad); }));
+
+    const auto before = board.items().size();
+    std::optional<kicad::board::FootprintInstanceItem> placed;
+    REQUIRE_OK(board.transaction("Place", [&](auto& m) {
+        placed = m.placeFootprint(definition, kicad::geometry::RigidTransform{Point2d{10, 20}, Angled::degrees(90)});
+    }));
+    CHECK_EQ(board.items().size(), before + 1);
+    CHECK(placed->footprint.libraryId == "Lib:Part");
+    CHECK(placed->layer == "F.Cu");
+    CHECK(placed->uuid.has_value());
+    CHECK((placed->transform->translate == Point2d{10, 20}));
+    CHECK(std::abs(placed->transform->rotate.degrees() - 90) < 1e-9);
+    CHECK_EQ(placed->footprint.items.size(), 1U);
+    CHECK(kicad::get<kicad::board::FootprintInstanceItem>(board.items().back()) == *placed);
 }
