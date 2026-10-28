@@ -168,18 +168,27 @@ namespace kicad {
         [[nodiscard]] const std::vector<Comment>& trailingComments() const noexcept { return content().trailingComments; }
 
         /// The outline of `pad`, one of this footprint's pads (the very
-        /// object, not a copy), in the footprint's coordinates: moved by the
-        /// pad's `at`.  The outline is the pad's own shape (a padstack's other
-        /// layers are not taken), read as Pad::hitTest reads it, as loops
-        /// enclosing a positive geometry::BRep::Loop::signedArea(): a rounded
+        /// object, not a copy), on `layer` (a name such as "F.Cu" or
+        /// "In1.Cu"), in the footprint's coordinates: moved by the pad's `at`.
+        ///
+        /// The shape is the pad's own, or that of the padstack layer naming
+        /// `layer` when the padstack's mode is not `normal` (in
+        /// `front_inner_back` mode, `Inner` names every inner copper layer),
+        /// moved by that layer's offset, the members it leaves out taken from
+        /// the pad.  It is read as Pad::hitTest reads it, as loops enclosing
+        /// a positive geometry::BRep::Loop::signedArea(): a rounded
         /// rectangle's corners are arcs, a chamfer is a line, and a custom pad
         /// is the rectangle of its size and a loop for each primitive, loops
-        /// that overlap each counted in the shape's signedArea().  A custom
-        /// pad's primitives must be filled rectangles, circles or polygons
-        /// with no stroke, since a stroke's outline is an offset curve a BRep
-        /// has no edge for; others, and a pad not held by this footprint, give
-        /// ErrorCode::InvalidArgument.
-        [[nodiscard]] Result<geometry::BRep2d> brep(const board::Pad& pad) const;
+        /// that overlap each counted in the shape's signedArea().  Margins
+        /// (solder mask, paste) are not applied.
+        ///
+        /// ErrorCode::InvalidArgument when `pad` is not held by this
+        /// footprint, when it is not on `layer` (as its `layers` name them,
+        /// `*.Cu` and `F&B.Cu` included), and when a custom pad has a
+        /// primitive other than a filled rectangle, circle or polygon with no
+        /// stroke: a stroke's outline is an offset curve a BRep has no edge
+        /// for.
+        [[nodiscard]] Result<geometry::BRep2d> brep(const board::Pad& pad, const std::string& layer) const;
 
         /// The identifier of each element of `attributes`, by index.
         [[nodiscard]] const std::vector<ItemId>& attributeIds() const { return idsOf(&board::FootprintContent::attributes); }

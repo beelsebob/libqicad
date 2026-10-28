@@ -197,11 +197,11 @@ namespace kicad {
         [[nodiscard]] std::optional<board::Item> item(const Uuid& uuid) const;
 
         /// The outline of `pad`, one of the pads of this board's footprints
-        /// (the very object, not a copy), in board coordinates: moved by the
+        /// (the very object, not a copy), on `layer`, in board coordinates: moved by the
         /// pad's `at` and then by its footprint's `transform`.  See
         /// Footprint::brep for the shapes; ErrorCode::InvalidArgument when
         /// `pad` is not held by this board, and as Footprint::brep fails.
-        [[nodiscard]] Result<geometry::BRep2d> brep(const board::Pad& pad) const;
+        [[nodiscard]] Result<geometry::BRep2d> brep(const board::Pad& pad, const std::string& layer) const;
 
         /// The identifier of each element of `layers`, by index.
         [[nodiscard]] const std::vector<ItemId>& layerIds() const { return idsOf(&board::Content::layers); }

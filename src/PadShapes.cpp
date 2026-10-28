@@ -153,18 +153,84 @@ namespace kicad {
             return loop;
         }
 
-        /// The outline of `pad` in its own frame (before `at`).
-        Result<BRep2d> padOutline(const board::Pad& pad) {
-            const Vector2d size = pad.size.value_or(Vector2d{});
-            const Vector2d half = size / 2.0;
-            const double smaller = std::min(size.x(), size.y());
+        /// The members a pad, or a layer of its padstack, shapes itself with.
+        struct PadOutline {
+            board::PadShape shape;
+            Vector2d size;
+            Point2d offset;
+            double roundrectRratio;
+            double chamferRatio;
+            board::ChamferCorners chamfer;
+            Vector2d rectangleDelta;
+            const std::vector<board::PadPrimitive>* primitives;
+        };
+
+        /// Whether `pattern`, a name in a pad's `layers`, names `layer`:
+        /// itself, `*.SUFFIX` for every layer with that suffix, or `F&B.SUFFIX`
+        /// for the front and back ones.
+        bool namesLayer(const std::string& pattern, const std::string& layer) {
+            if (pattern == layer) {
+                return true;
+            }
+            const auto dot = pattern.find('.');
+            if (dot == std::string::npos || !layer.ends_with(pattern.substr(dot))) {
+                return false;
+            }
+            const std::string side = pattern.substr(0, dot);
+            const std::string layerSide = layer.substr(0, layer.size() - (pattern.size() - dot));
+            return side == "*" || (side == "F&B" && (layerSide == "F" || layerSide == "B"));
+        }
+
+        /// Whether `layer` is an inner copper layer, `In<N>.Cu`.
+        bool innerCopper(const std::string& layer) { return layer.starts_with("In") && layer.ends_with(".Cu") && layer != "In.Cu"; }
+
+        /// The members `pad` shapes itself with on `layer`: those of the
+        /// padstack layer naming it (`Inner` naming every inner copper layer
+        /// in `front_inner_back` mode), each one it leaves out taken from the
+        /// pad, or the pad's own when no padstack layer names it.
+        /// ErrorCode::InvalidArgument when the pad is not on `layer`.
+        Result<PadOutline> outlineOn(const board::Pad& pad, const std::string& layer) {
+            if (std::ranges::none_of(pad.layers, [&](const std::string& pattern) { return namesLayer(pattern, layer); })) {
+                return std::unexpected(Error{ErrorCode::InvalidArgument, "the pad is not on layer " + layer});
+            }
+            const PadOutline own{pad.shape,
+                                 pad.size.value_or(Vector2d{}),
+                                 Point2d{},
+                                 pad.roundrectRratio.value_or(0.0),
+                                 pad.chamferRatio.value_or(0.0),
+                                 pad.chamfer.value_or(board::ChamferCorners{}),
+                                 pad.rectangleDelta.value_or(Vector2d{}),
+                                 &pad.primitives};
+            if (!pad.padstack || pad.padstack->mode.value_or(board::PadstackMode::Normal) == board::PadstackMode::Normal) {
+                return own;
+            }
+            const std::string name = pad.padstack->mode == board::PadstackMode::FrontInnerBack && innerCopper(layer) ? "Inner" : layer;
+            const auto found = std::ranges::find(pad.padstack->layers, name, &board::PadstackLayer::name);
+            if (found == pad.padstack->layers.end()) {
+                return own;
+            }
+            return PadOutline{found->shape.value_or(own.shape),
+                              found->size.value_or(own.size),
+                              found->offset.value_or(Point2d{}),
+                              found->roundrectRratio.value_or(own.roundrectRratio),
+                              found->chamferRatio.value_or(own.chamferRatio),
+                              found->chamfer.value_or(own.chamfer),
+                              found->rectangleDelta.value_or(own.rectangleDelta),
+                              &found->primitives};
+        }
+
+        /// The outline `pad` describes, in the pad's own frame (before `at`).
+        Result<BRep2d> padOutline(const PadOutline& pad) {
+            const Vector2d half = pad.size / 2.0;
+            const double smaller = std::min(pad.size.x(), pad.size.y());
+            const auto placed = [&](BRep2d outline) { return outline.transformed(geometry::translationMatrix(pad.offset)); };
             switch (pad.shape) {
                 case board::PadShape::Circle:
-                    return geometry::Circle2d{Point2d{}, half.x()}.brep();
+                    return placed(geometry::Circle2d{Point2d{}, half.x()}.brep());
                 case board::PadShape::Oval:
-                    return geometry::RoundBox2d{{half * -1.0, half}, smaller / 2.0}.brep();
+                    return placed(geometry::RoundBox2d{{half * -1.0, half}, smaller / 2.0}.brep());
                 case board::PadShape::Trapezoid: {
-                    const Vector2d d = pad.rectangleDelta.value_or(Vector2d{}) / 2.0;
+                    const Vector2d d = pad.rectangleDelta / 2.0;
                     const Point2d corners[] = {{-half.x() - d.y(), -half.y() - d.x()},
                                                {half.x() + d.y(), -half.y() + d.x()},
                                                {half.x() - d.y(), half.y() - d.x()},
@@ -173,11 +239,11 @@ namespace kicad {
                     for (std::size_t i = 0; i < 4; ++i) {
                         loop.edges.emplace_back(Line2d{corners[i], corners[(i + 1) % 4]});
                     }
-                    return BRep2d{{std::move(loop)}};
+                    return placed(BRep2d{{std::move(loop)}});
                 }
                 case board::PadShape::Custom: {
                     BRep2d out{{rectangleLoop(half, 0.0, 0.0, {})}};
-                    for (const auto& primitive : pad.primitives) {
+                    for (const auto& primitive : *pad.primitives) {
                         if (const auto* graphic = std::get_if<board::GraphicItem>(&primitive)) {
                             auto loop = primitiveLoop(*graphic);
                             if (!loop) {
@@ -186,15 +252,22 @@ namespace kicad {
                             out.loops.push_back(std::move(*loop));
                         }
                     }
-                    return out;
+                    return placed(std::move(out));
                 }
                 case board::PadShape::Rectangle:
                 case board::PadShape::RoundRectangle:
                     break;
             }
-            const double radius = pad.shape == board::PadShape::RoundRectangle ? std::clamp(pad.roundrectRratio.value_or(0.0), 0.0, 0.5) * smaller : 0.0;
-            const double cut = std::clamp(pad.chamferRatio.value_or(0.0), 0.0, 0.5) * smaller;
-            return BRep2d{{rectangleLoop(half, radius, cut, pad.chamfer.value_or(board::ChamferCorners{}))}};
+            const double radius = pad.shape == board::PadShape::RoundRectangle ? std::clamp(pad.roundrectRratio, 0.0, 0.5) * smaller : 0.0;
+            const double cut = std::clamp(pad.chamferRatio, 0.0, 0.5) * smaller;
+            return placed(BRep2d{{rectangleLoop(half, radius, cut, pad.chamfer)}});
+        }
+
+        /// The outline of `pad` on `layer`, moved by `matrix`.
+        Result<BRep2d> padOutline(const board::Pad& pad, const std::string& layer, const Matrix3x3d& matrix) {
+            return outlineOn(pad, layer).and_then([](const PadOutline& outline) { return padOutline(outline); }).transform([&](BRep2d outline) {
+                return outline.transformed(matrix);
+            });
         }
 
         /// Whether `pad` is one of `items`, by address.
@@ -206,14 +279,14 @@ namespace kicad {
 
     }  // namespace
 
-    Result<geometry::BRep2d> Footprint::brep(const board::Pad& pad) const {
+    Result<geometry::BRep2d> Footprint::brep(const board::Pad& pad, const std::string& layer) const {
         if (!holds(items(), pad)) {
             return std::unexpected(notHeld("this footprint's pads"));
         }
-        return padOutline(pad).transform([&](BRep2d outline) { return outline.transformed(pad.at.value_or(geometry::RigidTransform{}).matrix()); });
+        return padOutline(pad, layer, pad.at.value_or(geometry::RigidTransform{}).matrix());
     }
 
-    Result<geometry::BRep2d> Board::brep(const board::Pad& pad) const {
+    Result<geometry::BRep2d> Board::brep(const board::Pad& pad, const std::string& layer) const {
         for (const auto& item : items()) {
             const auto* instance = std::get_if<board::FootprintInstanceItem>(&item);
             if (!instance || !holds(instance->footprint.items, pad)) {
@@ -223,7 +296,7 @@ namespace kicad {
             if (const auto& t = instance->transform) {
                 matrix = geometry::translationMatrix(t->translate) * geometry::rotationMatrix(t->rotate) * geometry::scaleMatrix(t->scale) * matrix;
             }
-            return padOutline(pad).transform([&](BRep2d outline) { return outline.transformed(matrix); });
+            return padOutline(pad, layer, matrix);
         }
         return std::unexpected(notHeld("this board's footprints' pads"));
     }

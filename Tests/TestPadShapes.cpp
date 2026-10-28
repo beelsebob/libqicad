@@ -22,6 +22,7 @@ namespace {
         Pad pad;
         pad.shape = shape;
         pad.size = size;
+        pad.layers = {"F.Cu"};
         return pad;
     }
 
@@ -76,7 +77,7 @@ TEST_CASE("Pad outlines enclose the shapes their members describe") {
     };
     for (const auto& [pad, area] : cases) {
         const auto footprint = holding(pad);
-        const auto outline = footprint.brep(padIn(footprint));
+        const auto outline = footprint.brep(padIn(footprint), "F.Cu");
         REQUIRE_OK(outline);
         CHECK(outline->closed(1e-9));
         CHECK(near(outline->signedArea(), area));
@@ -90,7 +91,7 @@ TEST_CASE("Pad outlines of corners both rounded and chamfered agree with hit tes
         pad.chamferRatio = chamfer;
         pad.chamfer = kicad::board::ChamferCorners{.topLeft = true, .topRight = true, .bottomLeft = true, .bottomRight = true};
         const auto footprint = holding(pad);
-        const auto outline = footprint.brep(padIn(footprint));
+        const auto outline = footprint.brep(padIn(footprint), "F.Cu");
         REQUIRE_OK(outline);
         CHECK(outline->closed(1e-9));
         CHECK(near(outline->signedArea(), sampledArea(pad, 1.1), 1e-2));
@@ -101,7 +102,7 @@ TEST_CASE("Pad outlines are placed in the footprint and on the board") {
     Pad pad = padOf(PadShape::Rectangle, {2.0, 1.0});
     pad.at = RigidTransform{{3.0, 0.0}, std::nullopt};
     const auto footprint = holding(pad);
-    const auto local = footprint.brep(padIn(footprint));
+    const auto local = footprint.brep(padIn(footprint), "F.Cu");
     REQUIRE_OK(local);
     const auto localBox = local->boundingBox();
     CHECK(near(localBox.start.x(), 2.0));
@@ -114,7 +115,7 @@ TEST_CASE("Pad outlines are placed in the footprint and on the board") {
     content.items = {instance};
     const kicad::Board board{std::move(content)};
     const auto& placed = std::get<Pad>(std::get<kicad::board::FootprintInstanceItem>(board.items().at(0)).footprint.items.at(0));
-    const auto onBoard = board.brep(placed);
+    const auto onBoard = board.brep(placed, "F.Cu");
     REQUIRE_OK(onBoard);
     const auto box = onBoard->boundingBox();
     CHECK(near(box.start.x(), 99.5));
@@ -123,8 +124,8 @@ TEST_CASE("Pad outlines are placed in the footprint and on the board") {
     CHECK(near(box.end.y(), 54.0));
     CHECK(near(onBoard->signedArea(), 2.0));
 
-    CHECK(!board.brep(pad));  // a copy, not the board's own
-    CHECK(!footprint.brep(pad));
+    CHECK(!board.brep(pad, "F.Cu"));  // a copy, not the board's own
+    CHECK(!footprint.brep(pad, "F.Cu"));
 }
 
 TEST_CASE("Custom pad outlines take filled primitives and refuse stroked ones") {
@@ -140,7 +141,7 @@ TEST_CASE("Custom pad outlines take filled primitives and refuse stroked ones") 
     triangle.fill = circle.fill;
     pad.primitives = {circle, triangle};
     auto footprint = holding(pad);
-    const auto outline = footprint.brep(padIn(footprint));
+    const auto outline = footprint.brep(padIn(footprint), "F.Cu");
     REQUIRE_OK(outline);
     CHECK(outline->loops.size() == 3);
     CHECK(near(outline->signedArea(), 0.25 + std::numbers::pi + 0.5));
@@ -148,5 +149,40 @@ TEST_CASE("Custom pad outlines take filled primitives and refuse stroked ones") 
     triangle.stroke.emplace().width = 0.1;
     pad.primitives = {triangle};
     footprint = holding(pad);
-    CHECK(!footprint.brep(padIn(footprint)));
+    CHECK(!footprint.brep(padIn(footprint), "F.Cu"));
+}
+
+TEST_CASE("Pad outlines are taken from the padstack layer") {
+    Pad pad = padOf(PadShape::Rectangle, {2.0, 1.0});
+    pad.layers = {"*.Cu", "*.Mask"};
+    kicad::board::PadstackLayer inner;
+    inner.name = "Inner";
+    inner.shape = PadShape::Circle;
+    inner.size = Vector2d{1.0, 1.0};
+    kicad::board::PadstackLayer back;
+    back.name = "B.Cu";
+    back.size = Vector2d{4.0, 1.0};
+    back.offset = Point2d{1.0, 0.0};
+    pad.padstack = kicad::board::Padstack{};
+    pad.padstack->mode = kicad::board::PadstackMode::FrontInnerBack;
+    pad.padstack->layers = {inner, back};
+    const auto footprint = holding(pad);
+    const auto area = [&](const std::string& layer) {
+        const auto outline = footprint.brep(padIn(footprint), layer);
+        return outline ? outline->signedArea() : -1.0;
+    };
+    CHECK(near(area("F.Cu"), 2.0));
+    CHECK(near(area("F.Mask"), 2.0));
+    CHECK(near(area("In2.Cu"), std::numbers::pi / 4.0));
+    CHECK(near(area("B.Cu"), 4.0));
+    const auto backBox = footprint.brep(padIn(footprint), "B.Cu")->boundingBox();
+    CHECK(near(backBox.start.x(), -1.0));
+    CHECK(near(backBox.end.x(), 3.0));
+    CHECK(!footprint.brep(padIn(footprint), "F.SilkS"));
+
+    pad.layers = {"F&B.Cu"};
+    pad.padstack->mode = kicad::board::PadstackMode::Normal;
+    const auto normal = holding(pad);
+    CHECK(near(normal.brep(padIn(normal), "B.Cu")->signedArea(), 2.0));
+    CHECK(!normal.brep(padIn(normal), "In1.Cu"));
 }
