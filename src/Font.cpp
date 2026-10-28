@@ -791,7 +791,7 @@ namespace kicad {
         return layout->size();
     }
 
-    Result<geometry::Box2d> Text::measure(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
+    Result<geometry::OrientedBox2d> Text::measure(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
         const auto size = font.measureText(text, fontPaths, useSystemFonts);
         if (!size) {
             return std::unexpected(size.error());

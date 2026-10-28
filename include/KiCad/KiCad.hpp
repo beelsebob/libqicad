@@ -27,6 +27,7 @@
 #include "KiCad/Geometry/Forward.hpp"
 #include "KiCad/Geometry/Line.hpp"
 #include "KiCad/Geometry/Matrix.hpp"
+#include "KiCad/Geometry/OrientedBox.hpp"
 #include "KiCad/Geometry/Polygon.hpp"
 #include "KiCad/Geometry/RigidTransform.hpp"
 #include "KiCad/Geometry/RoundBox.hpp"

@@ -16,6 +16,7 @@
 #include "KiCad/Common.hpp"
 #include "KiCad/Geometry/BRep.hpp"
 #include "KiCad/Geometry/Box.hpp"
+#include "KiCad/Geometry/OrientedBox.hpp"
 #include "KiCad/Geometry/Line.hpp"
 #include "KiCad/Geometry/Polygon.hpp"
 #include "KiCad/Geometry/RigidTransform.hpp"
@@ -157,8 +158,8 @@ namespace kicad {
         std::optional<bool> hidden;
         std::optional<std::string> hyperlink;
 
-        /// The smallest axis-aligned box containing `text` as placed, in the
-        /// coordinates of `placement`.
+        /// The box `text` fills as placed, in the coordinates of `placement`,
+        /// turned with it; its boundingBox() is the axis-aligned box around it.
         ///
         /// The text's size is measured with Font::measureText (which see for
         /// `fontPaths`, `useSystemFonts` and the errors), and a box of that
@@ -169,10 +170,8 @@ namespace kicad {
         /// downward.  A mirrored justification reflects the box across the
         /// text's local y axis (through the position, before turning), then
         /// the box is turned about the position by the placement's angle (see
-        /// geometry::RigidTransform).  For an angle that is not a quarter turn,
-        /// the result is the box around the turned one, as
-        /// geometry::Box::transform() gives.
-        [[nodiscard]] Result<geometry::Box2d> measure(const std::vector<std::filesystem::path>& fontPaths = {},
+        /// geometry::RigidTransform).
+        [[nodiscard]] Result<geometry::OrientedBox2d> measure(const std::vector<std::filesystem::path>& fontPaths = {},
                                                       bool useSystemFonts = true) const;
 
         /// The outlines of `text`'s glyphs as placed, in the coordinates of

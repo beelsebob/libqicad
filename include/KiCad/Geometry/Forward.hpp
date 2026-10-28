@@ -29,4 +29,8 @@ namespace kicad::geometry {
         requires(N >= 1 && std::is_arithmetic_v<T>)
     struct RoundBox;
 
+    template <std::size_t N, class T>
+        requires(N >= 1 && std::is_arithmetic_v<T>)
+    struct OrientedBox;
+
 }  // namespace kicad::geometry

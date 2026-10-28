@@ -181,7 +181,29 @@ TEST_CASE("Pads are bounded as placed") {
     pad.shape = kicad::board::PadShape::Trapezoid;
     pad.at = RigidTransform{{0.0, 0.0}, std::nullopt};
     pad.rectangleDelta = Point2d{0.0, 0.4};
-    CHECK(near(pad.boundingBox(environment), -1.0, -0.7, 1.0, 0.7));
+    CHECK(near(pad.boundingBox(environment), -1.2, -0.5, 1.2, 0.5));
+
+    pad.shape = kicad::board::PadShape::Circle;
+    CHECK(near(pad.boundingBox(environment), -1.0, -1.0, 1.0, 1.0));
+}
+
+TEST_CASE("Pad bounding boxes cover every point the pad is hit at") {
+    kicad::board::Pad pad;
+    pad.size = Vector2d{2.0, 1.0};
+    pad.padstack = kicad::board::Padstack{};
+
+    kicad::board::PadstackLayer offset;
+    offset.offset = Point2d{5.0, 0.0};
+    pad.padstack->layers = {offset};
+    CHECK(pad.hitTest(environment, {5.9, 0.4}));
+    CHECK(near(pad.boundingBox(environment), -1.0, -0.5, 6.0, 0.5));
+
+    kicad::board::PadstackLayer trapezoid;
+    trapezoid.shape = kicad::board::PadShape::Trapezoid;
+    trapezoid.rectangleDelta = Point2d{0.0, 1.0};
+    pad.padstack->layers = {trapezoid};
+    CHECK(pad.hitTest(environment, {1.4, -0.45}));
+    CHECK(near(pad.boundingBox(environment), -1.5, -0.5, 1.5, 0.5));
 }
 
 TEST_CASE("Footprint instances bound their contents moved by the transform") {
@@ -578,6 +600,25 @@ TEST_CASE("Areas are hit inside, and other items in their bounding box") {
     sheet.size = {10.0, 5.0};
     CHECK(sheet.hitTest(environment, {5.0, 3.0}));
     CHECK(!sheet.hitTest(environment, {12.0, 3.0}));
+
+    // Turned off a quarter turn, the sheet is hit only where it lies, not across its bounding box.
+    sheet.at = RigidTransform{{0.0, 0.0}, Angled::degrees(45.0)};
+    sheet.size = {2.0, 2.0};
+    const auto turned = sheet.boundingBox(environment);
+    REQUIRE_OK(turned);
+    CHECK(turned->contains({1.4, 0.0}));
+    CHECK(sheet.hitTest(environment, {0.0, 1.4}));
+    CHECK(!sheet.hitTest(environment, {1.4, 0.0}));
+
+    kicad::schematic::TableItem table;
+    kicad::schematic::TableCell cell;
+    cell.text.placement = RigidTransform{{0.0, 0.0}, Angled::degrees(45.0)};
+    cell.size = {2.0, 2.0};
+    table.cells = {cell};
+    CHECK(cell.hitTest(environment, {0.0, 1.4}));
+    CHECK(!cell.hitTest(environment, {1.4, 0.0}));
+    CHECK(table.hitTest(environment, {0.0, 1.4}));
+    CHECK(!table.hitTest(environment, {1.4, 0.0}));
 
     // Through the base class.
     const kicad::Item& item = via;

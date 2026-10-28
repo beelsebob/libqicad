@@ -305,9 +305,16 @@ Further common members are `rect_delta`, `die_length`, `die_delay`,
 `clearance`, `zone_connect`, `thermal_bridge_width`, `thermal_bridge_angle`,
 `thermal_gap`, `remove_unused_layers`, `keep_end_layers`,
 `zone_layer_connections`, `locked`, and `custom_property`.  Through-hole pads
-may have `backdrill`, `tertiary_drill`, and post-machining forms.  Complex
-padstacks and custom-pad `primitives` are extensible; preserve any member not
-implemented by the reader rather than flattening it to a simple pad.
+may have `backdrill`, `tertiary_drill`, and post-machining forms. A custom pad
+has `(options (clearance outline|convexhull) (anchor rect|circle))`, followed
+by `(primitives ...)`. The anchor is the simple copper shape at the pad centre
+and size to which custom primitives are added; it is part of the effective
+copper and hit-test shape, not opaque metadata. It defaults to `rect` when
+missing. A rectangular anchor uses the full width and height; a circular anchor
+uses the stored width as its diameter. In a custom padstack, each custom
+copper-layer record has its own options/anchor. Complex padstacks and custom-pad
+`primitives` are extensible; preserve any member not implemented by the reader
+rather than flattening it to a simple pad.
 
 The layouts omitted from the compact pad table are:
 

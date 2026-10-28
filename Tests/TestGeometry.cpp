@@ -4,6 +4,7 @@
 
 #include "KiCad/Geometry/Box.hpp"
 #include "KiCad/Geometry/Line.hpp"
+#include "KiCad/Geometry/OrientedBox.hpp"
 #include "KiCad/Geometry/Polygon.hpp"
 #include "KiCad/Geometry/Transform.hpp"
 #include "TestFramework.hpp"
@@ -13,6 +14,7 @@ using kicad::geometry::Angled;
 using kicad::geometry::Box;
 using kicad::geometry::Box2d;
 using kicad::geometry::Box3d;
+using kicad::geometry::OrientedBox2d;
 using kicad::geometry::Box3f;
 using kicad::geometry::Line;
 using kicad::geometry::Line2d;
@@ -49,7 +51,7 @@ namespace {
     static_assert(Box<2, int>{{4, 1}, {2, 3}}.size() == Vector<2, int>(2, 2));
 
     // Transforming boxes and lines works at compile time, and with integers.
-    static_assert(Box<2, int>{{4, 1}, {2, 3}}.transformed(translationMatrix(Vector<2, int>(1, 1))) == Box<2, int>{{3, 2}, {5, 4}});
+    static_assert(Box<2, int>{{4, 1}, {2, 3}}.transformed(translationMatrix(Vector<2, int>(1, 1))).boundingBox() == Box<2, int>{{3, 2}, {5, 4}});
     static_assert(Line<2, int>{{1, 2}, {3, 4}}.transformed(scaleMatrix<2>(2)) == Line<2, int>{{2, 4}, {6, 8}});
 
 }  // namespace
@@ -104,23 +106,34 @@ TEST_CASE("geometry: transforming lines moves both ends") {
     CHECK((moved == Line3d{{1, 2, 3}, {2, 3, 4}}));
 }
 
-TEST_CASE("geometry: transforming boxes bounds the moved box") {
-    // Axis-aligned transforms give the moved box exactly, corners ordered.
+TEST_CASE("geometry: transforming boxes keeps them oriented") {
+    // Axis-aligned transforms bound the moved box exactly, corners ordered.
     const Box2d b{{4, 3}, {0, 1}};
-    CHECK((b.transformed(translationMatrix(Vector2d{1, -1})) == Box2d{{1, 0}, {5, 2}}));
-    CHECK((b.transformed(scaleMatrix(Vector2d{-1, 2})) == Box2d{{-4, 2}, {0, 6}}));
-    const Box2d quarter = b.transformed(rotationMatrix(Angled::radians(pi / 2)));
+    CHECK((b.transformed(translationMatrix(Vector2d{1, -1})).boundingBox() == Box2d{{1, 0}, {5, 2}}));
+    CHECK((b.transformed(scaleMatrix(Vector2d{-1, 2})).boundingBox() == Box2d{{-4, 2}, {0, 6}}));
+    const Box2d quarter = b.transformed(rotationMatrix(Angled::radians(pi / 2))).boundingBox();
     CHECK(near(quarter.start, Vector2d{-3, 0}));
     CHECK(near(quarter.end, Vector2d{-1, 4}));
 
-    // Other turns give the smallest box around the turned one.
-    const Box2d diamond = Box2d{{-1, -1}, {1, 1}}.transformed(rotationMatrix(Angled::radians(pi / 4)));
-    CHECK(near(diamond.start, Vector2d{-std::numbers::sqrt2, -std::numbers::sqrt2}));
-    CHECK(near(diamond.end, Vector2d{std::numbers::sqrt2, std::numbers::sqrt2}));
+    // Other turns bound the turned box with the smallest box around it, but
+    // the oriented box holds only the points the turned one covers.
+    const OrientedBox2d diamond = Box2d{{-1, -1}, {1, 1}}.transformed(rotationMatrix(Angled::radians(pi / 4)));
+    CHECK(near(diamond.boundingBox().start, Vector2d{-std::numbers::sqrt2, -std::numbers::sqrt2}));
+    CHECK(near(diamond.boundingBox().end, Vector2d{std::numbers::sqrt2, std::numbers::sqrt2}));
+    CHECK(diamond.contains(Vector2d{1.4, 0}));
+    CHECK(!diamond.contains(Vector2d{1, 1}));
+    CHECK(near(diamond.corner(0), Vector2d{0, -std::numbers::sqrt2}));
+
+    // Transforms compose, the later one applied after.
+    const OrientedBox2d moved = diamond.transformed(translationMatrix(Vector2d{10, 0}));
+    CHECK(moved.contains(Vector2d{11.4, 0}));
+    CHECK(!moved.contains(Vector2d{1.4, 0}));
+
+    // A flattening transform contains nothing.
+    CHECK(!(Box2d{{0, 0}, {1, 1}}.transformed(scaleMatrix(Vector2d{1, 0})).contains(Vector2d{0.5, 0})));
 
     // All eight corners count in three dimensions.
-    Box3d cube{{0, 0, 0}, {1, 1, 1}};
-    cube.transform(rotationMatrix(Vector3d{0, 0, 1}, Angled::radians(pi)));
+    const Box3d cube = Box3d{{0, 0, 0}, {1, 1, 1}}.transformed(rotationMatrix(Vector3d{0, 0, 1}, Angled::radians(pi))).boundingBox();
     CHECK(near(cube.start, Vector3d{-1, -1, 0}));
     CHECK(near(cube.end, Vector3d{0, 0, 1}));
 }

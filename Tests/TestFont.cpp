@@ -195,7 +195,7 @@ TEST_CASE("Text::measure centres the text on its position by default") {
     const auto box = testText("AB", 2.0).measure({fontDirectory}, false);
     REQUIRE_OK(box);
     // 2.6 mm wide and 2 mm tall about (10, 20).
-    CHECK(near(*box, {8.7, 19.0}, {11.3, 21.0}));
+    CHECK(near(box->boundingBox(), {8.7, 19.0}, {11.3, 21.0}));
 }
 
 TEST_CASE("Text::measure sets the text against its position by the justification") {
@@ -203,17 +203,17 @@ TEST_CASE("Text::measure sets the text against its position by the justification
     text.justification = Justification{HorizontalJustification::Left, VerticalJustification::Top};
     const auto leftTop = text.measure({fontDirectory}, false);
     REQUIRE_OK(leftTop);
-    CHECK(near(*leftTop, {10.0, 20.0}, {12.6, 22.0}));
+    CHECK(near(leftTop->boundingBox(), {10.0, 20.0}, {12.6, 22.0}));
 
     text.justification = Justification{HorizontalJustification::Right, VerticalJustification::Bottom};
     const auto rightBottom = text.measure({fontDirectory}, false);
     REQUIRE_OK(rightBottom);
-    CHECK(near(*rightBottom, {7.4, 18.0}, {10.0, 20.0}));
+    CHECK(near(rightBottom->boundingBox(), {7.4, 18.0}, {10.0, 20.0}));
 
     text.justification = Justification{HorizontalJustification::Left, VerticalJustification::Top, true};
     const auto mirrored = text.measure({fontDirectory}, false);
     REQUIRE_OK(mirrored);
-    CHECK(near(*mirrored, {7.4, 20.0}, {10.0, 22.0}));
+    CHECK(near(mirrored->boundingBox(), {7.4, 20.0}, {10.0, 22.0}));
 }
 
 TEST_CASE("Text::measure turns the text about its position") {
@@ -223,7 +223,7 @@ TEST_CASE("Text::measure turns the text about its position") {
     const auto box = text.measure({fontDirectory}, false);
     REQUIRE_OK(box);
     // The text's x axis turns toward y: it runs 2.6 mm down from the position, its top to the right.
-    CHECK(near(*box, {8.0, 20.0}, {10.0, 22.6}));
+    CHECK(near(box->boundingBox(), {8.0, 20.0}, {10.0, 22.6}));
 }
 
 TEST_CASE("Text::measure mirrors the text across its local y axis") {
@@ -233,7 +233,7 @@ TEST_CASE("Text::measure mirrors the text across its local y axis") {
     const auto box = text.measure({fontDirectory}, false);
     REQUIRE_OK(box);
     // Mirrored, the text runs along its negative x axis, which the turn points up the page.
-    CHECK(near(*box, {8.0, 17.4}, {10.0, 20.0}));
+    CHECK(near(box->boundingBox(), {8.0, 17.4}, {10.0, 20.0}));
 }
 
 TEST_CASE("Text::polygons outlines each glyph as placed") {

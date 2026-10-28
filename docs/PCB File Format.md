@@ -524,11 +524,26 @@ Drill data is either one diameter or an oval drill with width and height.
 `zone_connect`, `thermal_width`, `thermal_gap`, `remove_unused_layers`,
 `keep_end_layers`, and `locked`.
 
-Custom pads use a `primitives` group containing graphic primitives.  Newer
-pads can carry `padstack` details: per-layer copper or mask shapes, drill and
-backdrill properties, post-machining, and electrical simulation data.  These
-forms are deliberately extensible; a non-fabricating implementation should
-retain them verbatim rather than reduce them to a single outline.
+Custom pads have an `options` group followed by a `primitives` group containing
+graphic primitives. Its portable layout is `(options (clearance
+outline|convexhull) (anchor rect|circle))`. `anchor` selects the simple copper
+shape centred at the pad's layer position before the primitives are added; it
+is not extension data. The default when it is absent is `rect`.
+
+The anchor uses that layer's stored pad size: `rect` is the rotated `WIDTH` by
+`HEIGHT` rectangle, while `circle` is centred there with diameter `WIDTH`
+(`HEIGHT` does not affect a circular anchor). The effective copper and normal
+hit-test region are the union of this anchor and the non-proxy custom
+primitives, after their local geometry is rotated and translated with the pad.
+Thus a circular anchor must not be hit-tested as the rectangular size box.
+For a simple pad the options apply to its front-copper custom shape; in a
+custom padstack, each custom copper-layer record has its own `options` and
+anchor. `clearance` chooses whether zone clearance is derived from the exact
+outline or its convex hull. Newer pads can carry `padstack` details: per-layer
+copper or mask shapes, drill and backdrill properties, post-machining, and
+electrical simulation data. These forms are deliberately extensible; a
+non-fabricating implementation should retain unimplemented members verbatim
+rather than reduce them to a single outline.
 
 ## Copper routing
 

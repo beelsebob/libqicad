@@ -65,36 +65,13 @@ namespace kicad::geometry {
             return true;
         }
 
-        /// Replace the box with the smallest one containing it moved by
-        /// `matrix` (see Transform.hpp), with start the smaller corner and
-        /// end the larger.  This is the box exactly when `matrix` keeps the
-        /// axes aligned, as translations, scales, mirrors and quarter turns do;
-        /// otherwise it also takes in some space the box does not reach.
-        constexpr void transform(const Matrix<N + 1, N + 1, T>& matrix) noexcept {
-            Vector<N, T> low = transformPoint(matrix, start);
-            Vector<N, T> high = low;
-            for (std::size_t corner = 1; corner < (std::size_t{1} << N); ++corner) {
-                Vector<N, T> point;
-                for (std::size_t i = 0; i < N; ++i) {
-                    point[i] = ((corner >> i) & 1) != 0 ? end[i] : start[i];
-                }
-                point = transformPoint(matrix, point);
-                for (std::size_t i = 0; i < N; ++i) {
-                    low[i] = std::min(low[i], point[i]);
-                    high[i] = std::max(high[i], point[i]);
-                }
-            }
-            start = low;
-            end = high;
-        }
-
-        /// The smallest box containing this one moved by `matrix`, as
-        /// transform() leaves it.
-        [[nodiscard]] constexpr Box transformed(const Matrix<N + 1, N + 1, T>& matrix) const noexcept {
-            Box out = *this;
-            out.transform(matrix);
-            return out;
-        }
+        /// The box moved by `matrix` (see Transform.hpp), keeping its
+        /// orientation; its boundingBox() is the smallest axis-aligned box
+        /// around it.
+        ///
+        /// OrientedBox includes this header, so include
+        /// KiCad/Geometry/OrientedBox.hpp to call this.
+        [[nodiscard]] constexpr OrientedBox<N, T> transformed(const Matrix<N + 1, N + 1, T>& matrix) const noexcept;
 
         /// The outline as a single loop of four lines turning from the x axis
         /// toward the y axis, starting at min().
