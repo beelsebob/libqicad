@@ -147,6 +147,13 @@ namespace kicad {
 
         [[nodiscard]] const std::optional<board::Setup>& setup() const noexcept { return content().setup; }
 
+        /// The drill and place file origin (`setup`'s `aux_axis_origin`); (0, 0)
+        /// when the board sets none.
+        [[nodiscard]] Point2d origin() const {
+            const auto& s = content().setup;
+            return s && s->auxiliaryAxisOrigin ? *s->auxiliaryAxisOrigin : Point2d{};
+        }
+
         [[nodiscard]] const std::vector<board::Property>& properties() const noexcept { return content().properties; }
 
         /// Codes must be unique.
@@ -292,6 +299,14 @@ namespace kicad {
         void setTitleBlock(std::optional<TitleBlock> value) { set(&board::Content::titleBlock, std::move(value)); }
         void setLayers(std::vector<board::LayerDefinition> value) { set(&board::Content::layers, std::move(value)); }
         void setSetup(std::optional<board::Setup> value) { set(&board::Content::setup, std::move(value)); }
+
+        /// Sets the drill and place file origin, adding a `setup` when the board
+        /// has none.
+        void setOrigin(Point2d value) {
+            auto s = document().setup().value_or(board::Setup{});
+            s.auxiliaryAxisOrigin = value;
+            setSetup(std::move(s));
+        }
         void setProperties(std::vector<board::Property> value) { set(&board::Content::properties, std::move(value)); }
         void setNets(std::vector<board::NetDefinition> value) { set(&board::Content::nets, std::move(value)); }
         void setItems(std::vector<board::Item> value) { set(&board::Content::items, std::move(value)); }

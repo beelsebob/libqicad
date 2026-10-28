@@ -271,3 +271,18 @@ TEST_CASE("board editing: transactions are named for undo and redo") {
     CHECK(board.undoName() == "Clear nets");
     CHECK(board.redoName() == "Add segment");
 }
+
+TEST_CASE("board editing: origin reads and sets the auxiliary axis origin") {
+    kicad::Board board;
+    CHECK(board.origin() == kicad::Point2d{});
+    REQUIRE_OK(board.transaction("Origin", [](auto& m) -> kicad::Result<void> {
+        m.setOrigin({10, 20});
+        return {};
+    }));
+    CHECK((board.origin() == kicad::Point2d{10, 20}));
+    REQUIRE(board.setup().has_value());
+    CHECK((board.setup()->auxiliaryAxisOrigin == kicad::Point2d{10, 20}));
+    REQUIRE(board.undo());
+    CHECK(board.origin() == kicad::Point2d{});
+    CHECK(!board.setup().has_value());
+}
