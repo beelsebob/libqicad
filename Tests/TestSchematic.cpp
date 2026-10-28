@@ -221,7 +221,7 @@ TEST_CASE("schematic: items of several types keep document order") {
     const auto parsed = kicad::Schematic::parse(fixture("full.kicad_sch"));
     REQUIRE_OK(parsed);
     const kicad::Schematic& s = *parsed;
-    const std::vector<const kicad::schematic::Item*> found = s.items({kicad::schematic::ItemType::wire, kicad::schematic::ItemType::symbolInstance});
+    const std::vector<const kicad::schematic::Item*> found = s.items({kicad::schematic::ItemType::wire, kicad::schematic::ItemType::symbolInstance}).pointers();
     std::vector<const kicad::schematic::Item*> expected;
     for (const auto& item : s.items()) {
         if (std::holds_alternative<kicad::schematic::ItemOfType<kicad::schematic::ItemType::wire>>(item) || std::holds_alternative<kicad::schematic::ItemOfType<kicad::schematic::ItemType::symbolInstance>>(item)) {
@@ -231,7 +231,7 @@ TEST_CASE("schematic: items of several types keep document order") {
     REQUIRE(!found.empty());
     CHECK(found == expected);
     CHECK(s.items(std::vector<kicad::schematic::ItemType>{}).empty());
-    CHECK(s.itemsIf([&](const kicad::schematic::Item& item) { return std::ranges::find(found, &item) != found.end(); }) == found);
+    CHECK(s.itemsIf([&](const kicad::schematic::Item& item) { return std::ranges::find(found, &item) != found.end(); }).pointers() == found);
     CHECK(s.itemsIf([](const kicad::schematic::Item&) { return false; }).empty());
 }
 
@@ -239,11 +239,12 @@ TEST_CASE("schematic: items of one type are strongly typed") {
     const auto parsed = kicad::Schematic::parse(fixture("full.kicad_sch"));
     REQUIRE_OK(parsed);
     const kicad::Schematic& s = *parsed;
-    const std::vector<const kicad::schematic::WireItem*> wires = s.items<kicad::schematic::ItemType::wire>();
+    const auto wires = s.items<kicad::schematic::ItemType::wire>();
     const auto expected = all_of<kicad::schematic::WireItem>(s.items());
     REQUIRE(wires.size() == expected.size());
-    for (std::size_t i = 0; i < wires.size(); ++i) {
-        CHECK(*wires.at(i) == expected.at(i));
+    std::size_t i = 0;
+    for (const kicad::schematic::WireItem& item : wires) {
+        CHECK(item == expected.at(i++));
     }
     static_assert(std::is_same_v<kicad::schematic::ItemOfType<kicad::schematic::ItemType::sheet>, kicad::schematic::SheetItem>);
     static_assert(std::is_same_v<kicad::schematic::ItemOfType<kicad::schematic::ItemType::unrecognized>, kicad::Unrecognized>);

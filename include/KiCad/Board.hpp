@@ -34,6 +34,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -74,6 +75,7 @@
 #include "KiCad/Drawing.hpp"
 #include "KiCad/EmbeddedFiles.hpp"
 #include "KiCad/FootprintPadIterator.hpp"
+#include "KiCad/ItemIterator.hpp"
 #include "KiCad/Geometry/Axis.hpp"
 #include "KiCad/Unrecognized.hpp"
 
@@ -169,32 +171,20 @@ namespace kicad {
         [[nodiscard]] FootprintPadIterator pads() const;
 
         /// The items whose type is one of `types`, in document order.
-        [[nodiscard]] std::vector<const board::Item*> items(const std::vector<board::ItemType>& types) const {
-            return itemsIf([&](const board::Item& item) { return std::ranges::find(types, static_cast<board::ItemType>(item.index())) != types.end(); });
+        [[nodiscard]] ItemIterator<board::Item, board::Item, itemFilter::OfTypes<board::Item>> items(const std::vector<board::ItemType>& types) const {
+            return itemsOfTypes(content().items, types);
         }
 
         /// The items for which `predicate` returns true, in document order.
         template <typename UnaryPredicate>
-        [[nodiscard]] std::vector<const board::Item*> itemsIf(UnaryPredicate predicate) const {
-            std::vector<const board::Item*> result;
-            for (const auto& item : content().items) {
-                if (predicate(item)) {
-                    result.push_back(&item);
-                }
-            }
-            return result;
+        [[nodiscard]] ItemIterator<board::Item, board::Item, itemFilter::If<board::Item, UnaryPredicate>> itemsIf(UnaryPredicate predicate) const {
+            return {content().items, {std::move(predicate)}};
         }
 
         /// The items of type `type`, in document order.
         template <board::ItemType type>
-        [[nodiscard]] std::vector<const board::ItemOfType<type>*> items() const {
-            std::vector<const board::ItemOfType<type>*> result;
-            for (const auto& item : content().items) {
-                if (const auto* typed = std::get_if<static_cast<std::size_t>(type)>(&item)) {
-                    result.push_back(typed);
-                }
-            }
-            return result;
+        [[nodiscard]] ItemIterator<board::Item, board::ItemOfType<type>, itemFilter::OfType<board::Item, static_cast<std::size_t>(type)>> items() const {
+            return {content().items, {}};
         }
 
         /// The nets the items are on (tracks, vias, zones, graphics, and the pads
@@ -215,24 +205,28 @@ namespace kicad {
 
         // --- finding items --------------------------------------------------------
         //
-        // Each lookup returns copies of top-level items, in board order and without
-        // duplicates.  An item is on a net when it, or (for a footprint) any of its
+        // Each lookup returns an iterator over top-level items, in board order and
+        // without duplicates; the board (and, for net classes, the project) must
+        // outlive it, and changing the board invalidates it.  An item is on a net when it, or (for a footprint) any of its
         // pads or zones, references that net by name.  Net classes come from the
         // project's `net_settings`: a net is in a class assigned to it explicitly
         // or through a matching pattern (a `*`/`?` wildcard, or a regular
         // expression matching the whole name), and in "Default" when it has no
         // other class.
 
-        [[nodiscard]] std::vector<board::Item> items(const NetName& net) const;
-        [[nodiscard]] std::vector<board::Item> items(std::span<const NetName> nets) const;
-        [[nodiscard]] std::vector<board::Item> items(const NetClass& netClass, const Project& project) const;
+        /// The iterator the lookups below return.
+        using QueryIterator = ItemIterator<board::Item, board::Item, itemFilter::If<board::Item, std::function<bool(const board::Item&)>>>;
+
+        [[nodiscard]] QueryIterator items(const NetName& net) const;
+        [[nodiscard]] QueryIterator items(std::span<const NetName> nets) const;
+        [[nodiscard]] QueryIterator items(const NetClass& netClass, const Project& project) const;
         /// The nets the items are on (as nets() gives them) that are in a net
         /// class under the project's net settings, in the order nets() gives.
         [[nodiscard]] std::vector<NetName> nets(const NetClass& netClass, const Project& project) const;
-        [[nodiscard]] std::vector<board::Item> items(std::span<const NetClass> netClasses, const Project& project) const;
+        [[nodiscard]] QueryIterator items(std::span<const NetClass> netClasses, const Project& project) const;
         /// Identifiers of no item are skipped.
-        [[nodiscard]] std::vector<board::Item> items(std::span<const ItemId> ids) const;
-        [[nodiscard]] std::vector<board::Item> items(std::span<const Uuid> uuids) const;
+        [[nodiscard]] QueryIterator items(std::span<const ItemId> ids) const;
+        [[nodiscard]] QueryIterator items(std::span<const Uuid> uuids) const;
         [[nodiscard]] std::optional<board::Item> item(const ItemId& id) const;
         /// The top-level item with this UUID (an item inside a footprint is not
         /// matched).

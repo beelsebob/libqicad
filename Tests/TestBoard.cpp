@@ -200,7 +200,7 @@ TEST_CASE("board: items of several types keep document order") {
     const auto parsed = kicad::Board::parse(fixture("full.kicad_pcb"));
     REQUIRE_OK(parsed);
     const kicad::Board& b = *parsed;
-    const std::vector<const kicad::board::Item*> found = b.items({kicad::board::ItemType::segment, kicad::board::ItemType::via});
+    const std::vector<const kicad::board::Item*> found = b.items({kicad::board::ItemType::segment, kicad::board::ItemType::via}).pointers();
     std::vector<const kicad::board::Item*> expected;
     for (const auto& item : b.items()) {
         if (std::holds_alternative<kicad::board::ItemOfType<kicad::board::ItemType::segment>>(item) || std::holds_alternative<kicad::board::ItemOfType<kicad::board::ItemType::via>>(item)) {
@@ -210,7 +210,7 @@ TEST_CASE("board: items of several types keep document order") {
     REQUIRE(!found.empty());
     CHECK(found == expected);
     CHECK(b.items(std::vector<kicad::board::ItemType>{}).empty());
-    CHECK(b.itemsIf([&](const kicad::board::Item& item) { return std::ranges::find(found, &item) != found.end(); }) == found);
+    CHECK(b.itemsIf([&](const kicad::board::Item& item) { return std::ranges::find(found, &item) != found.end(); }).pointers() == found);
     CHECK(b.itemsIf([](const kicad::board::Item&) { return false; }).empty());
 }
 
@@ -218,12 +218,13 @@ TEST_CASE("board: items of one type are strongly typed") {
     const auto parsed = kicad::Board::parse(fixture("full.kicad_pcb"));
     REQUIRE_OK(parsed);
     const kicad::Board& b = *parsed;
-    const std::vector<const kicad::board::SegmentItem*> segments = b.items<kicad::board::ItemType::segment>();
+    const auto segments = b.items<kicad::board::ItemType::segment>();
     const auto expected = all_of<kicad::board::SegmentItem>(b.items());
     REQUIRE(!segments.empty());
     REQUIRE(segments.size() == expected.size());
-    for (std::size_t i = 0; i < segments.size(); ++i) {
-        CHECK(*segments.at(i) == expected.at(i));
+    std::size_t i = 0;
+    for (const kicad::board::SegmentItem& item : segments) {
+        CHECK(item == expected.at(i++));
     }
     static_assert(std::is_same_v<kicad::board::ItemOfType<kicad::board::ItemType::via>, kicad::board::ViaItem>);
     static_assert(std::is_same_v<kicad::board::ItemOfType<kicad::board::ItemType::unrecognized>, kicad::Unrecognized>);
@@ -1378,10 +1379,10 @@ TEST_CASE("board: finding items") {
     project::Content projectContent;
     projectContent.netSettings = settings;
     const Project project(std::move(projectContent));
-    auto powerItems = board.items(kicad::NetClass{"Power"}, project);
+    const auto powerItems = board.items(kicad::NetClass{"Power"}, project).pointers();
     REQUIRE(powerItems.size() == 2);
-    CHECK(std::holds_alternative<board::SegmentItem>(powerItems[0]));
-    CHECK(std::holds_alternative<board::FootprintInstanceItem>(powerItems[1]));
+    CHECK(std::holds_alternative<board::SegmentItem>(*powerItems[0]));
+    CHECK(std::holds_alternative<board::FootprintInstanceItem>(*powerItems[1]));
     CHECK_EQ(board.items(kicad::NetClass{"Default"}, project).size(), std::size_t{1});
     CHECK_EQ(project.netclass(kicad::NetName{"+5V"}).name, std::string{"Power"});
     CHECK_EQ(project.netclass(kicad::NetName{"SDA"}).name, std::string{"Default"});

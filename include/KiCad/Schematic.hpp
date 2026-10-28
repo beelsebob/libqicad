@@ -26,6 +26,7 @@
 #include "KiCad/Document.hpp"
 #include "KiCad/Drawing.hpp"
 #include "KiCad/EmbeddedFiles.hpp"
+#include "KiCad/ItemIterator.hpp"
 #include "KiCad/Nets.hpp"
 #include "KiCad/Schematic/ConnectivityItems.hpp"
 #include "KiCad/Schematic/FootprintAssociation.hpp"
@@ -245,32 +246,20 @@ namespace kicad {
         [[nodiscard]] std::vector<NetName> nets(const Environment& environment) const;
 
         /// The items whose type is one of `types`, in document order.
-        [[nodiscard]] std::vector<const schematic::Item*> items(const std::vector<schematic::ItemType>& types) const {
-            return itemsIf([&](const schematic::Item& item) { return std::ranges::find(types, static_cast<schematic::ItemType>(item.index())) != types.end(); });
+        [[nodiscard]] ItemIterator<schematic::Item, schematic::Item, itemFilter::OfTypes<schematic::Item>> items(const std::vector<schematic::ItemType>& types) const {
+            return itemsOfTypes(content().items, types);
         }
 
         /// The items for which `predicate` returns true, in document order.
         template <typename UnaryPredicate>
-        [[nodiscard]] std::vector<const schematic::Item*> itemsIf(UnaryPredicate predicate) const {
-            std::vector<const schematic::Item*> result;
-            for (const auto& item : content().items) {
-                if (predicate(item)) {
-                    result.push_back(&item);
-                }
-            }
-            return result;
+        [[nodiscard]] ItemIterator<schematic::Item, schematic::Item, itemFilter::If<schematic::Item, UnaryPredicate>> itemsIf(UnaryPredicate predicate) const {
+            return {content().items, {std::move(predicate)}};
         }
 
         /// The items of type `type`, in document order.
         template <schematic::ItemType type>
-        [[nodiscard]] std::vector<const schematic::ItemOfType<type>*> items() const {
-            std::vector<const schematic::ItemOfType<type>*> result;
-            for (const auto& item : content().items) {
-                if (const auto* typed = std::get_if<static_cast<std::size_t>(type)>(&item)) {
-                    result.push_back(typed);
-                }
-            }
-            return result;
+        [[nodiscard]] ItemIterator<schematic::Item, schematic::ItemOfType<type>, itemFilter::OfType<schematic::Item, static_cast<std::size_t>(type)>> items() const {
+            return {content().items, {}};
         }
 
         /// Root sheet instances.  In files before 20221110 these held the whole

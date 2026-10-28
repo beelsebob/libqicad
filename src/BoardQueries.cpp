@@ -1,5 +1,6 @@
 // Finding items on a board.
 #include <algorithm>
+#include <memory>
 #include <regex>
 #include <set>
 #include <string>
@@ -164,39 +165,29 @@ namespace kicad {
         });
     }
 
-    std::vector<board::Item> Board::items(const NetName& net) const { return items(std::span(&net, 1)); }
+    Board::QueryIterator Board::items(const NetName& net) const { return items(std::span(&net, 1)); }
 
-    std::vector<board::Item> Board::items(std::span<const NetName> nets) const {
-        std::set<std::string> names;
+    Board::QueryIterator Board::items(std::span<const NetName> nets) const {
+        auto names = std::make_shared<std::set<std::string>>();
         for (const auto& net : nets) {
-            names.insert(net.name);
+            names->insert(net.name);
         }
-        std::vector<board::Item> out;
-        for (const auto& item : items()) {
-            if (onNet(item, [&](const std::string& name) { return names.contains(name); })) {
-                out.push_back(item);
-            }
-        }
-        return out;
+        return itemsIf(std::function([names](const board::Item& item) { return onNet(item, [&](const std::string& name) { return names->contains(name); }); }));
     }
 
-    std::vector<board::Item> Board::items(const NetClass& netClass, const Project& project) const {
+    Board::QueryIterator Board::items(const NetClass& netClass, const Project& project) const {
         return items(std::span(&netClass, 1), project);
     }
 
-    std::vector<board::Item> Board::items(std::span<const NetClass> netClasses, const Project& project) const {
-        std::set<std::string> classes;
+    Board::QueryIterator Board::items(std::span<const NetClass> netClasses, const Project& project) const {
+        auto classes = std::make_shared<std::set<std::string>>();
         for (const auto& netClass : netClasses) {
-            classes.insert(netClass.name);
+            classes->insert(netClass.name);
         }
         const project::NetSettings* settings = project.netSettings() ? &*project.netSettings() : nullptr;
-        std::vector<board::Item> out;
-        for (const auto& item : items()) {
-            if (onNet(item, [&](const std::string& name) { return inNetClass(name, classes, settings); })) {
-                out.push_back(item);
-            }
-        }
-        return out;
+        return itemsIf(std::function([classes, settings](const board::Item& item) {
+            return onNet(item, [&](const std::string& name) { return inNetClass(name, *classes, settings); });
+        }));
     }
 
     NetClass Project::netclass(const NetName& net) const {
@@ -225,27 +216,20 @@ namespace kicad {
         return out;
     }
 
-    std::vector<board::Item> Board::items(std::span<const ItemId> ids) const {
-        std::set<ItemId> wanted(ids.begin(), ids.end());
-        const auto& all = itemIds();
-        std::vector<board::Item> out;
-        for (std::size_t i = 0; i < all.size(); ++i) {
-            if (wanted.contains(all[i])) {
-                out.push_back(items()[i]);
-            }
-        }
-        return out;
+    Board::QueryIterator Board::items(std::span<const ItemId> ids) const {
+        auto wanted = std::make_shared<std::set<ItemId>>(ids.begin(), ids.end());
+        return itemsIf(std::function([this, wanted](const board::Item& item) {
+            const auto index = static_cast<std::size_t>(&item - items().data());
+            return wanted->contains(itemIds()[index]);
+        }));
     }
 
-    std::vector<board::Item> Board::items(std::span<const Uuid> uuids) const {
-        std::set<Uuid> wanted(uuids.begin(), uuids.end());
-        std::vector<board::Item> out;
-        for (const auto& item : items()) {
-            if (const auto* uuid = uuidOf(item); uuid && *uuid && wanted.contains(**uuid)) {
-                out.push_back(item);
-            }
-        }
-        return out;
+    Board::QueryIterator Board::items(std::span<const Uuid> uuids) const {
+        auto wanted = std::make_shared<std::set<Uuid>>(uuids.begin(), uuids.end());
+        return itemsIf(std::function([wanted](const board::Item& item) {
+            const auto* uuid = uuidOf(item);
+            return uuid && *uuid && wanted->contains(**uuid);
+        }));
     }
 
     std::optional<board::Item> Board::item(const ItemId& id) const {
