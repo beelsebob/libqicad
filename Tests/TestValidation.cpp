@@ -335,8 +335,8 @@ TEST_CASE("validation: non-object, non-null net_settings maps are preserved in l
     REQUIRE_OK(result);
     CHECK_EQ(result->diagnostics.size(), 1U);
     const auto& net = *result->value.netSettings();
-    CHECK(net.netColors && net.netColors->empty());
-    CHECK(!net.netclassAssignments.has_value());  // no assignments
+    CHECK(net.netColors.empty());
+    CHECK(net.netclassAssignments.empty());  // no assignments
     CHECK(net.extra.at("netclass_assignments") == kicad::Json::array());
 
     const auto json = result->value.toJson(kicad::WriteOptions{.validation = kicad::Validation::Lenient});

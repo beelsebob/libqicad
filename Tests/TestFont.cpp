@@ -2,8 +2,10 @@
 #include <cmath>
 #include <cstddef>
 #include <filesystem>
+#include <numbers>
 #include <string>
 #include <tuple>
+#include <variant>
 #include <vector>
 
 #include "KiCad/Drawing.hpp"
@@ -16,7 +18,10 @@ using kicad::Justification;
 using kicad::Text;
 using kicad::Vector2d;
 using kicad::VerticalJustification;
+using kicad::geometry::Bezier2d;
 using kicad::geometry::Box2d;
+using kicad::geometry::BRep2d;
+using kicad::geometry::Line2d;
 using kicad::geometry::Polygon2d;
 
 namespace {
@@ -311,7 +316,88 @@ TEST_CASE("Text::polygons reports what measureText reports") {
     CHECK_EQ(missing.error().code, ErrorCode::RenderingFailed);
 }
 
+TEST_CASE("Text::brep outlines every glyph as one shape") {
+    auto text = testText("AB\nV", 2.0);
+    text.justification = Justification{HorizontalJustification::Left, VerticalJustification::Top};
+    const auto shape = text.brep({fontDirectory}, false);
+    REQUIRE_OK(shape);
+    REQUIRE(shape->loops.size() == 3u);
+    CHECK(shape->closed(1e-9));
+    for (const auto& loop : shape->loops) {
+        CHECK(loop.edges.size() == 4u);
+        CHECK(std::ranges::all_of(loop.edges, [](const BRep2d::Edge& edge) { return std::holds_alternative<Line2d>(edge); }));
+    }
+    // Each loop has the box and area of the matching polygon; B is wider.
+    const auto polygons = text.polygons({fontDirectory}, false);
+    REQUIRE_OK(polygons);
+    REQUIRE(polygons->size() == 3u);
+    for (std::size_t i = 0; i < 3; ++i) {
+        const auto a = BRep2d{{shape->loops[i]}}.boundingBox();
+        const auto b = (*polygons)[i].boundingBox();
+        CHECK(near(a, b.min(), b.max()));
+        CHECK(near(shape->loops[i].signedArea(), (*polygons)[i].signedArea()));
+    }
+    CHECK(near(shape->signedArea(), 1.4 + 1.68 + 1.4));
+}
+
+TEST_CASE("Text::brep keeps curves, with holes turning the other way") {
+    auto text = testText("O", 2.0);
+    text.justification = Justification{HorizontalJustification::Left, VerticalJustification::Top};
+    const auto shape = text.brep({fontDirectory}, false);
+    REQUIRE_OK(shape);
+    REQUIRE(shape->loops.size() == 2u);
+    CHECK(shape->closed(1e-9));
+    const Vector2d centre{10.7, 20.9};
+    const double rounding = 0.002;
+    for (const auto& [index, radius, sign] : {std::tuple{0u, 0.6, 1.0}, std::tuple{1u, 0.4, -1.0}}) {
+        const auto& loop = shape->loops[index];
+        CHECK(sign * loop.signedArea() > 0.0);
+        CHECK(std::abs(std::abs(loop.signedArea()) - std::numbers::pi * radius * radius) < 0.01);
+        for (const auto& edge : loop.edges) {
+            const auto* curve = std::get_if<Bezier2d>(&edge);
+            REQUIRE(curve != nullptr);
+            for (double t = 0.0; t <= 1.0; t += 0.125) {
+                const double distance = (curve->pointAt(t) - centre).magnitude();
+                CHECK(distance <= radius * 1.004 + rounding);
+                CHECK(distance >= radius - rounding);
+            }
+        }
+    }
+    // The flattened polygons enclose nearly the same area.
+    const auto polygons = text.polygons({fontDirectory}, false);
+    REQUIRE_OK(polygons);
+    CHECK(std::abs(shape->signedArea() - ((*polygons)[0].signedArea() + (*polygons)[1].signedArea())) < 0.005);
+}
+
+TEST_CASE("Text::brep keeps filled loops clockwise when mirrored and turned") {
+    auto text = testText("AO", 2.0);
+    text.justification = Justification{HorizontalJustification::Left, VerticalJustification::Top, true};
+    text.placement.angle = kicad::Angled::degrees(30.0);
+    const auto shape = text.brep({fontDirectory}, false);
+    REQUIRE_OK(shape);
+    REQUIRE(shape->loops.size() == 3u);
+    CHECK(shape->closed(1e-9));
+    CHECK(near(shape->loops[0].signedArea(), 1.4));
+    CHECK(shape->loops[1].signedArea() > 0.0);
+    CHECK(shape->loops[2].signedArea() < 0.0);
+}
+
+TEST_CASE("Text::brep gives nothing for spaces and fails as polygons fails") {
+    const auto spaces = testText("  ", 1.0).brep({fontDirectory}, false);
+    REQUIRE_OK(spaces);
+    CHECK(spaces->loops.empty());
+    const auto missing = testText("AZ", 1.0).brep({fontDirectory}, false);
+    REQUIRE(!missing);
+    CHECK_EQ(missing.error().code, ErrorCode::RenderingFailed);
+}
+
 #else
+
+TEST_CASE("Text::brep fails without font support") {
+    const auto shape = testText("AB", 1.0).brep({fontDirectory}, false);
+    REQUIRE(!shape);
+    CHECK_EQ(shape.error().code, ErrorCode::RenderingFailed);
+}
 
 TEST_CASE("Text::polygons fails without font support") {
     const auto polygons = testText("AB", 1.0).polygons({fontDirectory}, false);

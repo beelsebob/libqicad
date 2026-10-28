@@ -1,4 +1,5 @@
 // Reading, writing and round-tripping .kicad_pro documents.
+#include <regex>
 #include <fstream>
 #include <iterator>
 #include <set>
@@ -67,14 +68,13 @@ TEST_CASE("project: full fixture parses with typed values") {
     CHECK_EQ(p.netClasses().size(), 2U);
     CHECK_EQ(p.netClasses()[0].name, p.netSettings()->classes[0].name);
     CHECK_EQ(p.netClassPatterns().size(), p.netSettings()->netclassPatterns.size());
-    CHECK_EQ(p.netClassAssignments().size(), p.netSettings()->netclassAssignments ? p.netSettings()->netclassAssignments->size() : 0U);
+    CHECK_EQ(p.netClassAssignments().size(), p.netSettings()->netclassAssignments.size());
     CHECK_EQ(*(p.netSettings()->classes)[0].priority, 2147483647);
     CHECK_EQ(*(p.netSettings()->classes)[0].wireWidth, 6.0);
     // null is read as an empty map and remembered.
-    REQUIRE(p.netSettings()->netColors);
-    CHECK(p.netSettings()->netColors->empty());
+    CHECK(p.netSettings()->netColors.empty());
     CHECK((p.netSettings()->nullMaps == std::set<std::string>{"net_colors", "net_chain_netclasses"}));
-    CHECK_EQ(p.netSettings()->netChainClasses->at("chain"), std::string("Passives"));
+    CHECK_EQ(p.netSettings()->netChainClasses.at("chain"), std::string("Passives"));
 
     REQUIRE(p.componentClassSettings() && !p.componentClassSettings()->assignments.empty());
     const auto& assignment = (p.componentClassSettings()->assignments)[0];
@@ -236,7 +236,7 @@ TEST_CASE("project: null net_settings maps") {
     auto project = kicad::Project::parse(text);
     REQUIRE_OK(project);  // null is valid for these four maps, even strictly
     auto net = *project->netSettings();
-    CHECK(net.netclassAssignments && net.netclassAssignments->empty());
+    CHECK(net.netclassAssignments.empty());
     CHECK_EQ(net.nullMaps.size(), 4U);
 
     // Untouched maps are written back as null.
@@ -246,7 +246,7 @@ TEST_CASE("project: null net_settings maps") {
     CHECK((*unchanged)["net_settings"]["netclass_assignments"].is_null());
 
     // An edited map is written as an object.
-    (*net.netclassAssignments)["/GND"] = kicad::StringList{"Power"};
+    net.netclassAssignments["/GND"] = kicad::StringList{"Power"};
     REQUIRE_OK(project->transaction("Edit", [&](auto& m) { m.setNetSettings(net); }));
     const auto edited = project->toJson();
     REQUIRE_OK(edited);
@@ -269,7 +269,7 @@ TEST_CASE("project: building a project from code") {
     cls.name = "Default";
     cls.clearance = 0.2;
     net.classes = std::vector{cls};
-    net.netclassAssignments = std::map<std::string, kicad::StringList>{};
+    net.netclassAssignments["/GND"] = kicad::StringList{"Default"};
     REQUIRE_OK(project.transaction("Edit", [&](auto& m) { m.setNetSettings(net); }));
 
     kicad::project::ErcSettings erc;
@@ -341,4 +341,24 @@ TEST_CASE("project: environment names the project and its file") {
     kicad::Project copy{*project};
     copy.setPath(std::nullopt);
     CHECK(copy == *project);
+}
+
+TEST_CASE("project: net colours and net-class patterns") {
+    const std::string text = R"json({"net_settings": {"net_colors": {"GND": "rgba(12, 34, 56, 0.500)"},
+                                 "netclass_patterns": [{"pattern": "+*V", "netclass": "Power"}, {"pattern": "D[0-9]+", "netclass": "Data"}]}})json";
+    auto project = kicad::Project::parse(text);
+    REQUIRE_OK(project);
+    const auto& net = *project->netSettings();
+    CHECK((net.netColors.at("GND") == kicad::Color4f(12, 34, 56, 0.5f)));
+    REQUIRE(net.netclassPatterns.size() == 2U);
+    CHECK(std::regex_match("+3V3V", net.netclassPatterns[0].pattern));
+    CHECK(!std::regex_match("3V3", net.netclassPatterns[0].pattern));
+    CHECK(std::regex_match("D12", net.netclassPatterns[1].pattern));
+
+    const auto json = project->toJson();
+    REQUIRE_OK(json);
+    CHECK((*json)["net_settings"]["net_colors"]["GND"] == "rgba(12, 34, 56, 0.500)");
+    CHECK((*json)["net_settings"]["netclass_patterns"][0]["pattern"] == "+*V");
+
+    CHECK(!kicad::Project::parse(R"({"net_settings": {"net_colors": {"GND": "red"}}})").has_value());
 }

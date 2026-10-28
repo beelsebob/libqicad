@@ -117,6 +117,29 @@ namespace kicad::geometry {
             return {{std::move(loop)}};
         }
 
+        /// The frame within `thickness / 2` of the outline, exactly: outside,
+        /// the box grown by that much with its corners rounded that much
+        /// more, and inside, if the box is wider than the stroke, the box
+        /// shrunk by that much with its corners rounded that much less, down
+        /// to square, turning the other way.  A thickness of zero or less
+        /// gives an empty shape.
+        [[nodiscard]] BRep<T> strokeBrep(T thickness) const
+            requires(N == 2 && std::floating_point<T>)
+        {
+            const T h = thickness / 2;
+            if (!(h > T{})) {
+                return {};
+            }
+            const T r = roundingRadius();
+            const Vector<2, T> low = box.min();
+            const Vector<2, T> high = box.max();
+            BRep<T> out = RoundBox{{low - Vector<2, T>(h), high + Vector<2, T>(h)}, r + h}.brep();
+            if (high.x() - low.x() > 2 * h && high.y() - low.y() > 2 * h) {
+                out.loops.push_back(RoundBox{{low + Vector<2, T>(h), high - Vector<2, T>(h)}, std::max(r - h, T{})}.brep().loops.front().reversed());
+            }
+            return out;
+        }
+
         friend constexpr bool operator==(const RoundBox&, const RoundBox&) noexcept = default;
     };
 

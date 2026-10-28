@@ -114,6 +114,19 @@ namespace kicad::geometry {
             return BRep<T>{{std::move(loop)}};
         }
 
+        /// The frame within `thickness / 2` of the outline: outside, the box
+        /// grown by that much with its corners rounded to it, and inside, if
+        /// the box is wider than the stroke, the box shrunk by that much,
+        /// turning the other way.
+        ///
+        /// BRep includes this header, so include KiCad/Geometry/RoundBox.hpp
+        /// to call this.
+        [[nodiscard]] auto strokeBrep(T thickness) const
+            requires(N == 2 && std::floating_point<T>)
+        {
+            return RoundBox<2, T>{*this, T{}}.strokeBrep(thickness);
+        }
+
         friend constexpr bool operator==(const Box&, const Box&) noexcept = default;
     };
 

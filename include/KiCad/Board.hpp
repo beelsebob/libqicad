@@ -147,7 +147,18 @@ namespace kicad {
 
         [[nodiscard]] const std::vector<board::LayerDefinition>& layers() const noexcept { return content().layers; }
 
+        /// The layer with this canonical name; ErrorCode::InvalidArgument when
+        /// the board defines none.
+        [[nodiscard]] Result<board::LayerDefinition> layer(const std::string& name) const;
+
         [[nodiscard]] const std::optional<board::Setup>& setup() const noexcept { return content().setup; }
+
+        /// The drill and place file origin (`setup`'s `aux_axis_origin`); (0, 0)
+        /// when the board sets none.
+        [[nodiscard]] Point2d origin() const {
+            const auto& s = content().setup;
+            return s && s->auxiliaryAxisOrigin ? *s->auxiliaryAxisOrigin : Point2d{};
+        }
 
         [[nodiscard]] const std::vector<board::Property>& properties() const noexcept { return content().properties; }
 
@@ -211,6 +222,9 @@ namespace kicad {
         [[nodiscard]] std::vector<board::Item> items(const NetName& net) const;
         [[nodiscard]] std::vector<board::Item> items(std::span<const NetName> nets) const;
         [[nodiscard]] std::vector<board::Item> items(const NetClass& netClass, const Project& project) const;
+        /// The nets the items are on (as nets() gives them) that are in a net
+        /// class under the project's net settings, in the order nets() gives.
+        [[nodiscard]] std::vector<NetName> nets(const NetClass& netClass, const Project& project) const;
         [[nodiscard]] std::vector<board::Item> items(std::span<const NetClass> netClasses, const Project& project) const;
         /// Identifiers of no item are skipped.
         [[nodiscard]] std::vector<board::Item> items(std::span<const ItemId> ids) const;
@@ -290,7 +304,9 @@ namespace kicad {
         [[nodiscard]] const board::Item* find(ItemId id) const { return findIn(&board::Content::items, id); }
 
         /// The item whose own `uuid` is this one (see Document::findByUuidIn).
-        [[nodiscard]] Result<ItemId> findByUuid(const Uuid& uuid) const { return findByUuidIn(&board::Content::items, uuid); }
+        [[nodiscard]] Result<const board::Item*> find(const Uuid& uuid) const {
+            return findByUuidIn(&board::Content::items, uuid).transform([this](ItemId id) { return find(id); });
+        }
 
         /// The identifier of each element of `embeddedFiles`, by index.
         [[nodiscard]] const std::vector<ItemId>& embeddedFileIds() const { return idsOf(&board::Content::embeddedFiles); }
@@ -365,6 +381,14 @@ namespace kicad {
         void setTitleBlock(std::optional<TitleBlock> value) { set(&board::Content::titleBlock, std::move(value)); }
         void setLayers(std::vector<board::LayerDefinition> value) { set(&board::Content::layers, std::move(value)); }
         void setSetup(std::optional<board::Setup> value) { set(&board::Content::setup, std::move(value)); }
+
+        /// Sets the drill and place file origin, adding a `setup` when the board
+        /// has none.
+        void setOrigin(Point2d value) {
+            auto s = document().setup().value_or(board::Setup{});
+            s.auxiliaryAxisOrigin = value;
+            setSetup(std::move(s));
+        }
         void setProperties(std::vector<board::Property> value) { set(&board::Content::properties, std::move(value)); }
         void setItems(std::vector<board::Item> value) { set(&board::Content::items, std::move(value)); }
         void setEmbeddedFonts(std::optional<bool> value) { set(&board::Content::embeddedFonts, std::move(value)); }

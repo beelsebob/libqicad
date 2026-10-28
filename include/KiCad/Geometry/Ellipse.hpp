@@ -129,6 +129,15 @@ namespace kicad::geometry {
             return BRep<T>{{std::move(loop)}};
         }
 
+        /// The ring within `thickness / 2` of the ellipse, its sides Béziers
+        /// close to the true offsets (see BRep::stroke()).
+        ///
+        /// BRep includes this header, so include KiCad/Geometry/BRep.hpp to
+        /// call this.
+        [[nodiscard]] auto strokeBrep(T thickness) const {
+            return BRep<T>::stroke(EllipseArc<T>{center, radii, rotation, Angle<T>::degrees(T{}), Angle<T>::degrees(T{360})}, thickness);
+        }
+
         friend constexpr bool operator==(const Ellipse&, const Ellipse&) noexcept = default;
     };
 

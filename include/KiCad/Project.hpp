@@ -23,6 +23,7 @@
 #include <utility>
 #include <vector>
 
+#include "KiCad/Nets.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Document.hpp"
 #include "KiCad/Project/BoardDefaults.hpp"
@@ -134,10 +135,10 @@ namespace kicad {
         }
 
         /// The explicit net -> net-class assignments in `net_settings` (empty
-        /// when it, or its `netclass_assignments`, is absent or null).
+        /// when it is absent).
         [[nodiscard]] const std::map<std::string, StringList>& netClassAssignments() const noexcept {
             static const std::map<std::string, StringList> none;
-            return netSettings() && netSettings()->netclassAssignments ? *netSettings()->netclassAssignments : none;
+            return netSettings() ? netSettings()->netclassAssignments : none;
         }
 
         /// The net-class patterns in `net_settings` (empty when it is absent).
@@ -159,6 +160,13 @@ namespace kicad {
         /// format requires, but not to be created by new code.  The leading
         /// underscore marks them as legacy.
         [[nodiscard]] const project::Legacy& _legacy() const noexcept { return content()._legacy; }
+
+        // --- net classes -----------------------------------------------------------
+
+        /// The net class of a net under `net_settings`: the first class explicitly
+        /// assigned to it, else the class of the first pattern it matches, else
+        /// "Default".
+        [[nodiscard]] NetClass netclass(const NetName& net) const;
 
         // --- reading and writing --------------------------------------------------
 

@@ -1,6 +1,9 @@
 // Project -> JSON.
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <format>
+#include <map>
 #include <set>
 #include <string>
 #include <variant>
@@ -218,8 +221,8 @@ namespace kicad::detail {
 
     static Json encode(WriteContext& ctx, const std::string& path, const project::NetClassPattern& v) {
         ObjectWriter w(ctx, path, v.extra);
-        w.optional("pattern", v.pattern);
-        w.optional("netclass", v.netclass);
+        w.required("pattern", v.patternText);
+        w.required("netclass", v.netclass);
         return w.take();
     }
 
@@ -234,15 +237,19 @@ namespace kicad::detail {
         ObjectWriter w(ctx, path, v.extra);
         // A map read as null stays null until it gains entries.
         const auto nullable = [&](std::string_view key, const auto& map) {
-            if (map && map->empty() && v.nullMaps.contains(std::string(key))) {
+            if (!map.empty()) {
+                w.required(key, map);
+            } else if (v.nullMaps.contains(std::string(key))) {
                 w.required(key, Json(nullptr));
-            } else {
-                w.optional(key, map);
             }
         };
         w.optional("meta", v.metadata);
         w.optional("classes", v.classes);
-        nullable("net_colors", v.netColors);
+        std::map<std::string, std::string> colors;
+        for (const auto& [net, c] : v.netColors) {
+            colors.emplace(net, std::format("rgba({}, {}, {}, {:.3f})", std::lround(c.r()), std::lround(c.g()), std::lround(c.b()), c.a()));
+        }
+        nullable("net_colors", colors);
         nullable("netclass_assignments", v.netclassAssignments);
         w.optional("netclass_patterns", v.netclassPatterns);
         nullable("net_chain_classes", v.netChainClasses);

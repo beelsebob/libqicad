@@ -83,6 +83,16 @@ namespace kicad::geometry {
             return BRep<T>{{std::move(loop)}};
         }
 
+        /// The ring within `thickness / 2` of the circle: an outer circle and,
+        /// if the circle is wider than the stroke, an inner one turning the
+        /// other way (see BRep::stroke()).
+        ///
+        /// BRep includes this header, so include KiCad/Geometry/BRep.hpp to
+        /// call this.
+        [[nodiscard]] auto strokeBrep(T thickness) const {
+            return BRep<T>::stroke(Arc<T>{center, radius, Angle<T>::degrees(T{}), Angle<T>::degrees(T{360})}, thickness);
+        }
+
         friend constexpr bool operator==(const Circle&, const Circle&) noexcept = default;
     };
 

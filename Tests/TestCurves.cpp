@@ -1,6 +1,8 @@
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <optional>
+#include <vector>
 
 #include "KiCad/Geometry/Arc.hpp"
 #include "KiCad/Geometry/BRep.hpp"
@@ -60,6 +62,26 @@ namespace {
             }
         }
         return true;
+    }
+
+    // The area of the points within `h` of the polyline through `points`,
+    // counted on a grid of spacing `step` over `box`.
+    double reachArea(const std::vector<Vector2d>& points, double h, const Box2d& box, double step) {
+        long inside = 0;
+        for (double x = box.min().x() - h; x <= box.max().x() + h; x += step) {
+            for (double y = box.min().y() - h; y <= box.max().y() + h; y += step) {
+                const Vector2d p{x, y};
+                for (std::size_t i = 0; i + 1 < points.size(); ++i) {
+                    const Vector2d d = points[i + 1] - points[i];
+                    const double t = std::clamp((p - points[i]).dot(d) / d.dot(d), 0.0, 1.0);
+                    if ((points[i] + d * t - p).magnitude() <= h) {
+                        ++inside;
+                        break;
+                    }
+                }
+            }
+        }
+        return static_cast<double>(inside) * step * step;
     }
 
 }  // namespace
@@ -182,6 +204,83 @@ TEST_CASE("geometry: boundary representations") {
     CHECK((BRep2d{}.boundingBox() == Box2d{}));
 }
 
+TEST_CASE("geometry: boundary representation unions") {
+    using Edge = BRep2d::Edge;
+    using kicad::geometry::Line2d;
+    const auto square = [](double x, double y, double size) {
+        return BRep2d{{{{Edge{Line2d{{x, y}, {x + size, y}}},
+                         Edge{Line2d{{x + size, y}, {x + size, y + size}}},
+                         Edge{Line2d{{x + size, y + size}, {x, y + size}}},
+                         Edge{Line2d{{x, y + size}, {x, y}}}}}}};
+    };
+    const auto circle = [](double x, double y, double radius) {
+        return BRep2d{{{{Edge{Arc2d{{x, y}, radius, Angled::degrees(0), Angled::degrees(180)}},
+                         Edge{Arc2d{{x, y}, radius, Angled::degrees(180), Angled::degrees(180)}}}}}};
+    };
+
+    // Two overlapping squares make one eight-sided loop.
+    const BRep2d squares = square(0, 0, 2).united(square(1, 1, 2));
+    CHECK(squares.loops.size() == 1);
+    CHECK(squares.loops[0].edges.size() == 8);
+    CHECK(squares.closed(1e-9));
+    CHECK(near(squares.signedArea(), 7.0));
+    CHECK(near(squares.boundingBox(), Box2d{{0, 0}, {3, 3}}));
+
+    // Apart, both loops are kept; one inside the other leaves the outer.
+    CHECK(square(0, 0, 1).united(square(2, 0, 1)).loops.size() == 2);
+    CHECK(near(square(0, 0, 1).united(square(2, 0, 1)).signedArea(), 2.0));
+    const BRep2d nested = square(0, 0, 4).united(square(1, 1, 1));
+    CHECK(nested.loops.size() == 1);
+    CHECK(near(nested.signedArea(), 16.0));
+    CHECK(near(square(1, 1, 1).united(square(0, 0, 4)).signedArea(), 16.0));
+
+    // Sharing a side, or the whole shape, leaves the outline once.
+    const BRep2d sideBySide = square(0, 0, 1).united(square(1, 0, 1));
+    CHECK(sideBySide.loops.size() == 1);
+    CHECK(sideBySide.closed(1e-9));
+    CHECK(near(sideBySide.signedArea(), 2.0));
+    const BRep2d same = square(0, 0, 1).united(square(0, 0, 1));
+    CHECK(same.loops.size() == 1);
+    CHECK(near(same.signedArea(), 1.0));
+
+    // A circle over a square's corner keeps its arcs as arcs: the square
+    // plus three quarters of the circle.
+    const BRep2d rounded = square(0, 0, 2).united(circle(2, 2, 1));
+    CHECK(rounded.loops.size() == 1);
+    CHECK(rounded.closed(1e-9));
+    CHECK(near(rounded.signedArea(), 4 + 0.75 * pi));
+    CHECK(std::ranges::any_of(rounded.loops[0].edges, [](const Edge& e) { return std::holds_alternative<Arc2d>(e); }));
+    CHECK(near(rounded.boundingBox(), Box2d{{0, 0}, {3, 3}}));
+
+    // Two equal circles a radius apart: the lens they share is counted once.
+    const BRep2d circles = circle(0, 0, 1).united(circle(1, 0, 1));
+    CHECK(circles.loops.size() == 1);
+    CHECK(near(circles.signedArea(), 2 * pi - (2 * pi / 3 - std::sqrt(3.0) / 2)));
+
+    // A square with a hole, filled in part by another square.
+    BRep2d framed = square(0, 0, 4);
+    BRep2d hole = square(1, 1, 2);
+    std::ranges::reverse(hole.loops[0].edges);
+    for (auto& edge : hole.loops[0].edges) {
+        auto& line = std::get<Line2d>(edge);
+        std::swap(line.start, line.end);
+    }
+    framed.loops.push_back(hole.loops[0]);
+    const BRep2d patched = framed.united(square(0.5, 0.5, 1.5));
+    CHECK(patched.loops.size() == 2);
+    CHECK(near(patched.signedArea(), 16 - 4 + 1));
+
+    // A Bézier lens sitting on a square, sharing part of a side.
+    const BRep2d lens{{{{Edge{Line2d{{0, 0}, {3, 0}}}, Edge{Bezier2d{{3, 0}, {3, 3}, {0, 3}, {0, 0}}}}}}};
+    const BRep2d both = lens.united(square(1, -1, 1));
+    CHECK(both.loops.size() == 1);
+    CHECK(both.closed(1e-9));
+    CHECK(near(both.signedArea(), 5.4 + 1));
+
+    const auto floats = kicad::geometry::BRep2f{}.united(kicad::geometry::BRep2f{});
+    CHECK(floats.loops.empty());
+}
+
 TEST_CASE("geometry: round boxes") {
     const RoundBox2d r{{{4, 2}, {0, 0}}, 0.5};
     CHECK(r.roundingRadius() == 0.5);
@@ -238,4 +337,112 @@ TEST_CASE("geometry: closed shapes as boundary representations") {
     CHECK(triangleOutline.closed());
     CHECK(near(triangleOutline.signedArea(), triangle.signedArea()));
     CHECK(kicad::geometry::Polygon2d{}.brep().loops[0].edges.empty());
+}
+
+TEST_CASE("geometry: strokes as boundary representations") {
+    using kicad::geometry::Line2d;
+    using kicad::geometry::Polygon2d;
+    // A pen of width 2 along a segment of length 4 draws a 4 by 2 rectangle
+    // and two half discs.
+    const BRep2d capsule = Line2d{{0, 0}, {4, 0}}.strokeBrep(2);
+    CHECK(capsule.closed(1e-12));
+    CHECK(near(capsule.signedArea(), 8 + pi));
+    CHECK(near(Line2d{{1, 1}, {1, 1}}.strokeBrep(2).signedArea(), pi));
+    CHECK((Line2d{{0, 0}, {4, 0}}.strokeBrep(0).loops.empty()));
+
+    const BRep2d ring = Circle2d{{0, 0}, 3}.strokeBrep(2);
+    CHECK(ring.loops.size() == 2);
+    CHECK(near(ring.signedArea(), pi * (16 - 4)));
+    CHECK((Circle2d{{0, 0}, 1}.strokeBrep(4).loops.size() == 1));
+    CHECK(near(Circle2d{{0, 0}, 1}.strokeBrep(4).signedArea(), 9 * pi));
+
+    // A quarter arc of radius 3, swept either way: a quarter of the ring and
+    // two half discs.
+    const double quarter = pi * (16 - 4) / 4 + pi;
+    const BRep2d bend = Arc2d{{0, 0}, 3, Angled::degrees(0), Angled::degrees(90)}.strokeBrep(2);
+    CHECK(bend.closed(1e-12));
+    CHECK(near(bend.signedArea(), quarter));
+    CHECK(near(Arc2d{{0, 0}, 3, Angled::degrees(90), Angled::degrees(-90)}.strokeBrep(2).signedArea(), quarter));
+    // Nearly a full turn, the caps overlap.
+    const BRep2d almost = Arc2d{{0, 0}, 3, Angled::degrees(0), Angled::degrees(350)}.strokeBrep(2);
+    CHECK(almost.closed(1e-9));
+    CHECK(almost.signedArea() < pi * 12 + 1e-6);
+    CHECK(almost.signedArea() > pi * 12 * 350 / 360);
+    // Thicker than the radius, the stroke covers the centre: the half disc
+    // of radius 3 and, below it, the lower halves of the end discs, which
+    // overlap.
+    const BRep2d fat = Arc2d{{0, 0}, 1, Angled::degrees(0), Angled::degrees(180)}.strokeBrep(4);
+    CHECK(fat.closed(1e-9));
+    CHECK(std::abs(fat.signedArea() - (4.5 * pi + 4 * pi - (4 * pi / 3 - std::sqrt(3.0)))) < 1e-6);
+
+    const BRep2d frame = Box2d{{0, 0}, {4, 3}}.strokeBrep(2);
+    CHECK(frame.loops.size() == 2);
+    CHECK(near(frame.signedArea(), 6 * 5 - (4 - pi) - 2 * 1));
+    CHECK((Box2d{{0, 0}, {4, 1}}.strokeBrep(2).loops.size() == 1));
+    const BRep2d roundFrame = RoundBox2d{{{0, 0}, {6, 4}}, 2}.strokeBrep(2);
+    CHECK(near(roundFrame.signedArea(), RoundBox2d{{{-1, -1}, {7, 5}}, 3}.area() - RoundBox2d{{{1, 1}, {5, 3}}, 1}.area()));
+
+    // The triangle's sides as capsules, joined: the sides' rectangles, and
+    // round corners making up one whole disc.
+    const Polygon2d triangle{{{0, 0}, {4, 0}, {0, 3}}};
+    const BRep2d outline = triangle.strokeBrep(0.5);
+    CHECK(outline.loops.size() == 2);
+    const double inner = 6 * std::pow(1 - 0.25 * 12 / 6 / 2, 2);  // the triangle shrunk by its inradius ratio
+    CHECK(std::abs(outline.signedArea() - (12 * 0.25 + pi * 0.0625 + 6 - inner)) < 1e-6);
+
+    // Curves without exact offsets come out close.
+    const BRep2d ellipseRing = Ellipse2d{{0, 0}, {4, 3}, Angled::degrees(30)}.strokeBrep(0.5);
+    CHECK(ellipseRing.loops.size() == 2);
+    // A band along a curve has its length times its width as area.
+    const double perimeter = 22.1034921607095;  // of the ellipse with radii 4 and 3
+    CHECK(std::abs(ellipseRing.signedArea() - perimeter * 0.5) < 1e-4);
+    const BRep2d halfEllipse = EllipseArc2d{{0, 0}, {4, 3}, Angled::degrees(0), Angled::degrees(0), Angled::degrees(180)}.strokeBrep(0.5);
+    CHECK(halfEllipse.closed(1e-9));
+    CHECK(std::abs(halfEllipse.signedArea() - (perimeter / 2 * 0.5 + pi * 0.0625)) < 1e-4);
+    // A straight Bézier is a capsule.
+    const BRep2d straight = Bezier2d{{0, 0}, {1, 0}, {3, 0}, {4, 0}}.strokeBrep(2);
+    CHECK(straight.closed(1e-9));
+    CHECK(near(straight.signedArea(), 8 + pi));
+    // A stroked BRep takes in every edge.
+    const BRep2d boxStroke = Box2d{{0, 0}, {4, 3}}.brep().stroked(2);
+    CHECK(near(boxStroke.signedArea(), frame.signedArea()));
+}
+
+TEST_CASE("geometry: strokes trim where their sides fold") {
+    // A Bézier bending back on itself far tighter than the pen.
+    const Bezier2d hairpin{{0, 0}, {4, 0}, {4, 1}, {0, 1}};
+    const BRep2d bent = hairpin.strokeBrep(2);
+    CHECK(bent.closed(1e-9));
+    std::vector<Vector2d> along;
+    for (int i = 0; i <= 400; ++i) {
+        along.push_back(hairpin.pointAt(i / 400.0));
+    }
+    const double expected = reachArea(along, 1, hairpin.boundingBox(), 0.01);
+    CHECK(std::abs(bent.signedArea() - expected) < 0.01 * expected);
+    // The result can be joined with other shapes.
+    CHECK(near(bent.united(bent).signedArea(), bent.signedArea()));
+
+    // An ellipse whose ends bend tighter than the pen, but which is wider
+    // than it: the hole keeps only its unfolded part.
+    const Ellipse2d ellipse{{0, 0}, {4, 1.5}, Angled::degrees(0)};
+    const BRep2d ring = ellipse.strokeBrep(1.5);
+    CHECK(ring.closed(1e-9));
+    CHECK(ring.loops.size() == 2);
+    along.clear();
+    for (int i = 0; i <= 720; ++i) {
+        along.push_back(ellipse.pointAt(Angled::degrees(i * 0.5)));
+    }
+    const double ringExpected = reachArea(along, 0.75, ellipse.boundingBox(), 0.01);
+    CHECK(std::abs(ring.signedArea() - ringExpected) < 0.01 * ringExpected);
+
+    // A loop crossing itself resolves to where it winds nonzero, turning
+    // the usual way: a bow tie of two triangles, one of which turned the
+    // other way.
+    BRep2d eight;
+    eight.loops.push_back({{kicad::geometry::Line2d{{0, 0}, {1, 1}}, kicad::geometry::Line2d{{1, 1}, {1, 0}}, kicad::geometry::Line2d{{1, 0}, {0, 1}}, kicad::geometry::Line2d{{0, 1}, {0, 0}}}});
+    const BRep2d resolved = eight.simplified();
+    CHECK(near(resolved.signedArea(), 0.5));
+    for (const auto& loop : resolved.loops) {
+        CHECK(loop.signedArea() > 0);
+    }
 }

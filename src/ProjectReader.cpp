@@ -1,6 +1,7 @@
 // JSON -> Project, with validation.
 #include <cstddef>
 #include <optional>
+#include <regex>
 #include <set>
 #include <string>
 #include <string_view>
@@ -257,8 +258,9 @@ namespace kicad {
         };
 
         const auto netclassPattern = objectOf<project::NetClassPattern>([](ObjectReader& r, project::NetClassPattern& v) {
-            r.optional("pattern", v.pattern, anyString);
-            r.optional("netclass", v.netclass, anyString);
+            r.required("pattern", v.patternText, anyString);
+            r.required("netclass", v.netclass, anyString);
+            v.pattern = project::NetClassPattern::compile(v.patternText);
         });
 
         /// A net_settings map that may also be `null`, meaning empty.  Sets
@@ -279,17 +281,41 @@ namespace kicad {
 
         const auto netStringMap = mapOf(anyString);
 
+        /// A net colour string, `rgba(R, G, B, A)` or `rgb(R, G, B)`.
+        struct NetColorParser {
+            std::optional<Color4f> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
+                const auto text = anyString(ctx, value, path);
+                if (!text) {
+                    return std::nullopt;
+                }
+                static const std::regex form(R"(\s*rgb(a?)\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)\s*(?:,\s*([0-9.]+)\s*)?\)\s*)");
+                std::smatch m;
+                if (std::regex_match(*text, m, form) && (m[1].length() == 1) == m[5].matched) {
+                    try {
+                        return Color4f(std::stof(m[2].str()), std::stof(m[3].str()), std::stof(m[4].str()), m[5].matched ? std::stof(m[5].str()) : 1.0f);
+                    } catch (const std::exception&) {
+                    }
+                }
+                ctx.report(ErrorCode::InvalidValue, path, "\"" + *text + "\" is not a colour of the form rgba(R, G, B, A)");
+                return std::nullopt;
+            }
+        };
+
         const auto netSettings = objectOf<project::NetSettings>([](ObjectReader& r, project::NetSettings& v) {
             const auto nullable = [&](std::string_view key, auto& out, const auto& mapParser) {
                 bool wasNull = false;
-                r.optional(key, out, NullableMapParser<std::decay_t<decltype(mapParser)>>{mapParser, wasNull});
+                std::optional<std::decay_t<decltype(out)>> parsed;
+                r.optional(key, parsed, NullableMapParser<std::decay_t<decltype(mapParser)>>{mapParser, wasNull});
+                if (parsed) {
+                    out = std::move(*parsed);
+                }
                 if (wasNull) {
                     v.nullMaps.emplace(key);
                 }
             };
             r.optional("meta", v.metadata, metadata);
             r.optional("classes", v.classes, NetClassListParser{});
-            nullable("net_colors", v.netColors, netStringMap);
+            nullable("net_colors", v.netColors, mapOf(NetColorParser{}));
             nullable("netclass_assignments", v.netclassAssignments, mapOf(stringList));
             r.optional("netclass_patterns", v.netclassPatterns, arrayOf(netclassPattern));
             nullable("net_chain_classes", v.netChainClasses, netStringMap);
@@ -676,6 +702,30 @@ namespace kicad {
         });
 
     }  // namespace
+
+    project::NetClassPattern::NetClassPattern(std::string text, std::string netclass, Json extra)
+        : patternText(std::move(text)), pattern(compile(patternText)), netclass(std::move(netclass)), extra(std::move(extra)) {}
+
+    std::regex project::NetClassPattern::compile(const std::string& text) {
+        std::string wildcard;
+        for (const char c : text) {
+            if (c == '*') {
+                wildcard += ".*";
+            } else if (c == '?') {
+                wildcard += '.';
+            } else {
+                if (std::string_view("\\^$.|+()[]{}").find(c) != std::string_view::npos) {
+                    wildcard += '\\';
+                }
+                wildcard += c;
+            }
+        }
+        try {
+            return std::regex("(?:" + wildcard + ")|(?:" + text + ")");
+        } catch (const std::regex_error&) {
+            return std::regex(wildcard);
+        }
+    }
 
     Result<ReadResult<Project>> Project::fromJson(const Json& document, const ReadOptions& options) {
         if (!document.is_object()) {

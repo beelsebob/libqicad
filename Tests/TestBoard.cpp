@@ -65,6 +65,14 @@ namespace {
 
 }  // namespace
 
+namespace {
+    // The identifier of the item with this UUID, which the board must have.
+    kicad::ItemId idOfUuid(const kicad::Board& board, const kicad::Uuid& uuid) {
+        const kicad::board::Item* item = board.find(uuid).value();
+        return board.itemIds()[static_cast<std::size_t>(item - board.items().data())];
+    }
+}  // namespace
+
 TEST_CASE("board: full fixture parses with typed values") {
     const auto parsed = kicad::Board::parse(fixture("full.kicad_pcb"));
     REQUIRE_OK(parsed);
@@ -81,6 +89,12 @@ TEST_CASE("board: full fixture parses with typed values") {
     CHECK_EQ(*(b.layers())[1].displayName, std::string("Bottom"));
     CHECK((b.layers())[2].type == kicad::board::LayerType::User);
     CHECK((b.layers())[4].hidden);
+    const auto bottom = b.layer((b.layers())[1].name);
+    REQUIRE_OK(bottom);
+    CHECK_EQ(*bottom->displayName, std::string("Bottom"));
+    const auto missing = b.layer("No.Such.Layer");
+    REQUIRE(!missing);
+    CHECK(missing.error().code == kicad::ErrorCode::InvalidArgument);
     REQUIRE(b.setup());
     CHECK_EQ(*b.setup()->padToMaskClearance, 0.0);
     REQUIRE(b.setup()->stackup && b.setup()->stackup->layers.size() == 1U);
@@ -754,7 +768,7 @@ TEST_CASE("board: drill-map geometry comes from the board") {
     // The normal span: through vias and pad holes, plated or not.
     const auto b = read("", R"((drill_map (uuid "m") (layer "Dwgs.User") (offset 20 0) (size 1) (span "F.Cu" "B.Cu")))");
     REQUIRE_OK(b);
-    const kicad::ItemId map = b->findByUuid(kicad::Uuid("m")).value();
+    const kicad::ItemId map = idOfUuid(*b, kicad::Uuid("m"));
     const auto box = b->drillMapBoundingBox(map, environment);
     REQUIRE_OK(box);
     CHECK(near(box->min().x(), 18.425));  // half the mark and half the default 0.15 mm stroke
@@ -780,7 +794,7 @@ TEST_CASE("board: drill-map geometry comes from the board") {
         (drill_map (uuid "k") (layer "Dwgs.User") (offset 0 0) (size 1) (span "F.Cu" "In1.Cu" backdrill)))");
     REQUIRE_OK(spans);
     const auto hits = [&](const char* uuid, kicad::Point2d point) {
-        return spans->drillMapHitTest(spans->findByUuid(kicad::Uuid(uuid)).value(), environment, point).value();
+        return spans->drillMapHitTest(idOfUuid(*spans, kicad::Uuid(uuid)), environment, point).value();
     };
     CHECK(hits("a", {3.5, 3}));  // the buried via's circle
     CHECK(!hits("a", {3, 3}));
@@ -797,28 +811,28 @@ TEST_CASE("board: drill-map geometry comes from the board") {
     const auto frozen = read(R"((setup (drill_symbol_profile (assignment (key "v1|d1000000|s-|p1|L0-31|k0|m1:0:0:0/1:0:0:0") (mark letter "Q")))))",
                              R"((drill_map (uuid "f") (layer "Dwgs.User") (offset 0 0) (size 1) (span all)))");
     REQUIRE_OK(frozen);
-    CHECK(frozen->drillMapHitTest(frozen->findByUuid(kicad::Uuid("f")).value(), environment, {6, 5}).value());
+    CHECK(frozen->drillMapHitTest(idOfUuid(*frozen, kicad::Uuid("f")), environment, {6, 5}).value());
 
     // Via keys carry the board's effective protection.
     const auto protectedVias = read(R"((setup (tenting (front yes) (back no))
         (drill_symbol_profile (group_by span protection) (assignment (key "v1|L1-2|r00000010") (mark letter "P")))))",
                                     R"((drill_map (uuid "p") (layer "Dwgs.User") (offset 0 0) (size 1) (span all)))");
     REQUIRE_OK(protectedVias);
-    CHECK(protectedVias->drillMapHitTest(protectedVias->findByUuid(kicad::Uuid("p")).value(), environment, {3, 3}).value());
+    CHECK(protectedVias->drillMapHitTest(idOfUuid(*protectedVias, kicad::Uuid("p")), environment, {3, 3}).value());
 
     // A via's own setting overrides the default; one it lacks inherits it.
     const auto overridden = read(R"((setup (tenting (front yes) (back no))
         (drill_symbol_profile (group_by span protection) (assignment (key "v1|L1-2|r01000000") (mark letter "P")))))",
                                  R"((drill_map (uuid "p") (layer "Dwgs.User") (offset 0 0) (size 1) (span all)))");
     REQUIRE_OK(overridden);
-    CHECK(!overridden->drillMapHitTest(overridden->findByUuid(kicad::Uuid("p")).value(), environment, {3, 3}).value());  // still inherits tenting
+    CHECK(!overridden->drillMapHitTest(idOfUuid(*overridden, kicad::Uuid("p")), environment, {3, 3}).value());  // still inherits tenting
     const auto own = kicad::Board::parse(board(R"((setup (tenting (front yes) (back no)) (capping yes)
         (drill_symbol_profile (group_by span protection) (assignment (key "v1|L1-2|r01000001") (mark letter "P"))))
         (via buried (at 3 3) (size 0.6) (drill 0.3) (layers "In1.Cu" "In2.Cu") (tenting (front no) (back yes)))
         (drill_map (uuid "p") (layer "Dwgs.User") (offset 0 0) (size 1) (span all)))",
                                                "20261018"));
     REQUIRE_OK(own);
-    CHECK(own->drillMapHitTest(own->findByUuid(kicad::Uuid("p")).value(), environment, {3, 3}).value());
+    CHECK(own->drillMapHitTest(idOfUuid(*own, kicad::Uuid("p")), environment, {3, 3}).value());
 
     // Via backdrills are written back as read.
     const auto written = spans->serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient, .allowVersionDowngrade = true});
@@ -842,7 +856,7 @@ TEST_CASE("board: drill-map geometry comes from the board") {
     const auto drawn = read("(setup (drill_symbol_profile (width 0.2)))",
                             R"((drill_map (uuid "g") (layer "Dwgs.User") (offset 0 0) (size 1) (span all) (guide_cross yes) (outline_slots yes)))");
     REQUIRE_OK(drawn);
-    const kicad::ItemId g = drawn->findByUuid(kicad::Uuid("g")).value();
+    const kicad::ItemId g = idOfUuid(*drawn, kicad::Uuid("g"));
     const auto drawnBox = drawn->drillMapBoundingBox(g, environment);
     REQUIRE_OK(drawnBox);
     CHECK(near(drawnBox->min().x(), -2.1));  // the via's cross: size, plus half the stroke
@@ -1360,7 +1374,7 @@ TEST_CASE("board: finding items") {
     CHECK_EQ(board.items(nets).size(), std::size_t{3});
 
     project::NetSettings settings;
-    settings.netclassPatterns.push_back({.pattern = "+*V", .netclass = "Power", .extra = Json::object()});
+    settings.netclassPatterns.emplace_back("+*V", "Power");
     project::Content projectContent;
     projectContent.netSettings = settings;
     const Project project(std::move(projectContent));
@@ -1369,6 +1383,20 @@ TEST_CASE("board: finding items") {
     CHECK(std::holds_alternative<board::SegmentItem>(powerItems[0]));
     CHECK(std::holds_alternative<board::FootprintInstanceItem>(powerItems[1]));
     CHECK_EQ(board.items(kicad::NetClass{"Default"}, project).size(), std::size_t{1});
+    CHECK_EQ(project.netclass(kicad::NetName{"+5V"}).name, std::string{"Power"});
+    CHECK_EQ(project.netclass(kicad::NetName{"SDA"}).name, std::string{"Default"});
+    CHECK((board.nets(kicad::NetClass{"Power"}, project) == std::vector<kicad::NetName>{{"+5V"}}));
+    CHECK((board.nets(kicad::NetClass{"Default"}, project) == std::vector<kicad::NetName>{{"SDA"}}));
+
+    project::NetSettings assigned;
+    assigned.netclassAssignments["SDA"] = {"I2C", "Signal"};
+    assigned.netclassAssignments["SCL"] = {"I2C"};
+    assigned.netclassPatterns.emplace_back("S*", "Other");
+    project::Content assignedContent;
+    assignedContent.netSettings = assigned;
+    const Project assignedProject(std::move(assignedContent));
+    CHECK_EQ(assignedProject.netclass(kicad::NetName{"SDA"}).name, std::string{"I2C"});
+    CHECK_EQ(assignedProject.netclass(kicad::NetName{"SX"}).name, std::string{"Other"});
 
     const auto& all = board.itemIds();
     const std::vector<ItemId> ids = {all[3], all[1], ItemId{9999}};
