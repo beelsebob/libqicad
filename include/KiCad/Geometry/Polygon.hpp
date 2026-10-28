@@ -88,6 +88,15 @@ namespace kicad::geometry {
             return BRep<T>{{std::move(loop)}};
         }
 
+        /// The region within `thickness / 2` of the outline, its corners
+        /// rounded: the union of a capsule along each side (see
+        /// BRep::stroked()).  A single point gives a disc.
+        [[nodiscard]] auto strokeBrep(T thickness) const
+            requires(std::floating_point<T>)
+        {
+            return brep().stroked(thickness);
+        }
+
         friend bool operator==(const Polygon&, const Polygon&) = default;
     };
 

@@ -12,6 +12,7 @@
 #include "KiCad/Geometry/Box.hpp"
 #include "KiCad/Geometry/Circle.hpp"
 #include "KiCad/Geometry/EllipseArc.hpp"
+#include "KiCad/Geometry/Forward.hpp"
 #include "KiCad/Geometry/Matrix.hpp"
 #include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Geometry/Vector.hpp"
@@ -89,6 +90,13 @@ namespace kicad::geometry {
         /// circular only under translations, rotations, mirrors and even
         /// scales, so there is no transform() that changes the arc in place.
         [[nodiscard]] EllipseArc<T> transformed(const Matrix<3, 3, T>& matrix) const noexcept { return ellipseArc().transformed(matrix); }
+
+        /// The region within `thickness / 2` of the arc, its ends rounded
+        /// (see BRep::stroke()).
+        ///
+        /// BRep includes this header, so include KiCad/Geometry/BRep.hpp to
+        /// call this.
+        [[nodiscard]] auto strokeBrep(T thickness) const { return BRep<T>::stroke(*this, thickness); }
 
         friend constexpr bool operator==(const Arc&, const Arc&) noexcept = default;
     };

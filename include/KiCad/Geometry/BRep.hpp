@@ -8,8 +8,9 @@
 #include <concepts>
 #include <cstddef>
 #include <limits>
-#include <optional>
 #include <numbers>
+#include <optional>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -66,6 +67,17 @@ namespace kicad::geometry {
                     }
                 }
                 return true;
+            }
+
+            /// This loop run the other way round: its edges in the opposite
+            /// order, each from its end to its start, so signedArea() changes
+            /// sign.
+            [[nodiscard]] Loop reversed() const {
+                Loop out;
+                for (auto edge = edges.rbegin(); edge != edges.rend(); ++edge) {
+                    out.edges.push_back(BRep::reversed(*edge));
+                }
+                return out;
             }
 
             friend bool operator==(const Loop&, const Loop&) = default;
@@ -213,9 +225,258 @@ namespace kicad::geometry {
             return stitch(std::move(kept), tolerance);
         }
 
+        /// `edge` run from its end to its start.
+        [[nodiscard]] static Edge reversed(const Edge& edge) noexcept {
+            return std::visit(
+                [](const auto& e) -> Edge {
+                    using E = std::decay_t<decltype(e)>;
+                    if constexpr (std::same_as<E, Line<2, T>>) {
+                        return Line<2, T>{e.end, e.start};
+                    } else if constexpr (std::same_as<E, Bezier<2, T>>) {
+                        return Bezier<2, T>{e.end, e.control2, e.control1, e.start};
+                    } else {
+                        E out = e;
+                        out.start = e.end();
+                        out.sweep = -e.sweep;
+                        return out;
+                    }
+                },
+                edge);
+        }
+
+        /// The region within `thickness / 2` of `edge`: the shape a pen of
+        /// that width draws along it, with round ends.  Its loops turn from
+        /// the x axis toward the y axis, holes the other way.  Lines and
+        /// circular arcs give exact outlines of lines and arcs.  Elliptical
+        /// arcs and Béziers have offsets no edge here can follow exactly, so
+        /// their sides are Béziers close to the true offset, and are only
+        /// right while `thickness / 2` is less than the edge's tightest radius
+        /// of curvature; beyond that the inner side folds over itself.  A
+        /// thickness of zero or less gives an empty shape.
+        [[nodiscard]] static BRep stroke(const Edge& edge, T thickness) {
+            const T h = thickness / 2;
+            if (!(h > T{})) {
+                return {};
+            }
+            return std::visit(
+                [&](const auto& e) -> BRep {
+                    using E = std::decay_t<decltype(e)>;
+                    if constexpr (std::same_as<E, Line<2, T>>) {
+                        return strokeLine(e, h);
+                    } else if constexpr (std::same_as<E, Arc<T>>) {
+                        return strokeArc(e, h);
+                    } else if constexpr (std::same_as<E, EllipseArc<T>>) {
+                        const T sweep = e.sweep.radians();
+                        const auto pieces = std::max<std::size_t>(4, static_cast<std::size_t>(std::ceil(std::abs(sweep) * 16 / std::numbers::pi_v<T>)));
+                        const auto jet = [&](T s) { return ellipseJet(e, s); };
+                        if (std::abs(sweep) >= 2 * std::numbers::pi_v<T>) {
+                            return strokeClosedCurve(jet, pieces, h);
+                        }
+                        return strokeOpenCurve(jet, pieces, h);
+                    } else {
+                        return strokeOpenCurve([&](T t) { return bezierJet(e, t); }, 16, h);
+                    }
+                },
+                edge);
+        }
+
+        /// The region within `thickness / 2` of any edge of this shape, as
+        /// stroke() gives it for each edge, joined into one: the outline a pen
+        /// of that width draws along every loop, with rounded corners.  Points
+        /// closer than `tolerance` count as the same, as united() takes it.
+        [[nodiscard]] BRep stroked(T thickness, T tolerance = T{}) const {
+            BRep out;
+            for (const auto& loop : loops) {
+                for (const auto& edge : loop.edges) {
+                    out = out.united(stroke(edge, thickness), tolerance);
+                }
+            }
+            return out;
+        }
+
         friend bool operator==(const BRep&, const BRep&) = default;
 
     private:
+        // A curve's point and its first and second derivatives at a
+        // parameter.
+        struct Jet {
+            Vector<2, T> point;
+            Vector<2, T> first;
+            Vector<2, T> second;
+        };
+
+        [[nodiscard]] static Jet ellipseJet(const EllipseArc<T>& arc, T s) noexcept {
+            const T angle = theta(arc, s);
+            const T w = arc.sweep.radians();
+            const Vector<2, T> u = axisU(arc);
+            const Vector<2, T> v = axisV(arc);
+            const T c = std::cos(angle);
+            const T n = std::sin(angle);
+            return {arc.center + u * c + v * n, (v * c - u * n) * w, (u * c + v * n) * (-w * w)};
+        }
+
+        [[nodiscard]] static Jet bezierJet(const Bezier<2, T>& curve, T t) noexcept {
+            const Vector<2, T> second = ((curve.control2 - curve.control1 * T{2} + curve.start) * (1 - t) + (curve.end - curve.control2 * T{2} + curve.control1) * t) * T{6};
+            return {curve.pointAt(t), derivativeAt(curve, t), second};
+        }
+
+        [[nodiscard]] static Vector<2, T> unit(const Vector<2, T>& v) noexcept {
+            const T length = static_cast<T>(v.magnitude());
+            return length > T{} ? v * (T{1} / length) : Vector<2, T>{};
+        }
+
+        // The unit vector a quarter turn from the x axis toward the y axis
+        // from the direction of `v`.
+        [[nodiscard]] static Vector<2, T> leftOf(const Vector<2, T>& v) noexcept {
+            const Vector<2, T> d = unit(v);
+            return {-d.y(), d.x()};
+        }
+
+        [[nodiscard]] static Angle<T> direction(const Vector<2, T>& v) noexcept { return Angle<T>::radians(std::atan2(v.y(), v.x())); }
+
+        // The half turn of radius `h` about `center` from the side `from`
+        // points to, turning from the x axis toward the y axis.
+        [[nodiscard]] static Arc<T> cap(const Vector<2, T>& center, const Vector<2, T>& from, T h) noexcept {
+            return {center, h, direction(from), Angle<T>::degrees(T{180})};
+        }
+
+        [[nodiscard]] static BRep disk(const Vector<2, T>& center, T radius) {
+            return {{Loop{{Arc<T>{center, radius, Angle<T>::degrees(T{}), Angle<T>::degrees(T{360})}}}}};
+        }
+
+        // A capsule: the right side forward, round the end, the left side
+        // back and round the start.
+        [[nodiscard]] static BRep strokeLine(const Line<2, T>& line, T h) {
+            if (line.start == line.end) {
+                return disk(line.start, h);
+            }
+            const Vector<2, T> left = leftOf(line.direction()) * h;
+            Loop loop;
+            loop.edges.emplace_back(Line<2, T>{line.start - left, line.end - left});
+            loop.edges.emplace_back(cap(line.end, left * T{-1}, h));
+            loop.edges.emplace_back(Line<2, T>{line.end + left, line.start + left});
+            loop.edges.emplace_back(cap(line.start, left, h));
+            return {{std::move(loop)}};
+        }
+
+        [[nodiscard]] static BRep strokeArc(Arc<T> arc, T h) {
+            if (arc.sweep.radians() < T{}) {
+                arc = std::get<Arc<T>>(reversed(arc));
+            }
+            const T r = std::abs(arc.radius);
+            const T pi = std::numbers::pi_v<T>;
+            const T sweep = arc.sweep.radians();
+            const Angle<T> from = arc.start;
+            const Angle<T> to = arc.end();
+            if (r == T{} || sweep == T{}) {
+                return disk(arc.startPoint(), h);
+            }
+            if (sweep >= 2 * pi) {
+                BRep out = disk(arc.center, r + h);
+                if (r > h) {
+                    out.loops.push_back(disk(arc.center, r - h).loops.front().reversed());
+                }
+                return out;
+            }
+            if (r <= h) {
+                // The whole sector out to r + h is within reach, as is
+                // everything beyond the ends within h of them, and nothing
+                // else.
+                const Arc<T> outer{arc.center, r + h, from, arc.sweep};
+                Loop loop;
+                loop.edges.emplace_back(Line<2, T>{arc.center, outer.startPoint()});
+                loop.edges.emplace_back(outer);
+                loop.edges.emplace_back(Line<2, T>{outer.endPoint(), arc.center});
+                return BRep{{std::move(loop)}}.united(disk(arc.startPoint(), h)).united(disk(arc.endPoint(), h));
+            }
+            // The caps reach asin(h / r) beyond each end; past a full turn
+            // they would overlap, so stroke each half and join them.
+            if (sweep + 2 * std::asin(h / r) > 2 * pi) {
+                Arc<T> first = arc;
+                first.sweep = arc.sweep / T{2};
+                Arc<T> second = first;
+                second.start = first.end();
+                return strokeArc(first, h).united(strokeArc(second, h));
+            }
+            Loop loop;
+            const Arc<T> outer{arc.center, r + h, from, arc.sweep};
+            const Arc<T> inner{arc.center, r - h, to, -arc.sweep};
+            loop.edges.emplace_back(outer);
+            loop.edges.emplace_back(Arc<T>{arc.endPoint(), h, to, Angle<T>::degrees(T{180})});
+            loop.edges.emplace_back(inner);
+            loop.edges.emplace_back(Arc<T>{arc.startPoint(), h, from + Angle<T>::degrees(T{180}), Angle<T>::degrees(T{180})});
+            return {{std::move(loop)}};
+        }
+
+        // The curve `jet` describes over [0, 1], moved `h` to its left, as
+        // `pieces` Béziers matching the offset's points and directions at
+        // their ends.  Moving a point along the left normal by h scales the
+        // derivative by 1 - hκ, κ the curvature.
+        template <class F>
+        [[nodiscard]] static std::vector<Edge> offsetCurve(const F& jet, std::size_t pieces, T h) {
+            const auto at = [&](T s) {
+                const Jet j = jet(s);
+                const T speed = static_cast<T>(j.first.magnitude());
+                const Vector<2, T> normal = leftOf(speed > T{} ? j.first : j.second);
+                const T scale = speed > T{} ? 1 - h * cross(j.first, j.second) / (speed * speed * speed) : T{};
+                return std::pair{j.point + normal * h, j.first * scale};
+            };
+            std::vector<Edge> out;
+            const T step = T{1} / static_cast<T>(pieces);
+            auto [p0, d0] = at(T{});
+            for (std::size_t i = 1; i <= pieces; ++i) {
+                const auto [p1, d1] = at(i == pieces ? T{1} : static_cast<T>(i) * step);
+                out.emplace_back(Bezier<2, T>{p0, p0 + d0 * (step / 3), p1 - d1 * (step / 3), p1});
+                p0 = p1;
+                d0 = d1;
+            }
+            return out;
+        }
+
+        template <class F>
+        [[nodiscard]] static BRep strokeOpenCurve(const F& jet, std::size_t pieces, T h) {
+            const Jet first = jet(T{});
+            const Jet last = jet(T{1});
+            const auto tangent = [](const Jet& j) { return j.first == Vector<2, T>{} ? j.second : j.first; };
+            Loop loop;
+            loop.edges = offsetCurve(jet, pieces, -h);
+            loop.edges.emplace_back(cap(last.point, leftOf(tangent(last)) * T{-1}, h));
+            const Loop left{offsetCurve(jet, pieces, h)};
+            for (const auto& edge : left.reversed().edges) {
+                loop.edges.push_back(edge);
+            }
+            loop.edges.emplace_back(cap(first.point, leftOf(tangent(first)), h));
+            // Close the small gaps between the offsets and the caps.
+            for (std::size_t i = 0; i < loop.edges.size(); ++i) {
+                if (auto* curve = std::get_if<Bezier<2, T>>(&loop.edges[i])) {
+                    curve->start = endPoint(loop.edges[(i + loop.edges.size() - 1) % loop.edges.size()]);
+                }
+            }
+            return {{std::move(loop)}};
+        }
+
+        // A closed curve's offsets either side, the outer turning from the x
+        // axis toward the y axis and the inner, if the curve is wider than
+        // the stroke, the other way.
+        template <class F>
+        [[nodiscard]] static BRep strokeClosedCurve(const F& jet, std::size_t pieces, T h) {
+            Loop right{offsetCurve(jet, pieces, -h)};
+            Loop left{offsetCurve(jet, pieces, h)};
+            Loop centre{offsetCurve(jet, pieces, T{})};
+            if (centre.signedArea() < T{}) {
+                std::swap(left, right);
+                left = left.reversed();
+                right = right.reversed();
+            }
+            // Turning the right way, the outer loop is on the right.  The
+            // inner loop vanishes once it would turn the wrong way.
+            BRep out{{std::move(right)}};
+            if (left.signedArea() > T{}) {
+                out.loops.push_back(left.reversed());
+            }
+            return out;
+        }
+
         using Splits = std::vector<std::vector<std::vector<T>>>;
 
         // Each edge is followed by a parameter s from 0 at its start to 1 at

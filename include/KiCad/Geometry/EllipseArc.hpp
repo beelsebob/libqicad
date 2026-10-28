@@ -126,6 +126,13 @@ namespace kicad::geometry {
             return out;
         }
 
+        /// The region within `thickness / 2` of the arc, its ends rounded and
+        /// its sides Béziers close to the true offsets (see BRep::stroke()).
+        ///
+        /// BRep includes this header, so include KiCad/Geometry/BRep.hpp to
+        /// call this.
+        [[nodiscard]] auto strokeBrep(T thickness) const { return BRep<T>::stroke(*this, thickness); }
+
         friend constexpr bool operator==(const EllipseArc&, const EllipseArc&) noexcept = default;
     };
 
