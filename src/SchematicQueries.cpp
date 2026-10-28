@@ -6,8 +6,14 @@
 #include <variant>
 #include <vector>
 
+#include "KiCad/Environment.hpp"
+#include "KiCad/Indirect.hpp"
+#include "KiCad/Nets.hpp"
 #include "KiCad/Schematic.hpp"
-#include "KiCad/Schematic/Items.hpp"
+#include "KiCad/Schematic/Symbol.hpp"
+#include "KiCad/Schematic/SymbolInstanceItem.hpp"
+#include "KiCad/Schematic/TextItem.hpp"
+#include "KiCad/Symbol.hpp"
 
 namespace kicad {
 

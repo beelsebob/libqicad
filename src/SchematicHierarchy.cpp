@@ -12,9 +12,11 @@
 #include <variant>
 #include <vector>
 
+#include "KiCad/Common.hpp"
 #include "KiCad/Environment.hpp"
+#include "KiCad/Indirect.hpp"
 #include "KiCad/Schematic.hpp"
-#include "KiCad/Schematic/Items.hpp"
+#include "KiCad/Schematic/SheetItem.hpp"
 
 namespace kicad {
 

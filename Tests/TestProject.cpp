@@ -6,7 +6,16 @@
 #include <string>
 #include <variant>
 
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/Environment.hpp"
+#include "KiCad/Indirect.hpp"
+#include "KiCad/Json.hpp"
+#include "KiCad/Project.hpp"
+#include "KiCad/Project/ComponentClassSettings.hpp"
+#include "KiCad/Project/ERCSettings.hpp"
+#include "KiCad/Project/NetSettings.hpp"
+#include "KiCad/Project/SchematicSettings.hpp"
+#include "KiCad/Project/TuningProfiles.hpp"
 #include "TestFramework.hpp"
 
 namespace {

@@ -6,7 +6,27 @@
 #include <string_view>
 #include <variant>
 
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/Drawing.hpp"
+#include "KiCad/EmbeddedFiles.hpp"
+#include "KiCad/Geometry/Arc.hpp"
+#include "KiCad/Geometry/BRep.hpp"
+#include "KiCad/Geometry/Bezier.hpp"
+#include "KiCad/Geometry/Ellipse.hpp"
+#include "KiCad/Geometry/EllipseArc.hpp"
+#include "KiCad/Geometry/RigidTransform.hpp"
+#include "KiCad/Geometry/RoundBox.hpp"
+#include "KiCad/Indirect.hpp"
+#include "KiCad/Schematic.hpp"
+#include "KiCad/Schematic/FootprintAssociation.hpp"
+#include "KiCad/Schematic/GraphicItem.hpp"
+#include "KiCad/Schematic/LibraryPin.hpp"
+#include "KiCad/Schematic/Property.hpp"
+#include "KiCad/Schematic/Symbol.hpp"
+#include "KiCad/Schematic/TextItem.hpp"
+#include "KiCad/Symbol.hpp"
+#include "KiCad/SymbolLibrary.hpp"
+#include "KiCad/Unrecognized.hpp"
 #include "TestFramework.hpp"
 
 namespace {

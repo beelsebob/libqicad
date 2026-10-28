@@ -18,8 +18,13 @@
 #include "Detail/Paths.hpp"
 #include "Detail/Reader.hpp"
 #include "Detail/Writer.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/Indirect.hpp"
 #include "KiCad/Jobset.hpp"
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Jobset/Entries.hpp"
+#include "KiCad/Jobset/Job.hpp"
+#include "KiCad/Jobset/KeptRecord.hpp"
+#include "KiCad/Jobset/Output.hpp"
 
 namespace kicad {
     namespace {

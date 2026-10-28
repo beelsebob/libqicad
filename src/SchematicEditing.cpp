@@ -5,8 +5,15 @@
 #include <utility>
 #include <variant>
 
+#include "KiCad/Common.hpp"
+#include "KiCad/Geometry/RigidTransform.hpp"
+#include "KiCad/Indirect.hpp"
 #include "KiCad/Schematic.hpp"
-#include "KiCad/Schematic/Items.hpp"
+#include "KiCad/Schematic/LibraryPin.hpp"
+#include "KiCad/Schematic/Property.hpp"
+#include "KiCad/Schematic/Symbol.hpp"
+#include "KiCad/Schematic/SymbolInstanceItem.hpp"
+#include "KiCad/Symbol.hpp"
 
 namespace kicad {
 

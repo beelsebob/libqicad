@@ -5,7 +5,13 @@
 #include <string>
 #include <vector>
 
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Board.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/DesignBlock.hpp"
+#include "KiCad/DesignBlock/Metadata.hpp"
+#include "KiCad/DesignBlock/Reading.hpp"
+#include "KiCad/DesignBlockLibrary.hpp"
+#include "KiCad/Schematic.hpp"
 #include "TestFramework.hpp"
 
 namespace {

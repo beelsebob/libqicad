@@ -7,7 +7,12 @@
 #include <variant>
 #include <vector>
 
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/Indirect.hpp"
+#include "KiCad/Symbol.hpp"
+#include "KiCad/SymbolLibrary.hpp"
+#include "KiCad/SymbolLibraryDirectory.hpp"
+#include "KiCad/SymbolLibraryDirectory/Members.hpp"
 #include "TestFramework.hpp"
 
 namespace {

@@ -7,6 +7,7 @@
 #include <string>
 
 #include "KiCad/Common.hpp"
+#include "KiCad/Json.hpp"
 
 namespace kicad::project {
 

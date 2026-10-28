@@ -14,6 +14,7 @@
 
 #include "KiCad/Common.hpp"
 #include "KiCad/Geometry/Vector.hpp"
+#include "KiCad/Json.hpp"
 
 namespace kicad::project {
 

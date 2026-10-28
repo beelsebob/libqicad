@@ -9,7 +9,21 @@
 #include <string>
 #include <utility>
 
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Board.hpp"
+#include "KiCad/Board/Footprint.hpp"
+#include "KiCad/Board/FootprintInstanceItem.hpp"
+#include "KiCad/Board/Item.hpp"
+#include "KiCad/Board/Items.hpp"
+#include "KiCad/Board/Layers.hpp"
+#include "KiCad/Board/Pad.hpp"
+#include "KiCad/Board/TextItem.hpp"
+#include "KiCad/Board/TrackItems.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/Geometry/RigidTransform.hpp"
+#include "KiCad/Indirect.hpp"
+#include "KiCad/Item.hpp"
+#include "KiCad/Schematic.hpp"
+#include "KiCad/Unrecognized.hpp"
 #include "TestFramework.hpp"
 
 namespace {

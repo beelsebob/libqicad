@@ -7,7 +7,12 @@
 #include <system_error>
 #include <variant>
 
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/Indirect.hpp"
+#include "KiCad/Jobset.hpp"
+#include "KiCad/Jobset/Job.hpp"
+#include "KiCad/Jobset/KeptRecord.hpp"
+#include "KiCad/Jobset/Output.hpp"
 #include "TestFramework.hpp"
 
 namespace {

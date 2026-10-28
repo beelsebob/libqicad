@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "KiCad/Common.hpp"
+#include "KiCad/Json.hpp"
 #include "KiCad/Project/BoardExportSettings.hpp"
 #include "KiCad/Project/BoardViewSettings.hpp"
 #include "KiCad/Project/DesignSettings.hpp"

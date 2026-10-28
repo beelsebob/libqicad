@@ -6,7 +6,22 @@
 #include <string_view>
 #include <variant>
 
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Board.hpp"
+#include "KiCad/Board/FootprintInstanceItem.hpp"
+#include "KiCad/Board/FootprintText.hpp"
+#include "KiCad/Board/FootprintVariant.hpp"
+#include "KiCad/Board/GraphicItem.hpp"
+#include "KiCad/Board/Model3D.hpp"
+#include "KiCad/Board/Pad.hpp"
+#include "KiCad/Board/TextItem.hpp"
+#include "KiCad/Board/ZoneItem.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/Drawing.hpp"
+#include "KiCad/EmbeddedFiles.hpp"
+#include "KiCad/Footprint.hpp"
+#include "KiCad/FootprintPadIterator.hpp"
+#include "KiCad/Indirect.hpp"
+#include "KiCad/Unrecognized.hpp"
 #include "TestFramework.hpp"
 
 namespace {

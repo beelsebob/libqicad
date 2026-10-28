@@ -19,7 +19,15 @@
 #include "Detail/Paths.hpp"
 #include "Detail/Reader.hpp"
 #include "Detail/SymbolLibraryMember.hpp"
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/Indirect.hpp"
+#include "KiCad/Schematic.hpp"
+#include "KiCad/Symbol.hpp"
+#include "KiCad/SymbolLibrary.hpp"
+#include "KiCad/SymbolLibrary/Entry.hpp"
+#include "KiCad/SymbolLibraryDirectory.hpp"
+#include "KiCad/SymbolLibraryDirectory/Members.hpp"
+#include "KiCad/Unrecognized.hpp"
 
 namespace kicad {
 

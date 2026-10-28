@@ -9,8 +9,8 @@
 
 #include "Detail/SExpression.hpp"
 #include "Detail/SExpressionBind.hpp"
+#include "KiCad/Common.hpp"
 #include "KiCad/Schematic.hpp"
-#include "KiCad/Schematic/Items.hpp"
 #include "KiCad/SymbolLibrary.hpp"
 
 namespace kicad::detail::sch {

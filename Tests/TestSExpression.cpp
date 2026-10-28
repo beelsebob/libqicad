@@ -4,7 +4,7 @@
 #include <vector>
 
 #include "Detail/SExpression.hpp"
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Common.hpp"
 #include "TestFramework.hpp"
 
 namespace {

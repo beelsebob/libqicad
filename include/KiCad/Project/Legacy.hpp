@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "KiCad/Common.hpp"
+#include "KiCad/Json.hpp"
 #include "KiCad/Project/LegacyEntry.hpp"
 
 namespace kicad::project {

@@ -7,7 +7,13 @@
 #include <string>
 #include <variant>
 
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/CustomRules.hpp"
+#include "KiCad/CustomRules/Constraint.hpp"
+#include "KiCad/CustomRules/Expressions.hpp"
+#include "KiCad/CustomRules/RuleItem.hpp"
+#include "KiCad/Indirect.hpp"
+#include "KiCad/Unrecognized.hpp"
 #include "TestFramework.hpp"
 
 namespace {

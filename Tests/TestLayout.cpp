@@ -8,7 +8,27 @@
 #include <variant>
 #include <vector>
 
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Board.hpp"
+#include "KiCad/Board/FootprintInstanceItem.hpp"
+#include "KiCad/Board/Item.hpp"
+#include "KiCad/Board/TrackItems.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/CustomRules.hpp"
+#include "KiCad/DatabaseLibrary.hpp"
+#include "KiCad/DesignBlock.hpp"
+#include "KiCad/DesignBlockLibrary/Members.hpp"
+#include "KiCad/Footprint.hpp"
+#include "KiCad/Indirect.hpp"
+#include "KiCad/Jobset.hpp"
+#include "KiCad/Jobset/Job.hpp"
+#include "KiCad/LibraryTable.hpp"
+#include "KiCad/LibraryTable/Kind.hpp"
+#include "KiCad/LocalState.hpp"
+#include "KiCad/Nets.hpp"
+#include "KiCad/Project.hpp"
+#include "KiCad/Schematic.hpp"
+#include "KiCad/SymbolLibrary.hpp"
+#include "KiCad/Worksheet.hpp"
 #include "TestFramework.hpp"
 
 namespace {

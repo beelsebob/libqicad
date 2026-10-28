@@ -9,7 +9,19 @@
 #include <variant>
 #include <vector>
 
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/Drawing.hpp"
+#include "KiCad/Geometry/Polygon.hpp"
+#include "KiCad/Geometry/RigidTransform.hpp"
+#include "KiCad/Indirect.hpp"
+#include "KiCad/Unrecognized.hpp"
+#include "KiCad/Worksheet.hpp"
+#include "KiCad/Worksheet/Coordinate.hpp"
+#include "KiCad/Worksheet/GeometryItem.hpp"
+#include "KiCad/Worksheet/ItemBase.hpp"
+#include "KiCad/Worksheet/Setup.hpp"
+#include "KiCad/Worksheet/TextItem.hpp"
+#include "KiCad/Worksheet/Versions.hpp"
 #include "TestFramework.hpp"
 
 namespace {

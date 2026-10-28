@@ -19,6 +19,7 @@
 
 #include "Detail/Reader.hpp"
 #include "KiCad/Common.hpp"
+#include "KiCad/Json.hpp"
 
 namespace kicad::detail {
 

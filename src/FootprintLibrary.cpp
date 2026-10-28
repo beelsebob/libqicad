@@ -14,7 +14,10 @@
 
 #include "Detail/Paths.hpp"
 #include "Detail/Reader.hpp"
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/Footprint.hpp"
+#include "KiCad/FootprintLibrary.hpp"
+#include "KiCad/FootprintLibrary/Members.hpp"
 
 namespace kicad {
 

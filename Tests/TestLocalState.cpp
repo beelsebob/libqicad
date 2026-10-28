@@ -4,7 +4,9 @@
 #include <string>
 #include <string_view>
 
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/LocalState.hpp"
+#include "KiCad/LocalState/BoardState.hpp"
 #include "TestFramework.hpp"
 
 namespace {

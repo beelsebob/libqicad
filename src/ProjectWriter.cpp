@@ -9,8 +9,22 @@
 #include <variant>
 
 #include "Detail/Writer.hpp"
-#include "KiCad/KiCad.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/Json.hpp"
 #include "KiCad/Project.hpp"
+#include "KiCad/Project/BoardDefaults.hpp"
+#include "KiCad/Project/BoardExportSettings.hpp"
+#include "KiCad/Project/BoardSettings.hpp"
+#include "KiCad/Project/BoardViewSettings.hpp"
+#include "KiCad/Project/ComponentClassSettings.hpp"
+#include "KiCad/Project/DesignSettings.hpp"
+#include "KiCad/Project/ERCSettings.hpp"
+#include "KiCad/Project/LegacyEntry.hpp"
+#include "KiCad/Project/LibrarySettings.hpp"
+#include "KiCad/Project/NetSettings.hpp"
+#include "KiCad/Project/PcbnewSettings.hpp"
+#include "KiCad/Project/SchematicSettings.hpp"
+#include "KiCad/Project/TuningProfiles.hpp"
 
 // Encoders live in kicad::detail (the namespace of WriteContext) so that the
 // container templates in Writer.hpp find them through argument-dependent
