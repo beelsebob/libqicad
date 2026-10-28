@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <optional>
@@ -180,6 +181,83 @@ TEST_CASE("geometry: boundary representations") {
     BRep2d open{{{{Edge{kicad::geometry::Line2d{{0, 0}, {1, 0}}}}}}};
     CHECK(!open.closed());
     CHECK((BRep2d{}.boundingBox() == Box2d{}));
+}
+
+TEST_CASE("geometry: boundary representation unions") {
+    using Edge = BRep2d::Edge;
+    using kicad::geometry::Line2d;
+    const auto square = [](double x, double y, double size) {
+        return BRep2d{{{{Edge{Line2d{{x, y}, {x + size, y}}},
+                         Edge{Line2d{{x + size, y}, {x + size, y + size}}},
+                         Edge{Line2d{{x + size, y + size}, {x, y + size}}},
+                         Edge{Line2d{{x, y + size}, {x, y}}}}}}};
+    };
+    const auto circle = [](double x, double y, double radius) {
+        return BRep2d{{{{Edge{Arc2d{{x, y}, radius, Angled::degrees(0), Angled::degrees(180)}},
+                         Edge{Arc2d{{x, y}, radius, Angled::degrees(180), Angled::degrees(180)}}}}}};
+    };
+
+    // Two overlapping squares make one eight-sided loop.
+    const BRep2d squares = square(0, 0, 2).united(square(1, 1, 2));
+    CHECK(squares.loops.size() == 1);
+    CHECK(squares.loops[0].edges.size() == 8);
+    CHECK(squares.closed(1e-9));
+    CHECK(near(squares.signedArea(), 7.0));
+    CHECK(near(squares.boundingBox(), Box2d{{0, 0}, {3, 3}}));
+
+    // Apart, both loops are kept; one inside the other leaves the outer.
+    CHECK(square(0, 0, 1).united(square(2, 0, 1)).loops.size() == 2);
+    CHECK(near(square(0, 0, 1).united(square(2, 0, 1)).signedArea(), 2.0));
+    const BRep2d nested = square(0, 0, 4).united(square(1, 1, 1));
+    CHECK(nested.loops.size() == 1);
+    CHECK(near(nested.signedArea(), 16.0));
+    CHECK(near(square(1, 1, 1).united(square(0, 0, 4)).signedArea(), 16.0));
+
+    // Sharing a side, or the whole shape, leaves the outline once.
+    const BRep2d sideBySide = square(0, 0, 1).united(square(1, 0, 1));
+    CHECK(sideBySide.loops.size() == 1);
+    CHECK(sideBySide.closed(1e-9));
+    CHECK(near(sideBySide.signedArea(), 2.0));
+    const BRep2d same = square(0, 0, 1).united(square(0, 0, 1));
+    CHECK(same.loops.size() == 1);
+    CHECK(near(same.signedArea(), 1.0));
+
+    // A circle over a square's corner keeps its arcs as arcs: the square
+    // plus three quarters of the circle.
+    const BRep2d rounded = square(0, 0, 2).united(circle(2, 2, 1));
+    CHECK(rounded.loops.size() == 1);
+    CHECK(rounded.closed(1e-9));
+    CHECK(near(rounded.signedArea(), 4 + 0.75 * pi));
+    CHECK(std::ranges::any_of(rounded.loops[0].edges, [](const Edge& e) { return std::holds_alternative<Arc2d>(e); }));
+    CHECK(near(rounded.boundingBox(), Box2d{{0, 0}, {3, 3}}));
+
+    // Two equal circles a radius apart: the lens they share is counted once.
+    const BRep2d circles = circle(0, 0, 1).united(circle(1, 0, 1));
+    CHECK(circles.loops.size() == 1);
+    CHECK(near(circles.signedArea(), 2 * pi - (2 * pi / 3 - std::sqrt(3.0) / 2)));
+
+    // A square with a hole, filled in part by another square.
+    BRep2d framed = square(0, 0, 4);
+    BRep2d hole = square(1, 1, 2);
+    std::ranges::reverse(hole.loops[0].edges);
+    for (auto& edge : hole.loops[0].edges) {
+        auto& line = std::get<Line2d>(edge);
+        std::swap(line.start, line.end);
+    }
+    framed.loops.push_back(hole.loops[0]);
+    const BRep2d patched = framed.united(square(0.5, 0.5, 1.5));
+    CHECK(patched.loops.size() == 2);
+    CHECK(near(patched.signedArea(), 16 - 4 + 1));
+
+    // A Bézier lens sitting on a square, sharing part of a side.
+    const BRep2d lens{{{{Edge{Line2d{{0, 0}, {3, 0}}}, Edge{Bezier2d{{3, 0}, {3, 3}, {0, 3}, {0, 0}}}}}}};
+    const BRep2d both = lens.united(square(1, -1, 1));
+    CHECK(both.loops.size() == 1);
+    CHECK(both.closed(1e-9));
+    CHECK(near(both.signedArea(), 5.4 + 1));
+
+    const auto floats = kicad::geometry::BRep2f{}.united(kicad::geometry::BRep2f{});
+    CHECK(floats.loops.empty());
 }
 
 TEST_CASE("geometry: round boxes") {
