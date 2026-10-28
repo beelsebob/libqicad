@@ -76,6 +76,12 @@ TEST_CASE("board: full fixture parses with typed values") {
     CHECK_EQ(*(b.layers())[1].displayName, std::string("Bottom"));
     CHECK((b.layers())[2].type == kicad::board::LayerType::User);
     CHECK((b.layers())[4].hidden);
+    const auto bottom = b.layer((b.layers())[1].name);
+    REQUIRE_OK(bottom);
+    CHECK_EQ(*bottom->displayName, std::string("Bottom"));
+    const auto missing = b.layer("No.Such.Layer");
+    REQUIRE(!missing);
+    CHECK(missing.error().code == kicad::ErrorCode::InvalidArgument);
     REQUIRE(b.setup());
     CHECK_EQ(*b.setup()->padToMaskClearance, 0.0);
     REQUIRE(b.setup()->stackup && b.setup()->stackup->layers.size() == 1U);

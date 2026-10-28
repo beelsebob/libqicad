@@ -198,4 +198,13 @@ namespace kicad {
         return std::nullopt;
     }
 
+    Result<board::LayerDefinition> Board::layer(const std::string& name) const {
+        for (const auto& def : layers()) {
+            if (def.name == name) {
+                return def;
+            }
+        }
+        return std::unexpected(Error{ErrorCode::InvalidArgument, "no layer named \"" + name + "\""});
+    }
+
 }  // namespace kicad

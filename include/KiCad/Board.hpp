@@ -141,6 +141,10 @@ namespace kicad {
 
         [[nodiscard]] const std::vector<board::LayerDefinition>& layers() const noexcept { return content().layers; }
 
+        /// The layer with this canonical name; ErrorCode::InvalidArgument when
+        /// the board defines none.
+        [[nodiscard]] Result<board::LayerDefinition> layer(const std::string& name) const;
+
         [[nodiscard]] const std::optional<board::Setup>& setup() const noexcept { return content().setup; }
 
         [[nodiscard]] const std::vector<board::Property>& properties() const noexcept { return content().properties; }
