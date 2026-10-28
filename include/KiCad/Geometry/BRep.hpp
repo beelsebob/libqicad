@@ -435,13 +435,37 @@ namespace kicad::geometry {
                 return BRep{{std::move(loop)}}.united(disk(arc.startPoint(), h)).united(disk(arc.endPoint(), h));
             }
             // The caps reach asin(h / r) beyond each end; past a full turn
-            // they would overlap, so stroke each half and join them.
+            // they overlap.  Their circles cross at two points on the line
+            // through the middle of the gap, both nearer the centre than
+            // r + h and further than r - h (as r > h): the outer one turns
+            // the outline from one cap to the other, and the inner one
+            // closes a hole bounded by the inner arc and the caps.  (Uniting
+            // two half strokes instead meets the caps' tangent contacts with
+            // the inner circle, which cannot be found to full precision.)
             if (sweep + 2 * std::asin(h / r) > 2 * pi) {
-                Arc<T> first = arc;
-                first.sweep = arc.sweep / T{2};
-                Arc<T> second = first;
-                second.start = first.end();
-                return strokeArc(first, h).united(strokeArc(second, h));
+                const T gap = 2 * pi - sweep;
+                const Vector<2, T> a = arc.startPoint();
+                const Vector<2, T> b = arc.endPoint();
+                const Vector<2, T> m{std::cos(to.radians() + gap / 2), std::sin(to.radians() + gap / 2)};
+                const T along = r * std::cos(gap / 2);
+                const T across = std::sqrt(std::max(T{}, h * h - r * r * std::sin(gap / 2) * std::sin(gap / 2)));
+                const Vector<2, T> far = arc.center + m * (along + across);
+                const Vector<2, T> near = arc.center + m * (along - across);
+                // The anticlockwise turn from `start` to `end`, in [0, 2 pi).
+                const auto turn = [&](Angle<T> start, Angle<T> end) {
+                    T t = std::fmod(end.radians() - start.radians(), 2 * pi);
+                    return Angle<T>::radians(t < T{} ? t + 2 * pi : t);
+                };
+                const Angle<T> half = Angle<T>::degrees(T{180});
+                Loop outline;
+                outline.edges.emplace_back(Arc<T>{arc.center, r + h, from, arc.sweep});
+                outline.edges.emplace_back(Arc<T>{b, h, to, turn(to, direction(far - b))});
+                outline.edges.emplace_back(Arc<T>{a, h, direction(far - a), turn(direction(far - a), from)});
+                Loop hole;
+                hole.edges.emplace_back(Arc<T>{arc.center, r - h, to, -arc.sweep});
+                hole.edges.emplace_back(Arc<T>{a, h, from + half, turn(from + half, direction(near - a))});
+                hole.edges.emplace_back(Arc<T>{b, h, direction(near - b), turn(direction(near - b), to + half)});
+                return {{std::move(outline), std::move(hole)}};
             }
             Loop loop;
             const Arc<T> outer{arc.center, r + h, from, arc.sweep};
