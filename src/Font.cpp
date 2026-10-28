@@ -57,7 +57,11 @@ namespace kicad {
         /// curves flattened within `tolerance` (a fraction of the em), or
         /// loops of lines and cubic Béziers that follow them exactly.
         struct Outlines {
-            enum class Kind { None, Polygons, Curves };
+            enum class Kind {
+                None,
+                Polygons,
+                Curves
+            };
             Kind kind = Kind::None;
             double tolerance = 0.0;
         };
@@ -438,8 +442,7 @@ namespace kicad {
                 const auto p2 = self.point(to);
                 const auto second = (p0 - p1 * 2.0 + p2) * 2.0;
                 self.flatten([&](double t) { return p0 * ((1 - t) * (1 - t)) + p1 * (2.0 * (1 - t) * t) + p2 * (t * t); },
-                             [&](double t) { return (p1 - p0) * (2.0 * (1 - t)) + (p2 - p1) * (2.0 * t); },
-                             [&](double) { return second; });
+                             [&](double t) { return (p1 - p0) * (2.0 * (1 - t)) + (p2 - p1) * (2.0 * t); }, [&](double) { return second; });
                 return 0;
             }
 
@@ -469,8 +472,7 @@ namespace kicad {
         /// when it is filled, and the other way when it is a hole.
         Result<void> appendOutline(FT_Face face, FT_UInt glyph, const geometry::Vector<2, double>& origin, double tolerance,
                                    std::vector<geometry::Polygon2d>& contours) {
-            if (FT_Load_Glyph(face, glyph, FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) != 0 ||
-                face->glyph->format != FT_GLYPH_FORMAT_OUTLINE) {
+            if (FT_Load_Glyph(face, glyph, FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) != 0 || face->glyph->format != FT_GLYPH_FORMAT_OUTLINE) {
                 return failure(ErrorCode::RenderingFailed, "glyph " + std::to_string(glyph) + " has no outline");
             }
             FT_Outline& outline = face->glyph->outline;
@@ -551,8 +553,7 @@ namespace kicad {
         /// `origin`, to `loops`, as appendOutline appends it to contours but
         /// with its curves kept.
         Result<void> appendLoops(FT_Face face, FT_UInt glyph, const geometry::Vector<2, double>& origin, std::vector<geometry::BRep2d::Loop>& loops) {
-            if (FT_Load_Glyph(face, glyph, FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) != 0 ||
-                face->glyph->format != FT_GLYPH_FORMAT_OUTLINE) {
+            if (FT_Load_Glyph(face, glyph, FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) != 0 || face->glyph->format != FT_GLYPH_FORMAT_OUTLINE) {
                 return failure(ErrorCode::RenderingFailed, "glyph " + std::to_string(glyph) + " has no outline");
             }
             FT_Outline& outline = face->glyph->outline;
@@ -571,8 +572,7 @@ namespace kicad {
             return {};
         }
 
-        Result<Layout> layOut(FT_Library library, const FaceLocation& location, std::string_view faceName, std::string_view text,
-                              Outlines outlines = {}) {
+        Result<Layout> layOut(FT_Library library, const FaceLocation& location, std::string_view faceName, std::string_view text, Outlines outlines = {}) {
             const auto face = openFace(library, location);
             if (!face) {
                 return failure(ErrorCode::RenderingFailed,
@@ -623,11 +623,11 @@ namespace kicad {
                                        detail::quotedName(faceName) + " has no glyph for " + describeCodePoint(codePointAt(line, glyphs[i].cluster)));
                     }
                     if (outlines.kind != Outlines::Kind::None) {
-                        const geometry::Vector<2, double> origin{static_cast<double>(advance + positions[i].x_offset) / 64.0,
-                                                                 static_cast<double>(positions[i].y_offset) / 64.0};
-                        const auto added = outlines.kind == Outlines::Kind::Curves
-                                               ? appendLoops(face.get(), glyphs[i].codepoint, origin, laidOut.loops)
-                                               : appendOutline(face.get(), glyphs[i].codepoint, origin, outlines.tolerance * layout.unitsPerEm, laidOut.contours);
+                        const geometry::Vector<2, double> origin{
+                            static_cast<double>(advance + positions[i].x_offset) / 64.0, static_cast<double>(positions[i].y_offset) / 64.0};
+                        const auto added = outlines.kind == Outlines::Kind::Curves ? appendLoops(face.get(), glyphs[i].codepoint, origin, laidOut.loops)
+                                                                                   : appendOutline(face.get(), glyphs[i].codepoint, origin,
+                                                                                                   outlines.tolerance * layout.unitsPerEm, laidOut.contours);
                         if (!added) {
                             return failure(added.error().code, detail::quotedName(faceName) + ": " + added.error().message);
                         }

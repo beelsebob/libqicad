@@ -157,16 +157,25 @@ namespace kicad {
         using MutableBase::MutableBase;
 
         void setRoot(worksheet::Root value) { set(&worksheet::Content::root, std::move(value)); }
+
         void setVersion(std::int64_t value) { set(&worksheet::Content::version, std::move(value)); }
+
         void setGenerator(std::optional<Generator> value) { set(&worksheet::Content::generator, std::move(value)); }
+
         void setSetup(worksheet::Setup value) { set(&worksheet::Content::setup, std::move(value)); }
+
         void setItems(std::vector<worksheet::Item> value) { set(&worksheet::Content::items, std::move(value)); }
 
         /// Append to `items`, returning the new element's identifier.
         ItemId addItem(worksheet::Item value) { return add(&worksheet::Content::items, std::move(value)); }
+
         /// Insert into `items` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertItem(std::size_t index, worksheet::Item value) { return insert(&worksheet::Content::items, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertItem(std::size_t index, worksheet::Item value) {
+            return insert(&worksheet::Content::items, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeItem(ItemId id) { return remove(&worksheet::Content::items, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
         [[nodiscard]] Result<void> replaceItem(ItemId id, worksheet::Item value) { return replace(&worksheet::Content::items, id, std::move(value)); }
     };

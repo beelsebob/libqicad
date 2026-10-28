@@ -245,7 +245,8 @@ TEST_CASE("footprint: library writing omits board-instance data") {
     const auto reread = kicad::Footprint::parse(*instance);
     REQUIRE_OK(reread);
     kicad::Footprint expected{*file};
-    REQUIRE_OK(expected.transaction("Edit", [&](auto& m) { m.setGenerator(kicad::Generator::currentLibKiCadRw); })); // the writer names itself when no generator is given
+    REQUIRE_OK(expected.transaction(
+        "Edit", [&](auto& m) { m.setGenerator(kicad::Generator::currentLibKiCadRw); }));  // the writer names itself when no generator is given
     CHECK(*reread == expected);
 }
 
@@ -659,8 +660,9 @@ TEST_CASE("footprint: files") {
 
 TEST_CASE("footprint: pad iterator walks the pads of each footprint in turn") {
     std::vector<kicad::Footprint> footprints;
-    for (const auto& text : {fixture("full.kicad_mod"), footprint("(fp_line (start 0 0) (end 1 1) (layer \"F.SilkS\"))"),
-                             footprint("(pad \"A\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\"))")}) {
+    for (const auto& text :
+         {fixture("full.kicad_mod"), footprint("(fp_line (start 0 0) (end 1 1) (layer \"F.SilkS\"))"),
+          footprint("(pad \"A\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\"))")}) {
         auto file = kicad::Footprint::parse(text);
         REQUIRE_OK(file);
         footprints.push_back(*file);

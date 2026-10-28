@@ -26,10 +26,10 @@
 #include <vector>
 
 #include "KiCad/Common.hpp"
-#include "KiCad/Document.hpp"
 #include "KiCad/DatabaseLibrary/Connection.hpp"
 #include "KiCad/DatabaseLibrary/TableMapping.hpp"
 #include "KiCad/DatabaseLibrary/Versions.hpp"
+#include "KiCad/Document.hpp"
 #include "KiCad/Json.hpp"
 
 namespace kicad {
@@ -181,23 +181,39 @@ namespace kicad {
         using MutableBase::MutableBase;
 
         void setVersion(std::int64_t value) { set(&databaseLibrary::Content::version, std::move(value)); }
+
         void setFilename(std::optional<std::string> value) { set(&databaseLibrary::Content::filename, std::move(value)); }
+
         void setMetadataExtra(Json value) { set(&databaseLibrary::Content::metadataExtra, std::move(value)); }
+
         void setName(std::optional<std::string> value) { set(&databaseLibrary::Content::name, std::move(value)); }
+
         void setDescription(std::optional<std::string> value) { set(&databaseLibrary::Content::description, std::move(value)); }
+
         void setSource(databaseLibrary::Source value) { set(&databaseLibrary::Content::source, std::move(value)); }
+
         void setLibraries(std::vector<databaseLibrary::TableMapping> value) { set(&databaseLibrary::Content::libraries, std::move(value)); }
+
         void setCache(databaseLibrary::Cache value) { set(&databaseLibrary::Content::cache, std::move(value)); }
+
         void setGloballyUniqueKeys(std::optional<bool> value) { set(&databaseLibrary::Content::globallyUniqueKeys, std::move(value)); }
+
         void setExtra(Json value) { set(&databaseLibrary::Content::extra, std::move(value)); }
 
         /// Append to `libraries`, returning the new element's identifier.
         ItemId addLibrary(databaseLibrary::TableMapping value) { return add(&databaseLibrary::Content::libraries, std::move(value)); }
+
         /// Insert into `libraries` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertLibrary(std::size_t index, databaseLibrary::TableMapping value) { return insert(&databaseLibrary::Content::libraries, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertLibrary(std::size_t index, databaseLibrary::TableMapping value) {
+            return insert(&databaseLibrary::Content::libraries, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeLibrary(ItemId id) { return remove(&databaseLibrary::Content::libraries, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
-        [[nodiscard]] Result<void> replaceLibrary(ItemId id, databaseLibrary::TableMapping value) { return replace(&databaseLibrary::Content::libraries, id, std::move(value)); }
+        [[nodiscard]] Result<void> replaceLibrary(ItemId id, databaseLibrary::TableMapping value) {
+            return replace(&databaseLibrary::Content::libraries, id, std::move(value));
+        }
     };
 
     using DatabaseLibraryPtr = std::shared_ptr<DatabaseLibrary>;

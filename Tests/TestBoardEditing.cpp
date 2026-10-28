@@ -382,7 +382,8 @@ TEST_CASE("board editing: flipItems turns a footprint over, mirroring its childr
 
     // The pad lands where reflecting its old board position puts it.
     const auto before = kicad::transformPoint(kicad::translationMatrix(Point2d{5, 5}) * kicad::rotationMatrix(Angled::degrees(90)), Point2d{1, 2});
-    const auto after = kicad::transformPoint(kicad::translationMatrix(flipped.transform->translate) * kicad::rotationMatrix(flipped.transform->rotate), flippedPad.at->position);
+    const auto after = kicad::transformPoint(kicad::translationMatrix(flipped.transform->translate) * kicad::rotationMatrix(flipped.transform->rotate),
+                                             flippedPad.at->position);
     CHECK(std::abs(after.x() + before.x()) < 1e-9);
     CHECK(std::abs(after.y() - before.y()) < 1e-9);
 }
@@ -453,9 +454,8 @@ TEST_CASE("board editing: placeFootprint adds a copy of the definition at the pl
 
     const auto before = board.items().size();
     std::optional<kicad::board::FootprintInstanceItem> placed;
-    REQUIRE_OK(board.transaction("Place", [&](auto& m) {
-        placed = m.placeFootprint(definition, kicad::geometry::RigidTransform{Point2d{10, 20}, Angled::degrees(90)});
-    }));
+    REQUIRE_OK(board.transaction(
+        "Place", [&](auto& m) { placed = m.placeFootprint(definition, kicad::geometry::RigidTransform{Point2d{10, 20}, Angled::degrees(90)}); }));
     CHECK_EQ(board.items().size(), before + 1);
     CHECK(placed->footprint.libraryId == "Lib:Part");
     CHECK(placed->layer == "F.Cu");

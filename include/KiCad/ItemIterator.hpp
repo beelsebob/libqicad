@@ -48,6 +48,7 @@ namespace kicad {
         }
 
         [[nodiscard]] reference operator*() const { return *_current; }
+
         [[nodiscard]] pointer operator->() const { return _current; }
 
         ItemIterator& operator++() {
@@ -67,6 +68,7 @@ namespace kicad {
         /// An iterator at the first item, for use with a range-for:
         /// `for (const auto& via : board.items<board::ItemType::via>())`.
         [[nodiscard]] ItemIterator begin() const { return *this; }
+
         [[nodiscard]] ItemIterator end() const { return {}; }
 
         /// Whether no item passes the filter.

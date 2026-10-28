@@ -514,7 +514,7 @@ TEST_CASE("board: a 2022 board is converted to the current format") {
     const auto via = all_of<kicad::board::ViaItem>(b.items()).at(0);
     CHECK_EQ(via.net->name, std::string("GND"));
     CHECK_EQ(*via.free, true);
-    CHECK_EQ(*via.locked, true);                                                       // (locked true)
+    CHECK_EQ(*via.locked, true);                                                           // (locked true)
     CHECK_EQ(all_of<kicad::board::ZoneItem>(b.items()).at(0).net->name, std::string(""));  // net 0
     CHECK_EQ(*all_of<kicad::GroupItem>(b.items()).at(0).uuid, kicad::Uuid("5A1B2C42"));    // from id
 
@@ -807,9 +807,9 @@ TEST_CASE("board: drill-map geometry comes from the board") {
     const kicad::ItemId map = idOfUuid(*b, kicad::Uuid("m"));
     const auto box = b->drillMapBoundingBox(map, environment);
     REQUIRE_OK(box);
-    CHECK(near(box->min().x(), 18.425));  // half the mark and half the default 0.15 mm stroke
-    CHECK(near(box->max().x(), 30.075));  // the outline, stroked at the profile width
-    CHECK(b->drillMapHitTest(map, environment, {19, 5}).value());       // the through via
+    CHECK(near(box->min().x(), 18.425));                           // half the mark and half the default 0.15 mm stroke
+    CHECK(near(box->max().x(), 30.075));                           // the outline, stroked at the profile width
+    CHECK(b->drillMapHitTest(map, environment, {19, 5}).value());  // the through via
     // Marks are assigned board-wide, plated first, then by diameter, then by
     // key: the through vias an X, the buried via a circle, the round pad a
     // plus, the slot a square, then the non-plated backdrill a diamond and
@@ -834,7 +834,7 @@ TEST_CASE("board: drill-map geometry comes from the board") {
     };
     CHECK(hits("a", {3.5, 3}));  // the buried via's circle
     CHECK(!hits("a", {3, 3}));
-    CHECK(hits("a", {8, 2}));  // the via backdrill
+    CHECK(hits("a", {8, 2}));    // the via backdrill
     CHECK(hits("k", {8, 2.5}));  // only the backdrill's diamond
     CHECK(!hits("k", {8, 2}));
     CHECK(!hits("k", {-1, 5}));
@@ -873,7 +873,8 @@ TEST_CASE("board: drill-map geometry comes from the board") {
     // Via backdrills are written back as read.
     const auto written = spans->serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient, .allowVersionDowngrade = true});
     CHECK(!written);  // drill maps are later than the written format
-    const auto via = kicad::Board::parse(board(R"((via (at 8 2) (size 0.6) (drill 0.3) (backdrill (size 0.5) (layers "F.Cu" "In1.Cu")) (layers "F.Cu" "B.Cu")))"));
+    const auto via =
+        kicad::Board::parse(board(R"((via (at 8 2) (size 0.6) (drill 0.3) (backdrill (size 0.5) (layers "F.Cu" "In1.Cu")) (layers "F.Cu" "B.Cu")))"));
     REQUIRE_OK(via);
     const auto viaText = via->serialize();
     REQUIRE_OK(viaText);

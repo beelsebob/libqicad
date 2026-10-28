@@ -55,9 +55,9 @@
 #include "KiCad/Drawing.hpp"
 #include "KiCad/EmbeddedFiles.hpp"
 #include "KiCad/FootprintPadIterator.hpp"
-#include "KiCad/ItemIterator.hpp"
 #include "KiCad/Geometry/Axis.hpp"
 #include "KiCad/Geometry/RigidTransform.hpp"
+#include "KiCad/ItemIterator.hpp"
 #include "KiCad/Unrecognized.hpp"
 
 namespace kicad {
@@ -356,11 +356,17 @@ namespace kicad {
         using MutableBase::MutableBase;
 
         void setVersion(std::int64_t value) { set(&board::Content::version, std::move(value)); }
+
         void setGenerator(std::optional<Generator> value) { set(&board::Content::generator, std::move(value)); }
+
         void setGeneralSettings(std::optional<board::GeneralSettings> value) { set(&board::Content::generalSettings, std::move(value)); }
+
         void setPageSetup(std::optional<PageSetup> value) { set(&board::Content::pageSetup, std::move(value)); }
+
         void setTitleBlock(std::optional<TitleBlock> value) { set(&board::Content::titleBlock, std::move(value)); }
+
         void setLayers(std::vector<board::LayerDefinition> value) { set(&board::Content::layers, std::move(value)); }
+
         void setSetup(std::optional<board::Setup> value) { set(&board::Content::setup, std::move(value)); }
 
         /// Sets the drill and place file origin, adding a `setup` when the board
@@ -370,11 +376,17 @@ namespace kicad {
             s.auxiliaryAxisOrigin = value;
             setSetup(std::move(s));
         }
+
         void setProperties(std::vector<board::Property> value) { set(&board::Content::properties, std::move(value)); }
+
         void setItems(std::vector<board::Item> value) { set(&board::Content::items, std::move(value)); }
+
         void setEmbeddedFonts(std::optional<bool> value) { set(&board::Content::embeddedFonts, std::move(value)); }
+
         void setEmbeddedFiles(std::vector<EmbeddedFileEntry> value) { set(&board::Content::embeddedFiles, std::move(value)); }
+
         void setLeadingComments(std::vector<Comment> value) { set(&board::Content::leadingComments, std::move(value)); }
+
         void setTrailingComments(std::vector<Comment> value) { set(&board::Content::trailingComments, std::move(value)); }
 
         /// Flip `items` to the other side of the board, mirroring them across
@@ -413,53 +425,85 @@ namespace kicad {
 
         /// Append to `layers`, returning the new element's identifier.
         ItemId addLayer(board::LayerDefinition value) { return add(&board::Content::layers, std::move(value)); }
+
         /// Insert into `layers` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertLayer(std::size_t index, board::LayerDefinition value) { return insert(&board::Content::layers, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertLayer(std::size_t index, board::LayerDefinition value) {
+            return insert(&board::Content::layers, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeLayer(ItemId id) { return remove(&board::Content::layers, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
         [[nodiscard]] Result<void> replaceLayer(ItemId id, board::LayerDefinition value) { return replace(&board::Content::layers, id, std::move(value)); }
 
         /// Append to `properties`, returning the new element's identifier.
         ItemId addProperty(board::Property value) { return add(&board::Content::properties, std::move(value)); }
+
         /// Insert into `properties` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertProperty(std::size_t index, board::Property value) { return insert(&board::Content::properties, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertProperty(std::size_t index, board::Property value) {
+            return insert(&board::Content::properties, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeProperty(ItemId id) { return remove(&board::Content::properties, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
         [[nodiscard]] Result<void> replaceProperty(ItemId id, board::Property value) { return replace(&board::Content::properties, id, std::move(value)); }
 
         /// Append to `items`, returning the new element's identifier.
         ItemId addItem(board::Item value) { return add(&board::Content::items, std::move(value)); }
+
         /// Insert into `items` before index `index` (at most its size).
         [[nodiscard]] Result<ItemId> insertItem(std::size_t index, board::Item value) { return insert(&board::Content::items, index, std::move(value)); }
+
         [[nodiscard]] Result<void> removeItem(ItemId id) { return remove(&board::Content::items, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
         [[nodiscard]] Result<void> replaceItem(ItemId id, board::Item value) { return replace(&board::Content::items, id, std::move(value)); }
+
         /// As removeItem(ItemId), finding the element by its own UUID.
         [[nodiscard]] Result<void> removeItem(const Uuid& uuid) { return remove(&board::Content::items, uuid); }
+
         /// As replaceItem(ItemId, ...), finding the element by its own UUID.
         [[nodiscard]] Result<void> replaceItem(const Uuid& uuid, board::Item value) { return replace(&board::Content::items, uuid, std::move(value)); }
 
         /// Append to `embeddedFiles`, returning the new element's identifier.
         ItemId addEmbeddedFile(EmbeddedFileEntry value) { return add(&board::Content::embeddedFiles, std::move(value)); }
+
         /// Insert into `embeddedFiles` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertEmbeddedFile(std::size_t index, EmbeddedFileEntry value) { return insert(&board::Content::embeddedFiles, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertEmbeddedFile(std::size_t index, EmbeddedFileEntry value) {
+            return insert(&board::Content::embeddedFiles, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeEmbeddedFile(ItemId id) { return remove(&board::Content::embeddedFiles, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
-        [[nodiscard]] Result<void> replaceEmbeddedFile(ItemId id, EmbeddedFileEntry value) { return replace(&board::Content::embeddedFiles, id, std::move(value)); }
+        [[nodiscard]] Result<void> replaceEmbeddedFile(ItemId id, EmbeddedFileEntry value) {
+            return replace(&board::Content::embeddedFiles, id, std::move(value));
+        }
 
         /// Append to `leadingComments`, returning the new element's identifier.
         ItemId addLeadingComment(Comment value) { return add(&board::Content::leadingComments, std::move(value)); }
+
         /// Insert into `leadingComments` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertLeadingComment(std::size_t index, Comment value) { return insert(&board::Content::leadingComments, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertLeadingComment(std::size_t index, Comment value) {
+            return insert(&board::Content::leadingComments, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeLeadingComment(ItemId id) { return remove(&board::Content::leadingComments, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
         [[nodiscard]] Result<void> replaceLeadingComment(ItemId id, Comment value) { return replace(&board::Content::leadingComments, id, std::move(value)); }
 
         /// Append to `trailingComments`, returning the new element's identifier.
         ItemId addTrailingComment(Comment value) { return add(&board::Content::trailingComments, std::move(value)); }
+
         /// Insert into `trailingComments` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertTrailingComment(std::size_t index, Comment value) { return insert(&board::Content::trailingComments, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertTrailingComment(std::size_t index, Comment value) {
+            return insert(&board::Content::trailingComments, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeTrailingComment(ItemId id) { return remove(&board::Content::trailingComments, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
         [[nodiscard]] Result<void> replaceTrailingComment(ItemId id, Comment value) { return replace(&board::Content::trailingComments, id, std::move(value)); }
     };

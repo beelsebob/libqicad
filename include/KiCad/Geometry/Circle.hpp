@@ -32,9 +32,7 @@ namespace kicad::geometry {
 
         /// The point at `angle` around the circle from the x axis, turning
         /// toward the y axis.
-        [[nodiscard]] Vector<2, T> pointAt(const Angle<T>& angle) const noexcept {
-            return center + Vector<2, T>(angle.cos(), angle.sin()) * radius;
-        }
+        [[nodiscard]] Vector<2, T> pointAt(const Angle<T>& angle) const noexcept { return center + Vector<2, T>(angle.cos(), angle.sin()) * radius; }
 
         /// The distance around the circle.
         [[nodiscard]] constexpr Real circumference() const noexcept { return 2 * std::numbers::pi_v<Real> * radius; }
@@ -55,9 +53,7 @@ namespace kicad::geometry {
 
         /// Move the circle by `transform`, which keeps it round: the centre
         /// turns about the origin and moves, and the radius is unchanged.
-        void transform(const RigidTransform& transform) noexcept {
-            center = Vector<2, T>(transformPoint(transform.matrix(), Vector<2, double>(center)));
-        }
+        void transform(const RigidTransform& transform) noexcept { center = Vector<2, T>(transformPoint(transform.matrix(), Vector<2, double>(center))); }
 
         /// This circle moved by `transform`, as transform() leaves it.
         [[nodiscard]] Circle transformed(const RigidTransform& transform) const noexcept {

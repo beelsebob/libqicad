@@ -174,7 +174,9 @@ namespace kicad {
         });
     }
 
-    Board::QueryIterator Board::items(const NetName& net) const { return items(std::span(&net, 1)); }
+    Board::QueryIterator Board::items(const NetName& net) const {
+        return items(std::span(&net, 1));
+    }
 
     Board::QueryIterator Board::items(std::span<const NetName> nets) const {
         auto names = std::make_shared<std::set<std::string>>();

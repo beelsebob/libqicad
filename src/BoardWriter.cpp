@@ -470,7 +470,8 @@ namespace kicad::detail::pcb {
                     layers.string(v.layers->end);
                     l.add(std::move(layers));
                 }
-                for (const auto& [head, protection] : {std::pair{"tenting", &v.tenting}, std::pair{"covering", &v.covering}, std::pair{"plugging", &v.plugging}}) {
+                for (const auto& [head, protection] :
+                     {std::pair{"tenting", &v.tenting}, std::pair{"covering", &v.covering}, std::pair{"plugging", &v.plugging}}) {
                     if (*protection) {
                         l.add(viaProtection(head, **protection));
                     }

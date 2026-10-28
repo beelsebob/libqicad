@@ -19,9 +19,9 @@
 #include <vector>
 
 #include "KiCad/Common.hpp"
-#include "KiCad/Document.hpp"
 #include "KiCad/DesignBlock.hpp"
 #include "KiCad/DesignBlockLibrary/Members.hpp"
+#include "KiCad/Document.hpp"
 
 namespace kicad {
 
@@ -102,7 +102,9 @@ namespace kicad {
         /// The identifier of each element of `portabilityWarnings`, by index.
         [[nodiscard]] const std::vector<ItemId>& portabilityWarningIds() const { return idsOf(&designBlockLibrary::Content::portabilityWarnings); }
 
-        [[nodiscard]] std::optional<std::size_t> indexOfPortabilityWarning(ItemId id) const { return indexIn(&designBlockLibrary::Content::portabilityWarnings, id); }
+        [[nodiscard]] std::optional<std::size_t> indexOfPortabilityWarning(ItemId id) const {
+            return indexIn(&designBlockLibrary::Content::portabilityWarnings, id);
+        }
 
         [[nodiscard]] const Error* findPortabilityWarning(ItemId id) const { return findIn(&designBlockLibrary::Content::portabilityWarnings, id); }
 
@@ -153,32 +155,55 @@ namespace kicad {
         using MutableBase::MutableBase;
 
         void setItems(std::vector<designBlockLibrary::Item> value) { set(&designBlockLibrary::Content::items, std::move(value)); }
+
         void setFailures(std::vector<designBlockLibrary::Failure> value) { set(&designBlockLibrary::Content::failures, std::move(value)); }
+
         void setPortabilityWarnings(std::vector<Error> value) { set(&designBlockLibrary::Content::portabilityWarnings, std::move(value)); }
 
         /// Append to `items`, returning the new element's identifier.
         ItemId addItem(designBlockLibrary::Item value) { return add(&designBlockLibrary::Content::items, std::move(value)); }
+
         /// Insert into `items` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertItem(std::size_t index, designBlockLibrary::Item value) { return insert(&designBlockLibrary::Content::items, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertItem(std::size_t index, designBlockLibrary::Item value) {
+            return insert(&designBlockLibrary::Content::items, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeItem(ItemId id) { return remove(&designBlockLibrary::Content::items, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
-        [[nodiscard]] Result<void> replaceItem(ItemId id, designBlockLibrary::Item value) { return replace(&designBlockLibrary::Content::items, id, std::move(value)); }
+        [[nodiscard]] Result<void> replaceItem(ItemId id, designBlockLibrary::Item value) {
+            return replace(&designBlockLibrary::Content::items, id, std::move(value));
+        }
 
         /// Append to `failures`, returning the new element's identifier.
         ItemId addFailure(designBlockLibrary::Failure value) { return add(&designBlockLibrary::Content::failures, std::move(value)); }
+
         /// Insert into `failures` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertFailure(std::size_t index, designBlockLibrary::Failure value) { return insert(&designBlockLibrary::Content::failures, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertFailure(std::size_t index, designBlockLibrary::Failure value) {
+            return insert(&designBlockLibrary::Content::failures, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeFailure(ItemId id) { return remove(&designBlockLibrary::Content::failures, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
-        [[nodiscard]] Result<void> replaceFailure(ItemId id, designBlockLibrary::Failure value) { return replace(&designBlockLibrary::Content::failures, id, std::move(value)); }
+        [[nodiscard]] Result<void> replaceFailure(ItemId id, designBlockLibrary::Failure value) {
+            return replace(&designBlockLibrary::Content::failures, id, std::move(value));
+        }
 
         /// Append to `portabilityWarnings`, returning the new element's identifier.
         ItemId addPortabilityWarning(Error value) { return add(&designBlockLibrary::Content::portabilityWarnings, std::move(value)); }
+
         /// Insert into `portabilityWarnings` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertPortabilityWarning(std::size_t index, Error value) { return insert(&designBlockLibrary::Content::portabilityWarnings, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertPortabilityWarning(std::size_t index, Error value) {
+            return insert(&designBlockLibrary::Content::portabilityWarnings, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removePortabilityWarning(ItemId id) { return remove(&designBlockLibrary::Content::portabilityWarnings, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
-        [[nodiscard]] Result<void> replacePortabilityWarning(ItemId id, Error value) { return replace(&designBlockLibrary::Content::portabilityWarnings, id, std::move(value)); }
+        [[nodiscard]] Result<void> replacePortabilityWarning(ItemId id, Error value) {
+            return replace(&designBlockLibrary::Content::portabilityWarnings, id, std::move(value));
+        }
     };
 
     using DesignBlockLibraryPtr = std::shared_ptr<DesignBlockLibrary>;

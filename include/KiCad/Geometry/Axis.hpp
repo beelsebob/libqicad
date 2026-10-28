@@ -31,9 +31,7 @@ namespace kicad::geometry {
         [[nodiscard]] Angled angle() const noexcept { return Angled::radians(std::atan2(direction.y(), direction.x())); }
 
         /// The transform that reflects across the line.
-        [[nodiscard]] constexpr Matrix3x3d reflection() const noexcept {
-            return aboutPoint(reflectionMatrix(Vector2d{-direction.y(), direction.x()}), point);
-        }
+        [[nodiscard]] constexpr Matrix3x3d reflection() const noexcept { return aboutPoint(reflectionMatrix(Vector2d{-direction.y(), direction.x()}), point); }
 
         friend constexpr bool operator==(const Axis&, const Axis&) noexcept = default;
     };

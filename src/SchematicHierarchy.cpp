@@ -1,9 +1,9 @@
 #include <cstdlib>
 #include <deque>
+#include <filesystem>
 #include <functional>
 #include <iterator>
 #include <map>
-#include <filesystem>
 #include <memory>
 #include <optional>
 #include <set>
@@ -55,7 +55,8 @@ namespace kicad {
 
         /// The page of the use of `sheet` under `parentPath`, preferring the
         /// walk's project.  Converted legacy paths end in the sheet's own UUID.
-        std::optional<std::string> pageOf(const schematic::SheetItem& sheet, const std::string& parentPath, const std::string& path, const std::string& projectName) {
+        std::optional<std::string> pageOf(const schematic::SheetItem& sheet, const std::string& parentPath, const std::string& path,
+                                          const std::string& projectName) {
             std::optional<std::string> fallback;
             for (const auto& project : sheet.instances) {
                 for (const auto& entry : project.paths) {

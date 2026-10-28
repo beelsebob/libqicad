@@ -141,7 +141,8 @@ namespace kicad::detail::sch {
             /// `libraryShape`: a shape in a library symbol, written with the default
             /// stroke when it has none.
             List graphic(const schematic::ShapeItem& g, bool libraryShape = false) {
-                static constexpr std::array<std::string_view, 8> heads = {"polyline", "arc", "circle", "rectangle", "rectangle", "bezier", "ellipse", "ellipse_arc"};
+                static constexpr std::array<std::string_view, 8> heads = {"polyline",  "arc",    "circle",  "rectangle",
+                                                                          "rectangle", "bezier", "ellipse", "ellipse_arc"};
                 List l{std::string(heads[g.shape.index()])};
                 if (g.isPrivate) {
                     l.symbol("private");

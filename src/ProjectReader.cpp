@@ -307,8 +307,7 @@ namespace kicad {
                 if (std::regex_match(*text, m, form) && (m[1].length() == 1) == m[5].matched) {
                     try {
                         return Color4f(std::stof(m[2].str()), std::stof(m[3].str()), std::stof(m[4].str()), m[5].matched ? std::stof(m[5].str()) : 1.0f);
-                    } catch (const std::exception&) {
-                    }
+                    } catch (const std::exception&) {}
                 }
                 ctx.report(ErrorCode::InvalidValue, path, "\"" + *text + "\" is not a colour of the form rgba(R, G, B, A)");
                 return std::nullopt;

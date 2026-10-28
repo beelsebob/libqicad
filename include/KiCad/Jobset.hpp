@@ -155,24 +155,36 @@ namespace kicad {
         using MutableBase::MutableBase;
 
         void setVersion(std::int64_t value) { set(&jobset::Content::version, std::move(value)); }
+
         void setMetadataExtra(Json value) { set(&jobset::Content::metadataExtra, std::move(value)); }
+
         void setJobs(std::vector<jobset::JobEntry> value) { set(&jobset::Content::jobs, std::move(value)); }
+
         void setOutputs(std::vector<jobset::OutputEntry> value) { set(&jobset::Content::outputs, std::move(value)); }
+
         void setExtra(Json value) { set(&jobset::Content::extra, std::move(value)); }
 
         /// Append to `jobs`, returning the new element's identifier.
         ItemId addJob(jobset::JobEntry value) { return add(&jobset::Content::jobs, std::move(value)); }
+
         /// Insert into `jobs` before index `index` (at most its size).
         [[nodiscard]] Result<ItemId> insertJob(std::size_t index, jobset::JobEntry value) { return insert(&jobset::Content::jobs, index, std::move(value)); }
+
         [[nodiscard]] Result<void> removeJob(ItemId id) { return remove(&jobset::Content::jobs, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
         [[nodiscard]] Result<void> replaceJob(ItemId id, jobset::JobEntry value) { return replace(&jobset::Content::jobs, id, std::move(value)); }
 
         /// Append to `outputs`, returning the new element's identifier.
         ItemId addOutput(jobset::OutputEntry value) { return add(&jobset::Content::outputs, std::move(value)); }
+
         /// Insert into `outputs` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertOutput(std::size_t index, jobset::OutputEntry value) { return insert(&jobset::Content::outputs, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertOutput(std::size_t index, jobset::OutputEntry value) {
+            return insert(&jobset::Content::outputs, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeOutput(ItemId id) { return remove(&jobset::Content::outputs, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
         [[nodiscard]] Result<void> replaceOutput(ItemId id, jobset::OutputEntry value) { return replace(&jobset::Content::outputs, id, std::move(value)); }
     };

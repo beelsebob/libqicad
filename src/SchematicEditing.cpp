@@ -17,7 +17,8 @@
 
 namespace kicad {
 
-    const schematic::SymbolInstanceItem& Mutable<Schematic>::placeSymbol(const Symbol& symbol, geometry::RigidTransform position, std::string reference, std::uint32_t unit) {
+    const schematic::SymbolInstanceItem& Mutable<Schematic>::placeSymbol(const Symbol& symbol, geometry::RigidTransform position, std::string reference,
+                                                                         std::uint32_t unit) {
         const bool cached = std::ranges::any_of(document().librarySymbols(), [&](const schematic::LibraryEntry& entry) {
             const auto* definition = kicad::getIf<Symbol>(&entry);
             return definition != nullptr && definition->libraryId() == symbol.libraryId();

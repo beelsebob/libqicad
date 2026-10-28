@@ -71,7 +71,7 @@ namespace kicad::project {
         static constexpr std::array<std::string_view, 4> nullableMaps = {"net_colors", "netclass_assignments", "net_chain_classes", "net_chain_netclasses"};
 
         std::optional<Metadata> metadata;
-        std::vector<NetClass> classes;       ///< Names must be unique.
+        std::vector<NetClass> classes;  ///< Names must be unique.
         /// Net name -> colour, written as `rgba(R, G, B, A)` (R, G, B 0-255; A 0-1).
         std::map<std::string, Color4f> netColors;
         /// Net or hierarchical net name -> net-class names.

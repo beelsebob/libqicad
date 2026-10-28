@@ -196,7 +196,7 @@ TEST_CASE("dru: leading and trailing comments") {
     CHECK(text->starts_with("# before\n(version 2)"));
     CHECK(text->ends_with("# after\n# the end\n"));
     kicad::CustomRules expected{*doc};
-    REQUIRE_OK(expected.transaction("Edit", [&](auto& m) { m.setVersion(kicad::customRules::versions::current); })); // always written as current
+    REQUIRE_OK(expected.transaction("Edit", [&](auto& m) { m.setVersion(kicad::customRules::versions::current); }));  // always written as current
     CHECK((kicad::CustomRules::parse(*text).value() == expected));
 
     // With no rules, comments after the version are trailing too.

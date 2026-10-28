@@ -16,8 +16,8 @@
 #include "KiCad/Common.hpp"
 #include "KiCad/Geometry/BRep.hpp"
 #include "KiCad/Geometry/Box.hpp"
-#include "KiCad/Geometry/OrientedBox.hpp"
 #include "KiCad/Geometry/Line.hpp"
+#include "KiCad/Geometry/OrientedBox.hpp"
 #include "KiCad/Geometry/Polygon.hpp"
 #include "KiCad/Geometry/RigidTransform.hpp"
 #include "KiCad/Geometry/Vector.hpp"
@@ -171,8 +171,7 @@ namespace kicad {
         /// text's local y axis (through the position, before turning), then
         /// the box is turned about the position by the placement's angle (see
         /// geometry::RigidTransform).
-        [[nodiscard]] Result<geometry::OrientedBox2d> measure(const std::vector<std::filesystem::path>& fontPaths = {},
-                                                      bool useSystemFonts = true) const;
+        [[nodiscard]] Result<geometry::OrientedBox2d> measure(const std::vector<std::filesystem::path>& fontPaths = {}, bool useSystemFonts = true) const;
 
         /// The outlines of `text`'s glyphs as placed, in the coordinates of
         /// `placement`: one polygon per contour, in no particular order.

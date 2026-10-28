@@ -80,7 +80,6 @@ namespace {
         return true;
     }
 
-
 }  // namespace
 
 TEST_CASE("measureText measures one line in millimetres") {

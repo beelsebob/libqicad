@@ -110,19 +110,31 @@ namespace kicad {
         using MutableBase::MutableBase;
 
         void setMetadata(std::optional<Metadata> value) { set(&localState::Content::metadata, std::move(value)); }
+
         void setBoard(std::optional<localState::BoardState> value) { set(&localState::Content::board, std::move(value)); }
+
         void setSchematic(std::optional<localState::SchematicState> value) { set(&localState::Content::schematic, std::move(value)); }
+
         void setProject(std::optional<localState::ProjectState> value) { set(&localState::Content::project, std::move(value)); }
+
         void setOpenJobsets(StringList value) { set(&localState::Content::openJobsets, std::move(value)); }
+
         void setNetInspectorPanel(std::optional<Json> value) { set(&localState::Content::netInspectorPanel, std::move(value)); }
+
         void setGitSettings(std::optional<localState::GitSettings> value) { set(&localState::Content::gitSettings, std::move(value)); }
+
         void setExtra(Json value) { set(&localState::Content::extra, std::move(value)); }
 
         /// Append to `openJobsets`, returning the new element's identifier.
         ItemId addOpenJobset(std::string value) { return add(&localState::Content::openJobsets, std::move(value)); }
+
         /// Insert into `openJobsets` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertOpenJobset(std::size_t index, std::string value) { return insert(&localState::Content::openJobsets, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertOpenJobset(std::size_t index, std::string value) {
+            return insert(&localState::Content::openJobsets, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeOpenJobset(ItemId id) { return remove(&localState::Content::openJobsets, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
         [[nodiscard]] Result<void> replaceOpenJobset(ItemId id, std::string value) { return replace(&localState::Content::openJobsets, id, std::move(value)); }
     };

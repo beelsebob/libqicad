@@ -395,7 +395,8 @@ TEST_CASE("symbol library directory: a bad member fails strictly and is kept in 
 
     // No member may be stored over an unread one.
     kicad::SymbolLibraryDirectory clobber{edited};
-    REQUIRE_OK(clobber.transaction("Edit", [&](auto& m) { m.addMember(kicad::symbolLibraryDirectory::Member{"bad.kicad_sym", kicad::SymbolLibrary().content(), std::nullopt}); }));
+    REQUIRE_OK(clobber.transaction(
+        "Edit", [&](auto& m) { m.addMember(kicad::symbolLibraryDirectory::Member{"bad.kicad_sym", kicad::SymbolLibrary().content(), std::nullopt}); }));
     CHECK(clobber.write(directory.path()).error().code == ErrorCode::DuplicateEntry);
     CHECK_EQ(readFile(directory.path() / "bad.kicad_sym"), badBefore);
     CHECK(edited.pack().error().code == ErrorCode::ConversionRefused);
@@ -481,8 +482,9 @@ TEST_CASE("symbol library directory: removing symbols never loses kept material"
 
     REQUIRE_OK(model.write(directory.path(), kicad::WriteOptions{.validation = kicad::Validation::Lenient}));
     CHECK((fileNames(directory.path()) == std::vector<std::string>{"group.kicad_sym", "kept.kicad_sym"}));
-    CHECK((symbolOrder(*kicad::SymbolLibrary::read(directory.path() / "group.kicad_sym", lenient).transform([](const auto& r) { return kicad::SymbolLibrary{r.value}; })) ==
-           std::vector<std::string>{"B"}));
+    CHECK((symbolOrder(*kicad::SymbolLibrary::read(directory.path() / "group.kicad_sym", lenient).transform([](const auto& r) {
+               return kicad::SymbolLibrary{r.value};
+           })) == std::vector<std::string>{"B"}));
     CHECK(readFile(directory.path() / "group.kicad_sym").find("future_thing 1") != std::string::npos);
     // The refused removal left the member as it was, so it is saved as usual.
     const std::string keptAfter = readFile(directory.path() / "kept.kicad_sym");
@@ -661,7 +663,8 @@ TEST_CASE("symbol library directory: write refusals") {
                                             "\xff.kicad_sym"};
     for (const auto& bad : unusable) {
         kicad::SymbolLibraryDirectory model{*library};
-        REQUIRE_OK(model.transaction("Edit", [&](auto& m) { m.addMember(kicad::symbolLibraryDirectory::Member{bad, kicad::SymbolLibrary().content(), std::nullopt}); }));
+        REQUIRE_OK(model.transaction(
+            "Edit", [&](auto& m) { m.addMember(kicad::symbolLibraryDirectory::Member{bad, kicad::SymbolLibrary().content(), std::nullopt}); }));
         const auto written = model.write(directory.path());
         REQUIRE(!written);
         CHECK(written.error().code == ErrorCode::InvalidFileName);
@@ -679,7 +682,8 @@ TEST_CASE("symbol library directory: write refusals") {
         editMember(model, 0, [](auto& member) { member.library.symbols.clear(); });
         kicad::Symbol invalid;
         invalid.libraryId() = "bad:name";
-        REQUIRE_OK(model.transaction("Edit", [&](auto& m) { m.addMember(kicad::symbolLibraryDirectory::Member{"z.kicad_sym", kicad::SymbolLibrary().content(), std::nullopt}); }));
+        REQUIRE_OK(model.transaction(
+            "Edit", [&](auto& m) { m.addMember(kicad::symbolLibraryDirectory::Member{"z.kicad_sym", kicad::SymbolLibrary().content(), std::nullopt}); }));
         editMember(model, model.members().size() - 1, [&](auto& member) { member.library.symbols.emplace_back(invalid); });
         REQUIRE(!model.write(directory.path()).has_value());
         CHECK_EQ(readFile(directory.path() / "keep.kicad_sym"), keepBefore);
@@ -691,7 +695,8 @@ TEST_CASE("symbol library directory: write refusals") {
         writeFile(directory.path() / "future.kicad_sym", libraryText(sym("F"), "99999999"));
         kicad::SymbolLibraryDirectory model{*library};
         editMember(model, 0, [](auto& member) { member.library.symbols.clear(); });
-        REQUIRE_OK(model.transaction("Edit", [](auto& m) { m.addMember(kicad::symbolLibraryDirectory::Member{"future.kicad_sym", kicad::SymbolLibrary().content(), std::nullopt}); }));
+        REQUIRE_OK(model.transaction(
+            "Edit", [](auto& m) { m.addMember(kicad::symbolLibraryDirectory::Member{"future.kicad_sym", kicad::SymbolLibrary().content(), std::nullopt}); }));
         CHECK(model.write(directory.path()).error().code == ErrorCode::UnsupportedVersion);
         CHECK_EQ(readFile(directory.path() / "keep.kicad_sym"), keepBefore);
         REQUIRE_OK(model.write(directory.path(), kicad::WriteOptions{.allowVersionDowngrade = true}));

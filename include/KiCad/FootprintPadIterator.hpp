@@ -77,6 +77,7 @@ namespace kicad {
         /// An iterator at the first pad, for use with a range-for:
         /// `for (const auto& pad : board.pads())`.
         [[nodiscard]] FootprintPadIterator begin() const { return *this; }
+
         [[nodiscard]] FootprintPadIterator end() const { return {}; }
 
     private:

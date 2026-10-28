@@ -36,8 +36,8 @@
 #include "KiCad/Drawing.hpp"
 #include "KiCad/Environment.hpp"
 #include "KiCad/Footprint.hpp"
-#include "KiCad/Geometry/RigidTransform.hpp"
 #include "KiCad/Geometry/Box.hpp"
+#include "KiCad/Geometry/RigidTransform.hpp"
 #include "KiCad/Indirect.hpp"
 #include "KiCad/Item.hpp"
 
@@ -80,9 +80,7 @@ namespace kicad {
             /// The angle of a frame whose own x axis is reversed, to match a frame
             /// at `angle` reflected: reflecting turns R(a) into R(2θ - a) with y
             /// reversed, which is R(2θ + 180 - a) with x reversed.
-            [[nodiscard]] Angled mirroredAngle(const Angled& angle) const {
-                return Angled::degrees(2.0 * axisDegrees + 180.0 - angle.degrees()).normalised();
-            }
+            [[nodiscard]] Angled mirroredAngle(const Angled& angle) const { return Angled::degrees(2.0 * axisDegrees + 180.0 - angle.degrees()).normalised(); }
 
             [[nodiscard]] std::string layer(const std::string& name) const {
                 if (name.starts_with("F.")) {
@@ -224,7 +222,9 @@ namespace kicad {
             flip.layer(t.layer);
         }
 
-        void flipItem(board::TextBoxItem& t, const Flip& flip) { flipBox(t, flip); }
+        void flipItem(board::TextBoxItem& t, const Flip& flip) {
+            flipBox(t, flip);
+        }
 
         void flipItem(board::TableItem& t, const Flip& flip) {
             for (auto& cell : t.cells) {
@@ -254,7 +254,9 @@ namespace kicad {
             flip.layer(t.layer);
         }
 
-        void flipItem(board::GeneratedItem& g, const Flip& flip) { flip.layer(g.layer); }
+        void flipItem(board::GeneratedItem& g, const Flip& flip) {
+            flip.layer(g.layer);
+        }
 
         void flipItem(board::BarcodeItem& b, const Flip& flip) {
             if (b.at) {
@@ -266,9 +268,13 @@ namespace kicad {
             flip.layer(b.layer);
         }
 
-        void flipItem(board::GridItem& g, const Flip& flip) { flip.point(g.at); }
+        void flipItem(board::GridItem& g, const Flip& flip) {
+            flip.point(g.at);
+        }
 
-        void flipItem(board::DrillMapItem& d, const Flip& flip) { flip.layer(d.layer); }
+        void flipItem(board::DrillMapItem& d, const Flip& flip) {
+            flip.layer(d.layer);
+        }
 
         void flipItem(board::SegmentItem& s, const Flip& flip) {
             s.start = flip.point(s.start);
@@ -306,11 +312,17 @@ namespace kicad {
             flip.layer(t.layer);
         }
 
-        void flipItem(board::FootprintText& t, const Flip& flip) { flipItem(t.attributes, flip); }
+        void flipItem(board::FootprintText& t, const Flip& flip) {
+            flipItem(t.attributes, flip);
+        }
 
-        void flipItem(board::FootprintProperty& p, const Flip& flip) { flipItem(p.attributes, flip); }
+        void flipItem(board::FootprintProperty& p, const Flip& flip) {
+            flipItem(p.attributes, flip);
+        }
 
-        void flipItem(board::ExtrudedBody& b, const Flip& flip) { flip.layer(b.layer); }
+        void flipItem(board::ExtrudedBody& b, const Flip& flip) {
+            flip.layer(b.layer);
+        }
 
         void flipPrimitives(std::vector<board::PadPrimitive>& primitives, const Flip& flip) {
             for (auto& primitive : primitives) {
@@ -424,8 +436,9 @@ namespace kicad {
 
         /// The smallest box containing `a` and `b`.
         geometry::Box2d unite(const geometry::Box2d& a, const geometry::Box2d& b) {
-            return {Point2d{std::min(a.min().x(), b.min().x()), std::min(a.min().y(), b.min().y())},
-                    Point2d{std::max(a.max().x(), b.max().x()), std::max(a.max().y(), b.max().y())}};
+            return {
+                Point2d{std::min(a.min().x(), b.min().x()), std::min(a.min().y(), b.min().y())},
+                Point2d{std::max(a.max().x(), b.max().x()), std::max(a.max().y(), b.max().y())}};
         }
 
         /// The box around the parts of `item` this library can bound.

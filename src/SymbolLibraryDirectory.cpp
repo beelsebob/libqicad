@@ -562,8 +562,7 @@ namespace kicad {
         for (const auto& member : library.members()) {
             packed.version = std::max(packed.version, member.library.version);
             packed.leadingComments.insert(packed.leadingComments.end(), member.library.leadingComments.begin(), member.library.leadingComments.end());
-            packed.trailingComments.insert(packed.trailingComments.end(), member.library.trailingComments.begin(),
-                                             member.library.trailingComments.end());
+            packed.trailingComments.insert(packed.trailingComments.end(), member.library.trailingComments.begin(), member.library.trailingComments.end());
             for (const auto& entry : member.library.symbols) {
                 const auto* s = typedSymbol(entry);
                 if (s && s->extends() && !emitted.contains(*s->extends())) {

@@ -205,7 +205,9 @@ namespace {
         return corners.empty() ? std::string("(none)") : corners;
     }
 
-    std::string fmt(const kicad::NetName& n) { return fmt(n.name); }
+    std::string fmt(const kicad::NetName& n) {
+        return fmt(n.name);
+    }
 
     std::string fmt(const kicad::Margins& m) {
         return std::format("{} {} {} {}", fmt(m.left), fmt(m.top), fmt(m.right), fmt(m.bottom));

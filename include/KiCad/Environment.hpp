@@ -2,10 +2,10 @@
 // measured or drawn (fonts, the stylesheet, text variables, ...).
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <memory>
-#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>

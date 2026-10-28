@@ -7,10 +7,10 @@
 
 #include "KiCad/Board/Pad.hpp"
 #include "KiCad/Board/Setup.hpp"
-#include "KiCad/Nets.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
 #include "KiCad/Item.hpp"
+#include "KiCad/Nets.hpp"
 
 namespace kicad::board {
 

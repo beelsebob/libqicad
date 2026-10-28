@@ -131,7 +131,9 @@ namespace kicad {
 
         [[nodiscard]] std::optional<std::size_t> indexOfFailure(ItemId id) const { return indexIn(&symbolLibraryDirectory::Content::failures, id); }
 
-        [[nodiscard]] const symbolLibraryDirectory::MemberFailure* findFailure(ItemId id) const { return findIn(&symbolLibraryDirectory::Content::failures, id); }
+        [[nodiscard]] const symbolLibraryDirectory::MemberFailure* findFailure(ItemId id) const {
+            return findIn(&symbolLibraryDirectory::Content::failures, id);
+        }
 
         /// The identifier of each element of `removedMembers`, by index.
         [[nodiscard]] const std::vector<ItemId>& removedMemberIds() const { return idsOf(&symbolLibraryDirectory::Content::removedMembers); }
@@ -242,32 +244,55 @@ namespace kicad {
         [[nodiscard]] Result<bool> removeSymbol(std::string_view name);
 
         void setMembers(std::vector<symbolLibraryDirectory::Member> value) { set(&symbolLibraryDirectory::Content::members, std::move(value)); }
+
         void setFailures(std::vector<symbolLibraryDirectory::MemberFailure> value) { set(&symbolLibraryDirectory::Content::failures, std::move(value)); }
+
         void setRemovedMembers(std::vector<std::string> value) { set(&symbolLibraryDirectory::Content::removedMembers, std::move(value)); }
 
         /// Append to `members`, returning the new element's identifier.
         ItemId addMember(symbolLibraryDirectory::Member value) { return add(&symbolLibraryDirectory::Content::members, std::move(value)); }
+
         /// Insert into `members` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertMember(std::size_t index, symbolLibraryDirectory::Member value) { return insert(&symbolLibraryDirectory::Content::members, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertMember(std::size_t index, symbolLibraryDirectory::Member value) {
+            return insert(&symbolLibraryDirectory::Content::members, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeMember(ItemId id) { return remove(&symbolLibraryDirectory::Content::members, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
-        [[nodiscard]] Result<void> replaceMember(ItemId id, symbolLibraryDirectory::Member value) { return replace(&symbolLibraryDirectory::Content::members, id, std::move(value)); }
+        [[nodiscard]] Result<void> replaceMember(ItemId id, symbolLibraryDirectory::Member value) {
+            return replace(&symbolLibraryDirectory::Content::members, id, std::move(value));
+        }
 
         /// Append to `failures`, returning the new element's identifier.
         ItemId addFailure(symbolLibraryDirectory::MemberFailure value) { return add(&symbolLibraryDirectory::Content::failures, std::move(value)); }
+
         /// Insert into `failures` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertFailure(std::size_t index, symbolLibraryDirectory::MemberFailure value) { return insert(&symbolLibraryDirectory::Content::failures, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertFailure(std::size_t index, symbolLibraryDirectory::MemberFailure value) {
+            return insert(&symbolLibraryDirectory::Content::failures, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeFailure(ItemId id) { return remove(&symbolLibraryDirectory::Content::failures, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
-        [[nodiscard]] Result<void> replaceFailure(ItemId id, symbolLibraryDirectory::MemberFailure value) { return replace(&symbolLibraryDirectory::Content::failures, id, std::move(value)); }
+        [[nodiscard]] Result<void> replaceFailure(ItemId id, symbolLibraryDirectory::MemberFailure value) {
+            return replace(&symbolLibraryDirectory::Content::failures, id, std::move(value));
+        }
 
         /// Append to `removedMembers`, returning the new element's identifier.
         ItemId addRemovedMember(std::string value) { return add(&symbolLibraryDirectory::Content::removedMembers, std::move(value)); }
+
         /// Insert into `removedMembers` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertRemovedMember(std::size_t index, std::string value) { return insert(&symbolLibraryDirectory::Content::removedMembers, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertRemovedMember(std::size_t index, std::string value) {
+            return insert(&symbolLibraryDirectory::Content::removedMembers, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeRemovedMember(ItemId id) { return remove(&symbolLibraryDirectory::Content::removedMembers, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
-        [[nodiscard]] Result<void> replaceRemovedMember(ItemId id, std::string value) { return replace(&symbolLibraryDirectory::Content::removedMembers, id, std::move(value)); }
+        [[nodiscard]] Result<void> replaceRemovedMember(ItemId id, std::string value) {
+            return replace(&symbolLibraryDirectory::Content::removedMembers, id, std::move(value));
+        }
     };
 
     using SymbolLibraryDirectoryPtr = std::shared_ptr<SymbolLibraryDirectory>;

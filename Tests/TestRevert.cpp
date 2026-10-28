@@ -83,7 +83,9 @@ namespace {
 }  // namespace
 
 TEST_CASE("every document reports and reverts changes made through transactions") {
-    const auto removeFirstItem = [](const auto& d, auto& m) { return m.removeItem(d.itemIds().front()); };
+    const auto removeFirstItem = [](const auto& d, auto& m) {
+        return m.removeItem(d.itemIds().front());
+    };
     {
         FixtureCopy file("full.kicad_pcb");
         checkRoundTrip(value(kicad::Board::read(file.path())), removeFirstItem);
@@ -140,7 +142,8 @@ TEST_CASE("every document reports and reverts changes made through transactions"
     }
     {
         FixtureCopy directory("full.kicad_symdir");
-        checkRoundTrip(value(kicad::SymbolLibraryDirectory::read(directory.path())), [](const auto& d, auto& m) { return m.removeMember(d.memberIds().front()); });
+        checkRoundTrip(value(kicad::SymbolLibraryDirectory::read(directory.path())),
+                       [](const auto& d, auto& m) { return m.removeMember(d.memberIds().front()); });
     }
     {
         FixtureCopy directory("full.kicad_blocks");

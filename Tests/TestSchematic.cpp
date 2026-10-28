@@ -964,7 +964,10 @@ TEST_CASE("schematic: hierarchy reads sheet files") {
     kicad::schematic::SheetInstance rootPage;
     rootPage.path = "/";
     rootPage.page = "1";
-    REQUIRE_OK(root.transaction("pages", [&](auto& m) { m.addSheetInstance(rootPage); return kicad::Result<void>{}; }));
+    REQUIRE_OK(root.transaction("pages", [&](auto& m) {
+        m.addSheetInstance(rootPage);
+        return kicad::Result<void>{};
+    }));
 
     kicad::Environment environment;
     environment.projectPath = directory / "demo.kicad_pro";
@@ -1084,8 +1087,9 @@ TEST_CASE("schematic: nets of the whole hierarchy") {
     }));
     REQUIRE_OK(sub.write(directory / "a.kicad_sch"));
 
-    auto root = schematicWith({sheetNamed("a1", "A", "a.kicad_sch", "/r", "2"), sheetNamed("a2", "B", "a.kicad_sch", "/r", "3"),
-                               sheetNamed("mm", "M", "missing.kicad_sch", "/r", "4")});
+    auto root = schematicWith(
+        {sheetNamed("a1", "A", "a.kicad_sch", "/r", "2"), sheetNamed("a2", "B", "a.kicad_sch", "/r", "3"),
+         sheetNamed("mm", "M", "missing.kicad_sch", "/r", "4")});
     REQUIRE_OK(root.transaction("Edit", [](auto& m) {
         m.addItem(label(TextKind::Label, "SDA"));
         m.addItem(label(TextKind::GlobalLabel, "VBUS"));
@@ -1108,8 +1112,9 @@ TEST_CASE("schematic: visiting each sheet") {
     REQUIRE_OK(schematicWith({}).write(directory / "c.kicad_sch"));
     REQUIRE_OK(schematicWith({}).write(directory / "b.kicad_sch"));
     REQUIRE_OK(schematicWith({sheetNamed("c1", "C", "c.kicad_sch", "/r/a1", "3")}).write(directory / "a.kicad_sch"));
-    auto root = schematicWith({sheetNamed("a1", "A", "a.kicad_sch", "/r", "2"), sheetNamed("mm", "M", "missing.kicad_sch", "/r", "4"),
-                               sheetNamed("b1", "B", "b.kicad_sch", "/r", "5")});
+    auto root = schematicWith(
+        {sheetNamed("a1", "A", "a.kicad_sch", "/r", "2"), sheetNamed("mm", "M", "missing.kicad_sch", "/r", "4"),
+         sheetNamed("b1", "B", "b.kicad_sch", "/r", "5")});
     kicad::Environment environment;
     environment.projectPath = directory / "demo.kicad_pro";
 
@@ -1136,9 +1141,8 @@ TEST_CASE("schematic: visiting each sheet") {
         root.forEachSheet(
             environment, [&](const kicad::Schematic&, const kicad::SchematicSheet& sheet) { visited.push_back(sheet.name.value_or("/")); },
             [&](const std::string& parentPath, const kicad::Error&) { visited.push_back("error under " + parentPath); }, order);
-        const std::vector<std::string> expected = order == kicad::SheetOrder::DepthFirst
-                                                      ? std::vector<std::string>{"/", "A", "C", "error under /r", "B"}
-                                                      : std::vector<std::string>{"/", "A", "error under /r", "B", "C"};
+        const std::vector<std::string> expected = order == kicad::SheetOrder::DepthFirst ? std::vector<std::string>{"/", "A", "C", "error under /r", "B"}
+                                                                                         : std::vector<std::string>{"/", "A", "error under /r", "B", "C"};
         CHECK((visited == expected));
     }
 

@@ -238,7 +238,8 @@ namespace kicad {
         [[nodiscard]] std::vector<NetName> nets(const Environment& environment) const;
 
         /// The items whose type is one of `types`, in document order.
-        [[nodiscard]] ItemIterator<schematic::Item, schematic::Item, itemFilter::OfTypes<schematic::Item>> items(const std::vector<schematic::ItemType>& types) const {
+        [[nodiscard]] ItemIterator<schematic::Item, schematic::Item, itemFilter::OfTypes<schematic::Item>> items(
+            const std::vector<schematic::ItemType>& types) const {
             return itemsOfTypes(content().items, types);
         }
 
@@ -250,7 +251,8 @@ namespace kicad {
 
         /// The items of type `type`, in document order.
         template <schematic::ItemType type>
-        [[nodiscard]] ItemIterator<schematic::Item, schematic::ItemOfType<type>, itemFilter::OfType<schematic::Item, static_cast<std::size_t>(type)>> items() const {
+        [[nodiscard]] ItemIterator<schematic::Item, schematic::ItemOfType<type>, itemFilter::OfType<schematic::Item, static_cast<std::size_t>(type)>> items()
+            const {
             return {content().items, {}};
         }
 
@@ -368,17 +370,29 @@ namespace kicad {
         using MutableBase::MutableBase;
 
         void setVersion(std::int64_t value) { set(&schematic::Content::version, std::move(value)); }
+
         void setGenerator(std::optional<Generator> value) { set(&schematic::Content::generator, std::move(value)); }
+
         void setRootSheetId(std::optional<Uuid> value) { set(&schematic::Content::rootSheetId, std::move(value)); }
+
         void setPageSetup(std::optional<PageSetup> value) { set(&schematic::Content::pageSetup, std::move(value)); }
+
         void setTitleBlock(std::optional<TitleBlock> value) { set(&schematic::Content::titleBlock, std::move(value)); }
+
         void setLibrarySymbols(std::vector<schematic::LibraryEntry> value) { set(&schematic::Content::librarySymbols, std::move(value)); }
+
         void setItems(std::vector<schematic::Item> value) { set(&schematic::Content::items, std::move(value)); }
+
         void setSheetInstances(std::vector<schematic::SheetInstance> value) { set(&schematic::Content::sheetInstances, std::move(value)); }
+
         void setEmbeddedFonts(std::optional<bool> value) { set(&schematic::Content::embeddedFonts, std::move(value)); }
+
         void setEmbeddedFiles(std::vector<EmbeddedFileEntry> value) { set(&schematic::Content::embeddedFiles, std::move(value)); }
+
         void _setLegacy(schematic::Legacy value) { set(&schematic::Content::_legacy, std::move(value)); }
+
         void setLeadingComments(std::vector<Comment> value) { set(&schematic::Content::leadingComments, std::move(value)); }
+
         void setTrailingComments(std::vector<Comment> value) { set(&schematic::Content::trailingComments, std::move(value)); }
 
         /// Place `symbol` on this sheet at `position`, returning the placed symbol.
@@ -393,59 +407,102 @@ namespace kicad {
         /// common unit 0, body style 1.  A `unit` of 0 places unit 1 (the
         /// library's own convention).  No `instances` are written, as the
         /// schematic does not know its project's name.
-        const schematic::SymbolInstanceItem& placeSymbol(const Symbol& symbol, geometry::RigidTransform position, std::string reference, std::uint32_t unit = 0);
+        const schematic::SymbolInstanceItem& placeSymbol(const Symbol& symbol, geometry::RigidTransform position, std::string reference,
+                                                         std::uint32_t unit = 0);
 
         /// Append to `librarySymbols`, returning the new element's identifier.
         ItemId addLibrarySymbol(schematic::LibraryEntry value) { return add(&schematic::Content::librarySymbols, std::move(value)); }
+
         /// Insert into `librarySymbols` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertLibrarySymbol(std::size_t index, schematic::LibraryEntry value) { return insert(&schematic::Content::librarySymbols, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertLibrarySymbol(std::size_t index, schematic::LibraryEntry value) {
+            return insert(&schematic::Content::librarySymbols, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeLibrarySymbol(ItemId id) { return remove(&schematic::Content::librarySymbols, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
-        [[nodiscard]] Result<void> replaceLibrarySymbol(ItemId id, schematic::LibraryEntry value) { return replace(&schematic::Content::librarySymbols, id, std::move(value)); }
+        [[nodiscard]] Result<void> replaceLibrarySymbol(ItemId id, schematic::LibraryEntry value) {
+            return replace(&schematic::Content::librarySymbols, id, std::move(value));
+        }
 
         /// Append to `items`, returning the new element's identifier.
         ItemId addItem(schematic::Item value) { return add(&schematic::Content::items, std::move(value)); }
+
         /// Insert into `items` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertItem(std::size_t index, schematic::Item value) { return insert(&schematic::Content::items, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertItem(std::size_t index, schematic::Item value) {
+            return insert(&schematic::Content::items, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeItem(ItemId id) { return remove(&schematic::Content::items, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
         [[nodiscard]] Result<void> replaceItem(ItemId id, schematic::Item value) { return replace(&schematic::Content::items, id, std::move(value)); }
+
         /// As removeItem(ItemId), finding the element by its own UUID.
         [[nodiscard]] Result<void> removeItem(const Uuid& uuid) { return remove(&schematic::Content::items, uuid); }
+
         /// As replaceItem(ItemId, ...), finding the element by its own UUID.
         [[nodiscard]] Result<void> replaceItem(const Uuid& uuid, schematic::Item value) { return replace(&schematic::Content::items, uuid, std::move(value)); }
 
         /// Append to `sheetInstances`, returning the new element's identifier.
         ItemId addSheetInstance(schematic::SheetInstance value) { return add(&schematic::Content::sheetInstances, std::move(value)); }
+
         /// Insert into `sheetInstances` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertSheetInstance(std::size_t index, schematic::SheetInstance value) { return insert(&schematic::Content::sheetInstances, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertSheetInstance(std::size_t index, schematic::SheetInstance value) {
+            return insert(&schematic::Content::sheetInstances, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeSheetInstance(ItemId id) { return remove(&schematic::Content::sheetInstances, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
-        [[nodiscard]] Result<void> replaceSheetInstance(ItemId id, schematic::SheetInstance value) { return replace(&schematic::Content::sheetInstances, id, std::move(value)); }
+        [[nodiscard]] Result<void> replaceSheetInstance(ItemId id, schematic::SheetInstance value) {
+            return replace(&schematic::Content::sheetInstances, id, std::move(value));
+        }
 
         /// Append to `embeddedFiles`, returning the new element's identifier.
         ItemId addEmbeddedFile(EmbeddedFileEntry value) { return add(&schematic::Content::embeddedFiles, std::move(value)); }
+
         /// Insert into `embeddedFiles` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertEmbeddedFile(std::size_t index, EmbeddedFileEntry value) { return insert(&schematic::Content::embeddedFiles, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertEmbeddedFile(std::size_t index, EmbeddedFileEntry value) {
+            return insert(&schematic::Content::embeddedFiles, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeEmbeddedFile(ItemId id) { return remove(&schematic::Content::embeddedFiles, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
-        [[nodiscard]] Result<void> replaceEmbeddedFile(ItemId id, EmbeddedFileEntry value) { return replace(&schematic::Content::embeddedFiles, id, std::move(value)); }
+        [[nodiscard]] Result<void> replaceEmbeddedFile(ItemId id, EmbeddedFileEntry value) {
+            return replace(&schematic::Content::embeddedFiles, id, std::move(value));
+        }
 
         /// Append to `leadingComments`, returning the new element's identifier.
         ItemId addLeadingComment(Comment value) { return add(&schematic::Content::leadingComments, std::move(value)); }
+
         /// Insert into `leadingComments` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertLeadingComment(std::size_t index, Comment value) { return insert(&schematic::Content::leadingComments, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertLeadingComment(std::size_t index, Comment value) {
+            return insert(&schematic::Content::leadingComments, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeLeadingComment(ItemId id) { return remove(&schematic::Content::leadingComments, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
-        [[nodiscard]] Result<void> replaceLeadingComment(ItemId id, Comment value) { return replace(&schematic::Content::leadingComments, id, std::move(value)); }
+        [[nodiscard]] Result<void> replaceLeadingComment(ItemId id, Comment value) {
+            return replace(&schematic::Content::leadingComments, id, std::move(value));
+        }
 
         /// Append to `trailingComments`, returning the new element's identifier.
         ItemId addTrailingComment(Comment value) { return add(&schematic::Content::trailingComments, std::move(value)); }
+
         /// Insert into `trailingComments` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertTrailingComment(std::size_t index, Comment value) { return insert(&schematic::Content::trailingComments, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertTrailingComment(std::size_t index, Comment value) {
+            return insert(&schematic::Content::trailingComments, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeTrailingComment(ItemId id) { return remove(&schematic::Content::trailingComments, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
-        [[nodiscard]] Result<void> replaceTrailingComment(ItemId id, Comment value) { return replace(&schematic::Content::trailingComments, id, std::move(value)); }
+        [[nodiscard]] Result<void> replaceTrailingComment(ItemId id, Comment value) {
+            return replace(&schematic::Content::trailingComments, id, std::move(value));
+        }
     };
 
     using SchematicPtr = std::shared_ptr<Schematic>;

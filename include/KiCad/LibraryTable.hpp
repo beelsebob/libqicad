@@ -158,14 +158,21 @@ namespace kicad {
         using MutableBase::MutableBase;
 
         void setKind(libraryTable::Kind value) { set(&libraryTable::Content::kind, std::move(value)); }
+
         void setVersion(std::optional<std::int64_t> value) { set(&libraryTable::Content::version, std::move(value)); }
+
         void setRows(std::vector<libraryTable::Row> value) { set(&libraryTable::Content::rows, std::move(value)); }
 
         /// Append to `rows`, returning the new element's identifier.
         ItemId addRow(libraryTable::Row value) { return add(&libraryTable::Content::rows, std::move(value)); }
+
         /// Insert into `rows` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertRow(std::size_t index, libraryTable::Row value) { return insert(&libraryTable::Content::rows, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertRow(std::size_t index, libraryTable::Row value) {
+            return insert(&libraryTable::Content::rows, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeRow(ItemId id) { return remove(&libraryTable::Content::rows, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
         [[nodiscard]] Result<void> replaceRow(ItemId id, libraryTable::Row value) { return replace(&libraryTable::Content::rows, id, std::move(value)); }
     };

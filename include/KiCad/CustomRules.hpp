@@ -28,11 +28,11 @@
 #include <vector>
 
 #include "KiCad/Common.hpp"
-#include "KiCad/Document.hpp"
 #include "KiCad/CustomRules/Constraint.hpp"
 #include "KiCad/CustomRules/Expressions.hpp"
 #include "KiCad/CustomRules/Item.hpp"
 #include "KiCad/CustomRules/Versions.hpp"
+#include "KiCad/Document.hpp"
 #include "KiCad/Unrecognized.hpp"
 
 namespace kicad {
@@ -150,33 +150,55 @@ namespace kicad {
         using MutableBase::MutableBase;
 
         void setVersion(std::int64_t value) { set(&customRules::Content::version, std::move(value)); }
+
         void setItems(std::vector<customRules::Item> value) { set(&customRules::Content::items, std::move(value)); }
+
         void setLeadingComments(std::vector<Comment> value) { set(&customRules::Content::leadingComments, std::move(value)); }
+
         void setTrailingComments(std::vector<Comment> value) { set(&customRules::Content::trailingComments, std::move(value)); }
 
         /// Append to `items`, returning the new element's identifier.
         ItemId addItem(customRules::Item value) { return add(&customRules::Content::items, std::move(value)); }
+
         /// Insert into `items` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertItem(std::size_t index, customRules::Item value) { return insert(&customRules::Content::items, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertItem(std::size_t index, customRules::Item value) {
+            return insert(&customRules::Content::items, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeItem(ItemId id) { return remove(&customRules::Content::items, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
         [[nodiscard]] Result<void> replaceItem(ItemId id, customRules::Item value) { return replace(&customRules::Content::items, id, std::move(value)); }
 
         /// Append to `leadingComments`, returning the new element's identifier.
         ItemId addLeadingComment(Comment value) { return add(&customRules::Content::leadingComments, std::move(value)); }
+
         /// Insert into `leadingComments` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertLeadingComment(std::size_t index, Comment value) { return insert(&customRules::Content::leadingComments, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertLeadingComment(std::size_t index, Comment value) {
+            return insert(&customRules::Content::leadingComments, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeLeadingComment(ItemId id) { return remove(&customRules::Content::leadingComments, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
-        [[nodiscard]] Result<void> replaceLeadingComment(ItemId id, Comment value) { return replace(&customRules::Content::leadingComments, id, std::move(value)); }
+        [[nodiscard]] Result<void> replaceLeadingComment(ItemId id, Comment value) {
+            return replace(&customRules::Content::leadingComments, id, std::move(value));
+        }
 
         /// Append to `trailingComments`, returning the new element's identifier.
         ItemId addTrailingComment(Comment value) { return add(&customRules::Content::trailingComments, std::move(value)); }
+
         /// Insert into `trailingComments` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertTrailingComment(std::size_t index, Comment value) { return insert(&customRules::Content::trailingComments, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertTrailingComment(std::size_t index, Comment value) {
+            return insert(&customRules::Content::trailingComments, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeTrailingComment(ItemId id) { return remove(&customRules::Content::trailingComments, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
-        [[nodiscard]] Result<void> replaceTrailingComment(ItemId id, Comment value) { return replace(&customRules::Content::trailingComments, id, std::move(value)); }
+        [[nodiscard]] Result<void> replaceTrailingComment(ItemId id, Comment value) {
+            return replace(&customRules::Content::trailingComments, id, std::move(value));
+        }
     };
 
     using CustomRulesPtr = std::shared_ptr<CustomRules>;

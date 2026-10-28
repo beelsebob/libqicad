@@ -1,7 +1,7 @@
 // Reading, writing and round-tripping .kicad_pro documents.
-#include <regex>
 #include <fstream>
 #include <iterator>
+#include <regex>
 #include <set>
 #include <string>
 #include <variant>

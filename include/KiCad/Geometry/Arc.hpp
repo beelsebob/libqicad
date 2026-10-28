@@ -81,9 +81,7 @@ namespace kicad::geometry {
 
         /// The arc as an EllipseArc, its radii both `radius`, its rotation
         /// zero, and its parameters the arc's directions.
-        [[nodiscard]] constexpr EllipseArc<T> ellipseArc() const noexcept {
-            return {center, Vector<2, T>(radius), Angle<T>::degrees(T{}), start, sweep};
-        }
+        [[nodiscard]] constexpr EllipseArc<T> ellipseArc() const noexcept { return {center, Vector<2, T>(radius), Angle<T>::degrees(T{}), start, sweep}; }
 
         /// The elliptical arc this arc becomes when moved by `matrix` (see
         /// Transform.hpp), as EllipseArc::transform() leaves it.  An arc stays

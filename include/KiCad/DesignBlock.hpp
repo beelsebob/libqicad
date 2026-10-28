@@ -22,9 +22,9 @@
 
 #include "KiCad/Board.hpp"
 #include "KiCad/Common.hpp"
-#include "KiCad/Document.hpp"
 #include "KiCad/DesignBlock/Metadata.hpp"
 #include "KiCad/DesignBlock/Reading.hpp"
+#include "KiCad/Document.hpp"
 #include "KiCad/Schematic.hpp"
 
 namespace kicad {
@@ -165,7 +165,9 @@ namespace kicad {
         using MutableBase::MutableBase;
 
         void setMetadata(designBlock::Metadata value) { set(&designBlock::Content::metadata, std::move(value)); }
+
         void setSchematic(std::optional<schematic::Content> value) { set(&designBlock::Content::schematic, std::move(value)); }
+
         void setBoard(std::optional<board::Content> value) { set(&designBlock::Content::board, std::move(value)); }
     };
 

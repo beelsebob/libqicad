@@ -130,7 +130,8 @@ namespace kicad {
         : Document(project::Content{
               .metadata = Metadata{.version = project::versions::current, .filename = std::nullopt, .extra = Json::object()},
               .textVariables = StringMap{},
-              .netSettings = project::NetSettings{.metadata = Metadata{.version = project::versions::netSettings, .filename = std::nullopt, .extra = Json::object()}}}) {}
+              .netSettings =
+                  project::NetSettings{.metadata = Metadata{.version = project::versions::netSettings, .filename = std::nullopt, .extra = Json::object()}}}) {}
 
     void Project::setPath(std::optional<std::filesystem::path> path) {
         _path = path ? std::optional(std::filesystem::absolute(*path).lexically_normal()) : std::nullopt;
@@ -147,7 +148,8 @@ namespace kicad {
     }
 
     Footprint::Footprint(std::string name)
-        : Document(board::FootprintContent{.libraryId = std::move(name), .version = board::footprintVersions::current, .generator = Generator::currentLibKiCadRw}) {}
+        : Document(
+              board::FootprintContent{.libraryId = std::move(name), .version = board::footprintVersions::current, .generator = Generator::currentLibKiCadRw}) {}
 
     Board::Board() : Document(board::Content{.generator = Generator::currentLibKiCadRw}) {}
 

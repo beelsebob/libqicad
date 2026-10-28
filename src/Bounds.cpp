@@ -6,8 +6,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <initializer_list>
-#include <numbers>
 #include <map>
+#include <numbers>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -131,7 +131,9 @@ namespace kicad {
         /// `box` widened by `margin` on every side, measured in its own frame
         /// (the same as after placing it, when its matrix neither scales nor
         /// shears).
-        OrientedBox2d widened(const OrientedBox2d& box, double margin) { return {widened(box.box, margin), box.matrix}; }
+        OrientedBox2d widened(const OrientedBox2d& box, double margin) {
+            return {widened(box.box, margin), box.matrix};
+        }
 
         /// The axis-aligned box around `box`, or its error.
         Result<Box2d> aligned(const Result<OrientedBox2d>& box) {
@@ -171,7 +173,9 @@ namespace kicad {
             const double cc = c.x() * c.x() + c.y() * c.y();
             const Point2d center = start + Vector2d{(c.y() * bb - b.y() * cc) / d, (b.x() * cc - c.x() * bb) / d};
             const double radius = (start - center).magnitude();
-            const auto angleOf = [&](const Point2d& p) { return std::atan2(p.y() - center.y(), p.x() - center.x()); };
+            const auto angleOf = [&](const Point2d& p) {
+                return std::atan2(p.y() - center.y(), p.x() - center.x());
+            };
             const double a0 = angleOf(start);
             const double sweep = normalised(angleOf(end) - a0);
             const bool increasing = normalised(angleOf(mid) - a0) <= sweep;
@@ -205,7 +209,6 @@ namespace kicad {
             }
             return out;
         }
-
 
         /// An image of `bytes` centred on `center`, scaled by `scale`.
         Result<Box2d> imageBox(std::span<const unsigned char> bytes, const Point2d& center, double scale) {
@@ -326,7 +329,7 @@ namespace kicad {
             for (std::int64_t copy = 0; copy < copies(item); ++copy) {
                 const Point2d position = item.text.placement.position;
                 placed.placement.position = worksheet::resolveCoordinate(worksheet::Coordinate{position.x(), position.y(), item.anchor}, setup, page, copy,
-                                                              item.incrementX.value_or(0.0), item.incrementY.value_or(0.0));
+                                                                         item.incrementX.value_or(0.0), item.incrementY.value_or(0.0));
                 if (copy > 0 && !onUsablePage(placed.placement.position, setup, page)) {
                     continue;
                 }
@@ -384,7 +387,9 @@ namespace kicad {
             if (std::abs((point - center).magnitude() - radius) > reach) {
                 return false;
             }
-            const auto angleOf = [&](const Point2d& p) { return std::atan2(p.y() - center.y(), p.x() - center.x()); };
+            const auto angleOf = [&](const Point2d& p) {
+                return std::atan2(p.y() - center.y(), p.x() - center.x());
+            };
             const double a0 = angleOf(start);
             const double sweep = normalised(angleOf(end) - a0);
             const bool increasing = normalised(angleOf(mid) - a0) <= sweep;
@@ -454,7 +459,9 @@ namespace kicad {
         double distanceToCurve(const Point2d& point, At at, double from, double to) {
             constexpr int samples = 64;
             const double step = (to - from) / samples;
-            const auto distance = [&](double t) { return (at(t) - point).magnitude(); };
+            const auto distance = [&](double t) {
+                return (at(t) - point).magnitude();
+            };
             int nearest = 0;
             for (int i = 1; i <= samples; ++i) {
                 if (distance(from + i * step) < distance(from + nearest * step)) {
@@ -500,7 +507,9 @@ namespace kicad {
         /// and `end` as `side`, or on that line: the part of a filled arc its
         /// chord closes off.
         bool besideChord(const Point2d& point, const Point2d& start, const Point2d& end, const Point2d& side) {
-            const auto cross = [&](const Point2d& p) { return (end - start).x() * (p - start).y() - (end - start).y() * (p - start).x(); };
+            const auto cross = [&](const Point2d& p) {
+                return (end - start).x() * (p - start).y() - (end - start).y() * (p - start).x();
+            };
             return cross(point) * cross(side) >= 0.0;
         }
 
@@ -599,9 +608,8 @@ namespace kicad {
                         const Point2d low = s.min();
                         const Point2d high = s.max();
                         const Point2d corners[] = {low, {high.x(), low.y()}, high, {low.x(), high.y()}};
-                        return (filled && s.contains(point)) || std::ranges::any_of(std::views::iota(0, 4), [&](int i) {
-                                   return nearSegment(point, corners[i], corners[(i + 1) % 4], reach);
-                               });
+                        return (filled && s.contains(point)) ||
+                               std::ranges::any_of(std::views::iota(0, 4), [&](int i) { return nearSegment(point, corners[i], corners[(i + 1) % 4], reach); });
                     } else if constexpr (std::is_same_v<T, geometry::RoundBox2d>) {
                         return (filled && s.contains(point)) || nearEdges(point, s.brep(), reach);
                     } else if constexpr (std::is_same_v<T, geometry::Bezier2d>) {
@@ -685,10 +693,11 @@ namespace kicad {
                     return geometry::RoundBox2d{box, smaller / 2.0}.contains(p);
                 case board::PadShape::Trapezoid: {
                     const Vector2d d = pad.rectangleDelta / 2.0;
-                    const auto outline = closedOutline({{-half.x() - d.y(), -half.y() - d.x()},
-                                                        {half.x() + d.y(), -half.y() + d.x()},
-                                                        {half.x() - d.y(), half.y() - d.x()},
-                                                        {-half.x() + d.y(), half.y() + d.x()}});
+                    const auto outline = closedOutline(
+                        {{-half.x() - d.y(), -half.y() - d.x()},
+                         {half.x() + d.y(), -half.y() + d.x()},
+                         {half.x() - d.y(), half.y() - d.x()},
+                         {-half.x() + d.y(), half.y() + d.x()}});
                     return insideEdges(p, outline) || nearEdges(p, outline, 0.0, true);
                 }
                 case board::PadShape::Custom:
@@ -715,27 +724,29 @@ namespace kicad {
 
         /// The outline a pad shapes itself with.
         PadOutline padOutline(const board::Pad& pad) {
-            return {pad.shape,
-                    pad.size.value_or(Vector2d{}),
-                    Point2d{},
-                    pad.roundrectRratio.value_or(0.0),
-                    pad.chamferRatio.value_or(0.0),
-                    pad.chamfer.value_or(board::ChamferCorners{}),
-                    pad.rectangleDelta.value_or(Vector2d{}),
-                    &pad.primitives};
+            return {
+                pad.shape,
+                pad.size.value_or(Vector2d{}),
+                Point2d{},
+                pad.roundrectRratio.value_or(0.0),
+                pad.chamferRatio.value_or(0.0),
+                pad.chamfer.value_or(board::ChamferCorners{}),
+                pad.rectangleDelta.value_or(Vector2d{}),
+                &pad.primitives};
         }
 
         /// The outline a padstack layer shapes itself with, taking each member
         /// it leaves out from the pad's own outline `own`.
         PadOutline layerOutline(const board::PadstackLayer& layer, const PadOutline& own) {
-            return {layer.shape.value_or(own.shape),
-                    layer.size.value_or(own.size),
-                    layer.offset.value_or(Point2d{}),
-                    layer.roundrectRratio.value_or(own.roundrectRratio),
-                    layer.chamferRatio.value_or(own.chamferRatio),
-                    layer.chamfer.value_or(own.chamfer),
-                    layer.rectangleDelta.value_or(own.rectangleDelta),
-                    &layer.primitives};
+            return {
+                layer.shape.value_or(own.shape),
+                layer.size.value_or(own.size),
+                layer.offset.value_or(Point2d{}),
+                layer.roundrectRratio.value_or(own.roundrectRratio),
+                layer.chamferRatio.value_or(own.chamferRatio),
+                layer.chamfer.value_or(own.chamfer),
+                layer.rectangleDelta.value_or(own.rectangleDelta),
+                &layer.primitives};
         }
 
         /// The box, in the pad's own frame, around every point onPad() finds
@@ -786,7 +797,9 @@ namespace kicad {
         return text.polygons(environment.fontPaths, environment.useSystemFonts);
     }
 
-    Result<Box2d> board::TextBoxItem::boundingBox(const Environment&) const { return widened(frameBox(*this), border.value_or(true) ? halfWidth(stroke) : 0.0); }
+    Result<Box2d> board::TextBoxItem::boundingBox(const Environment&) const {
+        return widened(frameBox(*this), border.value_or(true) ? halfWidth(stroke) : 0.0);
+    }
 
     Result<std::vector<geometry::Polygon2d>> board::TextBoxItem::polygons(const Environment& environment) const {
         // The frame in the text's own axes: its corners turned back about the placement.
@@ -802,13 +815,17 @@ namespace kicad {
         return framedText(text, frame.box(), text.placement, margins).polygons(environment.fontPaths, environment.useSystemFonts);
     }
 
-    Result<Box2d> board::TableCell::boundingBox(const Environment&) const { return frameBox(*this); }
+    Result<Box2d> board::TableCell::boundingBox(const Environment&) const {
+        return frameBox(*this);
+    }
 
     Result<Box2d> board::TableItem::boundingBox(const Environment& environment) const {
         return tableBox(*this, environment);
     }
 
-    Result<Box2d> board::ImageItem::boundingBox(const Environment&) const { return imageBox(data, at.value_or(Point2d{}), scale.value_or(1.0)); }
+    Result<Box2d> board::ImageItem::boundingBox(const Environment&) const {
+        return imageBox(data, at.value_or(Point2d{}), scale.value_or(1.0));
+    }
 
     Result<Box2d> board::TargetItem::boundingBox(const Environment&) const {
         return widened(square(at.value_or(Point2d{}), size.value_or(0.0)), std::max(width.value_or(0.0), 0.0) / 2.0);
@@ -900,9 +917,13 @@ namespace kicad {
         return widened(bounds.box(), std::max(width.value_or(0.0), 0.0) / 2.0);
     }
 
-    Result<Box2d> board::ViaItem::boundingBox(const Environment&) const { return square(at, size.value_or(0.0)); }
+    Result<Box2d> board::ViaItem::boundingBox(const Environment&) const {
+        return square(at, size.value_or(0.0));
+    }
 
-    Result<Box2d> board::ReferencePointItem::boundingBox(const Environment&) const { return square(at, size.value_or(0.0)); }
+    Result<Box2d> board::ReferencePointItem::boundingBox(const Environment&) const {
+        return square(at, size.value_or(0.0));
+    }
 
     Result<Box2d> board::ZoneItem::boundingBox(const Environment&) const {
         Bounds bounds;
@@ -964,8 +985,7 @@ namespace kicad {
         }
         Matrix3x3d matrix = Matrix3x3d::identity();
         if (transform) {
-            matrix = geometry::translationMatrix(transform->translate) * geometry::rotationMatrix(transform->rotate) *
-                     geometry::scaleMatrix(transform->scale);
+            matrix = geometry::translationMatrix(transform->translate) * geometry::rotationMatrix(transform->rotate) * geometry::scaleMatrix(transform->scale);
         }
         if (local.empty()) {
             const Point2d at = geometry::transformPoint(matrix, Point2d{});
@@ -989,7 +1009,9 @@ namespace kicad {
         return text.polygons(environment.fontPaths, environment.useSystemFonts);
     }
 
-    Result<Box2d> schematic::TextBoxItem::boundingBox(const Environment&) const { return widened(placedBox(text.placement, size), halfWidth(stroke)).boundingBox(); }
+    Result<Box2d> schematic::TextBoxItem::boundingBox(const Environment&) const {
+        return widened(placedBox(text.placement, size), halfWidth(stroke)).boundingBox();
+    }
 
     Result<std::vector<geometry::Polygon2d>> schematic::TextBoxItem::polygons(const Environment& environment) const {
         return framedText(text, Box2d{{}, size}, text.placement, margins).polygons(environment.fontPaths, environment.useSystemFonts);
@@ -1001,7 +1023,9 @@ namespace kicad {
         return widened(bounds.box(), halfWidth(stroke));
     }
 
-    Result<Box2d> schematic::JunctionItem::boundingBox(const Environment&) const { return square(at.position, std::max(diameter.value_or(0.0), 0.0)); }
+    Result<Box2d> schematic::JunctionItem::boundingBox(const Environment&) const {
+        return square(at.position, std::max(diameter.value_or(0.0), 0.0));
+    }
 
     Result<Box2d> schematic::NoConnectItem::boundingBox(const Environment& environment) const {
         Bounds local;
@@ -1028,7 +1052,9 @@ namespace kicad {
         return local->transformed(at.matrix()).boundingBox();
     }
 
-    Result<Box2d> schematic::RuleAreaItem::boundingBox(const Environment& environment) const { return boundary.boundingBox(environment); }
+    Result<Box2d> schematic::RuleAreaItem::boundingBox(const Environment& environment) const {
+        return boundary.boundingBox(environment);
+    }
 
     Result<Box2d> schematic::SheetPin::boundingBox(const Environment& environment) const {
         Bounds bounds;
@@ -1048,9 +1074,13 @@ namespace kicad {
         return bounds.box();
     }
 
-    Result<Box2d> schematic::SheetItem::boundingBox(const Environment&) const { return widened(placedBox(at, size), halfWidth(stroke)).boundingBox(); }
+    Result<Box2d> schematic::SheetItem::boundingBox(const Environment&) const {
+        return widened(placedBox(at, size), halfWidth(stroke)).boundingBox();
+    }
 
-    Result<Box2d> schematic::TableCell::boundingBox(const Environment&) const { return placedBox(text.placement, size).boundingBox(); }
+    Result<Box2d> schematic::TableCell::boundingBox(const Environment&) const {
+        return placedBox(text.placement, size).boundingBox();
+    }
 
     Result<Box2d> schematic::TableItem::boundingBox(const Environment& environment) const {
         return tableBox(*this, environment);
@@ -1095,7 +1125,9 @@ namespace kicad {
         });
     }
 
-    bool board::ImageItem::hitTest(const Environment& environment, const Point2d& point) const { return inBoundingBox(*this, environment, point); }
+    bool board::ImageItem::hitTest(const Environment& environment, const Point2d& point) const {
+        return inBoundingBox(*this, environment, point);
+    }
 
     bool board::TargetItem::hitTest(const Environment&, const Point2d& point) const {
         // The format names the target's shape but does not draw it; this
@@ -1151,10 +1183,13 @@ namespace kicad {
         return (point - at).magnitude() <= std::max(size.value_or(0.0), 0.0) / 2.0;
     }
 
-    bool board::ReferencePointItem::hitTest(const Environment& environment, const Point2d& point) const { return inBoundingBox(*this, environment, point); }
+    bool board::ReferencePointItem::hitTest(const Environment& environment, const Point2d& point) const {
+        return inBoundingBox(*this, environment, point);
+    }
 
     bool board::ZoneItem::hitTest(const Environment&, const Point2d& point) const {
-        return std::ranges::any_of(polygons, [&](const auto& polygon) { return insideEdges(point, polygon.shape) || nearEdges(point, polygon.shape, 0.0, true); });
+        return std::ranges::any_of(polygons,
+                                   [&](const auto& polygon) { return insideEdges(point, polygon.shape) || nearEdges(point, polygon.shape, 0.0, true); });
     }
 
     bool board::Pad::hitTest(const Environment& environment, const Point2d& point) const {
@@ -1163,14 +1198,14 @@ namespace kicad {
         if (onPad(local, own, environment)) {
             return true;
         }
-        return padstack && std::ranges::any_of(padstack->layers, [&](const PadstackLayer& layer) { return onPad(local, layerOutline(layer, own), environment); });
+        return padstack &&
+               std::ranges::any_of(padstack->layers, [&](const PadstackLayer& layer) { return onPad(local, layerOutline(layer, own), environment); });
     }
 
     bool board::FootprintInstanceItem::hitTest(const Environment& environment, const Point2d& point) const {
         Matrix3x3d matrix = Matrix3x3d::identity();
         if (transform) {
-            matrix = geometry::translationMatrix(transform->translate) * geometry::rotationMatrix(transform->rotate) *
-                     geometry::scaleMatrix(transform->scale);
+            matrix = geometry::translationMatrix(transform->translate) * geometry::rotationMatrix(transform->rotate) * geometry::scaleMatrix(transform->scale);
         }
         const auto local = localPoint(matrix, point);
         if (!local) {
@@ -1213,13 +1248,17 @@ namespace kicad {
         return widened(Box2d{{}, size}, halfWidth(stroke)).contains(local);
     }
 
-    bool schematic::WireItem::hitTest(const Environment&, const Point2d& point) const { return nearPath(point, points, halfWidth(stroke), false); }
+    bool schematic::WireItem::hitTest(const Environment&, const Point2d& point) const {
+        return nearPath(point, points, halfWidth(stroke), false);
+    }
 
     bool schematic::JunctionItem::hitTest(const Environment&, const Point2d& point) const {
         return (point - at.position).magnitude() <= std::max(diameter.value_or(0.0), 0.0) / 2.0;
     }
 
-    bool schematic::NoConnectItem::hitTest(const Environment& environment, const Point2d& point) const { return inBoundingBox(*this, environment, point); }
+    bool schematic::NoConnectItem::hitTest(const Environment& environment, const Point2d& point) const {
+        return inBoundingBox(*this, environment, point);
+    }
 
     bool schematic::BusEntryItem::hitTest(const Environment&, const Point2d& point) const {
         return nearSegment(point, at.position, at.position + size.value_or(Point2d{}), halfWidth(stroke));
@@ -1246,9 +1285,13 @@ namespace kicad {
                });
     }
 
-    bool schematic::SheetItem::hitTest(const Environment&, const Point2d& point) const { return widened(placedBox(at, size), halfWidth(stroke)).contains(point); }
+    bool schematic::SheetItem::hitTest(const Environment&, const Point2d& point) const {
+        return widened(placedBox(at, size), halfWidth(stroke)).contains(point);
+    }
 
-    bool schematic::TableCell::hitTest(const Environment&, const Point2d& point) const { return placedBox(text.placement, size).contains(point); }
+    bool schematic::TableCell::hitTest(const Environment&, const Point2d& point) const {
+        return placedBox(text.placement, size).contains(point);
+    }
 
     bool schematic::TableItem::hitTest(const Environment&, const Point2d& point) const {
         const double margin = tableMargin(*this);
@@ -1340,7 +1383,9 @@ namespace kicad {
 
     namespace {
 
-        std::int64_t nanometres(double mm) { return std::llround(mm * 1e6); }
+        std::int64_t nanometres(double mm) {
+            return std::llround(mm * 1e6);
+        }
 
         /// The copper ordinal of a layer in a drill-symbol key: F.Cu 0, InN.Cu N
         /// and B.Cu 31.
@@ -1456,7 +1501,8 @@ namespace kicad {
                 if (name == "size") {
                     key += "|d" + std::to_string(nanometres(hole.diameter));
                 } else if (name == "slot") {
-                    key += hole.slot ? "|s" + std::to_string(nanometres(hole.slot->second.x())) + "x" + std::to_string(nanometres(hole.slot->second.y())) : "|s-";
+                    key +=
+                        hole.slot ? "|s" + std::to_string(nanometres(hole.slot->second.x())) + "x" + std::to_string(nanometres(hole.slot->second.y())) : "|s-";
                 } else if (name == "plating") {
                     key += hole.plated ? "|p1" : "|p0";
                 } else if (name == "span") {
@@ -1494,6 +1540,7 @@ namespace kicad {
                 bool plated;
                 std::int64_t diameter;
             };
+
             std::vector<Group> groups;
             for (const auto& hole : holes) {
                 std::string key = symbolKey(hole, profile);
@@ -1511,9 +1558,8 @@ namespace kicad {
                     }
                 }
             }
-            std::ranges::sort(groups, [](const Group& a, const Group& b) {
-                return std::tuple(!a.plated, a.diameter, a.key) < std::tuple(!b.plated, b.diameter, b.key);
-            });
+            std::ranges::sort(
+                groups, [](const Group& a, const Group& b) { return std::tuple(!a.plated, a.diameter, a.key) < std::tuple(!b.plated, b.diameter, b.key); });
             std::size_t next = 0;
             const auto candidate = [&](std::size_t n) -> std::string {
                 if (profile.defaultMarks == "size_text") {
@@ -1543,8 +1589,7 @@ namespace kicad {
         /// Whether `p`, relative to the hole, lies on a shape mark of radius
         /// `r` stroked with half-width `pen`.
         bool onShape(int index, const Point2d& p, double r, double pen) {
-            static constexpr std::array<std::string_view, 12> parts = {"x",  "o",  "+",  "s",  "d",  "xo",
-                                                                       "x+", "o+", "os", "od", "+s", "xo+"};
+            static constexpr std::array<std::string_view, 12> parts = {"x", "o", "+", "s", "d", "xo", "x+", "o+", "os", "od", "+s", "xo+"};
             const double q = std::round(r / 1.4142 * 1e6) / 1e6;
             const auto segments = [&](std::initializer_list<std::pair<Point2d, Point2d>> lines) {
                 return std::ranges::any_of(lines, [&](const auto& line) { return nearSegment(p, line.first, line.second, pen); });
@@ -1601,26 +1646,28 @@ namespace kicad {
                 const auto pick = [&](std::optional<bool> own, std::optional<bool> fallback, bool always) {
                     return own.value_or((inherits || always) && fallback.value_or(false)) ? '1' : '0';
                 };
-                return std::string{pick(via.filling, defaults.filling, false),
-                                   pick(via.capping, defaults.capping, false),
-                                   pick(side(via.covering, true), side(defaults.covering, true), false),
-                                   pick(side(via.covering, false), side(defaults.covering, false), false),
-                                   pick(side(via.plugging, true), side(defaults.plugging, true), false),
-                                   pick(side(via.plugging, false), side(defaults.plugging, false), false),
-                                   pick(side(via.tenting, true), side(defaults.tenting, true), true),
-                                   pick(side(via.tenting, false), side(defaults.tenting, false), true)};
+                return std::string{
+                    pick(via.filling, defaults.filling, false),
+                    pick(via.capping, defaults.capping, false),
+                    pick(side(via.covering, true), side(defaults.covering, true), false),
+                    pick(side(via.covering, false), side(defaults.covering, false), false),
+                    pick(side(via.plugging, true), side(defaults.plugging, true), false),
+                    pick(side(via.plugging, false), side(defaults.plugging, false), false),
+                    pick(side(via.tenting, true), side(defaults.tenting, true), true),
+                    pick(side(via.tenting, false), side(defaults.tenting, false), true)};
             };
             std::vector<DrillHole> holes;
             const board::DrillMapSpan normal{"F.Cu", "B.Cu", false, false};
             for (const auto& item : board.items) {
                 if (const auto* via = kicad::getIf<board::ViaItem>(&item)) {
                     const board::ViaLayers layers = via->layers.value_or(board::ViaLayers{"F.Cu", "B.Cu"});
-                    holes.push_back(DrillHole{via->at, std::nullopt, board::DrillMapSpan{layers.start, layers.end, false, false}, via->drill.value_or(0.0), true, 0,
-                                              via->type == board::ViaType::Through ? 1 : 2, protectionOf(*via)});
+                    holes.push_back(DrillHole{
+                        via->at, std::nullopt, board::DrillMapSpan{layers.start, layers.end, false, false}, via->drill.value_or(0.0), true, 0,
+                        via->type == board::ViaType::Through ? 1 : 2, protectionOf(*via)});
                     if (via->backdrill) {
-                        holes.push_back(DrillHole{via->at, std::nullopt,
-                                                  board::DrillMapSpan{via->backdrill->startLayer, via->backdrill->endLayer, true, false},
-                                                  via->backdrill->size.value_or(0.0), false, 1, 3, "00000000"});
+                        holes.push_back(DrillHole{
+                            via->at, std::nullopt, board::DrillMapSpan{via->backdrill->startLayer, via->backdrill->endLayer, true, false},
+                            via->backdrill->size.value_or(0.0), false, 1, 3, "00000000"});
                     }
                 } else if (const auto* f = kicad::getIf<board::FootprintInstanceItem>(&item)) {
                     const Matrix3x3d matrix = footprintMatrix(*f);
@@ -1631,8 +1678,16 @@ namespace kicad {
                         }
                         const Matrix3x3d frame = matrix * pad->at.value_or(geometry::RigidTransform{}).matrix() *
                                                  geometry::translationMatrix(pad->drill->offset.value_or(Point2d{}));
-                        DrillHole hole{geometry::transformPoint(frame, Point2d{}), std::nullopt, normal, pad->drill->diameter.value_or(0.0),
-                                       pad->type == board::PadType::ThroughHole, 0, 4, "00000000", pad};
+                        DrillHole hole{
+                            geometry::transformPoint(frame, Point2d{}),
+                            std::nullopt,
+                            normal,
+                            pad->drill->diameter.value_or(0.0),
+                            pad->type == board::PadType::ThroughHole,
+                            0,
+                            4,
+                            "00000000",
+                            pad};
                         if (pad->drill->oval) {
                             const Vector2d size{pad->drill->width.value_or(0.0), pad->drill->height.value_or(0.0)};
                             hole.slot = std::pair{frame, size};

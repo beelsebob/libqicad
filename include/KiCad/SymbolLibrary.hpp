@@ -187,35 +187,61 @@ namespace kicad {
         using MutableBase::MutableBase;
 
         void setVersion(std::int64_t value) { set(&symbolLibrary::Content::version, std::move(value)); }
+
         void setGenerator(std::optional<Generator> value) { set(&symbolLibrary::Content::generator, std::move(value)); }
+
         void setSymbols(std::vector<symbolLibrary::Entry> value) { set(&symbolLibrary::Content::symbols, std::move(value)); }
+
         void _setLegacy(symbolLibrary::Legacy value) { set(&symbolLibrary::Content::_legacy, std::move(value)); }
+
         void setLeadingComments(std::vector<Comment> value) { set(&symbolLibrary::Content::leadingComments, std::move(value)); }
+
         void setTrailingComments(std::vector<Comment> value) { set(&symbolLibrary::Content::trailingComments, std::move(value)); }
 
         /// Append to `symbols`, returning the new element's identifier.
         ItemId addSymbol(symbolLibrary::Entry value) { return add(&symbolLibrary::Content::symbols, std::move(value)); }
+
         /// Insert into `symbols` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertSymbol(std::size_t index, symbolLibrary::Entry value) { return insert(&symbolLibrary::Content::symbols, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertSymbol(std::size_t index, symbolLibrary::Entry value) {
+            return insert(&symbolLibrary::Content::symbols, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeSymbol(ItemId id) { return remove(&symbolLibrary::Content::symbols, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
-        [[nodiscard]] Result<void> replaceSymbol(ItemId id, symbolLibrary::Entry value) { return replace(&symbolLibrary::Content::symbols, id, std::move(value)); }
+        [[nodiscard]] Result<void> replaceSymbol(ItemId id, symbolLibrary::Entry value) {
+            return replace(&symbolLibrary::Content::symbols, id, std::move(value));
+        }
 
         /// Append to `leadingComments`, returning the new element's identifier.
         ItemId addLeadingComment(Comment value) { return add(&symbolLibrary::Content::leadingComments, std::move(value)); }
+
         /// Insert into `leadingComments` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertLeadingComment(std::size_t index, Comment value) { return insert(&symbolLibrary::Content::leadingComments, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertLeadingComment(std::size_t index, Comment value) {
+            return insert(&symbolLibrary::Content::leadingComments, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeLeadingComment(ItemId id) { return remove(&symbolLibrary::Content::leadingComments, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
-        [[nodiscard]] Result<void> replaceLeadingComment(ItemId id, Comment value) { return replace(&symbolLibrary::Content::leadingComments, id, std::move(value)); }
+        [[nodiscard]] Result<void> replaceLeadingComment(ItemId id, Comment value) {
+            return replace(&symbolLibrary::Content::leadingComments, id, std::move(value));
+        }
 
         /// Append to `trailingComments`, returning the new element's identifier.
         ItemId addTrailingComment(Comment value) { return add(&symbolLibrary::Content::trailingComments, std::move(value)); }
+
         /// Insert into `trailingComments` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertTrailingComment(std::size_t index, Comment value) { return insert(&symbolLibrary::Content::trailingComments, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertTrailingComment(std::size_t index, Comment value) {
+            return insert(&symbolLibrary::Content::trailingComments, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeTrailingComment(ItemId id) { return remove(&symbolLibrary::Content::trailingComments, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
-        [[nodiscard]] Result<void> replaceTrailingComment(ItemId id, Comment value) { return replace(&symbolLibrary::Content::trailingComments, id, std::move(value)); }
+        [[nodiscard]] Result<void> replaceTrailingComment(ItemId id, Comment value) {
+            return replace(&symbolLibrary::Content::trailingComments, id, std::move(value));
+        }
     };
 
     using SymbolLibraryPtr = std::shared_ptr<SymbolLibrary>;

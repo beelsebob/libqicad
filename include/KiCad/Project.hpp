@@ -23,10 +23,10 @@
 #include <utility>
 #include <vector>
 
-#include "KiCad/Nets.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Document.hpp"
 #include "KiCad/Json.hpp"
+#include "KiCad/Nets.hpp"
 #include "KiCad/Project/BoardDefaults.hpp"
 #include "KiCad/Project/BoardExportSettings.hpp"
 #include "KiCad/Project/BoardSettings.hpp"
@@ -212,17 +212,31 @@ namespace kicad {
         using MutableBase::MutableBase;
 
         void setMetadata(std::optional<Metadata> value) { set(&project::Content::metadata, std::move(value)); }
+
         void setTextVariables(std::optional<StringMap> value) { set(&project::Content::textVariables, std::move(value)); }
+
         void setLibrarySettings(std::optional<project::LibrarySettings> value) { set(&project::Content::librarySettings, std::move(value)); }
+
         void setCvpcbSettings(std::optional<project::CvpcbSettings> value) { set(&project::Content::cvpcbSettings, std::move(value)); }
+
         void setSchematicSettings(std::optional<project::SchematicSettings> value) { set(&project::Content::schematicSettings, std::move(value)); }
+
         void setErcSettings(std::optional<project::ErcSettings> value) { set(&project::Content::ercSettings, std::move(value)); }
+
         void setNetSettings(std::optional<project::NetSettings> value) { set(&project::Content::netSettings, std::move(value)); }
-        void setComponentClassSettings(std::optional<project::ComponentClassSettings> value) { set(&project::Content::componentClassSettings, std::move(value)); }
+
+        void setComponentClassSettings(std::optional<project::ComponentClassSettings> value) {
+            set(&project::Content::componentClassSettings, std::move(value));
+        }
+
         void setTuningProfiles(std::optional<project::TuningProfiles> value) { set(&project::Content::tuningProfiles, std::move(value)); }
+
         void setBoardSettings(std::optional<project::BoardSettings> value) { set(&project::Content::boardSettings, std::move(value)); }
+
         void setPcbnewSettings(std::optional<project::PcbnewSettings> value) { set(&project::Content::pcbnewSettings, std::move(value)); }
+
         void setExtra(Json value) { set(&project::Content::extra, std::move(value)); }
+
         void _setLegacy(project::Legacy value) { set(&project::Content::_legacy, std::move(value)); }
     };
 

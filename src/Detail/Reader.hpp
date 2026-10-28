@@ -20,8 +20,8 @@
 
 #include "Detail/DocumentAccess.hpp"
 #include "KiCad/Common.hpp"
-#include "KiCad/Json.hpp"
 #include "KiCad/Geometry/Angle.hpp"
+#include "KiCad/Json.hpp"
 
 namespace kicad::detail {
 

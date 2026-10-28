@@ -303,7 +303,9 @@ namespace kicad::geometry {
                     } else if constexpr (std::same_as<E, EllipseArc<T>>) {
                         const T sweep = e.sweep.radians();
                         const auto pieces = std::max<std::size_t>(4, static_cast<std::size_t>(std::ceil(std::abs(sweep) * 16 / std::numbers::pi_v<T>)));
-                        const auto jet = [&](T s) { return ellipseJet(e, s); };
+                        const auto jet = [&](T s) {
+                            return ellipseJet(e, s);
+                        };
                         if (std::abs(sweep) >= 2 * std::numbers::pi_v<T>) {
                             return strokeClosedCurve(jet, pieces, h).simplified();
                         }
@@ -361,7 +363,8 @@ namespace kicad::geometry {
         }
 
         [[nodiscard]] static Jet bezierJet(const Bezier<2, T>& curve, T t) noexcept {
-            const Vector<2, T> second = ((curve.control2 - curve.control1 * T{2} + curve.start) * (1 - t) + (curve.end - curve.control2 * T{2} + curve.control1) * t) * T{6};
+            const Vector<2, T> second =
+                ((curve.control2 - curve.control1 * T{2} + curve.start) * (1 - t) + (curve.end - curve.control2 * T{2} + curve.control1) * t) * T{6};
             return {curve.pointAt(t), derivativeAt(curve, t), second};
         }
 
@@ -506,7 +509,9 @@ namespace kicad::geometry {
         [[nodiscard]] static BRep strokeOpenCurve(const F& jet, std::size_t pieces, T h) {
             const Jet first = jet(T{});
             const Jet last = jet(T{1});
-            const auto tangent = [](const Jet& j) { return j.first == Vector<2, T>{} ? j.second : j.first; };
+            const auto tangent = [](const Jet& j) {
+                return j.first == Vector<2, T>{} ? j.second : j.first;
+            };
             Loop loop;
             loop.edges = offsetCurve(jet, pieces, -h);
             loop.edges.emplace_back(cap(last.point, leftOf(tangent(last)) * T{-1}, h));
@@ -556,6 +561,7 @@ namespace kicad::geometry {
 
         // An ellipse arc's point at angle θ is c + u cos θ + v sin θ.
         [[nodiscard]] static Vector<2, T> axisU(const EllipseArc<T>& arc) noexcept { return arc.pointAt(Angle<T>::radians(T{})) - arc.center; }
+
         [[nodiscard]] static Vector<2, T> axisV(const EllipseArc<T>& arc) noexcept {
             return arc.pointAt(Angle<T>::radians(std::numbers::pi_v<T> / 2)) - arc.center;
         }
@@ -612,7 +618,9 @@ namespace kicad::geometry {
                     } else if constexpr (std::same_as<E, Bezier<2, T>>) {
                         // The blossom of the curve at (a, b, c).
                         const auto blossom = [&](T a, T b, T c) {
-                            const auto lerp = [](const Vector<2, T>& p, const Vector<2, T>& q, T t) { return p + (q - p) * t; };
+                            const auto lerp = [](const Vector<2, T>& p, const Vector<2, T>& q, T t) {
+                                return p + (q - p) * t;
+                            };
                             const auto p01 = lerp(e.start, e.control1, a), p12 = lerp(e.control1, e.control2, a), p23 = lerp(e.control2, e.end, a);
                             return lerp(lerp(p01, p12, b), lerp(p12, p23, b), c);
                         };

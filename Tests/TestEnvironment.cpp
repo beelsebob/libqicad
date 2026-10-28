@@ -86,8 +86,7 @@ TEST_CASE("Board::expandTextVariables looks in the title block, the project, the
     const Project project = projectWith({{"REVISION", "project"}, {"PART", "project"}});
     Environment environment;
     environment.project = &project;
-    CHECK(board.expandTextVariables("${TITLE} ${REVISION} ${COMMENT2} ${PART} ${OWNER}", environment)
-          == "Board title B Second project legacy");
+    CHECK(board.expandTextVariables("${TITLE} ${REVISION} ${COMMENT2} ${PART} ${OWNER}", environment) == "Board title B Second project legacy");
     CHECK(board.expandTextVariables("${PART}", Environment{}) == "legacy");
 }
 
@@ -130,8 +129,9 @@ TEST_CASE("Environment::loadImage reads PNG files and rejects others") {
     namespace fs = std::filesystem;
     const fs::path directory = fs::temp_directory_path() / "kicad_rw_load_image";
     fs::create_directories(directory);
-    const unsigned char png[] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 0, 1, 0, 0, 0, 1, 8, 0, 0, 0, 0, 0x3a, 0x7e, 0x9b, 0x55,
-                                 0, 0, 0, 10, 'I', 'D', 'A', 'T', 0x78, 0x9c, 0x63, 0x60, 0, 0, 0, 2, 0, 1, 0x48, 0xaf, 0xa4, 0x71, 0, 0, 0, 0, 'I', 'E', 'N', 'D', 0xae, 0x42, 0x60, 0x82};
+    const unsigned char png[] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0,    0,    0, 13, 'I', 'H', 'D', 'R', 0,   0,    0,    1,    0,    0,    0,
+                                 1,    8,   0,   0,   0,    0,    0x3a, 0x7e, 0x9b, 0x55, 0, 0,  0,   10,  'I', 'D', 'A', 'T',  0x78, 0x9c, 0x63, 0x60, 0,
+                                 0,    0,   2,   0,   1,    0x48, 0xaf, 0xa4, 0x71, 0,    0, 0,  0,   'I', 'E', 'N', 'D', 0xae, 0x42, 0x60, 0x82};
     {
         std::ofstream(directory / "dot.png", std::ios::binary).write(reinterpret_cast<const char*>(png), sizeof png);
         std::ofstream(directory / "bad.png", std::ios::binary) << "not an image";

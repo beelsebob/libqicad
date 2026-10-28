@@ -159,23 +159,38 @@ namespace kicad {
         using MutableBase::MutableBase;
 
         void setItems(std::vector<footprintLibrary::Item> value) { set(&footprintLibrary::Content::items, std::move(value)); }
+
         void setFailures(std::vector<footprintLibrary::Failure> value) { set(&footprintLibrary::Content::failures, std::move(value)); }
 
         /// Append to `items`, returning the new element's identifier.
         ItemId addItem(footprintLibrary::Item value) { return add(&footprintLibrary::Content::items, std::move(value)); }
+
         /// Insert into `items` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertItem(std::size_t index, footprintLibrary::Item value) { return insert(&footprintLibrary::Content::items, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertItem(std::size_t index, footprintLibrary::Item value) {
+            return insert(&footprintLibrary::Content::items, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeItem(ItemId id) { return remove(&footprintLibrary::Content::items, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
-        [[nodiscard]] Result<void> replaceItem(ItemId id, footprintLibrary::Item value) { return replace(&footprintLibrary::Content::items, id, std::move(value)); }
+        [[nodiscard]] Result<void> replaceItem(ItemId id, footprintLibrary::Item value) {
+            return replace(&footprintLibrary::Content::items, id, std::move(value));
+        }
 
         /// Append to `failures`, returning the new element's identifier.
         ItemId addFailure(footprintLibrary::Failure value) { return add(&footprintLibrary::Content::failures, std::move(value)); }
+
         /// Insert into `failures` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertFailure(std::size_t index, footprintLibrary::Failure value) { return insert(&footprintLibrary::Content::failures, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertFailure(std::size_t index, footprintLibrary::Failure value) {
+            return insert(&footprintLibrary::Content::failures, index, std::move(value));
+        }
+
         [[nodiscard]] Result<void> removeFailure(ItemId id) { return remove(&footprintLibrary::Content::failures, id); }
+
         /// Replace an element's value; it keeps its identifier and position.
-        [[nodiscard]] Result<void> replaceFailure(ItemId id, footprintLibrary::Failure value) { return replace(&footprintLibrary::Content::failures, id, std::move(value)); }
+        [[nodiscard]] Result<void> replaceFailure(ItemId id, footprintLibrary::Failure value) {
+            return replace(&footprintLibrary::Content::failures, id, std::move(value));
+        }
     };
 
     using FootprintLibraryPtr = std::shared_ptr<FootprintLibrary>;

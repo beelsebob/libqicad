@@ -101,14 +101,10 @@ namespace kicad {
         [[nodiscard]] bool canRedo() const noexcept { return _position < _transactions.size(); }
 
         /// The name of the transaction undo() would undo, if any.
-        [[nodiscard]] std::optional<std::string> undoName() const {
-            return canUndo() ? std::optional(_transactions[_position - 1].name) : std::nullopt;
-        }
+        [[nodiscard]] std::optional<std::string> undoName() const { return canUndo() ? std::optional(_transactions[_position - 1].name) : std::nullopt; }
 
         /// The name of the transaction redo() would redo, if any.
-        [[nodiscard]] std::optional<std::string> redoName() const {
-            return canRedo() ? std::optional(_transactions[_position].name) : std::nullopt;
-        }
+        [[nodiscard]] std::optional<std::string> redoName() const { return canRedo() ? std::optional(_transactions[_position].name) : std::nullopt; }
 
         /// Undo the last applied transaction; false when there is none.
         bool undo() {
@@ -149,10 +145,8 @@ namespace kicad {
             if (!_saved) {
                 return;
             }
-            while (_position > *_saved && undo()) {
-            }
-            while (_position < *_saved && redo()) {
-            }
+            while (_position > *_saved && undo()) {}
+            while (_position < *_saved && redo()) {}
         }
 
         /// Documents are equal when their content is: history and identifiers
@@ -333,8 +327,9 @@ namespace kicad {
 
             template <class V>
             void set(V Content::* field, V value) {
-                record({[field, value = std::move(value)](Base& d) { d._content.*field = value; },
-                        [field, before = base()._content.*field](Base& d) { d._content.*field = before; }});
+                record(
+                    {[field, value = std::move(value)](Base& d) { d._content.*field = value; },
+                     [field, before = base()._content.*field](Base& d) { d._content.*field = before; }});
             }
 
             /// Replacing a whole list gives every element a new identifier.
@@ -346,16 +341,17 @@ namespace kicad {
                     after.push_back(base().newId(list));
                     setItemId(element, after.back());
                 }
-                record({[list, value = std::move(value), after = std::move(after)](Base& d) {
-                            auto& ids = d.ids(list);
-                            d._content.*list = value;
-                            ids = after;
-                        },
-                        [list, before = base()._content.*list, beforeIds = base().ids(list)](Base& d) {
-                            auto& ids = d.ids(list);
-                            d._content.*list = before;
-                            ids = beforeIds;
-                        }});
+                record(
+                    {[list, value = std::move(value), after = std::move(after)](Base& d) {
+                         auto& ids = d.ids(list);
+                         d._content.*list = value;
+                         ids = after;
+                     },
+                     [list, before = base()._content.*list, beforeIds = base().ids(list)](Base& d) {
+                         auto& ids = d.ids(list);
+                         d._content.*list = before;
+                         ids = beforeIds;
+                     }});
             }
 
             template <class E>
@@ -370,13 +366,14 @@ namespace kicad {
                 }
                 const ItemId id = base().newId(list);
                 setItemId(element, id);
-                record({[list, index, element = std::move(element), id](Base& d) {
-                            auto& ids = d.ids(list);
-                            const auto offset = static_cast<std::ptrdiff_t>(index);
-                            (d._content.*list).insert((d._content.*list).begin() + offset, element);
-                            ids.insert(ids.begin() + offset, id);
-                        },
-                        [list, index](Base& d) { eraseAt(d, list, index); }});
+                record(
+                    {[list, index, element = std::move(element), id](Base& d) {
+                         auto& ids = d.ids(list);
+                         const auto offset = static_cast<std::ptrdiff_t>(index);
+                         (d._content.*list).insert((d._content.*list).begin() + offset, element);
+                         ids.insert(ids.begin() + offset, id);
+                     },
+                     [list, index](Base& d) { eraseAt(d, list, index); }});
                 return id;
             }
 
@@ -386,13 +383,14 @@ namespace kicad {
                 if (!index) {
                     return std::unexpected(noElement(id));
                 }
-                record({[list, index = *index](Base& d) { eraseAt(d, list, index); },
-                        [list, index = *index, element = (base()._content.*list)[*index], id](Base& d) {
-                            auto& ids = d.ids(list);
-                            const auto offset = static_cast<std::ptrdiff_t>(index);
-                            (d._content.*list).insert((d._content.*list).begin() + offset, element);
-                            ids.insert(ids.begin() + offset, id);
-                        }});
+                record(
+                    {[list, index = *index](Base& d) { eraseAt(d, list, index); },
+                     [list, index = *index, element = (base()._content.*list)[*index], id](Base& d) {
+                         auto& ids = d.ids(list);
+                         const auto offset = static_cast<std::ptrdiff_t>(index);
+                         (d._content.*list).insert((d._content.*list).begin() + offset, element);
+                         ids.insert(ids.begin() + offset, id);
+                     }});
                 return {};
             }
 
@@ -412,8 +410,9 @@ namespace kicad {
                     return std::unexpected(noElement(id));
                 }
                 setItemId(element, id);
-                record({[list, index = *index, element = std::move(element)](Base& d) { (d._content.*list)[index] = element; },
-                        [list, index = *index, before = (base()._content.*list)[*index]](Base& d) { (d._content.*list)[index] = before; }});
+                record(
+                    {[list, index = *index, element = std::move(element)](Base& d) { (d._content.*list)[index] = element; },
+                     [list, index = *index, before = (base()._content.*list)[*index]](Base& d) { (d._content.*list)[index] = before; }});
                 return {};
             }
 

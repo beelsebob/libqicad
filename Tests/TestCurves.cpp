@@ -9,18 +9,18 @@
 #include "KiCad/Geometry/Bezier.hpp"
 #include "KiCad/Geometry/Circle.hpp"
 #include "KiCad/Geometry/Ellipse.hpp"
+#include "KiCad/Geometry/EllipseArc.hpp"
 #include "KiCad/Geometry/Polygon.hpp"
 #include "KiCad/Geometry/RigidTransform.hpp"
 #include "KiCad/Geometry/RoundBox.hpp"
-#include "KiCad/Geometry/EllipseArc.hpp"
 #include "KiCad/Geometry/Transform.hpp"
 #include "TestFramework.hpp"
 
 using kicad::geometry::Angled;
 using kicad::geometry::Arc2d;
 using kicad::geometry::Bezier2d;
-using kicad::geometry::BRep2d;
 using kicad::geometry::Box2d;
+using kicad::geometry::BRep2d;
 using kicad::geometry::Circle2d;
 using kicad::geometry::Ellipse2d;
 using kicad::geometry::EllipseArc2d;
@@ -170,14 +170,10 @@ TEST_CASE("geometry: boundary representations") {
     // A 4 x 2 rectangle with its right side bulged out by a half circle,
     // turning from x toward y, and a square hole turning the other way.
     BRep2d shape{{
-        {{Edge{kicad::geometry::Line2d{{0, 0}, {4, 0}}},
-          Edge{Arc2d{{4, 1}, 1, Angled::degrees(-90), Angled::degrees(180)}},
-          Edge{kicad::geometry::Line2d{{4, 2}, {0, 2}}},
-          Edge{kicad::geometry::Line2d{{0, 2}, {0, 0}}}}},
-        {{Edge{kicad::geometry::Line2d{{1, 0.5}, {1, 1.5}}},
-          Edge{kicad::geometry::Line2d{{1, 1.5}, {2, 1.5}}},
-          Edge{kicad::geometry::Line2d{{2, 1.5}, {2, 0.5}}},
-          Edge{kicad::geometry::Line2d{{2, 0.5}, {1, 0.5}}}}},
+        {{Edge{kicad::geometry::Line2d{{0, 0}, {4, 0}}}, Edge{Arc2d{{4, 1}, 1, Angled::degrees(-90), Angled::degrees(180)}},
+          Edge{kicad::geometry::Line2d{{4, 2}, {0, 2}}}, Edge{kicad::geometry::Line2d{{0, 2}, {0, 0}}}}},
+        {{Edge{kicad::geometry::Line2d{{1, 0.5}, {1, 1.5}}}, Edge{kicad::geometry::Line2d{{1, 1.5}, {2, 1.5}}},
+          Edge{kicad::geometry::Line2d{{2, 1.5}, {2, 0.5}}}, Edge{kicad::geometry::Line2d{{2, 0.5}, {1, 0.5}}}}},
     }};
     CHECK(shape.closed(1e-12));
     CHECK(near(shape.loops[0].signedArea(), 8 + pi / 2));
@@ -193,8 +189,7 @@ TEST_CASE("geometry: boundary representations") {
 
     // A Bézier closed by a line: under the curve y = 9t(1 - t) and
     // x = 9t^2 - 6t^3, so the area is 162 times the integral of t^2 (1 - t)^2.
-    const BRep2d lens{{{{Edge{kicad::geometry::Line2d{{3, 0}, {0, 0}}},
-                         Edge{Bezier2d{{0, 0}, {0, 3}, {3, 3}, {3, 0}}}}}}};
+    const BRep2d lens{{{{Edge{kicad::geometry::Line2d{{3, 0}, {0, 0}}}, Edge{Bezier2d{{0, 0}, {0, 3}, {3, 3}, {3, 0}}}}}}};
     CHECK(lens.closed());
     CHECK(near(std::abs(lens.signedArea()), 5.4));
     CHECK(near(lens.boundingBox(), Box2d{{0, 0}, {3, 2.25}}));
@@ -208,14 +203,14 @@ TEST_CASE("geometry: boundary representation unions") {
     using Edge = BRep2d::Edge;
     using kicad::geometry::Line2d;
     const auto square = [](double x, double y, double size) {
-        return BRep2d{{{{Edge{Line2d{{x, y}, {x + size, y}}},
-                         Edge{Line2d{{x + size, y}, {x + size, y + size}}},
-                         Edge{Line2d{{x + size, y + size}, {x, y + size}}},
-                         Edge{Line2d{{x, y + size}, {x, y}}}}}}};
+        return BRep2d{
+            {{{Edge{Line2d{{x, y}, {x + size, y}}}, Edge{Line2d{{x + size, y}, {x + size, y + size}}}, Edge{Line2d{{x + size, y + size}, {x, y + size}}},
+               Edge{Line2d{{x, y + size}, {x, y}}}}}}};
     };
     const auto circle = [](double x, double y, double radius) {
-        return BRep2d{{{{Edge{Arc2d{{x, y}, radius, Angled::degrees(0), Angled::degrees(180)}},
-                         Edge{Arc2d{{x, y}, radius, Angled::degrees(180), Angled::degrees(180)}}}}}};
+        return BRep2d{
+            {{{Edge{Arc2d{{x, y}, radius, Angled::degrees(0), Angled::degrees(180)}},
+               Edge{Arc2d{{x, y}, radius, Angled::degrees(180), Angled::degrees(180)}}}}}};
     };
 
     // Two overlapping squares make one eight-sided loop.
@@ -439,7 +434,9 @@ TEST_CASE("geometry: strokes trim where their sides fold") {
     // the usual way: a bow tie of two triangles, one of which turned the
     // other way.
     BRep2d eight;
-    eight.loops.push_back({{kicad::geometry::Line2d{{0, 0}, {1, 1}}, kicad::geometry::Line2d{{1, 1}, {1, 0}}, kicad::geometry::Line2d{{1, 0}, {0, 1}}, kicad::geometry::Line2d{{0, 1}, {0, 0}}}});
+    eight.loops.push_back(
+        {{kicad::geometry::Line2d{{0, 0}, {1, 1}}, kicad::geometry::Line2d{{1, 1}, {1, 0}}, kicad::geometry::Line2d{{1, 0}, {0, 1}},
+          kicad::geometry::Line2d{{0, 1}, {0, 0}}}});
     const BRep2d resolved = eight.simplified();
     CHECK(near(resolved.signedArea(), 0.5));
     for (const auto& loop : resolved.loops) {

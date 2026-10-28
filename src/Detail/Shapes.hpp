@@ -28,7 +28,9 @@ namespace kicad::detail {
         const double bb = b.x() * b.x() + b.y() * b.y();
         const double cc = c.x() * c.x() + c.y() * c.y();
         const Point2d center = start + Vector2d{(c.y() * bb - b.y() * cc) / d, (b.x() * cc - c.x() * bb) / d};
-        const auto angleOf = [&](const Point2d& p) { return std::atan2(p.y() - center.y(), p.x() - center.x()); };
+        const auto angleOf = [&](const Point2d& p) {
+            return std::atan2(p.y() - center.y(), p.x() - center.x());
+        };
         constexpr double turn = 2.0 * std::numbers::pi;
         const auto positive = [&](double angle) {
             angle = std::fmod(angle, turn);
@@ -46,7 +48,9 @@ namespace kicad::detail {
     /// unit) to drop the noise of computing them, so that an arc read from
     /// points in that unit is written with the same points.
     inline PathArc arcPoints(const geometry::Arc2d& arc) {
-        const auto rounded = [](const Point2d& p) { return Point2d{std::round(p.x() * 1e6) / 1e6, std::round(p.y() * 1e6) / 1e6}; };
+        const auto rounded = [](const Point2d& p) {
+            return Point2d{std::round(p.x() * 1e6) / 1e6, std::round(p.y() * 1e6) / 1e6};
+        };
         return {rounded(arc.startPoint()), rounded(arc.midPoint()), rounded(arc.endPoint())};
     }
 

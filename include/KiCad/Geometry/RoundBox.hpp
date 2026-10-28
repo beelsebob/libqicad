@@ -66,7 +66,8 @@ namespace kicad::geometry {
             const Box<N, T> inner = innerBox();
             Real distance{};
             for (std::size_t i = 0; i < N; ++i) {
-                const Real outside = std::max({static_cast<Real>(inner.start[i]) - static_cast<Real>(point[i]), static_cast<Real>(point[i]) - static_cast<Real>(inner.end[i]), Real{}});
+                const Real outside = std::max(
+                    {static_cast<Real>(inner.start[i]) - static_cast<Real>(point[i]), static_cast<Real>(point[i]) - static_cast<Real>(inner.end[i]), Real{}});
                 distance += outside * outside;
             }
             const Real r = roundingRadius();
@@ -80,7 +81,7 @@ namespace kicad::geometry {
         {
             const Vector<2, T> extent = box.size();
             const Real r = roundingRadius();
-            return static_cast<Real>(extent.x()) * static_cast<Real>(extent.y()) - (4 - std::numbers::pi_v<Real>) * r * r;
+            return static_cast<Real>(extent.x()) * static_cast<Real>(extent.y()) - (4 - std::numbers::pi_v<Real>)*r * r;
         }
 
         /// The outline as a single loop turning from the x axis toward the y
