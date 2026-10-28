@@ -1443,3 +1443,13 @@ TEST_CASE("board: pads and vias on layers") {
     expect(5, {true, true, true, true, false, false});
     expect(6, {false, false, false, false, false, false});
 }
+
+TEST_CASE("board: pads() iterates the pads of every footprint") {
+    const auto parsed = kicad::Board::parse(fixture("full.kicad_pcb"));
+    REQUIRE_OK(parsed);
+    std::vector<std::string> numbers;
+    for (const auto& pad : parsed->pads()) {
+        numbers.push_back(pad.number);
+    }
+    CHECK(numbers == (std::vector<std::string>{"1", "2"}));
+}

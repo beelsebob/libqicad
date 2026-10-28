@@ -13,6 +13,7 @@
 #include "KiCad/Environment.hpp"
 #include "KiCad/Footprint.hpp"
 #include "KiCad/FootprintLibrary.hpp"
+#include "KiCad/FootprintPadIterator.hpp"
 #include "KiCad/Geometry/Angle.hpp"
 #include "KiCad/Geometry/Arc.hpp"
 #include "KiCad/Geometry/Axis.hpp"

@@ -17,9 +17,11 @@
 #include "KiCad/Document.hpp"
 #include "KiCad/Drawing.hpp"
 #include "KiCad/EmbeddedFiles.hpp"
+#include "KiCad/FootprintPadIterator.hpp"
 #include "KiCad/Unrecognized.hpp"
 
 namespace kicad {
+
 
     namespace board {
 
@@ -160,6 +162,9 @@ namespace kicad {
         [[nodiscard]] const CustomProperties& customProperties() const noexcept { return content().customProperties; }
 
         [[nodiscard]] const std::vector<board::FootprintItem>& items() const noexcept { return content().items; }
+
+        /// The pads among `items`, in order.
+        [[nodiscard]] FootprintPadIterator pads() const;
 
         /// Comments before the content.
         [[nodiscard]] const std::vector<Comment>& leadingComments() const noexcept { return content().leadingComments; }

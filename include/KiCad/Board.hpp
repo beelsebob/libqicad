@@ -73,6 +73,7 @@
 #include "KiCad/Document.hpp"
 #include "KiCad/Drawing.hpp"
 #include "KiCad/EmbeddedFiles.hpp"
+#include "KiCad/FootprintPadIterator.hpp"
 #include "KiCad/Geometry/Axis.hpp"
 #include "KiCad/Unrecognized.hpp"
 
@@ -163,6 +164,9 @@ namespace kicad {
         [[nodiscard]] const std::vector<board::Property>& properties() const noexcept { return content().properties; }
 
         [[nodiscard]] const std::vector<board::Item>& items() const noexcept { return content().items; }
+
+        /// The pads of every footprint among `items`, footprint by footprint.
+        [[nodiscard]] FootprintPadIterator pads() const;
 
         /// The items whose type is one of `types`, in document order.
         [[nodiscard]] std::vector<const board::Item*> items(const std::vector<board::ItemType>& types) const {

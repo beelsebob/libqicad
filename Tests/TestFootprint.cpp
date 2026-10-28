@@ -636,3 +636,37 @@ TEST_CASE("footprint: files") {
     CHECK(file.write(path, kicad::WriteOptions{.allowVersionDowngrade = true}).has_value());
     std::filesystem::remove_all(directory);
 }
+
+TEST_CASE("footprint: pad iterator walks the pads of each footprint in turn") {
+    std::vector<kicad::Footprint> footprints;
+    for (const auto& text : {fixture("full.kicad_mod"), footprint("(fp_line (start 0 0) (end 1 1) (layer \"F.SilkS\"))"),
+                             footprint("(pad \"A\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\"))")}) {
+        auto file = kicad::Footprint::parse(text);
+        REQUIRE_OK(file);
+        footprints.push_back(*file);
+    }
+    std::vector<std::string> numbers;
+    std::vector<std::string> owners;
+    for (auto it = kicad::FootprintPadIterator(footprints); it != kicad::FootprintPadIterator(); ++it) {
+        numbers.push_back(it->number);
+        owners.push_back(it.footprint().libraryId);
+    }
+    CHECK(numbers == (std::vector<std::string>{"1", "2", "9", "", "A"}));
+    CHECK(owners == (std::vector<std::string>{"SOIC-8_Test", "SOIC-8_Test", "SOIC-8_Test", "SOIC-8_Test", "X"}));
+    std::size_t count = 0;
+    for ([[maybe_unused]] const auto& pad : kicad::FootprintPadIterator(footprints)) {
+        ++count;
+    }
+    CHECK_EQ(count, std::size_t{5});
+    CHECK(kicad::FootprintPadIterator(std::vector<kicad::Footprint>{}) == kicad::FootprintPadIterator());
+}
+
+TEST_CASE("footprint: pads() iterates the footprint's pads") {
+    const auto file = kicad::Footprint::parse(fixture("full.kicad_mod"));
+    REQUIRE_OK(file);
+    std::vector<std::string> numbers;
+    for (const auto& pad : file->pads()) {
+        numbers.push_back(pad.number);
+    }
+    CHECK(numbers == (std::vector<std::string>{"1", "2", "9", ""}));
+}

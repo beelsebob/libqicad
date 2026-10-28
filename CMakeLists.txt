@@ -66,6 +66,7 @@ add_library(kicad_rw
     src/Font.cpp
     src/Stylesheet.cpp
     src/FootprintLibrary.cpp
+    src/FootprintPadIterator.cpp
     src/LibraryTable.cpp
     src/Detail/Files.cpp
     src/Detail/ImageResolution.cpp
