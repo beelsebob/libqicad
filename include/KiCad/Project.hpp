@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "KiCad/Board/Nets.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Document.hpp"
 #include "KiCad/Project/BoardDefaults.hpp"
@@ -114,6 +115,19 @@ namespace kicad {
         /// format requires, but not to be created by new code.  The leading
         /// underscore marks them as legacy.
         [[nodiscard]] const project::Legacy& _legacy() const noexcept { return content()._legacy; }
+
+        // --- net classes -----------------------------------------------------------
+
+        /// The net class of a net under `net_settings`: the first class explicitly
+        /// assigned to it, else the class of the first pattern it matches, else
+        /// "Default".
+        [[nodiscard]] board::NetClassReference netclass(const board::NetReference& net) const;
+
+        /// The nets explicitly assigned to a net class by `netclass_assignments`.
+        /// Nets that reach the class only through a pattern, or through being
+        /// unassigned ("Default"), cannot be enumerated from the project alone and
+        /// are not included; use Board::items(netClass, project) for those.
+        [[nodiscard]] std::vector<board::NetReference> nets(const board::NetClassReference& netClass) const;
 
         // --- reading and writing --------------------------------------------------
 

@@ -1132,6 +1132,24 @@ TEST_CASE("board: finding items") {
     CHECK(std::holds_alternative<board::SegmentItem>(powerItems[0]));
     CHECK(std::holds_alternative<board::FootprintInstanceItem>(powerItems[1]));
     CHECK_EQ(board.items(board::NetClassReference{"Default"}, project).size(), std::size_t{1});
+    CHECK_EQ(project.netclass(board::NetReference{"+5V"}).name, std::string{"Power"});
+    CHECK_EQ(project.netclass(board::NetReference{"SDA"}).name, std::string{"Default"});
+    CHECK(project.nets(board::NetClassReference{"Power"}).empty());
+
+    project::NetSettings assigned;
+    assigned.netclassAssignments["SDA"] = {"I2C", "Signal"};
+    assigned.netclassAssignments["SCL"] = {"I2C"};
+    assigned.netclassPatterns.emplace_back("S*", "Other");
+    project::Content assignedContent;
+    assignedContent.netSettings = assigned;
+    const Project assignedProject(std::move(assignedContent));
+    CHECK_EQ(assignedProject.netclass(board::NetReference{"SDA"}).name, std::string{"I2C"});
+    CHECK_EQ(assignedProject.netclass(board::NetReference{"SX"}).name, std::string{"Other"});
+    const auto i2c = assignedProject.nets(board::NetClassReference{"I2C"});
+    REQUIRE(i2c.size() == 2);
+    CHECK_EQ(i2c[0].name, std::string{"SCL"});
+    CHECK_EQ(i2c[1].name, std::string{"SDA"});
+    CHECK_EQ(assignedProject.nets(board::NetClassReference{"Signal"}).size(), std::size_t{1});
 
     const auto& all = board.itemIds();
     const std::vector<ItemId> ids = {all[3], all[1], ItemId{9999}};

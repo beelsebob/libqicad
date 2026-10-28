@@ -124,6 +124,32 @@ namespace kicad {
         return out;
     }
 
+    board::NetClassReference Project::netclass(const board::NetReference& net) const {
+        if (const auto& settings = netSettings()) {
+            if (auto found = settings->netclassAssignments.find(net.name); found != settings->netclassAssignments.end() && !found->second.empty()) {
+                return {found->second.front()};
+            }
+            for (const auto& entry : settings->netclassPatterns) {
+                if (std::regex_match(net.name, entry.pattern)) {
+                    return {entry.netclass};
+                }
+            }
+        }
+        return {"Default"};
+    }
+
+    std::vector<board::NetReference> Project::nets(const board::NetClassReference& netClass) const {
+        std::vector<board::NetReference> out;
+        if (const auto& settings = netSettings()) {
+            for (const auto& [net, classes] : settings->netclassAssignments) {
+                if (std::ranges::find(classes, netClass.name) != classes.end()) {
+                    out.push_back({net});
+                }
+            }
+        }
+        return out;
+    }
+
     std::vector<board::Item> Board::items(std::span<const ItemId> ids) const {
         std::set<ItemId> wanted(ids.begin(), ids.end());
         const auto& all = itemIds();
