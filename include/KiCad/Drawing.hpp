@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "KiCad/Common.hpp"
+#include "KiCad/Geometry/BRep.hpp"
 #include "KiCad/Geometry/Box.hpp"
 #include "KiCad/Geometry/Line.hpp"
 #include "KiCad/Geometry/Polygon.hpp"
@@ -193,6 +194,21 @@ namespace kicad {
         /// give no polygons.
         [[nodiscard]] Result<std::vector<geometry::Polygon2d>> polygons(const std::vector<std::filesystem::path>& fontPaths = {},
                                                                         bool useSystemFonts = true) const;
+
+        /// The outlines of `text`'s glyphs as placed, in the coordinates of
+        /// `placement`, as one shape: a loop per contour of every glyph, in
+        /// no particular order, laid out and placed as polygons() places
+        /// them and failing as it fails.
+        ///
+        /// The curves are kept exactly: a font's quadratic curves become the
+        /// cubic Béziers they are, its cubic ones are kept as they are, and
+        /// its straight segments become lines.  Filled loops turn clockwise
+        /// as displayed (a positive geometry::BRep::Loop::signedArea()) and
+        /// holes the other way, whatever the mirroring; a loop may lie inside
+        /// a hole, or overlap another glyph's, and loops that overlap are
+        /// each counted in the shape's signedArea().  Spaces, and empty
+        /// text, give a shape with no loops.
+        [[nodiscard]] Result<geometry::BRep2d> brep(const std::vector<std::filesystem::path>& fontPaths = {}, bool useSystemFonts = true) const;
 
         friend bool operator==(const Text&, const Text&) = default;
     };

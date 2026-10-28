@@ -1,6 +1,7 @@
 // Measuring and outlining text in outline fonts: finding a face by name (in
 // given paths, then through Fontconfig), laying text out in it with FreeType
-// and HarfBuzz, and flattening its glyphs' outlines into polygons.
+// and HarfBuzz, and tracing its glyphs' outlines, flattened into polygons or
+// kept as curves.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -18,6 +19,7 @@
 #include "Detail/Paths.hpp"
 #include "Detail/Reader.hpp"
 #include "KiCad/Drawing.hpp"
+#include "KiCad/Geometry/BRep.hpp"
 
 #if KICAD_RW_WITH_FONTS
 #include <fontconfig/fontconfig.h>
@@ -51,18 +53,27 @@ namespace kicad {
         /// far below what a board or a plot resolves.
         constexpr double polygonTolerance = 0.001;
 
+        /// What of the glyphs' outlines layOut keeps: none, contours with
+        /// curves flattened within `tolerance` (a fraction of the em), or
+        /// loops of lines and cubic Béziers that follow them exactly.
+        struct Outlines {
+            enum class Kind { None, Polygons, Curves };
+            Kind kind = Kind::None;
+            double tolerance = 0.0;
+        };
+
         /// One line of laid-out text, in font units: its advance and, when
-        /// outlines were asked for, its glyphs' contours with the line's
-        /// start on the baseline at the origin and y up.
+        /// outlines were asked for, its glyphs' contours (or loops) with the
+        /// line's start on the baseline at the origin and y up.
         struct LaidOutLine {
             double width = 0.0;
             std::vector<geometry::Polygon2d> contours;
+            std::vector<geometry::BRep2d::Loop> loops;
         };
 
         /// `text`, split at `\n` (with a `\r` before it dropped), laid out in
         /// the face at `location`, in font units: the face's vertical metrics
-        /// and each line.  With `outlineTolerance`, the lines' glyph contours
-        /// are kept, curves flattened within it (a fraction of the em).
+        /// and each line, with the glyph outlines `outlines` asks for.
         struct Layout {
             double width = 0.0;  ///< The advance of the widest line.
             double ascender = 0.0;
@@ -71,6 +82,20 @@ namespace kicad {
             double unitsPerEm = 0.0;
             std::vector<LaidOutLine> lines;
         };
+
+        /// `loop` run the other way round: its edges in reverse order, each
+        /// reversed.  Only lines and Béziers are expected.
+        void reverseLoop(geometry::BRep2d::Loop& loop) {
+            std::ranges::reverse(loop.edges);
+            for (auto& edge : loop.edges) {
+                if (auto* line = std::get_if<geometry::Line2d>(&edge)) {
+                    std::swap(line->start, line->end);
+                } else if (auto* curve = std::get_if<geometry::Bezier2d>(&edge)) {
+                    std::swap(curve->start, curve->end);
+                    std::swap(curve->control1, curve->control2);
+                }
+            }
+        }
 
 #if KICAD_RW_WITH_FONTS
 
@@ -470,8 +495,84 @@ namespace kicad {
             return {};
         }
 
+        /// The edges of a glyph outline's contours as FT_Outline_Decompose
+        /// walks them, each quadratic curve raised to the cubic it is (all in
+        /// font units).
+        struct Tracer {
+            geometry::Vector<2, double> offset;
+            std::vector<geometry::BRep2d::Loop>* loops = nullptr;
+            geometry::Vector<2, double> current;
+
+            static Tracer& from(void* user) { return *static_cast<Tracer*>(user); }
+
+            geometry::Vector<2, double> point(const FT_Vector* v) const {
+                return {static_cast<double>(v->x) + offset.x(), static_cast<double>(v->y) + offset.y()};
+            }
+
+            static int moveTo(const FT_Vector* to, void* user) {
+                auto& self = from(user);
+                self.loops->emplace_back();
+                self.current = self.point(to);
+                return 0;
+            }
+
+            static int lineTo(const FT_Vector* to, void* user) {
+                auto& self = from(user);
+                const auto p = self.point(to);
+                // The walk closes each contour with a line, of no length when
+                // it already ends where it started.
+                if (p != self.current) {
+                    self.loops->back().edges.emplace_back(geometry::Line2d{self.current, p});
+                    self.current = p;
+                }
+                return 0;
+            }
+
+            static int conicTo(const FT_Vector* control, const FT_Vector* to, void* user) {
+                auto& self = from(user);
+                const auto p1 = self.point(control);
+                const auto p2 = self.point(to);
+                const auto& p0 = self.current;
+                self.loops->back().edges.emplace_back(geometry::Bezier2d{p0, p0 + (p1 - p0) * (2.0 / 3.0), p2 + (p1 - p2) * (2.0 / 3.0), p2});
+                self.current = p2;
+                return 0;
+            }
+
+            static int cubicTo(const FT_Vector* control1, const FT_Vector* control2, const FT_Vector* to, void* user) {
+                auto& self = from(user);
+                const auto p3 = self.point(to);
+                self.loops->back().edges.emplace_back(geometry::Bezier2d{self.current, self.point(control1), self.point(control2), p3});
+                self.current = p3;
+                return 0;
+            }
+        };
+
+        /// Appends the outline of glyph `glyph` of `face`, its origin at
+        /// `origin`, to `loops`, as appendOutline appends it to contours but
+        /// with its curves kept.
+        Result<void> appendLoops(FT_Face face, FT_UInt glyph, const geometry::Vector<2, double>& origin, std::vector<geometry::BRep2d::Loop>& loops) {
+            if (FT_Load_Glyph(face, glyph, FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) != 0 ||
+                face->glyph->format != FT_GLYPH_FORMAT_OUTLINE) {
+                return failure(ErrorCode::RenderingFailed, "glyph " + std::to_string(glyph) + " has no outline");
+            }
+            FT_Outline& outline = face->glyph->outline;
+            static const FT_Outline_Funcs funcs = {&Tracer::moveTo, &Tracer::lineTo, &Tracer::conicTo, &Tracer::cubicTo, 0, 0};
+            const std::size_t first = loops.size();
+            Tracer tracer{origin, &loops, {}};
+            if (FT_Outline_Decompose(&outline, &funcs, &tracer) != 0) {
+                return failure(ErrorCode::RenderingFailed, "glyph " + std::to_string(glyph) + " has a malformed outline");
+            }
+            if (FT_Outline_Get_Orientation(&outline) == FT_ORIENTATION_POSTSCRIPT) {
+                for (std::size_t i = first; i < loops.size(); ++i) {
+                    reverseLoop(loops[i]);
+                }
+            }
+            std::erase_if(loops, [](const geometry::BRep2d::Loop& loop) { return loop.edges.empty(); });
+            return {};
+        }
+
         Result<Layout> layOut(FT_Library library, const FaceLocation& location, std::string_view faceName, std::string_view text,
-                              std::optional<double> outlineTolerance = std::nullopt) {
+                              Outlines outlines = {}) {
             const auto face = openFace(library, location);
             if (!face) {
                 return failure(ErrorCode::RenderingFailed,
@@ -521,10 +622,13 @@ namespace kicad {
                         return failure(ErrorCode::RenderingFailed,
                                        detail::quotedName(faceName) + " has no glyph for " + describeCodePoint(codePointAt(line, glyphs[i].cluster)));
                     }
-                    if (outlineTolerance) {
+                    if (outlines.kind != Outlines::Kind::None) {
                         const geometry::Vector<2, double> origin{static_cast<double>(advance + positions[i].x_offset) / 64.0,
                                                                  static_cast<double>(positions[i].y_offset) / 64.0};
-                        if (const auto added = appendOutline(face.get(), glyphs[i].codepoint, origin, *outlineTolerance * layout.unitsPerEm, laidOut.contours); !added) {
+                        const auto added = outlines.kind == Outlines::Kind::Curves
+                                               ? appendLoops(face.get(), glyphs[i].codepoint, origin, laidOut.loops)
+                                               : appendOutline(face.get(), glyphs[i].codepoint, origin, outlines.tolerance * layout.unitsPerEm, laidOut.contours);
+                        if (!added) {
                             return failure(added.error().code, detail::quotedName(faceName) + ": " + added.error().message);
                         }
                     }
@@ -546,8 +650,7 @@ namespace kicad {
         /// `text` laid out in `font`'s outline face (found as
         /// Font::measureText describes), with the scale from font units to
         /// millimetres on each axis and the distance between baselines in font
-        /// units.  With `outlineTolerance` (a fraction of the em), the glyph
-        /// contours are kept as layOut keeps them.
+        /// units, with the glyph outlines `outlines` asks for.
         struct ScaledLayout {
             Layout layout;
             double scaleX = 0.0;
@@ -562,7 +665,7 @@ namespace kicad {
         };
 
         Result<ScaledLayout> layOutInFont(const Font& font, const std::string& text, const std::vector<fs::path>& fontPaths, bool useSystemFonts,
-                                          std::optional<double> outlineTolerance) {
+                                          Outlines outlines) {
             if (isStrokeFont(font.face)) {
                 return failure(ErrorCode::InvalidArgument, (font.face ? detail::quotedName(*font.face) : std::string("a font with no face")) +
                                                                " is a stroke font; only outline fonts can be measured");
@@ -603,7 +706,7 @@ namespace kicad {
 
             const double emHeight = font.height.value_or(font.width.value_or(0.0));
             const double emWidth = font.width.value_or(emHeight);
-            auto layout = layOut(library.get(), *location, name, text, outlineTolerance);
+            auto layout = layOut(library.get(), *location, name, text, outlines);
             if (!layout) {
                 return std::unexpected(layout.error());
             }
@@ -615,7 +718,7 @@ namespace kicad {
 #else
             (void)fontPaths;
             (void)useSystemFonts;
-            (void)outlineTolerance;
+            (void)outlines;
             return failure(ErrorCode::RenderingFailed, "this build of kicad_rw has no font support");
 #endif
         }
@@ -649,10 +752,39 @@ namespace kicad {
             return {{left, top}, matrix};
         }
 
+        /// The matrix that places line `index` of `laidOut`, in font units
+        /// with y up, in the coordinates of `text`'s placement, and whether it
+        /// keeps the way contours turn (so that they must be reversed to
+        /// keep filled ones turning clockwise as displayed).
+        struct LinePlacement {
+            Matrix3x3d matrix;
+            bool reverse = false;
+        };
+
+        LinePlacement placeLine(const Text& text, const ScaledLayout& laidOut, std::size_t index) {
+            const Vector2d size = laidOut.size();
+            const Frame frame = frameOf(text, size);
+            const Justification justify = text.justification.value_or(Justification{});
+            const double width = laidOut.layout.lines[index].width * laidOut.scaleX;
+            double indent = (size.x() - width) / 2.0;
+            if (justify.horizontal == HorizontalJustification::Left) {
+                indent = 0.0;
+            } else if (justify.horizontal == HorizontalJustification::Right) {
+                indent = size.x() - width;
+            }
+            const double baseline = (laidOut.layout.ascender + laidOut.pitch * static_cast<double>(index)) * laidOut.scaleY;
+            // Font units have y up; the text's frame has it down.
+            const Matrix3x3d matrix = frame.matrix * geometry::translationMatrix(frame.topLeft + Vector2d{indent, baseline}) *
+                                      geometry::scaleMatrix(Vector2d{laidOut.scaleX, -laidOut.scaleY});
+            // Outer contours turn clockwise with y up; keep them turning
+            // clockwise as displayed (a positive signedArea) once placed.
+            return {matrix, matrix.determinant() > 0.0};
+        }
+
     }  // namespace
 
     Result<Vector2d> Font::measureText(const std::string& text, const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
-        const auto layout = layOutInFont(*this, text, fontPaths, useSystemFonts, std::nullopt);
+        const auto layout = layOutInFont(*this, text, fontPaths, useSystemFonts, {});
         if (!layout) {
             return std::unexpected(layout.error());
         }
@@ -670,34 +802,38 @@ namespace kicad {
     }
 
     Result<std::vector<geometry::Polygon2d>> Text::polygons(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
-        const auto laidOut = layOutInFont(font, text, fontPaths, useSystemFonts, polygonTolerance);
+        const auto laidOut = layOutInFont(font, text, fontPaths, useSystemFonts, {Outlines::Kind::Polygons, polygonTolerance});
         if (!laidOut) {
             return std::unexpected(laidOut.error());
         }
-        const Vector2d size = laidOut->size();
-        const Frame frame = frameOf(*this, size);
-        const Justification justify = justification.value_or(Justification{});
         std::vector<geometry::Polygon2d> out;
         for (std::size_t i = 0; i < laidOut->layout.lines.size(); ++i) {
-            const LaidOutLine& line = laidOut->layout.lines[i];
-            const double width = line.width * laidOut->scaleX;
-            double indent = (size.x() - width) / 2.0;
-            if (justify.horizontal == HorizontalJustification::Left) {
-                indent = 0.0;
-            } else if (justify.horizontal == HorizontalJustification::Right) {
-                indent = size.x() - width;
-            }
-            const double baseline = (laidOut->layout.ascender + laidOut->pitch * static_cast<double>(i)) * laidOut->scaleY;
-            // Font units have y up; the text's frame has it down.
-            const Matrix3x3d matrix = frame.matrix * geometry::translationMatrix(frame.topLeft + Vector2d{indent, baseline}) *
-                                      geometry::scaleMatrix(Vector2d{laidOut->scaleX, -laidOut->scaleY});
-            // Outer contours turn clockwise with y up; keep them turning
-            // clockwise as displayed (a positive signedArea) once placed.
-            const bool reverse = matrix.determinant() > 0.0;
-            for (const auto& contour : line.contours) {
+            const auto [matrix, reverse] = placeLine(*this, *laidOut, i);
+            for (const auto& contour : laidOut->layout.lines[i].contours) {
                 auto& placed = out.emplace_back(contour.transformed(matrix));
                 if (reverse) {
                     std::ranges::reverse(placed.points);
+                }
+            }
+        }
+        return out;
+    }
+
+    Result<geometry::BRep2d> Text::brep(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
+        const auto laidOut = layOutInFont(font, text, fontPaths, useSystemFonts, {Outlines::Kind::Curves, 0.0});
+        if (!laidOut) {
+            return std::unexpected(laidOut.error());
+        }
+        geometry::BRep2d out;
+        for (std::size_t i = 0; i < laidOut->layout.lines.size(); ++i) {
+            const auto [matrix, reverse] = placeLine(*this, *laidOut, i);
+            for (const auto& loop : laidOut->layout.lines[i].loops) {
+                auto& placed = out.loops.emplace_back(loop);
+                for (auto& edge : placed.edges) {
+                    edge = std::visit([&](const auto& e) -> geometry::BRep2d::Edge { return e.transformed(matrix); }, edge);
+                }
+                if (reverse) {
+                    reverseLoop(placed);
                 }
             }
         }
