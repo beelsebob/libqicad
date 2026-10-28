@@ -286,3 +286,100 @@ TEST_CASE("board editing: origin reads and sets the auxiliary axis origin") {
     CHECK(board.origin() == kicad::Point2d{});
     CHECK(!board.setup().has_value());
 }
+
+TEST_CASE("board editing: flipping a footprint mirrors it onto the other side") {
+    kicad::Board board;
+    REQUIRE_OK(board.transaction("Layers", [&](kicad::Mutable<kicad::Board>& m) -> kicad::Result<void> {
+        std::vector<kicad::board::LayerDefinition> layers;
+        for (const auto* name : {"F.Cu", "In1.Cu", "In2.Cu", "B.Cu", "F.SilkS", "B.SilkS"}) {
+            kicad::board::LayerDefinition def;
+            def.id = static_cast<std::int64_t>(layers.size());
+            def.name = name;
+            layers.push_back(def);
+        }
+        m.setLayers(std::move(layers));
+        return {};
+    }));
+
+    kicad::board::Pad pad;
+    pad.number = "1";
+    pad.shape = kicad::board::PadShape::Trapezoid;
+    pad.at = kicad::geometry::RigidTransform{{1, 2}, kicad::Angled::degrees(30)};
+    pad.size = kicad::Vector2d{1, 2};
+    pad.rectangleDelta = kicad::Point2d{0.2, 0.3};
+    pad.chamfer = kicad::board::ChamferCorners{.topLeft = true, .bottomLeft = true};
+    pad.layers = {"F.Cu", "F.Mask", "In1.Cu"};
+    kicad::board::GraphicItem line;
+    line.start = kicad::Point2d{1, 1};
+    line.end = kicad::Point2d{3, -1};
+    line.layer = "F.SilkS";
+    kicad::board::FootprintText text;
+    text.attributes.text.text = "REF";
+    text.attributes.text.placement = {{2, 0}, kicad::Angled::degrees(90)};
+    text.attributes.layer = "F.SilkS";
+
+    kicad::board::FootprintInstanceItem footprint;
+    footprint.layer = "F.Cu";
+    footprint.transform = kicad::board::FootprintTransform{{10, 20}, kicad::Angled::degrees(45)};
+    footprint.footprint.items = {pad, line, text};
+    const auto uuid = kicad::newUuid();
+    footprint.uuid = uuid;
+
+    kicad::ItemId id;
+    REQUIRE_OK(board.transaction("Add", [&](kicad::Mutable<kicad::Board>& m) -> kicad::Result<void> {
+        id = m.addItem(footprint);
+        return {};
+    }));
+    REQUIRE_OK(board.transaction("Flip", [&](kicad::Mutable<kicad::Board>& m) { return m.flip(id); }));
+
+    const auto& flipped = std::get<kicad::board::FootprintInstanceItem>(*board.find(id));
+    CHECK(flipped.layer == "B.Cu");
+    CHECK(flipped.transform->translate == kicad::Point2d(10, 20));
+    CHECK(flipped.transform->rotate.degrees() == -45);
+    const auto& p = std::get<kicad::board::Pad>(flipped.footprint.items[0]);
+    CHECK(p.at->position == kicad::Point2d(-1, 2));
+    CHECK(p.at->angle->degrees() == -30);
+    CHECK(*p.rectangleDelta == kicad::Point2d(-0.2, 0.3));
+    CHECK(p.chamfer->topRight && p.chamfer->bottomRight && !p.chamfer->topLeft && !p.chamfer->bottomLeft);
+    CHECK((p.layers == kicad::StringList{"B.Cu", "B.Mask", "In2.Cu"}));
+    const auto& l = std::get<kicad::board::GraphicItem>(flipped.footprint.items[1]);
+    CHECK(*l.start == kicad::Point2d(-1, 1));
+    CHECK(*l.end == kicad::Point2d(-3, -1));
+    CHECK(l.layer == "B.SilkS");
+    const auto& t = std::get<kicad::board::FootprintText>(flipped.footprint.items[2]).attributes;
+    CHECK(t.text.placement.position == kicad::Point2d(-2, 0));
+    CHECK(t.text.placement.angle->degrees() == -90);
+    CHECK(t.text.justification && t.text.justification->mirror);
+    CHECK(t.layer == "B.SilkS");
+
+    // Flipping back, found by UUID, restores the footprint.
+    REQUIRE_OK(board.transaction("Flip back", [&](kicad::Mutable<kicad::Board>& m) { return m.flip(uuid); }));
+    CHECK(*board.find(id) == kicad::board::Item{footprint});
+
+    // Only footprints flip.
+    kicad::ItemId trackId;
+    REQUIRE_OK(board.transaction("Track", [&](kicad::Mutable<kicad::Board>& m) -> kicad::Result<void> {
+        trackId = m.addItem(segment(1));
+        return {};
+    }));
+    const auto refused = board.transaction("Flip track", [&](kicad::Mutable<kicad::Board>& m) { return m.flip(trackId); });
+    CHECK(!refused);
+}
+
+TEST_CASE("board editing: flipping every footprint twice changes nothing") {
+    auto board = fixtureBoard();
+    const kicad::Board original{board};
+    std::size_t footprints = 0;
+    for (std::size_t i = 0; i < board.items().size(); ++i) {
+        if (const auto* footprint = std::get_if<kicad::board::FootprintInstanceItem>(&board.items()[i]); footprint && !footprint->unresolvedFrame) {
+            ++footprints;
+            const auto id = board.itemIds()[i];
+            REQUIRE_OK(board.transaction("Flip", [&](kicad::Mutable<kicad::Board>& m) { return m.flip(id); }));
+            CHECK(!(*board.find(id) == original.items()[i]));
+            REQUIRE_OK(board.transaction("Flip back", [&](kicad::Mutable<kicad::Board>& m) { return m.flip(id); }));
+        }
+    }
+    CHECK(footprints > 0);
+    CHECK(board.items() == original.items());
+    REQUIRE_OK(board.serialize());
+}
