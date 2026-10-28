@@ -211,7 +211,9 @@ namespace kicad {
         [[nodiscard]] const board::Item* find(ItemId id) const { return findIn(&board::Content::items, id); }
 
         /// The item whose own `uuid` is this one (see Document::findByUuidIn).
-        [[nodiscard]] Result<ItemId> findByUuid(const Uuid& uuid) const { return findByUuidIn(&board::Content::items, uuid); }
+        [[nodiscard]] Result<const board::Item*> find(const Uuid& uuid) const {
+            return findByUuidIn(&board::Content::items, uuid).transform([this](ItemId id) { return find(id); });
+        }
 
         /// The identifier of each element of `embeddedFiles`, by index.
         [[nodiscard]] const std::vector<ItemId>& embeddedFileIds() const { return idsOf(&board::Content::embeddedFiles); }

@@ -212,9 +212,10 @@ TEST_CASE("board editing: items are found by their own UUID") {
     const kicad::Uuid uuid("0b6b1f9a-0000-4c1e-8b7a-0000000000aa");
     kicad::ItemId added;
     REQUIRE_OK(board.transaction("Edit", [&](auto& m) { added = m.addItem(segment(5, uuid)); }));
-    const auto found = board.findByUuid(uuid);
+    const auto found = board.find(uuid);
     REQUIRE_OK(found);
-    CHECK(*found == added);
+    CHECK(*found == board.find(added));
+    CHECK(**found == segment(5, uuid));
 
     REQUIRE_OK(board.transaction("Edit", [&](auto& m) { return m.replaceItem(uuid, segment(9, uuid)); }));
     CHECK(*board.find(added) == segment(9, uuid));
@@ -222,7 +223,7 @@ TEST_CASE("board editing: items are found by their own UUID") {
     CHECK(board.find(added) == nullptr);
 
     // Missing: an error, and the transaction changes nothing.
-    const auto missing = board.findByUuid(uuid);
+    const auto missing = board.find(uuid);
     REQUIRE(!missing);
     CHECK(missing.error().code == kicad::ErrorCode::InvalidArgument);
     const kicad::Board before{board};
@@ -238,7 +239,7 @@ TEST_CASE("board editing: a UUID two items share finds neither") {
         m.addItem(segment(1, uuid));
         m.addItem(segment(2, uuid));
     }));
-    const auto found = board.findByUuid(uuid);
+    const auto found = board.find(uuid);
     REQUIRE(!found);
     CHECK(found.error().code == kicad::ErrorCode::DuplicateEntry);
     const auto replaced = board.transaction("Edit", [&](auto& m) { return m.replaceItem(uuid, segment(3)); });
@@ -249,8 +250,8 @@ TEST_CASE("board editing: a UUID two items share finds neither") {
 TEST_CASE("board editing: items without a UUID are not found by one") {
     auto board = fixtureBoard();
     REQUIRE_OK(board.transaction("Edit", [](auto& m) { m.addItem(segment(1)); }));
-    CHECK(!board.findByUuid(kicad::Uuid()));
-    CHECK(!board.findByUuid(kicad::Uuid("not-present")));
+    CHECK(!board.find(kicad::Uuid()));
+    CHECK(!board.find(kicad::Uuid("not-present")));
 }
 
 TEST_CASE("board editing: transactions are named for undo and redo") {
