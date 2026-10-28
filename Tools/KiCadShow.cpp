@@ -427,10 +427,10 @@ namespace {
             }
         }
         const auto nullable = [&](std::string_view title, std::string_view key, const auto& map) {
-            if (map && map->empty() && n.nullMaps.contains(std::string(key))) {
+            if (map.empty() && n.nullMaps.contains(std::string(key))) {
                 p.line(std::format("{}: (none; written as null)", title));
-            } else {
-                p.entries(title, map);
+            } else if (!map.empty()) {
+                p.entries(title, std::optional(map));
             }
         };
         nullable("Net colours", "net_colors", n.netColors);
@@ -438,7 +438,7 @@ namespace {
         if (!n.netclassPatterns.empty()) {
             p.section("Net class patterns", [&] {
                 for (const auto& pattern : n.netclassPatterns) {
-                    p.line(std::format("{} -> {}", pattern.pattern ? fmt(*pattern.pattern) : "(none)", pattern.netclass ? fmt(*pattern.netclass) : "(none)"));
+                    p.line(std::format("{} -> {}", fmt(pattern.patternText), fmt(pattern.netclass)));
                     p.unknown(pattern.extra);
                 }
             });

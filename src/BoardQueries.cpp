@@ -63,57 +63,22 @@ namespace kicad {
                 item);
         }
 
-        bool wildcardMatch(std::string_view pattern, std::string_view text) {
-            std::size_t p = 0, t = 0, star = std::string_view::npos, mark = 0;
-            while (t < text.size()) {
-                if (p < pattern.size() && (pattern[p] == '?' || pattern[p] == text[t])) {
-                    ++p;
-                    ++t;
-                } else if (p < pattern.size() && pattern[p] == '*') {
-                    star = p++;
-                    mark = t;
-                } else if (star != std::string_view::npos) {
-                    p = star + 1;
-                    t = ++mark;
-                } else {
-                    return false;
-                }
-            }
-            while (p < pattern.size() && pattern[p] == '*') {
-                ++p;
-            }
-            return p == pattern.size();
-        }
-
-        bool patternMatch(const std::string& pattern, const std::string& net) {
-            if (wildcardMatch(pattern, net)) {
-                return true;
-            }
-            try {
-                return std::regex_match(net, std::regex(pattern));
-            } catch (const std::regex_error&) {
-                return false;
-            }
-        }
-
         /// Whether the net is in one of the named classes under the project's net settings.
         bool inNetClass(const std::string& net, const std::set<std::string>& classes, const project::NetSettings* settings) {
             bool hasClass = false;
             if (settings) {
-                if (settings->netclassAssignments) {
-                    if (auto found = settings->netclassAssignments->find(net); found != settings->netclassAssignments->end()) {
-                        for (const auto& name : found->second) {
-                            hasClass = true;
-                            if (classes.contains(name)) {
-                                return true;
-                            }
+                if (auto found = settings->netclassAssignments.find(net); found != settings->netclassAssignments.end()) {
+                    for (const auto& name : found->second) {
+                        hasClass = true;
+                        if (classes.contains(name)) {
+                            return true;
                         }
                     }
                 }
                 for (const auto& entry : settings->netclassPatterns) {
-                    if (entry.pattern && entry.netclass && patternMatch(*entry.pattern, net)) {
+                    if (std::regex_match(net, entry.pattern)) {
                         hasClass = true;
-                        if (classes.contains(*entry.netclass)) {
+                        if (classes.contains(entry.netclass)) {
                             return true;
                         }
                     }

@@ -1123,7 +1123,7 @@ TEST_CASE("board: finding items") {
     CHECK_EQ(board.items(nets).size(), std::size_t{3});
 
     project::NetSettings settings;
-    settings.netclassPatterns.push_back({.pattern = "+*V", .netclass = "Power", .extra = Json::object()});
+    settings.netclassPatterns.emplace_back("+*V", "Power");
     project::Content projectContent;
     projectContent.netSettings = settings;
     const Project project(std::move(projectContent));

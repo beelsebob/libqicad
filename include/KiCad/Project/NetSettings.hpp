@@ -6,12 +6,14 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <regex>
 #include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "KiCad/Common.hpp"
+#include "KiCad/Geometry/Vector.hpp"
 
 namespace kicad::project {
 
@@ -40,11 +42,23 @@ namespace kicad::project {
 
     /// `net_settings.netclass_patterns[]`
     struct NetClassPattern {
-        std::optional<std::string> pattern;
-        std::optional<std::string> netclass;
+        NetClassPattern() = default;
+        NetClassPattern(std::string text, std::string netclass, Json extra = Json::object());
+
+        /// The pattern as written.  A net matches when it matches this text as a
+        /// wildcard (`*`, `?`) or as a regular expression.
+        std::string patternText;
+        std::regex pattern;  ///< Compiled from patternText; matched against whole net names.
+        std::string netclass;
         Json extra = Json::object();
 
-        friend bool operator==(const NetClassPattern&, const NetClassPattern&) = default;
+        /// The regex matching patternText as a wildcard, or as a regular expression
+        /// when it is one.
+        static std::regex compile(const std::string& text);
+
+        friend bool operator==(const NetClassPattern& a, const NetClassPattern& b) {
+            return a.patternText == b.patternText && a.netclass == b.netclass && a.extra == b.extra;
+        }
     };
 
     /// `net_settings`.  The four name-to-value maps (`net_colors`,
@@ -57,12 +71,13 @@ namespace kicad::project {
 
         std::optional<Metadata> metadata;
         std::vector<NetClass> classes;       ///< Names must be unique.
-        std::optional<StringMap> netColors;  ///< Net name -> colour string.
+        /// Net name -> colour, written as `rgba(R, G, B, A)` (R, G, B 0-255; A 0-1).
+        std::map<std::string, Color4f> netColors;
         /// Net or hierarchical net name -> net-class names.
-        std::optional<std::map<std::string, StringList>> netclassAssignments;
+        std::map<std::string, StringList> netclassAssignments;
         std::vector<NetClassPattern> netclassPatterns;
-        std::optional<StringMap> netChainClasses;     ///< Net chain -> component-class name.
-        std::optional<StringMap> netChainNetclasses;  ///< Net chain -> net-class name.
+        StringMap netChainClasses;     ///< Net chain -> component-class name.
+        StringMap netChainNetclasses;  ///< Net chain -> net-class name.
         /// Map members read as `null` (each one of nullableMaps).
         std::set<std::string> nullMaps;
         Json extra = Json::object();
