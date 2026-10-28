@@ -18,7 +18,6 @@
 #include "KiCad/Board/FootprintInstanceItem.hpp"
 #include "KiCad/Board/FootprintText.hpp"
 #include "KiCad/Board/GeneratedItem.hpp"
-#include "KiCad/Board/GraphicItem.hpp"
 #include "KiCad/Board/GridItem.hpp"
 #include "KiCad/Board/ImageItem.hpp"
 #include "KiCad/Board/Item.hpp"
@@ -27,6 +26,7 @@
 #include "KiCad/Board/Pad.hpp"
 #include "KiCad/Board/ReferencePointItem.hpp"
 #include "KiCad/Board/Setup.hpp"
+#include "KiCad/Board/ShapeItem.hpp"
 #include "KiCad/Board/TableItem.hpp"
 #include "KiCad/Board/TargetItem.hpp"
 #include "KiCad/Board/TextItem.hpp"
@@ -160,7 +160,7 @@ TEST_CASE("board: full fixture parses with typed values") {
     CHECK(texts[0].role == kicad::board::TextRole::User);
     CHECK_EQ(*texts[0].attributes.text.font.face, std::string("KiCad Font"));
     CHECK_EQ(*texts[0].attributes.text.font.height, 0.4);
-    const auto graphics = all_of<kicad::board::GraphicItem>(footprint.footprint.items);
+    const auto graphics = all_of<kicad::board::ShapeItem>(footprint.footprint.items);
     REQUIRE(graphics.size() == 2U);
     CHECK(graphics[1].stroke->type == kicad::StrokeType::DashDot);
     CHECK(graphics[1].fill->type == kicad::board::FillType::No);
@@ -188,7 +188,7 @@ TEST_CASE("board: full fixture parses with typed values") {
     }
     CHECK(commentBeforeText);
 
-    const auto boardGraphics = all_of<kicad::board::GraphicItem>(b.items());
+    const auto boardGraphics = all_of<kicad::board::ShapeItem>(b.items());
     REQUIRE(boardGraphics.size() == 5U);
     CHECK_EQ(boardGraphics[1].stroke->color->r(), 255);
     CHECK(kicad::holdsAlternative<kicad::geometry::Arc2d>(boardGraphics[2].shape));
@@ -340,11 +340,11 @@ TEST_CASE("board: custom pad primitives and padstacks") {
     const auto footprint = all_of<kicad::board::FootprintInstanceItem>(b->items()).at(0);
     const auto pad = all_of<kicad::board::Pad>(footprint.footprint.items).at(0);
     REQUIRE(!pad.primitives.empty() && pad.primitives.size() == 3U);
-    const auto& polygon = kicad::get<kicad::board::GraphicItem>((pad.primitives)[0]);
+    const auto& polygon = kicad::get<kicad::board::ShapeItem>((pad.primitives)[0]);
     CHECK(kicad::holdsAlternative<kicad::geometry::BRep2d>(polygon.shape));
     CHECK_EQ(*polygon.stroke->width, 0.1);  // the direct width
     CHECK(!polygon.stroke->type);
-    CHECK(kicad::get<kicad::board::GraphicItem>((pad.primitives)[1]).stroke->type == kicad::StrokeType::Solid);
+    CHECK(kicad::get<kicad::board::ShapeItem>((pad.primitives)[1]).stroke->type == kicad::StrokeType::Solid);
     CHECK_EQ(kicad::get<kicad::Unrecognized>((pad.primitives)[2]).name(), std::string("gr_bbox"));
     REQUIRE(pad.padstack && pad.padstack->layers.size() == 2U);
     CHECK(pad.padstack->mode == kicad::board::PadstackMode::FrontInnerBack);
@@ -498,7 +498,7 @@ TEST_CASE("board: a 2022 board is converted to the current format") {
     CHECK_EQ(*texts[0].attributes.text.hidden, true);
     CHECK_EQ(*texts[0].attributes.text.font.bold, true);
     // Other children keep their local coordinates.
-    CHECK((kicad::get<kicad::geometry::Line2d>(all_of<kicad::board::GraphicItem>(footprint.footprint.items).at(0).shape).start == kicad::Point2d{-1, 0}));
+    CHECK((kicad::get<kicad::geometry::Line2d>(all_of<kicad::board::ShapeItem>(footprint.footprint.items).at(0).shape).start == kicad::Point2d{-1, 0}));
     // A footprint zone is mapped from board coordinates into the footprint frame.
     const auto footprintZone = all_of<kicad::board::ZoneItem>(footprint.footprint.items).at(0);
     const auto& outline = footprintZone.polygons.at(0).points;
@@ -550,13 +550,13 @@ TEST_CASE("board: a 2020 board converts page, module, legacy arcs and widths") {
     // Legacy (start C) (end S) (angle A): S is kept as the start, and the
     // mid and end points are S rotated about C by A/2 and A (positive is
     // clockwise on screen, since Y grows downward).
-    const auto arc = all_of<kicad::board::GraphicItem>(parsed->items()).at(0);
+    const auto arc = all_of<kicad::board::ShapeItem>(parsed->items()).at(0);
     REQUIRE(kicad::holdsAlternative<kicad::geometry::Arc2d>(arc.shape));
     const auto boardArc = kicad::detail::arcPoints(kicad::get<kicad::geometry::Arc2d>(arc.shape));
     CHECK((boardArc.start == kicad::Point2d{1, 0}));
     CHECK((boardArc.mid == kicad::Point2d{0.707107, 0.707107}));
     CHECK((boardArc.end == kicad::Point2d{0, 1}));
-    const auto footprintArc = all_of<kicad::board::GraphicItem>(footprint.footprint.items).at(0);
+    const auto footprintArc = all_of<kicad::board::ShapeItem>(footprint.footprint.items).at(0);
     const auto footprintPoints = kicad::detail::arcPoints(kicad::get<kicad::geometry::Arc2d>(footprintArc.shape));
     CHECK((footprintPoints.start == kicad::Point2d{2, 0}));
     CHECK((footprintPoints.mid == kicad::Point2d{1.414214, -1.414214}));  // negative sweep kept signed
@@ -579,10 +579,10 @@ TEST_CASE("board: a 2020 board converts page, module, legacy arcs and widths") {
     // The width rule ends before 20211229, and a legacy graphic cannot have both.
     const auto before = kicad::Board::parse(board("(gr_line (start 0 0) (end 1 0) (width 0.2))", "20211228"));
     REQUIRE_OK(before);
-    CHECK(all_of<kicad::board::GraphicItem>(before->items()).at(0).stroke->type == kicad::StrokeType::Solid);
+    CHECK(all_of<kicad::board::ShapeItem>(before->items()).at(0).stroke->type == kicad::StrokeType::Solid);
     const auto after = kicad::Board::parse(board("(gr_line (start 0 0) (end 1 0) (width 0.2))", "20211229"));
     REQUIRE_OK(after);
-    CHECK(!all_of<kicad::board::GraphicItem>(after->items()).at(0).stroke.has_value());
+    CHECK(!all_of<kicad::board::ShapeItem>(after->items()).at(0).stroke.has_value());
     expectError(board("(gr_line (start 0 0) (end 1 0) (width 0.2) (stroke (width 0.2)))", "20211228"), kicad::ErrorCode::DuplicateEntry,
                 "cannot also have (stroke");
     // The arc boundary is inclusive: 20210925 is still legacy, 20210926 is not.
@@ -955,7 +955,7 @@ TEST_CASE("board: a footprint's own version raises its effective version") {
     REQUIRE_OK(newer);
     const auto footprint = all_of<kicad::board::FootprintInstanceItem>(newer->items()).at(0);
     CHECK((footprint.transform->translate == kicad::Point2d{1, 1}));
-    CHECK((kicad::get<kicad::geometry::Arc2d>(all_of<kicad::board::GraphicItem>(footprint.footprint.items).at(0).shape).midPoint() == kicad::Point2d{1, 1}));
+    CHECK((kicad::get<kicad::geometry::Arc2d>(all_of<kicad::board::ShapeItem>(footprint.footprint.items).at(0).shape).midPoint() == kicad::Point2d{1, 1}));
     CHECK_EQ(all_of<kicad::board::Pad>(footprint.footprint.items).at(0).net->name, std::string("GND"));
     // '|' splits atoms inside the newer footprint only.
     expectError(board("(footprint \"L:F\" (version 20260206) (descr a|b))", "20201201"), ErrorCode::InvalidDimensions, "found 3");
@@ -1224,7 +1224,7 @@ TEST_CASE("board: unknown forms and members are preserved") {
         "(future_top_level (anything \"here\"))");
     const auto b = kicad::Board::parse(text);
     REQUIRE_OK(b);
-    const auto line = all_of<kicad::board::GraphicItem>(b->items()).at(0);
+    const auto line = all_of<kicad::board::ShapeItem>(b->items()).at(0);
     REQUIRE(line.extra.size() == 1U);
     CHECK_EQ(kicad::get<kicad::Unrecognized>(line.extra[0]).name(), std::string("future_member"));
     const auto zone = all_of<kicad::board::ZoneItem>(b->items()).at(0);
@@ -1258,7 +1258,7 @@ TEST_CASE("board: lenient mode keeps invalid data verbatim") {
     CHECK_EQ(kicad::get<kicad::Unrecognized>(seg.extra.at(0)).name(), std::string("width"));  // invalid member kept
     CHECK_EQ(rawLists(result->value.items(), "via").size(), 1U);                              // invalid object kept
     // An invalid member of a nested form is kept inside that form.
-    const auto line = all_of<kicad::board::GraphicItem>(result->value.items()).at(0);
+    const auto line = all_of<kicad::board::ShapeItem>(result->value.items()).at(0);
     REQUIRE(line.stroke.has_value());
     CHECK(!line.stroke->type.has_value());
     CHECK_EQ(kicad::get<kicad::Unrecognized>(line.stroke->extra.at(0)).name(), std::string("type"));

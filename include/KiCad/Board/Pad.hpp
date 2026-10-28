@@ -7,12 +7,12 @@
 #include <variant>
 #include <vector>
 
-#include "KiCad/Board/GraphicItem.hpp"
-#include "KiCad/Nets.hpp"
+#include "KiCad/Board/ShapeItem.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
-#include "KiCad/Unrecognized.hpp"
 #include "KiCad/Item.hpp"
+#include "KiCad/Nets.hpp"
+#include "KiCad/Unrecognized.hpp"
 
 namespace kicad::board {
 
@@ -96,7 +96,7 @@ namespace kicad::board {
     /// A primitive of a custom pad's `primitives`: a graphic, or a record kept as
     /// it is.  A primitive's `(width W)` is held as its stroke's width; a
     /// primitive is written with `(width W)` unless its stroke says more.
-    using PadPrimitive = std::variant<GraphicItem, Comment, Unrecognized>;
+    using PadPrimitive = std::variant<ShapeItem, Comment, Unrecognized>;
 
     enum class PadstackMode {
         Normal,          ///< `normal`: one shape on every copper layer.

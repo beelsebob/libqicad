@@ -8,9 +8,9 @@
 
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
-#include "KiCad/Schematic/GraphicItem.hpp"
-#include "KiCad/Schematic/Property.hpp"
 #include "KiCad/Item.hpp"
+#include "KiCad/Schematic/Property.hpp"
+#include "KiCad/Schematic/ShapeItem.hpp"
 
 namespace kicad::schematic {
 

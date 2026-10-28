@@ -22,13 +22,13 @@
 #include "KiCad/Nets.hpp"
 #include "KiCad/Schematic.hpp"
 #include "KiCad/Schematic/ConnectivityItems.hpp"
-#include "KiCad/Schematic/GraphicItem.hpp"
 #include "KiCad/Schematic/ImageItem.hpp"
 #include "KiCad/Schematic/Instances.hpp"
 #include "KiCad/Schematic/Item.hpp"
 #include "KiCad/Schematic/LibraryPin.hpp"
 #include "KiCad/Schematic/Property.hpp"
 #include "KiCad/Schematic/RuleAreaItem.hpp"
+#include "KiCad/Schematic/ShapeItem.hpp"
 #include "KiCad/Schematic/SheetItem.hpp"
 #include "KiCad/Schematic/Symbol.hpp"
 #include "KiCad/Schematic/SymbolInstanceItem.hpp"
@@ -137,7 +137,7 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     REQUIRE(bodies.size() == 2U);
     CHECK((kicad::schematic::bodyUnitAndStyle(library, bodies[0]) == std::pair<std::int64_t, std::int64_t>{0, 1}));
     CHECK((kicad::schematic::bodyUnitAndStyle(library, bodies[1]) == std::pair<std::int64_t, std::int64_t>{1, 1}));
-    CHECK(kicad::holdsAlternative<kicad::geometry::Box2d>(all_of<kicad::schematic::GraphicItem>(bodies[0].items).at(0).shape));
+    CHECK(kicad::holdsAlternative<kicad::geometry::Box2d>(all_of<kicad::schematic::ShapeItem>(bodies[0].items).at(0).shape));
     const auto pins = all_of<kicad::schematic::LibraryPin>(bodies[1].items);
     REQUIRE(pins.size() == 2U);
     CHECK(pins[0].type == kicad::schematic::PinElectricalType::Passive);
@@ -161,7 +161,7 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     REQUIRE(wires.size() == 2U);
     CHECK_EQ(wires[0].customProperties.at(0).name, std::string("net"));
     CHECK(wires[1].bus);
-    const auto graphics = all_of<kicad::schematic::GraphicItem>(s.items());
+    const auto graphics = all_of<kicad::schematic::ShapeItem>(s.items());
     REQUIRE(graphics.size() == 5U);
     CHECK(graphics[0].endShape->style == kicad::LineEndingStyle::Arrow);
     CHECK_EQ(*graphics[0].endShape->width, 0.5);

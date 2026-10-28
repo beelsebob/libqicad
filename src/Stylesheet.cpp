@@ -13,21 +13,21 @@ namespace kicad {
             return stroke;
         }
 
-        schematic::GraphicItem line(const Point2d& start, const Point2d& end, double width) {
-            schematic::GraphicItem item;
+        schematic::ShapeItem line(const Point2d& start, const Point2d& end, double width) {
+            schematic::ShapeItem item;
             item.shape = geometry::BRep2d{{{{geometry::Line2d{start, end}}}}};
             item.stroke = strokeOf(width);
             return item;
         }
 
         /// The closed outline through `corners`.
-        schematic::GraphicItem outline(std::initializer_list<Point2d> corners, double width) {
+        schematic::ShapeItem outline(std::initializer_list<Point2d> corners, double width) {
             geometry::BRep2d::Loop loop;
             for (auto a = corners.begin(); a != corners.end(); ++a) {
                 const auto b = a + 1 == corners.end() ? corners.begin() : a + 1;
                 loop.edges.emplace_back(geometry::Line2d{*a, *b});
             }
-            schematic::GraphicItem item;
+            schematic::ShapeItem item;
             item.shape = geometry::BRep2d{{loop}};
             item.stroke = strokeOf(width);
             return item;

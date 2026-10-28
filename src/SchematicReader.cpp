@@ -33,13 +33,13 @@
 #include "KiCad/Schematic.hpp"
 #include "KiCad/Schematic/ConnectivityItems.hpp"
 #include "KiCad/Schematic/FootprintAssociation.hpp"
-#include "KiCad/Schematic/GraphicItem.hpp"
 #include "KiCad/Schematic/ImageItem.hpp"
 #include "KiCad/Schematic/Instances.hpp"
 #include "KiCad/Schematic/Item.hpp"
 #include "KiCad/Schematic/LibraryPin.hpp"
 #include "KiCad/Schematic/Property.hpp"
 #include "KiCad/Schematic/RuleAreaItem.hpp"
+#include "KiCad/Schematic/ShapeItem.hpp"
 #include "KiCad/Schematic/SheetItem.hpp"
 #include "KiCad/Schematic/Symbol.hpp"
 #include "KiCad/Schematic/SymbolInstanceItem.hpp"
@@ -412,8 +412,8 @@ namespace kicad::detail::sch {
             return static_cast<std::size_t>(std::ranges::count_if(points, [](const PathElement& e) { return kicad::holdsAlternative<Point2d>(e); }));
         }
 
-        std::optional<schematic::GraphicItem> graphic(Ctx& c, const List& l, const std::string& path, ShapeKind shape, Context _where) {
-            schematic::GraphicItem g;
+        std::optional<schematic::ShapeItem> graphic(Ctx& c, const List& l, const std::string& path, ShapeKind shape, Context _where) {
+            schematic::ShapeItem g;
             g.isPrivate = leadingPrivate(c, l);
             Members m(c, l, path);
             const auto pointMember = [&](std::string name, std::optional<Point2d>& out) {
@@ -1644,7 +1644,7 @@ namespace kicad::detail::sch {
 
         /// A library-symbol shape, in a library or a schematic's cache: one without
         /// a stroke has the default stroke (0.1524 mm, type default).
-        std::optional<schematic::GraphicItem> libraryShape(Ctx& c, const List& l, const std::string& path, ShapeKind shape) {
+        std::optional<schematic::ShapeItem> libraryShape(Ctx& c, const List& l, const std::string& path, ShapeKind shape) {
             auto g = graphic(c, l, path, shape, Context::Library);
             if (g && !g->stroke) {
                 g->stroke = Stroke{.width = defaultShapeStrokeWidth, .type = StrokeType::Default, .color = {}, .extra = {}};
@@ -1667,10 +1667,10 @@ namespace kicad::detail::sch {
                             if (!upgraded) {
                                 return true;  // KiCad could not draw it either
                             }
-                            bindItem<Item, schematic::GraphicItem>(c, items, Node(v), [&] { return libraryShape(c, *upgraded, at, ShapeKind::Arc); });
+                            bindItem<Item, schematic::ShapeItem>(c, items, Node(v), [&] { return libraryShape(c, *upgraded, at, ShapeKind::Arc); });
                             return true;
                         }
-                        bindItem<Item, schematic::GraphicItem>(c, items, Node(v), [&] { return libraryShape(c, v, at, *shapeOf(v.head)); });
+                        bindItem<Item, schematic::ShapeItem>(c, items, Node(v), [&] { return libraryShape(c, v, at, *shapeOf(v.head)); });
                         return true;
                     },
                     true);
@@ -2474,7 +2474,7 @@ namespace kicad::detail::sch {
             } else if (l.head == "wire" || l.head == "bus") {
                 bindItem<schematic::Item, schematic::WireItem>(c, s.items, n, [&] { return wire(c, l, at); });
             } else if (const auto shape = shapeOf(l.head)) {
-                bindItem<schematic::Item, schematic::GraphicItem>(c, s.items, n, [&] { return graphic(c, l, at, *shape, Context::Sheet); });
+                bindItem<schematic::Item, schematic::ShapeItem>(c, s.items, n, [&] { return graphic(c, l, at, *shape, Context::Sheet); });
             } else if (l.head == "junction") {
                 bindItem<schematic::Item, schematic::JunctionItem>(c, s.items, n, [&] { return junction(c, l, at); });
             } else if (l.head == "no_connect") {

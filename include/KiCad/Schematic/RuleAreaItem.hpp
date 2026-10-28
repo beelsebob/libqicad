@@ -4,8 +4,8 @@
 #include <optional>
 
 #include "KiCad/Drawing.hpp"
-#include "KiCad/Schematic/GraphicItem.hpp"
 #include "KiCad/Item.hpp"
+#include "KiCad/Schematic/ShapeItem.hpp"
 
 namespace kicad::schematic {
 
@@ -17,7 +17,7 @@ namespace kicad::schematic {
         std::optional<bool> onBoard;
         std::optional<bool> dnp;
         std::optional<bool> locked;
-        GraphicItem boundary;
+        ShapeItem boundary;
         CustomProperties customProperties;
         Extra extra;
 

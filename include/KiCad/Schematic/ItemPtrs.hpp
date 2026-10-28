@@ -16,7 +16,7 @@ namespace kicad::schematic {
 
     struct BusAliasItem;
     struct BusEntryItem;
-    struct GraphicItem;
+    struct ShapeItem;
     struct ImageItem;
     struct JunctionItem;
     struct NetChainItem;
@@ -31,7 +31,7 @@ namespace kicad::schematic {
 
     using BusAliasItemPtr = Indirect<BusAliasItem>;
     using BusEntryItemPtr = Indirect<BusEntryItem>;
-    using GraphicItemPtr = Indirect<GraphicItem>;
+    using ShapeItemPtr = Indirect<ShapeItem>;
     using ImageItemPtr = Indirect<ImageItem>;
     using JunctionItemPtr = Indirect<JunctionItem>;
     using NetChainItemPtr = Indirect<NetChainItem>;

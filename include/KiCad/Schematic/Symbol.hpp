@@ -21,7 +21,7 @@ namespace kicad::schematic {
 
     /// A child of a library symbol body.  Items are held by pointer, as in
     /// schematic::Item.
-    using SymbolBodyItem = std::variant<GraphicItemPtr, TextItemPtr, TextBoxItemPtr, LibraryPin, Comment, Unrecognized>;
+    using SymbolBodyItem = std::variant<ShapeItemPtr, TextItemPtr, TextBoxItemPtr, LibraryPin, Comment, Unrecognized>;
 
     /// A nested `(symbol BODY-NAME ...)` body.  The name encodes the unit and
     /// body style as `LIBRARY-ID_UNIT_STYLE`, where LIBRARY-ID is the complete

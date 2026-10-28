@@ -43,7 +43,7 @@ namespace kicad::board {
     /// layout the specification does not give).
     /// Items are held by pointer, as in board::Item.
     using FootprintItem =
-        std::variant<FootprintProperty, FootprintText, GraphicItemPtr, TextBoxItemPtr, TableItemPtr, ImageItemPtr, DimensionItemPtr, Pad, ZoneItemPtr,
+        std::variant<FootprintProperty, FootprintText, ShapeItemPtr, TextBoxItemPtr, TableItemPtr, ImageItemPtr, DimensionItemPtr, Pad, ZoneItemPtr,
                      GroupItemPtr, Model3D, ExtrudedBody, FootprintVariant, ReferencePointItemPtr, BarcodeItemPtr, ConstraintItemPtr, Comment, Unrecognized>;
 
 }  // namespace kicad::board
