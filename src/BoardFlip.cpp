@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -61,208 +62,280 @@ namespace kicad {
             std::int64_t _copperLayers = 0;
         };
 
-        // Mirroring in the footprint's own frame, across its y axis (x -> -x).
-        // A placement angle A becomes -A, since mirroring a shape turned by A
-        // is turning the mirrored shape by -A.
+        /// Mirrors geometry across the vertical line x = `axis` and moves it to
+        /// the layers on the other side.  A placement angle A becomes -A, since
+        /// mirroring a shape turned by A is turning the mirrored shape by -A.
+        struct Flipper {
+            const LayerFlipper& layers;
+            double axis = 0.0;
 
-        void mirror(Point2d& p) {
-            p.x() = -p.x();
-        }
+            /// The same flip, in a footprint's own frame (about its y axis).
+            [[nodiscard]] Flipper local() const { return {layers, 0.0}; }
 
-        void mirror(std::optional<Point2d>& p) {
-            if (p) {
-                mirror(*p);
-            }
-        }
+            void mirror(Point2d& p) const { p.x() = 2 * axis - p.x(); }
 
-        void mirror(std::optional<Angled>& angle) {
-            if (angle) {
-                *angle = -*angle;
-            }
-        }
-
-        void mirror(geometry::RigidTransform& placement) {
-            mirror(placement.position);
-            mirror(placement.angle);
-        }
-
-        void mirror(std::vector<PathElement>& points) {
-            for (auto& element : points) {
-                if (auto* p = std::get_if<Point2d>(&element)) {
+            void mirror(std::optional<Point2d>& p) const {
+                if (p) {
                     mirror(*p);
-                } else if (auto* arc = std::get_if<PathArc>(&element)) {
-                    mirror(arc->start);
-                    mirror(arc->mid);
-                    mirror(arc->end);
                 }
             }
-        }
 
-        /// Text reads backwards from the other side, so its mirror flag is toggled.
-        void mirror(Text& text) {
-            mirror(text.placement);
-            auto justification = text.justification.value_or(Justification{});
-            justification.mirror = !justification.mirror;
-            // Centred, unmirrored text needs no justification.
-            text.justification = justification == Justification{} ? std::nullopt : std::optional(justification);
-        }
-
-        void flip(board::GraphicItem& g, const LayerFlipper& layers) {
-            mirror(g.start);
-            mirror(g.mid);
-            mirror(g.end);
-            mirror(g.center);
-            mirror(g.points);
-            mirror(g.rotationAngle);
-            // The arc runs the other way round, so its ends swap.
-            if (g.startAngle || g.endAngle) {
-                std::swap(g.startAngle, g.endAngle);
-                mirror(g.startAngle);
-                mirror(g.endAngle);
-            }
-            layers(g.layer);
-        }
-
-        void flip(board::TextAttributes& a, const LayerFlipper& layers) {
-            mirror(a.text);
-            layers(a.layer);
-        }
-
-        void flip(board::TextItem& t, const LayerFlipper& layers) {
-            mirror(t.text);
-            layers(t.layer);
-        }
-
-        void flip(board::TextBoxItem& t, const LayerFlipper& layers) {
-            mirror(t.text);
-            mirror(t.end);
-            mirror(t.points);
-            layers(t.layer);
-        }
-
-        void flip(board::TableItem& t, const LayerFlipper& layers) {
-            for (auto& cell : t.cells) {
-                mirror(cell.text);
-                mirror(cell.end);
-                mirror(cell.points);
-                layers(cell.layer);
-            }
-            layers(t.layer);
-        }
-
-        void flip(board::DimensionItem& d, const LayerFlipper& layers) {
-            mirror(d.points);
-            // The height is measured across the dimension line, whose sides swap;
-            // an orthogonal dimension's is across its axis, which a horizontal one keeps.
-            const bool horizontal = d.type == board::DimensionType::Orthogonal && d.orientation.value_or(0) == 0;
-            if (d.height && !horizontal) {
-                *d.height = -*d.height;
-            }
-            if (d.text) {
-                flip(*d.text, layers);
-            }
-            layers(d.layer);
-        }
-
-        void flip(board::ZoneItem& z, const LayerFlipper& layers) {
-            for (auto& polygon : z.polygons) {
-                mirror(polygon.points);
-            }
-            for (auto& polygon : z.filledPolygons) {
-                mirror(polygon.points);
-                layers(polygon.layer);
-            }
-            layers(z.layers);
-        }
-
-        void flip(std::vector<board::PadPrimitive>& primitives, const LayerFlipper& layers) {
-            for (auto& primitive : primitives) {
-                if (auto* g = std::get_if<board::GraphicItem>(&primitive)) {
-                    flip(*g, layers);
+            static void mirror(std::optional<Angled>& angle) {
+                if (angle) {
+                    *angle = -*angle;
                 }
             }
-        }
 
-        /// Mirrors a pad's shape in its own frame: a trapezoid's taper across x,
-        /// and chamfers from one side to the other.
-        template <class P>
-        void mirrorShape(P& p, const LayerFlipper& layers) {
-            if (p.rectangleDelta) {
-                p.rectangleDelta->x() = -p.rectangleDelta->x();
+            void mirror(geometry::RigidTransform& placement) const {
+                mirror(placement.position);
+                mirror(placement.angle);
             }
-            if (p.chamfer) {
-                std::swap(p.chamfer->topLeft, p.chamfer->topRight);
-                std::swap(p.chamfer->bottomLeft, p.chamfer->bottomRight);
-            }
-            flip(p.primitives, layers);
-        }
 
-        void flip(board::Pad& p, const LayerFlipper& layers) {
-            if (p.at) {
-                mirror(*p.at);
-            }
-            mirrorShape(p, layers);
-            if (p.drill) {
-                mirror(p.drill->offset);
-            }
-            layers(p.layers);
-            layers(p.zoneLayerConnections);
-            for (auto* drill : {&p.backdrill, &p.tertiaryDrill}) {
-                if (*drill) {
-                    layers((*drill)->startLayer);
-                    layers((*drill)->endLayer);
-                }
-            }
-            std::swap(p.frontPostMachining, p.backPostMachining);
-            if (p.padstack) {
-                for (auto& layer : p.padstack->layers) {
-                    layer.name = layers(layer.name);
-                    mirrorShape(layer, layers);
-                    mirror(layer.offset);
-                }
-            }
-        }
-
-        void flip(board::FootprintItem& item, const LayerFlipper& layers) {
-            std::visit(
-                [&](auto& value) {
-                    using T = std::decay_t<decltype(value)>;
-                    if constexpr (std::is_same_v<T, board::FootprintProperty> || std::is_same_v<T, board::FootprintText>) {
-                        flip(value.attributes, layers);
-                    } else if constexpr (std::is_same_v<T, board::GraphicItem> || std::is_same_v<T, board::TextBoxItem> ||
-                                         std::is_same_v<T, board::TableItem> || std::is_same_v<T, board::DimensionItem> || std::is_same_v<T, board::Pad> ||
-                                         std::is_same_v<T, board::ZoneItem>) {
-                        flip(value, layers);
-                    } else if constexpr (std::is_same_v<T, board::ImageItem> || std::is_same_v<T, board::ReferencePointItem>) {
-                        mirror(value.at);
-                        layers(value.layer);
-                    } else if constexpr (std::is_same_v<T, board::ExtrudedBody>) {
-                        layers(value.layer);
+            void mirror(std::vector<PathElement>& points) const {
+                for (auto& element : points) {
+                    if (auto* p = std::get_if<Point2d>(&element)) {
+                        mirror(*p);
+                    } else if (auto* arc = std::get_if<PathArc>(&element)) {
+                        mirror(arc->start);
+                        mirror(arc->mid);
+                        mirror(arc->end);
                     }
-                    // 3D models follow the footprint's side when drawn; groups,
-                    // variants and kept records carry no geometry.
-                },
-                item);
-        }
+                }
+            }
+
+            /// Text reads backwards from the other side, so its mirror flag is toggled.
+            void mirror(Text& text) const {
+                mirror(text.placement);
+                auto justification = text.justification.value_or(Justification{});
+                justification.mirror = !justification.mirror;
+                // Centred, unmirrored text needs no justification.
+                text.justification = justification == Justification{} ? std::nullopt : std::optional(justification);
+            }
+
+            void operator()(board::GraphicItem& g) const {
+                mirror(g.start);
+                mirror(g.mid);
+                mirror(g.end);
+                mirror(g.center);
+                mirror(g.points);
+                mirror(g.rotationAngle);
+                // The arc runs the other way round, so its ends swap.
+                if (g.startAngle || g.endAngle) {
+                    std::swap(g.startAngle, g.endAngle);
+                    mirror(g.startAngle);
+                    mirror(g.endAngle);
+                }
+                layers(g.layer);
+            }
+
+            void operator()(board::TextAttributes& a) const {
+                mirror(a.text);
+                layers(a.layer);
+            }
+
+            void operator()(board::FootprintProperty& p) const { (*this)(p.attributes); }
+            void operator()(board::FootprintText& t) const { (*this)(t.attributes); }
+
+            void operator()(board::TextItem& t) const {
+                mirror(t.text);
+                layers(t.layer);
+            }
+
+            void operator()(board::TextBoxItem& t) const {
+                mirror(t.text);
+                mirror(t.end);
+                mirror(t.points);
+                layers(t.layer);
+            }
+
+            void operator()(board::TableItem& t) const {
+                for (auto& cell : t.cells) {
+                    mirror(cell.text);
+                    mirror(cell.end);
+                    mirror(cell.points);
+                    layers(cell.layer);
+                }
+                layers(t.layer);
+            }
+
+            void operator()(board::DimensionItem& d) const {
+                mirror(d.points);
+                // The height is measured across the dimension line, whose sides swap;
+                // an orthogonal dimension's is across its axis, which a horizontal one keeps.
+                const bool horizontal = d.type == board::DimensionType::Orthogonal && d.orientation.value_or(0) == 0;
+                if (d.height && !horizontal) {
+                    *d.height = -*d.height;
+                }
+                if (d.text) {
+                    (*this)(*d.text);
+                }
+                layers(d.layer);
+            }
+
+            void operator()(board::ZoneItem& z) const {
+                for (auto& polygon : z.polygons) {
+                    mirror(polygon.points);
+                }
+                for (auto& polygon : z.filledPolygons) {
+                    mirror(polygon.points);
+                    layers(polygon.layer);
+                }
+                layers(z.layers);
+            }
+
+            void operator()(board::ImageItem& i) const {
+                mirror(i.at);
+                layers(i.layer);
+            }
+
+            void operator()(board::ReferencePointItem& r) const {
+                mirror(r.at);
+                layers(r.layer);
+            }
+
+            void operator()(board::TargetItem& t) const {
+                mirror(t.at);
+                layers(t.layer);
+            }
+
+            void operator()(board::SegmentItem& s) const {
+                mirror(s.start);
+                mirror(s.end);
+                layers(s.layer);
+            }
+
+            void operator()(board::TrackArcItem& a) const {
+                mirror(a.start);
+                mirror(a.mid);
+                mirror(a.end);
+                layers(a.layer);
+            }
+
+            void operator()(board::ViaItem& v) const {
+                mirror(v.at);
+                // The span keeps running from the front: its ends swap sides and places.
+                if (v.layers) {
+                    v.layers = board::ViaLayers{layers(v.layers->end), layers(v.layers->start)};
+                }
+            }
+
+            void operator()(board::GeneratedItem& g) const { layers(g.layer); }
+
+            void operator()(board::ExtrudedBody& b) const { layers(b.layer); }
+
+            /// Mirrors a pad's shape in its own frame: a trapezoid's taper across x,
+            /// and chamfers from one side to the other.
+            template <class P>
+            void mirrorShape(P& p) const {
+                if (p.rectangleDelta) {
+                    p.rectangleDelta->x() = -p.rectangleDelta->x();
+                }
+                if (p.chamfer) {
+                    std::swap(p.chamfer->topLeft, p.chamfer->topRight);
+                    std::swap(p.chamfer->bottomLeft, p.chamfer->bottomRight);
+                }
+                const Flipper shape = local();
+                for (auto& primitive : p.primitives) {
+                    if (auto* g = std::get_if<board::GraphicItem>(&primitive)) {
+                        shape(*g);
+                    }
+                }
+            }
+
+            void operator()(board::Pad& p) const {
+                if (p.at) {
+                    mirror(*p.at);
+                }
+                mirrorShape(p);
+                if (p.drill) {
+                    local().mirror(p.drill->offset);
+                }
+                layers(p.layers);
+                layers(p.zoneLayerConnections);
+                for (auto* drill : {&p.backdrill, &p.tertiaryDrill}) {
+                    if (*drill) {
+                        layers((*drill)->startLayer);
+                        layers((*drill)->endLayer);
+                    }
+                }
+                std::swap(p.frontPostMachining, p.backPostMachining);
+                if (p.padstack) {
+                    for (auto& layer : p.padstack->layers) {
+                        layer.name = layers(layer.name);
+                        mirrorShape(layer);
+                        local().mirror(layer.offset);
+                    }
+                }
+            }
+
+            /// The footprint turns over about the vertical line through `axis`;
+            /// its children, in its own frame, about its y axis.
+            Result<void> operator()(board::FootprintInstanceItem& f) const {
+                if (f.unresolvedFrame) {
+                    return std::unexpected(Error{ErrorCode::ConversionRefused, "a footprint with children kept in its legacy frame cannot be flipped"});
+                }
+                f.layer = layers(f.layer.value_or("F.Cu"));
+                if (f.transform) {
+                    mirror(f.transform->translate);
+                    f.transform->rotate = -f.transform->rotate;
+                }
+                layers(f.footprint.privateLayers);
+                const Flipper children = local();
+                for (auto& item : f.footprint.items) {
+                    std::visit(
+                        [&](auto& value) {
+                            if constexpr (std::is_invocable_v<const Flipper&, decltype(value)>) {
+                                children(value);
+                            }
+                            // 3D models follow the footprint's side when drawn; groups,
+                            // variants and kept records carry no geometry.
+                        },
+                        item);
+                }
+                return {};
+            }
+
+            Result<void> operator()(board::Item& item) const {
+                return std::visit(
+                    [&](auto& value) -> Result<void> {
+                        using T = std::decay_t<decltype(value)>;
+                        if constexpr (std::is_same_v<T, board::FootprintInstanceItem>) {
+                            return (*this)(value);
+                        } else if constexpr (std::is_same_v<T, Unrecognized>) {
+                            return std::unexpected(Error{ErrorCode::InvalidArgument, "an item kept as read cannot be flipped"});
+                        } else if constexpr (std::is_invocable_v<const Flipper&, T&>) {
+                            (*this)(value);
+                        }
+                        // Groups and comments carry no geometry.
+                        return {};
+                    },
+                    item);
+            }
+        };
 
     }  // namespace
 
-    Result<board::FootprintInstanceItem> Board::flipped(const board::FootprintInstanceItem& footprint) const {
-        if (footprint.unresolvedFrame) {
-            return std::unexpected(Error{ErrorCode::ConversionRefused, "a footprint with children kept in its legacy frame cannot be flipped"});
-        }
+    Result<board::Item> Board::flipped(const board::Item& item, double axis) const {
         const LayerFlipper layers(*this);
-        board::FootprintInstanceItem out = footprint;
-        out.layer = layers(out.layer.value_or("F.Cu"));
-        if (out.transform) {
-            out.transform->rotate = -out.transform->rotate;
-        }
-        layers(out.footprint.privateLayers);
-        for (auto& item : out.footprint.items) {
-            flip(item, layers);
+        board::Item out = item;
+        if (auto r = Flipper{layers, axis}(out); !r) {
+            return std::unexpected(r.error());
         }
         return out;
     }
+
+    Result<board::FootprintInstanceItem> Board::flipped(const board::FootprintInstanceItem& footprint) const {
+        const double axis = footprint.transform ? footprint.transform->translate.x() : 0.0;
+        return flipped(board::Item{footprint}, axis).transform([](board::Item item) { return std::get<board::FootprintInstanceItem>(std::move(item)); });
+    }
+
+    namespace {
+
+        Result<ItemId> idOf(const Board& board, const Uuid& uuid) {
+            return board.find(uuid).transform([&](const board::Item* found) { return board.itemIds()[static_cast<std::size_t>(found - board.items().data())]; });
+        }
+
+    }  // namespace
 
     Result<void> Mutable<Board>::flip(ItemId id) {
         const auto* item = document().find(id);
@@ -278,13 +351,32 @@ namespace kicad {
     }
 
     Result<void> Mutable<Board>::flip(const Uuid& uuid) {
-        auto found = document().find(uuid);
-        if (!found) {
-            return std::unexpected(found.error());
+        return idOf(document(), uuid).and_then([this](ItemId id) { return flip(id); });
+    }
+
+    Result<void> Mutable<Board>::flip(ItemId id, double axis) {
+        const auto* item = document().find(id);
+        if (!item) {
+            return std::unexpected(Error{ErrorCode::InvalidArgument, "no item has that identifier"});
         }
-        const auto& ids = document().itemIds();
-        const auto index = static_cast<std::size_t>(*found - document().items().data());
-        return flip(ids[index]);
+        auto flippedItem = document().flipped(*item, axis);
+        if (!flippedItem) {
+            return std::unexpected(flippedItem.error());
+        }
+        return replaceItem(id, std::move(*flippedItem));
+    }
+
+    Result<void> Mutable<Board>::flip(const Uuid& uuid, double axis) {
+        return idOf(document(), uuid).and_then([&](ItemId id) { return flip(id, axis); });
+    }
+
+    Result<void> Mutable<Board>::flip(std::span<const ItemId> ids, double axis) {
+        for (const auto id : ids) {
+            if (auto r = flip(id, axis); !r) {
+                return r;
+            }
+        }
+        return {};
     }
 
 }  // namespace kicad

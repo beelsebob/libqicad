@@ -1,10 +1,13 @@
 // Changing boards through transactions: item identifiers, undo and redo,
 // rollback, and the saved point documentModificationState compares with.
+#include <algorithm>
 #include <filesystem>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "KiCad/KiCad.hpp"
 #include "TestFramework.hpp"
@@ -382,4 +385,80 @@ TEST_CASE("board editing: flipping every footprint twice changes nothing") {
     CHECK(footprints > 0);
     CHECK(board.items() == original.items());
     REQUIRE_OK(board.serialize());
+}
+
+TEST_CASE("board editing: flipping board items mirrors them across a line") {
+    kicad::Board board;
+    kicad::board::SegmentItem track;
+    track.start = {1, 0};
+    track.end = {4, 2};
+    track.layer = "F.Cu";
+    kicad::board::ViaItem via;
+    via.type = kicad::board::ViaType::Blind;
+    via.at = {3, 3};
+    via.layers = kicad::board::ViaLayers{"F.Cu", "In1.Cu"};
+    kicad::board::TextItem text;
+    text.text.text = "T";
+    text.text.placement = {{6, 1}, kicad::Angled::degrees(20)};
+    text.layer = "F.SilkS";
+    kicad::board::FootprintInstanceItem footprint;
+    footprint.layer = "F.Cu";
+    footprint.transform = kicad::board::FootprintTransform{{8, 5}, kicad::Angled::degrees(10)};
+
+    const auto fixture = kicad::Board::parse("(kicad_pcb (version 20260206) (barcode (x 1)))");
+    REQUIRE_OK(fixture);
+    const auto kept = std::ranges::find_if(fixture->items(), [](const kicad::board::Item& item) { return std::holds_alternative<kicad::Unrecognized>(item); });
+    REQUIRE(kept != fixture->items().end());
+
+    std::vector<kicad::ItemId> ids;
+    REQUIRE_OK(board.transaction("Add", [&](kicad::Mutable<kicad::Board>& m) -> kicad::Result<void> {
+        for (const kicad::board::Item& item : std::vector<kicad::board::Item>{track, via, text, footprint, *kept}) {
+            ids.push_back(m.addItem(item));
+        }
+        return {};
+    }));
+    const std::vector<kicad::board::Item> original = board.items();
+
+    REQUIRE_OK(board.transaction("Flip", [&](kicad::Mutable<kicad::Board>& m) { return m.flip(std::span(ids).first(4), 5.0); }));
+    const auto& t = std::get<kicad::board::SegmentItem>(*board.find(ids[0]));
+    CHECK(t.start == kicad::Point2d(9, 0));
+    CHECK(t.end == kicad::Point2d(6, 2));
+    CHECK(t.layer == "B.Cu");
+    // With no inner layers defined, inner layer names are kept.
+    const auto& v = std::get<kicad::board::ViaItem>(*board.find(ids[1]));
+    CHECK(v.at == kicad::Point2d(7, 3));
+    CHECK(v.layers->start == "In1.Cu");
+    CHECK(v.layers->end == "B.Cu");
+    const auto& x = std::get<kicad::board::TextItem>(*board.find(ids[2]));
+    CHECK(x.text.placement.position == kicad::Point2d(4, 1));
+    CHECK(x.text.placement.angle->degrees() == -20);
+    CHECK(x.text.justification->mirror);
+    CHECK(x.layer == "B.SilkS");
+    const auto& f = std::get<kicad::board::FootprintInstanceItem>(*board.find(ids[3]));
+    CHECK(f.transform->translate == kicad::Point2d(2, 5));
+    CHECK(f.transform->rotate.degrees() == -10);
+    CHECK(f.layer == "B.Cu");
+
+    REQUIRE_OK(board.transaction("Flip back", [&](kicad::Mutable<kicad::Board>& m) { return m.flip(std::span(ids).first(4), 5.0); }));
+    CHECK(board.items() == original);
+
+    // An item kept as read cannot be flipped, and the transaction changes nothing.
+    CHECK(!board.transaction("Flip all", [&](kicad::Mutable<kicad::Board>& m) { return m.flip(ids, 5.0); }));
+    CHECK(board.items() == original);
+}
+
+TEST_CASE("board editing: flipping every board item twice changes nothing") {
+    auto board = fixtureBoard();
+    const kicad::Board original{board};
+    for (std::size_t i = 0; i < board.items().size(); ++i) {
+        const auto& item = board.items()[i];
+        const auto* footprint = std::get_if<kicad::board::FootprintInstanceItem>(&item);
+        if (std::holds_alternative<kicad::Unrecognized>(item) || (footprint && footprint->unresolvedFrame)) {
+            continue;
+        }
+        const auto id = board.itemIds()[i];
+        REQUIRE_OK(board.transaction("Flip", [&](kicad::Mutable<kicad::Board>& m) { return m.flip(id, 0.0); }));
+        REQUIRE_OK(board.transaction("Flip back", [&](kicad::Mutable<kicad::Board>& m) { return m.flip(id, 0.0); }));
+    }
+    CHECK(board.items() == original.items());
 }

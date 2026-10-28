@@ -160,6 +160,22 @@ namespace kicad {
         /// a legacy frame (FootprintInstanceItem::unresolvedFrame).
         [[nodiscard]] Result<board::FootprintInstanceItem> flipped(const board::FootprintInstanceItem& footprint) const;
 
+        /// `item` moved to the other side of the board, mirrored across the
+        /// vertical line x = `axis` and moved to the layers on the other side
+        /// as flipped(const board::FootprintInstanceItem&) does.  Graphics, text
+        /// (mirrored, so it reads from the back), text boxes, tables,
+        /// dimensions, zones, images, reference points, targets, tracks, track
+        /// arcs and vias flip; a via's layer span swaps its ends so it still
+        /// runs from the front.  A footprint's position is mirrored across the
+        /// line and the footprint is then turned over as that overload turns
+        /// it.  Generated items only change layer, as their members are items
+        /// of their own; groups and comments are returned as they are.  Fails
+        /// with ErrorCode::InvalidArgument for an item kept as read
+        /// (kicad::Unrecognized), whose geometry is not known, and as the
+        /// footprint overload fails.  Flipping twice across the same line gives
+        /// the item back.
+        [[nodiscard]] Result<board::Item> flipped(const board::Item& item, double axis) const;
+
         [[nodiscard]] const std::optional<board::Setup>& setup() const noexcept { return content().setup; }
 
         /// The drill and place file origin (`setup`'s `aux_axis_origin`); (0, 0)
@@ -403,6 +419,13 @@ namespace kicad {
         [[nodiscard]] Result<void> flip(ItemId id);
         /// As flip(ItemId), finding the footprint by its own UUID.
         [[nodiscard]] Result<void> flip(const Uuid& uuid);
+        /// Replace an element of `items` with Board::flipped(item, axis), which see.
+        [[nodiscard]] Result<void> flip(ItemId id, double axis);
+        /// As flip(ItemId, double), finding the element by its own UUID.
+        [[nodiscard]] Result<void> flip(const Uuid& uuid, double axis);
+        /// Flips each element across the same line, so a selection keeps its
+        /// layout; stops at the first that fails (the transaction then rolls back).
+        [[nodiscard]] Result<void> flip(std::span<const ItemId> ids, double axis);
 
         /// Append to `embeddedFiles`, returning the new element's identifier.
         ItemId addEmbeddedFile(EmbeddedFileEntry value) { return add(&board::Content::embeddedFiles, std::move(value)); }
