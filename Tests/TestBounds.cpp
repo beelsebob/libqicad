@@ -206,6 +206,24 @@ TEST_CASE("Pad bounding boxes cover every point the pad is hit at") {
     CHECK(near(pad.boundingBox(environment), -1.5, -0.5, 1.5, 0.5));
 }
 
+TEST_CASE("Custom pads are hit on their anchor's shape") {
+    kicad::board::Pad pad;
+    pad.shape = kicad::board::PadShape::Custom;
+    pad.size = Vector2d{2.0, 2.0};
+    CHECK(pad.hitTest(environment, {0.9, 0.9}));  // a rectangle anchor by default
+
+    pad.options = kicad::board::PadOptions{.anchor = kicad::board::PadAnchor::Circle};
+    CHECK(pad.hitTest(environment, {0.0, 0.95}));
+    CHECK(!pad.hitTest(environment, {0.9, 0.9}));
+
+    // A padstack layer that leaves out its options keeps the pad's anchor.
+    pad.padstack = kicad::board::Padstack{};
+    pad.padstack->layers = {kicad::board::PadstackLayer{}};
+    CHECK(!pad.hitTest(environment, {0.9, 0.9}));
+    pad.padstack->layers[0].options = kicad::board::PadOptions{.anchor = kicad::board::PadAnchor::Rectangle};
+    CHECK(pad.hitTest(environment, {0.9, 0.9}));
+}
+
 TEST_CASE("Footprint instances bound their contents moved by the transform") {
     kicad::board::Pad pad;
     pad.size = Vector2d{2.0, 1.0};

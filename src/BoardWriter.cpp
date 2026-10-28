@@ -124,6 +124,20 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
+            List options(const board::PadOptions& o) {
+                static constexpr std::array<std::string_view, 2> clearances = {"outline", "convexhull"};
+                static constexpr std::array<std::string_view, 2> anchors = {"rect", "circle"};
+                List l("options");
+                if (o.clearance) {
+                    l.add(List("clearance").symbol(pick(clearances, *o.clearance)));
+                }
+                if (o.anchor) {
+                    l.add(List("anchor").symbol(pick(anchors, *o.anchor)));
+                }
+                extra(l, o.extra);
+                return l;
+            }
+
             List padstack(const board::Padstack& p) {
                 static constexpr std::array<std::string_view, 3> modes = {"normal", "front_inner_back", "custom"};
                 static constexpr std::array<std::string_view, 6> shapes = {"circle", "rect", "oval", "trapezoid", "roundrect", "custom"};
@@ -155,6 +169,9 @@ namespace kicad::detail::pcb {
                     optNumber(entry, "thermal_gap", layer.thermalGap);
                     zoneConnect(entry, layer.zoneConnect);
                     optNumber(entry, "clearance", layer.clearance);
+                    if (layer.options) {
+                        entry.add(options(*layer.options));
+                    }
                     if (!layer.primitives.empty()) {
                         entry.add(primitives(layer.primitives));
                     }
@@ -259,6 +276,9 @@ namespace kicad::detail::pcb {
                     l.add(List("sim_electrical_type").symbol(pick(simulationTypes, *p.simulationElectricalType)));
                 }
                 custom(l, p.customProperties);
+                if (p.options) {
+                    l.add(options(*p.options));
+                }
                 if (!p.primitives.empty()) {
                     l.add(primitives(p.primitives));
                 }
@@ -416,7 +436,8 @@ namespace kicad::detail::pcb {
                     layers.string(v.layers->end);
                     l.add(std::move(layers));
                 }
-                for (const auto& [head, protection] : {std::pair{"tenting", &v.tenting}, std::pair{"covering", &v.covering}, std::pair{"plugging", &v.plugging}}) {
+                for (const auto& [head, protection] :
+                     {std::pair{"tenting", &v.tenting}, std::pair{"covering", &v.covering}, std::pair{"plugging", &v.plugging}}) {
                     if (*protection) {
                         l.add(viaProtection(head, **protection));
                     }

@@ -203,7 +203,8 @@ TEST_CASE("board: items of several types keep document order") {
     const std::vector<const kicad::board::Item*> found = b.items({kicad::board::ItemType::segment, kicad::board::ItemType::via}).pointers();
     std::vector<const kicad::board::Item*> expected;
     for (const auto& item : b.items()) {
-        if (std::holds_alternative<kicad::board::ItemOfType<kicad::board::ItemType::segment>>(item) || std::holds_alternative<kicad::board::ItemOfType<kicad::board::ItemType::via>>(item)) {
+        if (std::holds_alternative<kicad::board::ItemOfType<kicad::board::ItemType::segment>>(item) ||
+            std::holds_alternative<kicad::board::ItemOfType<kicad::board::ItemType::via>>(item)) {
             expected.push_back(&item);
         }
     }
@@ -293,6 +294,7 @@ TEST_CASE("board: custom pad primitives and padstacks") {
     const std::string body =
         "(footprint \"L:F\" (layer \"F.Cu\")\n"
         "  (pad \"1\" smd custom (at 0 0) (size 1 1) (layers \"F.Cu\")\n"
+        "    (options (clearance convexhull) (anchor circle))\n"
         "    (primitives\n"
         "      (gr_poly (pts (xy 0 0) (xy 1 0) (xy 1 1)) (width 0.1) (fill yes))\n"
         "      (gr_circle (end 0.5 0) (center 0 0) (stroke (width 0.2) (type solid)))\n"
@@ -305,6 +307,9 @@ TEST_CASE("board: custom pad primitives and padstacks") {
     REQUIRE_OK(b);
     const auto footprint = all_of<kicad::board::FootprintInstanceItem>(b->items()).at(0);
     const auto pad = all_of<kicad::board::Pad>(footprint.footprint.items).at(0);
+    REQUIRE(pad.options);
+    CHECK(pad.options->clearance == kicad::board::PadClearanceType::ConvexHull);
+    CHECK(pad.options->anchor == kicad::board::PadAnchor::Circle);
     REQUIRE(!pad.primitives.empty() && pad.primitives.size() == 3U);
     const auto& polygon = std::get<kicad::board::GraphicItem>((pad.primitives)[0]);
     CHECK(polygon.shape == kicad::board::GraphicShape::Polygon);
@@ -481,7 +486,7 @@ TEST_CASE("board: a 2022 board is converted to the current format") {
     const auto via = all_of<kicad::board::ViaItem>(b.items()).at(0);
     CHECK_EQ(via.net->name, std::string("GND"));
     CHECK_EQ(*via.free, true);
-    CHECK_EQ(*via.locked, true);                                                       // (locked true)
+    CHECK_EQ(*via.locked, true);                                                           // (locked true)
     CHECK_EQ(all_of<kicad::board::ZoneItem>(b.items()).at(0).net->name, std::string(""));  // net 0
     CHECK_EQ(*all_of<kicad::GroupItem>(b.items()).at(0).uuid, kicad::Uuid("5A1B2C42"));    // from id
 
@@ -510,7 +515,7 @@ TEST_CASE("board: a 2022 board is converted to the current format") {
 TEST_CASE("board: a 2020 board converts page, module, legacy arcs and widths") {
     const auto parsed = kicad::Board::parse(fixture("legacy_2020.kicad_pcb"));
     REQUIRE_OK(parsed);
-    CHECK_EQ(std::get<std::string>(parsed->pageSetup()->size), std::string("A4"));                                     // from page
+    CHECK_EQ(std::get<std::string>(parsed->pageSetup()->size), std::string("A4"));              // from page
     const auto footprint = all_of<kicad::board::FootprintInstanceItem>(parsed->items()).at(0);  // from module
     CHECK_EQ(footprint.footprint.libraryId, std::string("Lib:Arc"));
     // Legacy (start C) (end S) (angle A): S is kept as the start, and the
@@ -772,9 +777,9 @@ TEST_CASE("board: drill-map geometry comes from the board") {
     const kicad::ItemId map = idOfUuid(*b, kicad::Uuid("m"));
     const auto box = b->drillMapBoundingBox(map, environment);
     REQUIRE_OK(box);
-    CHECK(near(box->min().x(), 18.425));  // half the mark and half the default 0.15 mm stroke
-    CHECK(near(box->max().x(), 30.075));  // the outline, stroked at the profile width
-    CHECK(b->drillMapHitTest(map, environment, {19, 5}).value());       // the through via
+    CHECK(near(box->min().x(), 18.425));                           // half the mark and half the default 0.15 mm stroke
+    CHECK(near(box->max().x(), 30.075));                           // the outline, stroked at the profile width
+    CHECK(b->drillMapHitTest(map, environment, {19, 5}).value());  // the through via
     // Marks are assigned board-wide, plated first, then by diameter, then by
     // key: the through vias an X, the buried via a circle, the round pad a
     // plus, the slot a square, then the non-plated backdrill a diamond and
@@ -799,7 +804,7 @@ TEST_CASE("board: drill-map geometry comes from the board") {
     };
     CHECK(hits("a", {3.5, 3}));  // the buried via's circle
     CHECK(!hits("a", {3, 3}));
-    CHECK(hits("a", {8, 2}));  // the via backdrill
+    CHECK(hits("a", {8, 2}));    // the via backdrill
     CHECK(hits("k", {8, 2.5}));  // only the backdrill's diamond
     CHECK(!hits("k", {8, 2}));
     CHECK(!hits("k", {-1, 5}));
@@ -838,7 +843,8 @@ TEST_CASE("board: drill-map geometry comes from the board") {
     // Via backdrills are written back as read.
     const auto written = spans->serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient, .allowVersionDowngrade = true});
     CHECK(!written);  // drill maps are later than the written format
-    const auto via = kicad::Board::parse(board(R"((via (at 8 2) (size 0.6) (drill 0.3) (backdrill (size 0.5) (layers "F.Cu" "In1.Cu")) (layers "F.Cu" "B.Cu")))"));
+    const auto via =
+        kicad::Board::parse(board(R"((via (at 8 2) (size 0.6) (drill 0.3) (backdrill (size 0.5) (layers "F.Cu" "In1.Cu")) (layers "F.Cu" "B.Cu")))"));
     REQUIRE_OK(via);
     const auto viaText = via->serialize();
     REQUIRE_OK(viaText);

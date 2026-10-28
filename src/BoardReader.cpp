@@ -436,6 +436,32 @@ namespace kicad::detail::pcb {
             return out;
         }
 
+        /// `(options (clearance outline|convexhull) (anchor rect|circle))` of a custom pad.
+        std::optional<board::PadOptions> padOptions(Ctx& c, const List& l, const std::string& path) {
+            board::PadOptions p;
+            Members m(c, l, path);
+            m.on("clearance", [&](const List& v, const std::string& at) {
+                if (!arity(c, v, at, 1, 1)) {
+                    return false;
+                }
+                p.clearance = keyword<board::PadClearanceType>(
+                    c, v.args[0], at, {{"outline", board::PadClearanceType::Outline}, {"convexhull", board::PadClearanceType::ConvexHull}});
+                return p.clearance.has_value();
+            });
+            m.on("anchor", [&](const List& v, const std::string& at) {
+                if (!arity(c, v, at, 1, 1)) {
+                    return false;
+                }
+                p.anchor = keyword<board::PadAnchor>(c, v.args[0], at, {{"rect", board::PadAnchor::Rectangle}, {"circle", board::PadAnchor::Circle}});
+                return p.anchor.has_value();
+            });
+            m.run(0, p.extra);
+            if (!m.valid()) {
+                return std::nullopt;
+            }
+            return p;
+        }
+
         /// `(layer NAME MEMBER...)` in a padstack.
         std::optional<board::PadstackLayer> padstackLayer(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "a layer name")) {
@@ -477,6 +503,10 @@ namespace kicad::detail::pcb {
             m.number("thermal_gap", p.thermalGap);
             zoneConnection(c, m, p.zoneConnect);
             m.number("clearance", p.clearance);
+            m.on("options", [&](const List& v, const std::string& at) {
+                p.options = padOptions(c, v, at);
+                return p.options.has_value();
+            });
             m.on("primitives", [&](const List& v, const std::string& at) { return assign(p.primitives, padPrimitives(c, v, at)); });
             m.run(1, p.extra);
             if (!m.valid()) {
@@ -624,6 +654,10 @@ namespace kicad::detail::pcb {
                 p.simulationElectricalType = keyword<board::PadSimulationType>(
                     c, v.args[0], at, {{"source", board::PadSimulationType::Source}, {"sink", board::PadSimulationType::Sink}});
                 return p.simulationElectricalType.has_value();
+            });
+            m.on("options", [&](const List& v, const std::string& at) {
+                p.options = padOptions(c, v, at);
+                return p.options.has_value();
             });
             m.on("primitives", [&](const List& v, const std::string& at) { return assign(p.primitives, padPrimitives(c, v, at)); });
             m.on("padstack", [&](const List& v, const std::string& at) {

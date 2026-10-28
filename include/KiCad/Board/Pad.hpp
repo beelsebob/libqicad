@@ -8,11 +8,11 @@
 #include <vector>
 
 #include "KiCad/Board/GraphicItem.hpp"
-#include "KiCad/Nets.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
-#include "KiCad/Unrecognized.hpp"
 #include "KiCad/Item.hpp"
+#include "KiCad/Nets.hpp"
+#include "KiCad/Unrecognized.hpp"
 
 namespace kicad::board {
 
@@ -98,6 +98,28 @@ namespace kicad::board {
     /// primitive is written with `(width W)` unless its stroke says more.
     using PadPrimitive = std::variant<GraphicItem, Comment, Unrecognized>;
 
+    /// `(clearance outline|convexhull)` in a custom pad's `options`.
+    enum class PadClearanceType {
+        Outline,     ///< `outline`
+        ConvexHull,  ///< `convexhull`
+    };
+
+    /// `(anchor rect|circle)` in a custom pad's `options`: the simple copper
+    /// shape at the pad centre to which the primitives are added.
+    enum class PadAnchor {
+        Rectangle,  ///< `rect`: the full width and height.
+        Circle,     ///< `circle`: the width as its diameter.
+    };
+
+    /// `(options (clearance ...) (anchor ...))` of a custom pad.
+    struct PadOptions {
+        std::optional<PadClearanceType> clearance;
+        std::optional<PadAnchor> anchor;  ///< Rectangle when missing.
+        Extra extra;
+
+        friend bool operator==(const PadOptions&, const PadOptions&) = default;
+    };
+
     enum class PadstackMode {
         Normal,          ///< `normal`: one shape on every copper layer.
         FrontInnerBack,  ///< `front_inner_back`: front, inner and back shapes.
@@ -120,6 +142,7 @@ namespace kicad::board {
         std::optional<double> thermalGap;
         std::optional<std::int64_t> zoneConnect;  ///< As for Pad::zoneConnect.
         std::optional<double> clearance;
+        std::optional<PadOptions> options;
         std::vector<PadPrimitive> primitives;
         Extra extra;
 
@@ -196,6 +219,7 @@ namespace kicad::board {
         std::optional<PadProperty> property;
         CustomProperties customProperties;
         std::optional<PadSimulationType> simulationElectricalType;
+        std::optional<PadOptions> options;     ///< Custom-pad options.
         std::vector<PadPrimitive> primitives;  ///< Custom-pad primitives.
         std::optional<Padstack> padstack;
         Extra extra;
