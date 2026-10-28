@@ -175,19 +175,20 @@ namespace kicad {
         /// `layer` when the padstack's mode is not `normal` (in
         /// `front_inner_back` mode, `Inner` names every inner copper layer),
         /// moved by that layer's offset, the members it leaves out taken from
-        /// the pad.  It is read as Pad::hitTest reads it, as loops enclosing
-        /// a positive geometry::BRep::Loop::signedArea(): a rounded
-        /// rectangle's corners are arcs, a chamfer is a line, and a custom pad
-        /// is the rectangle of its size and a loop for each primitive, loops
-        /// that overlap each counted in the shape's signedArea().  Margins
-        /// (solder mask, paste) are not applied.
+        /// the pad.  It is read as Pad::hitTest reads it, its outer loops
+        /// enclosing a positive geometry::BRep::Loop::signedArea() and holes
+        /// the other way: a rounded rectangle's corners are arcs and a
+        /// chamfer is a line.  A custom pad is the union of the rectangle of
+        /// its size and its primitives, each the inside of its outline when
+        /// filled (an arc's, curve's or elliptical arc's closed by the line
+        /// between its ends) joined with its stroke (see
+        /// geometry::BRep::stroke(); curves other than circular arcs are
+        /// stroked closely, not exactly).  Margins (solder mask, paste) are
+        /// not applied.
         ///
         /// ErrorCode::InvalidArgument when `pad` is not held by this
-        /// footprint, when it is not on `layer` (as its `layers` name them,
-        /// `*.Cu` and `F&B.Cu` included), and when a custom pad has a
-        /// primitive other than a filled rectangle, circle or polygon with no
-        /// stroke: a stroke's outline is an offset curve a BRep has no edge
-        /// for.
+        /// footprint, or when it is not on `layer` (as its `layers` name
+        /// them, `*.Cu` and `F&B.Cu` included).
         [[nodiscard]] Result<geometry::BRep2d> brep(const board::Pad& pad, const std::string& layer) const;
 
         /// The identifier of each element of `attributes`, by index.

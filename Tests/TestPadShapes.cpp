@@ -1,4 +1,5 @@
 #include <cmath>
+#include <cstdint>
 #include <numbers>
 #include <utility>
 
@@ -128,7 +129,8 @@ TEST_CASE("Pad outlines are placed in the footprint and on the board") {
     CHECK(!footprint.brep(pad, "F.Cu"));
 }
 
-TEST_CASE("Custom pad outlines take filled primitives and refuse stroked ones") {
+TEST_CASE("Custom pad outlines unite the anchor with filled and stroked primitives") {
+    const double pi = std::numbers::pi;
     Pad pad = padOf(PadShape::Custom, {0.5, 0.5});
     kicad::board::GraphicItem circle;
     circle.shape = kicad::board::GraphicShape::Circle;
@@ -141,15 +143,65 @@ TEST_CASE("Custom pad outlines take filled primitives and refuse stroked ones") 
     triangle.fill = circle.fill;
     pad.primitives = {circle, triangle};
     auto footprint = holding(pad);
-    const auto outline = footprint.brep(padIn(footprint), "F.Cu");
+    auto outline = footprint.brep(padIn(footprint), "F.Cu");
     REQUIRE_OK(outline);
-    CHECK(outline->loops.size() == 3);
-    CHECK(near(outline->signedArea(), 0.25 + std::numbers::pi + 0.5));
+    CHECK(outline->closed(1e-9));
+    // The anchor's quarter under the triangle is counted once.
+    CHECK(near(outline->signedArea(), 0.25 + pi + 0.5 - 0.0625, 1e-6));
 
-    triangle.stroke.emplace().width = 0.1;
-    pad.primitives = {triangle};
+    // A stroked line: a capsule.
+    kicad::board::GraphicItem line;
+    line.shape = kicad::board::GraphicShape::Line;
+    line.start = Point2d{1.0, 0.0};
+    line.end = Point2d{3.0, 0.0};
+    line.stroke.emplace().width = 0.2;
+    // An unfilled, stroked circle: a ring.
+    kicad::board::GraphicItem ring;
+    ring.shape = kicad::board::GraphicShape::Circle;
+    ring.center = Point2d{0.0, 5.0};
+    ring.end = Point2d{1.0, 5.0};
+    ring.stroke.emplace().width = 0.2;
+    pad.primitives = {line, ring};
     footprint = holding(pad);
-    CHECK(!footprint.brep(padIn(footprint), "F.Cu"));
+    outline = footprint.brep(padIn(footprint), "F.Cu");
+    REQUIRE_OK(outline);
+    CHECK(outline->closed(1e-9));
+    CHECK(near(outline->signedArea(), 0.25 + (2.0 * 0.2 + pi * 0.01) + pi * (1.1 * 1.1 - 0.9 * 0.9), 1e-6));
+
+    // A filled, stroked square: grown by half the stroke, corners rounded.
+    kicad::board::GraphicItem square;
+    square.shape = kicad::board::GraphicShape::Polygon;
+    square.points = {Point2d{-1.0, -1.0}, Point2d{1.0, -1.0}, Point2d{1.0, 1.0}, Point2d{-1.0, 1.0}};
+    square.fill.emplace().type = kicad::board::FillType::Yes;
+    square.stroke.emplace().width = 0.2;
+    pad.primitives = {square};
+    footprint = holding(pad);
+    outline = footprint.brep(padIn(footprint), "F.Cu");
+    REQUIRE_OK(outline);
+    CHECK(outline->closed(1e-9));
+    CHECK(near(outline->signedArea(), 4.0 + 4.0 * 2.0 * 0.1 + pi * 0.01, 1e-6));
+}
+
+TEST_CASE("Board pad outlines take a layer from the board's layer table") {
+    Pad pad = padOf(PadShape::Rectangle, {2.0, 1.0});
+    pad.layers = {"F.Cu", "B.Cu"};
+    kicad::board::FootprintInstanceItem instance;
+    instance.footprint.items = {pad};
+    kicad::board::Content content;
+    for (const auto& [id, name] : {std::pair<std::int64_t, const char*>{0, "F.Cu"}, {2, "B.Cu"}, {5, "F.SilkS"}}) {
+        kicad::board::LayerDefinition layer;
+        layer.id = id;
+        layer.name = name;
+        content.layers.push_back(layer);
+    }
+    content.items = {instance};
+    const kicad::Board board{std::move(content)};
+    const auto& placed = std::get<Pad>(std::get<kicad::board::FootprintInstanceItem>(board.items().at(0)).footprint.items.at(0));
+    const auto back = board.brep(placed, std::int64_t{2});
+    REQUIRE_OK(back);
+    CHECK(near(back->signedArea(), 2.0));
+    CHECK(!board.brep(placed, std::int64_t{5}));  // not on the silkscreen
+    CHECK(!board.brep(placed, std::int64_t{31}));  // no such layer
 }
 
 TEST_CASE("Pad outlines are taken from the padstack layer") {

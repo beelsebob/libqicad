@@ -203,6 +203,11 @@ namespace kicad {
         /// `pad` is not held by this board, and as Footprint::brep fails.
         [[nodiscard]] Result<geometry::BRep2d> brep(const board::Pad& pad, const std::string& layer) const;
 
+        /// The outline of `pad` on the layer with this `id` in the board's
+        /// layer table (see brep(pad, layer name)); ErrorCode::InvalidArgument
+        /// when the board defines no such layer.
+        [[nodiscard]] Result<geometry::BRep2d> brep(const board::Pad& pad, std::int64_t layer) const;
+
         /// The identifier of each element of `layers`, by index.
         [[nodiscard]] const std::vector<ItemId>& layerIds() const { return idsOf(&board::Content::layers); }
 

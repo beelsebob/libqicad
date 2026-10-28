@@ -1,5 +1,6 @@
 // The outlines of pads, in the frame of the footprint or board holding them.
 #include <algorithm>
+#include <cstdint>
 #include <cmath>
 #include <numbers>
 #include <optional>
@@ -30,58 +31,98 @@ namespace kicad {
             return Arc2d{center, radius, geometry::Angled::radians(angleOf(from)), geometry::Angled::radians(sweep)};
         }
 
-        /// `loop` run the other way round.
-        BRep2d::Loop reversed(const BRep2d::Loop& loop) {
-            BRep2d::Loop out;
-            for (const auto& edge : loop.edges | std::views::reverse) {
-                out.edges.push_back(std::visit(
-                    [](const auto& e) -> BRep2d::Edge {
-                        using E = std::decay_t<decltype(e)>;
-                        if constexpr (std::is_same_v<E, Arc2d>) {
-                            return Arc2d{e.center, e.radius, e.end(), e.sweep * -1.0};
-                        } else if constexpr (std::is_same_v<E, geometry::EllipseArc2d>) {
-                            auto flipped = e;
-                            flipped.start = e.start + e.sweep;
-                            flipped.sweep = e.sweep * -1.0;
-                            return flipped;
-                        } else if constexpr (std::is_same_v<E, Line2d>) {
-                            return Line2d{e.end, e.start};
-                        } else {
-                            return geometry::Bezier2d{e.end, e.control2, e.control1, e.start};
-                        }
-                    },
-                    edge));
-            }
-            return out;
+        /// `edge` with the line closing it from its end back to its start.
+        BRep2d closedByChord(const BRep2d::Edge& edge) {
+            return BRep2d{{BRep2d::Loop{{edge, Line2d{BRep2d::endPoint(edge), BRep2d::startPoint(edge)}}}}};
         }
 
-        /// `loop`, turned to enclose a positive area.
-        BRep2d::Loop filled(BRep2d::Loop loop) { return loop.signedArea() < 0.0 ? reversed(loop) : loop; }
-
-        /// The outline of a custom pad's primitive, in the pad's frame.  Only
-        /// filled rectangles, circles and polygons with no stroke are taken:
-        /// a stroke, or an unfilled shape, has an outline that is an offset
-        /// curve, which a BRep has no edge for.
-        Result<BRep2d::Loop> primitiveLoop(const board::GraphicItem& graphic) {
+        /// The region a custom pad's primitive covers, in the pad's frame: the
+        /// inside of its outline when it is filled (an arc's or curve's closed
+        /// by the line between its ends), joined with the stroke of its
+        /// outline when it has a stroke width.
+        BRep2d primitiveRegion(const board::GraphicItem& graphic) {
+            const Point2d origin;
+            const Point2d start = graphic.start.value_or(origin);
+            const Point2d end = graphic.end.value_or(origin);
             const bool solid = graphic.fill && graphic.fill->type == board::FillType::Yes;
-            const bool stroked = graphic.stroke && graphic.stroke->width.value_or(0.0) > 0.0;
-            if (!solid || stroked) {
-                return std::unexpected(Error{ErrorCode::InvalidArgument, "a custom pad primitive that is stroked, or not filled, has no exact outline"});
-            }
+            const double width = graphic.stroke ? graphic.stroke->width.value_or(0.0) : 0.0;
+            BRep2d fill;
+            BRep2d stroke;
+            const auto ofEdge = [&](const BRep2d::Edge& edge) {
+                fill = closedByChord(edge);
+                stroke = BRep2d::stroke(edge, width);
+            };
             switch (graphic.shape) {
+                case board::GraphicShape::Line:
+                    stroke = Line2d{start, end}.strokeBrep(width);
+                    break;
+                case board::GraphicShape::Arc:
+                    if (const auto arc = detail::arcThrough(start, graphic.mid.value_or(origin), end)) {
+                        ofEdge(*arc);
+                    } else {
+                        stroke = Line2d{start, end}.strokeBrep(width);
+                    }
+                    break;
+                case board::GraphicShape::Curve: {
+                    std::vector<Point2d> points;
+                    for (const auto& element : graphic.points) {
+                        if (const auto* point = std::get_if<Point2d>(&element)) {
+                            points.push_back(*point);
+                        }
+                    }
+                    if (points.size() == 4) {
+                        ofEdge(geometry::Bezier2d{points[0], points[1], points[2], points[3]});
+                    }
+                    break;
+                }
                 case board::GraphicShape::Rectangle: {
-                    const geometry::Box2d box{graphic.start.value_or(Point2d{}), graphic.end.value_or(Point2d{})};
-                    return filled(geometry::RoundBox2d{{box.min(), box.max()}, graphic.radius.value_or(0.0)}.brep().loops.at(0));
+                    const geometry::Box2d box{start, end};
+                    const geometry::RoundBox2d rounded{{box.min(), box.max()}, graphic.radius.value_or(0.0)};
+                    fill = rounded.brep();
+                    stroke = rounded.strokeBrep(width);
+                    break;
                 }
                 case board::GraphicShape::Circle: {
-                    const Point2d center = graphic.center.value_or(Point2d{});
-                    return filled(geometry::Circle2d{center, (graphic.end.value_or(Point2d{}) - center).magnitude()}.brep().loops.at(0));
+                    const Point2d center = graphic.center.value_or(origin);
+                    const geometry::Circle2d circle{center, (graphic.end.value_or(center) - center).magnitude()};
+                    fill = circle.brep();
+                    stroke = circle.strokeBrep(width);
+                    break;
                 }
                 case board::GraphicShape::Polygon:
-                    return filled(detail::pathLoop(graphic.points));
-                default:
-                    return std::unexpected(Error{ErrorCode::InvalidArgument, "a custom pad primitive other than a rectangle, circle or polygon has no exact outline"});
+                    fill = BRep2d{{detail::pathLoop(graphic.points)}};
+                    if (auto& edges = fill.loops.front().edges; !edges.empty() && BRep2d::endPoint(edges.back()) != BRep2d::startPoint(edges.front())) {
+                        edges.emplace_back(Line2d{BRep2d::endPoint(edges.back()), BRep2d::startPoint(edges.front())});
+                    }
+                    stroke = fill.stroked(width);
+                    break;
+                case board::GraphicShape::Ellipse:
+                case board::GraphicShape::EllipseArc: {
+                    const geometry::Ellipse2d ellipse{graphic.center.value_or(origin), {graphic.majorRadius.value_or(0.0), graphic.minorRadius.value_or(0.0)},
+                                                      graphic.rotationAngle.value_or(geometry::Angled{})};
+                    if (graphic.shape == board::GraphicShape::Ellipse) {
+                        fill = ellipse.brep();
+                        stroke = ellipse.strokeBrep(width);
+                        break;
+                    }
+                    // Forward from start to end, the whole ellipse when they
+                    // differ by a whole number of turns, as Bounds.cpp sweeps it.
+                    const geometry::Angled from = graphic.startAngle.value_or(geometry::Angled{});
+                    const geometry::Angled to = graphic.endAngle.value_or(geometry::Angled{});
+                    constexpr double turn = 2.0 * std::numbers::pi;
+                    double sweep = std::fmod(to.radians() - from.radians(), turn);
+                    sweep = sweep < 0.0 ? sweep + turn : sweep;
+                    if (sweep == 0.0 && to.radians() != from.radians()) {
+                        sweep = turn;
+                    }
+                    ofEdge(geometry::EllipseArc2d{ellipse.center, ellipse.radii, ellipse.rotation, from, geometry::Angled::radians(sweep)});
+                    break;
+                }
             }
+            if (!solid || fill.loops.empty()) {
+                return stroke;
+            }
+            return fill.simplified().united(stroke);
         }
 
         /// The outline of a rectangle of half-extents `half`, its corners
@@ -245,11 +286,7 @@ namespace kicad {
                     BRep2d out{{rectangleLoop(half, 0.0, 0.0, {})}};
                     for (const auto& primitive : *pad.primitives) {
                         if (const auto* graphic = std::get_if<board::GraphicItem>(&primitive)) {
-                            auto loop = primitiveLoop(*graphic);
-                            if (!loop) {
-                                return std::unexpected(loop.error());
-                            }
-                            out.loops.push_back(std::move(*loop));
+                            out = out.united(primitiveRegion(*graphic));
                         }
                     }
                     return placed(std::move(out));
@@ -299,6 +336,14 @@ namespace kicad {
             return padOutline(pad, layer, matrix);
         }
         return std::unexpected(notHeld("this board's footprints' pads"));
+    }
+
+    Result<geometry::BRep2d> Board::brep(const board::Pad& pad, std::int64_t layer) const {
+        const auto found = std::ranges::find(layers(), layer, &board::LayerDefinition::id);
+        if (found == layers().end()) {
+            return std::unexpected(Error{ErrorCode::InvalidArgument, "the board defines no layer " + std::to_string(layer)});
+        }
+        return brep(pad, found->name);
     }
 
 }  // namespace kicad
