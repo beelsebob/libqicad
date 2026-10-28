@@ -8,6 +8,7 @@
 #include <cstddef>
 
 #include "KiCad/Geometry/Box.hpp"
+#include "KiCad/Geometry/Forward.hpp"
 #include "KiCad/Geometry/Matrix.hpp"
 #include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Geometry/Vector.hpp"
@@ -89,6 +90,18 @@ namespace kicad::geometry {
             Bezier out = *this;
             out.transform(matrix);
             return out;
+        }
+
+        /// The region within `thickness / 2` of the curve, its ends rounded
+        /// and its sides Béziers close to the true offsets (see
+        /// BRep::stroke()).
+        ///
+        /// BRep includes this header, so include KiCad/Geometry/BRep.hpp to
+        /// call this.
+        [[nodiscard]] auto strokeBrep(T thickness) const
+            requires(N == 2)
+        {
+            return BRep<T>::stroke(*this, thickness);
         }
 
         friend constexpr bool operator==(const Bezier&, const Bezier&) noexcept = default;

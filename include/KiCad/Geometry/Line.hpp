@@ -2,10 +2,12 @@
 // points' elements are stored as, like Vector.
 #pragma once
 
+#include <concepts>
 #include <cstddef>
 #include <type_traits>
 
 #include "KiCad/Geometry/Box.hpp"
+#include "KiCad/Geometry/Forward.hpp"
 #include "KiCad/Geometry/Matrix.hpp"
 #include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Geometry/Vector.hpp"
@@ -47,6 +49,17 @@ namespace kicad::geometry {
             Line out = *this;
             out.transform(matrix);
             return out;
+        }
+
+        /// The region within `thickness / 2` of the segment: a capsule, its
+        /// ends rounded (see BRep::stroke()).
+        ///
+        /// BRep includes this header, so include KiCad/Geometry/BRep.hpp to
+        /// call this.
+        [[nodiscard]] auto strokeBrep(T thickness) const
+            requires(N == 2 && std::floating_point<T>)
+        {
+            return BRep<T>::stroke(*this, thickness);
         }
 
         friend constexpr bool operator==(const Line&, const Line&) noexcept = default;

@@ -21,4 +21,12 @@ namespace kicad::geometry {
     template <std::floating_point T>
     struct BRep;
 
+    template <std::size_t N, std::floating_point T>
+        requires(N >= 1)
+    struct Bezier;
+
+    template <std::size_t N, class T>
+        requires(N >= 1 && std::is_arithmetic_v<T>)
+    struct RoundBox;
+
 }  // namespace kicad::geometry
