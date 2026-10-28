@@ -184,79 +184,6 @@ namespace kicad {
             }
         }
 
-        /// The cubic Bezier curve with control points `p`: its ends and each
-        /// axis extreme between them.
-        void addBezier(Bounds& bounds, const Point2d& p0, const Point2d& p1, const Point2d& p2, const Point2d& p3) {
-            bounds.add(p0);
-            bounds.add(p3);
-            const auto at = [&](double t) {
-                const double u = 1.0 - t;
-                return p0 * (u * u * u) + p1 * (3.0 * u * u * t) + p2 * (3.0 * u * t * t) + p3 * (t * t * t);
-            };
-            for (std::size_t i = 0; i < 2; ++i) {
-                // The derivative's roots: (a - 2b + c)t^2 + 2(b - a)t + a = 0.
-                const double a = p1[i] - p0[i];
-                const double b = p2[i] - p1[i];
-                const double c = p3[i] - p2[i];
-                const double qa = a - 2.0 * b + c;
-                const double qb = 2.0 * (b - a);
-                std::vector<double> roots;
-                if (std::abs(qa) < 1e-12) {
-                    if (qb != 0.0) {
-                        roots.push_back(-a / qb);
-                    }
-                } else {
-                    const double discriminant = qb * qb - 4.0 * qa * a;
-                    if (discriminant >= 0.0) {
-                        const double root = std::sqrt(discriminant);
-                        roots.push_back((-qb + root) / (2.0 * qa));
-                        roots.push_back((-qb - root) / (2.0 * qa));
-                    }
-                }
-                for (const double t : roots) {
-                    if (t > 0.0 && t < 1.0) {
-                        bounds.add(at(t));
-                    }
-                }
-            }
-        }
-
-        /// The ellipse about `center` with radii `major` and `minor`, its major
-        /// axis turned by `rotation`, from parametric angle `start` to `end`
-        /// (increasing, wrapping through 360 degrees), or whole without them.
-        /// The point at parameter t is (major cos t, minor sin t), turned and
-        /// moved to the centre: the arc's ends, and each parameter where x or y
-        /// is extreme that the sweep passes.
-        void addEllipse(Bounds& bounds, const Point2d& center, double major, double minor, const geometry::Angled& rotation,
-                        std::optional<geometry::Angled> start = std::nullopt, std::optional<geometry::Angled> end = std::nullopt) {
-            const double c = rotation.cos();
-            const double s = rotation.sin();
-            const auto at = [&](double t) {
-                const double x = major * std::cos(t);
-                const double y = minor * std::sin(t);
-                return center + Vector2d{c * x - s * y, s * x + c * y};
-            };
-            constexpr double turn = 2.0 * std::numbers::pi;
-            const double t0 = start ? start->radians() : 0.0;
-            double sweep = turn;
-            if (start && end) {
-                sweep = normalised(end->radians() - t0);
-                if (sweep == 0.0 && end->radians() != t0) {
-                    sweep = turn;  // 0 through 360 degrees: the whole ellipse
-                }
-            }
-            bounds.add(at(t0));
-            bounds.add(at(t0 + sweep));
-            // dx/dt = 0 where tan t = -(minor s) / (major c); dy/dt = 0 where tan t = (minor c) / (major s).
-            const double tx = std::atan2(-minor * s, major * c);
-            const double ty = std::atan2(minor * c, major * s);
-            for (const double t : {tx, tx + std::numbers::pi, ty, ty + std::numbers::pi}) {
-                if (normalised(t - t0) <= sweep) {
-                    bounds.add(at(t));
-                }
-            }
-        }
-
         /// The points and arcs of a `pts` list.
         void addPath(Bounds& bounds, const std::vector<PathElement>& path) {
             for (const auto& element : path) {
@@ -279,25 +206,6 @@ namespace kicad {
             return out;
         }
 
-        /// A curve's four control points, or its path's own bound when it
-        /// does not have exactly four.
-        void addCurve(Bounds& bounds, const std::vector<PathElement>& path) {
-            const auto points = pathPoints(path);
-            if (points.size() == 4) {
-                addBezier(bounds, points[0], points[1], points[2], points[3]);
-            } else {
-                addPath(bounds, path);
-            }
-        }
-
-        /// The members an ellipse or elliptical arc shares between boards and
-        /// schematics.
-        template <class Shape>
-        void addEllipse(Bounds& bounds, const Shape& shape, bool arc) {
-            addEllipse(bounds, shape.center.value_or(Point2d{}), shape.majorRadius.value_or(0.0), shape.minorRadius.value_or(0.0),
-                       shape.rotationAngle.value_or(geometry::Angled{}), arc ? shape.startAngle.value_or(geometry::Angled{}) : std::optional<geometry::Angled>{},
-                       arc ? shape.endAngle.value_or(geometry::Angled{}) : std::optional<geometry::Angled>{});
-        }
 
         /// An image of `bytes` centred on `center`, scaled by `scale`.
         Result<Box2d> imageBox(std::span<const unsigned char> bytes, const Point2d& center, double scale) {
@@ -668,11 +576,14 @@ namespace kicad {
         /// anywhere inside it when `filled`.  A filled arc or elliptical arc
         /// is the part of its circle or ellipse its chord closes off, and a
         /// filled path is closed back to its start.
-        bool hitsShape(const Point2d& point, const schematic::GraphicShape& shape, double reach, bool filled) {
+        template <class Shape>
+        bool hitsShape(const Point2d& point, const Shape& shape, double reach, bool filled) {
             return kicad::visit(
                 [&](const auto& s) {
                     using T = std::decay_t<decltype(s)>;
-                    if constexpr (std::is_same_v<T, geometry::BRep2d>) {
+                    if constexpr (std::is_same_v<T, geometry::Line2d>) {
+                        return nearSegment(point, s.start, s.end, reach);
+                    } else if constexpr (std::is_same_v<T, geometry::BRep2d>) {
                         return (filled && insideEdges(point, s)) || nearEdges(point, s, reach, filled);
                     } else if constexpr (std::is_same_v<T, geometry::Arc2d>) {
                         return (filled && (point - s.center).magnitude() <= s.radius && besideChord(point, s.startPoint(), s.endPoint(), s.midPoint())) ||
@@ -701,55 +612,6 @@ namespace kicad {
                     }
                 },
                 shape);
-        }
-
-        /// The shape of a board graphic as the geometry a schematic graphic
-        /// holds, taking a missing point as the origin, or nothing for a
-        /// polygon, which is hit through its `pts`.
-        std::optional<schematic::GraphicShape> boardShape(const board::GraphicItem& item) {
-            const Point2d origin;
-            const Point2d start = item.start.value_or(origin);
-            const Point2d end = item.end.value_or(origin);
-            switch (item.shape) {
-                case board::GraphicShape::Line:
-                    return geometry::BRep2d{{{{geometry::Line2d{start, end}}}}};
-                case board::GraphicShape::Rectangle:
-                    if (item.radius && *item.radius > 0.0) {
-                        return geometry::RoundBox2d{{start, end}, *item.radius};
-                    }
-                    return Box2d{start, end};
-                case board::GraphicShape::Circle: {
-                    const Point2d center = item.center.value_or(origin);
-                    return geometry::Circle2d{center, (item.end.value_or(center) - center).magnitude()};
-                }
-                case board::GraphicShape::Arc:
-                case board::GraphicShape::Polygon:
-                    return std::nullopt;
-                case board::GraphicShape::Curve: {
-                    const auto points = pathPoints(item.points);
-                    if (points.size() != 4) {
-                        return std::nullopt;
-                    }
-                    return geometry::Bezier2d{points[0], points[1], points[2], points[3]};
-                }
-                case board::GraphicShape::Ellipse:
-                case board::GraphicShape::EllipseArc:
-                    break;
-            }
-            const geometry::Ellipse2d ellipse{item.center.value_or(origin), {item.majorRadius.value_or(0.0), item.minorRadius.value_or(0.0)},
-                                              item.rotationAngle.value_or(geometry::Angled{})};
-            if (item.shape == board::GraphicShape::Ellipse) {
-                return ellipse;
-            }
-            // As addEllipse() sweeps it: forward from start to end, the whole
-            // ellipse when they differ by a whole number of turns.
-            const geometry::Angled from = item.startAngle.value_or(geometry::Angled{});
-            const geometry::Angled to = item.endAngle.value_or(geometry::Angled{});
-            double sweep = normalised(to.radians() - from.radians());
-            if (sweep == 0.0 && to.radians() != from.radians()) {
-                sweep = 2.0 * std::numbers::pi;
-            }
-            return geometry::EllipseArc2d{ellipse.center, ellipse.radii, ellipse.rotation, from, geometry::Angled::radians(sweep)};
         }
 
         /// `point` taken back through `matrix`, into the frame it places, or
@@ -908,36 +770,8 @@ namespace kicad {
     // --- Board ------------------------------------------------------------------
 
     Result<Box2d> board::GraphicItem::boundingBox(const Environment&) const {
-        const Point2d origin;
-        Bounds bounds;
-        switch (shape) {
-            case GraphicShape::Line:
-            case GraphicShape::Rectangle:
-                bounds.add(start.value_or(origin));
-                bounds.add(end.value_or(origin));
-                break;
-            case GraphicShape::Circle: {
-                const Point2d c = center.value_or(origin);
-                const double r = (end.value_or(c) - c).magnitude();
-                bounds.add(c - r);
-                bounds.add(c + r);
-                break;
-            }
-            case GraphicShape::Arc:
-                addArc(bounds, start.value_or(origin), mid.value_or(origin), end.value_or(origin));
-                break;
-            case GraphicShape::Polygon:
-                addPath(bounds, points);
-                break;
-            case GraphicShape::Curve:
-                addCurve(bounds, points);
-                break;
-            case GraphicShape::Ellipse:
-            case GraphicShape::EllipseArc:
-                addEllipse(bounds, *this, shape == GraphicShape::EllipseArc);
-                break;
-        }
-        return widened(bounds.box(), halfWidth(stroke));
+        const Box2d box = kicad::visit([](const auto& s) { return Box2d{s.boundingBox()}; }, shape);
+        return widened(box, halfWidth(stroke));
     }
 
     Result<Box2d> board::TextItem::boundingBox(const Environment& environment) const {
@@ -1219,16 +1053,8 @@ namespace kicad {
     // --- Hit testing ------------------------------------------------------------
 
     bool board::GraphicItem::hitTest(const Environment&, const Point2d& point) const {
-        const Point2d origin;
-        const double reach = halfWidth(stroke);
         const bool filled = fill && fill->type && *fill->type != FillType::No;
-        if (shape == GraphicShape::Arc) {
-            return nearArc(point, start.value_or(origin), mid.value_or(origin), end.value_or(origin), reach);
-        }
-        if (const auto geometry = boardShape(*this)) {
-            return hitsShape(point, *geometry, reach, filled);
-        }
-        return (filled && insidePath(point, points)) || nearPath(point, points, reach, shape == GraphicShape::Polygon);
+        return hitsShape(point, shape, halfWidth(stroke), filled);
     }
 
     bool board::TextItem::hitTest(const Environment& environment, const Point2d& point) const {
@@ -1843,21 +1669,16 @@ namespace kicad {
                 if (g.layer != "Edge.Cuts") {
                     return;
                 }
-                const auto move = [&](Point2d& p) { p = geometry::transformPoint(matrix, p); };
-                for (auto* p : {&g.start, &g.mid, &g.end, &g.center}) {
-                    if (*p) {
-                        move(**p);
-                    }
-                }
-                for (auto& e : g.points) {
-                    if (auto* p = kicad::getIf<Point2d>(&e)) {
-                        move(*p);
-                    } else if (auto* arc = kicad::getIf<PathArc>(&e)) {
-                        move(arc->start);
-                        move(arc->mid);
-                        move(arc->end);
-                    }
-                }
+                g.shape = kicad::visit(
+                    [&](const auto& shape) -> board::GraphicShape {
+                        using T = std::decay_t<decltype(shape)>;
+                        if constexpr (std::is_same_v<T, Box2d> || std::is_same_v<T, geometry::RoundBox2d>) {
+                            return shape.brep().transformed(matrix);
+                        } else {
+                            return shape.transformed(matrix);
+                        }
+                    },
+                    g.shape);
                 g.stroke = Stroke{};
                 g.stroke->width = art.width;
                 g.fill.reset();

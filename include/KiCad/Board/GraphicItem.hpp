@@ -4,12 +4,21 @@
 
 #include <optional>
 #include <string>
-#include <vector>
+#include <variant>
 
-#include "KiCad/Nets.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
+#include "KiCad/Geometry/Arc.hpp"
+#include "KiCad/Geometry/BRep.hpp"
+#include "KiCad/Geometry/Bezier.hpp"
+#include "KiCad/Geometry/Box.hpp"
+#include "KiCad/Geometry/Circle.hpp"
+#include "KiCad/Geometry/Ellipse.hpp"
+#include "KiCad/Geometry/EllipseArc.hpp"
+#include "KiCad/Geometry/Line.hpp"
+#include "KiCad/Geometry/RoundBox.hpp"
 #include "KiCad/Item.hpp"
+#include "KiCad/Nets.hpp"
 
 namespace kicad::board {
 
@@ -29,36 +38,22 @@ namespace kicad::board {
         friend bool operator==(const Fill&, const Fill&) = default;
     };
 
-    enum class GraphicShape {
-        Line,
-        Rectangle,
-        Circle,
-        Arc,
-        Polygon,
-        Curve,
-        Ellipse,
-        EllipseArc
-    };
+    /// The geometry of a graphic primitive, by its record (`gr_*` or `fp_*`):
+    ///   `line`: a Line2d from start to end
+    ///   `rect`: a Box2d from start to end, or a RoundBox2d when it has a radius
+    ///   `circle`: a Circle2d, its radius the distance from center to end
+    ///   `arc`: an Arc2d through its start, mid and end
+    ///   `poly`: a BRep2d of one closed loop, of lines and the `arc` records of
+    ///     its `pts` (comments in `pts` are dropped)
+    ///   `curve`: a Bezier2d
+    ///   `ellipse`: an Ellipse2d, its radii the major and minor radius
+    ///   `ellipse_arc`: an EllipseArc2d, swept from start_angle to end_angle
+    using GraphicShape = std::variant<geometry::Line2d, geometry::Box2d, geometry::RoundBox2d, geometry::Circle2d, geometry::Arc2d, geometry::BRep2d,
+                                      geometry::Bezier2d, geometry::Ellipse2d, geometry::EllipseArc2d>;
 
-    /// A graphic primitive.  Required members by shape:
-    ///   Line: start, end            Rectangle: start, end (radius optional)
-    ///   Circle: center, end         Arc: start, mid, end
-    ///   Polygon: pts                   Curve: pts with exactly four xy points
-    ///   Ellipse: center, major_radius, minor_radius, rotation_angle
-    ///   EllipseArc: as Ellipse plus start_angle and end_angle
+    /// A graphic primitive.
     struct GraphicItem : kicad::Item {
-        GraphicShape shape = GraphicShape::Line;
-        std::optional<Point2d> start;
-        std::optional<Point2d> mid;
-        std::optional<Point2d> end;
-        std::optional<Point2d> center;
-        std::optional<double> radius;
-        std::vector<PathElement> points;
-        std::optional<double> majorRadius;
-        std::optional<double> minorRadius;
-        std::optional<Angled> rotationAngle;
-        std::optional<Angled> startAngle;
-        std::optional<Angled> endAngle;
+        GraphicShape shape;
         std::optional<std::string> layer;
         std::optional<Stroke> stroke;
         std::optional<Fill> fill;
@@ -73,7 +68,7 @@ namespace kicad::board {
 
         /// The smallest axis-aligned box containing the shape, widened on every
         /// side by half the stroke width.  Arcs, curves, ellipses and elliptical
-        /// arcs are bounded exactly.  A missing point is taken as the origin.
+        /// arcs are bounded exactly.
         [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
         [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
 

@@ -8,6 +8,7 @@
 #include <string_view>
 #include <variant>
 
+#include "Detail/Shapes.hpp"
 #include "KiCad/Board.hpp"
 #include "KiCad/Board/BarcodeItem.hpp"
 #include "KiCad/Board/ConstraintItem.hpp"
@@ -190,8 +191,8 @@ TEST_CASE("board: full fixture parses with typed values") {
     const auto boardGraphics = all_of<kicad::board::GraphicItem>(b.items());
     REQUIRE(boardGraphics.size() == 5U);
     CHECK_EQ(boardGraphics[1].stroke->color->r(), 255);
-    CHECK(boardGraphics[2].shape == kicad::board::GraphicShape::Arc);
-    CHECK_EQ(boardGraphics[3].points.size(), 3U);
+    CHECK(kicad::holdsAlternative<kicad::geometry::Arc2d>(boardGraphics[2].shape));
+    CHECK_EQ(kicad::get<kicad::geometry::BRep2d>(boardGraphics[3].shape).loops.at(0).edges.size(), 2U);
     const auto text = all_of<kicad::board::TextItem>(b.items()).at(0);
     CHECK_EQ(text.text.text, std::string("Hello"));
     CHECK((text.text.placement == kicad::geometry::RigidTransform{{10, 10}, std::nullopt}));
@@ -340,7 +341,7 @@ TEST_CASE("board: custom pad primitives and padstacks") {
     const auto pad = all_of<kicad::board::Pad>(footprint.footprint.items).at(0);
     REQUIRE(!pad.primitives.empty() && pad.primitives.size() == 3U);
     const auto& polygon = kicad::get<kicad::board::GraphicItem>((pad.primitives)[0]);
-    CHECK(polygon.shape == kicad::board::GraphicShape::Polygon);
+    CHECK(kicad::holdsAlternative<kicad::geometry::BRep2d>(polygon.shape));
     CHECK_EQ(*polygon.stroke->width, 0.1);  // the direct width
     CHECK(!polygon.stroke->type);
     CHECK(kicad::get<kicad::board::GraphicItem>((pad.primitives)[1]).stroke->type == kicad::StrokeType::Solid);
@@ -362,7 +363,7 @@ TEST_CASE("board: custom pad primitives and padstacks") {
     REQUIRE_OK(out);
     const std::string flat = test::flat(*out);
     CHECK(flat.find("(gr_poly (pts (xy 0 0) (xy 1 0) (xy 1 1)) (width 0.1) (fill yes))") != std::string::npos);
-    CHECK(flat.find("(gr_circle (end 0.5 0) (center 0 0) (stroke (width 0.2) (type solid)))") != std::string::npos);
+    CHECK(flat.find("(gr_circle (center 0 0) (end 0.5 0) (stroke (width 0.2) (type solid)))") != std::string::npos);
     CHECK(flat.find("(padstack (mode front_inner_back) (layer \"Inner\" (shape roundrect) (size 0.8 0.8) (offset 0.1 0)") != std::string::npos);
     const auto again = kicad::Board::parse(*out);
     REQUIRE_OK(again);
@@ -497,7 +498,7 @@ TEST_CASE("board: a 2022 board is converted to the current format") {
     CHECK_EQ(*texts[0].attributes.text.hidden, true);
     CHECK_EQ(*texts[0].attributes.text.font.bold, true);
     // Other children keep their local coordinates.
-    CHECK((*all_of<kicad::board::GraphicItem>(footprint.footprint.items).at(0).start == kicad::Point2d{-1, 0}));
+    CHECK((kicad::get<kicad::geometry::Line2d>(all_of<kicad::board::GraphicItem>(footprint.footprint.items).at(0).shape).start == kicad::Point2d{-1, 0}));
     // A footprint zone is mapped from board coordinates into the footprint frame.
     const auto footprintZone = all_of<kicad::board::ZoneItem>(footprint.footprint.items).at(0);
     const auto& outline = footprintZone.polygons.at(0).points;
@@ -550,14 +551,16 @@ TEST_CASE("board: a 2020 board converts page, module, legacy arcs and widths") {
     // mid and end points are S rotated about C by A/2 and A (positive is
     // clockwise on screen, since Y grows downward).
     const auto arc = all_of<kicad::board::GraphicItem>(parsed->items()).at(0);
-    REQUIRE(arc.shape == kicad::board::GraphicShape::Arc);
-    CHECK((*arc.start == kicad::Point2d{1, 0}));
-    CHECK((*arc.mid == kicad::Point2d{0.707107, 0.707107}));
-    CHECK((*arc.end == kicad::Point2d{0, 1}));
+    REQUIRE(kicad::holdsAlternative<kicad::geometry::Arc2d>(arc.shape));
+    const auto boardArc = kicad::detail::arcPoints(kicad::get<kicad::geometry::Arc2d>(arc.shape));
+    CHECK((boardArc.start == kicad::Point2d{1, 0}));
+    CHECK((boardArc.mid == kicad::Point2d{0.707107, 0.707107}));
+    CHECK((boardArc.end == kicad::Point2d{0, 1}));
     const auto footprintArc = all_of<kicad::board::GraphicItem>(footprint.footprint.items).at(0);
-    CHECK((*footprintArc.start == kicad::Point2d{2, 0}));
-    CHECK((*footprintArc.mid == kicad::Point2d{1.414214, -1.414214}));  // negative sweep kept signed
-    CHECK((*footprintArc.end == kicad::Point2d{0, -2}));
+    const auto footprintPoints = kicad::detail::arcPoints(kicad::get<kicad::geometry::Arc2d>(footprintArc.shape));
+    CHECK((footprintPoints.start == kicad::Point2d{2, 0}));
+    CHECK((footprintPoints.mid == kicad::Point2d{1.414214, -1.414214}));  // negative sweep kept signed
+    CHECK((footprintPoints.end == kicad::Point2d{0, -2}));
     // Legacy (width W) becomes a solid stroke of that width.
     REQUIRE(arc.stroke.has_value());
     CHECK_EQ(*arc.stroke->width, 0.1);
@@ -952,7 +955,7 @@ TEST_CASE("board: a footprint's own version raises its effective version") {
     REQUIRE_OK(newer);
     const auto footprint = all_of<kicad::board::FootprintInstanceItem>(newer->items()).at(0);
     CHECK((footprint.transform->translate == kicad::Point2d{1, 1}));
-    CHECK((*all_of<kicad::board::GraphicItem>(footprint.footprint.items).at(0).mid == kicad::Point2d{1, 1}));
+    CHECK((kicad::get<kicad::geometry::Arc2d>(all_of<kicad::board::GraphicItem>(footprint.footprint.items).at(0).shape).midPoint() == kicad::Point2d{1, 1}));
     CHECK_EQ(all_of<kicad::board::Pad>(footprint.footprint.items).at(0).net->name, std::string("GND"));
     // '|' splits atoms inside the newer footprint only.
     expectError(board("(footprint \"L:F\" (version 20260206) (descr a|b))", "20201201"), ErrorCode::InvalidDimensions, "found 3");
@@ -1310,17 +1313,6 @@ TEST_CASE("board: writer rejects invalid models") {
         const auto r = b.serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient});
         REQUIRE(!r);
         CHECK(r.error().code == kicad::ErrorCode::OutOfRange);
-    }
-    {
-        kicad::Board b = kicad::Board();
-        kicad::board::GraphicItem g;
-        g.shape = kicad::board::GraphicShape::Circle;  // missing center and end
-        g.layer = "F.SilkS";
-        REQUIRE_OK(b.transaction("Edit", [&](auto& m) { m.addItem(g); }));
-        const auto r = b.serialize();
-        REQUIRE(!r);
-        CHECK(r.error().code == kicad::ErrorCode::MissingRequiredField);
-        CHECK_EQ(b.validate().size(), 2U);
     }
     {
         kicad::Board b = kicad::Board();

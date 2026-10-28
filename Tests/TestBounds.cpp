@@ -3,6 +3,7 @@
 #include <string>
 
 #include "Detail/ImageResolution.hpp"
+#include "Detail/Shapes.hpp"
 
 #include "KiCad/Board/BarcodeItem.hpp"
 #include "KiCad/Board/DrillItems.hpp"
@@ -78,29 +79,23 @@ namespace {
 
 TEST_CASE("Board graphics bound their shape and half the stroke") {
     kicad::board::GraphicItem line;
-    line.start = Point2d{4.0, 1.0};
-    line.end = Point2d{0.0, 3.0};
+    line.shape = kicad::geometry::Line2d{{4.0, 1.0}, {0.0, 3.0}};
     line.stroke = strokeOf(0.2);
     CHECK(near(line.boundingBox(environment), -0.1, 0.9, 4.1, 3.1));
 
     kicad::board::GraphicItem circle;
-    circle.shape = kicad::board::GraphicShape::Circle;
-    circle.center = Point2d{1.0, 1.0};
-    circle.end = Point2d{4.0, 5.0};
+    circle.shape = kicad::geometry::Circle2d{{1.0, 1.0}, 5.0};
     CHECK(near(circle.boundingBox(environment), -4.0, -4.0, 6.0, 6.0));
 }
 
 TEST_CASE("Arcs take in the axis extremes they pass") {
     // The upper half of the unit circle (y down), from (1,0) through (0,-1) to (-1,0).
     kicad::board::GraphicItem arc;
-    arc.shape = kicad::board::GraphicShape::Arc;
-    arc.start = Point2d{1.0, 0.0};
-    arc.mid = Point2d{0.0, -1.0};
-    arc.end = Point2d{-1.0, 0.0};
+    arc.shape = *kicad::detail::arcThrough({1.0, 0.0}, {0.0, -1.0}, {-1.0, 0.0});
     CHECK(near(arc.boundingBox(environment), -1.0, -1.0, 1.0, 0.0));
 
     // The other way round, through (0,1).
-    arc.mid = Point2d{0.0, 1.0};
+    arc.shape = *kicad::detail::arcThrough({1.0, 0.0}, {0.0, 1.0}, {-1.0, 0.0});
     CHECK(near(arc.boundingBox(environment), -1.0, 0.0, 1.0, 1.0));
 
     // A quarter arc passes no extreme but its ends.
@@ -126,29 +121,23 @@ TEST_CASE("Ellipses are bounded by their turned radii") {
 
 TEST_CASE("Elliptical arcs are bounded by the parametric sweep") {
     kicad::board::GraphicItem arc;
-    arc.shape = kicad::board::GraphicShape::EllipseArc;
-    arc.center = Point2d{0.0, 0.0};
-    arc.majorRadius = 2.0;
-    arc.minorRadius = 1.0;
-    arc.rotationAngle = Angled::degrees(0.0);
+    const auto ellipseArc = [](double rotation, double start, double sweep) {
+        return kicad::geometry::EllipseArc2d{{0.0, 0.0}, {2.0, 1.0}, Angled::degrees(rotation), Angled::degrees(start), Angled::degrees(sweep)};
+    };
     // From the major axis to the minor axis: the quarter (2,0) to (0,1).
-    arc.startAngle = Angled::degrees(0.0);
-    arc.endAngle = Angled::degrees(90.0);
+    arc.shape = ellipseArc(0.0, 0.0, 90.0);
     CHECK(near(arc.boundingBox(environment), 0.0, 0.0, 2.0, 1.0));
 
     // 270 through 90, wrapping: the right half.
-    arc.startAngle = Angled::degrees(270.0);
+    arc.shape = ellipseArc(0.0, 270.0, 180.0);
     CHECK(near(arc.boundingBox(environment), 0.0, -1.0, 2.0, 1.0));
 
     // 0 through 360 is the whole ellipse, here turned a quarter.
-    arc.startAngle = Angled::degrees(0.0);
-    arc.endAngle = Angled::degrees(360.0);
-    arc.rotationAngle = Angled::degrees(90.0);
+    arc.shape = ellipseArc(90.0, 0.0, 360.0);
     CHECK(near(arc.boundingBox(environment), -1.0, -2.0, 1.0, 2.0));
 
     // Turned 45 degrees, the quarter from (sqrt2, sqrt2) to (-sqrt.5, sqrt.5) passes the bottom.
-    arc.rotationAngle = Angled::degrees(45.0);
-    arc.endAngle = Angled::degrees(90.0);
+    arc.shape = ellipseArc(45.0, 0.0, 90.0);
     const Box2d box = arc.boundingBox(environment).value();
     CHECK(near(box.start.x(), -std::sqrt(0.5)));
     CHECK(near(box.end.x(), std::sqrt(2.0)));
@@ -497,9 +486,7 @@ TEST_CASE("Graphics are hit on their outline, and inside when filled") {
     CHECK(!arc.hitTest(environment, {0.5, 0.2}));
 
     kicad::board::GraphicItem boardCircle;
-    boardCircle.shape = kicad::board::GraphicShape::Circle;
-    boardCircle.center = Point2d{1.0, 1.0};
-    boardCircle.end = Point2d{4.0, 5.0};
+    boardCircle.shape = kicad::geometry::Circle2d{{1.0, 1.0}, 5.0};
     boardCircle.stroke = strokeOf(0.2);
     CHECK(boardCircle.hitTest(environment, {6.0, 1.0}));
     CHECK(!boardCircle.hitTest(environment, {1.0, 1.0}));
