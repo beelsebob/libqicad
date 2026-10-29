@@ -28,7 +28,8 @@ add_executable(kicad_rw_tests
     TestEnvironment.cpp
     TestBounds.cpp
     TestRevert.cpp
-    TestBoardEditing.cpp)
+    TestBoardEditing.cpp
+    TestZoneFilling.cpp)
 
 target_link_libraries(kicad_rw_tests PRIVATE kicad_rw::kicad_rw)
 # The S-expression layer is internal; its unit tests reach it directly.

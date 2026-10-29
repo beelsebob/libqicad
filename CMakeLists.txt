@@ -53,6 +53,9 @@ if(NOT nlohmann_json_FOUND)
 endif()
 
 # Image resolution for upgrading old schematic image scales.
+# Zone filling runs on a worker thread.
+find_package(Threads REQUIRED)
+
 find_package(PNG REQUIRED)
 if(KICAD_RW_WITH_JPEG)
     find_package(JPEG REQUIRED)
@@ -115,6 +118,7 @@ add_library(kicad_rw
     src/SymbolLibraryDirectory.cpp
     src/UUID.cpp
     src/Worksheet.cpp
+    src/ZoneFilling.cpp
     src/ZoneIterator.cpp)
 add_library(kicad_rw::kicad_rw ALIAS kicad_rw)
 
@@ -131,7 +135,7 @@ target_include_directories(kicad_rw
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
-target_link_libraries(kicad_rw PUBLIC nlohmann_json::nlohmann_json PRIVATE PNG::PNG)
+target_link_libraries(kicad_rw PUBLIC nlohmann_json::nlohmann_json PRIVATE PNG::PNG Threads::Threads)
 target_compile_definitions(kicad_rw PRIVATE KICAD_RW_VERSION="${PROJECT_VERSION}")
 if(KICAD_RW_WITH_JPEG)
     target_link_libraries(kicad_rw PRIVATE JPEG::JPEG)

@@ -50,6 +50,7 @@
 #include "KiCad/Board/Layers.hpp"
 #include "KiCad/Board/Setup.hpp"
 #include "KiCad/Board/Versions.hpp"
+#include "KiCad/Board/ZoneItem.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Document.hpp"
 #include "KiCad/Drawing.hpp"
@@ -98,6 +99,31 @@ namespace kicad {
 
     class Project;
     struct Environment;
+
+    namespace board {
+
+        namespace detail {
+            struct ZoneFillJob;
+        }  // namespace detail
+
+        /// One zone's new fill, computed from a snapshot of a board by
+        /// Board::refillZones, and written to the board by Board::applyZoneFill.
+        struct ZoneFillResult {
+            /// The top-level item that is the zone, or the footprint holding it.
+            ItemId item;
+            /// The zone's index among the footprint's items; none for a top-level zone.
+            std::optional<std::size_t> child;
+            /// The zone's new cached fill, layer by layer.
+            std::vector<FilledPolygon> filledPolygons;
+            /// The refill this result belongs to.
+            std::shared_ptr<detail::ZoneFillJob> job;
+        };
+
+        /// Called once for each zone refilled, in fill order, on the thread doing
+        /// the fill; or once with an error, after which it is not called again.
+        using ZoneFillCompletion = std::function<void(Result<ZoneFillResult>)>;
+
+    }  // namespace board
 
     /// A `.kicad_pcb` document.
     class Board : public Document<Board, board::Content> {
@@ -257,6 +283,32 @@ namespace kicad {
         [[nodiscard]] Result<geometry::Box2d> drillMapBoundingBox(ItemId id, const Environment& environment) const;
         /// Whether `point` lies on one of the drill map's marks or its outline.
         [[nodiscard]] Result<bool> drillMapHitTest(ItemId id, const Environment& environment, const Point2d& point) const;
+
+        // --- filling zones ---------------------------------------------------------
+        //
+        // Refilling copies the board and the project, then fills on another
+        // thread, so the board may be read, edited or destroyed meanwhile.
+        // Zones are filled one at a time, highest priority first (no priority
+        // counting as 0, ties in item order), each against the fills already
+        // made, and the completion is called with each one's result.  The
+        // results are written back by passing each to applyZoneFill, on the
+        // thread that owns the board, in the order they arrive.  When the board
+        // has changed since the refill began (by anything but applyZoneFill
+        // writing this refill's earlier results) the result is refused, and
+        // the rest of the refill abandoned, with ErrorCode::DocumentChanged.
+        // With `refillLowerPriority`, every zone of lower priority than the
+        // highest named is refilled too, as their fills depend on it.  A zone
+        // that is not this board's fails the call at once, through the
+        // completion, with ErrorCode::InvalidArgument.
+
+        void refillZone(const board::ZoneItem& zone, const Project& project, board::ZoneFillCompletion completion, bool refillLowerPriority = true) const;
+        void refillZones(ZoneIterator zones, const Project& project, board::ZoneFillCompletion completion, bool refillLowerPriority = true) const;
+        /// Refill every zone of the board.
+        void refillZones(const Project& project, board::ZoneFillCompletion completion) const;
+
+        /// Write one zone's new fill to the board, as one transaction, returning
+        /// the zone as it now stands.
+        [[nodiscard]] Result<const board::ZoneItem*> applyZoneFill(const board::ZoneFillResult& result);
 
         /// `text` with its text variables (`${NAME}`) expanded, and then, when
         /// `environment.expandEnvironmentVariables` is set, its environment

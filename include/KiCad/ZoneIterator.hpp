@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <iterator>
+#include <optional>
 #include <vector>
 
 #include "KiCad/Board/Footprint.hpp"
@@ -47,6 +48,10 @@ namespace kicad {
         /// The index, among the items iterated, of the current zone or of the
         /// footprint holding it.
         [[nodiscard]] std::size_t itemIndex() const noexcept { return _item; }
+
+        /// The index of the current zone among its footprint's items, or none
+        /// for a top-level zone.
+        [[nodiscard]] std::optional<std::size_t> childIndex() const noexcept { return _footprint ? std::optional(_child) : std::nullopt; }
 
         ZoneIterator& operator++();
 

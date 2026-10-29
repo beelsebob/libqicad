@@ -68,6 +68,7 @@ namespace kicad {
         InvalidArgument,       ///< An option or argument passed to the library is not valid.
         FontNotFound,          ///< No font with the requested face name could be found.
         RenderingFailed,       ///< Text could not be laid out in a font (a missing glyph, an unreadable font, ...).
+        DocumentChanged,       ///< A document changed while work derived from it was in progress, so the work was abandoned.
     };
 
     /// Stable, human-readable name of an error code (e.g. "TypeMismatch").

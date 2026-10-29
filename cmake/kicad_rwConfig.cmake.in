@@ -3,6 +3,7 @@
 include(CMakeFindDependencyMacro)
 find_dependency(nlohmann_json 3.11)
 find_dependency(PNG)
+find_dependency(Threads)
 if(@KICAD_RW_WITH_JPEG@)
     find_dependency(JPEG)
 endif()

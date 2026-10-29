@@ -78,6 +78,8 @@ namespace kicad {
                 return "FontNotFound";
             case ErrorCode::RenderingFailed:
                 return "RenderingFailed";
+            case ErrorCode::DocumentChanged:
+                return "DocumentChanged";
         }
         return "Unknown";
     }
