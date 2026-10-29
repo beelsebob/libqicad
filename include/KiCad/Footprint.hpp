@@ -19,6 +19,7 @@
 #include "KiCad/EmbeddedFiles.hpp"
 #include "KiCad/FootprintPadIterator.hpp"
 #include "KiCad/Unrecognized.hpp"
+#include "KiCad/ZoneIterator.hpp"
 
 namespace kicad {
 
@@ -164,6 +165,9 @@ namespace kicad {
 
         /// The pads among `items`, in order.
         [[nodiscard]] FootprintPadIterator pads() const;
+
+        /// The zones among `items`, in order.
+        [[nodiscard]] ZoneIterator zones() const;
 
         /// Comments before the content.
         [[nodiscard]] const std::vector<Comment>& leadingComments() const noexcept { return content().leadingComments; }

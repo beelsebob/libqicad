@@ -114,7 +114,8 @@ add_library(kicad_rw
     src/Unrecognized.cpp
     src/SymbolLibraryDirectory.cpp
     src/UUID.cpp
-    src/Worksheet.cpp)
+    src/Worksheet.cpp
+    src/ZoneIterator.cpp)
 add_library(kicad_rw::kicad_rw ALIAS kicad_rw)
 
 target_compile_features(kicad_rw PUBLIC cxx_std_23)

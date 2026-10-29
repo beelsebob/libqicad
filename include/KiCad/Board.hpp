@@ -59,6 +59,7 @@
 #include "KiCad/Geometry/RigidTransform.hpp"
 #include "KiCad/ItemIterator.hpp"
 #include "KiCad/Unrecognized.hpp"
+#include "KiCad/ZoneIterator.hpp"
 
 namespace kicad {
 
@@ -152,6 +153,10 @@ namespace kicad {
 
         /// The pads of every footprint among `items`, footprint by footprint.
         [[nodiscard]] FootprintPadIterator pads() const;
+
+        /// The zones among `items` and of every footprint among them, in item
+        /// order (see ZoneIterator).
+        [[nodiscard]] ZoneIterator zones() const;
 
         /// The items whose type is one of `types`, in document order.
         [[nodiscard]] ItemIterator<board::Item, board::Item, itemFilter::OfTypes<board::Item>> items(const std::vector<board::ItemType>& types) const {

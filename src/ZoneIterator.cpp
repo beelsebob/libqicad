@@ -1,0 +1,76 @@
+#include "KiCad/ZoneIterator.hpp"
+#include "KiCad/Board.hpp"
+#include "KiCad/Board/FootprintInstanceItem.hpp"
+#include "KiCad/Footprint.hpp"
+
+#include <iterator>
+#include <vector>
+
+namespace kicad {
+
+    static_assert(std::forward_iterator<ZoneIterator>);
+
+    ZoneIterator::ZoneIterator(const std::vector<board::Item>& items) : _items(&items) {
+        _settle();
+    }
+
+    ZoneIterator::ZoneIterator(const board::FootprintContent& footprint) : _footprint(&footprint) {
+        _settle();
+    }
+
+    ZoneIterator& ZoneIterator::operator++() {
+        if (_footprint) {
+            ++_child;
+        } else {
+            ++_item;
+        }
+        _settle();
+        return *this;
+    }
+
+    void ZoneIterator::_settle() {
+        _current = nullptr;
+        while (true) {
+            if (_footprint) {
+                for (; _child < _footprint->items.size(); ++_child) {
+                    if (const auto* zone = kicad::getIf<board::ZoneItem>(&_footprint->items[_child])) {
+                        _current = zone;
+                        return;
+                    }
+                }
+                if (!_items) {
+                    return;
+                }
+                _footprint = nullptr;
+                ++_item;
+            }
+            if (!_items) {
+                return;
+            }
+            for (; _item < _items->size(); ++_item) {
+                const auto& item = (*_items)[_item];
+                if (const auto* zone = kicad::getIf<board::ZoneItem>(&item)) {
+                    _current = zone;
+                    return;
+                }
+                if (const auto* instance = kicad::getIf<board::FootprintInstanceItem>(&item)) {
+                    _footprint = &instance->footprint;
+                    _child = 0;
+                    break;
+                }
+            }
+            if (!_footprint) {
+                return;
+            }
+        }
+    }
+
+    ZoneIterator Footprint::zones() const {
+        return ZoneIterator(content());
+    }
+
+    ZoneIterator Board::zones() const {
+        return ZoneIterator(items());
+    }
+
+}  // namespace kicad

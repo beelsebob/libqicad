@@ -1474,3 +1474,39 @@ TEST_CASE("board: pads() iterates the pads of every footprint") {
     }
     CHECK(numbers == (std::vector<std::string>{"1", "2"}));
 }
+
+TEST_CASE("board: zones() iterates top-level zones and those of footprints, in item order") {
+    const auto parsed = kicad::Board::parse(R"((kicad_pcb (version 20260206) (generator "test")
+        (zone (net "A") (layer "F.Cu") (name "first") (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1))))
+        (footprint "Empty" (layer "F.Cu") (at 0 0))
+        (footprint "Zoned" (layer "F.Cu") (at 0 0)
+            (zone (layer "F.Cu") (name "inner1") (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1))))
+            (fp_line (start 0 0) (end 1 1) (layer "F.SilkS"))
+            (zone (layer "F.Cu") (name "inner2") (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1)))))
+        (zone (net "B") (layer "B.Cu") (name "last") (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1))))))");
+    REQUIRE_OK(parsed);
+    std::vector<std::string> names;
+    std::vector<bool> inFootprint;
+    std::vector<std::size_t> indices;
+    for (auto it = parsed->zones(); it != kicad::ZoneIterator(); ++it) {
+        names.push_back(it->name);
+        inFootprint.push_back(it.footprint() != nullptr);
+        indices.push_back(it.itemIndex());
+    }
+    CHECK(names == (std::vector<std::string>{"first", "inner1", "inner2", "last"}));
+    CHECK(inFootprint == (std::vector<bool>{false, true, true, false}));
+    CHECK(indices == (std::vector<std::size_t>{0, 2, 2, 3}));
+    CHECK_EQ(parsed->zones().size(), std::size_t{4});
+    CHECK(kicad::Board().zones().empty());
+}
+
+TEST_CASE("board: zones() finds the zones of the full fixture") {
+    const auto parsed = kicad::Board::parse(fixture("full.kicad_pcb"));
+    REQUIRE_OK(parsed);
+    std::vector<std::string> names;
+    for (const auto& zone : parsed->zones()) {
+        names.push_back(zone.name);
+    }
+    CHECK(!names.empty());
+    CHECK_EQ(names.front(), std::string("GND pour"));
+}
