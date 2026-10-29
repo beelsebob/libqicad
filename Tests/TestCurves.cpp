@@ -276,6 +276,122 @@ TEST_CASE("geometry: boundary representation unions") {
     CHECK(floats.loops.empty());
 }
 
+TEST_CASE("geometry: boundary representation intersections and differences") {
+    using Edge = BRep2d::Edge;
+    using kicad::geometry::Line2d;
+    const auto square = [](double x, double y, double size) {
+        return BRep2d{
+            {{{Edge{Line2d{{x, y}, {x + size, y}}}, Edge{Line2d{{x + size, y}, {x + size, y + size}}}, Edge{Line2d{{x + size, y + size}, {x, y + size}}},
+               Edge{Line2d{{x, y + size}, {x, y}}}}}}};
+    };
+    const auto circle = [](double x, double y, double radius) {
+        return BRep2d{
+            {{{Edge{Arc2d{{x, y}, radius, Angled::degrees(0), Angled::degrees(180)}},
+               Edge{Arc2d{{x, y}, radius, Angled::degrees(180), Angled::degrees(180)}}}}}};
+    };
+
+    // Overlapping squares share a unit square, and each loses it.
+    const BRep2d common = square(0, 0, 2).intersected(square(1, 1, 2));
+    CHECK(common.loops.size() == 1);
+    CHECK(common.closed(1e-9));
+    CHECK(near(common.signedArea(), 1.0));
+    CHECK(near(common.boundingBox(), Box2d{{1, 1}, {2, 2}}));
+    const BRep2d notched = square(0, 0, 2).subtracted(square(1, 1, 2));
+    CHECK(notched.loops.size() == 1);
+    CHECK(notched.closed(1e-9));
+    CHECK(notched.loops[0].edges.size() == 6);
+    CHECK(near(notched.signedArea(), 3.0));
+
+    // Apart: nothing in common, nothing taken away.
+    CHECK(square(0, 0, 1).intersected(square(2, 0, 1)).loops.empty());
+    CHECK(near(square(0, 0, 1).subtracted(square(2, 0, 1)).signedArea(), 1.0));
+
+    // One inside the other: the inner is common; taking it away leaves a hole.
+    CHECK(near(square(0, 0, 4).intersected(square(1, 1, 1)).signedArea(), 1.0));
+    const BRep2d holed = square(0, 0, 4).subtracted(square(1, 1, 1));
+    CHECK(holed.loops.size() == 2);
+    CHECK(near(holed.signedArea(), 15.0));
+    CHECK(square(1, 1, 1).subtracted(square(0, 0, 4)).loops.empty());
+
+    // Shared sides: side by side squares share no area; the same square
+    // intersected is itself, and taken from itself is nothing.
+    CHECK(near(square(0, 0, 1).intersected(square(1, 0, 1)).signedArea(), 0.0));
+    CHECK(near(square(0, 0, 2).subtracted(square(1, 0, 1)).signedArea(), 3.0));
+    CHECK(near(square(0, 0, 1).subtracted(square(1, 0, 1)).signedArea(), 1.0));
+    CHECK(near(square(0, 0, 1).intersected(square(0, 0, 1)).signedArea(), 1.0));
+    CHECK(square(0, 0, 1).subtracted(square(0, 0, 1)).loops.empty());
+
+    // A circle over a square's corner: a quarter is common, and the square
+    // loses it, keeping the arc as an arc.
+    const BRep2d bitten = square(0, 0, 2).subtracted(circle(2, 2, 1));
+    CHECK(bitten.loops.size() == 1);
+    CHECK(bitten.closed(1e-9));
+    CHECK(near(bitten.signedArea(), 4 - 0.25 * pi));
+    CHECK(std::ranges::any_of(bitten.loops[0].edges, [](const Edge& e) { return std::holds_alternative<Arc2d>(e); }));
+    CHECK(near(square(0, 0, 2).intersected(circle(2, 2, 1)).signedArea(), 0.25 * pi));
+
+    // A wide square cutting another in two, across its middle.
+    const BRep2d halves = square(0, 0, 4).subtracted(BRep2d{{{{Edge{Line2d{{-1, 1.5}, {5, 1.5}}}, Edge{Line2d{{5, 1.5}, {5, 2.5}}},
+                                                               Edge{Line2d{{5, 2.5}, {-1, 2.5}}}, Edge{Line2d{{-1, 2.5}, {-1, 1.5}}}}}}});
+    CHECK(halves.loops.size() == 2);
+    CHECK(near(halves.signedArea(), 12.0));
+}
+
+TEST_CASE("geometry: boundary representation offsets") {
+    using Edge = BRep2d::Edge;
+    using kicad::geometry::Line2d;
+    const auto rectangle = [](double x, double y, double w, double h) {
+        return BRep2d{{{{Edge{Line2d{{x, y}, {x + w, y}}}, Edge{Line2d{{x + w, y}, {x + w, y + h}}}, Edge{Line2d{{x + w, y + h}, {x, y + h}}},
+                         Edge{Line2d{{x, y + h}, {x, y}}}}}}};
+    };
+
+    // Inflating rounds the corners: the square, four sides' worth of strip
+    // and a whole disc at the corners.
+    const BRep2d grown = rectangle(0, 0, 2, 2).inflated(0.5);
+    CHECK(grown.loops.size() == 1);
+    CHECK(grown.closed(1e-9));
+    CHECK(near(grown.signedArea(), 4 + 4 * 2 * 0.5 + pi * 0.25));
+    CHECK(near(grown.boundingBox(), Box2d{{-0.5, -0.5}, {2.5, 2.5}}));
+    CHECK(std::ranges::count_if(grown.loops[0].edges, [](const Edge& e) { return std::holds_alternative<Arc2d>(e); }) >= 4);
+
+    // Deflating keeps the corners sharp.
+    const BRep2d shrunk = rectangle(0, 0, 2, 2).deflated(0.5);
+    CHECK(shrunk.loops.size() == 1);
+    CHECK(near(shrunk.signedArea(), 1.0));
+    CHECK(near(shrunk.boundingBox(), Box2d{{0.5, 0.5}, {1.5, 1.5}}));
+    CHECK(rectangle(0, 0, 2, 0.8).deflated(0.5).loops.empty());
+
+    // A hole shrinks as the shape grows, and closes when it grows enough.
+    BRep2d framed = rectangle(0, 0, 4, 4);
+    framed.loops.push_back(rectangle(1, 1, 2, 2).loops[0].reversed());
+    const BRep2d thicker = framed.inflated(0.5);
+    CHECK(thicker.loops.size() == 2);
+    CHECK(near(thicker.signedArea(), 16 + 4 * 4 * 0.5 + pi * 0.25 - 1));
+    CHECK(framed.inflated(1.5).loops.size() == 1);
+    CHECK(near(framed.deflated(0.25).signedArea(), 3.5 * 3.5 - (2.5 * 2.5 - (4 - pi) * 0.0625)));
+
+    // Arcs move with their edges: a disc grows and shrinks as a disc.
+    const BRep2d disc{{{{Edge{Arc2d{{0, 0}, 1, Angled::degrees(0), Angled::degrees(180)}}, Edge{Arc2d{{0, 0}, 1, Angled::degrees(180), Angled::degrees(180)}}}}}};
+    CHECK(near(disc.inflated(0.5).signedArea(), pi * 2.25));
+    CHECK(near(disc.deflated(0.5).signedArea(), pi * 0.25));
+    CHECK(disc.deflated(1.5).loops.empty());
+
+    // Opening cuts a narrow neck between two squares and rounds their
+    // corners, leaving a small bump where the neck met each.
+    const BRep2d dumbbell = rectangle(0, 0, 2, 2).united(rectangle(2, 0.8, 2, 0.4)).united(rectangle(4, 0, 2, 2));
+    REQUIRE(dumbbell.loops.size() == 1);
+    const BRep2d opened = dumbbell.opened(0.25);
+    CHECK(opened.loops.size() == 2);
+    CHECK(opened.closed(1e-9));
+    CHECK(near(opened.loops[0].signedArea(), opened.loops[1].signedArea()));
+    CHECK(opened.loops[0].signedArea() > 4 - (4 - pi) * 0.0625);
+    CHECK(opened.loops[0].signedArea() < 4);
+
+    // Nothing, or a distance of nothing, changes nothing.
+    CHECK(BRep2d{}.inflated(1).loops.empty());
+    CHECK(rectangle(0, 0, 1, 1).inflated(0) == rectangle(0, 0, 1, 1));
+}
+
 TEST_CASE("geometry: round boxes") {
     const RoundBox2d r{{{4, 2}, {0, 0}}, 0.5};
     CHECK(r.roundingRadius() == 0.5);

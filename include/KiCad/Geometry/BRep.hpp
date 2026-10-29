@@ -179,45 +179,53 @@ namespace kicad::geometry {
         /// proportion to the shapes' size.  The loops of the result turn the
         /// way those of the inputs do, outer loops from the x axis toward the
         /// y axis when the inputs' do.
-        [[nodiscard]] BRep united(const BRep& other, T tolerance = T{}) const {
-            if (tolerance <= T{}) {
-                tolerance = std::max(defaultTolerance(), other.defaultTolerance());
+        [[nodiscard]] BRep united(const BRep& other, T tolerance = T{}) const { return combined(other, Operation::Union, tolerance); }
+
+        /// The intersection of this shape and `other`: the region inside
+        /// both, taken as united() takes the union.
+        [[nodiscard]] BRep intersected(const BRep& other, T tolerance = T{}) const { return combined(other, Operation::Intersection, tolerance); }
+
+        /// This shape with `other` taken away: the region inside this shape
+        /// and outside `other`, taken as united() takes the union.  Edges of
+        /// `other` that bound the result run the other way round from theirs
+        /// in `other`, so the result's loops turn as this shape's do.
+        [[nodiscard]] BRep subtracted(const BRep& other, T tolerance = T{}) const { return combined(other, Operation::Difference, tolerance); }
+
+        /// The region within `distance` of this shape (a distance of zero or
+        /// less gives the shape unchanged): each edge moved `distance`
+        /// outward, convex corners joined by circular arcs of radius
+        /// `distance` and concave corners left sharp.  Lines and circular
+        /// arcs stay exact; elliptical arcs and Béziers become Béziers close
+        /// to the true offset, as stroke() makes them.  Outer loops should
+        /// turn from the x axis toward the y axis and holes the other way, as
+        /// simplified() leaves them, and no loop should cross another or
+        /// itself.  Points closer than `tolerance` count as the same, as
+        /// united() takes it.
+        [[nodiscard]] BRep inflated(T distance, T tolerance = T{}) const {
+            if (!(distance > T{})) {
+                return *this;
             }
-
-            // Where each edge must be split: where it crosses an edge of the
-            // other shape, and where an end of the other's edges touches it.
-            const auto splitsA = splitParameters(*this, other, tolerance);
-            const auto splitsB = splitParameters(other, *this, tolerance);
-
-            std::vector<Edge> kept;
-            const auto keep = [&](const BRep& shape, const auto& splits, const BRep& against, bool first) {
-                for (std::size_t l = 0; l < shape.loops.size(); ++l) {
-                    for (std::size_t e = 0; e < shape.loops[l].edges.size(); ++e) {
-                        const Edge& edge = shape.loops[l].edges[e];
-                        const auto& at = splits[l][e];
-                        for (std::size_t i = 0; i + 1 < at.size(); ++i) {
-                            const T mid = (at[i] + at[i + 1]) / 2;
-                            const Vector<2, T> point = pointAt(edge, mid);
-                            // A piece running along the other's boundary is
-                            // kept once, from the first shape, when both run
-                            // the same way, and dropped when they run apart
-                            // since the shapes then lie either side of it.
-                            if (const auto direction = boundaryDirection(against, point, tolerance)) {
-                                if (!first || derivativeAt(edge, mid).dot(*direction) <= T{}) {
-                                    continue;
-                                }
-                            } else if (against.winding(point) != 0) {
-                                continue;
-                            }
-                            kept.push_back(piece(edge, at[i], at[i + 1]));
-                        }
-                    }
-                }
-            };
-            keep(*this, splitsA, other, true);
-            keep(other, splitsB, *this, false);
-            return stitch(std::move(kept), tolerance);
+            return offset(distance, tolerance);
         }
+
+        /// The region of this shape farther than `distance` from outside it
+        /// (a distance of zero or less gives the shape unchanged): each edge
+        /// moved `distance` inward, concave corners becoming circular arcs of
+        /// radius `distance` and convex corners staying sharp, so parts
+        /// narrower than `2 * distance` vanish.  The shape should be as for
+        /// inflated().
+        [[nodiscard]] BRep deflated(T distance, T tolerance = T{}) const {
+            if (!(distance > T{})) {
+                return *this;
+            }
+            return offset(-distance, tolerance);
+        }
+
+        /// This shape deflated and then inflated by `distance`: the parts of
+        /// it a disc of that radius can reach while staying inside, so
+        /// necks narrower than `2 * distance` are cut, slivers vanish, and
+        /// convex corners become circular arcs of radius `distance`.
+        [[nodiscard]] BRep opened(T distance, T tolerance = T{}) const { return deflated(distance, tolerance).inflated(distance, tolerance); }
 
         /// This shape with its loops' crossings resolved: the region where
         /// the loops wind round a point a nonzero number of times, bounded by
@@ -227,38 +235,7 @@ namespace kicad::geometry {
         /// the x axis toward the y axis and holes the other way, whichever
         /// way this shape's loops turn.  Points closer than `tolerance` count
         /// as the same, as united() takes it.
-        [[nodiscard]] BRep simplified(T tolerance = T{}) const {
-            if (tolerance <= T{}) {
-                tolerance = defaultTolerance();
-            }
-            const auto splits = splitParameters(*this, *this, tolerance);
-            // Each piece is kept where the winding is zero on one side of it
-            // and not on the other, turned so the inside is on its left.
-            // Pieces running along each other are kept once, as the first.
-            const T reach = tolerance * 8;
-            std::vector<Edge> kept;
-            BRep keptSoFar;
-            for (std::size_t l = 0; l < loops.size(); ++l) {
-                for (std::size_t e = 0; e < loops[l].edges.size(); ++e) {
-                    const Edge& edge = loops[l].edges[e];
-                    const auto& at = splits[l][e];
-                    for (std::size_t i = 0; i + 1 < at.size(); ++i) {
-                        const T mid = (at[i] + at[i + 1]) / 2;
-                        const Vector<2, T> point = pointAt(edge, mid);
-                        const Vector<2, T> side = leftOf(derivativeAt(edge, mid)) * reach;
-                        const bool left = winding(point + side) != 0;
-                        const bool right = winding(point - side) != 0;
-                        if (left == right || boundaryDirection(keptSoFar, point, tolerance)) {
-                            continue;
-                        }
-                        const Edge part = piece(edge, at[i], at[i + 1]);
-                        kept.push_back(left ? part : reversed(part));
-                        keptSoFar.loops.push_back(Loop{{kept.back()}});
-                    }
-                }
-            }
-            return stitch(std::move(kept), tolerance);
-        }
+        [[nodiscard]] BRep simplified(T tolerance = T{}) const { return resolved(false, tolerance); }
 
         /// `edge` run from its end to its start.
         [[nodiscard]] static Edge reversed(const Edge& edge) noexcept {
@@ -334,6 +311,185 @@ namespace kicad::geometry {
         friend bool operator==(const BRep&, const BRep&) = default;
 
     private:
+        enum class Operation {
+            Union,
+            Intersection,
+            Difference
+        };
+
+        // The boolean `operation` of this shape and `other`: each edge is split
+        // where it meets the other shape, and each piece kept or dropped by
+        // which side of the other shape it lies on.
+        [[nodiscard]] BRep combined(const BRep& other, Operation operation, T tolerance) const {
+            if (tolerance <= T{}) {
+                tolerance = std::max(defaultTolerance(), other.defaultTolerance());
+            }
+
+            // Where each edge must be split: where it crosses an edge of the
+            // other shape, and where an end of the other's edges touches it.
+            const auto splitsA = splitParameters(*this, other, tolerance);
+            const auto splitsB = splitParameters(other, *this, tolerance);
+
+            std::vector<Edge> kept;
+            const auto keep = [&](const BRep& shape, const auto& splits, const BRep& against, bool first) {
+                // Pieces of the subtracted shape bound the result the other way round.
+                const bool reverse = operation == Operation::Difference && !first;
+                for (std::size_t l = 0; l < shape.loops.size(); ++l) {
+                    for (std::size_t e = 0; e < shape.loops[l].edges.size(); ++e) {
+                        const Edge& edge = shape.loops[l].edges[e];
+                        const auto& at = splits[l][e];
+                        for (std::size_t i = 0; i + 1 < at.size(); ++i) {
+                            const T mid = (at[i] + at[i + 1]) / 2;
+                            const Vector<2, T> point = pointAt(edge, mid);
+                            bool wanted = false;
+                            if (const auto direction = boundaryDirection(against, point, tolerance)) {
+                                // A piece running along the other's boundary
+                                // is kept at most once, from the first shape.
+                                // Running the same way, the shapes lie on the
+                                // same side of it: it bounds their union and
+                                // their intersection, not their difference.
+                                // Running apart, it bounds only the difference.
+                                const bool same = derivativeAt(edge, mid).dot(*direction) > T{};
+                                wanted = first && (operation == Operation::Difference ? !same : same);
+                            } else {
+                                const bool inside = against.winding(point) != 0;
+                                wanted = operation == Operation::Union ? !inside : operation == Operation::Intersection ? inside : first != inside;
+                            }
+                            if (wanted) {
+                                const Edge part = piece(edge, at[i], at[i + 1]);
+                                kept.push_back(reverse ? reversed(part) : part);
+                            }
+                        }
+                    }
+                }
+            };
+            keep(*this, splitsA, other, true);
+            keep(other, splitsB, *this, false);
+            return stitch(std::move(kept), tolerance);
+        }
+
+        // This shape's region (where the winding is positive, or with
+        // `positive` false nonzero) bounded by loops that don't cross: see
+        // simplified().
+        [[nodiscard]] BRep resolved(bool positive, T tolerance) const {
+            if (tolerance <= T{}) {
+                tolerance = defaultTolerance();
+            }
+            const auto inside = [positive](int w) { return positive ? w > 0 : w != 0; };
+            const auto splits = splitParameters(*this, *this, tolerance);
+            // Each piece is kept where the winding is zero on one side of it
+            // and not on the other, turned so the inside is on its left.
+            // Pieces running along each other are kept once, as the first.
+            const T reach = tolerance * 8;
+            std::vector<Edge> kept;
+            BRep keptSoFar;
+            for (std::size_t l = 0; l < loops.size(); ++l) {
+                for (std::size_t e = 0; e < loops[l].edges.size(); ++e) {
+                    const Edge& edge = loops[l].edges[e];
+                    const auto& at = splits[l][e];
+                    for (std::size_t i = 0; i + 1 < at.size(); ++i) {
+                        const T mid = (at[i] + at[i + 1]) / 2;
+                        const Vector<2, T> point = pointAt(edge, mid);
+                        const Vector<2, T> side = leftOf(derivativeAt(edge, mid)) * reach;
+                        const bool left = inside(winding(point + side));
+                        const bool right = inside(winding(point - side));
+                        if (left == right || boundaryDirection(keptSoFar, point, tolerance)) {
+                            continue;
+                        }
+                        const Edge part = piece(edge, at[i], at[i + 1]);
+                        kept.push_back(left ? part : reversed(part));
+                        keptSoFar.loops.push_back(Loop{{kept.back()}});
+                    }
+                }
+            }
+            return stitch(std::move(kept), tolerance);
+        }
+
+
+        // This shape with each edge moved `distance` to its right (outward,
+        // for loops turning as inflated() takes them; inward for a negative
+        // distance), corners joined by an arc round the corner where the
+        // offsets part and through the corner where they overlap, and the
+        // overlaps then trimmed away: the result is where the moved loops
+        // wind positively.
+        [[nodiscard]] BRep offset(T distance, T tolerance) const {
+            if (tolerance <= T{}) {
+                tolerance = defaultTolerance();
+            }
+            BRep raw;
+            for (const auto& loop : loops) {
+                const std::size_t n = loop.edges.size();
+                if (n == 0) {
+                    continue;
+                }
+                Loop moved;
+                const auto join = [&](const Vector<2, T>& from, const Vector<2, T>& to) {
+                    if ((to - from).magnitude() > tolerance) {
+                        moved.edges.push_back(Line<2, T>{from, to});
+                    }
+                };
+                for (std::size_t e = 0; e < n; ++e) {
+                    const Edge& edge = loop.edges[e];
+                    const Edge& next = loop.edges[(e + 1) % n];
+                    for (auto& part : offsetEdge(edge, distance)) {
+                        if (!moved.edges.empty()) {
+                            join(endPoint(moved.edges.back()), startPoint(part));
+                        }
+                        moved.edges.push_back(std::move(part));
+                    }
+                    // The corner where this edge meets the next.
+                    const Vector<2, T> corner = endPoint(edge);
+                    const Vector<2, T> into = unit(derivativeAt(edge, T{1}));
+                    const Vector<2, T> outOf = unit(derivativeAt(next, T{}));
+                    const T turn = std::atan2(cross(into, outOf), into.dot(outOf));
+                    const Vector<2, T> from = corner - leftOf(into) * distance;
+                    const Vector<2, T> to = corner - leftOf(outOf) * distance;
+                    if (!moved.edges.empty()) {
+                        join(endPoint(moved.edges.back()), from);
+                    }
+                    if (turn * distance > T{} && std::abs(turn) * std::abs(distance) > tolerance) {
+                        moved.edges.push_back(Arc<T>{corner, std::abs(distance), direction(from - corner), Angle<T>::radians(turn)});
+                    } else {
+                        join(from, corner);
+                        join(corner, to);
+                    }
+                }
+                if (!moved.edges.empty()) {
+                    join(endPoint(moved.edges.back()), startPoint(moved.edges.front()));
+                    raw.loops.push_back(std::move(moved));
+                }
+            }
+            return raw.resolved(true, tolerance);
+        }
+
+        // `edge` moved `distance` to its right, as one or more edges; none
+        // when it shrinks to nothing.
+        [[nodiscard]] static std::vector<Edge> offsetEdge(const Edge& edge, T distance) {
+            return std::visit(
+                [&](const auto& e) -> std::vector<Edge> {
+                    using E = std::decay_t<decltype(e)>;
+                    if constexpr (std::same_as<E, Line<2, T>>) {
+                        const Vector<2, T> shift = leftOf(e.direction()) * -distance;
+                        return {Line<2, T>{e.start + shift, e.end + shift}};
+                    } else if constexpr (std::same_as<E, Arc<T>>) {
+                        // Turning left, the centre is on the left.
+                        const T radius = e.sweep.radians() > T{} ? e.radius + distance : e.radius - distance;
+                        if (!(radius > T{})) {
+                            return {};
+                        }
+                        E out = e;
+                        out.radius = radius;
+                        return {out};
+                    } else if constexpr (std::same_as<E, EllipseArc<T>>) {
+                        const auto pieces = std::max<std::size_t>(4, static_cast<std::size_t>(std::ceil(std::abs(e.sweep.radians()) * 16 / std::numbers::pi_v<T>)));
+                        return offsetCurve([&](T s) { return ellipseJet(e, s); }, pieces, -distance);
+                    } else {
+                        return offsetCurve([&](T t) { return bezierJet(e, t); }, 16, -distance);
+                    }
+                },
+                edge);
+        }
+
         // A tolerance in proportion to the shape's size.
         [[nodiscard]] T defaultTolerance() const noexcept {
             const Box<2, T> box = boundingBox();
