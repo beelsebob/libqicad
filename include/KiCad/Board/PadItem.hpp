@@ -10,7 +10,7 @@
 #include "KiCad/Board/ShapeItem.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
-#include "KiCad/Item.hpp"
+#include "KiCad/PositionedItem.hpp"
 #include "KiCad/Nets.hpp"
 #include "KiCad/Unrecognized.hpp"
 
@@ -118,7 +118,7 @@ namespace kicad::board {
         std::optional<double> thermalBridgeWidth;
         std::optional<Angled> thermalBridgeAngle;
         std::optional<double> thermalGap;
-        std::optional<std::int64_t> zoneConnect;  ///< As for Pad::zoneConnect.
+        std::optional<std::int64_t> zoneConnect;  ///< As for PadItem::zoneConnect.
         std::optional<double> clearance;
         std::vector<PadPrimitive> primitives;
         Extra extra;
@@ -144,7 +144,7 @@ namespace kicad::board {
         Sink,
     };
 
-    /// The legacy members of a Pad (Pad::_legacy).
+    /// The legacy members of a PadItem (PadItem::_legacy).
     struct PadLegacy {
         /// A `die_delay` read from a file before versions::dieDelayTime,
         /// where it is a length in millimetres.  There is no lossless conversion
@@ -155,17 +155,21 @@ namespace kicad::board {
     };
 
     /// `(pad NUMBER TYPE SHAPE MEMBER ...)`
-    struct Pad : kicad::Item {
+    struct PadItem : public PositionedItem {
+    public:
+        explicit PadItem(const geometry::RigidTransform& rigidTransform = {})
+        : PositionedItem(rigidTransform)
+        {}
+        
         std::string number;
         PadType type = PadType::Smd;
         PadShape shape = PadShape::Rectangle;
-        std::optional<geometry::RigidTransform> at;
         std::optional<Vector2d> size;
         std::optional<Drill> drill;
         StringList layers;
         std::optional<NetName> net;
-        std::optional<std::string> pinfunction;
-        std::optional<std::string> pintype;
+        std::optional<std::string> pinFunction;
+        std::optional<std::string> pinType;
         std::optional<double> roundrectRratio;
         std::optional<double> chamferRatio;
         std::optional<ChamferCorners> chamfer;
@@ -191,26 +195,23 @@ namespace kicad::board {
         std::optional<LayerSpanDrill> tertiaryDrill;
         std::optional<PostMachining> frontPostMachining;
         std::optional<PostMachining> backPostMachining;
-        std::optional<bool> locked;
-        std::optional<Uuid> uuid;
         std::optional<PadProperty> property;
         CustomProperties customProperties;
         std::optional<PadSimulationType> simulationElectricalType;
         std::vector<PadPrimitive> primitives;  ///< Custom-pad primitives.
         std::optional<Padstack> padstack;
-        Extra extra;
 
         /// Kept only for older files; the leading underscore marks it as legacy.
         PadLegacy _legacy;
 
+        friend bool operator==(const PadItem&, const PadItem&) = default;
+    private:
         /// The smallest axis-aligned box containing the pad as placed: its
         /// size (widened by half of a trapezoid's rectangle delta), the size of
         /// every padstack layer, and its custom primitives, centred on the
         /// pad's position and turned by its angle.
-        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
-        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
-
-        friend bool operator==(const Pad&, const Pad&) = default;
+        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 
 }  // namespace kicad::board

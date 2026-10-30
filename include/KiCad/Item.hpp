@@ -5,7 +5,9 @@
 #include <vector>
 
 #include "KiCad/Common.hpp"
+#include "KiCad/Drawing.hpp"
 #include "KiCad/Geometry/Box.hpp"
+#include "KiCad/Geometry/OrientedBox.hpp"
 #include "KiCad/Geometry/Polygon.hpp"
 #include "KiCad/Geometry/Vector.hpp"
 
@@ -25,20 +27,28 @@ namespace kicad {
         /// item in no document's list.  It is not compared.
         ItemId id;
 
-        /// The smallest box containing the item, with resources looked up in
-        /// `environment`.
+        /// Members this library does not interpret (and comments), kept in
+        /// their original relative order.
+        Extra extra;
+
+        /// The smallest axis-aligned box containing the item, with resources
+        /// looked up in `environment`.
         [[nodiscard]] virtual Result<geometry::Box2d> boundingBox(const Environment& environment) const = 0;
 
-        /// Whether `point` lies on the item, with resources looked up in
-        /// `environment`.
-        [[nodiscard]] virtual bool hitTest(const Environment& environment, const Point2d& point) const = 0;
+        /// A box containing the item, turned with it: for a positioned item,
+        /// its local box placed by its position.
+        [[nodiscard]] virtual Result<geometry::OrientedBox2d> orientedBoundingBox(const Environment& environment) const = 0;
 
-        /// The item's outline as polygons, when it has one.
-        [[nodiscard]] virtual std::optional<std::vector<geometry::Polygon2d>> toPolygons() const { return std::nullopt; }
+        /// Whether `point` lies on the item, with resources looked up in
+        /// `environment`.  `point` is in homogeneous coordinates (x, y, w), so
+        /// that a 3x3 transform applies to it directly: a plain point is
+        /// (x, y, 1).  A point with w = 0 is at infinity and hits nothing.
+        [[nodiscard]] virtual bool hitTest(const Environment& environment, const Point3d& point) const = 0;
 
         /// The identifier is not content, so derived items compare by their own
-        /// members.
-        friend bool operator==(const Item&, const Item&) noexcept { return true; }
+        /// members.  `extra` is compared by each derived item's defaulted
+        /// comparison, through this base.
+        friend bool operator==(const Item& a, const Item& b) noexcept { return a.extra == b.extra; }
 
     protected:
         Item() = default;

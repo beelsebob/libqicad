@@ -231,7 +231,7 @@ namespace kicad::detail::sx {
         }
         const auto x = number(c, l.args[0], path);
         const auto y = number(c, l.args[1], path);
-        std::optional<Angled> angle;
+        Angled angle(0.0, AngleUnit::Degrees);
         if (l.args.size() == 3) {
             const auto value = number(c, l.args[2], path);
             if (!value) {
@@ -338,10 +338,35 @@ namespace kicad::detail::sx {
             }
         }
 
+        /// As above, into a plain flag: an absent member leaves `out` as it is.
+        void boolean(std::string name, bool& out, bool legacy) {
+            on(name, [this, &out, legacy](const List& l, const std::string& path) {
+                const auto v = sx::boolean(_c, l, path, legacy);
+                if (v) {
+                    out = *v;
+                }
+                return v.has_value();
+            });
+            if (legacy) {
+                onAtom(std::move(name), [&out] { out = true; });
+            }
+        }
+
         void number(std::string name, std::optional<double>& out) {
             on(std::move(name), [this, &out](const List& l, const std::string& path) {
                 out = singleNumber(_c, l, path);
                 return out.has_value();
+            });
+        }
+
+        /// As above, into a plain number: an absent member leaves `out` as it is.
+        void number(std::string name, double& out) {
+            on(std::move(name), [this, &out](const List& l, const std::string& path) {
+                const auto v = singleNumber(_c, l, path);
+                if (v) {
+                    out = *v;
+                }
+                return v.has_value();
             });
         }
 
@@ -367,6 +392,17 @@ namespace kicad::detail::sx {
             on(std::move(name), [this, &out](const List& l, const std::string& path) {
                 out = singleString(_c, l, path);
                 return out.has_value();
+            });
+        }
+
+        /// As above, into a plain string: an absent member leaves `out` as it is.
+        void string(std::string name, std::string& out) {
+            on(std::move(name), [this, &out](const List& l, const std::string& path) {
+                auto v = singleString(_c, l, path);
+                if (v) {
+                    out = std::move(*v);
+                }
+                return v.has_value();
             });
         }
 

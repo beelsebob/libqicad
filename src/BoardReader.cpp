@@ -36,7 +36,7 @@
 #include "KiCad/Board/Item.hpp"
 #include "KiCad/Board/Layers.hpp"
 #include "KiCad/Board/Model3D.hpp"
-#include "KiCad/Board/Pad.hpp"
+#include "KiCad/Board/PadItem.hpp"
 #include "KiCad/Board/ReferencePointItem.hpp"
 #include "KiCad/Board/Setup.hpp"
 #include "KiCad/Board/ShapeItem.hpp"
@@ -82,8 +82,8 @@ namespace kicad::detail::pcb {
             std::size_t first = 0;
             if (!l.args.empty() && l.args[0].isAtom()) {
                 f.type = keyword<board::FillType>(c, l.args[0], path,
-                                                  {{"yes", board::FillType::Yes},
-                                                   {"no", board::FillType::No},
+                                                  {{"yes", board::FillType::Solid},
+                                                   {"no", board::FillType::None},
                                                    {"hatch", board::FillType::Hatch},
                                                    {"reverse_hatch", board::FillType::ReverseHatch},
                                                    {"cross_hatch", board::FillType::CrossHatch}});
@@ -102,13 +102,6 @@ namespace kicad::detail::pcb {
 
         /// Register the members shared by footprint text and properties.
         void textMembers(Ctx& c, Members& m, board::TextAttributes& t) {
-            m.on("at", [&c, &t](const List& l, const std::string& p) {
-                const auto v = placement(c, l, p);
-                if (v) {
-                    t.text.placement = *v;
-                }
-                return v.has_value();
-            });
             m.string("layer", t.layer);
             m.on("effects", [&c, &t](const List& l, const std::string& p) { return effects(c, l, p, t.text, t.effectsExtra); });
             m.uuid(t.uuid);
@@ -283,7 +276,7 @@ namespace kicad::detail::pcb {
             m.angle("rotation_angle", rotationAngle);
             m.angle("start_angle", startAngle);
             m.angle("end_angle", endAngle);
-            m.string("layer", g.layer);
+            m.string("layer", g.layer());
             m.on("stroke", [&](const List& s, const std::string& at) {
                 g.stroke = stroke(c, s, at);
                 return g.stroke.has_value();
@@ -304,8 +297,8 @@ namespace kicad::detail::pcb {
                 g.net = netName(c, n, at);
                 return g.net.has_value();
             });
-            m.uuid(g.uuid);
-            m.boolean("locked", g.locked, /*legacy=*/true);
+            m.uuid(g.uuid());
+            m.boolean("locked", g.locked(), /*legacy=*/true);
             m.run(0, g.extra);
             if (width) {
                 g.stroke = Stroke{.width = width, .type = {}, .color = {}, .extra = {}};
@@ -611,11 +604,22 @@ namespace kicad::detail::pcb {
             return p;
         }
 
-        std::optional<board::Pad> pad(Ctx& c, const List& l, const std::string& path) {
+        std::optional<board::PadItem> pad(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "a pad number") || !positional(c, l, path, 1, "a pad type") || !positional(c, l, path, 2, "a pad shape")) {
                 return std::nullopt;
             }
-            board::Pad p;
+            
+            board::PadItem p;
+            
+            Members m(c, l, path);
+            m.on("at", [&](const List& a, const std::string& at) {
+                std::optional<geometry::RigidTransform> position = placement(c, a, at);
+                if (position.has_value()) {
+                    p.setPosition(position.value());
+                }
+                return position.has_value();
+            });
+            
             p.number = l.args[0].atom().value;
             const auto type = keyword<board::PadType>(c, l.args[1], path,
                                                       {{"thru_hole", board::PadType::ThroughHole},
@@ -629,11 +633,6 @@ namespace kicad::detail::pcb {
             p.type = *type;
             p.shape = *shape;
 
-            Members m(c, l, path);
-            m.on("at", [&](const List& a, const std::string& at) {
-                p.at = placement(c, a, at);
-                return p.at.has_value();
-            });
             m.on("size", [&](const List& s, const std::string& at) {
                 const auto v = point(c, s, at);
                 if (v) {
@@ -650,8 +649,8 @@ namespace kicad::detail::pcb {
                 p.net = netName(c, n, at);
                 return p.net.has_value();
             });
-            m.string("pinfunction", p.pinfunction);
-            m.string("pintype", p.pintype);
+            m.string("pinfunction", p.pinFunction);
+            m.string("pintype", p.pinType);
             m.number("roundrect_rratio", p.roundrectRratio);
             m.number("chamfer_ratio", p.chamferRatio);
             m.on("chamfer", [&](const List& ch, const std::string& at) {
@@ -695,8 +694,8 @@ namespace kicad::detail::pcb {
             };
             machining("front_post_machining", p.frontPostMachining);
             machining("back_post_machining", p.backPostMachining);
-            m.boolean("locked", p.locked, /*legacy=*/true);
-            m.uuid(p.uuid);
+            m.boolean("locked", p.locked(), /*legacy=*/true);
+            m.uuid(p.uuid());
             m.on("property", [&](const List& v, const std::string& at) {
                 if (!arity(c, v, at, 1, 1)) {
                     return false;
@@ -882,7 +881,7 @@ namespace kicad::detail::pcb {
             m.strings("layers", z.layers);
             std::optional<std::string> name;
             m.string("name", name);
-            m.uuid(z.uuid);
+            m.uuid(z.uuid());
             m.on("hatch", [&](const List& h, const std::string& at) {
                 if (!arity(c, h, at, 2, 2)) {
                     return false;
@@ -910,7 +909,7 @@ namespace kicad::detail::pcb {
                 z.keepout = keepout(c, v, at);
                 return z.keepout.has_value();
             });
-            m.boolean("locked", z.locked, /*legacy=*/false);  // never presence-only
+            m.boolean("locked", z.locked(), /*legacy=*/false);  // never presence-only
             m.on(
                 "polygon",
                 [&](const List& v, const std::string& at) {
@@ -948,32 +947,28 @@ namespace kicad::detail::pcb {
 
         // --- tracks and vias -----------------------------------------------------------
 
+        void pointMember(Ctx& c, Members& m, std::string name, std::optional<Point2d>& out);
+
         template <class T>
         void trackMembers(Ctx& c, Members& m, T& t) {
             m.number("width", t.width);
-            m.string("layer", t.layer);
             m.on("net", [&c, &t](const List& n, const std::string& at) {
                 t.net = netName(c, n, at);
                 return t.net.has_value();
             });
-            m.uuid(t.uuid);
-            m.boolean("locked", t.locked, /*legacy=*/true);
+            m.uuid(t.uuid());
+            m.boolean("locked", t.locked(), /*legacy=*/true);
         }
 
+        /// The start is the segment's position; its end is held relative to it.
         std::optional<board::SegmentItem> segment(Ctx& c, const List& l, const std::string& path) {
             board::SegmentItem s;
             Members m(c, l, path);
-            const auto pointMember = [&](std::string name, Point2d& out) {
-                m.on(std::move(name), [&c, &out](const List& p, const std::string& at) {
-                    const auto v = point(c, p, at);
-                    if (v) {
-                        out = *v;
-                    }
-                    return v.has_value();
-                });
-            };
-            pointMember("start", s.start);
-            pointMember("end", s.end);
+            std::optional<Point2d> start;
+            std::optional<Point2d> end;
+            pointMember(c, m, "start", start);
+            pointMember(c, m, "end", end);
+            m.string("layer", s.layer());
             trackMembers(c, m, s);
             m.run(0, s.extra);
             m.require("start");
@@ -981,24 +976,23 @@ namespace kicad::detail::pcb {
             if (!m.valid()) {
                 return std::nullopt;
             }
+            s.setPosition(geometry::RigidTransform(*start));
+            s.end = *end - *start;
             return s;
         }
 
+        /// The mid point is the arc's position; the arc is held relative to it.
+        /// Three points on a line define no arc, and are refused.
         std::optional<board::TrackArcItem> trackArc(Ctx& c, const List& l, const std::string& path) {
             board::TrackArcItem a;
             Members m(c, l, path);
-            const auto pointMember = [&](std::string name, Point2d& out) {
-                m.on(std::move(name), [&c, &out](const List& p, const std::string& at) {
-                    const auto v = point(c, p, at);
-                    if (v) {
-                        out = *v;
-                    }
-                    return v.has_value();
-                });
-            };
-            pointMember("start", a.start);
-            pointMember("mid", a.mid);
-            pointMember("end", a.end);
+            std::optional<Point2d> start;
+            std::optional<Point2d> mid;
+            std::optional<Point2d> end;
+            pointMember(c, m, "start", start);
+            pointMember(c, m, "mid", mid);
+            pointMember(c, m, "end", end);
+            m.string("layer", a.layer());
             trackMembers(c, m, a);
             m.run(0, a.extra);
             m.require("start");
@@ -1007,6 +1001,13 @@ namespace kicad::detail::pcb {
             if (!m.valid()) {
                 return std::nullopt;
             }
+            const auto arc = detail::arcThrough(*start - *mid, Point2d{}, *end - *mid);
+            if (!arc) {
+                c.pc.report(ErrorCode::InvalidValue, where(path, l.position), "an arc's start, mid and end must not lie on a line");
+                return std::nullopt;
+            }
+            a.setPosition(geometry::RigidTransform(*mid));
+            a.arc = *arc;
             return a;
         }
 
@@ -1015,6 +1016,14 @@ namespace kicad::detail::pcb {
         std::optional<board::ViaItem> via(Ctx& c, const List& l, const std::string& path) {
             board::ViaItem v;
             Members m(c, l, path);
+            m.on("at", [&](const List& a, const std::string& at) {
+                const auto p = point(c, a, at);
+                if (p) {
+                    v.setPosition(*p);
+                }
+                return p.has_value();
+            });
+
             int typeAtoms = 0;
             const auto typeAtom = [&](std::string name, board::ViaType type) {
                 m.onAtom(std::move(name), [&v, &typeAtoms, type] {
@@ -1025,13 +1034,6 @@ namespace kicad::detail::pcb {
             typeAtom("blind", board::ViaType::Blind);
             typeAtom("buried", board::ViaType::Buried);
             typeAtom("micro", board::ViaType::Micro);
-            m.on("at", [&](const List& a, const std::string& at) {
-                const auto p = point(c, a, at);
-                if (p) {
-                    v.at = *p;
-                }
-                return p.has_value();
-            });
             m.number("size", v.size);
             m.number("drill", v.drill);
             m.on("backdrill", [&](const List& a, const std::string& at) {
@@ -1064,8 +1066,8 @@ namespace kicad::detail::pcb {
                 v.net = netName(c, n, at);
                 return v.net.has_value();
             });
-            m.uuid(v.uuid);
-            m.boolean("locked", v.locked, /*legacy=*/true);
+            m.uuid(v.uuid());
+            m.boolean("locked", v.locked(), /*legacy=*/true);
             m.boolean("free", v.free, /*legacy=*/true);
             m.boolean("remove_unused_layers", v.removeUnusedLayers, /*legacy=*/true);
             m.boolean("keep_end_layers", v.keepEndLayers, /*legacy=*/true);
@@ -1087,27 +1089,30 @@ namespace kicad::detail::pcb {
 
         // --- footprints ----------------------------------------------------------------
 
-        std::optional<board::FootprintTransform> transform(Ctx& c, const List& l, const std::string& path) {
-            board::FootprintTransform t;
+        std::optional<geometry::SimilarityTransform> transform(Ctx& c, const List& l, const std::string& path) {
+            geometry::SimilarityTransform t;
             Members m(c, l, path);
+            Vector2d translate{0.0, 0.0};
+            Angle<double> rotate;
+            Vector2d scale{1.0, 1.0};
             m.on("translate", [&](const List& v, const std::string& at) {
                 const auto p = point(c, v, at);
                 if (p) {
-                    t.translate = *p;
+                    translate = *p;
                 }
                 return p.has_value();
             });
             m.on("rotate", [&](const List& v, const std::string& at) {
                 const auto r = singleNumber(c, v, at);
                 if (r) {
-                    t.rotate = Angled::degrees(*r);
+                    rotate = Angled::degrees(*r);
                 }
                 return r.has_value();
             });
             m.on("scale", [&](const List& v, const std::string& at) {
                 const auto p = point(c, v, at);
                 if (p) {
-                    t.scale = *p;
+                    scale = *p;
                 }
                 return p.has_value();
             });
@@ -1121,6 +1126,8 @@ namespace kicad::detail::pcb {
             m.require("translate");
             m.require("rotate");
             m.require("scale");
+
+            t = geometry::SimilarityTransform(translate, rotate, scale);
             if (!m.valid()) {
                 return std::nullopt;
             }
@@ -1315,13 +1322,13 @@ namespace kicad::detail::pcb {
             m.on("at", [&](const List& v, const std::string& at) {
                 const auto pt = point(c, v, at);
                 if (pt) {
-                    p.at = *pt;
+                    p.setPosition(geometry::RigidTransform(*pt));
                 }
                 return pt.has_value();
             });
             m.number("size", p.size);
-            m.string("layer", p.layer);
-            m.uuid(p.uuid);
+            m.string("layer", p.layer());
+            m.uuid(p.uuid());
             customProperties(c, m, p.customProperties);
             m.run(0, p.extra);
             m.require("at");
@@ -1451,15 +1458,19 @@ namespace kicad::detail::pcb {
         // --- text, tables, images, dimensions ----------------------------------------------
 
         /// `(layer NAME [knockout])`
-        void layerWithKnockout(Ctx& c, Members& m, std::optional<std::string>& layer, bool& knockout) {
+        void layerWithKnockout(Ctx& c, Members& m, std::string& layer, bool& knockout) {
             m.on("layer", [&c, &layer, &knockout](const List& v, const std::string& at) {
+                std::optional<std::string> name;
                 if (v.args.size() == 2 && v.args[1].isAtom() && !v.args[1].atom().quoted && v.args[1].atom().value == "knockout") {
-                    layer = string(c, v.args[0], at);
+                    name = string(c, v.args[0], at);
                     knockout = true;
                 } else {
-                    layer = singleString(c, v, at);
+                    name = singleString(c, v, at);
                 }
-                return layer.has_value();
+                if (name) {
+                    layer = std::move(*name);
+                }
+                return name.has_value();
             });
         }
 
@@ -1485,13 +1496,13 @@ namespace kicad::detail::pcb {
             m.on("at", [&](const List& v, const std::string& at) {
                 const auto p = placement(c, v, at);
                 if (p) {
-                    t.text.placement = *p;
+                    t.setPosition(geometry::RigidTransform(*p));
                 }
                 return p.has_value();
             });
-            layerWithKnockout(c, m, t.layer, t.knockout);
-            m.uuid(t.uuid);
-            m.boolean("locked", t.locked, /*legacy=*/true);
+            layerWithKnockout(c, m, t.layer(), t.knockout);
+            m.uuid(t.uuid());
+            m.boolean("locked", t.locked(), /*legacy=*/true);
             effectsMember(c, m, t.text, t.effectsExtra);
             m.run(1, t.extra);
             if (!m.valid()) {
@@ -1507,13 +1518,19 @@ namespace kicad::detail::pcb {
             m.on("start", [&c, &b](const List& v, const std::string& at) {
                 const auto p = point(c, v, at);
                 if (p) {
-                    b.text.placement.position = *p;
+                    b.setPosition(geometry::RigidTransform(*p, b.position().angle));
                 }
                 return p.has_value();
             });
             pointMember(c, m, "end", b.end);
             m.on("pts", [&c, &b](const List& v, const std::string& at) { return assign(b.points, points(c, v, at)); });
-            m.angle("angle", b.text.placement.angle);
+            m.on("angle", [&c, &b](const List& v, const std::string& at) {
+                const auto angle = singleNumber(c, v, at);
+                if (angle) {
+                    b.setPosition(geometry::RigidTransform(b.position().position, Angled::degrees(*angle)));
+                }
+                return angle.has_value();
+            });
             m.on("margins", [&c, &b](const List& v, const std::string& at) {
                 b.margins = margins(c, v, at);
                 return b.margins.has_value();
@@ -1529,9 +1546,9 @@ namespace kicad::detail::pcb {
             b.text.text = l.args[0].atom().value;
             Members m(c, l, path);
             boxGeometry(c, m, b);
-            layerWithKnockout(c, m, b.layer, b.knockout);
-            m.uuid(b.uuid);
-            m.boolean("locked", b.locked, /*legacy=*/true);
+            layerWithKnockout(c, m, b.layer(), b.knockout);
+            m.uuid(b.uuid());
+            m.boolean("locked", b.locked(), /*legacy=*/true);
             effectsMember(c, m, b.text, b.effectsExtra);
             m.boolean("border", b.border, /*legacy=*/false);
             m.on("stroke", [&](const List& v, const std::string& at) {
@@ -1553,12 +1570,12 @@ namespace kicad::detail::pcb {
             cell.text.text = l.args[0].atom().value;
             Members m(c, l, path);
             boxGeometry(c, m, cell);
-            m.on("span", [&](const List& v, const std::string& at) {
+            m.on("span", [&](const List& v, const std::string& at) -> bool {
                 cell.span = cellSpan(c, v, at);
                 return cell.span.has_value();
             });
-            m.string("layer", cell.layer);
-            m.uuid(cell.uuid);
+            m.string("layer", cell.layer());
+            m.uuid(cell.uuid());
             effectsMember(c, m, cell.text, cell.effectsExtra);
             m.boolean("knockout", cell.knockout, /*legacy=*/false);
             m.run(1, cell.extra);
@@ -1672,12 +1689,18 @@ namespace kicad::detail::pcb {
         std::optional<board::ImageItem> image(Ctx& c, const List& l, const std::string& path) {
             board::ImageItem img;
             Members m(c, l, path);
-            pointMember(c, m, "at", img.at);
-            m.string("layer", img.layer);
+            m.on("at", [&c, &img](const List& v, const std::string& at) {
+                const auto p = point(c, v, at);
+                if (p) {
+                    img.setPosition(geometry::RigidTransform(*p));
+                }
+                return p.has_value();
+            });
+            m.string("layer", img.layer());
             m.number("scale", img.scale);
-            m.boolean("locked", img.locked, /*legacy=*/true);
+            m.boolean("locked", img.locked(), /*legacy=*/true);
             m.on("data", [&](const List& v, const std::string& at) { return imageData(c, v, at, img); });
-            m.uuid(img.uuid);
+            m.uuid(img.uuid());
             customProperties(c, m, img.customProperties);
             m.run(0, img.extra);
             if (!m.valid()) {
@@ -1790,12 +1813,18 @@ namespace kicad::detail::pcb {
             board::TargetItem t;
             t.shape = *shape;
             Members m(c, l, path);
-            pointMember(c, m, "at", t.at);
+            m.on("at", [&c, &t](const List& v, const std::string& at) {
+                const auto p = point(c, v, at);
+                if (p) {
+                    t.setPosition(geometry::RigidTransform(*p));
+                }
+                return p.has_value();
+            });
             m.number("size", t.size);
             m.number("width", t.width);
-            m.string("layer", t.layer);
-            m.boolean("locked", t.locked, /*legacy=*/true);
-            m.uuid(t.uuid);
+            m.string("layer", t.layer());
+            m.boolean("locked", t.locked(), /*legacy=*/true);
+            m.uuid(t.uuid());
             m.run(1, t.extra);
             if (!m.valid()) {
                 return std::nullopt;
@@ -1817,40 +1846,55 @@ namespace kicad::detail::pcb {
         std::optional<board::BarcodeItem> barcode(Ctx& c, const List& l, const std::string& path) {
             board::BarcodeItem b;
             Members m(c, l, path);
-            m.boolean("locked", b.locked, /*legacy=*/false);
+            m.boolean("locked", b.locked(), /*legacy=*/false);
             m.on("at", [&](const List& v, const std::string& at) {
-                b.at = placement(c, v, at);
-                return b.at.has_value();
+                std::optional<geometry::RigidTransform> position = placement(c, v, at);
+                if (position) {
+                    b.setPosition(position.value());
+                }
+                return position.has_value();
             });
-            m.string("layer", b.layer);
-            vectorMember(c, m, "size", b.size);
+            m.string("layer", b.layer());
+            m.on("size", [&c, &b](const List& v, const std::string& at) {
+                const auto p = point(c, v, at);
+                if (p) {
+                    b.size = *p;
+                }
+                return p.has_value();
+            });
             m.string("text", b.text);
             m.number("text_height", b.textHeight);
             m.on("type", [&](const List& v, const std::string& at) {
                 if (!arity(c, v, at, 1, 1)) {
                     return false;
                 }
-                b.type = keyword<board::BarcodeType>(c, v.args[0], at,
-                                                     {{"code39", board::BarcodeType::Code39},
-                                                      {"code128", board::BarcodeType::Code128},
-                                                      {"datamatrix", board::BarcodeType::DataMatrix},
-                                                      {"qr", board::BarcodeType::Qr},
-                                                      {"microqr", board::BarcodeType::MicroQr}});
-                return b.type.has_value();
+                std::optional<board::BarcodeType> type = keyword<board::BarcodeType>(c, v.args[0], at,
+                                                        {{"code39", board::BarcodeType::Code39},
+                                                         {"code128", board::BarcodeType::Code128},
+                                                         {"datamatrix", board::BarcodeType::DataMatrix},
+                                                         {"qr", board::BarcodeType::Qr},
+                                                         {"microqr", board::BarcodeType::MicroQr}});
+                if (type) {
+                    b.type = type.value();
+                }
+                return type.has_value();
             });
             m.on("ecc_level", [&](const List& v, const std::string& at) {
                 if (!arity(c, v, at, 1, 1)) {
                     return false;
                 }
-                b.eccLevel = keyword<board::BarcodeEccLevel>(
+                std::optional<board::BarcodeEccLevel> eccLevel = keyword<board::BarcodeEccLevel>(
                     c, v.args[0], at,
                     {{"L", board::BarcodeEccLevel::L}, {"M", board::BarcodeEccLevel::M}, {"Q", board::BarcodeEccLevel::Q}, {"H", board::BarcodeEccLevel::H}});
-                return b.eccLevel.has_value();
+                if (eccLevel) {
+                    b.eccLevel = eccLevel.value();
+                }
+                return eccLevel.has_value();
             });
             m.boolean("hide", b.hide, /*legacy=*/false);
             m.boolean("knockout", b.knockout, /*legacy=*/false);
             vectorMember(c, m, "margins", b.margins);
-            m.uuid(b.uuid);
+            m.uuid(b.uuid());
             customProperties(c, m, b.customProperties);
             m.run(0, b.extra);
             if (!m.valid()) {
@@ -1960,7 +2004,13 @@ namespace kicad::detail::pcb {
             board::GridItem g;
             g.kind = *kind;
             Members m(c, l, path);
-            pointMember(c, m, "at", g.at);
+            m.on("at", [&c, &g](const List& v, const std::string& at) {
+                const auto p = point(c, v, at);
+                if (p) {
+                    g.setPosition(geometry::RigidTransform(*p));
+                }
+                return p.has_value();
+            });
             vectorMember(c, m, "extent", g.extent);
             vectorMember(c, m, "spacing", g.spacing);
             m.angle("angle", g.angle);
@@ -1969,9 +2019,21 @@ namespace kicad::detail::pcb {
             m.on("affects", [&](const List& v, const std::string& at) {
                 board::GridAffects a;
                 Members am(c, v, at);
-                am.boolean("cursor", a.cursor, /*legacy=*/false);
-                am.boolean("routing", a.routing, /*legacy=*/false);
-                am.boolean("placement", a.placement, /*legacy=*/false);
+                std::optional<bool> cursor = false;
+                std::optional<bool> routing = false;
+                std::optional<bool> placement = false;
+                am.boolean("cursor", cursor, /*legacy=*/false);
+                am.boolean("routing", routing, /*legacy=*/false);
+                am.boolean("placement", placement, /*legacy=*/false);
+                if (cursor) {
+                    a.cursor = cursor.value();
+                }
+                if (routing) {
+                    a.routing = routing.value();
+                }
+                if (placement) {
+                    a.placement = placement.value();
+                }
                 am.run(0, a.extra);
                 if (!am.valid()) {
                     return false;
@@ -1979,8 +2041,8 @@ namespace kicad::detail::pcb {
                 g.affects = std::move(a);
                 return true;
             });
-            m.boolean("locked", g.locked, /*legacy=*/false);
-            m.uuid(g.uuid);
+            m.boolean("locked", g.locked(), /*legacy=*/false);
+            m.uuid(g.uuid());
             customProperties(c, m, g.customProperties);
             m.run(1, g.extra);
             if (!m.valid()) {
@@ -2019,14 +2081,23 @@ namespace kicad::detail::pcb {
         std::optional<board::DrillMapItem> drillMap(Ctx& c, const List& l, const std::string& path) {
             board::DrillMapItem d;
             Members m(c, l, path);
-            m.uuid(d.uuid);
-            m.boolean("locked", d.locked, /*legacy=*/false);
-            m.string("layer", d.layer);
-            pointMember(c, m, "offset", d.offset);
+            m.uuid(d.uuid());
+            m.boolean("locked", d.locked(), /*legacy=*/false);
+            m.string("layer", d.layer());
+            m.on("offset", [&c, &d](const List& v, const std::string& at) {
+                const auto p = point(c, v, at);
+                if (p) {
+                    d.setPosition(geometry::RigidTransform(*p));
+                }
+                return p.has_value();
+            });
             m.number("size", d.size);
             m.on("span", [&](const List& v, const std::string& at) {
-                d.span = drillMapSpan(c, v, at);
-                return d.span.has_value();
+                std::optional<board::DrillMapSpan> span = drillMapSpan(c, v, at);
+                if (span) {
+                    d.span = span.value();
+                }
+                return span.has_value();
             });
             m.boolean("outline_slots", d.outlineSlots, /*legacy=*/false);
             m.boolean("guide_cross", d.guideCross, /*legacy=*/false);
@@ -2034,7 +2105,7 @@ namespace kicad::detail::pcb {
             if (!m.valid()) {
                 return std::nullopt;
             }
-            documentationLayer(c, d.layer, l.head, path);
+            documentationLayer(c, d.layer(), l.head, path);
             return d;
         }
 
@@ -2144,6 +2215,13 @@ namespace kicad::detail::pcb {
             t.role = *role;
             t.attributes.text.text = l.args[1].atom().value;
             Members m(c, l, path);
+            m.on("at", [&c, &t](const List& l, const std::string& p) {
+                const auto v = placement(c, l, p);
+                if (v) {
+                    t.position = *v;
+                }
+                return v.has_value();
+            });
             textMembers(c, m, t.attributes);
             m.run(2, t.extra);
             settleEffectsHide(c, t.attributes, l, path);
@@ -2161,6 +2239,13 @@ namespace kicad::detail::pcb {
             p.name = l.args[0].atom().value;
             p.attributes.text.text = l.args[1].atom().value;
             Members m(c, l, path);
+            m.on("at", [&c, &p](const List& l, const std::string& ps) {
+                const auto v = placement(c, l, ps);
+                if (v) {
+                    p.position = geometry::RigidTransform(*v);
+                }
+                return v.has_value();
+            });
             textMembers(c, m, p.attributes);
             m.run(2, p.extra);
             settleEffectsHide(c, p.attributes, l, path);
@@ -2184,8 +2269,8 @@ namespace kicad::detail::pcb {
             Members m(c, l, path);
             m.integer("version", f.version);
             m.generator(f.generator);
-            m.string("layer", instance.layer);
-            m.uuid(instance.uuid);
+            m.string("layer", instance.layer());
+            m.uuid(instance.uuid());
             m.on("at", [&](const List& v, const std::string& at) {
                 // Older boards have their `at` placement converted by the upgrade
                 // pass, so one reaching here is in a current-format board.
@@ -2195,31 +2280,44 @@ namespace kicad::detail::pcb {
                 return false;
             });
             m.on("transform", [&](const List& v, const std::string& at) {
-                instance.transform = transform(c, v, at);
-                return instance.transform.has_value();
+                std::optional<geometry::SimilarityTransform> t = transform(c, v, at);
+                if (t) {
+                    instance.setTransform(t.value());
+                }
+                return t.has_value();
             });
-            m.boolean("locked", instance.locked, /*legacy=*/true);
+            m.boolean("locked", instance.locked(), /*legacy=*/true);
             m.boolean("placed", instance.placed, /*legacy=*/true);
             m.string("descr", f.description);
             m.string("tags", f.tags);
             m.string("path", instance.path);
             m.string("sheetname", instance.sheetname);
             m.string("sheetfile", instance.sheetfile);
-            m.on("attr", [&](const List& v, const std::string& at) { return assign(f.attributes, footprintAttributes(c, v, at)); });
+            m.on("attr", [&](const List& v, const std::string& at) -> bool {
+                return assign(f.attributes, footprintAttributes(c, v, at));
+            });
             m.strings("private_layers", f.privateLayers);
             m.number("height", f.height);
             m.strings("net_tie_pad_groups", f.netTiePadGroups);
             m.boolean("duplicate_pad_numbers_are_jumpers", f.duplicatePadNumbersAreJumpers, /*legacy=*/false);
-            m.on("jumper_pad_groups", [&](const List& v, const std::string& at) { return assign(f.jumperPadGroups, jumperPadGroups(c, v, at)); });
+            m.on("jumper_pad_groups", [&](const List& v, const std::string& at) -> bool {
+                return assign(f.jumperPadGroups, jumperPadGroups(c, v, at));
+            });
             m.number("solder_mask_margin", f.solderMaskMargin);
             m.number("solder_paste_margin", f.solderPasteMargin);
             m.number("solder_paste_margin_ratio", f.solderPasteMarginRatio);
             m.number("clearance", f.clearance);
             zoneConnection(c, m, f.zoneConnect);
-            m.on("component_classes", [&](const List& v, const std::string& at) { return assign(f.componentClasses, namedValues(c, v, at, "class")); });
+            m.on("component_classes", [&](const List& v, const std::string& at) -> bool {
+                return assign(f.componentClasses, namedValues(c, v, at, "class"));
+            });
             m.boolean("embedded_fonts", f.embeddedFonts, /*legacy=*/false);
-            m.on("stackup", [&](const List& v, const std::string& at) { return assign(f.stackup, namedValues(c, v, at, "layer")); });
-            m.on("units", [&](const List& v, const std::string& at) { return assign(f.units, footprintUnits(c, v, at)); });
+            m.on("stackup", [&](const List& v, const std::string& at) -> bool {
+                return assign(f.stackup, namedValues(c, v, at, "layer"));
+            });
+            m.on("units", [&](const List& v, const std::string& at) -> bool {
+                return assign(f.units, footprintUnits(c, v, at));
+            });
             customProperties(c, m, f.customProperties);
 
             // Children: typed where possible, everything else kept in place.
@@ -2240,7 +2338,7 @@ namespace kicad::detail::pcb {
             m.on(
                 "pad",
                 [&](const List& v, const std::string& at) {
-                    bindItem<board::FootprintItem, board::Pad>(c, f.items, Node(v), [&] { return pad(c, v, at); });
+                    bindItem<board::FootprintItem, board::PadItem>(c, f.items, Node(v), [&] { return pad(c, v, at); });
                     return true;
                 },
                 true);
@@ -2301,7 +2399,9 @@ namespace kicad::detail::pcb {
             child("dimension", [&c](const List& v, const std::string& at) { return dimension(c, v, at); });
             child("barcode", [&c](const List& v, const std::string& at) { return barcode(c, v, at); });
             child("constraint", [&c](const List& v, const std::string& at) { return constraint(c, v, at); });
-            m.on("embedded_files", [&](const List& v, const std::string& at) { return assign(f.embeddedFiles, embeddedFiles(c, v, at)); });
+            m.on("embedded_files", [&](const List& v, const std::string& at) -> bool {
+                return assign(f.embeddedFiles, embeddedFiles(c, v, at));
+            });
             static constexpr std::array<std::string_view, 8> kinds = {"line", "rect", "circle", "arc", "poly", "curve", "ellipse", "ellipse_arc"};
             for (const std::string_view kind : kinds) {
                 const std::string head = "fp_" + std::string(kind);
@@ -2878,22 +2978,18 @@ namespace kicad::detail::pcb {
         struct Placed {
             /// Children that cannot be mapped (text boxes, whose legacy frame is
             /// unspecified) are kept as read, under this placement.
-            std::optional<board::FootprintTransform> unresolvedFrame;
+            std::optional<geometry::SimilarityTransform> unresolvedFrame;
         };
-
-        /// Board coordinates -> the footprint frame: the full inverse transform.
-        Point2d toFootprintFrame(const Point2d& p, const board::FootprintTransform& t) {
-            const Point2d turned = rotate(Point2d{p.x() - t.translate.x(), p.y() - t.translate.y()}, Point2d{}, -t.rotate);
-            return Point2d{turned.x() / t.scale.x(), turned.y() / t.scale.y()};
-        }
 
         /// Read a legacy footprint's children into its own frame.  `placement` is
         /// the index of its `at` (replaced by the equivalent `transform`) or its
         /// `transform` (kept exactly, scale included).  Children that cannot be
         /// mapped stay as they are, and the placement is recorded in `out`.
-        void convertLegacyChildren(Ctx& c, List& f, const std::string& path, std::size_t placement, const board::FootprintTransform& t, Placed& out) {
-            const Point2d translate = t.translate;
-            const Angled r = t.rotate;
+        void convertLegacyChildren(Ctx& c, List& f, const std::string& path, std::size_t placement, const geometry::SimilarityTransform& t, Placed& out) {
+            // Board coordinates -> the footprint frame: the full inverse transform.
+            const Matrix3x3d toFootprintFrame = t.inverseMatrix();
+            const Point2d translate = t.position;
+            const Angled r = t.angle;
             const bool rotated = r != Angled::degrees(0.0);
             // An identity placement leaves every coordinate frame unchanged, so the
             // contents convert exactly whatever their legacy frame.
@@ -2916,7 +3012,7 @@ namespace kicad::detail::pcb {
                         const auto position = textAt.position;
                         textAt = List("at");
                         textAt.position = position;
-                        textAt.number(p->position.x()).number(p->position.y()).number((p->angle.value_or(Angled::degrees(0.0)) - r).degrees());
+                        textAt.number(p->position.x()).number(p->position.y()).number((p->angle - r).degrees());
                     }
                 }
                 // Footprint zone outlines are in board coordinates: map every point
@@ -2936,7 +3032,7 @@ namespace kicad::detail::pcb {
                         if (!p) {
                             return;
                         }
-                        *xy = pointList(xy->head, toFootprintFrame(*p, t), xy->position);
+                        *xy = pointList(xy->head, transformPoint(toFootprintFrame, *p), xy->position);
                     }
                 }
                 // Reference points are in board coordinates too.
@@ -2947,7 +3043,7 @@ namespace kicad::detail::pcb {
                         if (!p) {
                             return;
                         }
-                        at = pointList("at", toFootprintFrame(*p, t), at.position);
+                        at = pointList("at", transformPoint(toFootprintFrame, *p), at.position);
                     }
                 }
                 if (l.head == "fp_text_box" && !identity) {
@@ -2970,13 +3066,13 @@ namespace kicad::detail::pcb {
                             "a footprint may have (at ...) or (transform ...) placement, not both");
                 return;
             }
-            std::optional<board::FootprintTransform> t;
+            std::optional<geometry::SimilarityTransform> t;
             if (ai) {
                 const auto at = sx::placement(c, f.args[*ai].list(), path + "/at");
                 if (!at) {
                     return;
                 }
-                t = board::FootprintTransform{Point2d{at->position.x(), at->position.y()}, at->angle.value_or(Angled::degrees(0.0)), Point2d{1.0, 1.0}};
+                t = geometry::SimilarityTransform{Point2d{at->position.x(), at->position.y()}, at->angle, Point2d{1.0, 1.0}};
             } else if (ti) {
                 t = transform(c, f.args[*ti].list(), path + "/transform");
                 if (!t) {
@@ -2989,7 +3085,7 @@ namespace kicad::detail::pcb {
                 // Children are already in the footprint frame: an `at` only spells
                 // the same placement.
                 if (ai) {
-                    f.args[*ai] = Node(transformList(t->translate, t->rotate, f.args[*ai].position()));
+                    f.args[*ai] = Node(transformList(t->position, t->angle, f.args[*ai].position()));
                 }
                 return;
             }
@@ -3432,12 +3528,12 @@ namespace kicad::detail::pcb {
                     dropped.push_back(std::move(name));
                 }
             };
-            const auto& t = instance->transform;
-            note(instance->layer && *instance->layer != "F.Cu", "layer");
-            note(instance->uuid.has_value(), "uuid");
-            note(t && (t->translate != Point2d{} || t->rotate != Angled::degrees(0.0) || t->scale != Point2d{1.0, 1.0}), "placement");
-            note(instance->locked.has_value(), "locked");
-            note(instance->placed.has_value(), "placed");
+            const auto t = instance->transform();
+            note(!instance->layer().empty() && instance->layer() != "F.Cu", "layer");
+            note(instance->uuid().has_value(), "uuid");
+            note(t.position != Point2d{} || t.angle != Angled::degrees(0.0) || t.scale != Point2d{1.0, 1.0}, "placement");
+            note(instance->locked(), "locked");
+            note(instance->placed, "placed");
             note(instance->path.has_value(), "path");
             note(instance->sheetname.has_value(), "sheetname");
             note(instance->sheetfile.has_value(), "sheetfile");

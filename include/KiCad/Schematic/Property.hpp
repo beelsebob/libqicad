@@ -6,17 +6,19 @@
 #include <string>
 
 #include "KiCad/Drawing.hpp"
+#include "KiCad/Geometry/RigidTransform.hpp"
 
 namespace kicad::schematic {
 
     /// `(property [private] NAME VALUE (at X Y ANGLE) ...)`.  Names are opaque,
     /// except that sheets use "Sheetname" and "Sheetfile".  `text` holds the
-    /// value, its placement (required, with an angle) and its effects (see
-    /// kicad::Text); `text.hidden` is the `hide` inside the effects, and `hide`
-    /// the sibling one.
+    /// value and its effects (see kicad::Text); `text.hidden` is the `hide`
+    /// inside the effects, and `hide` the sibling one.
     struct Property {
         bool isPrivate = false;
         std::string name;
+        /// `(at X Y ANGLE)`: required, with an angle.
+        geometry::RigidTransform position;
         kicad::Text text;
         /// Members of `(effects ...)` other than the typed ones.
         Extra effectsExtra;

@@ -134,6 +134,20 @@ namespace kicad::detail::sx {
             }
         }
 
+        /// A plain member is written only when it differs from its default:
+        /// empty for a string, false for a flag.
+        static void optString(List& parent, std::string head, const std::string& v) {
+            if (!v.empty()) {
+                parent.add(stringForm(std::move(head), v));
+            }
+        }
+
+        static void optBool(List& parent, std::string head, bool v) {
+            if (v) {
+                parent.add(boolForm(std::move(head), v));
+            }
+        }
+
         void optPoint(List& parent, std::string head, const std::optional<Point2d>& v) {
             if (v) {
                 parent.add(pointForm(std::move(head), *v));
@@ -156,8 +170,8 @@ namespace kicad::detail::sx {
             List l("at");
             num(l, p.position.x());
             num(l, p.position.y());
-            if (p.angle) {
-                num(l, p.angle->degrees());
+            if (p.angle != Angled(0.0, AngleUnit::Degrees)) {
+                num(l, p.angle.degrees());
             }
             return l;
         }

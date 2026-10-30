@@ -12,12 +12,14 @@
 #include "KiCad/Board/Footprint.hpp"
 #include "KiCad/Board/FootprintInstanceItem.hpp"
 #include "KiCad/Board/Item.hpp"
+#include "KiCad/Board/Items.hpp"
 #include "KiCad/Board/Layers.hpp"
-#include "KiCad/Board/Pad.hpp"
+#include "KiCad/Board/PadItem.hpp"
 #include "KiCad/Board/TrackItems.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Indirect.hpp"
 #include "KiCad/Nets.hpp"
+#include "KiCad/PositionedItem.hpp"
 #include "KiCad/Project.hpp"
 #include "KiCad/Project/NetSettings.hpp"
 
@@ -65,7 +67,9 @@ namespace kicad {
         const std::optional<Uuid>* uuidOf(const board::Item& item) {
             return kicad::visit(
                 [](const auto& value) -> const std::optional<Uuid>* {
-                    if constexpr (HasUuid<std::decay_t<decltype(value)>>) {
+                    if constexpr (std::derived_from<std::decay_t<decltype(value)>, PositionedItem>) {
+                        return &value.uuid();
+                    } else if constexpr (HasUuid<std::decay_t<decltype(value)>>) {
                         return &value.uuid;
                     } else {
                         return nullptr;
@@ -133,7 +137,7 @@ namespace kicad {
                     } else if constexpr (std::is_same_v<T, board::FootprintInstanceItem>) {
                         const bool outer = !copper.empty() && (name == copper.front() || name == copper.back());
                         return std::ranges::any_of(value.footprint.items, [&](const board::FootprintItem& child) {
-                            const auto* pad = kicad::getIf<board::Pad>(&child);
+                            const auto* pad = kicad::getIf<board::PadItem>(&child);
                             return pad && pad->type != board::PadType::NonPlatedThroughHole && std::ranges::any_of(pad->layers, [&](const std::string& layer) {
                                        return layer == name || layer == "*.Cu" || (outer && layer == "F&B.Cu");
                                    });

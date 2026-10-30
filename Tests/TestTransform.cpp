@@ -127,9 +127,11 @@ TEST_CASE("transform: rigid transforms rotate by degrees and then move") {
     CHECK(near(transformPoint(placed.matrix(), Vector2d()), Vector2d(10, 20)));
     CHECK(near(placed.matrix(), translationMatrix(Vector2d(10, 20)) * rotationMatrix(Angled::radians(pi / 2))));
 
-    // A missing angle is no rotation, though it is kept apart from zero.
-    const RigidTransform unrotated{{1, 2}, std::nullopt};
+    // An angle left out is no rotation.
+    const RigidTransform unrotated{{1, 2}};
     CHECK((unrotated.matrix() == translationMatrix(Vector2d(1, 2))));
-    CHECK(near(unrotated.matrix(), RigidTransform{{1, 2}, Angled::degrees(0.0)}.matrix()));
-    CHECK((unrotated != RigidTransform{{1, 2}, Angled::degrees(0.0)}));
+    CHECK((unrotated == RigidTransform{{1, 2}, Angled::degrees(0.0)}));
+
+    // The inverse undoes the turn and the move.
+    CHECK(near(placed.inverseMatrix() * placed.matrix(), kicad::geometry::Matrix3x3d::identity()));
 }

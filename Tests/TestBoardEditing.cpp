@@ -15,7 +15,7 @@
 #include "KiCad/Board/Item.hpp"
 #include "KiCad/Board/Items.hpp"
 #include "KiCad/Board/Layers.hpp"
-#include "KiCad/Board/Pad.hpp"
+#include "KiCad/Board/PadItem.hpp"
 #include "KiCad/Board/TextItem.hpp"
 #include "KiCad/Board/TrackItems.hpp"
 #include "KiCad/Common.hpp"
@@ -38,12 +38,10 @@ namespace {
     }
 
     kicad::board::Item segment(double x, std::optional<kicad::Uuid> uuid = std::nullopt) {
-        kicad::board::SegmentItem s;
-        s.uuid = std::move(uuid);
-        s.start = {0, 0};
+        kicad::board::SegmentItem s(kicad::geometry::RigidTransform{{0, 0}}, "F.Cu");
+        s.uuid() = std::move(uuid);
         s.end = {x, 0};
         s.width = 0.25;
-        s.layer = "F.Cu";
         return s;
     }
 
@@ -302,16 +300,13 @@ TEST_CASE("board editing: flipItems mirrors items to the other side and replaces
     }));
 
     kicad::board::SegmentItem track = kicad::get<kicad::board::SegmentItem>(segment(4));
-    track.start = {2, 1};
-    track.end = {6, 3};
-    kicad::board::ViaItem via;
-    via.at = {2, 1};
+    track.setPosition(kicad::geometry::RigidTransform{{2, 1}});
+    track.end = {4, 2};  // relative to the start
+    kicad::board::ViaItem via(kicad::geometry::RigidTransform{{2, 1}});
     via.size = 0.6;
     via.layers = kicad::board::ViaLayers{"F.Cu", "In1.Cu"};
-    kicad::board::TextItem text;
+    kicad::board::TextItem text(kicad::geometry::RigidTransform{Point2d{6, 3}, Angled::degrees(30)}, "F.SilkS");
     text.text.text = "X";
-    text.text.placement = {Point2d{6, 3}, Angled::degrees(30)};
-    text.layer = "F.SilkS";
     std::vector<kicad::ItemId> ids;
     REQUIRE_OK(board.transaction("Add", [&](auto& m) { ids = {m.addItem(track), m.addItem(via), m.addItem(text)}; }));
 
@@ -324,15 +319,15 @@ TEST_CASE("board editing: flipItems mirrors items to the other side and replaces
     CHECK(kicad::get<kicad::board::SegmentItem>(items[0]).id == ids[0]);
     REQUIRE_OK(board.transaction("Flip", [&](auto& m) { m.flipItems(items, kicad::Axis::vertical({10, 0})); }));
     const auto& flippedTrack = kicad::get<kicad::board::SegmentItem>(items[0]);
-    CHECK((flippedTrack.start == Point2d{18, 1}));
-    CHECK((flippedTrack.end == Point2d{14, 3}));
-    CHECK(flippedTrack.layer == "B.Cu");
+    CHECK((flippedTrack.position().position == Point2d{18, 1}));
+    CHECK((flippedTrack.position().position + flippedTrack.end == Point2d{14, 3}));
+    CHECK(flippedTrack.layer() == "B.Cu");
     const auto& flippedVia = kicad::get<kicad::board::ViaItem>(items[1]);
     CHECK((flippedVia.layers == kicad::board::ViaLayers{"In2.Cu", "B.Cu"}));
     const auto& flippedText = kicad::get<kicad::board::TextItem>(items[2]);
-    CHECK(flippedText.layer == "B.SilkS");
+    CHECK(flippedText.layer() == "B.SilkS");
     CHECK(flippedText.text.justification->mirror);
-    CHECK(std::abs(flippedText.text.placement.angle->degrees() - 330) < 1e-9);
+    CHECK(std::abs(flippedText.position().angle.degrees() - 330) < 1e-9);
     for (std::size_t i = 0; i < items.size(); ++i) {
         CHECK(*board.find(ids[i]) == items[i]);
     }
@@ -342,9 +337,9 @@ TEST_CASE("board editing: flipItems mirrors items to the other side and replaces
     std::vector<kicad::board::Item> tracks{*board.find(ids[0])};
     REQUIRE_OK(board.transaction("Flip", [&](auto& m) { m.flipItems(tracks); }));
     const auto& about = kicad::get<kicad::board::SegmentItem>(tracks[0]);
-    CHECK(std::abs(about.start.x() - 14) < 1e-9);
-    CHECK(std::abs(about.end.x() - 18) < 1e-9);
-    CHECK((kicad::get<kicad::board::SegmentItem>(*board.find(ids[0])).start == about.start));
+    CHECK(std::abs(about.position().position.x() - 14) < 1e-9);
+    CHECK(std::abs(about.position().position.x() + about.end.x() - 18) < 1e-9);
+    CHECK((kicad::get<kicad::board::SegmentItem>(*board.find(ids[0])).position() == about.position()));
     CHECK(board.undo());
     CHECK(board.undo());
     CHECK(*board.find(ids[0]) == kicad::board::Item{track});
@@ -355,12 +350,9 @@ TEST_CASE("board editing: flipItems turns a footprint over, mirroring its childr
     using kicad::Angled;
     using kicad::Point2d;
     auto board = fixtureBoard();
-    kicad::board::FootprintInstanceItem footprint;
-    footprint.uuid = kicad::newUuid();
-    footprint.layer = "F.Cu";
-    footprint.transform = kicad::board::FootprintTransform{Point2d{5, 5}, Angled::degrees(90)};
-    kicad::board::Pad pad;
-    pad.at = kicad::geometry::RigidTransform{Point2d{1, 2}, std::nullopt};
+    kicad::board::FootprintInstanceItem footprint(kicad::geometry::SimilarityTransform{Point2d{5, 5}, Angled::degrees(90)}, "F.Cu");
+    footprint.uuid() = kicad::newUuid();
+    kicad::board::PadItem pad(kicad::geometry::RigidTransform{Point2d{1, 2}});
     pad.layers = {"F.Cu", "F.Mask"};
     pad.chamfer = kicad::board::ChamferCorners{true, false, false, false};
     footprint.footprint.items.push_back(pad);
@@ -370,20 +362,20 @@ TEST_CASE("board editing: flipItems turns a footprint over, mirroring its childr
     std::vector<kicad::board::Item> items{*board.find(id)};
     REQUIRE_OK(board.transaction("Flip", [&](auto& m) { m.flipItems(items, kicad::Axis::Y); }));
     const auto& flipped = kicad::get<kicad::board::FootprintInstanceItem>(items[0]);
-    CHECK(flipped.layer == "B.Cu");
-    CHECK((flipped.transform->translate == Point2d{-5, 5}));
-    CHECK(std::abs(flipped.transform->rotate.degrees() - 270) < 1e-9);
-    const auto& flippedPad = kicad::get<kicad::board::Pad>(flipped.footprint.items[0]);
-    CHECK((flippedPad.at->position == Point2d{-1, 2}));
-    CHECK(std::abs(flippedPad.at->angle->degrees() - 180) < 1e-9);
+    CHECK(flipped.layer() == "B.Cu");
+    CHECK((flipped.transform().position == Point2d{-5, 5}));
+    CHECK(std::abs(flipped.transform().angle.degrees() - 270) < 1e-9);
+    const auto& flippedPad = kicad::get<kicad::board::PadItem>(flipped.footprint.items[0]);
+    CHECK((flippedPad.position().position == Point2d{-1, 2}));
+    CHECK(std::abs(flippedPad.position().angle.degrees() - 180) < 1e-9);
     CHECK((flippedPad.layers == kicad::StringList{"B.Cu", "B.Mask"}));
     CHECK(flippedPad.chamfer->bottomLeft);
     CHECK(*board.find(id) == items[0]);
 
     // The pad lands where reflecting its old board position puts it.
     const auto before = kicad::transformPoint(kicad::translationMatrix(Point2d{5, 5}) * kicad::rotationMatrix(Angled::degrees(90)), Point2d{1, 2});
-    const auto after = kicad::transformPoint(kicad::translationMatrix(flipped.transform->translate) * kicad::rotationMatrix(flipped.transform->rotate),
-                                             flippedPad.at->position);
+    const auto after = kicad::transformPoint(kicad::translationMatrix(flipped.transform().position) * kicad::rotationMatrix(flipped.transform().angle),
+                                             flippedPad.position().position);
     CHECK(std::abs(after.x() + before.x()) < 1e-9);
     CHECK(std::abs(after.y() - before.y()) < 1e-9);
 }
@@ -448,8 +440,7 @@ TEST_CASE("board editing: placeFootprint adds a copy of the definition at the pl
     using kicad::Point2d;
     auto board = fixtureBoard();
     kicad::Footprint definition{"Lib:Part"};
-    kicad::board::Pad pad;
-    pad.at = kicad::geometry::RigidTransform{Point2d{1, 2}, std::nullopt};
+    kicad::board::PadItem pad(kicad::geometry::RigidTransform{Point2d{1, 2}});
     REQUIRE_OK(definition.transaction("Pad", [&](auto& m) { m.addItem(pad); }));
 
     const auto before = board.items().size();
@@ -458,10 +449,10 @@ TEST_CASE("board editing: placeFootprint adds a copy of the definition at the pl
         "Place", [&](auto& m) { placed = m.placeFootprint(definition, kicad::geometry::RigidTransform{Point2d{10, 20}, Angled::degrees(90)}); }));
     CHECK_EQ(board.items().size(), before + 1);
     CHECK(placed->footprint.libraryId == "Lib:Part");
-    CHECK(placed->layer == "F.Cu");
-    CHECK(placed->uuid.has_value());
-    CHECK((placed->transform->translate == Point2d{10, 20}));
-    CHECK(std::abs(placed->transform->rotate.degrees() - 90) < 1e-9);
+    CHECK(placed->layer() == "F.Cu");
+    CHECK(placed->uuid().has_value());
+    CHECK((placed->transform().position == Point2d{10, 20}));
+    CHECK(std::abs(placed->transform().angle.degrees() - 90) < 1e-9);
     CHECK_EQ(placed->footprint.items.size(), 1U);
     CHECK(kicad::get<kicad::board::FootprintInstanceItem>(board.items().back()) == *placed);
 }

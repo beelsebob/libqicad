@@ -8,40 +8,41 @@
 
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
+#include "KiCad/Item.hpp"
 
 namespace kicad::board {
 
     enum class ConstraintType {
-        Undefined,         ///< `undefined`, a compatibility token: not for new constraints
-        Coincident,        ///< `coincident`
-        Horizontal,        ///< `horizontal`
-        Vertical,          ///< `vertical`
-        Parallel,          ///< `parallel`
-        Perpendicular,     ///< `perpendicular`
-        Collinear,         ///< `collinear`
-        Symmetric,         ///< `symmetric`
-        EqualLength,       ///< `equal_length`
-        EqualRadius,       ///< `equal_radius`
-        PointOnLine,       ///< `point_on_line`
-        Midpoint,          ///< `midpoint`
-        FixedPosition,     ///< `fixed_position`
-        FixedLength,       ///< `fixed_length`
-        Concentric,        ///< `concentric`
-        FixedRadius,       ///< `fixed_radius`
-        AngularDimension,  ///< `angular_dimension`
-        Tangent,           ///< `tangent`
-        ArcAngle,          ///< `arc_angle`
+        Undefined,
+        Coincident,
+        Horizontal,
+        Vertical,
+        Parallel,
+        Perpendicular,
+        Collinear,
+        Symmetric,
+        EqualLength,
+        EqualRadius,
+        PointOnLine,
+        Midpoint,
+        FixedPosition,
+        FixedLength,
+        Concentric,
+        FixedRadius,
+        AngularDimension,
+        Tangent,
+        ArcAngle,
     };
 
     /// The feature of a member item a constraint binds.
     enum class ConstraintAnchor {
-        Whole,   ///< `whole`
-        Start,   ///< `start`
-        End,     ///< `end`
-        Mid,     ///< `mid`
-        Center,  ///< `center`
-        Radius,  ///< `radius`
-        Vertex,  ///< `vertex`, with an optional zero-based index
+        Whole,
+        Start,
+        End,
+        Mid,
+        Center,
+        Radius,
+        Vertex,
     };
 
     /// `(member ITEM-UUID ANCHOR [VERTEX-INDEX])`.  The item may no longer exist
@@ -60,16 +61,21 @@ namespace kicad::board {
     /// board::versions::constraints: an editing relationship between features
     /// of other items, with no geometry of its own.  In a footprint its members
     /// are that footprint's own children.  Member order is kept.
-    struct ConstraintItem {
+    struct ConstraintItem : kicad::Item {
         ConstraintType type = ConstraintType::Undefined;
-        std::optional<Uuid> uuid;
+        std::optional<Uuid> uuid = std::nullopt;
         std::vector<ConstraintMember> members;
         /// Millimetres for fixed lengths and radii, degrees for angles.
         std::optional<double> value;
         /// Absent means driving.
         std::optional<bool> driving;
         CustomProperties customProperties;
-        Extra extra;
+
+        /// The empty box at the origin: a constraint has no geometry.
+        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geometry::OrientedBox2d> orientedBoundingBox(const Environment& environment) const override;
+        /// False: a constraint has no geometry.
+        [[nodiscard]] bool hitTest(const Environment& environment, const Point3d& point) const override;
 
         friend bool operator==(const ConstraintItem&, const ConstraintItem&) = default;
     };

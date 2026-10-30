@@ -12,7 +12,7 @@
 #include "KiCad/Board/FootprintText.hpp"
 #include "KiCad/Board/FootprintVariant.hpp"
 #include "KiCad/Board/Model3D.hpp"
-#include "KiCad/Board/Pad.hpp"
+#include "KiCad/Board/PadItem.hpp"
 #include "KiCad/Board/ShapeItem.hpp"
 #include "KiCad/Board/TextItem.hpp"
 #include "KiCad/Board/ZoneItem.hpp"
@@ -118,7 +118,7 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     CHECK_EQ(*props[2].attributes.text.hidden, true);
     const auto texts = all_of<kicad::board::FootprintText>(footprint.items());
     REQUIRE(texts.size() == 1U);
-    CHECK_EQ(*texts[0].attributes.text.placement.angle, kicad::Angled::degrees(90.0));
+    CHECK_EQ(texts[0].position.angle, kicad::Angled::degrees(90.0));
     CHECK_EQ(texts[0].attributes.text.font.color->b(), std::int64_t{30});
     CHECK_EQ(*texts[0].attributes.text.hidden, true);  // read from inside effects
     CHECK(texts[0].attributes.effectsExtra.empty());
@@ -126,15 +126,15 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     const auto graphics = all_of<kicad::board::ShapeItem>(footprint.items());
     REQUIRE(graphics.size() == 6U);
     CHECK_EQ(kicad::get<kicad::geometry::RoundBox2d>(graphics[1].shape).radius, 0.1);
-    CHECK(graphics[2].fill->type == kicad::board::FillType::Yes);
+    CHECK(graphics[2].fill->type == kicad::board::FillType::Solid);
     CHECK_EQ(kicad::detail::arcPoints(kicad::get<kicad::geometry::Arc2d>(graphics[3].shape)).mid.y(), -1.45);
     CHECK(kicad::holdsAlternative<kicad::geometry::Bezier2d>(graphics[5].shape));
 
-    const auto pads = all_of<kicad::board::Pad>(footprint.items());
+    const auto pads = all_of<kicad::board::PadItem>(footprint.items());
     REQUIRE(pads.size() == 4U);
     CHECK(pads[0].shape == kicad::board::PadShape::RoundRectangle);
     CHECK(pads[0].chamfer->topLeft && pads[0].chamfer->bottomLeft && !pads[0].chamfer->topRight);
-    CHECK_EQ(*pads[0].pinfunction, std::string("IN"));
+    CHECK_EQ(*pads[0].pinFunction, std::string("IN"));
     CHECK_EQ(pads[1].net->name, std::string("GND"));
     CHECK(pads[1].shape == kicad::board::PadShape::Trapezoid);
     CHECK((*pads[1].rectangleDelta == kicad::Point2d{0.1, 0}));
@@ -175,7 +175,7 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     const auto box = all_of<kicad::board::TextBoxItem>(footprint.items()).at(0);
     CHECK_EQ(box.text.text, std::string("box"));
     CHECK((*box.end == kicad::Point2d{1, 1}));
-    CHECK_EQ(*box.layer, std::string("Cmts.User"));
+    CHECK_EQ(box.layer(), std::string("Cmts.User"));
     REQUIRE(!footprint.embeddedFiles().empty() && footprint.embeddedFiles().size() == 1U);
     const auto& model = kicad::get<kicad::EmbeddedFile>(footprint.embeddedFiles().at(0));
     CHECK_EQ(model.name, std::string("x.step"));
@@ -300,10 +300,10 @@ TEST_CASE("footprint: legacy forms are converted") {
     CHECK((arc.start == kicad::Point2d{1, 0}));
     CHECK((arc.end == kicad::Point2d{0, 1}));
     CHECK_EQ(arc.mid.x(), 0.707107);
-    const auto pads = all_of<kicad::board::Pad>(footprint.items());
+    const auto pads = all_of<kicad::board::PadItem>(footprint.items());
     REQUIRE(pads.size() == 1U);
     CHECK_EQ(pads[0].net->name, std::string("GND"));  // the name, never the code
-    CHECK_EQ(*pads[0].locked, true);
+    CHECK_EQ(pads[0].locked(), true);
 
     const auto written = file->serialize();
     REQUIRE_OK(written);
@@ -357,16 +357,16 @@ TEST_CASE("footprint: legacy placement and net references without a board") {
     REQUIRE_OK(placed);
     const auto texts = all_of<kicad::board::FootprintText>(placed->items());
     REQUIRE(texts.size() == 1U);
-    CHECK_EQ(*texts[0].attributes.text.placement.angle, kicad::Angled::degrees(0.0));  // absolute 90 relative to a 90 footprint
+    CHECK_EQ(texts[0].position.angle, kicad::Angled::degrees(0.0));  // absolute 90 relative to a 90 footprint
     // From 20260616 the children are already footprint-relative, whichever
     // placement form is used.
     const auto current = kicad::Footprint::parse(footprint("(at 5 5 90) " + text, "20260616"));
     REQUIRE_OK(current);
-    CHECK_EQ(*all_of<kicad::board::FootprintText>(current->items()).at(0).attributes.text.placement.angle, kicad::Angled::degrees(90.0));
+    CHECK_EQ(all_of<kicad::board::FootprintText>(current->items()).at(0).position.angle, kicad::Angled::degrees(90.0));
     // Before it, a transform is read as the equivalent legacy placement.
     const auto recovered = kicad::Footprint::parse(footprint("(transform (translate 5 5) (rotate 90) (scale 1 1)) " + text, "20250101"));
     REQUIRE_OK(recovered);
-    CHECK_EQ(*all_of<kicad::board::FootprintText>(recovered->items()).at(0).attributes.text.placement.angle, kicad::Angled::degrees(0.0));
+    CHECK_EQ(all_of<kicad::board::FootprintText>(recovered->items()).at(0).position.angle, kicad::Angled::degrees(0.0));
 
     expectError(footprint("(at 0 0) (transform (translate 0 0) (rotate 0) (scale 1 1))"), ErrorCode::DuplicateEntry, "not both");
 }
@@ -434,7 +434,7 @@ TEST_CASE("footprint: die_delay is a length before 20250927") {
     const std::string pad = R"((pad "1" smd rect (die_delay 3)))";
     const auto old = kicad::Footprint::parse(footprint(pad, "20250101"));
     REQUIRE_OK(old);
-    const auto pads = all_of<kicad::board::Pad>(old->items());
+    const auto pads = all_of<kicad::board::PadItem>(old->items());
     REQUIRE(pads.size() == 1U);
     CHECK(!pads[0].dieDelay);
     CHECK_EQ(*pads[0]._legacy.dieDelayLength, 3.0);
@@ -446,7 +446,7 @@ TEST_CASE("footprint: die_delay is a length before 20250927") {
 
     const auto current = kicad::Footprint::parse(footprint(pad, "20250927"));
     REQUIRE_OK(current);
-    CHECK_EQ(*all_of<kicad::board::Pad>(current->items()).at(0).dieDelay, 3.0);
+    CHECK_EQ(*all_of<kicad::board::PadItem>(current->items()).at(0).dieDelay, 3.0);
 }
 
 TEST_CASE("footprint: cached fills map arc records too") {
@@ -552,7 +552,7 @@ TEST_CASE("footprint: legacy spellings given twice - the later one wins") {
     auto lenient = kicad::Footprint::parse(footprint("(pad \"1\" smd rect (thermal_bridge_width 2) (thermal_width 1))"), lenientRead);
     REQUIRE_OK(lenient);
     CHECK_EQ(lenient->diagnostics.size(), 1U);
-    CHECK_EQ(*all_of<kicad::board::Pad>(lenient->value.items()).at(0).thermalBridgeWidth, 1.0);
+    CHECK_EQ(*all_of<kicad::board::PadItem>(lenient->value.items()).at(0).thermalBridgeWidth, 1.0);
 
     lenient = kicad::Footprint::parse(footprint("(model \"m\" (offset (xyz 1 2 3)) (at (xyz 1 0 0)))"), lenientRead);
     REQUIRE_OK(lenient);

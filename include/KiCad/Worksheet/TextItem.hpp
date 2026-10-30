@@ -17,10 +17,12 @@ namespace kicad::worksheet {
     /// REVISION, TITLE, COMMENT1..COMMENT9, #, ##, ...) which the consuming
     /// document expands; they are kept as written.
     ///
+    /// `placement` is `(pos X Y [ANCHOR])`, measured from the page corner
+    /// `anchor` names (see Coordinate), and `(rotate ANGLE)`, clockwise on the
+    /// displayed page, written when not zero.  An omitted position is (0 0
+    /// rbcorner).
+    ///
     /// `text` holds:
-    ///  * the placement: `(pos X Y [ANCHOR])`, measured from the page corner
-    ///    `anchor` names (see Coordinate), and `(rotate ANGLE)`, clockwise on
-    ///    the displayed page.  An omitted position is (0 0 rbcorner).
     ///  * the font, `(font ...)`, whose absent members fall back to the setup:
     ///    `(face TEXT)`; `(size WIDTH HEIGHT)` as width and height (strict
     ///    writing requires both or neither; lenient writing takes a missing one
@@ -37,6 +39,7 @@ namespace kicad::worksheet {
     /// spacing; lenient writing drops them.
     struct TextItem : ItemBase {
         kicad::Text text;
+        geometry::RigidTransform placement;
         Anchor anchor = Anchor::RightBottom;
         /// `(maxlen D)`, `(maxheight D)`: nonzero limits the text is shrunk to fit.
         std::optional<double> maxLength;

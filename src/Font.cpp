@@ -745,15 +745,15 @@ namespace kicad {
             } else if (justify.vertical == VerticalJustification::Bottom) {
                 top = -size.y();
             }
-            Matrix3x3d matrix = text.placement.matrix();
+            Matrix3x3d matrix = Matrix3x3d::identity();
             if (justify.mirror) {
-                matrix = matrix * geometry::scaleMatrix(Vector2d{-1.0, 1.0});
+                matrix = geometry::scaleMatrix(Vector2d{-1.0, 1.0});
             }
             return {{left, top}, matrix};
         }
 
         /// The matrix that places line `index` of `laidOut`, in font units
-        /// with y up, in the coordinates of `text`'s placement, and whether it
+        /// with y up, in `text`'s own frame, and whether it
         /// keeps the way contours turn (so that they must be reversed to
         /// keep filled ones turning clockwise as displayed).
         struct LinePlacement {

@@ -28,17 +28,16 @@ namespace kicad {
         }
 
         const std::int64_t placedUnit = unit == 0 ? 1 : unit;
-        schematic::SymbolInstanceItem placed;
+        schematic::SymbolInstanceItem placed(position);
         placed.libraryId = symbol.libraryId();
-        placed.at = position;
         placed.unit = placedUnit;
         placed.bodyStyle = 1;
         placed.excludeFromSimulation = symbol.excludeFromSimulation().value_or(false);
         placed.inBom = symbol.inBom().value_or(true);
         placed.onBoard = symbol.onBoard().value_or(true);
         placed.inPositionFiles = symbol.inPositionFiles().value_or(true);
-        placed.dnp = false;
-        placed.uuid = newUuid();
+        placed.doNotPopulate = false;
+        placed.uuid() = newUuid();
 
         // Bodies are named after the symbol without its library prefix.
         Symbol bodyNaming;
@@ -50,8 +49,8 @@ namespace kicad {
         for (const auto& item : symbol.items()) {
             if (const auto* property = kicad::getIf<schematic::Property>(&item)) {
                 schematic::Property p = *property;
-                const Point2d& at = p.text.placement.position;
-                p.text.placement.position = transformPoint(toSheet, Point2d{at.x(), -at.y()});
+                const Point2d& at = p.position.position;
+                p.position.position = transformPoint(toSheet, Point2d{at.x(), -at.y()});
                 if (p.name == "Reference") {
                     p.text.text = reference;
                 }

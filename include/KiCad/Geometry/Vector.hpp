@@ -273,7 +273,14 @@ namespace kicad::geometry {
         [[nodiscard]] friend constexpr Vector operator+(Vector v, T scalar) noexcept { return v += scalar; }
 
         [[nodiscard]] friend constexpr Vector operator+(T scalar, Vector v) noexcept { return v += scalar; }
-
+        
+        [[nodiscard]] friend constexpr Vector operator-(Vector v) noexcept {
+            for (size_t x = 0; x < N; ++ x) {
+                v[x] = -v[x];
+            }
+            return v;
+        }
+        
         [[nodiscard]] friend constexpr Vector operator-(Vector v, T scalar) noexcept { return v -= scalar; }
 
         [[nodiscard]] friend constexpr Vector operator*(Vector v, T scalar) noexcept { return v *= scalar; }
@@ -281,6 +288,13 @@ namespace kicad::geometry {
         [[nodiscard]] friend constexpr Vector operator*(T scalar, Vector v) noexcept { return v *= scalar; }
 
         [[nodiscard]] friend constexpr Vector operator/(Vector v, T scalar) noexcept { return v /= scalar; }
+
+        [[nodiscard]] friend constexpr Vector operator/(T scalar, Vector v) noexcept {
+            for (size_t i = 0; i < N; ++i) {
+                v[i] = scalar / v[i];
+            }
+            return v;
+        }
 
         // --- piecewise arithmetic ----------------------------------------------
 

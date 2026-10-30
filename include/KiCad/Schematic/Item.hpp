@@ -20,26 +20,26 @@ namespace kicad::schematic {
     /// The alternatives of Item, in the same order: each value is the index of
     /// its alternative.
     enum class ItemType : std::size_t {
-        symbolInstance,
-        wire,
-        graphic,
-        junction,
-        noConnect,
-        busEntry,
-        text,
-        textBox,
-        table,
-        image,
-        ruleArea,
-        sheet,
-        group,
-        busAlias,
-        netChain,
-        comment,
-        unrecognized,
+        SymbolInstance,
+        Wire,
+        Graphic,
+        Junction,
+        NoConnect,
+        BusEntry,
+        Text,
+        TextBox,
+        Table,
+        Image,
+        RuleArea,
+        Sheet,
+        Group,
+        BusAlias,
+        NetChain,
+        Comment,
+        Unrecognized,
     };
 
-    static_assert(static_cast<std::size_t>(ItemType::unrecognized) + 1 == std::variant_size_v<Item>, "ItemType must name every alternative of Item");
+    static_assert(static_cast<std::size_t>(ItemType::Unrecognized) + 1 == std::variant_size_v<Item>, "ItemType must name every alternative of Item");
 
     /// The item type that `type` names (the type the alternative of Item
     /// points to).

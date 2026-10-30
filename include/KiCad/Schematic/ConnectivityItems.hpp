@@ -8,7 +8,7 @@
 
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
-#include "KiCad/Item.hpp"
+#include "KiCad/PositionedItem.hpp"
 
 namespace kicad::schematic {
 
@@ -21,65 +21,74 @@ namespace kicad::schematic {
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
         CustomProperties customProperties;
-        Extra extra;
 
         /// The smallest axis-aligned box containing the points, widened on
         /// every side by half the stroke width.
         [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
-        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
+        /// The bounding box, unturned.
+        [[nodiscard]] Result<geometry::OrientedBox2d> orientedBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool hitTest(const Environment& environment, const Point3d& point) const override;
 
         friend bool operator==(const WireItem&, const WireItem&) = default;
     };
 
-    struct JunctionItem : kicad::Item {
-        geometry::RigidTransform at;
+    /// `(junction (at X Y) [(diameter D)] [(color R G B A)] (uuid U) ...)`
+    struct JunctionItem : kicad::PositionedItem {
+    public:
+        explicit JunctionItem(const geometry::RigidTransform& position = {})
+        : PositionedItem(position)
+        {}
+
         std::optional<double> diameter;
         std::optional<Color4f> color;
-        std::optional<Uuid> uuid;
-        std::optional<bool> locked;
         CustomProperties customProperties;
-        Extra extra;
-
-        /// The square around the junction's diameter, centred on its position
-        /// (the position itself when it has no diameter).
-        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
-        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
 
         friend bool operator==(const JunctionItem&, const JunctionItem&) = default;
+
+    private:
+        /// The square around the junction's diameter, centred on its position
+        /// (the position itself when it has no diameter).
+        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 
-    struct NoConnectItem : kicad::Item {
-        geometry::RigidTransform at;
-        std::optional<Uuid> uuid;
-        std::optional<bool> locked;
-        CustomProperties customProperties;
-        Extra extra;
+    /// `(no_connect (at X Y) (uuid U) ...)`
+    struct NoConnectItem : kicad::PositionedItem {
+    public:
+        explicit NoConnectItem(const geometry::RigidTransform& position = {})
+        : PositionedItem(position)
+        {}
 
-        /// The smallest box containing the stylesheet's no-connect prototypes
-        /// (see Stylesheet::noConnect) placed at `at`, or the empty box at the
-        /// position when there are none.  The flag is hit anywhere in this box.
-        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
-        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
+        CustomProperties customProperties;
 
         friend bool operator==(const NoConnectItem&, const NoConnectItem&) = default;
+
+    private:
+        /// The smallest box containing the stylesheet's no-connect prototypes
+        /// (see Stylesheet::noConnect), or the empty box at the position when
+        /// there are none.  The flag is hit anywhere in this box.
+        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 
     /// `(bus_entry (at X Y) (size DX DY) ...)`: `size` is a signed displacement.
-    struct BusEntryItem : kicad::Item {
-        geometry::RigidTransform at;
+    struct BusEntryItem : kicad::PositionedItem {
+    public:
+        explicit BusEntryItem(const geometry::RigidTransform& position = {})
+        : PositionedItem(position)
+        {}
+
         std::optional<Point2d> size;
         std::optional<Stroke> stroke;
-        std::optional<Uuid> uuid;
-        std::optional<bool> locked;
         CustomProperties customProperties;
-        Extra extra;
-
-        /// The box from the position to the position plus `size`, widened on
-        /// every side by half the stroke width.
-        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
-        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
 
         friend bool operator==(const BusEntryItem&, const BusEntryItem&) = default;
+
+    private:
+        /// The box from the position to the position plus `size`, widened on
+        /// every side by half the stroke width.
+        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 
     /// `(bus_alias "NAME" (members "MEMBER" ...))`

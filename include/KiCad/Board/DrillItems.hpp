@@ -7,7 +7,7 @@
 #include "KiCad/Board/TableItem.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
-#include "KiCad/Item.hpp"
+#include "KiCad/PlacedItem.hpp"
 
 namespace kicad::board {
 
@@ -38,23 +38,25 @@ namespace kicad::board {
     /// documentation layer.  It draws the board's holes and outline, moved by
     /// `offset`, so its geometry depends on the board: see
     /// Board::drillMapBoundingBox() and Board::drillMapHitTest().
-    struct DrillMapItem : kicad::Item {
-        std::optional<Uuid> uuid;
-        std::optional<bool> locked;
-        std::optional<std::string> layer;
-        std::optional<Point2d> offset;
-        std::optional<double> size;
-        std::optional<DrillMapSpan> span;
+    ///
+    /// `offset` is held as the item's position.
+    struct DrillMapItem : public PlacedItem {
+    public:
+        explicit DrillMapItem(const geometry::RigidTransform& position = {}, const std::string& layer = {})
+        : PlacedItem(position, layer)
+        {}
+
+        double size = 0.0;
+        DrillMapSpan span;
         std::optional<bool> outlineSlots;
         std::optional<bool> guideCross;
-        Extra extra;
-
-        /// Fails with ErrorCode::InvalidArgument: the board is required.
-        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
-        /// False: the board is required.
-        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
 
         friend bool operator==(const DrillMapItem&, const DrillMapItem&) = default;
+    private:
+        /// Fails with ErrorCode::InvalidArgument: the board is required.
+        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        /// False: the board is required.
+        [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 
 }  // namespace kicad::board

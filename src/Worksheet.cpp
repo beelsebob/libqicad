@@ -425,6 +425,17 @@ namespace kicad {
                 });
             }
 
+            /// As above, into a plain angle: an absent member leaves `out` as it is.
+            void angle(Members& m, std::string head, Angled& out) {
+                m.on(std::move(head), [this, &out](const List& l, const std::string& path) {
+                    const auto v = sx::singleNumber(_c, l, path);
+                    if (v) {
+                        out = Angled::degrees(*v);
+                    }
+                    return v.has_value();
+                });
+            }
+
             void integer(Members& m, std::string head, std::optional<std::int64_t>& out) {
                 m.on(std::move(head), [this, &out](const List& l, const std::string& path) {
                     const auto v = sx::singleInteger(_c, l, path);
@@ -660,7 +671,7 @@ namespace kicad {
                 m.on("pos", [this, &t](const List& pos, const std::string& at) {
                     const auto v = coordinate(pos, at);
                     if (v) {
-                        t.text.placement.position = Point2d{v->x, v->y};
+                        t.placement.position = Point2d{v->x, v->y};
                         t.anchor = v->anchor;
                     }
                     return v.has_value();
@@ -671,7 +682,7 @@ namespace kicad {
                 });
                 Justification justification = defaultJustification;
                 m.on("justify", [this, &justification](const List& j, const std::string& at) { return justify(j, at, justification); });
-                angle(m, "rotate", t.text.placement.angle);
+                angle(m, "rotate", t.placement.angle);
                 number(m, "maxlen", t.maxLength);
                 number(m, "maxheight", t.maxHeight);
                 integer(m, "incrlabel", t.incrementLabel);
@@ -694,7 +705,7 @@ namespace kicad {
                 m.on("pos", [this, &p, &item](const List& pos, const std::string& at) {
                     const auto v = coordinate(pos, at);
                     if (v) {
-                        p.placement.emplace(geometry::RigidTransform{{v->x, v->y}, p.placement ? p.placement->angle : std::nullopt});
+                        p.placement.emplace(geometry::RigidTransform{{v->x, v->y}, p.placement ? p.placement->angle : Angled::degrees(0.0)});
                         item.anchor = v->anchor;
                     }
                     return v.has_value();
@@ -996,6 +1007,13 @@ namespace kicad {
                 }
             }
 
+            /// `(rotate DEGREES)`, written when the angle is not zero.
+            void optRotation(List& l, const Angled& angle) {
+                if (angle != Angled::degrees(0.0)) {
+                    l.add(numberForm("rotate", angle.degrees()));
+                }
+            }
+
             /// The shared members after the item-specific ones.
             void tail(List& l, const worksheet::ItemBase& b, const std::optional<std::int64_t>& incrementLabel, const std::string& path) {
                 optInteger(l, "repeat", b.repeat);
@@ -1097,7 +1115,7 @@ namespace kicad {
                 List l("tbtext");
                 l.string(t.text.text);
                 l.add(stringForm("name", t.name));
-                const auto& position = t.text.placement.position;
+                const auto& position = t.placement.position;
                 l.add(coordinate("pos", worksheet::Coordinate{position.x(), position.y(), t.anchor}));
                 if (auto f = font(t.text.font, setup, path)) {
                     l.add(std::move(*f));
@@ -1127,7 +1145,7 @@ namespace kicad {
                 if (t.text.hyperlink) {
                     violation(path, "worksheet text cannot carry a hyperlink", ErrorCode::InvalidValue);
                 }
-                optAngle(l, "rotate", t.text.placement.angle);
+                optRotation(l, t.placement.angle);
                 optNumber(l, "maxlen", t.maxLength);
                 optNumber(l, "maxheight", t.maxHeight);
                 tail(l, t, t.incrementLabel, path);
@@ -1139,7 +1157,7 @@ namespace kicad {
                 l.add(stringForm("name", item.name));
                 if (p.placement) {
                     required(l, "pos", p.placement->position, item.anchor, path);
-                    optAngle(l, "rotate", p.placement->angle);
+                    optRotation(l, p.placement->angle);
                 } else {
                     required(l, "pos", std::nullopt, item.anchor, path);
                 }

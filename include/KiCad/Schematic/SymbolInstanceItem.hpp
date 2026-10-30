@@ -8,6 +8,7 @@
 
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
+#include "KiCad/PositionedItem.hpp"
 #include "KiCad/Schematic/Instances.hpp"
 #include "KiCad/Schematic/Property.hpp"
 
@@ -33,30 +34,40 @@ namespace kicad::schematic {
 
     /// A symbol placed on a schematic sheet, referring to its definition
     /// (kicad::Symbol) by `lib_id`.  In current files `unit`, `body_style`, the five
-    /// assembly flags and `uuid` are required; the angle must be cardinal.
-    struct SymbolInstanceItem {
+    /// assembly flags and `uuid` are required, so the flags are always
+    /// written; the angle must be cardinal.
+    struct SymbolInstanceItem : public PositionedItem {
+    public:
+        explicit SymbolInstanceItem(const geometry::RigidTransform& position = {})
+        : PositionedItem(position)
+        {}
+
         std::optional<std::string> libraryName;
         std::string libraryId;
-        geometry::RigidTransform at;
         /// 0 selects common artwork.
         std::optional<std::int64_t> unit;
         /// 1 is normal, 2 the De Morgan alternative when present.
         std::optional<std::int64_t> bodyStyle;
         std::optional<Mirror> mirror;
-        std::optional<bool> excludeFromSimulation;
-        std::optional<bool> inBom;
-        std::optional<bool> onBoard;
-        std::optional<bool> inPositionFiles;
-        std::optional<bool> dnp;
-        std::optional<bool> fieldsAutoplaced;
-        std::optional<Uuid> uuid;
+        bool excludeFromSimulation = false;
+        bool inBom = true;
+        bool onBoard = true;
+        bool inPositionFiles = true;
+        bool doNotPopulate = false;
+        bool fieldsAutoplaced = false;
         std::vector<Property> properties;
         std::vector<SymbolInstancePin> pins;
         std::vector<InstanceProject<SymbolSheetInstance>> instances;
         CustomProperties customProperties;
-        Extra extra;
 
         friend bool operator==(const SymbolInstanceItem&, const SymbolInstanceItem&) = default;
+
+    private:
+        /// Fails with ErrorCode::InvalidArgument: the symbol's artwork is in its
+        /// definition, which the item does not hold.
+        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        /// False: the definition is required.
+        [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 
 }  // namespace kicad::schematic

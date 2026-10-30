@@ -154,7 +154,7 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     // Sheet content.
     const auto junction = all_of<kicad::schematic::JunctionItem>(s.items()).at(0);
     CHECK_EQ(junction.color->a(), 0.0);
-    CHECK_EQ(*junction.locked, true);
+    CHECK_EQ(junction.locked(), true);
     CHECK_EQ(junction.customProperties.at(0).value, std::string("tee"));
     CHECK((*all_of<kicad::schematic::BusEntryItem>(s.items()).at(0).size == kicad::Point2d{2.54, -2.54}));  // signed displacement
     const auto wires = all_of<kicad::schematic::WireItem>(s.items());
@@ -172,10 +172,10 @@ TEST_CASE("schematic: full fixture parses with typed values") {
 
     const auto texts = all_of<kicad::schematic::TextItem>(s.items());
     REQUIRE(texts.size() == 5U);
-    CHECK_EQ(*texts[0].excludeFromSimulation, false);
+    CHECK_EQ(texts[0].excludeFromSimulation, false);
     CHECK_EQ(*texts[0].text.hyperlink, std::string("https://example.com"));
     CHECK_EQ(*texts[1].fieldsAutoplaced, true);
-    CHECK_EQ(*texts[1].locked, true);
+    CHECK_EQ(texts[1].locked(), true);
     CHECK_EQ(texts[1].customProperties.at(0).name, std::string("bus"));
     CHECK(texts[1].extra.empty());
     CHECK(*texts[2].shape == kicad::schematic::LabelShape::Diamond);
@@ -203,7 +203,7 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     const auto symbol = all_of<kicad::schematic::SymbolInstanceItem>(s.items()).at(0);
     CHECK_EQ(*symbol.bodyStyle, 0);
     CHECK(symbol.mirror->x && symbol.mirror->y);
-    CHECK_EQ(*symbol.inPositionFiles, true);
+    CHECK_EQ(symbol.inPositionFiles, true);
     REQUIRE(symbol.pins.size() == 2U);
     CHECK_EQ(*symbol.pins[1].alternate, std::string("ALT"));
     REQUIRE(!symbol.instances.empty() && symbol.instances.size() == 1U);
@@ -248,11 +248,11 @@ TEST_CASE("schematic: items of several types keep document order") {
     const auto parsed = kicad::Schematic::parse(fixture("full.kicad_sch"));
     REQUIRE_OK(parsed);
     const kicad::Schematic& s = *parsed;
-    const std::vector<const kicad::schematic::Item*> found = s.items({kicad::schematic::ItemType::wire, kicad::schematic::ItemType::symbolInstance}).pointers();
+    const std::vector<const kicad::schematic::Item*> found = s.items({kicad::schematic::ItemType::Wire, kicad::schematic::ItemType::SymbolInstance}).pointers();
     std::vector<const kicad::schematic::Item*> expected;
     for (const auto& item : s.items()) {
-        if (kicad::holdsAlternative<kicad::schematic::ItemOfType<kicad::schematic::ItemType::wire>>(item) ||
-            kicad::holdsAlternative<kicad::schematic::ItemOfType<kicad::schematic::ItemType::symbolInstance>>(item)) {
+        if (kicad::holdsAlternative<kicad::schematic::ItemOfType<kicad::schematic::ItemType::Wire>>(item) ||
+            kicad::holdsAlternative<kicad::schematic::ItemOfType<kicad::schematic::ItemType::SymbolInstance>>(item)) {
             expected.push_back(&item);
         }
     }
@@ -267,16 +267,16 @@ TEST_CASE("schematic: items of one type are strongly typed") {
     const auto parsed = kicad::Schematic::parse(fixture("full.kicad_sch"));
     REQUIRE_OK(parsed);
     const kicad::Schematic& s = *parsed;
-    const auto wires = s.items<kicad::schematic::ItemType::wire>();
+    const auto wires = s.items<kicad::schematic::ItemType::Wire>();
     const auto expected = all_of<kicad::schematic::WireItem>(s.items());
     REQUIRE(wires.size() == expected.size());
     std::size_t i = 0;
     for (const kicad::schematic::WireItem& item : wires) {
         CHECK(item == expected.at(i++));
     }
-    static_assert(std::is_same_v<kicad::schematic::ItemOfType<kicad::schematic::ItemType::sheet>, kicad::schematic::SheetItem>);
-    static_assert(std::is_same_v<kicad::schematic::ItemOfType<kicad::schematic::ItemType::unrecognized>, kicad::Unrecognized>);
-    CHECK_EQ(s.items<kicad::schematic::ItemType::symbolInstance>().size(), all_of<kicad::schematic::SymbolInstanceItem>(s.items()).size());
+    static_assert(std::is_same_v<kicad::schematic::ItemOfType<kicad::schematic::ItemType::Sheet>, kicad::schematic::SheetItem>);
+    static_assert(std::is_same_v<kicad::schematic::ItemOfType<kicad::schematic::ItemType::Unrecognized>, kicad::Unrecognized>);
+    CHECK_EQ(s.items<kicad::schematic::ItemType::SymbolInstance>().size(), all_of<kicad::schematic::SymbolInstanceItem>(s.items()).size());
 }
 
 TEST_CASE("schematic: round trip is lossless") {
@@ -396,7 +396,7 @@ TEST_CASE("schematic: defined upgrades are applied on read") {
     CHECK(pin.type == kicad::schematic::PinElectricalType::NoConnect);
     CHECK_EQ(pin.name->text.text, std::string(""));
     const auto box = all_of<kicad::schematic::TextBoxItem>(s->items()).at(0);
-    CHECK((box.text.placement == kicad::geometry::RigidTransform{{1, 2}, kicad::Angled::degrees(0.0)}));
+    CHECK((box.position() == kicad::geometry::RigidTransform{{1, 2}, kicad::Angled::degrees(0.0)}));
     CHECK((box.size == kicad::Vector2d{10, 5}));
 
     // The first format's sheet fields are the sheet name and file.
@@ -418,19 +418,19 @@ TEST_CASE("schematic: UUIDs are allocated for files that predate them") {
     const auto wire = all_of<kicad::schematic::WireItem>(old->items()).at(0);
     CHECK(canonicalUuid(*wire.uuid));
     CHECK(*wire.uuid != *old->rootSheetId());
-    CHECK(canonicalUuid(*all_of<kicad::schematic::JunctionItem>(old->items()).at(0).uuid));
+    CHECK(canonicalUuid(*all_of<kicad::schematic::JunctionItem>(old->items()).at(0).uuid()));
 
     // Junction UUIDs came later than other items.
     const auto mid = kicad::Schematic::parse(sch("(junction (at 0 0))", "20211001"));
     REQUIRE_OK(mid);
-    CHECK(all_of<kicad::schematic::JunctionItem>(mid->items()).at(0).uuid.has_value());
+    CHECK(all_of<kicad::schematic::JunctionItem>(mid->items()).at(0).uuid().has_value());
     expectError(sch("(junction (at 0 0))", "20211123"), kicad::ErrorCode::MissingRequiredField, "(uuid ...)");
 
     // 20210126 duplicated the symbol's UUID into its pins: they are regenerated.
     const auto dup = kicad::Schematic::parse(sch("(symbol (lib_id \"L:S\") (at 0 0 0) " + U + " (pin \"1\" " + U + "))", "20210126"));
     REQUIRE_OK(dup);
     const auto sym = all_of<kicad::schematic::SymbolInstanceItem>(dup->items()).at(0);
-    CHECK(*sym.pins.at(0).uuid != *sym.uuid);
+    CHECK(*sym.pins.at(0).uuid != *sym.uuid());
     CHECK(canonicalUuid(*sym.pins.at(0).uuid));
 }
 
@@ -629,7 +629,7 @@ TEST_CASE("schematic: legacy symbol_instances move into each symbol") {
     REQUIRE(footprint != nullptr);
     CHECK_EQ(footprint->text.text, std::string("R_0603"));
     CHECK_EQ(*footprint->hide, true);
-    CHECK((footprint->text.placement == kicad::geometry::RigidTransform{{10, 20}, kicad::Angled::degrees(0.0)}));
+    CHECK((footprint->position == kicad::geometry::RigidTransform{{10, 20}, kicad::Angled::degrees(0.0)}));
     // The entry for a symbol in another file of the hierarchy stays at the root.
     REQUIRE(!s._legacy().symbolInstances().empty() && s._legacy().symbolInstances().size() == 1U);
     CHECK_EQ(*s._legacy().symbolInstances().at(0).reference, std::string("R8"));
@@ -745,7 +745,7 @@ TEST_CASE("schematic: specification clarifications") {
     // fields_autoplaced accepts the legacy absent-value form.
     const auto autoplaced = kicad::Schematic::parse(sch(placed("(fields_autoplaced)")));
     REQUIRE_OK(autoplaced);
-    CHECK_EQ(*all_of<kicad::schematic::SymbolInstanceItem>(autoplaced->items()).at(0).fieldsAutoplaced, true);
+    CHECK_EQ(all_of<kicad::schematic::SymbolInstanceItem>(autoplaced->items()).at(0).fieldsAutoplaced, true);
 
     // No-connects and bus entries take locked and custom properties too.
     const auto marks = kicad::Schematic::parse(sch("(no_connect (at 0 0) " + U +
@@ -753,7 +753,7 @@ TEST_CASE("schematic: specification clarifications") {
                                                    "(bus_entry (at 0 0) (size 1 1) " +
                                                    U + " (locked) (custom_property \"c\" \"d\"))"));
     REQUIRE_OK(marks);
-    CHECK_EQ(*all_of<kicad::schematic::NoConnectItem>(marks->items()).at(0).locked, true);
+    CHECK_EQ(all_of<kicad::schematic::NoConnectItem>(marks->items()).at(0).locked(), true);
     CHECK_EQ(all_of<kicad::schematic::BusEntryItem>(marks->items()).at(0).customProperties.at(0).value, std::string("d"));
 
     // Library pins have no UUID member: one is kept as unknown data.
@@ -774,7 +774,7 @@ TEST_CASE("schematic: specification clarifications") {
     // A legacy text box has no rotation: its text angle becomes 0.
     const auto box = kicad::Schematic::parse(sch("(text_box \"T\" (at 5 5 90) (start 1 2) (end 11 7) " + U + ")", "20220101"));
     REQUIRE_OK(box);
-    CHECK((all_of<kicad::schematic::TextBoxItem>(box->items()).at(0).text.placement == kicad::geometry::RigidTransform{{1, 2}, kicad::Angled::degrees(0.0)}));
+    CHECK((all_of<kicad::schematic::TextBoxItem>(box->items()).at(0).position() == kicad::geometry::RigidTransform{{1, 2}, kicad::Angled::degrees(0.0)}));
 
     // Embedded-file data is delimited by | atoms, joined to the chunks or not.
     const auto joined = kicad::Schematic::parse(sch("(embedded_files (file (name \"m\") (type model) (data |AAAA BBBB|) (checksum \"C\")))"));
@@ -789,7 +789,7 @@ TEST_CASE("schematic: writer policy and current-file requirements") {
     // A non-cardinal label angle is retained on read but not written strictly.
     const auto odd = kicad::Schematic::parse(sch("(label \"X\" (at 0 0 45) " + U + ")"));
     REQUIRE_OK(odd);
-    CHECK_EQ(*all_of<kicad::schematic::TextItem>(odd->items()).at(0).text.placement.angle, kicad::Angled::degrees(45.0));
+    CHECK_EQ(all_of<kicad::schematic::TextItem>(odd->items()).at(0).position().angle, kicad::Angled::degrees(45.0));
     const auto strict = odd->serialize();
     REQUIRE(!strict);
     CHECK(strict.error().code == kicad::ErrorCode::InvalidValue);
@@ -846,26 +846,26 @@ TEST_CASE("schematic: building a schematic from code") {
     kicad::schematic::TextItem label;
     label.kind = kicad::schematic::TextKind::HierarchicalLabel;
     label.text.text = "OUT";
-    label.text.placement = kicad::geometry::RigidTransform{{10, 0}, kicad::Angled::degrees(180.0)};
+    label.setPosition(kicad::geometry::RigidTransform{{10, 0}, kicad::Angled::degrees(180.0)});
     label.shape = kicad::schematic::LabelShape::Output;
-    label.uuid = kicad::newUuid();
+    label.uuid() = kicad::newUuid();
     REQUIRE_OK(s.transaction("Edit", [&](auto& m) { m.addItem(label); }));
     kicad::schematic::SymbolInstanceItem sym;
     sym.libraryId = "Device:R";
-    sym.at = kicad::geometry::RigidTransform{{5, 5}, kicad::Angled::degrees(0.0)};
+    sym.setPosition(kicad::geometry::RigidTransform{{5, 5}, kicad::Angled::degrees(0.0)});
     sym.unit = 1;
     sym.bodyStyle = 0;
     sym.excludeFromSimulation = false;
     sym.inBom = true;
     sym.onBoard = true;
     sym.inPositionFiles = true;
-    sym.dnp = false;
+    sym.doNotPopulate = false;
     sym.mirror = kicad::schematic::Mirror{false, true};
-    sym.uuid = kicad::newUuid();
+    sym.uuid() = kicad::newUuid();
     kicad::schematic::Property reference;
     reference.name = "Reference";
     reference.text.text = "R1";
-    reference.text.placement = kicad::geometry::RigidTransform{{5, 4}, kicad::Angled::degrees(0.0)};
+    reference.position = kicad::geometry::RigidTransform{{5, 4}, kicad::Angled::degrees(0.0)};
     sym.properties.push_back(reference);
     sym.pins.push_back(kicad::schematic::SymbolInstancePin{"1", kicad::newUuid(), std::nullopt});
     REQUIRE_OK(s.transaction("Edit", [&](auto& m) { m.addItem(sym); }));
@@ -927,7 +927,7 @@ namespace {
     kicad::schematic::SheetItem sheetNamed(const std::string& uuid, const std::string& name, const std::string& file, const std::string& parentPath,
                                            const std::string& page) {
         kicad::schematic::SheetItem sheet;
-        sheet.uuid = kicad::Uuid(uuid);
+        sheet.uuid() = kicad::Uuid(uuid);
         kicad::schematic::Property sheetName;
         sheetName.name = "Sheetname";
         sheetName.text.text = name;
@@ -1028,7 +1028,7 @@ namespace {
         kicad::schematic::TextItem t;
         t.kind = kind;
         t.text.text = name;
-        t.uuid = kicad::Uuid("label-" + name);
+        t.uuid() = kicad::Uuid("label-" + name);
         if (kind != kicad::schematic::TextKind::Label) {
             t.shape = kicad::schematic::LabelShape::Input;
         }
@@ -1044,8 +1044,8 @@ namespace {
         s.inBom = false;
         s.onBoard = false;
         s.inPositionFiles = false;
-        s.dnp = false;
-        s.uuid = kicad::Uuid("symbol-" + value);
+        s.doNotPopulate = false;
+        s.uuid() = kicad::Uuid("symbol-" + value);
         kicad::schematic::Property v;
         v.name = "Value";
         v.text.text = value;
@@ -1156,7 +1156,7 @@ TEST_CASE("schematic: placeSymbol caches the definition and places its pins") {
     definition.setLibraryId("Device:R");
 
     kicad::Schematic sheet;
-    const kicad::geometry::RigidTransform at{kicad::Point2d{100.0, 50.0}, std::nullopt};
+    const kicad::geometry::RigidTransform at{kicad::Point2d{100.0, 50.0}};
     kicad::schematic::SymbolInstanceItem placed;
     REQUIRE_OK(sheet.transaction("Place", [&](auto& m) { placed = m.placeSymbol(definition, at, "R1"); }));
     REQUIRE_OK(sheet.transaction("Place", [&](auto& m) { m.placeSymbol(definition, at, "R2", 1); }));
@@ -1166,7 +1166,7 @@ TEST_CASE("schematic: placeSymbol caches the definition and places its pins") {
     CHECK(placed == kicad::get<kicad::schematic::SymbolInstanceItem>(sheet.items().at(0)));
     CHECK_EQ(placed.libraryId, std::string("Device:R"));
     CHECK_EQ(*placed.unit, 1);
-    CHECK(placed.uuid.has_value());
+    CHECK(placed.uuid().has_value());
     CHECK_EQ(placed.pins.size(), 2U);
     const auto reference = std::ranges::find(placed.properties, std::string("Reference"), &kicad::schematic::Property::name);
     REQUIRE(reference != placed.properties.end());

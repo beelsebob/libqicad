@@ -6,20 +6,20 @@
 
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
-#include "KiCad/Item.hpp"
+#include "KiCad/PlacedItem.hpp"
 
 namespace kicad::board {
 
     enum class GridKind {
-        Cartesian,  ///< `xy`
-        Polar,      ///< `polar`
+        Cartesian,
+        Polar,
     };
 
     /// `(affects (cursor B) (routing B) (placement B))`
     struct GridAffects {
-        std::optional<bool> cursor;
-        std::optional<bool> routing;
-        std::optional<bool> placement;
+        bool cursor = false;
+        bool routing = false;
+        bool placement = false;
         Extra extra;
 
         friend bool operator==(const GridAffects&, const GridAffects&) = default;
@@ -32,9 +32,13 @@ namespace kicad::board {
     /// the sector with its apex at `at`, of radius `extent.x()`, sweeping
     /// positively from angle zero through `extent.y()` degrees.  Either is
     /// then turned about `at` by `angle`.
-    struct GridItem : kicad::Item {
+    struct GridItem : public PlacedItem {
+    public:
+        explicit GridItem(const geometry::RigidTransform& position = {}, const std::string& layer = {})
+        : PlacedItem(position, layer)
+        {}
+
         GridKind kind = GridKind::Cartesian;
-        std::optional<Point2d> at;
         /// Two lengths for a Cartesian grid; a radial length then an angle in
         /// degrees for a polar one.
         std::optional<Vector2d> extent;
@@ -44,18 +48,16 @@ namespace kicad::board {
         std::optional<std::int64_t> priority;
         std::optional<std::int64_t> tickInterval;
         std::optional<GridAffects> affects;
-        std::optional<bool> locked;
-        std::optional<Uuid> uuid;
         CustomProperties customProperties;
-        Extra extra;
+        
+        friend bool operator==(const GridItem&, const GridItem&) = default;
 
+    private:
         /// The smallest axis-aligned box containing the turned rectangle or
         /// sector.
-        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
         /// Whether `point` lies in the turned rectangle or sector.
-        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
-
-        friend bool operator==(const GridItem&, const GridItem&) = default;
+        [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 
 }  // namespace kicad::board

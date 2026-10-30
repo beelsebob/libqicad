@@ -158,7 +158,7 @@ TEST_CASE("worksheet: full fixture is read") {
     CHECK_EQ(title.text.font.color->b(), 132);
     CHECK(title.text.justification ==
           (std::optional<kicad::Justification>(kicad::Justification{kicad::HorizontalJustification::Center, kicad::VerticalJustification::Top})));
-    CHECK(title.text.placement.angle == std::optional<kicad::Angled>(kicad::Angled::degrees(90.0)));
+    CHECK(title.placement.angle == kicad::Angled::degrees(90.0));
     CHECK(title.maxLength == std::optional<double>(100.0));
     CHECK(title.maxHeight == std::optional<double>(5.0));
     CHECK(title.comment == std::optional<std::string>("The sheet title"));
@@ -481,7 +481,7 @@ TEST_CASE("worksheet: repeated members: the last one wins") {
     CHECK(text.font.italic == std::optional<bool>(true));
     CHECK(text.justification ==
           (std::optional<kicad::Justification>(kicad::Justification{kicad::HorizontalJustification::Right, kicad::VerticalJustification::Top})));
-    CHECK(text.placement.angle == std::optional<kicad::Angled>(kicad::Angled::degrees(20.0)));
+    CHECK(item<kicad::worksheet::TextItem>(w, 1).placement.angle == kicad::Angled::degrees(20.0));
     const std::string out = serialize(w);
     CHECK(contains(out, "(left_margin 8)"));
     CHECK(contains(out, "(justify right top)"));
@@ -556,7 +556,7 @@ TEST_CASE("worksheet: a new worksheet is written canonically") {
     kicad::Worksheet w = kicad::Worksheet();
     kicad::worksheet::TextItem t;
     t.text.text = "Line one\nLine \"two\"";
-    t.text.placement.position = kicad::Vector2d{5, 6};
+    t.placement.position = kicad::Vector2d{5, 6};
     t.anchor = Anchor::LeftTop;
     t.text.font.width = 2;
     t.text.font.height = 1;

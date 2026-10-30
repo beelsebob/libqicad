@@ -29,7 +29,7 @@
 #include "KiCad/Board/ImageItem.hpp"
 #include "KiCad/Board/Item.hpp"
 #include "KiCad/Board/Items.hpp"
-#include "KiCad/Board/Pad.hpp"
+#include "KiCad/Board/PadItem.hpp"
 #include "KiCad/Board/ReferencePointItem.hpp"
 #include "KiCad/Board/Setup.hpp"
 #include "KiCad/Board/ShapeItem.hpp"
@@ -62,6 +62,7 @@
 #include "KiCad/Schematic/RuleAreaItem.hpp"
 #include "KiCad/Schematic/ShapeItem.hpp"
 #include "KiCad/Schematic/SheetItem.hpp"
+#include "KiCad/Schematic/SymbolInstanceItem.hpp"
 #include "KiCad/Schematic/TableItem.hpp"
 #include "KiCad/Schematic/TextItem.hpp"
 #include "KiCad/Worksheet/Coordinate.hpp"
@@ -199,17 +200,6 @@ namespace kicad {
             }
         }
 
-        /// The `xy` points of a `pts` list, ignoring arcs and kept records.
-        std::vector<Point2d> pathPoints(const std::vector<PathElement>& path) {
-            std::vector<Point2d> out;
-            for (const auto& element : path) {
-                if (const auto* point = kicad::getIf<Point2d>(&element)) {
-                    out.push_back(*point);
-                }
-            }
-            return out;
-        }
-
         /// An image of `bytes` centred on `center`, scaled by `scale`.
         Result<Box2d> imageBox(std::span<const unsigned char> bytes, const Point2d& center, double scale) {
             const auto resolution = detail::imageResolution(bytes, true);
@@ -252,17 +242,56 @@ namespace kicad {
             return bounds.empty() ? bounds.box() : widened(bounds.box(), tableMargin(table));
         }
 
-        /// A text box's frame: its corner points, or from `start` to `end`.
-        template <class Cell>
-        Box2d frameBox(const Cell& cell) {
-            Bounds bounds;
-            addPath(bounds, cell.points);
-            if (!bounds.empty()) {
-                return bounds.box();
+        /// Text in its own frame and the placement that sets that frame on the
+        /// document.
+        struct PlacedText {
+            kicad::Text text;
+            geometry::RigidTransform placement;
+
+            /// The box the text fills, placed (see kicad::Text::measure).
+            [[nodiscard]] Result<OrientedBox2d> measure(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
+                return text.measure(fontPaths, useSystemFonts).transform([&](const OrientedBox2d& box) { return box.transformed(placement.matrix()); });
             }
-            const Point2d start = cell.text.placement.position;
-            bounds.add(start);
-            bounds.add(cell.end.value_or(start));
+
+            /// The outlines of the text's glyphs, placed (see kicad::Text::polygons).
+            [[nodiscard]] Result<std::vector<geometry::Polygon2d>> polygons(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
+                return text.polygons(fontPaths, useSystemFonts).transform([&](std::vector<geometry::Polygon2d> polygons) {
+                    const Matrix3x3d matrix = placement.matrix();
+                    for (auto& polygon : polygons) {
+                        polygon.transform(matrix);
+                    }
+                    return polygons;
+                });
+            }
+        };
+
+        /// A board text box's frame in board coordinates: its corner points,
+        /// or its start (its position) and `end`.
+        template <class Cell>
+        std::vector<PathElement> framePath(const Cell& cell) {
+            if (!cell.points.empty()) {
+                return cell.points;
+            }
+            const Point2d start = cell.position().position;
+            return {start, cell.end.value_or(start)};
+        }
+
+        /// A board text box's frame in its own coordinates: the box around its
+        /// frame turned back about its position.
+        template <class Cell>
+        Box2d localFrameBox(const Cell& cell) {
+            const Matrix3x3d inverse = cell.position().inverseMatrix();
+            std::vector<PathElement> local = framePath(cell);
+            for (auto& element : local) {
+                if (auto* point = kicad::getIf<Point2d>(&element)) {
+                    *point = geometry::transformPoint(inverse, *point);
+                } else if (auto* arc = kicad::getIf<PathArc>(&element)) {
+                    *arc = PathArc{geometry::transformPoint(inverse, arc->start), geometry::transformPoint(inverse, arc->mid),
+                                   geometry::transformPoint(inverse, arc->end)};
+                }
+            }
+            Bounds bounds;
+            addPath(bounds, local);
             return bounds.box();
         }
 
@@ -287,7 +316,7 @@ namespace kicad {
         /// justification names (an absent axis is centred), turned with the
         /// frame.  A mirrored justification runs the text from the opposite
         /// side, so it still reads into the frame.
-        kicad::Text framedText(kicad::Text text, const Box2d& frame, const geometry::RigidTransform& placement, const std::optional<Margins>& margins) {
+        PlacedText framedText(const kicad::Text& text, const Box2d& frame, const geometry::RigidTransform& placement, const std::optional<Margins>& margins) {
             const Margins inset = margins.value_or(Margins{});
             Point2d low = frame.min() + Vector2d{inset.left, inset.top};
             Point2d high = frame.max() - Vector2d{inset.right, inset.bottom};
@@ -312,22 +341,21 @@ namespace kicad {
             } else if (justification.vertical == VerticalJustification::Bottom) {
                 local[1] = high.y();
             }
-            text.placement = geometry::RigidTransform{geometry::transformPoint(placement.matrix(), local), placement.angle};
-            return text;
+            return {text, geometry::RigidTransform{geometry::transformPoint(placement.matrix(), local), placement.angle}};
         }
 
         /// Worksheet text as drawn on a page of size `page` laid out by
         /// `setup`: one placed copy for each repeat that is drawn, with the
         /// setup text size and left, vertically centred justification
         /// standing in for those it lacks.
-        std::vector<kicad::Text> drawnCopies(const worksheet::TextItem& item, const worksheet::Setup& setup, const Vector2d& page) {
-            kicad::Text placed = item.text;
-            placed.font.height = placed.font.height.value_or(setup.textSize.y());
-            placed.font.width = placed.font.width.value_or(setup.textSize.x());
-            placed.justification = placed.justification.value_or(Justification{HorizontalJustification::Left, VerticalJustification::Center});
-            std::vector<kicad::Text> out;
+        std::vector<PlacedText> drawnCopies(const worksheet::TextItem& item, const worksheet::Setup& setup, const Vector2d& page) {
+            PlacedText placed{item.text, item.placement};
+            placed.text.font.height = placed.text.font.height.value_or(setup.textSize.y());
+            placed.text.font.width = placed.text.font.width.value_or(setup.textSize.x());
+            placed.text.justification = placed.text.justification.value_or(Justification{HorizontalJustification::Left, VerticalJustification::Center});
+            std::vector<PlacedText> out;
             for (std::int64_t copy = 0; copy < copies(item); ++copy) {
-                const Point2d position = item.text.placement.position;
+                const Point2d position = item.placement.position;
                 placed.placement.position = worksheet::resolveCoordinate(worksheet::Coordinate{position.x(), position.y(), item.anchor}, setup, page, copy,
                                                                          item.incrementX.value_or(0.0), item.incrementY.value_or(0.0));
                 if (copy > 0 && !onUsablePage(placed.placement.position, setup, page)) {
@@ -339,7 +367,7 @@ namespace kicad {
         }
 
         /// The outlines of every text in `texts` (see kicad::Text::polygons).
-        Result<std::vector<geometry::Polygon2d>> outlines(const std::vector<kicad::Text>& texts, const std::vector<fs::path>& fontPaths, bool useSystemFonts) {
+        Result<std::vector<geometry::Polygon2d>> outlines(const std::vector<PlacedText>& texts, const std::vector<fs::path>& fontPaths, bool useSystemFonts) {
             std::vector<geometry::Polygon2d> out;
             for (const auto& text : texts) {
                 auto polygons = text.polygons(fontPaths, useSystemFonts);
@@ -645,10 +673,10 @@ namespace kicad {
             return geometry::BRep2d{{loop}};
         }
 
-        /// The frame a sheet pin's prototype shape is drawn in: the pin
-        /// text's placement, scaled by its height (see Stylesheet::sheetPins).
+        /// The frame a sheet pin's prototype shape is drawn in, in the pin's
+        /// own frame: scaled by its text height (see Stylesheet::sheetPins).
         Matrix3x3d sheetPinFrame(const schematic::SheetPin& pin) {
-            return pin.text.placement.matrix() * geometry::scaleMatrix<2>(pin.text.font.height.value_or(0.0));
+            return geometry::scaleMatrix<2>(pin.text.font.height.value_or(0.0));
         }
 
         /// The prototype graphics of `pin`'s shape, or none.
@@ -703,7 +731,7 @@ namespace kicad {
                 case board::PadShape::Custom:
                     return box.contains(p) || std::ranges::any_of(*pad.primitives, [&](const auto& primitive) {
                                const auto* graphic = kicad::getIf<board::ShapeItem>(&primitive);
-                               return graphic && graphic->hitTest(environment, p);
+                               return graphic && graphic->hitTest(environment, Point3d(Point2d(p), 1.0));
                            });
                 case board::PadShape::Rectangle:
                 case board::PadShape::RoundRectangle:
@@ -723,7 +751,7 @@ namespace kicad {
         }
 
         /// The outline a pad shapes itself with.
-        PadOutline padOutline(const board::Pad& pad) {
+        PadOutline padOutline(const board::PadItem& pad) {
             return {
                 pad.shape,
                 pad.size.value_or(Vector2d{}),
@@ -774,70 +802,72 @@ namespace kicad {
             return bounds.box();
         }
 
-        /// Whether `point` lies in `item`'s bounding box (never, when it has none).
-        bool inBoundingBox(const Item& item, const Environment& environment, const Point2d& point) {
-            const auto box = item.boundingBox(environment);
+        /// Whether `point` lies in `box` (never, when there is none).
+        bool inBox(const Result<Box2d>& box, const Point2d& point) {
             return box && box->contains(point);
+        }
+
+        /// The plane point named by homogeneous hit-test coordinates; one at
+        /// infinity (w = 0) is left infinite, so lies on nothing.
+        Point2d planar(const Point3d& point) {
+            return point.first<2>() / point.z();
         }
 
     }  // namespace
 
     // --- Board ------------------------------------------------------------------
+    //
+    // A positioned item gives its box and hit test in its own frame, which
+    // PositionedItem places on the board.
 
-    Result<Box2d> board::ShapeItem::boundingBox(const Environment&) const {
+    Result<Box2d> board::ShapeItem::_localBoundingBox(const Environment&) const {
         const Box2d box = kicad::visit([](const auto& s) { return Box2d{s.boundingBox()}; }, shape);
         return widened(box, halfWidth(stroke));
     }
 
-    Result<Box2d> board::TextItem::boundingBox(const Environment& environment) const {
+    Result<Box2d> board::TextItem::_localBoundingBox(const Environment& environment) const {
         return aligned(text.measure(environment.fontPaths, environment.useSystemFonts));
     }
 
     Result<std::vector<geometry::Polygon2d>> board::TextItem::polygons(const Environment& environment) const {
-        return text.polygons(environment.fontPaths, environment.useSystemFonts);
+        return PlacedText{text, position()}.polygons(environment.fontPaths, environment.useSystemFonts);
     }
 
-    Result<Box2d> board::TextBoxItem::boundingBox(const Environment&) const {
-        return widened(frameBox(*this), border.value_or(true) ? halfWidth(stroke) : 0.0);
+    Result<Box2d> board::TextBoxItem::_localBoundingBox(const Environment&) const {
+        return widened(localFrameBox(*this), border.value_or(true) ? halfWidth(stroke) : 0.0);
     }
 
     Result<std::vector<geometry::Polygon2d>> board::TextBoxItem::polygons(const Environment& environment) const {
-        // The frame in the text's own axes: its corners turned back about the placement.
-        const auto inverse = text.placement.matrix().inverse();
-        Bounds frame;
-        std::vector<Point2d> corners = pathPoints(points);
-        if (corners.empty()) {
-            corners = {text.placement.position, end.value_or(text.placement.position)};
-        }
-        for (const auto& corner : corners) {
-            frame.add(geometry::transformPoint(inverse.value_or(Matrix3x3d::identity()), corner));
-        }
-        return framedText(text, frame.box(), text.placement, margins).polygons(environment.fontPaths, environment.useSystemFonts);
+        return framedText(text, localFrameBox(*this), position(), margins).polygons(environment.fontPaths, environment.useSystemFonts);
     }
 
-    Result<Box2d> board::TableCell::boundingBox(const Environment&) const {
-        return frameBox(*this);
+    Result<Box2d> board::TableCell::_localBoundingBox(const Environment&) const {
+        return localFrameBox(*this);
     }
 
     Result<Box2d> board::TableItem::boundingBox(const Environment& environment) const {
         return tableBox(*this, environment);
     }
 
-    Result<Box2d> board::ImageItem::boundingBox(const Environment&) const {
-        return imageBox(data, at.value_or(Point2d{}), scale.value_or(1.0));
+    Result<OrientedBox2d> board::TableItem::orientedBoundingBox(const Environment& environment) const {
+        return boundingBox(environment).transform([](const Box2d& box) { return box.transformed(Matrix3x3d::identity()); });
     }
 
-    Result<Box2d> board::TargetItem::boundingBox(const Environment&) const {
-        return widened(square(at.value_or(Point2d{}), size.value_or(0.0)), std::max(width.value_or(0.0), 0.0) / 2.0);
+    Result<Box2d> board::ImageItem::_localBoundingBox(const Environment&) const {
+        return imageBox(data, Point2d{}, scale.value_or(1.0));
+    }
+
+    Result<Box2d> board::TargetItem::_localBoundingBox(const Environment&) const {
+        return widened(square(Point2d{}, size.value_or(0.0)), std::max(width.value_or(0.0), 0.0) / 2.0);
     }
 
     namespace {
 
         /// A barcode's approximate artwork in its own frame (see
-        /// BarcodeItem::boundingBox()): its symbol and text band, or, knocked
-        /// out, the one box around both, widened.
+        /// BarcodeItem::_localBoundingBox()): its symbol and text band, or,
+        /// knocked out, the one box around both, widened.
         std::vector<Box2d> barcodeFrame(const board::BarcodeItem& b) {
-            const Vector2d size = b.size.value_or(Vector2d{});
+            const Vector2d size = b.size;
             const Box2d symbol{Point2d{-size.x() / 2.0, -size.y() / 2.0}, Point2d{size.x() / 2.0, size.y() / 2.0}};
             std::vector<Box2d> boxes{symbol};
             const std::string text = b.text.value_or("");
@@ -869,35 +899,33 @@ namespace kicad {
 
     }  // namespace
 
-    Result<Box2d> board::BarcodeItem::boundingBox(const Environment&) const {
-        const Matrix3x3d matrix = at.value_or(geometry::RigidTransform{}).matrix();
+    Result<Box2d> board::BarcodeItem::_localBoundingBox(const Environment&) const {
         Bounds bounds;
         for (const auto& box : barcodeFrame(*this)) {
-            bounds.add(box.transformed(matrix));
+            bounds.add(box);
         }
         return bounds.box();
     }
 
-    Result<Box2d> board::DrillMapItem::boundingBox(const Environment&) const {
+    Result<Box2d> board::DrillMapItem::_localBoundingBox(const Environment&) const {
         return std::unexpected(Error{ErrorCode::InvalidArgument, "a drill map's extent depends on its board: use Board::drillMapBoundingBox()"});
     }
 
-    Result<Box2d> board::GridItem::boundingBox(const Environment&) const {
-        const Point2d centre = at.value_or(Point2d{});
+    /// The grid is turned about its position by its own `angle`.
+    Result<Box2d> board::GridItem::_localBoundingBox(const Environment&) const {
         const Vector2d reach = extent.value_or(Vector2d{});
-        const geometry::RigidTransform frame{centre, angle};
+        const Angled turn = angle.value_or(Angled{});
         if (kind == GridKind::Cartesian) {
-            return Box2d{Point2d{-reach.x(), -reach.y()}, Point2d{reach.x(), reach.y()}}.transformed(frame.matrix()).boundingBox();
+            return Box2d{Point2d{-reach.x(), -reach.y()}, Point2d{reach.x(), reach.y()}}.transformed(geometry::rotationMatrix(turn)).boundingBox();
         }
         // The apex, both ends of the sweep, and each axis direction it crosses.
         const double radius = std::max(reach.x(), 0.0);
-        const double start = angle.value_or(Angled{}).degrees();
+        const double start = turn.degrees();
         const double sweep = gridSweep(*this);
         Bounds bounds;
-        bounds.add(centre);
+        bounds.add(Point2d{});
         const auto toward = [&](double degrees) {
-            const Point2d p = geometry::transformPoint(geometry::RigidTransform{centre, Angled::degrees(degrees)}.matrix(), Point2d{radius, 0.0});
-            bounds.add(p);
+            bounds.add(geometry::transformPoint(geometry::rotationMatrix(Angled::degrees(degrees)), Point2d{radius, 0.0}));
         };
         toward(start);
         toward(start + sweep);
@@ -907,25 +935,23 @@ namespace kicad {
         return bounds.box();
     }
 
-    Result<Box2d> board::SegmentItem::boundingBox(const Environment&) const {
-        return widened(Box2d{start, end}, std::max(width.value_or(0.0), 0.0) / 2.0);
+    Result<Box2d> board::SegmentItem::_localBoundingBox(const Environment&) const {
+        return widened(Box2d{Point2d{}, end}, std::max(width.value_or(0.0), 0.0) / 2.0);
     }
 
-    Result<Box2d> board::TrackArcItem::boundingBox(const Environment&) const {
-        Bounds bounds;
-        addArc(bounds, start, mid, end);
-        return widened(bounds.box(), std::max(width.value_or(0.0), 0.0) / 2.0);
+    Result<Box2d> board::TrackArcItem::_localBoundingBox(const Environment&) const {
+        return widened(arc.boundingBox(), std::max(width.value_or(0.0), 0.0) / 2.0);
     }
 
-    Result<Box2d> board::ViaItem::boundingBox(const Environment&) const {
-        return square(at, size.value_or(0.0));
+    Result<Box2d> board::ViaItem::_localBoundingBox(const Environment&) const {
+        return square(Point2d{}, size.value_or(0.0));
     }
 
-    Result<Box2d> board::ReferencePointItem::boundingBox(const Environment&) const {
-        return square(at, size.value_or(0.0));
+    Result<Box2d> board::ReferencePointItem::_localBoundingBox(const Environment&) const {
+        return square(Point2d{}, size.value_or(0.0));
     }
 
-    Result<Box2d> board::ZoneItem::boundingBox(const Environment&) const {
+    Result<Box2d> board::ZoneItem::_localBoundingBox(const Environment&) const {
         Bounds bounds;
         for (const auto& polygon : polygons) {
             if (std::ranges::any_of(polygon.shape.loops, [](const auto& loop) { return !loop.edges.empty(); })) {
@@ -935,8 +961,8 @@ namespace kicad {
         return bounds.box();
     }
 
-    Result<Box2d> board::Pad::boundingBox(const Environment& environment) const {
-        // The same outlines hitTest() looks in.
+    Result<Box2d> board::PadItem::_localBoundingBox(const Environment& environment) const {
+        // The same outlines _localHitTest() looks in.
         const PadOutline own = padOutline(*this);
         Bounds local;
         if (auto added = local.add(padOutlineBox(own, environment)); !added) {
@@ -949,21 +975,16 @@ namespace kicad {
                 }
             }
         }
-        return local.box().transformed(at.value_or(geometry::RigidTransform{}).matrix()).boundingBox();
+        return local.box();
     }
 
-    Result<Box2d> board::FootprintInstanceItem::boundingBox(const Environment& environment) const {
+    Result<Box2d> board::FootprintInstanceItem::_localBoundingBox(const Environment& environment) const {
         Bounds local;
-        const auto addText = [&](const kicad::Text& text) -> Result<void> {
+        const auto addText = [&](const kicad::Text& text, const geometry::RigidTransform& placement) -> Result<void> {
             if (text.hidden.value_or(false)) {
                 return {};
             }
-            const auto box = text.measure(environment.fontPaths, environment.useSystemFonts);
-            if (!box) {
-                return std::unexpected(box.error());
-            }
-            local.add(*box);
-            return {};
+            return local.add(PlacedText{text, placement}.measure(environment.fontPaths, environment.useSystemFonts));
         };
         for (const auto& item : footprint.items) {
             Result<void> added;
@@ -971,9 +992,9 @@ namespace kicad {
                 [&](const auto& child) {
                     using Child = std::decay_t<decltype(child)>;
                     if constexpr (std::is_same_v<Child, FootprintText> || std::is_same_v<Child, FootprintProperty>) {
-                        added = addText(child.attributes.text);
+                        added = addText(child.attributes.text, child.position);
                     } else if constexpr (std::is_same_v<Child, ShapeItem> || std::is_same_v<Child, TextBoxItem> || std::is_same_v<Child, TableItem> ||
-                                         std::is_same_v<Child, Pad> || std::is_same_v<Child, ZoneItem> || std::is_same_v<Child, ReferencePointItem> ||
+                                         std::is_same_v<Child, PadItem> || std::is_same_v<Child, ZoneItem> || std::is_same_v<Child, ReferencePointItem> ||
                                          std::is_same_v<Child, BarcodeItem>) {
                         added = local.add(child.boundingBox(environment));
                     }
@@ -983,38 +1004,66 @@ namespace kicad {
                 return std::unexpected(added.error());
             }
         }
-        Matrix3x3d matrix = Matrix3x3d::identity();
-        if (transform) {
-            matrix = geometry::translationMatrix(transform->translate) * geometry::rotationMatrix(transform->rotate) * geometry::scaleMatrix(transform->scale);
-        }
         if (local.empty()) {
-            const Point2d at = geometry::transformPoint(matrix, Point2d{});
-            return Box2d{at, at};
+            return Box2d{};
         }
-        return local.box().transformed(matrix).boundingBox();
+        return local.box().transformed(geometry::scaleMatrix(scale)).boundingBox();
+    }
+
+    // --- Board items with no position of their own ------------------------------
+
+    Result<Box2d> board::DimensionItem::boundingBox(const Environment& environment) const {
+        Bounds bounds;
+        addPath(bounds, points);
+        if (text) {
+            if (auto added = bounds.add(text->boundingBox(environment)); !added) {
+                return std::unexpected(added.error());
+            }
+        }
+        return bounds.box();
+    }
+
+    Result<OrientedBox2d> board::DimensionItem::orientedBoundingBox(const Environment& environment) const {
+        return boundingBox(environment).transform([](const Box2d& box) { return box.transformed(Matrix3x3d::identity()); });
+    }
+
+    bool board::DimensionItem::hitTest(const Environment& environment, const Point3d& point) const {
+        return inBox(boundingBox(environment), planar(point));
+    }
+
+    Result<Box2d> board::ConstraintItem::boundingBox(const Environment&) const {
+        return Box2d{};
+    }
+
+    Result<OrientedBox2d> board::ConstraintItem::orientedBoundingBox(const Environment&) const {
+        return Box2d{}.transformed(Matrix3x3d::identity());
+    }
+
+    bool board::ConstraintItem::hitTest(const Environment&, const Point3d&) const {
+        return false;
     }
 
     // --- Schematic --------------------------------------------------------------
 
-    Result<Box2d> schematic::ShapeItem::boundingBox(const Environment&) const {
+    Result<Box2d> schematic::ShapeItem::_localBoundingBox(const Environment&) const {
         const Box2d box = kicad::visit([](const auto& s) { return Box2d{s.boundingBox()}; }, shape);
         return widened(box, halfWidth(stroke));
     }
 
-    Result<Box2d> schematic::TextItem::boundingBox(const Environment& environment) const {
+    Result<Box2d> schematic::TextItem::_localBoundingBox(const Environment& environment) const {
         return aligned(text.measure(environment.fontPaths, environment.useSystemFonts));
     }
 
     Result<std::vector<geometry::Polygon2d>> schematic::TextItem::polygons(const Environment& environment) const {
-        return text.polygons(environment.fontPaths, environment.useSystemFonts);
+        return PlacedText{text, position()}.polygons(environment.fontPaths, environment.useSystemFonts);
     }
 
-    Result<Box2d> schematic::TextBoxItem::boundingBox(const Environment&) const {
-        return widened(placedBox(text.placement, size), halfWidth(stroke)).boundingBox();
+    Result<Box2d> schematic::TextBoxItem::_localBoundingBox(const Environment&) const {
+        return widened(Box2d{{}, size}, halfWidth(stroke));
     }
 
     Result<std::vector<geometry::Polygon2d>> schematic::TextBoxItem::polygons(const Environment& environment) const {
-        return framedText(text, Box2d{{}, size}, text.placement, margins).polygons(environment.fontPaths, environment.useSystemFonts);
+        return framedText(text, Box2d{{}, size}, position(), margins).polygons(environment.fontPaths, environment.useSystemFonts);
     }
 
     Result<Box2d> schematic::WireItem::boundingBox(const Environment&) const {
@@ -1023,40 +1072,41 @@ namespace kicad {
         return widened(bounds.box(), halfWidth(stroke));
     }
 
-    Result<Box2d> schematic::JunctionItem::boundingBox(const Environment&) const {
-        return square(at.position, std::max(diameter.value_or(0.0), 0.0));
+    Result<OrientedBox2d> schematic::WireItem::orientedBoundingBox(const Environment& environment) const {
+        return boundingBox(environment).transform([](const Box2d& box) { return box.transformed(Matrix3x3d::identity()); });
     }
 
-    Result<Box2d> schematic::NoConnectItem::boundingBox(const Environment& environment) const {
+    Result<Box2d> schematic::JunctionItem::_localBoundingBox(const Environment&) const {
+        return square(Point2d{}, std::max(diameter.value_or(0.0), 0.0));
+    }
+
+    Result<Box2d> schematic::NoConnectItem::_localBoundingBox(const Environment& environment) const {
         Bounds local;
         for (const auto& prototype : environment.stylesheet.noConnect) {
             if (auto added = local.add(prototype.boundingBox(environment)); !added) {
                 return std::unexpected(added.error());
             }
         }
-        if (local.empty()) {
-            return Box2d{at.position, at.position};
-        }
-        return local.box().transformed(at.matrix()).boundingBox();
+        return local.box();
     }
 
-    Result<Box2d> schematic::BusEntryItem::boundingBox(const Environment&) const {
-        return widened(Box2d{at.position, at.position + size.value_or(Point2d{})}, halfWidth(stroke));
+    Result<Box2d> schematic::BusEntryItem::_localBoundingBox(const Environment&) const {
+        return widened(Box2d{Point2d{}, size.value_or(Point2d{})}, halfWidth(stroke));
     }
 
-    Result<Box2d> schematic::ImageItem::boundingBox(const Environment&) const {
-        const auto local = imageBox(data, Point2d{}, scale.value_or(1.0));
-        if (!local) {
-            return local;
-        }
-        return local->transformed(at.matrix()).boundingBox();
+    Result<Box2d> schematic::ImageItem::_localBoundingBox(const Environment&) const {
+        return imageBox(data, Point2d{}, scale.value_or(1.0));
     }
 
     Result<Box2d> schematic::RuleAreaItem::boundingBox(const Environment& environment) const {
         return boundary.boundingBox(environment);
     }
 
-    Result<Box2d> schematic::SheetPin::boundingBox(const Environment& environment) const {
+    Result<OrientedBox2d> schematic::RuleAreaItem::orientedBoundingBox(const Environment& environment) const {
+        return boundingBox(environment).transform([](const Box2d& box) { return box.transformed(Matrix3x3d::identity()); });
+    }
+
+    Result<Box2d> schematic::SheetPin::_localBoundingBox(const Environment& environment) const {
         Bounds bounds;
         if (auto added = bounds.add(text.measure(environment.fontPaths, environment.useSystemFonts)); !added) {
             return std::unexpected(added.error());
@@ -1074,66 +1124,77 @@ namespace kicad {
         return bounds.box();
     }
 
-    Result<Box2d> schematic::SheetItem::boundingBox(const Environment&) const {
-        return widened(placedBox(at, size), halfWidth(stroke)).boundingBox();
+    Result<Box2d> schematic::SheetItem::_localBoundingBox(const Environment&) const {
+        return widened(Box2d{{}, size}, halfWidth(stroke));
     }
 
-    Result<Box2d> schematic::TableCell::boundingBox(const Environment&) const {
-        return placedBox(text.placement, size).boundingBox();
+    Result<Box2d> schematic::SymbolInstanceItem::_localBoundingBox(const Environment&) const {
+        return std::unexpected(Error{ErrorCode::InvalidArgument, "a placed symbol's artwork is in its definition, which the item does not hold"});
+    }
+
+    Result<Box2d> schematic::TableCell::_localBoundingBox(const Environment&) const {
+        return Box2d{{}, size};
     }
 
     Result<Box2d> schematic::TableItem::boundingBox(const Environment& environment) const {
         return tableBox(*this, environment);
     }
 
+    Result<OrientedBox2d> schematic::TableItem::orientedBoundingBox(const Environment& environment) const {
+        return boundingBox(environment).transform([](const Box2d& box) { return box.transformed(Matrix3x3d::identity()); });
+    }
+
     // --- Hit testing ------------------------------------------------------------
 
-    bool board::ShapeItem::hitTest(const Environment&, const Point2d& point) const {
-        const bool filled = fill && fill->type && *fill->type != FillType::No;
-        return hitsShape(point, shape, halfWidth(stroke), filled);
+    bool board::ShapeItem::_localHitTest(const Environment&, const Point3d& point) const {
+        const bool filled = fill && fill->type && *fill->type != FillType::None;
+        return hitsShape(planar(point), shape, halfWidth(stroke), filled);
     }
 
-    bool board::TextItem::hitTest(const Environment& environment, const Point2d& point) const {
+    bool board::TextItem::_localHitTest(const Environment& environment, const Point3d& point) const {
         const auto box = text.measure(environment.fontPaths, environment.useSystemFonts);
-        return box && box->contains(point);
+        return box && box->contains(planar(point));
     }
 
-    bool board::TextBoxItem::hitTest(const Environment& environment, const Point2d& point) const {
+    bool board::TextBoxItem::_localHitTest(const Environment& environment, const Point3d& point) const {
         if (points.empty()) {
-            return inBoundingBox(*this, environment, point);
+            return inBox(_localBoundingBox(environment), planar(point));
         }
-        // A turned box is held as its corners.
+        // A turned box is held as its corners, in board coordinates.
+        const Point2d onBoard = geometry::transformPoint(position().matrix(), planar(point));
         const double reach = border.value_or(true) ? halfWidth(stroke) : 0.0;
-        return insidePath(point, points) || nearPath(point, points, reach, true);
+        return insidePath(onBoard, points) || nearPath(onBoard, points, reach, true);
     }
 
-    bool board::TableCell::hitTest(const Environment&, const Point2d& point) const {
+    bool board::TableCell::_localHitTest(const Environment&, const Point3d& point) const {
         if (points.empty()) {
-            return frameBox(*this).contains(point);
+            return localFrameBox(*this).contains(planar(point));
         }
-        // A turned cell is held as its corners.
-        return insidePath(point, points) || nearPath(point, points, 0.0, true);
+        // A turned cell is held as its corners, in board coordinates.
+        const Point2d onBoard = geometry::transformPoint(position().matrix(), planar(point));
+        return insidePath(onBoard, points) || nearPath(onBoard, points, 0.0, true);
     }
 
-    bool board::TableItem::hitTest(const Environment& environment, const Point2d& point) const {
+    bool board::TableItem::hitTest(const Environment& environment, const Point3d& point) const {
         const double margin = tableMargin(*this);
+        const Point2d p = planar(point);
         return std::ranges::any_of(cells, [&](const TableCell& cell) {
             if (cell.points.empty()) {
-                return widened(frameBox(cell), margin).contains(point);
+                return widened(localFrameBox(cell), margin).transformed(cell.position().matrix()).contains(p);
             }
-            return cell.hitTest(environment, point) || nearPath(point, cell.points, margin, true);
+            return cell.hitTest(environment, point) || nearPath(p, cell.points, margin, true);
         });
     }
 
-    bool board::ImageItem::hitTest(const Environment& environment, const Point2d& point) const {
-        return inBoundingBox(*this, environment, point);
+    bool board::ImageItem::_localHitTest(const Environment& environment, const Point3d& point) const {
+        return inBox(_localBoundingBox(environment), planar(point));
     }
 
-    bool board::TargetItem::hitTest(const Environment&, const Point2d& point) const {
+    bool board::TargetItem::_localHitTest(const Environment&, const Point3d& point) const {
         // The format names the target's shape but does not draw it; this
         // library takes it as two strokes across the square of side `size`,
         // through the middles of its sides for `plus` and its corners for `x`.
-        const Vector2d p = point - at.value_or(Point2d{});
+        const Point2d p = planar(point);
         const double half = size.value_or(0.0) / 2.0;
         const double reach = std::max(width.value_or(0.0), 0.0) / 2.0;
         if (shape == TargetShape::Plus) {
@@ -1142,58 +1203,54 @@ namespace kicad {
         return nearSegment(p, {-half, -half}, {half, half}, reach) || nearSegment(p, {-half, half}, {half, -half}, reach);
     }
 
-    bool board::BarcodeItem::hitTest(const Environment&, const Point2d& point) const {
-        const auto local = localPoint(at.value_or(geometry::RigidTransform{}).matrix(), point);
-        return local && std::ranges::any_of(barcodeFrame(*this), [&](const Box2d& box) { return box.contains(*local); });
+    bool board::BarcodeItem::_localHitTest(const Environment&, const Point3d& point) const {
+        return std::ranges::any_of(barcodeFrame(*this), [&](const Box2d& box) { return box.contains(planar(point)); });
     }
 
-    bool board::DrillMapItem::hitTest(const Environment&, const Point2d&) const {
+    bool board::DrillMapItem::_localHitTest(const Environment&, const Point3d&) const {
         return false;
     }
 
-    bool board::GridItem::hitTest(const Environment&, const Point2d& point) const {
-        const auto local = localPoint(geometry::RigidTransform{at.value_or(Point2d{}), angle}.matrix(), point);
-        if (!local) {
-            return false;
-        }
+    bool board::GridItem::_localHitTest(const Environment&, const Point3d& point) const {
+        const Point2d local = geometry::transformPoint(geometry::rotationMatrix(-angle.value_or(Angled{})), planar(point));
         const Vector2d reach = extent.value_or(Vector2d{});
         if (kind == GridKind::Cartesian) {
-            return std::abs(local->x()) <= reach.x() && std::abs(local->y()) <= reach.y();
+            return std::abs(local.x()) <= reach.x() && std::abs(local.y()) <= reach.y();
         }
-        if (local->magnitude() > reach.x()) {
+        if (local.magnitude() > reach.x()) {
             return false;
         }
         // Positive angles turn x toward y.
-        double degrees = std::atan2(local->y(), local->x()) * 180.0 / std::numbers::pi;
+        double degrees = std::atan2(local.y(), local.x()) * 180.0 / std::numbers::pi;
         if (degrees < 0.0) {
             degrees += 360.0;
         }
-        return degrees <= gridSweep(*this) || *local == Point2d{};
+        return degrees <= gridSweep(*this) || local == Point2d{};
     }
 
-    bool board::SegmentItem::hitTest(const Environment&, const Point2d& point) const {
-        return nearSegment(point, start, end, std::max(width.value_or(0.0), 0.0) / 2.0);
+    bool board::SegmentItem::_localHitTest(const Environment&, const Point3d& point) const {
+        return nearSegment(planar(point), Point2d{}, end, std::max(width.value_or(0.0), 0.0) / 2.0);
     }
 
-    bool board::TrackArcItem::hitTest(const Environment&, const Point2d& point) const {
-        return nearArc(point, start, mid, end, std::max(width.value_or(0.0), 0.0) / 2.0);
+    bool board::TrackArcItem::_localHitTest(const Environment&, const Point3d& point) const {
+        return nearCircularArc(planar(point), arc, std::max(width.value_or(0.0), 0.0) / 2.0);
     }
 
-    bool board::ViaItem::hitTest(const Environment&, const Point2d& point) const {
-        return (point - at).magnitude() <= std::max(size.value_or(0.0), 0.0) / 2.0;
+    bool board::ViaItem::_localHitTest(const Environment&, const Point3d& point) const {
+        return planar(point).magnitude() <= std::max(size.value_or(0.0), 0.0) / 2.0;
     }
 
-    bool board::ReferencePointItem::hitTest(const Environment& environment, const Point2d& point) const {
-        return inBoundingBox(*this, environment, point);
+    bool board::ReferencePointItem::_localHitTest(const Environment& environment, const Point3d& point) const {
+        return inBox(_localBoundingBox(environment), planar(point));
     }
 
-    bool board::ZoneItem::hitTest(const Environment&, const Point2d& point) const {
-        return std::ranges::any_of(polygons,
-                                   [&](const auto& polygon) { return insideEdges(point, polygon.shape) || nearEdges(point, polygon.shape, 0.0, true); });
+    bool board::ZoneItem::_localHitTest(const Environment&, const Point3d& point) const {
+        const Point2d p = planar(point);
+        return std::ranges::any_of(polygons, [&](const auto& polygon) { return insideEdges(p, polygon.shape) || nearEdges(p, polygon.shape, 0.0, true); });
     }
 
-    bool board::Pad::hitTest(const Environment& environment, const Point2d& point) const {
-        const Point2d local = *localPoint(at.value_or(geometry::RigidTransform{}).matrix(), point);
+    bool board::PadItem::_localHitTest(const Environment& environment, const Point3d& point) const {
+        const Point2d local = planar(point);
         const PadOutline own = padOutline(*this);
         if (onPad(local, own, environment)) {
             return true;
@@ -1202,30 +1259,28 @@ namespace kicad {
                std::ranges::any_of(padstack->layers, [&](const PadstackLayer& layer) { return onPad(local, layerOutline(layer, own), environment); });
     }
 
-    bool board::FootprintInstanceItem::hitTest(const Environment& environment, const Point2d& point) const {
-        Matrix3x3d matrix = Matrix3x3d::identity();
-        if (transform) {
-            matrix = geometry::translationMatrix(transform->translate) * geometry::rotationMatrix(transform->rotate) * geometry::scaleMatrix(transform->scale);
-        }
-        const auto local = localPoint(matrix, point);
-        if (!local) {
+    bool board::FootprintInstanceItem::_localHitTest(const Environment& environment, const Point3d& point) const {
+        const auto unscale = geometry::scaleMatrix(scale).inverse();
+        if (!unscale) {
             return false;
         }
-        const auto textHit = [&](const kicad::Text& text) {
+        const Point3d local = *unscale * point;
+        const Point2d unscaled = planar(local);
+        const auto textHit = [&](const kicad::Text& text, const geometry::RigidTransform& placement) {
             if (text.hidden.value_or(false)) {
                 return false;
             }
-            const auto box = text.measure(environment.fontPaths, environment.useSystemFonts);
-            return box && box->contains(*local);
+            const auto box = PlacedText{text, placement}.measure(environment.fontPaths, environment.useSystemFonts);
+            return box && box->contains(unscaled);
         };
         return std::ranges::any_of(footprint.items, [&](const FootprintItem& item) {
             return kicad::visit(
                 [&](const auto& child) {
                     using Child = std::decay_t<decltype(child)>;
                     if constexpr (std::is_same_v<Child, FootprintText> || std::is_same_v<Child, FootprintProperty>) {
-                        return textHit(child.attributes.text);
+                        return textHit(child.attributes.text, child.position);
                     } else if constexpr (std::is_base_of_v<kicad::Item, Child>) {
-                        return child.hitTest(environment, *local);
+                        return child.hitTest(environment, local);
                     } else {
                         return false;
                     }
@@ -1234,68 +1289,74 @@ namespace kicad {
         });
     }
 
-    bool schematic::ShapeItem::hitTest(const Environment&, const Point2d& point) const {
-        return hitsShape(point, shape, halfWidth(stroke), fill && fill->type && *fill->type != FillType::None);
+    bool schematic::ShapeItem::_localHitTest(const Environment&, const Point3d& point) const {
+        return hitsShape(planar(point), shape, halfWidth(stroke), fill && fill->type && *fill->type != FillType::None);
     }
 
-    bool schematic::TextItem::hitTest(const Environment& environment, const Point2d& point) const {
+    bool schematic::TextItem::_localHitTest(const Environment& environment, const Point3d& point) const {
         const auto box = text.measure(environment.fontPaths, environment.useSystemFonts);
-        return box && box->contains(point);
+        return box && box->contains(planar(point));
     }
 
-    bool schematic::TextBoxItem::hitTest(const Environment&, const Point2d& point) const {
-        const Point2d local = *localPoint(text.placement.matrix(), point);
-        return widened(Box2d{{}, size}, halfWidth(stroke)).contains(local);
+    bool schematic::TextBoxItem::_localHitTest(const Environment&, const Point3d& point) const {
+        return widened(Box2d{{}, size}, halfWidth(stroke)).contains(planar(point));
     }
 
-    bool schematic::WireItem::hitTest(const Environment&, const Point2d& point) const {
-        return nearPath(point, points, halfWidth(stroke), false);
+    bool schematic::WireItem::hitTest(const Environment&, const Point3d& point) const {
+        return nearPath(planar(point), points, halfWidth(stroke), false);
     }
 
-    bool schematic::JunctionItem::hitTest(const Environment&, const Point2d& point) const {
-        return (point - at.position).magnitude() <= std::max(diameter.value_or(0.0), 0.0) / 2.0;
+    bool schematic::JunctionItem::_localHitTest(const Environment&, const Point3d& point) const {
+        return planar(point).magnitude() <= std::max(diameter.value_or(0.0), 0.0) / 2.0;
     }
 
-    bool schematic::NoConnectItem::hitTest(const Environment& environment, const Point2d& point) const {
-        return inBoundingBox(*this, environment, point);
+    bool schematic::NoConnectItem::_localHitTest(const Environment& environment, const Point3d& point) const {
+        return inBox(_localBoundingBox(environment), planar(point));
     }
 
-    bool schematic::BusEntryItem::hitTest(const Environment&, const Point2d& point) const {
-        return nearSegment(point, at.position, at.position + size.value_or(Point2d{}), halfWidth(stroke));
+    bool schematic::BusEntryItem::_localHitTest(const Environment&, const Point3d& point) const {
+        return nearSegment(planar(point), Point2d{}, size.value_or(Point2d{}), halfWidth(stroke));
     }
 
-    bool schematic::ImageItem::hitTest(const Environment&, const Point2d& point) const {
-        const auto box = imageBox(data, Point2d{}, scale.value_or(1.0));
-        return box && box->contains(*localPoint(at.matrix(), point));
+    bool schematic::ImageItem::_localHitTest(const Environment& environment, const Point3d& point) const {
+        return inBox(_localBoundingBox(environment), planar(point));
     }
 
-    bool schematic::RuleAreaItem::hitTest(const Environment&, const Point2d& point) const {
+    bool schematic::RuleAreaItem::hitTest(const Environment&, const Point3d& point) const {
         const auto* path = kicad::getIf<geometry::BRep2d>(&boundary.shape);
-        return path && (insideEdges(point, *path) || nearEdges(point, *path, halfWidth(boundary.stroke), true));
+        const auto local = localPoint(boundary.position().matrix(), planar(point));
+        return path && local && (insideEdges(*local, *path) || nearEdges(*local, *path, halfWidth(boundary.stroke), true));
     }
 
-    bool schematic::SheetPin::hitTest(const Environment& environment, const Point2d& point) const {
-        if (const auto box = text.measure(environment.fontPaths, environment.useSystemFonts); box && box->contains(point)) {
+    bool schematic::SheetPin::_localHitTest(const Environment& environment, const Point3d& point) const {
+        const Point2d p = planar(point);
+        if (const auto box = text.measure(environment.fontPaths, environment.useSystemFonts); box && box->contains(p)) {
             return true;
         }
         const auto* prototypes = sheetPinPrototypes(*this, environment);
-        const auto local = localPoint(sheetPinFrame(*this), point);
+        const auto local = localPoint(sheetPinFrame(*this), p);
         return prototypes && local && std::ranges::any_of(*prototypes, [&](const ShapeItem& prototype) {
                    return hitsShape(*local, prototype.shape, halfWidth(prototype.stroke), true);
                });
     }
 
-    bool schematic::SheetItem::hitTest(const Environment&, const Point2d& point) const {
-        return widened(placedBox(at, size), halfWidth(stroke)).contains(point);
+    bool schematic::SheetItem::_localHitTest(const Environment&, const Point3d& point) const {
+        return widened(Box2d{{}, size}, halfWidth(stroke)).contains(planar(point));
     }
 
-    bool schematic::TableCell::hitTest(const Environment&, const Point2d& point) const {
-        return placedBox(text.placement, size).contains(point);
+    bool schematic::SymbolInstanceItem::_localHitTest(const Environment&, const Point3d&) const {
+        return false;
     }
 
-    bool schematic::TableItem::hitTest(const Environment&, const Point2d& point) const {
+    bool schematic::TableCell::_localHitTest(const Environment&, const Point3d& point) const {
+        return Box2d{{}, size}.contains(planar(point));
+    }
+
+    bool schematic::TableItem::hitTest(const Environment&, const Point3d& point) const {
         const double margin = tableMargin(*this);
-        return std::ranges::any_of(cells, [&](const TableCell& cell) { return widened(placedBox(cell.text.placement, cell.size), margin).contains(point); });
+        return std::ranges::any_of(cells, [&](const TableCell& cell) {
+            return widened(placedBox(cell.position(), cell.size), margin).contains(planar(point));
+        });
     }
 
     // --- Worksheet --------------------------------------------------------------
@@ -1414,7 +1475,7 @@ namespace kicad {
             int function = 0;   ///< The `|a` code of a drill-symbol key.
             /// The effective protection flags of a drill-symbol key.
             std::string protection = "00000000";
-            const board::Pad* pad = nullptr;
+            const board::PadItem* pad = nullptr;
         };
 
         /// `(drill_symbol_profile ...)`, as far as marks are drawn from it.
@@ -1624,11 +1685,7 @@ namespace kicad {
         };
 
         Matrix3x3d footprintMatrix(const board::FootprintInstanceItem& f) {
-            if (!f.transform) {
-                return Matrix3x3d::identity();
-            }
-            return geometry::translationMatrix(f.transform->translate) * geometry::rotationMatrix(f.transform->rotate) *
-                   geometry::scaleMatrix(f.transform->scale);
+            return f.transform().matrix();
         }
 
         /// Every hole a drill map can mark: pad holes on the normal F.Cu to B.Cu
@@ -1662,21 +1719,21 @@ namespace kicad {
                 if (const auto* via = kicad::getIf<board::ViaItem>(&item)) {
                     const board::ViaLayers layers = via->layers.value_or(board::ViaLayers{"F.Cu", "B.Cu"});
                     holes.push_back(DrillHole{
-                        via->at, std::nullopt, board::DrillMapSpan{layers.start, layers.end, false, false}, via->drill.value_or(0.0), true, 0,
+                        via->position().position, std::nullopt, board::DrillMapSpan{layers.start, layers.end, false, false}, via->drill.value_or(0.0), true, 0,
                         via->type == board::ViaType::Through ? 1 : 2, protectionOf(*via)});
                     if (via->backdrill) {
                         holes.push_back(DrillHole{
-                            via->at, std::nullopt, board::DrillMapSpan{via->backdrill->startLayer, via->backdrill->endLayer, true, false},
+                            via->position().position, std::nullopt, board::DrillMapSpan{via->backdrill->startLayer, via->backdrill->endLayer, true, false},
                             via->backdrill->size.value_or(0.0), false, 1, 3, "00000000"});
                     }
                 } else if (const auto* f = kicad::getIf<board::FootprintInstanceItem>(&item)) {
                     const Matrix3x3d matrix = footprintMatrix(*f);
                     for (const auto& child : f->footprint.items) {
-                        const auto* pad = kicad::getIf<board::Pad>(&child);
+                        const auto* pad = kicad::getIf<board::PadItem>(&child);
                         if (pad == nullptr || !pad->drill || (pad->type != board::PadType::ThroughHole && pad->type != board::PadType::NonPlatedThroughHole)) {
                             continue;
                         }
-                        const Matrix3x3d frame = matrix * pad->at.value_or(geometry::RigidTransform{}).matrix() *
+                        const Matrix3x3d frame = matrix * pad->position().matrix() *
                                                  geometry::translationMatrix(pad->drill->offset.value_or(Point2d{}));
                         DrillHole hole{
                             geometry::transformPoint(frame, Point2d{}),
@@ -1712,31 +1769,34 @@ namespace kicad {
         DrillMapArtwork drillMapArtwork(const board::Content& board, const board::DrillMapItem& map) {
             const SymbolProfile profile = symbolProfile(board);
             DrillMapArtwork art;
-            art.size = std::max(map.size.value_or(0.0), 0.0);
+            art.size = std::max(map.size, 0.0);
             art.width = std::max(profile.width, 0.0);
             art.guideCross = map.guideCross.value_or(false);
             art.outlineSlots = map.outlineSlots.value_or(false);
             const std::vector<DrillHole> all = drillHoles(board);
             const auto marks = assignMarks(all, profile);
-            const bool everything = !map.span || (!map.span->startLayer && !map.span->endLayer);
+            const bool everything = !map.span.startLayer && !map.span.endLayer;
             for (const auto& hole : all) {
-                if (everything || *map.span == hole.span) {
+                if (everything || map.span == hole.span) {
                     art.holes.push_back(hole);
                     art.marks.push_back(marks.at(symbolKey(hole, profile)));
                 }
             }
             // The outline is the Edge.Cuts shapes, stroked at the profile width.
             const auto outline = [&](board::ShapeItem g, const Matrix3x3d& matrix) {
-                if (g.layer != "Edge.Cuts") {
+                if (g.layer() != "Edge.Cuts") {
                     return;
                 }
+                // The outline is drawn in board coordinates.
+                const Matrix3x3d placed = matrix * g.position().matrix();
+                g.setPosition({});
                 g.shape = kicad::visit(
                     [&](const auto& shape) -> board::GraphicShape {
                         using T = std::decay_t<decltype(shape)>;
                         if constexpr (std::is_same_v<T, Box2d> || std::is_same_v<T, geometry::RoundBox2d>) {
-                            return shape.brep().transformed(matrix);
+                            return shape.brep().transformed(placed);
                         } else {
-                            return shape.transformed(matrix);
+                            return shape.transformed(placed);
                         }
                     },
                     g.shape);
@@ -1783,7 +1843,7 @@ namespace kicad {
         if (!map) {
             return std::unexpected(map.error());
         }
-        const Vector2d offset = (*map)->offset.value_or(Point2d{});
+        const Vector2d offset = (*map)->position().position;
         const DrillMapArtwork art = drillMapArtwork(content(), **map);
         const double reach = (art.guideCross ? art.size : art.size / 2.0) + art.width / 2.0;
         Bounds bounds;
@@ -1810,7 +1870,7 @@ namespace kicad {
         if (!map) {
             return std::unexpected(map.error());
         }
-        const Point2d unmoved = point - (*map)->offset.value_or(Point2d{});
+        const Point2d unmoved = point - (*map)->position().position;
         const DrillMapArtwork art = drillMapArtwork(content(), **map);
         const double pen = art.width / 2.0;
         const double r = art.size / 2.0;
@@ -1838,7 +1898,7 @@ namespace kicad {
                 }
             }
         }
-        const Point2d at = unmoved;
+        const Point3d at(unmoved, 1.0);
         return std::ranges::any_of(art.outline, [&](const board::ShapeItem& g) { return g.hitTest(environment, at); });
     }
 

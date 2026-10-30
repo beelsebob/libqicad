@@ -48,7 +48,7 @@ namespace kicad {
             std::optional<double> solderPasteMargin;
             std::optional<double> solderPasteMarginRatio;
             std::optional<double> clearance;
-            /// As for board::Pad::zoneConnect.
+            /// As for board::PadItem::zoneConnect.
             std::optional<std::int64_t> zoneConnect;
             /// `(component_classes (class NAME) ...)`
             StringList componentClasses;
@@ -142,7 +142,7 @@ namespace kicad {
 
         [[nodiscard]] const std::optional<double>& clearance() const noexcept { return content().clearance; }
 
-        /// As for board::Pad::zoneConnect.
+        /// As for board::PadItem::zoneConnect.
         [[nodiscard]] const std::optional<std::int64_t>& zoneConnect() const noexcept { return content().zoneConnect; }
 
         /// `(component_classes (class NAME) ...)`

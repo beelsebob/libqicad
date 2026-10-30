@@ -86,13 +86,13 @@ namespace kicad {
         Result<SchematicSheet> sheetOf(const Walk& walk, const schematic::SheetItem& sheet, const Schematic& document, const std::string& documentPath,
                                        const std::optional<std::filesystem::path>& directory, const std::set<std::filesystem::path>& open) {
             const auto name = sheet.sheetName().value_or("");
-            if (!sheet.uuid) {
+            if (!sheet.uuid()) {
                 return std::unexpected(Error{ErrorCode::MissingRequiredField, "sheet \"" + name + "\" has no UUID"});
             }
             SchematicSheet node;
             node.parentPath = documentPath;
-            node.path = (documentPath == "/" ? "" : documentPath) + "/" + sheet.uuid->str();
-            node.sheetId = sheet.uuid;
+            node.path = (documentPath == "/" ? "" : documentPath) + "/" + sheet.uuid()->str();
+            node.sheetId = sheet.uuid();
             node.page = pageOf(sheet, documentPath, node.path, walk.projectName);
             node.name = sheet.sheetName();
             node.file = sheet.sheetFile();

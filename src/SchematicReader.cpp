@@ -207,7 +207,7 @@ namespace kicad::detail::sch {
             schematic::Property p;
             p.name = std::string(name);
             p.text.text = std::move(value);
-            p.text.placement = geometry::RigidTransform{s.at.position, Angled::degrees(0.0)};
+            p.position = geometry::RigidTransform{s.position().position, Angled::degrees(0.0)};
             p.hide = true;
             s.properties.push_back(std::move(p));
         }
@@ -283,6 +283,17 @@ namespace kicad::detail::sch {
             });
         }
 
+        /// `(at ...)` as `item`'s position.
+        void atMember(Ctx& c, Members& m, PositionedItem& item, int angle, AngleUnit unit = AngleUnit::Degrees) {
+            m.on("at", [&c, &item, angle, unit](const List& l, const std::string& at) {
+                const auto v = angle > 0 ? placementWithAngle(c, l, at, unit) : angle < 0 ? placementWithoutAngle(c, l, at) : placement(c, l, at, unit);
+                if (v) {
+                    item.setPosition(*v);
+                }
+                return v.has_value();
+            });
+        }
+
         constexpr int withAngle = 1;
         constexpr int anyAngle = 0;
         constexpr int withoutAngle = -1;
@@ -297,6 +308,26 @@ namespace kicad::detail::sch {
             m.on("stroke", [&c, &out](const List& s, const std::string& at) {
                 out = stroke(c, s, at);
                 return out.has_value();
+            });
+        }
+
+        void strokeMember(Ctx& c, Members& m, Stroke& out) {
+            m.on("stroke", [&c, &out](const List& s, const std::string& at) {
+                auto v = stroke(c, s, at);
+                if (v) {
+                    out = std::move(*v);
+                }
+                return v.has_value();
+            });
+        }
+
+        void fillMember(Ctx& c, Members& m, schematic::Fill& out) {
+            m.on("fill", [&c, &out](const List& s, const std::string& at) {
+                auto v = schematicFill(c, s, at);
+                if (v) {
+                    out = std::move(*v);
+                }
+                return v.has_value();
             });
         }
 
@@ -325,12 +356,21 @@ namespace kicad::detail::sch {
         }
 
         /// The assembly/simulation booleans, always explicit yes/no.
+        template <class Flag>
+        void assemblyFlags(Members& m, Flag& excludeFromSimulation, Flag& inBom, Flag& onBoard, Flag& doNotPopulate) {
+            m.boolean("exclude_from_sim", excludeFromSimulation, /*legacy=*/false);
+            m.boolean("in_bom", inBom, /*legacy=*/false);
+            m.boolean("on_board", onBoard, /*legacy=*/false);
+            m.boolean("dnp", doNotPopulate, /*legacy=*/false);
+        }
+
         template <class T>
         void assemblyFlags(Members& m, T& t) {
-            m.boolean("exclude_from_sim", t.excludeFromSimulation, /*legacy=*/false);
-            m.boolean("in_bom", t.inBom, /*legacy=*/false);
-            m.boolean("on_board", t.onBoard, /*legacy=*/false);
-            m.boolean("dnp", t.dnp, /*legacy=*/false);
+            if constexpr (requires { t.doNotPopulate; }) {
+                assemblyFlags(m, t.excludeFromSimulation, t.inBom, t.onBoard, t.doNotPopulate);
+            } else {
+                assemblyFlags(m, t.excludeFromSimulation, t.inBom, t.onBoard, t.dnp);
+            }
         }
 
         std::optional<schematic::Property> property(Ctx& c, const List& l, const std::string& path) {
@@ -349,7 +389,7 @@ namespace kicad::detail::sch {
                 p.text.text = overbarText(c, std::move(p.text.text));
             }
             Members m(c, l, path);
-            atMember(c, m, p.text.placement, withAngle);
+            atMember(c, m, p.position, withAngle);
             m.boolean("hide", p.hide, /*legacy=*/false);
             m.boolean("show_name", p.showName, /*legacy=*/true);
             m.boolean("do_not_autoplace", p.doNotAutoplace, /*legacy=*/true);
@@ -454,8 +494,8 @@ namespace kicad::detail::sch {
                 g.endShape = lineEnding(c, v, at);
                 return g.endShape.has_value();
             });
-            m.uuid(g.uuid);
-            m.boolean("locked", g.locked, /*legacy=*/true);
+            m.uuid(g.uuid());
+            m.boolean("locked", g.locked(), /*legacy=*/true);
             customProperties(c, m, g.customProperties);
             m.run(g.isPrivate ? 1 : 0, g.extra);
             switch (shape) {
@@ -498,7 +538,7 @@ namespace kicad::detail::sch {
                     break;
             }
             if (_where == Context::Sheet) {
-                settleUuid(c, m, g.uuid, schematic::versions::itemUuids, l, path);
+                settleUuid(c, m, g.uuid(), schematic::versions::itemUuids, l, path);
             }
             if (!m.valid()) {
                 return std::nullopt;
@@ -581,18 +621,18 @@ namespace kicad::detail::sch {
         std::optional<schematic::JunctionItem> junction(Ctx& c, const List& l, const std::string& path) {
             schematic::JunctionItem j;
             Members m(c, l, path);
-            atMember(c, m, j.at, anyAngle);
+            atMember(c, m, j, anyAngle);
             m.number("diameter", j.diameter);
             m.on("color", [&](const List& v, const std::string& at) {
                 j.color = color(c, v, at);
                 return j.color.has_value();
             });
-            m.uuid(j.uuid);
-            m.boolean("locked", j.locked, /*legacy=*/true);
+            m.uuid(j.uuid());
+            m.boolean("locked", j.locked(), /*legacy=*/true);
             customProperties(c, m, j.customProperties);
             m.run(0, j.extra);
             m.require("at");
-            settleUuid(c, m, j.uuid, schematic::versions::junctionUuid, l, path);
+            settleUuid(c, m, j.uuid(), schematic::versions::junctionUuid, l, path);
             if (!m.valid()) {
                 return std::nullopt;
             }
@@ -602,13 +642,13 @@ namespace kicad::detail::sch {
         std::optional<schematic::NoConnectItem> noConnect(Ctx& c, const List& l, const std::string& path) {
             schematic::NoConnectItem n;
             Members m(c, l, path);
-            atMember(c, m, n.at, anyAngle);
-            m.uuid(n.uuid);
-            m.boolean("locked", n.locked, /*legacy=*/true);
+            atMember(c, m, n, anyAngle);
+            m.uuid(n.uuid());
+            m.boolean("locked", n.locked(), /*legacy=*/true);
             customProperties(c, m, n.customProperties);
             m.run(0, n.extra);
             m.require("at");
-            settleUuid(c, m, n.uuid, schematic::versions::itemUuids, l, path);
+            settleUuid(c, m, n.uuid(), schematic::versions::itemUuids, l, path);
             if (!m.valid()) {
                 return std::nullopt;
             }
@@ -618,18 +658,18 @@ namespace kicad::detail::sch {
         std::optional<schematic::BusEntryItem> busEntry(Ctx& c, const List& l, const std::string& path) {
             schematic::BusEntryItem b;
             Members m(c, l, path);
-            atMember(c, m, b.at, anyAngle);
+            atMember(c, m, b, anyAngle);
             m.on("size", [&](const List& v, const std::string& at) {
                 b.size = point(c, v, at);
                 return b.size.has_value();
             });
             strokeMember(c, m, b.stroke);
-            m.uuid(b.uuid);
-            m.boolean("locked", b.locked, /*legacy=*/true);
+            m.uuid(b.uuid());
+            m.boolean("locked", b.locked(), /*legacy=*/true);
             customProperties(c, m, b.customProperties);
             m.run(0, b.extra);
             m.require("at");
-            settleUuid(c, m, b.uuid, schematic::versions::itemUuids, l, path);
+            settleUuid(c, m, b.uuid(), schematic::versions::itemUuids, l, path);
             if (!m.valid()) {
                 return std::nullopt;
             }
@@ -685,7 +725,7 @@ namespace kicad::detail::sch {
             Members m(c, l, path);
             m.boolean("exclude_from_sim", t.excludeFromSimulation, /*legacy=*/false);
             // Library text stores its angle in tenths of a degree.
-            atMember(c, m, t.text.placement, withAngle, _where == Context::Library ? AngleUnit::TenthsOfDegree : AngleUnit::Degrees);
+            atMember(c, m, t, withAngle, _where == Context::Library ? AngleUnit::TenthsOfDegree : AngleUnit::Degrees);
             if (shaped) {
                 m.on("shape", [&](const List& s, const std::string& at) {
                     if (!arity(c, s, at, 1, 1)) {
@@ -701,9 +741,9 @@ namespace kicad::detail::sch {
             m.boolean("fields_autoplaced", t.fieldsAutoplaced, /*legacy=*/true);
             // In library text a historical bare `hide` in the effects means hidden.
             effectsMember(c, m, t.text, t.effectsExtra, /*bareHide=*/_where == Context::Library);
-            m.uuid(t.uuid);
+            m.uuid(t.uuid());
             propertyMembers(c, m, t.properties);
-            m.boolean("locked", t.locked, /*legacy=*/true);
+            m.boolean("locked", t.locked(), /*legacy=*/true);
             customProperties(c, m, t.customProperties);
             m.run(first + 1, t.extra);
             m.require("at");
@@ -711,7 +751,7 @@ namespace kicad::detail::sch {
                 m.require("shape");
             }
             if (_where == Context::Sheet) {
-                settleUuid(c, m, t.uuid, schematic::versions::itemUuids, l, path);
+                settleUuid(c, m, t.uuid(), schematic::versions::itemUuids, l, path);
             }
             if (!m.valid()) {
                 return std::nullopt;
@@ -725,12 +765,12 @@ namespace kicad::detail::sch {
         template <class T>
         void boxMembers(Ctx& c, Members& m, T& b, std::optional<Point2d>& legacyStart, std::optional<Point2d>& legacyEnd) {
             m.boolean("exclude_from_sim", b.excludeFromSimulation, /*legacy=*/false);
-            atMember(c, m, b.text.placement, withAngle);
+            atMember(c, m, b, withAngle);
             sizeMember(c, m, b.size);
             marginsMember(c, m, b.margins);
             fillMember(c, m, b.fill);
             effectsMember(c, m, b.text, b.effectsExtra);
-            m.uuid(b.uuid);
+            m.uuid(b.uuid());
             if (c.version < (c.library ? symbolLibrary::versions::textBoxAtSize : schematic::versions::textBoxAtSize)) {
                 m.on("start", [&c, &legacyStart](const List& v, const std::string& at) {
                     legacyStart = point(c, v, at);
@@ -746,7 +786,7 @@ namespace kicad::detail::sch {
         template <class T>
         bool settleBoxGeometry(Ctx& c, Members& m, T& b, const std::optional<Point2d>& start, const std::optional<Point2d>& end) {
             if (start && end) {
-                b.text.placement = geometry::RigidTransform{*start, Angled::degrees(0.0)};
+                b.setPosition(geometry::RigidTransform{*start, Angled::degrees(0.0)});
                 b.size = Vector2d{end->x() - start->x(), end->y() - start->y()};
                 return true;
             }
@@ -769,12 +809,12 @@ namespace kicad::detail::sch {
             std::optional<Point2d> end;
             boxMembers(c, m, b, start, end);
             strokeMember(c, m, b.stroke);
-            m.boolean("locked", b.locked, /*legacy=*/true);
+            m.boolean("locked", b.locked(), /*legacy=*/true);
             customProperties(c, m, b.customProperties);
             m.run(first + 1, b.extra);
             settleBoxGeometry(c, m, b, start, end);
             if (_where == Context::Sheet) {
-                settleUuid(c, m, b.uuid, schematic::versions::itemUuids, l, path);
+                settleUuid(c, m, b.uuid(), schematic::versions::itemUuids, l, path);
             }
             if (!m.valid()) {
                 return std::nullopt;
@@ -798,7 +838,7 @@ namespace kicad::detail::sch {
             });
             m.run(1, cell.extra);
             settleBoxGeometry(c, m, cell, start, end);
-            settleUuid(c, m, cell.uuid, schematic::versions::tableCellUuids, l, path);
+            settleUuid(c, m, cell.uuid(), schematic::versions::tableCellUuids, l, path);
             if (!m.valid()) {
                 return std::nullopt;
             }
@@ -876,9 +916,9 @@ namespace kicad::detail::sch {
         std::optional<schematic::ImageItem> image(Ctx& c, const List& l, const std::string& path) {
             schematic::ImageItem img;
             Members m(c, l, path);
-            atMember(c, m, img.at, withoutAngle);
+            atMember(c, m, img, withoutAngle);
             m.number("scale", img.scale);
-            m.uuid(img.uuid);
+            m.uuid(img.uuid());
             m.on("data", [&](const List& v, const std::string& at) {
                 StringList chunks;
                 for (const auto& a : v.args) {
@@ -891,12 +931,12 @@ namespace kicad::detail::sch {
                 img.data = std::move(chunks);
                 return true;
             });
-            m.boolean("locked", img.locked, /*legacy=*/true);
+            m.boolean("locked", img.locked(), /*legacy=*/true);
             customProperties(c, m, img.customProperties);
             m.run(0, img.extra);
             m.require("at");
             m.require("data");
-            settleUuid(c, m, img.uuid, schematic::versions::itemUuids, l, path);
+            settleUuid(c, m, img.uuid(), schematic::versions::itemUuids, l, path);
             if (!m.valid()) {
                 return std::nullopt;
             }
@@ -1233,7 +1273,7 @@ namespace kicad::detail::sch {
                 }
                 return id.has_value();
             });
-            atMember(c, m, s.at, withAngle);
+            atMember(c, m, s, withAngle);
             m.integer("unit", s.unit);
             m.integer("body_style", s.bodyStyle);
             m.on("mirror", [&](const List& v, const std::string& at) {
@@ -1259,7 +1299,7 @@ namespace kicad::detail::sch {
             assemblyFlags(m, s);
             m.boolean("in_pos_files", s.inPositionFiles, /*legacy=*/false);
             m.boolean("fields_autoplaced", s.fieldsAutoplaced, /*legacy=*/true);
-            m.uuid(s.uuid);
+            m.uuid(s.uuid());
             propertyMembers(c, m, s.properties);
             m.on(
                 "pin",
@@ -1311,7 +1351,7 @@ namespace kicad::detail::sch {
                     m.require(member);
                 }
             }
-            settleUuid(c, m, s.uuid, schematic::versions::itemUuids, l, path);
+            settleUuid(c, m, s.uuid(), schematic::versions::itemUuids, l, path);
             if (!m.valid()) {
                 return std::nullopt;
             }
@@ -1330,12 +1370,12 @@ namespace kicad::detail::sch {
             }
             pin.shape = *shape;
             Members m(c, l, path);
-            atMember(c, m, pin.text.placement, withAngle);
-            m.uuid(pin.uuid);
+            atMember(c, m, pin, withAngle);
+            m.uuid(pin.uuid());
             effectsMember(c, m, pin.text, pin.effectsExtra);
             m.run(2, pin.extra);
             m.require("at");
-            settleUuid(c, m, pin.uuid, schematic::versions::itemUuids, l, path);
+            settleUuid(c, m, pin.uuid(), schematic::versions::itemUuids, l, path);
             if (!m.valid()) {
                 return std::nullopt;
             }
@@ -1345,13 +1385,13 @@ namespace kicad::detail::sch {
         std::optional<schematic::SheetItem> sheet(Ctx& c, const List& l, const std::string& path) {
             schematic::SheetItem s;
             Members m(c, l, path);
-            atMember(c, m, s.at, withoutAngle);
+            atMember(c, m, s, withoutAngle);
             sizeMember(c, m, s.size);
             assemblyFlags(m, s);
             m.boolean("fields_autoplaced", s.fieldsAutoplaced, /*legacy=*/true);
             strokeMember(c, m, s.stroke);
             fillMember(c, m, s.fill);
-            m.uuid(s.uuid);
+            m.uuid(s.uuid());
             propertyMembers(c, m, s.properties);
             m.on(
                 "pin",
@@ -1369,7 +1409,7 @@ namespace kicad::detail::sch {
             m.run(0, s.extra);
             m.require("at");
             m.require("size");
-            settleUuid(c, m, s.uuid, schematic::versions::itemUuids, l, path);
+            settleUuid(c, m, s.uuid(), schematic::versions::itemUuids, l, path);
             if (c.version == schematic::versions::oldest) {
                 // The first format wrote incorrect field ids: its first two fields
                 // are the sheet name and file.
@@ -2148,8 +2188,17 @@ namespace kicad::detail::sch {
                 return nullptr;
             }
             for (auto& item : s.items) {
-                if (auto* v = kicad::getIf<T>(&item); v && v->uuid && v->uuid->str() == uuid) {
-                    return v;
+                if (auto* v = kicad::getIf<T>(&item)) {
+                    const std::optional<Uuid>& id = [&]() -> const std::optional<Uuid>& {
+                        if constexpr (std::derived_from<T, PositionedItem>) {
+                            return v->uuid();
+                        } else {
+                            return v->uuid;
+                        }
+                    }();
+                    if (id && id->str() == uuid) {
+                        return v;
+                    }
                 }
             }
             return nullptr;

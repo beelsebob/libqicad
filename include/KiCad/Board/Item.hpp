@@ -24,31 +24,31 @@ namespace kicad::board {
     /// The alternatives of Item, in the same order: each value is the index of
     /// its alternative.
     enum class ItemType : std::size_t {
-        footprintInstance,
-        graphic,
-        text,
-        textBox,
-        table,
-        image,
-        dimension,
-        target,
-        generated,
-        segment,
-        trackArc,
-        via,
-        zone,
-        group,
-        referencePoint,
-        barcode,
-        constraint,
-        grid,
-        drillChart,
-        drillMap,
-        comment,
-        unrecognized,
+        FootprintInstance,
+        Graphic,
+        Text,
+        TextBox,
+        Table,
+        Image,
+        Dimension,
+        Target,
+        Generated,
+        Segment,
+        TrackArc,
+        Via,
+        Zone,
+        Group,
+        ReferencePoint,
+        Barcode,
+        Constraint,
+        Grid,
+        DrillChart,
+        DrillMap,
+        Comment,
+        Unrecognized,
     };
 
-    static_assert(static_cast<std::size_t>(ItemType::unrecognized) + 1 == std::variant_size_v<Item>, "ItemType must name every alternative of Item");
+    static_assert(static_cast<std::size_t>(ItemType::Unrecognized) + 1 == std::variant_size_v<Item>, "ItemType must name every alternative of Item");
 
     /// The item type that `type` names (the type the alternative of Item
     /// points to).

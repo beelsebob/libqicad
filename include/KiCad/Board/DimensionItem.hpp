@@ -63,11 +63,11 @@ namespace kicad::board {
     /// `(dimension (type TYPE) (layer L) (uuid U) (pts (xy X Y)...) ...)`.  A
     /// dimension in the format before typed dimensions (a measured value as its
     /// first argument) is kept as an Unrecognized form.
-    struct DimensionItem {
+    struct DimensionItem : kicad::Item {
         DimensionType type = DimensionType::Aligned;
-        std::optional<bool> locked;
-        std::optional<std::string> layer;
-        std::optional<Uuid> uuid;
+        bool locked = false;
+        std::string layer;
+        std::optional<Uuid> uuid = std::nullopt;
         /// The measured points: start and end (aligned and orthogonal), centre
         /// and a point on the circle (radial, center), or the leader's points.
         std::vector<PathElement> points;
@@ -77,7 +77,13 @@ namespace kicad::board {
         std::optional<TextItem> text;             ///< `(gr_text ...)`
         std::optional<DimensionFormat> format;
         std::optional<DimensionStyle> style;
-        Extra extra;
+
+        /// The smallest axis-aligned box containing the measured points and,
+        /// when the dimension has one, its text.
+        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geometry::OrientedBox2d> orientedBoundingBox(const Environment& environment) const override;
+        /// Whether `point` lies in the bounding box.
+        [[nodiscard]] bool hitTest(const Environment& environment, const Point3d& point) const override;
 
         friend bool operator==(const DimensionItem&, const DimensionItem&) = default;
     };

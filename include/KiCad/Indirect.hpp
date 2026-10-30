@@ -148,6 +148,9 @@ namespace kicad {
         const Uuid* uuidOf(const E& element) {
             if constexpr (isIndirect<E>) {
                 return element ? element._operations->uuid(*element._value) : nullptr;
+            } else if constexpr (requires { element.uuid(); }) {
+                // A positioned item holds its UUID behind an accessor.
+                return element.uuid() ? &*element.uuid() : nullptr;
             } else if constexpr (requires { element.uuid; }) {
                 if constexpr (std::is_same_v<std::remove_cvref_t<decltype(element.uuid)>, Uuid>) {
                     return &element.uuid;

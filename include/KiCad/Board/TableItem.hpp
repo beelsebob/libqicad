@@ -8,13 +8,19 @@
 
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
-#include "KiCad/Item.hpp"
+#include "KiCad/PlacedItem.hpp"
 
 namespace kicad::board {
 
     /// `(table_cell TEXT (start X Y) (end X Y) ...)`: a text box in a table,
-    /// whose `text` is held as a TextBoxItem's.
-    struct TableCell : kicad::Item {
+    /// whose `text` is held as a TextBoxItem's: its start is the position, and
+    /// `end` and `points` stay in board coordinates.
+    struct TableCell : PlacedItem {
+    public:
+        explicit TableCell(const geometry::RigidTransform& position = {}, const std::string& layer = {})
+        : PlacedItem(position, layer)
+        {}
+
         kicad::Text text;
         /// Members of `(effects ...)` other than the typed ones.
         Extra effectsExtra;
@@ -22,19 +28,17 @@ namespace kicad::board {
         std::vector<PathElement> points;
         std::optional<Margins> margins;
         std::optional<CellSpan> span;
-        std::optional<std::string> layer;
-        std::optional<Uuid> uuid;
         /// `(knockout B)`, from board::versions::cellKnockout (refused by the
         /// written format).
         std::optional<bool> knockout;
-        Extra extra;
-
-        /// The smallest axis-aligned box containing the cell's frame, as for
-        /// TextBoxItem::boundingBox(), without a stroke (a cell has none).
-        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
-        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
 
         friend bool operator==(const TableCell&, const TableCell&) = default;
+
+    private:
+        /// The cell's frame, as for TextBoxItem, without a stroke (a cell has
+        /// none).
+        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 
     /// `(table (column_count N) (layer L) [(border ...)] [(separators ...)]
@@ -49,14 +53,15 @@ namespace kicad::board {
         std::vector<double> rowHeights;
         std::vector<TableCell> cells;
         std::optional<Uuid> uuid;
-        Extra extra;
 
         /// The smallest axis-aligned box containing every cell's frame, widened
         /// on every side by half the border stroke width unless the external
         /// border is turned off; the empty box at the origin for a table with
         /// no cells.
         [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
-        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
+        /// The bounding box, unturned.
+        [[nodiscard]] Result<geometry::OrientedBox2d> orientedBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool hitTest(const Environment& environment, const Point3d& point) const override;
 
         friend bool operator==(const TableItem&, const TableItem&) = default;
     };

@@ -5,52 +5,58 @@
 #include <optional>
 #include <string>
 
-#include "KiCad/Board/Pad.hpp"
+#include "KiCad/Board/PadItem.hpp"
 #include "KiCad/Board/Setup.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
-#include "KiCad/Item.hpp"
+#include "KiCad/Geometry/Arc.hpp"
+#include "KiCad/PlacedItem.hpp"
 #include "KiCad/Nets.hpp"
 
 namespace kicad::board {
 
-    /// `segment`: a straight track.
-    struct SegmentItem : kicad::Item {
-        Point2d start;
-        Point2d end;
-        std::optional<double> width;
-        std::optional<std::string> layer;
-        std::optional<NetName> net;
-        std::optional<Uuid> uuid;
-        std::optional<bool> locked;
-        Extra extra;
+    /// `segment`: a straight track.  Its start is its position, and `end` is
+    /// held relative to it.
+    struct SegmentItem : PlacedItem {
+    public:
+        explicit SegmentItem(const geometry::RigidTransform& position = {}, const std::string& layer = {})
+        : PlacedItem(position, layer)
+        {}
 
-        /// The smallest axis-aligned box containing the segment, widened on
-        /// every side by half the track width.
-        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
-        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
+        Vector2d end;
+        std::optional<double> width;
+        std::optional<NetName> net;
 
         friend bool operator==(const SegmentItem&, const SegmentItem&) = default;
+
+    private:
+        /// The smallest axis-aligned box containing the segment, widened on
+        /// every side by half the track width.
+        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 
-    /// `arc`: a routed arc (start, mid, end).
-    struct TrackArcItem : kicad::Item {
-        Point2d start;
-        Point2d mid;
-        Point2d end;
-        std::optional<double> width;
-        std::optional<std::string> layer;
-        std::optional<NetName> net;
-        std::optional<Uuid> uuid;
-        std::optional<bool> locked;
-        Extra extra;
+    /// `arc`: a routed arc, written as its start, mid and end points.  Its mid
+    /// point is its position, and `arc`, which passes through the local
+    /// origin, is held relative to it.
+    struct TrackArcItem : PlacedItem {
+    public:
+        explicit TrackArcItem(const geometry::RigidTransform& position = {}, const geometry::Arc2d& a = {}, const std::string& layer = {})
+        : PlacedItem(position, layer)
+        , arc(a)
+        {}
 
-        /// The smallest axis-aligned box containing the arc, widened on every
-        /// side by half the track width.
-        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
-        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
+        geometry::Arc2d arc;
+        std::optional<double> width;
+        std::optional<NetName> net;
 
         friend bool operator==(const TrackArcItem&, const TrackArcItem&) = default;
+
+    private:
+        /// The smallest axis-aligned box containing the arc, widened on every
+        /// side by half the track width.
+        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 
     enum class ViaType {
@@ -68,9 +74,13 @@ namespace kicad::board {
     };
 
     /// `(via [blind|buried|micro] MEMBER ...)`
-    struct ViaItem : kicad::Item {
+    struct ViaItem : public PositionedItem {
+    public:
+        explicit ViaItem(const geometry::RigidTransform& position = {})
+        : PositionedItem(position)
+        {}
+
         ViaType type = ViaType::Through;
-        Point2d at;
         std::optional<double> size;   ///< Diameter.
         std::optional<double> drill;  ///< Diameter.
         std::optional<ViaLayers> layers;
@@ -86,19 +96,16 @@ namespace kicad::board {
         std::optional<bool> filling;
         std::optional<bool> capping;
         std::optional<NetName> net;
-        std::optional<Uuid> uuid;
-        std::optional<bool> locked;
         std::optional<bool> free;
         std::optional<bool> removeUnusedLayers;
         std::optional<bool> keepEndLayers;
         std::optional<bool> startEndOnly;
-        Extra extra;  ///< Padstack, protection and other members.
-
-        /// The square around the via's diameter, centred on its position.
-        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
-        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
 
         friend bool operator==(const ViaItem&, const ViaItem&) = default;
+    private:
+        /// The square around the via's diameter, centred on its position.
+        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 
 }  // namespace kicad::board

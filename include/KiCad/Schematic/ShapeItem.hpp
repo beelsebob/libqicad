@@ -15,7 +15,7 @@
 #include "KiCad/Geometry/Ellipse.hpp"
 #include "KiCad/Geometry/EllipseArc.hpp"
 #include "KiCad/Geometry/RoundBox.hpp"
-#include "KiCad/Item.hpp"
+#include "KiCad/PositionedItem.hpp"
 
 namespace kicad::schematic {
 
@@ -50,8 +50,14 @@ namespace kicad::schematic {
     using GraphicShape = std::variant<geometry::BRep2d, geometry::Arc2d, geometry::Circle2d, geometry::Box2d, geometry::RoundBox2d, geometry::Bezier2d,
                                       geometry::Ellipse2d, geometry::EllipseArc2d>;
 
-    /// A graphic shape.
-    struct ShapeItem : kicad::Item {
+    /// A graphic shape.  Its coordinates are in its own frame, which a file
+    /// read places at the origin.
+    struct ShapeItem : kicad::PositionedItem {
+    public:
+        explicit ShapeItem(const geometry::RigidTransform& position = {})
+        : PositionedItem(position)
+        {}
+
         GraphicShape shape;
         /// `(SHAPE private ...)`: library-internal artwork (symbol libraries).
         bool isPrivate = false;
@@ -59,18 +65,16 @@ namespace kicad::schematic {
         std::optional<Fill> fill;
         std::optional<LineEnding> startShape;
         std::optional<LineEnding> endShape;
-        std::optional<Uuid> uuid;
-        std::optional<bool> locked;
         CustomProperties customProperties;
-        Extra extra;
 
+        friend bool operator==(const ShapeItem&, const ShapeItem&) = default;
+
+    private:
         /// The smallest axis-aligned box containing the shape, widened on every
         /// side by half the stroke width.  Arcs, curves, ellipses and elliptical
         /// arcs are bounded exactly.
-        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
-        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
-
-        friend bool operator==(const ShapeItem&, const ShapeItem&) = default;
+        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 
 }  // namespace kicad::schematic

@@ -25,7 +25,7 @@
 #include "KiCad/Board/GridItem.hpp"
 #include "KiCad/Board/ImageItem.hpp"
 #include "KiCad/Board/Model3D.hpp"
-#include "KiCad/Board/Pad.hpp"
+#include "KiCad/Board/PadItem.hpp"
 #include "KiCad/Board/ReferencePointItem.hpp"
 #include "KiCad/Board/Setup.hpp"
 #include "KiCad/Board/ShapeItem.hpp"
@@ -57,10 +57,10 @@ namespace kicad::detail::pcb {
 
             List referencePoint(const board::ReferencePointItem& p) {
                 List l("point");
-                l.add(pointForm("at", p.at));
+                l.add(pointForm("at", p.position().position));
                 optNumber(l, "size", p.size);
-                optString(l, "layer", p.layer);
-                uuid(l, p.uuid);
+                optString(l, "layer", p.layer());
+                uuid(l, p.uuid());
                 custom(l, p.customProperties);
                 extra(l, p.extra);
                 return l;
@@ -76,8 +76,8 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
-            void textAttributes(List& l, const board::TextAttributes& t) {
-                l.add(placement(t.text.placement));
+            void textAttributes(List& l, const geometry::RigidTransform& position, const board::TextAttributes& t) {
+                l.add(placement(position));
                 optString(l, "layer", t.layer);
                 optBool(l, "hide", t.text.hidden);
                 optBool(l, "locked", t.locked);
@@ -139,12 +139,12 @@ namespace kicad::detail::pcb {
                 if (g.endShape) {
                     l.add(lineEnding("end_shape", *g.endShape));
                 }
-                optBool(l, "locked", g.locked);
-                optString(l, "layer", g.layer);
+                optBool(l, "locked", g.locked());
+                optString(l, "layer", g.layer());
                 if (g.net) {
                     l.add(net(*g.net));
                 }
-                uuid(l, g.uuid);
+                uuid(l, g.uuid());
                 extra(l, g.extra);
                 return l;
             }
@@ -215,16 +215,14 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
-            List pad(const board::Pad& p) {
+            List pad(const board::PadItem& p) {
                 static constexpr std::array<std::string_view, 4> types = {"thru_hole", "smd", "connect", "np_thru_hole"};
                 static constexpr std::array<std::string_view, 6> shapes = {"circle", "rect", "oval", "trapezoid", "roundrect", "custom"};
                 List l("pad");
                 l.string(p.number);
                 l.symbol(pick(types, p.type));
                 l.symbol(pick(shapes, p.shape));
-                if (p.at) {
-                    l.add(placement(*p.at));
-                }
+                l.add(placement(p.position()));
                 if (p.size) {
                     List s("size");
                     num(s, p.size->x());
@@ -257,8 +255,8 @@ namespace kicad::detail::pcb {
                 if (p.net) {
                     l.add(net(*p.net));
                 }
-                optString(l, "pinfunction", p.pinfunction);
-                optString(l, "pintype", p.pintype);
+                optString(l, "pinfunction", p.pinFunction);
+                optString(l, "pintype", p.pinType);
                 optPoint(l, "rect_delta", p.rectangleDelta);
                 optNumber(l, "die_length", p.dieLength);
                 optNumber(l, "die_delay", p.dieDelay);
@@ -295,7 +293,7 @@ namespace kicad::detail::pcb {
                 };
                 machining("front_post_machining", p.frontPostMachining);
                 machining("back_post_machining", p.backPostMachining);
-                optBool(l, "locked", p.locked);
+                optBool(l, "locked", p.locked());
                 if (p.property) {
                     static constexpr std::array<std::string_view, 8> properties = {"pad_prop_bga",        "pad_prop_fiducial_glob", "pad_prop_fiducial_loc",
                                                                                    "pad_prop_testpoint",  "pad_prop_heatsink",      "pad_prop_castellated",
@@ -315,7 +313,7 @@ namespace kicad::detail::pcb {
                 if (p.padstack) {
                     l.add(padstack(*p.padstack));
                 }
-                uuid(l, p.uuid);
+                uuid(l, p.uuid());
                 extra(l, p.extra);
                 return l;
             }
@@ -332,7 +330,7 @@ namespace kicad::detail::pcb {
                         l.add(stringsForm("layers", z.layers));
                     }
                 }
-                uuid(l, z.uuid);
+                uuid(l, z.uuid());
                 if (!z.name.empty()) {
                     l.add(stringForm("name", z.name));
                 }
@@ -384,7 +382,7 @@ namespace kicad::detail::pcb {
                     extra(f, z.fill->extra);
                     l.add(std::move(f));
                 }
-                optBool(l, "locked", z.locked);
+                optBool(l, "locked", z.locked());
                 for (const auto& polygon : z.polygons) {
                     List pl("polygon");
                     pl.add(points(shapePath(polygon.shape)));
@@ -410,28 +408,40 @@ namespace kicad::detail::pcb {
             template <class T>
             void trackTail(List& l, const T& t) {
                 optNumber(l, "width", t.width);
-                optBool(l, "locked", t.locked);
-                optString(l, "layer", t.layer);
+                optBool(l, "locked", t.locked());
+                optString(l, "layer", t.layer());
                 if (t.net) {
                     l.add(net(*t.net));
                 }
-                uuid(l, t.uuid);
+                uuid(l, t.uuid());
                 extra(l, t.extra);
+            }
+
+            /// A point computed from a position and a relative or curved member,
+            /// in board coordinates, rounded to the nanometre (the board
+            /// format's resolution) so that a point read is written back as it
+            /// was, not with the rounding error of the computation.
+            static Point2d placed(const geometry::RigidTransform& position, const Point2d& local) {
+                const Point2d p = transformPoint(position.matrix(), local);
+                const auto nanometres = [](double v) { return std::round(v * 1e6) / 1e6; };
+                return Point2d{nanometres(p.x()), nanometres(p.y())};
             }
 
             List segment(const board::SegmentItem& s) {
                 List l("segment");
-                l.add(pointForm("start", s.start));
-                l.add(pointForm("end", s.end));
+                l.add(pointForm("start", s.position().position));
+                l.add(pointForm("end", placed(s.position(), s.end)));
                 trackTail(l, s);
                 return l;
             }
 
+            /// The mid point is written as the arc's position, which the arc
+            /// passes through.
             List trackArc(const board::TrackArcItem& a) {
                 List l("arc");
-                l.add(pointForm("start", a.start));
-                l.add(pointForm("mid", a.mid));
-                l.add(pointForm("end", a.end));
+                l.add(pointForm("start", placed(a.position(), a.arc.startPoint())));
+                l.add(pointForm("mid", a.position().position));
+                l.add(pointForm("end", placed(a.position(), a.arc.endPoint())));
                 trackTail(l, a);
                 return l;
             }
@@ -459,7 +469,7 @@ namespace kicad::detail::pcb {
                 if (auto type = pick(types, v.type); !type.empty()) {
                     l.symbol(std::move(type));  // through vias have no type atom
                 }
-                l.add(pointForm("at", v.at));
+                l.add(pointForm("at", v.position().position));
                 optNumber(l, "size", v.size);
                 optNumber(l, "drill", v.drill);
                 layerSpanDrill(l, "backdrill", v.backdrill);
@@ -482,11 +492,11 @@ namespace kicad::detail::pcb {
                 optBool(l, "remove_unused_layers", v.removeUnusedLayers);
                 optBool(l, "keep_end_layers", v.keepEndLayers);
                 optBool(l, "start_end_only", v.startEndOnly);
-                optBool(l, "locked", v.locked);
+                optBool(l, "locked", v.locked());
                 if (v.net) {
                     l.add(net(*v.net));
                 }
-                uuid(l, v.uuid);
+                uuid(l, v.uuid());
                 extra(l, v.extra);
                 return l;
             }
@@ -501,27 +511,24 @@ namespace kicad::detail::pcb {
                 // Text boxes kept in the legacy frame of the placement they were read
                 // with stay valid only under that same placement.
                 const bool keptFrame = instance.unresolvedFrame.has_value();
-                if (keptFrame && instance.transform != instance.unresolvedFrame) {
+                if (keptFrame && instance.transform() != instance.unresolvedFrame) {
                     fail(ErrorCode::ConversionRefused, what +
                                                            " holds text boxes in the legacy frame of the placement it was read with, so it cannot be "
                                                            "written with a different placement");
                     return instance;
                 }
-                if (!instance.transform) {
-                    return instance;
-                }
-                const board::FootprintTransform t = *instance.transform;
+                const geometry::SimilarityTransform t = instance.transform();
                 if (t.scale != Point2d{1.0, 1.0}) {
                     fail(ErrorCode::ConversionRefused, what + " has a non-unit transform scale, which (at X Y [ANGLE]) placement cannot express");
                     return instance;
                 }
-                const bool rotated = t.rotate != Angled::degrees(0.0);
-                if (t.translate == Point2d{} && !rotated) {
+                const bool rotated = t.angle != Angled::degrees(0.0);
+                if (t.position == Point2d{} && !rotated) {
                     return instance;  // the frames coincide
                 }
                 const auto boardPoint = [&t](const Point2d& p) {
-                    const Point2d turned = rotate(p, Point2d{}, t.rotate);
-                    return Point2d{turned.x() + t.translate.x(), turned.y() + t.translate.y()};
+                    const Point2d turned = rotate(p, Point2d{}, t.angle);
+                    return Point2d{turned.x() + t.position.x(), turned.y() + t.position.y()};
                 };
                 const auto toBoard = [&](geometry::BRep2d& shape) {
                     for (auto& loop : shape.loops) {
@@ -536,17 +543,16 @@ namespace kicad::detail::pcb {
                         loop = detail::pathLoop(points);
                     }
                 };
-                const auto absolute = [&](board::TextAttributes& a) {
+                const auto absolute = [&](geometry::RigidTransform& position) {
                     if (rotated) {
-                        const Angled angle = a.text.placement.angle.value_or(Angled::degrees(0.0)) + t.rotate;
-                        a.text.placement.angle = angle == Angled::degrees(0.0) ? std::optional<Angled>{} : std::optional<Angled>{angle};
+                        position.angle = position.angle + t.angle;
                     }
                 };
                 for (auto& item : f.items) {
                     if (auto* text = kicad::getIf<board::FootprintText>(&item)) {
-                        absolute(text->attributes);
+                        absolute(text->position);
                     } else if (auto* property = kicad::getIf<board::FootprintProperty>(&item)) {
-                        absolute(property->attributes);
+                        absolute(property->position);
                     } else if (auto* zone = kicad::getIf<board::ZoneItem>(&item)) {
                         for (auto& polygon : zone->polygons) {
                             toBoard(polygon.shape);
@@ -555,8 +561,7 @@ namespace kicad::detail::pcb {
                             toBoard(polygon.shape);
                         }
                     } else if (auto* point = kicad::getIf<board::ReferencePointItem>(&item)) {
-                        const Point2d turned = rotate(point->at, Point2d{}, t.rotate);
-                        point->at = Point2d{turned.x() + t.translate.x(), turned.y() + t.translate.y()};
+                        point->setPosition(geometry::RigidTransform{boardPoint(point->position().position), point->position().angle});
                     } else if (kicad::holdsAlternative<board::TextBoxItem>(item) && !keptFrame) {
                         fail(ErrorCode::ConversionRefused, what + " contains (fp_text_box ...), whose frame under (at ...) placement is not specified");
                     }
@@ -580,14 +585,13 @@ namespace kicad::detail::pcb {
                     optInteger(l, "version", f.version);
                 }
                 generator(l, f.generator);
-                optString(l, "layer", instance.layer);
-                uuid(l, instance.uuid);
-                if (instance.transform) {
-                    const auto& t = *instance.transform;
-                    l.add(placement(
-                        geometry::RigidTransform{t.translate, t.rotate == Angled::degrees(0.0) ? std::optional<Angled>{} : std::optional<Angled>{t.rotate}}));
+                optString(l, "layer", instance.layer());
+                uuid(l, instance.uuid());
+                // A footprint file's definition has no placement of its own.
+                if (const geometry::RigidTransform& at = instance.position(); !standalone || at != geometry::RigidTransform{}) {
+                    l.add(placement(at));
                 }
-                optBool(l, "locked", instance.locked);
+                optBool(l, "locked", instance.locked());
                 optBool(l, "placed", instance.placed);
                 optString(l, "descr", f.description);
                 optString(l, "tags", f.tags);
@@ -659,7 +663,7 @@ namespace kicad::detail::pcb {
                                 List p("property");
                                 p.string(v.name);
                                 p.string(v.attributes.text.text);
-                                textAttributes(p, v.attributes);
+                                textAttributes(p, v.position, v.attributes);
                                 extra(p, v.extra);
                                 l.add(std::move(p));
                             } else if constexpr (std::is_same_v<T, board::FootprintText>) {
@@ -667,12 +671,12 @@ namespace kicad::detail::pcb {
                                 List t("fp_text");
                                 t.symbol(pick(roles, v.role));
                                 t.string(v.attributes.text.text);
-                                textAttributes(t, v.attributes);
+                                textAttributes(t, v.position, v.attributes);
                                 extra(t, v.extra);
                                 l.add(std::move(t));
                             } else if constexpr (std::is_same_v<T, board::ShapeItem>) {
                                 l.add(graphic(v, "fp_"));
-                            } else if constexpr (std::is_same_v<T, board::Pad>) {
+                            } else if constexpr (std::is_same_v<T, board::PadItem>) {
                                 l.add(pad(v));
                             } else if constexpr (std::is_same_v<T, board::ZoneItem>) {
                                 l.add(zone(v));
@@ -809,10 +813,11 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
-            void layerWithKnockout(List& l, const std::optional<std::string>& layer, bool knockout) {
-                if (layer) {
+            /// Not written when there is no layer.
+            void layerWithKnockout(List& l, const std::string& layer, bool knockout) {
+                if (!layer.empty()) {
                     List ll("layer");
-                    ll.string(*layer);
+                    ll.string(layer);
                     if (knockout) {
                         ll.symbol("knockout");
                     }
@@ -823,10 +828,10 @@ namespace kicad::detail::pcb {
             List boardText(const board::TextItem& t) {
                 List l("gr_text");
                 l.string(t.text.text);
-                l.add(placement(t.text.placement));
-                layerWithKnockout(l, t.layer, t.knockout);
-                uuid(l, t.uuid);
-                optBool(l, "locked", t.locked);
+                l.add(placement(t.position()));
+                layerWithKnockout(l, t.layer(), t.knockout);
+                uuid(l, t.uuid());
+                optBool(l, "locked", t.locked());
                 optEffects(l, t.text, t.effectsExtra, /*schematic=*/false);
                 extra(l, t.extra);
                 return l;
@@ -837,13 +842,15 @@ namespace kicad::detail::pcb {
             template <class T>
             void boxGeometry(List& l, const T& b) {
                 if (b.points.empty()) {
-                    l.add(pointForm("start", b.text.placement.position));
+                    l.add(pointForm("start", b.position().position));
                 }
                 optPoint(l, "end", b.end);
                 if (!b.points.empty()) {
                     l.add(points(b.points));
                 }
-                optAngle(l, "angle", b.text.placement.angle);
+                if (b.position().angle != Angled::degrees(0.0)) {
+                    l.add(numberForm("angle", b.position().angle.degrees()));
+                }
                 if (b.margins) {
                     l.add(margins(*b.margins));
                 }
@@ -853,9 +860,9 @@ namespace kicad::detail::pcb {
                 List l(std::string(prefix) + "text_box");
                 l.string(b.text.text);
                 boxGeometry(l, b);
-                layerWithKnockout(l, b.layer, b.knockout);
-                uuid(l, b.uuid);
-                optBool(l, "locked", b.locked);
+                layerWithKnockout(l, b.layer(), b.knockout);
+                uuid(l, b.uuid());
+                optBool(l, "locked", b.locked());
                 optEffects(l, b.text, b.effectsExtra, /*schematic=*/false);
                 optBool(l, "border", b.border);
                 if (b.stroke) {
@@ -902,8 +909,8 @@ namespace kicad::detail::pcb {
                     if (cell.span) {
                         c.add(span(*cell.span));
                     }
-                    optString(c, "layer", cell.layer);
-                    uuid(c, cell.uuid);
+                    optString(c, "layer", cell.layer());
+                    uuid(c, cell.uuid());
                     optEffects(c, cell.text, cell.effectsExtra, /*schematic=*/false);
                     optBool(c, "knockout", cell.knockout);
                     extra(c, cell.extra);
@@ -916,10 +923,10 @@ namespace kicad::detail::pcb {
 
             List image(const board::ImageItem& img) {
                 List l("image");
-                optPoint(l, "at", img.at);
-                optString(l, "layer", img.layer);
+                l.add(pointForm("at", img.position().position));
+                optString(l, "layer", img.layer());
                 optNumber(l, "scale", img.scale);
-                optBool(l, "locked", img.locked);
+                optBool(l, "locked", img.locked());
                 if (!img.data.empty()) {
                     List data("data");
                     if (img.dataDelimited) {
@@ -933,7 +940,7 @@ namespace kicad::detail::pcb {
                     }
                     l.add(std::move(data));
                 }
-                uuid(l, img.uuid);
+                uuid(l, img.uuid());
                 custom(l, img.customProperties);
                 extra(l, img.extra);
                 return l;
@@ -993,12 +1000,12 @@ namespace kicad::detail::pcb {
                 static constexpr std::array<std::string_view, 2> shapes = {"plus", "x"};
                 List l("target");
                 l.symbol(pick(shapes, t.shape));
-                optPoint(l, "at", t.at);
+                l.add(pointForm("at", t.position().position));
                 optNumber(l, "size", t.size);
                 optNumber(l, "width", t.width);
-                optString(l, "layer", t.layer);
-                optBool(l, "locked", t.locked);
-                uuid(l, t.uuid);
+                optString(l, "layer", t.layer());
+                optBool(l, "locked", t.locked());
+                uuid(l, t.uuid());
                 extra(l, t.extra);
                 return l;
             }
@@ -1007,24 +1014,21 @@ namespace kicad::detail::pcb {
                 static constexpr std::array<std::string_view, 5> types = {"code39", "code128", "datamatrix", "qr", "microqr"};
                 static constexpr std::array<std::string_view, 4> levels = {"L", "M", "Q", "H"};
                 List l("barcode");
-                optBool(l, "locked", b.locked);
-                if (b.at) {
-                    l.add(placement(*b.at));
-                }
-                optString(l, "layer", b.layer);
-                optVector(l, "size", b.size);
+                optBool(l, "locked", b.locked());
+                l.add(placement(b.position()));
+                optString(l, "layer", b.layer());
+                l.add(pointForm("size", b.size));
                 optString(l, "text", b.text);
                 optNumber(l, "text_height", b.textHeight);
-                if (b.type) {
-                    l.add(List("type").symbol(pick(types, *b.type)));
-                }
-                if (b.eccLevel) {
-                    l.add(List("ecc_level").symbol(pick(levels, *b.eccLevel)));
+                l.add(List("type").symbol(pick(types, b.type)));
+                // Error correction is meaningful only for QR and Micro QR codes.
+                if (b.type == board::BarcodeType::Qr || b.type == board::BarcodeType::MicroQr) {
+                    l.add(List("ecc_level").symbol(pick(levels, b.eccLevel)));
                 }
                 optBool(l, "hide", b.hide);
                 optBool(l, "knockout", b.knockout);
                 optVector(l, "margins", b.margins);
-                uuid(l, b.uuid);
+                uuid(l, b.uuid());
                 custom(l, b.customProperties);
                 extra(l, b.extra);
                 return l;
@@ -1060,7 +1064,7 @@ namespace kicad::detail::pcb {
             List gridItem(const board::GridItem& g) {
                 List l("grid_item");
                 l.symbol(g.kind == board::GridKind::Cartesian ? "xy" : "polar");
-                optPoint(l, "at", g.at);
+                l.add(pointForm("at", g.position().position));
                 optVector(l, "extent", g.extent);
                 optVector(l, "spacing", g.spacing);
                 optAngle(l, "angle", g.angle);
@@ -1068,14 +1072,14 @@ namespace kicad::detail::pcb {
                 optInteger(l, "tick_interval", g.tickInterval);
                 if (g.affects) {
                     List a("affects");
-                    optBool(a, "cursor", g.affects->cursor);
-                    optBool(a, "routing", g.affects->routing);
-                    optBool(a, "placement", g.affects->placement);
+                    a.add(boolForm("cursor", g.affects->cursor));
+                    a.add(boolForm("routing", g.affects->routing));
+                    a.add(boolForm("placement", g.affects->placement));
                     extra(a, g.affects->extra);
                     l.add(std::move(a));
                 }
-                optBool(l, "locked", g.locked);
-                uuid(l, g.uuid);
+                optBool(l, "locked", g.locked());
+                uuid(l, g.uuid());
                 custom(l, g.customProperties);
                 extra(l, g.extra);
                 return l;
@@ -1083,23 +1087,23 @@ namespace kicad::detail::pcb {
 
             List drillMap(const board::DrillMapItem& d) {
                 List l("drill_map");
-                uuid(l, d.uuid);
-                optBool(l, "locked", d.locked);
-                optString(l, "layer", d.layer);
-                optPoint(l, "offset", d.offset);
+                uuid(l, d.uuid());
+                optBool(l, "locked", d.locked());
+                optString(l, "layer", d.layer());
+                l.add(pointForm("offset", d.position().position));
                 optNumber(l, "size", d.size);
-                if (d.span) {
+                {
                     List s("span");
-                    if (d.span->startLayer && d.span->endLayer) {
-                        s.string(*d.span->startLayer);
-                        s.string(*d.span->endLayer);
+                    if (d.span.startLayer && d.span.endLayer) {
+                        s.string(*d.span.startLayer);
+                        s.string(*d.span.endLayer);
                     } else {
                         s.symbol("all");
                     }
-                    if (d.span->backdrill) {
+                    if (d.span.backdrill) {
                         s.symbol("backdrill");
                     }
-                    if (d.span->npth) {
+                    if (d.span.npth) {
                         s.symbol("npth");
                     }
                     l.add(std::move(s));
@@ -1325,17 +1329,17 @@ namespace kicad::detail::pcb {
                 }
             };
             for (auto& item : f.items) {
-                if (auto* pad = kicad::getIf<board::Pad>(&item)) {
+                if (auto* pad = kicad::getIf<board::PadItem>(&item)) {
                     pad->net.reset();
-                    pad->pinfunction.reset();
-                    pad->pintype.reset();
-                    strip(pad->uuid);
+                    pad->pinFunction.reset();
+                    pad->pinType.reset();
+                    strip(pad->uuid());
                 } else if (auto* graphic = kicad::getIf<board::ShapeItem>(&item)) {
                     graphic->net.reset();
-                    strip(graphic->uuid);
+                    strip(graphic->uuid());
                 } else if (auto* zone = kicad::getIf<board::ZoneItem>(&item)) {
                     zone->net.reset();
-                    strip(zone->uuid);
+                    strip(zone->uuid());
                 } else if (auto* property = kicad::getIf<board::FootprintProperty>(&item)) {
                     strip(property->attributes.uuid);
                 } else if (auto* text = kicad::getIf<board::FootprintText>(&item)) {
@@ -1355,9 +1359,8 @@ namespace kicad::detail::pcb {
                                              "cannot contain one"});
         }
         // A footprint file holds the definition alone, always on the front.
-        board::FootprintInstanceItem file;
+        board::FootprintInstanceItem file(geometry::SimilarityTransform{}, "F.Cu");
         file.footprint = boardInstanceData ? footprint : withoutBoardInstanceData(footprint);
-        file.layer = "F.Cu";
         file.footprint.version = version;
         if (!file.footprint.generator) {
             file.footprint.generator = Generator::currentLibKiCadRw;

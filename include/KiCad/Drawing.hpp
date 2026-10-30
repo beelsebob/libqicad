@@ -138,9 +138,10 @@ namespace kicad {
         friend bool operator==(const Justification&, const Justification&) = default;
     };
 
-    /// Text drawn at a placement: the text with its font, justification,
-    /// visibility and link.  The owner says which of these its format can hold,
-    /// what an absent one means, and how the placement is measured.
+    /// Text with its font, justification, visibility and link, in its own
+    /// frame: its position at the origin, unturned.  The owner holds the
+    /// placement that sets the frame on the document, and says which of these
+    /// its format can hold and what an absent one means.
     ///
     /// In boards, footprints, schematics and symbol libraries the font,
     /// justification, visibility and link are the members of `(effects (font
@@ -152,34 +153,31 @@ namespace kicad {
     /// not typed (an `href` stays in `effectsExtra`).
     struct Text {
         std::string text;
-        geometry::RigidTransform placement;
         Font font;
         std::optional<Justification> justification;
         std::optional<bool> hidden;
         std::optional<std::string> hyperlink;
 
-        /// The box `text` fills as placed, in the coordinates of `placement`,
-        /// turned with it; its boundingBox() is the axis-aligned box around it.
+        /// The box `text` fills in its own frame; place it with
+        /// OrientedBox::transformed() and the owner's placement matrix.
         ///
         /// The text's size is measured with Font::measureText (which see for
         /// `fontPaths`, `useSystemFonts` and the errors), and a box of that
-        /// size is set against the placement's position by the justification
+        /// size is set against the origin by the justification
         /// (centred on each axis when absent): left-justified text starts at
-        /// the position and right-justified text ends there, top-justified text
+        /// the origin and right-justified text ends there, top-justified text
         /// hangs below it and bottom-justified text sits above it, since y grows
         /// downward.  A mirrored justification reflects the box across the
-        /// text's local y axis (through the position, before turning), then
-        /// the box is turned about the position by the placement's angle (see
-        /// geometry::RigidTransform).
+        /// text's local y axis.
         [[nodiscard]] Result<geometry::OrientedBox2d> measure(const std::vector<std::filesystem::path>& fontPaths = {}, bool useSystemFonts = true) const;
 
-        /// The outlines of `text`'s glyphs as placed, in the coordinates of
-        /// `placement`: one polygon per contour, in no particular order.
+        /// The outlines of `text`'s glyphs in its own frame: one polygon per
+        /// contour, in no particular order.
         ///
         /// The face is found and the text laid out as Font::measureText
         /// describes (which see for `fontPaths`, `useSystemFonts` and the
         /// errors; a glyph that has no outline also fails with
-        /// ErrorCode::RenderingFailed), and set against the placement as
+        /// ErrorCode::RenderingFailed), and set against the origin as
         /// measure() sets its box: the glyphs fill that box's height, and each
         /// line is set within its width by the horizontal justification.
         ///
@@ -193,10 +191,9 @@ namespace kicad {
         [[nodiscard]] Result<std::vector<geometry::Polygon2d>> polygons(const std::vector<std::filesystem::path>& fontPaths = {},
                                                                         bool useSystemFonts = true) const;
 
-        /// The outlines of `text`'s glyphs as placed, in the coordinates of
-        /// `placement`, as one shape: a loop per contour of every glyph, in
-        /// no particular order, laid out and placed as polygons() places
-        /// them and failing as it fails.
+        /// The outlines of `text`'s glyphs in its own frame, as one shape: a
+        /// loop per contour of every glyph, in no particular order, laid out
+        /// as polygons() lays them out and failing as it fails.
         ///
         /// The curves are kept exactly: a font's quadratic curves become the
         /// cubic Béziers they are, its cubic ones are kept as they are, and

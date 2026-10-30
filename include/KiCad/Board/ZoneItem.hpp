@@ -9,7 +9,7 @@
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
 #include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Item.hpp"
+#include "KiCad/PositionedItem.hpp"
 #include "KiCad/Nets.hpp"
 
 namespace kicad::board {
@@ -98,31 +98,33 @@ namespace kicad::board {
         friend bool operator==(const FilledPolygon&, const FilledPolygon&) = default;
     };
 
-    struct ZoneItem : kicad::Item {
+    struct ZoneItem : PositionedItem {
+    public:
+        explicit ZoneItem(const geometry::RigidTransform& transform = {})
+        : PositionedItem(transform)
+        {}
+        
         std::optional<NetName> net;
         /// Written as `(layer L)` when there is one layer, else `(layers ...)`.
         StringList layers;
         std::string name;  ///< Not written when empty.
-        std::optional<Uuid> uuid;
         std::optional<ZoneHatch> hatch;
         std::optional<std::int64_t> priority;
         std::optional<ZoneConnectPads> connectPads;
         std::optional<double> minThickness;
         std::optional<ZoneFill> fill;
         std::optional<ZoneKeepout> keepout;
-        std::optional<bool> locked;
         std::vector<ZonePolygon> polygons;
         /// Cached fill results.  Clear these when changing the outline.
         std::vector<FilledPolygon> filledPolygons;
-        Extra extra;  ///< e.g. `fill_segments` and other cache forms.
 
+        friend bool operator==(const ZoneItem&, const ZoneItem&) = default;
+    private:
         /// The smallest axis-aligned box containing every outline polygon (not
         /// the cached fill); the empty box at the origin for a zone with no
         /// outline points.
-        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
-        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
-
-        friend bool operator==(const ZoneItem&, const ZoneItem&) = default;
+        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 
 }  // namespace kicad::board

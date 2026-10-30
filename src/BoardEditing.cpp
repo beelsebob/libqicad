@@ -24,7 +24,7 @@
 #include "KiCad/Board/Items.hpp"
 #include "KiCad/Board/Layers.hpp"
 #include "KiCad/Board/Model3D.hpp"
-#include "KiCad/Board/Pad.hpp"
+#include "KiCad/Board/PadItem.hpp"
 #include "KiCad/Board/ReferencePointItem.hpp"
 #include "KiCad/Board/ShapeItem.hpp"
 #include "KiCad/Board/TableItem.hpp"
@@ -59,18 +59,34 @@ namespace kicad {
 
         /// A flip: a reflection of the plane, and the swap of the board's sides.
         struct Flip {
+            Axis axis;
             Matrix3x3d matrix;
             double axisDegrees = 90.0;
             /// Whether the axis is parallel to neither x nor y.
             bool oblique = false;
             std::int64_t innerLayers = 0;
 
-            Flip(const Axis& axis, std::int64_t innerLayers) : matrix(axis.reflection()), axisDegrees(axis.angle().degrees()), innerLayers(innerLayers) {
+            Flip(const Axis& axis, std::int64_t innerLayers)
+            : axis(axis), matrix(axis.reflection()), axisDegrees(axis.angle().degrees()), innerLayers(innerLayers) {
                 oblique = axis.direction.x() != 0.0 && axis.direction.y() != 0.0;
             }
 
             /// The same swap of sides, reflecting across `axis` instead.
-            [[nodiscard]] Flip across(const Axis& axis) const { return {axis, innerLayers}; }
+            [[nodiscard]] Flip across(const Axis& other) const { return {other, innerLayers}; }
+
+            /// This reflection as seen from `frame`'s own coordinates: reflecting
+            /// a frame's contents by it reflects them on the board by this one,
+            /// with the frame left where it is.
+            [[nodiscard]] Flip inFrame(const geometry::RigidTransform& frame) const {
+                const Vector2d direction = transformPoint(geometry::rotationMatrix(-frame.angle), axis.direction);
+                return across(Axis{transformPoint(frame.inverseMatrix(), axis.point), direction});
+            }
+
+            /// As inFrame(), for a frame whose origin moves to its reflection
+            /// (with its angle kept): the reflection of directions alone.
+            [[nodiscard]] Flip directionsInFrame(const geometry::RigidTransform& frame) const {
+                return across(Axis{Point2d{}, transformPoint(geometry::rotationMatrix(-frame.angle), axis.direction)});
+            }
 
             [[nodiscard]] Point2d point(const Point2d& p) const { return transformPoint(matrix, p); }
 
@@ -125,13 +141,32 @@ namespace kicad {
                 }
             }
 
+            /// A frame reflected, with its own x axis reversed (see
+            /// mirroredAngle()): its contents are then mirrored across their own
+            /// y axis.
+            template <class T>
+            [[nodiscard]] T position(T position) const {
+                position.position = point(position.position);
+                position.angle = mirroredAngle(position.angle);
+                return position;
+            }
+
+            /// A frame reflected, with its own y axis reversed: its contents are
+            /// then mirrored across their own x axis.
+            [[nodiscard]] geometry::RigidTransform reflected(geometry::RigidTransform position) const {
+                position.position = point(position.position);
+                position.angle = angle(position.angle);
+                return position;
+            }
+
+            /// A frame whose origin is reflected, and which keeps its angle.
+            [[nodiscard]] geometry::RigidTransform moved(geometry::RigidTransform position) const {
+                position.position = point(position.position);
+                return position;
+            }
+
             /// Text is mirrored, so its frame turns as one with x reversed.
             void text(Text& t) const {
-                t.placement.position = point(t.placement.position);
-                const Angled turned = mirroredAngle(t.placement.angle.value_or(Angled{}));
-                if (t.placement.angle || turned.degrees() != 0.0) {
-                    t.placement.angle = turned;
-                }
                 Justification justification = t.justification.value_or(Justification{});
                 justification.mirror = !justification.mirror;
                 t.justification = justification;
@@ -148,12 +183,13 @@ namespace kicad {
         template <class B>
         void flipBox(B& box, const Flip& flip) {
             if (flip.oblique && box.points.empty() && box.end) {
-                box.points = corners(box.text.placement.position, *box.end);
+                box.points = corners(box.position().position, *box.end);
             }
+            box.setPosition(flip.position(box.position()));
             flip.text(box.text);
             flip.point(box.end);
             flip.points(box.points);
-            flip.layer(box.layer);
+            box.layer() = flip.layer(box.layer());
         }
 
         /// `arc` reflected: its center moves and it sweeps the other way.
@@ -184,7 +220,9 @@ namespace kicad {
             }
         }
 
-        void flipItem(board::ShapeItem& g, const Flip& flip) {
+        /// The shape is reflected in its own frame, which stays where it is.
+        void flipItem(board::ShapeItem& g, const Flip& board) {
+            const Flip flip = board.inFrame(g.position());
             // A square-cornered rectangle stays axis-aligned only across a
             // horizontal or vertical axis; across any other it becomes a polygon.
             if (const auto* round = kicad::getIf<geometry::RoundBox2d>(&g.shape); round && flip.oblique && round->radius == 0.0) {
@@ -214,12 +252,13 @@ namespace kicad {
                     }
                 },
                 g.shape);
-            flip.layer(g.layer);
+            g.layer() = board.layer(g.layer());
         }
 
         void flipItem(board::TextItem& t, const Flip& flip) {
+            t.setPosition(flip.position(t.position()));
             flip.text(t.text);
-            flip.layer(t.layer);
+            t.layer() = flip.layer(t.layer());
         }
 
         void flipItem(board::TextBoxItem& t, const Flip& flip) {
@@ -234,8 +273,8 @@ namespace kicad {
         }
 
         void flipItem(board::ImageItem& i, const Flip& flip) {
-            flip.point(i.at);
-            flip.layer(i.layer);
+            i.setPosition(flip.moved(i.position()));
+            i.layer() = flip.layer(i.layer());
         }
 
         void flipItem(board::DimensionItem& d, const Flip& flip) {
@@ -246,50 +285,49 @@ namespace kicad {
             if (d.text) {
                 flipItem(*d.text, flip);
             }
-            flip.layer(d.layer);
+            d.layer = flip.layer(d.layer);
         }
 
         void flipItem(board::TargetItem& t, const Flip& flip) {
-            flip.point(t.at);
-            flip.layer(t.layer);
+            t.setPosition(flip.moved(t.position()));
+            t.layer() = flip.layer(t.layer());
         }
 
         void flipItem(board::GeneratedItem& g, const Flip& flip) {
-            flip.layer(g.layer);
+            g.layer = flip.layer(g.layer);
         }
 
         void flipItem(board::BarcodeItem& b, const Flip& flip) {
-            if (b.at) {
-                b.at->position = flip.point(b.at->position);
-                if (b.at->angle) {
-                    b.at->angle = flip.angle(*b.at->angle);
-                }
-            }
-            flip.layer(b.layer);
+            b.setPosition(flip.reflected(b.position()));
+            b.layer() = flip.layer(b.layer());
         }
 
         void flipItem(board::GridItem& g, const Flip& flip) {
-            flip.point(g.at);
+            g.setPosition(flip.moved(g.position()));
         }
 
         void flipItem(board::DrillMapItem& d, const Flip& flip) {
-            flip.layer(d.layer);
+            d.layer() = flip.layer(d.layer());
         }
 
+        /// The start moves; the end, relative to it, turns with the reflection.
         void flipItem(board::SegmentItem& s, const Flip& flip) {
-            s.start = flip.point(s.start);
-            s.end = flip.point(s.end);
-            flip.layer(s.layer);
+            s.end = flip.directionsInFrame(s.position()).point(s.end);
+            s.setPosition(flip.moved(s.position()));
+            s.layer() = flip.layer(s.layer());
         }
 
+        /// The mid point moves; the arc, relative to it, is reflected about it.
         void flipItem(board::TrackArcItem& a, const Flip& flip) {
-            a.start = flip.point(a.start);
-            a.mid = flip.point(a.mid);
-            a.end = flip.point(a.end);
-            flip.layer(a.layer);
+            a.arc = flipped(a.arc, flip.directionsInFrame(a.position()));
+            a.setPosition(flip.moved(a.position()));
+            a.layer() = flip.layer(a.layer());
         }
 
-        void flipItem(board::ZoneItem& z, const Flip& flip) {
+        /// The outlines are reflected in the zone's own frame, which stays
+        /// where it is.
+        void flipItem(board::ZoneItem& z, const Flip& board) {
+            const Flip flip = board.inFrame(z.position());
             flip.layers(z.layers);
             for (auto& polygon : z.polygons) {
                 flipShape(polygon.shape, flip);
@@ -303,8 +341,8 @@ namespace kicad {
         }
 
         void flipItem(board::ReferencePointItem& r, const Flip& flip) {
-            r.at = flip.point(r.at);
-            flip.layer(r.layer);
+            r.setPosition(flip.moved(r.position()));
+            r.layer() = flip.layer(r.layer());
         }
 
         void flipItem(board::TextAttributes& t, const Flip& flip) {
@@ -313,10 +351,12 @@ namespace kicad {
         }
 
         void flipItem(board::FootprintText& t, const Flip& flip) {
+            t.position = flip.position(t.position);
             flipItem(t.attributes, flip);
         }
 
         void flipItem(board::FootprintProperty& p, const Flip& flip) {
+            p.position = flip.position(p.position);
             flipItem(p.attributes, flip);
         }
 
@@ -354,7 +394,7 @@ namespace kicad {
 
         /// The span's ends swap too, so it still runs from front to back.
         void flipItem(board::ViaItem& v, const Flip& flip) {
-            v.at = flip.point(v.at);
+            v.setPosition(flip.moved(v.position()));
             if (v.layers) {
                 v.layers = board::ViaLayers{flip.layer(v.layers->end), flip.layer(v.layers->start)};
             }
@@ -369,15 +409,9 @@ namespace kicad {
 
         /// The pad's own shape is mirrored across its x axis, which reflecting
         /// its frame leaves it with.
-        void flipItem(board::Pad& p, const Flip& flip) {
+        void flipItem(board::PadItem& p, const Flip& flip) {
             const Flip local = flip.across(Axis::X);
-            if (p.at) {
-                p.at->position = flip.point(p.at->position);
-                const Angled turned = flip.angle(p.at->angle.value_or(Angled{}));
-                if (p.at->angle || turned.degrees() != 0.0) {
-                    p.at->angle = turned;
-                }
-            }
+            p.setPosition(flip.reflected(p.position()));
             if (p.drill) {
                 local.point(p.drill->offset);
             }
@@ -406,21 +440,12 @@ namespace kicad {
             }
         }
 
-        /// The frame is reflected and its x axis reversed, so the children are
-        /// mirrored across their own y axis.
-        void flipFrame(board::FootprintTransform& frame, const Flip& flip) {
-            frame.translate = flip.point(frame.translate);
-            frame.rotate = flip.mirroredAngle(frame.rotate);
-        }
-
         void flipItem(board::FootprintInstanceItem& f, const Flip& flip) {
-            board::FootprintTransform frame = f.transform.value_or(board::FootprintTransform{});
-            flipFrame(frame, flip);
-            f.transform = frame;
+            f.setPosition(flip.position(f.position()));
             if (f.unresolvedFrame) {
-                flipFrame(*f.unresolvedFrame, flip);
+                f.unresolvedFrame = flip.position(*f.unresolvedFrame);
             }
-            flip.layer(f.layer);
+            f.layer() = flip.layer(f.layer());
             flip.layers(f.footprint.privateLayers);
             const Flip local = flip.across(Axis::Y);
             for (auto& child : f.footprint.items) {
@@ -467,11 +492,9 @@ namespace kicad {
     }  // namespace
 
     const board::FootprintInstanceItem& Mutable<Board>::placeFootprint(const Footprint& footprint, geometry::RigidTransform position) {
-        board::FootprintInstanceItem placed;
+        board::FootprintInstanceItem placed(geometry::SimilarityTransform(position.position, position.angle, Point2d{1.0, 1.0}), "F.Cu");
         placed.footprint = footprint.content();
-        placed.layer = "F.Cu";
-        placed.uuid = newUuid();
-        placed.transform = board::FootprintTransform{position.position, position.angle.value_or(Angled::degrees(0)), Point2d{1.0, 1.0}};
+        placed.uuid() = newUuid();
         return kicad::get<board::FootprintInstanceItem>(element(&board::Content::items, addItem(std::move(placed))));
     }
 

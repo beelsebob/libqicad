@@ -97,7 +97,7 @@ TEST_CASE("geometry: circles") {
     const Circle2d placed = c.transformed(kicad::geometry::RigidTransform{{10, 0}, Angled::degrees(90)});
     CHECK(near(placed.center, Vector2d{8, 1}));
     CHECK(placed.radius == 3);
-    const Circle2d unturned = c.transformed(kicad::geometry::RigidTransform{{10, 0}, std::nullopt});
+    const Circle2d unturned = c.transformed(kicad::geometry::RigidTransform{{10, 0}});
     CHECK(near(unturned.center, Vector2d{11, 2}));
     const Ellipse2d stretched = c.transformed(scaleMatrix(Vector2d{1, 3}));
     CHECK(near(stretched.radii, Vector2d{9, 3}));

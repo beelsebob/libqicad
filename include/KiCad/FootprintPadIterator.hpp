@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "KiCad/Board/Footprint.hpp"
-#include "KiCad/Board/Pad.hpp"
+#include "KiCad/Board/PadItem.hpp"
 #include "KiCad/Indirect.hpp"
 
 namespace kicad {
@@ -27,10 +27,10 @@ namespace kicad {
     class FootprintPadIterator {
     public:
         using iterator_category = std::forward_iterator_tag;
-        using value_type = board::Pad;
+        using value_type = board::PadItem;
         using difference_type = std::ptrdiff_t;
-        using pointer = const board::Pad*;
-        using reference = const board::Pad&;
+        using pointer = const board::PadItem*;
+        using reference = const board::PadItem&;
 
         /// An end iterator, equal to any iterator that has passed the last pad.
         FootprintPadIterator() = default;
@@ -48,7 +48,7 @@ namespace kicad {
         explicit FootprintPadIterator(const Items& items) : FootprintPadIterator(&items, items.size(), &_footprintAmong<Items>) {}
 
         /// The pad the iterator is at.
-        [[nodiscard]] reference operator*() const { return *kicad::getIf<board::Pad>(&(*_items)[_item]); }
+        [[nodiscard]] reference operator*() const { return *kicad::getIf<board::PadItem>(&(*_items)[_item]); }
 
         [[nodiscard]] pointer operator->() const { return &**this; }
 
@@ -111,7 +111,7 @@ namespace kicad {
             while (!_atEnd()) {
                 if (_items) {
                     for (; _item < _items->size(); ++_item) {
-                        if (kicad::holdsAlternative<board::Pad>((*_items)[_item])) {
+                        if (kicad::holdsAlternative<board::PadItem>((*_items)[_item])) {
                             return;
                         }
                     }

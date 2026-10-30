@@ -18,11 +18,11 @@ namespace kicad::board {
     /// `via_stack` belong to later milestones and are refused by the written
     /// format.
     struct GeneratedItem {
-        std::optional<Uuid> uuid;
+        std::optional<Uuid> uuid = std::nullopt;
         std::string type;
         std::optional<std::string> name;
-        std::optional<std::string> layer;
-        std::optional<bool> locked;
+        std::string layer;
+        bool locked = false;
         UuidList members;
         Extra extra;
 

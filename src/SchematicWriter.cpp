@@ -63,19 +63,19 @@ namespace kicad::detail::sch {
 
             /// Labels, symbols and library pins must be written with a cardinal angle.
             void requireCardinal(const geometry::RigidTransform& at, std::string_view what) {
-                const Angled a = at.angle.value_or(Angled::degrees(0.0));
+                const Angled a = at.angle;
                 if (!a.isCardinal()) {
                     _violations.push_back(Error{
                         ErrorCode::InvalidValue, std::string(what) + ": angle " + sexpr::formatNumber(a.degrees()) + " must be written as 0, 90, 180 or 270"});
                 }
             }
 
-            /// `(at X Y ANGLE)`, the angle written in `unit` (zero when absent).
+            /// `(at X Y ANGLE)`, the angle written in `unit`.
             List atWithAngle(const geometry::RigidTransform& p, AngleUnit unit = AngleUnit::Degrees) {
                 List l("at");
                 num(l, p.position.x());
                 num(l, p.position.y());
-                num(l, p.angle ? p.angle->in(unit) : 0.0);
+                num(l, p.angle.in(unit));
                 return l;
             }
 
@@ -107,6 +107,9 @@ namespace kicad::detail::sch {
                 }
             }
 
+            /// A required boolean member: always written.
+            static List flag(std::string head, bool v) { return boolForm(std::move(head), v); }
+
             void optStroke(List& l, const std::optional<Stroke>& s) {
                 if (s) {
                     l.add(stroke(*s));
@@ -122,7 +125,7 @@ namespace kicad::detail::sch {
                 }
                 l.string(p.name);
                 l.string(p.text.text);
-                l.add(atWithAngle(p.text.placement));
+                l.add(atWithAngle(p.position));
                 optBool(l, "hide", p.hide);
                 optBool(l, "show_name", p.showName);
                 optBool(l, "do_not_autoplace", p.doNotAutoplace);
@@ -197,8 +200,8 @@ namespace kicad::detail::sch {
                 if (g.endShape) {
                     l.add(lineEnding("end_shape", *g.endShape));
                 }
-                uuid(l, g.uuid);
-                optBool(l, "locked", g.locked);
+                uuid(l, g.uuid());
+                optBool(l, "locked", g.locked());
                 custom(l, g.customProperties);
                 extra(l, g.extra);
                 return l;
@@ -217,13 +220,13 @@ namespace kicad::detail::sch {
 
             List junction(const schematic::JunctionItem& j) {
                 List l("junction");
-                l.add(placement(j.at));
+                l.add(placement(j.position()));
                 optNumber(l, "diameter", j.diameter);
                 if (j.color) {
                     l.add(color(*j.color));
                 }
-                uuid(l, j.uuid);
-                optBool(l, "locked", j.locked);
+                uuid(l, j.uuid());
+                optBool(l, "locked", j.locked());
                 custom(l, j.customProperties);
                 extra(l, j.extra);
                 return l;
@@ -231,9 +234,9 @@ namespace kicad::detail::sch {
 
             List noConnect(const schematic::NoConnectItem& n) {
                 List l("no_connect");
-                l.add(placement(n.at));
-                uuid(l, n.uuid);
-                optBool(l, "locked", n.locked);
+                l.add(placement(n.position()));
+                uuid(l, n.uuid());
+                optBool(l, "locked", n.locked());
                 custom(l, n.customProperties);
                 extra(l, n.extra);
                 return l;
@@ -241,18 +244,19 @@ namespace kicad::detail::sch {
 
             List busEntry(const schematic::BusEntryItem& b) {
                 List l("bus_entry");
-                l.add(placement(b.at));
+                l.add(placement(b.position()));
                 optPoint(l, "size", b.size);
                 optStroke(l, b.stroke);
-                uuid(l, b.uuid);
-                optBool(l, "locked", b.locked);
+                uuid(l, b.uuid());
+                optBool(l, "locked", b.locked());
                 custom(l, b.customProperties);
                 extra(l, b.extra);
                 return l;
             }
 
             /// `library`: text in a library symbol, whose angle is written in tenths
-            /// of a degree.
+            /// of a degree.  `exclude_from_sim` is required of `text` on a sheet,
+            /// so always written there; elsewhere it is written when set.
             List text(const schematic::TextItem& t, bool library = false) {
                 static constexpr std::array<std::string_view, 5> heads = {"text", "label", "global_label", "hierarchical_label", "directive_label"};
                 List l(pick(heads, t.kind));
@@ -260,32 +264,45 @@ namespace kicad::detail::sch {
                     l.symbol("private");
                 }
                 l.string(t.text.text);
-                optBool(l, "exclude_from_sim", t.excludeFromSimulation);
+                if (!library && t.kind == schematic::TextKind::Text) {
+                    l.add(flag("exclude_from_sim", t.excludeFromSimulation));
+                } else {
+                    optBool(l, "exclude_from_sim", t.excludeFromSimulation);
+                }
                 optNumber(l, "length", t.length);
                 if (t.shape) {
                     List s("shape");
                     s.symbol(pick(labelShapes, *t.shape));
                     l.add(std::move(s));
                 }
-                l.add(atWithAngle(t.text.placement, library ? AngleUnit::TenthsOfDegree : AngleUnit::Degrees));
+                l.add(atWithAngle(t.position(), library ? AngleUnit::TenthsOfDegree : AngleUnit::Degrees));
                 if (t.kind != schematic::TextKind::Text) {
-                    requireCardinal(t.text.placement, "label \"" + t.text.text + "\"");
+                    requireCardinal(t.position(), "label \"" + t.text.text + "\"");
                 }
                 optBool(l, "fields_autoplaced", t.fieldsAutoplaced);
                 optEffects(l, t.text, t.effectsExtra);
-                uuid(l, t.uuid);
+                uuid(l, t.uuid());
                 properties(l, t.properties);
-                optBool(l, "locked", t.locked);
+                optBool(l, "locked", t.locked());
                 custom(l, t.customProperties);
                 extra(l, t.extra);
                 return l;
             }
 
+            /// `required`: a plain `exclude_from_sim` is always written.
             template <class T>
-            void boxHead(List& l, const T& b) {
+            void boxHead(List& l, const T& b, bool required = false) {
                 l.string(b.text.text);
-                optBool(l, "exclude_from_sim", b.excludeFromSimulation);
-                l.add(atWithAngle(b.text.placement));
+                if constexpr (std::is_same_v<std::remove_cvref_t<decltype(b.excludeFromSimulation)>, bool>) {
+                    if (required) {
+                        l.add(flag("exclude_from_sim", b.excludeFromSimulation));
+                    } else {
+                        optBool(l, "exclude_from_sim", b.excludeFromSimulation);
+                    }
+                } else {
+                    optBool(l, "exclude_from_sim", b.excludeFromSimulation);
+                }
+                l.add(atWithAngle(b.position()));
                 List size("size");
                 num(size, b.size.x());
                 num(size, b.size.y());
@@ -295,17 +312,19 @@ namespace kicad::detail::sch {
                 }
             }
 
-            List textBox(const schematic::TextBoxItem& b) {
+            /// `library`: a text box in a library symbol, which has no
+            /// `exclude_from_sim` unless it is set (on a sheet it is required).
+            List textBox(const schematic::TextBoxItem& b, bool library = false) {
                 List l("text_box");
                 if (b.isPrivate) {
                     l.symbol("private");
                 }
-                boxHead(l, b);
+                boxHead(l, b, !library);
                 optStroke(l, b.stroke);
                 optFill(l, b.fill);
                 optEffects(l, b.text, b.effectsExtra);
-                uuid(l, b.uuid);
-                optBool(l, "locked", b.locked);
+                uuid(l, b.uuid());
+                optBool(l, "locked", b.locked());
                 custom(l, b.customProperties);
                 extra(l, b.extra);
                 return l;
@@ -336,7 +355,7 @@ namespace kicad::detail::sch {
                     }
                     optFill(c, cell.fill);
                     optEffects(c, cell.text, cell.effectsExtra);
-                    uuid(c, cell.uuid);
+                    uuid(c, cell.uuid());
                     extra(c, cell.extra);
                     cells.add(std::move(c));
                 }
@@ -349,26 +368,33 @@ namespace kicad::detail::sch {
 
             List image(const schematic::ImageItem& img) {
                 List l("image");
-                l.add(atWithoutAngle(img.at));
+                l.add(atWithoutAngle(img.position()));
                 optNumber(l, "scale", img.scale);
-                uuid(l, img.uuid);
+                uuid(l, img.uuid());
                 List data("data");
                 for (const auto& chunk : img.data) {
                     data.symbol(chunk);
                 }
                 l.add(std::move(data));
-                optBool(l, "locked", img.locked);
+                optBool(l, "locked", img.locked());
                 custom(l, img.customProperties);
                 extra(l, img.extra);
                 return l;
             }
 
-            template <class T>
-            static void assemblyFlags(List& l, const T& t) {
-                optBool(l, "exclude_from_sim", t.excludeFromSimulation);
-                optBool(l, "in_bom", t.inBom);
-                optBool(l, "on_board", t.onBoard);
-                optBool(l, "dnp", t.dnp);
+            static void assemblyFlags(List& l, const schematic::RuleAreaItem& r) {
+                optBool(l, "exclude_from_sim", r.excludeFromSimulation);
+                optBool(l, "in_bom", r.inBom);
+                optBool(l, "on_board", r.onBoard);
+                optBool(l, "dnp", r.dnp);
+            }
+
+            /// Required on sheets: always written.
+            static void assemblyFlags(List& l, const schematic::SheetItem& s) {
+                l.add(flag("exclude_from_sim", s.excludeFromSimulation));
+                l.add(flag("in_bom", s.inBom));
+                l.add(flag("on_board", s.onBoard));
+                l.add(flag("dnp", s.doNotPopulate));
             }
 
             List ruleArea(const schematic::RuleAreaItem& r) {
@@ -462,8 +488,8 @@ namespace kicad::detail::sch {
                 List l("symbol");
                 optString(l, "lib_name", s.libraryName);
                 l.add(stringForm("lib_id", s.libraryId));
-                l.add(atWithAngle(s.at));
-                requireCardinal(s.at, "symbol \"" + s.libraryId + "\"");
+                l.add(atWithAngle(s.position()));
+                requireCardinal(s.position(), "symbol \"" + s.libraryId + "\"");
                 optInteger(l, "unit", s.unit);
                 optInteger(l, "body_style", s.bodyStyle);
                 if (s.mirror && (s.mirror->x || s.mirror->y)) {
@@ -476,13 +502,13 @@ namespace kicad::detail::sch {
                     }
                     l.add(std::move(m));
                 }
-                optBool(l, "exclude_from_sim", s.excludeFromSimulation);
-                optBool(l, "in_bom", s.inBom);
-                optBool(l, "on_board", s.onBoard);
-                optBool(l, "in_pos_files", s.inPositionFiles);
-                optBool(l, "dnp", s.dnp);
+                l.add(flag("exclude_from_sim", s.excludeFromSimulation));
+                l.add(flag("in_bom", s.inBom));
+                l.add(flag("on_board", s.onBoard));
+                l.add(flag("in_pos_files", s.inPositionFiles));
+                l.add(flag("dnp", s.doNotPopulate));
                 optBool(l, "fields_autoplaced", s.fieldsAutoplaced);
-                uuid(l, s.uuid);
+                uuid(l, s.uuid());
                 properties(l, s.properties);
                 for (const auto& pin : s.pins) {
                     List p("pin");
@@ -505,23 +531,23 @@ namespace kicad::detail::sch {
 
             List sheet(const schematic::SheetItem& s) {
                 List l("sheet");
-                l.add(atWithoutAngle(s.at));
+                l.add(atWithoutAngle(s.position()));
                 List size("size");
                 num(size, s.size.x());
                 num(size, s.size.y());
                 l.add(std::move(size));
                 assemblyFlags(l, s);
                 optBool(l, "fields_autoplaced", s.fieldsAutoplaced);
-                optStroke(l, s.stroke);
-                optFill(l, s.fill);
-                uuid(l, s.uuid);
+                l.add(stroke(s.stroke));
+                l.add(fill(s.fill));
+                uuid(l, s.uuid());
                 properties(l, s.properties);
                 for (const auto& pin : s.pins) {
                     List p("pin");
                     p.string(pin.text.text);
                     p.symbol(pick(labelShapes, pin.shape));
-                    p.add(atWithAngle(pin.text.placement));
-                    uuid(p, pin.uuid);
+                    p.add(atWithAngle(pin.position()));
+                    uuid(p, pin.uuid());
                     optEffects(p, pin.text, pin.effectsExtra);
                     extra(p, pin.extra);
                     l.add(std::move(p));
@@ -588,7 +614,7 @@ namespace kicad::detail::sch {
                         } else if constexpr (std::is_same_v<T, schematic::TextItem>) {
                             l.add(text(v, /*library=*/true));
                         } else if constexpr (std::is_same_v<T, schematic::TextBoxItem>) {
-                            l.add(textBox(v));
+                            l.add(textBox(v, /*library=*/true));
                         } else if constexpr (std::is_same_v<T, schematic::LibraryPin>) {
                             l.add(libraryPin(v));
                         } else {

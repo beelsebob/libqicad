@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "KiCad/Drawing.hpp"
+#include "KiCad/Geometry/RigidTransform.hpp"
 #include "TestFramework.hpp"
 
 using kicad::ErrorCode;
@@ -40,8 +41,34 @@ namespace {
         return font;
     }
 
-    Text testText(const std::string& text, double height) {
-        Text out;
+    /// Text in its own frame, as kicad::Text measures and outlines it, set on
+    /// the page by `placement` as an owner would place it.
+    struct PlacedText : Text {
+        kicad::geometry::RigidTransform placement;
+
+        [[nodiscard]] kicad::Result<kicad::geometry::OrientedBox2d> measure(const std::vector<std::filesystem::path>& fontPaths, bool useSystemFonts) const {
+            return Text::measure(fontPaths, useSystemFonts).transform([&](const auto& box) { return box.transformed(placement.matrix()); });
+        }
+
+        [[nodiscard]] kicad::Result<std::vector<Polygon2d>> polygons(const std::vector<std::filesystem::path>& fontPaths, bool useSystemFonts) const {
+            return Text::polygons(fontPaths, useSystemFonts).transform([&](std::vector<Polygon2d> out) {
+                for (auto& polygon : out) {
+                    polygon.transform(placement.matrix());
+                }
+                return out;
+            });
+        }
+
+        [[nodiscard]] kicad::Result<BRep2d> brep(const std::vector<std::filesystem::path>& fontPaths, bool useSystemFonts) const {
+            return Text::brep(fontPaths, useSystemFonts).transform([&](BRep2d shape) {
+                shape.transform(placement.matrix());
+                return shape;
+            });
+        }
+    };
+
+    PlacedText testText(const std::string& text, double height) {
+        PlacedText out;
         out.text = text;
         out.placement.position = {10.0, 20.0};
         out.font = testFont(height);

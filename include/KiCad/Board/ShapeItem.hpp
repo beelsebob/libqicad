@@ -17,14 +17,14 @@
 #include "KiCad/Geometry/EllipseArc.hpp"
 #include "KiCad/Geometry/Line.hpp"
 #include "KiCad/Geometry/RoundBox.hpp"
-#include "KiCad/Item.hpp"
+#include "KiCad/PlacedItem.hpp"
 #include "KiCad/Nets.hpp"
 
 namespace kicad::board {
 
     enum class FillType {
-        Yes,  ///< Solid (also the compatibility boolean `yes`).
-        No,   ///< None.
+        Solid,
+        None,
         Hatch,
         ReverseHatch,
         CrossHatch,
@@ -52,9 +52,13 @@ namespace kicad::board {
                                       geometry::Bezier2d, geometry::Ellipse2d, geometry::EllipseArc2d>;
 
     /// A graphic primitive.
-    struct ShapeItem : kicad::Item {
+    struct ShapeItem : PlacedItem {
+    public:
+        explicit ShapeItem(const geometry::RigidTransform& position = {}, const std::string& layer = {})
+        : PlacedItem(position, layer)
+        {}
+
         GraphicShape shape;
-        std::optional<std::string> layer;
         std::optional<Stroke> stroke;
         std::optional<Fill> fill;
         /// `start_shape`, `end_shape`: line endings, from board::versions::lineEndings
@@ -62,17 +66,15 @@ namespace kicad::board {
         std::optional<LineEnding> startShape;
         std::optional<LineEnding> endShape;
         std::optional<NetName> net;
-        std::optional<Uuid> uuid;
-        std::optional<bool> locked;
-        Extra extra;
 
+        friend bool operator==(const ShapeItem&, const ShapeItem&) = default;
+        
+    private:
         /// The smallest axis-aligned box containing the shape, widened on every
         /// side by half the stroke width.  Arcs, curves, ellipses and elliptical
         /// arcs are bounded exactly.
-        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
-        [[nodiscard]] bool hitTest(const Environment& environment, const Point2d& point) const override;
-
-        friend bool operator==(const ShapeItem&, const ShapeItem&) = default;
+        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 
 }  // namespace kicad::board

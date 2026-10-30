@@ -43,7 +43,7 @@
 #include "KiCad/Board/GridItem.hpp"
 #include "KiCad/Board/ImageItem.hpp"
 #include "KiCad/Board/Model3D.hpp"
-#include "KiCad/Board/Pad.hpp"
+#include "KiCad/Board/PadItem.hpp"
 #include "KiCad/Board/ReferencePointItem.hpp"
 #include "KiCad/Board/Setup.hpp"
 #include "KiCad/Board/ShapeItem.hpp"
@@ -184,7 +184,7 @@ namespace {
     }
 
     std::string fmt(const kicad::geometry::RigidTransform& p) {
-        return std::format("({}, {}){}", fmt(p.position.x()), fmt(p.position.y()), p.angle ? " rotated " + fmt(*p.angle) : "");
+        return std::format("({}, {}){}", fmt(p.position.x()), fmt(p.position.y()), p.angle != kicad::Angled::degrees(0.0) ? " rotated " + fmt(p.angle) : "");
     }
 
     std::string fmt(const kicad::Vector3d& v) {
@@ -299,6 +299,25 @@ namespace {
         void field(std::string_view label, const std::optional<T>& value, std::string_view unit = {}) {
             if (value) {
                 line(std::format("{}: {}{}{}", label, fmt(*value), unit.empty() ? "" : " ", unit));
+            }
+        }
+
+        /// A plain member, shown always; a flag only when set, and a string only
+        /// when not empty.
+        template <class T>
+        void field(std::string_view label, const T& value, std::string_view unit = {}) {
+            line(std::format("{}: {}{}{}", label, fmt(value), unit.empty() ? "" : " ", unit));
+        }
+
+        void field(std::string_view label, bool value) {
+            if (value) {
+                line(std::format("{}: {}", label, fmt(value)));
+            }
+        }
+
+        void field(std::string_view label, const std::string& value) {
+            if (!value.empty()) {
+                line(std::format("{}: {}", label, value));
             }
         }
 
@@ -1034,8 +1053,8 @@ namespace {
         showVerbatim(p, effectsExtra);
     }
 
-    void showTextAttributes(Printer& p, const kicad::board::TextAttributes& t) {
-        p.line("at: " + fmt(t.text.placement));
+    void showTextAttributes(Printer& p, const kicad::geometry::RigidTransform& position, const kicad::board::TextAttributes& t) {
+        p.line("at: " + fmt(position));
         p.field("layer", t.layer);
         p.field("hide", t.text.hidden);
         p.field("locked", t.locked);
@@ -1090,7 +1109,7 @@ namespace {
                     }
                 },
                 g.shape);
-            p.field("layer", g.layer);
+            p.field("layer", g.layer());
             p.field("net", g.net);
             showStroke(p, g.stroke);
             if (g.fill) {
@@ -1100,8 +1119,8 @@ namespace {
             }
             showLineEnding(p, "start_shape", g.startShape);
             showLineEnding(p, "end_shape", g.endShape);
-            p.field("locked", g.locked);
-            p.field("uuid", g.uuid);
+            p.field("locked", g.locked());
+            p.field("uuid", g.uuid());
             showVerbatim(p, g.extra);
         });
     }
@@ -1122,13 +1141,13 @@ namespace {
 
     void showBoardText(Printer& p, const kicad::board::TextItem& t) {
         p.section("Text " + fmt(t.text.text), [&] {
-            p.line("at: " + fmt(t.text.placement));
-            p.field("layer", t.layer);
+            p.line("at: " + fmt(t.position()));
+            p.field("layer", t.layer());
             if (t.knockout) {
                 p.line("knockout");
             }
-            p.field("locked", t.locked);
-            p.field("uuid", t.uuid);
+            p.field("locked", t.locked());
+            p.field("uuid", t.uuid());
             showEffects(p, t.text, t.effectsExtra, /*schematic=*/false);
             showVerbatim(p, t.extra);
         });
@@ -1137,13 +1156,15 @@ namespace {
     template <class T>
     void showBoxGeometry(Printer& p, const T& b) {
         if (b.points.empty()) {
-            p.line("start: " + fmt(b.text.placement.position));
+            p.line("start: " + fmt(b.position().position));
         }
         p.field("end", b.end);
         if (!b.points.empty()) {
             p.line("pts: " + fmt(b.points));
         }
-        p.field("angle", b.text.placement.angle);
+        if (b.position().angle != kicad::Angled::degrees(0.0)) {
+            p.field("angle", b.position().angle);
+        }
         p.field("margins", b.margins, "mm");
         showEffects(p, b.text, b.effectsExtra, /*schematic=*/false);
     }
@@ -1151,12 +1172,12 @@ namespace {
     void showPcbTextBox(Printer& p, const kicad::board::TextBoxItem& b) {
         p.section("Text box " + fmt(b.text.text), [&] {
             showBoxGeometry(p, b);
-            p.field("layer", b.layer);
+            p.field("layer", b.layer());
             if (b.knockout) {
                 p.line("knockout");
             }
-            p.field("locked", b.locked);
-            p.field("uuid", b.uuid);
+            p.field("locked", b.locked());
+            p.field("uuid", b.uuid());
             p.field("border", b.border);
             showStroke(p, b.stroke);
             showVerbatim(p, b.extra);
@@ -1180,7 +1201,7 @@ namespace {
                     if (cell.span) {
                         p.line(std::format("span: {} x {}", cell.span->columns, cell.span->rows));
                     }
-                    p.field("layer", cell.layer);
+                    p.field("layer", cell.layer());
                     p.field("knockout", cell.knockout);
                     showVerbatim(p, cell.extra);
                 });
@@ -1196,11 +1217,11 @@ namespace {
             chars += chunk.size();
         }
         p.section(std::format("Image ({} base64 characters)", chars), [&] {
-            p.field("at", img.at);
-            p.field("layer", img.layer);
+            p.field("at", img.position().position);
+            p.field("layer", img.layer());
             p.field("scale", img.scale);
-            p.field("locked", img.locked);
-            p.field("uuid", img.uuid);
+            p.field("locked", img.locked());
+            p.field("uuid", img.uuid());
             showCustom(p, img.customProperties);
             showVerbatim(p, img.extra);
         });
@@ -1254,12 +1275,12 @@ namespace {
 
     void showTarget(Printer& p, const kicad::board::TargetItem& t) {
         p.section(std::format("Target ({})", t.shape == kicad::board::TargetShape::Plus ? "plus" : "x"), [&] {
-            p.field("at", t.at);
+            p.field("at", t.position().position);
             p.field("size", t.size, "mm");
             p.field("width", t.width, "mm");
-            p.field("layer", t.layer);
-            p.field("locked", t.locked);
-            p.field("uuid", t.uuid);
+            p.field("layer", t.layer());
+            p.field("locked", t.locked());
+            p.field("uuid", t.uuid());
             showVerbatim(p, t.extra);
         });
     }
@@ -1273,19 +1294,17 @@ namespace {
     void showBarcode(Printer& p, const kicad::board::BarcodeItem& b) {
         static constexpr std::array<std::string_view, 5> types = {"code39", "code128", "datamatrix", "qr", "microqr"};
         static constexpr std::array<std::string_view, 4> levels = {"L", "M", "Q", "H"};
-        p.section(std::format("Barcode ({}) {}", b.type ? nameOf(types, *b.type) : std::string("?"), b.text ? fmt(*b.text) : std::string()), [&] {
-            p.field("at", b.at);
-            p.field("layer", b.layer);
+        p.section(std::format("Barcode ({}) {}", nameOf(types, b.type), b.text ? fmt(*b.text) : std::string()), [&] {
+            p.field("at", b.position());
+            p.field("layer", b.layer());
             showVector(p, "size", b.size);
             p.field("text_height", b.textHeight, "mm");
-            if (b.eccLevel) {
-                p.line("ecc_level: " + nameOf(levels, *b.eccLevel));
-            }
+            p.line("ecc_level: " + nameOf(levels, b.eccLevel));
             p.field("hide", b.hide);
             p.field("knockout", b.knockout);
             showVector(p, "margins", b.margins);
-            p.field("locked", b.locked);
-            p.field("uuid", b.uuid);
+            p.field("locked", b.locked());
+            p.field("uuid", b.uuid());
             showCustom(p, b.customProperties);
             showVerbatim(p, b.extra);
         });
@@ -1311,19 +1330,19 @@ namespace {
 
     void showGridItem(Printer& p, const kicad::board::GridItem& g) {
         p.section(std::format("Grid item ({})", g.kind == kicad::board::GridKind::Cartesian ? "xy" : "polar"), [&] {
-            p.field("at", g.at);
+            p.field("at", g.position().position);
             showVector(p, "extent", g.extent, "");
             showVector(p, "spacing", g.spacing, "");
             p.field("angle", g.angle);
             p.field("priority", g.priority);
             p.field("tick_interval", g.tickInterval);
             if (g.affects) {
-                p.field("affects cursor", g.affects->cursor);
-                p.field("affects routing", g.affects->routing);
-                p.field("affects placement", g.affects->placement);
+                p.line("affects cursor: " + fmt(g.affects->cursor));
+                p.line("affects routing: " + fmt(g.affects->routing));
+                p.line("affects placement: " + fmt(g.affects->placement));
             }
-            p.field("locked", g.locked);
-            p.field("uuid", g.uuid);
+            p.field("locked", g.locked());
+            p.field("uuid", g.uuid());
             showCustom(p, g.customProperties);
             showVerbatim(p, g.extra);
         });
@@ -1331,17 +1350,15 @@ namespace {
 
     void showDrillMap(Printer& p, const kicad::board::DrillMapItem& d) {
         p.section("Drill map", [&] {
-            p.field("layer", d.layer);
-            p.field("offset", d.offset);
+            p.field("layer", d.layer());
+            p.field("offset", d.position().position);
             p.field("size", d.size, "mm");
-            if (d.span) {
-                p.line(std::format("span: {}{}{}", d.span->startLayer ? *d.span->startLayer + " .. " + d.span->endLayer.value_or("") : std::string("all"),
-                                   d.span->backdrill ? " backdrill" : "", d.span->npth ? " npth" : ""));
-            }
+            p.line(std::format("span: {}{}{}", d.span.startLayer ? *d.span.startLayer + " .. " + d.span.endLayer.value_or("") : std::string("all"),
+                               d.span.backdrill ? " backdrill" : "", d.span.npth ? " npth" : ""));
             p.field("outline_slots", d.outlineSlots);
             p.field("guide_cross", d.guideCross);
-            p.field("locked", d.locked);
-            p.field("uuid", d.uuid);
+            p.field("locked", d.locked());
+            p.field("uuid", d.uuid());
             showVerbatim(p, d.extra);
         });
     }
@@ -1378,11 +1395,11 @@ namespace {
         });
     }
 
-    void showPad(Printer& p, const kicad::board::Pad& pad) {
+    void showPad(Printer& p, const kicad::board::PadItem& pad) {
         static constexpr std::array<std::string_view, 4> types = {"thru_hole", "smd", "connect", "np_thru_hole"};
         static constexpr std::array<std::string_view, 6> shapes = {"circle", "rect", "oval", "trapezoid", "roundrect", "custom"};
         p.section(std::format("Pad {} ({} {})", fmt(pad.number), nameOf(types, pad.type), nameOf(shapes, pad.shape)), [&] {
-            p.field("at", pad.at);
+            p.field("at", pad.position());
             if (pad.size) {
                 p.line(std::format("size: {} x {} mm", fmt(pad.size->x()), fmt(pad.size->y())));
             }
@@ -1397,8 +1414,8 @@ namespace {
             }
             p.field("layers", pad.layers);
             p.field("net", pad.net);
-            p.field("pinfunction", pad.pinfunction);
-            p.field("pintype", pad.pintype);
+            p.field("pinfunction", pad.pinFunction);
+            p.field("pintype", pad.pinType);
             p.field("roundrect_rratio", pad.roundrectRratio);
             p.field("chamfer_ratio", pad.chamferRatio);
             p.field("chamfer", pad.chamfer);
@@ -1439,8 +1456,8 @@ namespace {
             };
             machining("front_post_machining", pad.frontPostMachining);
             machining("back_post_machining", pad.backPostMachining);
-            p.field("locked", pad.locked);
-            p.field("uuid", pad.uuid);
+            p.field("locked", pad.locked());
+            p.field("uuid", pad.uuid());
             if (pad.property) {
                 static constexpr std::array<std::string_view, 8> properties = {"BGA",      "global fiducial", "local fiducial", "test point",
                                                                                "heatsink", "castellated",     "mechanical",     "press-fit"};
@@ -1492,7 +1509,7 @@ namespace {
         p.section(std::format("Zone {}", !z.name.empty() ? fmt(z.name) : "(unnamed)"), [&] {
             p.field("net", z.net);
             p.field("layers", z.layers);
-            p.field("uuid", z.uuid);
+            p.field("uuid", z.uuid());
             if (z.hatch) {
                 static constexpr std::array<std::string_view, 3> styles = {"none", "edge", "full"};
                 p.line(std::format("hatch: {} pitch {} mm", nameOf(styles, z.hatch->style), fmt(z.hatch->pitch)));
@@ -1517,7 +1534,7 @@ namespace {
                                    rule(z.keepout->pads), rule(z.keepout->copperpour), rule(z.keepout->footprints)));
                 showVerbatim(p, z.keepout->extra);
             }
-            p.field("locked", z.locked);
+            p.field("locked", z.locked());
             for (const auto& polygon : z.polygons) {
                 for (const auto& loop : polygon.shape.loops) {
                     p.line(std::format("outline ({} edges): {}", loop.edges.size(), fmt(loop.edges)));
@@ -1532,10 +1549,10 @@ namespace {
     }
 
     void showPoint(Printer& p, const kicad::board::ReferencePointItem& pt) {
-        p.section(std::format("Point at {}", fmt(pt.at)), [&] {
+        p.section(std::format("Point at {}", fmt(pt.position().position)), [&] {
             p.field("size", pt.size, "mm");
-            p.field("layer", pt.layer);
-            p.field("uuid", pt.uuid);
+            p.field("layer", pt.layer());
+            p.field("uuid", pt.uuid());
             showCustom(p, pt.customProperties);
             showVerbatim(p, pt.extra);
         });
@@ -1554,10 +1571,10 @@ namespace {
     template <class Track>
     void showTrackTail(Printer& p, const Track& t) {
         p.field("width", t.width, "mm");
-        p.field("layer", t.layer);
+        p.field("layer", t.layer());
         p.field("net", t.net);
-        p.field("locked", t.locked);
-        p.field("uuid", t.uuid);
+        p.field("locked", t.locked());
+        p.field("uuid", t.uuid());
         showVerbatim(p, t.extra);
     }
 
@@ -1567,17 +1584,15 @@ namespace {
             p.field("version", f.version());
             p.field("generator", f.generator());
             if (placed != nullptr) {
-                p.field("layer", placed->layer);
-                p.field("uuid", placed->uuid);
-                if (placed->transform) {
-                    p.line(std::format("transform: translate {} rotate {} scale {}", fmt(placed->transform->translate), fmt(placed->transform->rotate),
-                                       fmt(placed->transform->scale)));
-                }
+                p.field("layer", placed->layer());
+                p.field("uuid", placed->uuid());
+                const auto transform = placed->transform();
+                p.line(std::format("transform: translate {} rotate {} scale {}", fmt(transform.position), fmt(transform.angle), fmt(transform.scale)));
                 if (placed->unresolvedFrame) {
-                    p.line(std::format("text boxes kept in the legacy frame of: translate {} rotate {}", fmt(placed->unresolvedFrame->translate),
-                                       fmt(placed->unresolvedFrame->rotate)));
+                    p.line(std::format("text boxes kept in the legacy frame of: translate {} rotate {}", fmt(placed->unresolvedFrame->position),
+                                       fmt(placed->unresolvedFrame->angle)));
                 }
-                p.field("locked", placed->locked);
+                p.field("locked", placed->locked());
                 p.field("placed", placed->placed);
             }
             p.field("descr", f.description());
@@ -1631,18 +1646,18 @@ namespace {
                         using T = std::decay_t<decltype(v)>;
                         if constexpr (std::is_same_v<T, kicad::board::FootprintProperty>) {
                             p.section(std::format("Property {} = {}", fmt(v.name), fmt(v.attributes.text.text)), [&] {
-                                showTextAttributes(p, v.attributes);
+                                showTextAttributes(p, v.position, v.attributes);
                                 showVerbatim(p, v.extra);
                             });
                         } else if constexpr (std::is_same_v<T, kicad::board::FootprintText>) {
                             static constexpr std::array<std::string_view, 3> roles = {"reference", "value", "user"};
                             p.section(std::format("Text ({}) {}", nameOf(roles, v.role), fmt(v.attributes.text.text)), [&] {
-                                showTextAttributes(p, v.attributes);
+                                showTextAttributes(p, v.position, v.attributes);
                                 showVerbatim(p, v.extra);
                             });
                         } else if constexpr (std::is_same_v<T, kicad::board::ShapeItem>) {
                             showGraphic(p, v, "fp_");
-                        } else if constexpr (std::is_same_v<T, kicad::board::Pad>) {
+                        } else if constexpr (std::is_same_v<T, kicad::board::PadItem>) {
                             showPad(p, v);
                         } else if constexpr (std::is_same_v<T, kicad::board::ZoneItem>) {
                             showZone(p, v);
@@ -1781,12 +1796,15 @@ namespace {
                         } else if constexpr (std::is_same_v<T, kicad::board::ShapeItem>) {
                             showGraphic(p, v, "gr_");
                         } else if constexpr (std::is_same_v<T, kicad::board::SegmentItem>) {
-                            p.section(std::format("Track segment {} -> {}", fmt(v.start), fmt(v.end)), [&] { showTrackTail(p, v); });
+                            const auto start = v.position().position;
+                            p.section(std::format("Track segment {} -> {}", fmt(start), fmt(start + v.end)), [&] { showTrackTail(p, v); });
                         } else if constexpr (std::is_same_v<T, kicad::board::TrackArcItem>) {
-                            p.section(std::format("Track arc {} via {} -> {}", fmt(v.start), fmt(v.mid), fmt(v.end)), [&] { showTrackTail(p, v); });
+                            const auto mid = v.position().position;
+                            p.section(std::format("Track arc {} via {} -> {}", fmt(mid + v.arc.startPoint()), fmt(mid), fmt(mid + v.arc.endPoint())),
+                                      [&] { showTrackTail(p, v); });
                         } else if constexpr (std::is_same_v<T, kicad::board::ViaItem>) {
                             static constexpr std::array<std::string_view, 4> types = {"through", "blind", "buried", "micro"};
-                            p.section(std::format("Via ({}) at {}", nameOf(types, v.type), fmt(v.at)), [&] {
+                            p.section(std::format("Via ({}) at {}", nameOf(types, v.type), fmt(v.position().position)), [&] {
                                 p.field("size", v.size, "mm");
                                 p.field("drill", v.drill, "mm");
                                 if (v.layers) {
@@ -1797,8 +1815,8 @@ namespace {
                                 p.field("remove_unused_layers", v.removeUnusedLayers);
                                 p.field("keep_end_layers", v.keepEndLayers);
                                 p.field("start_end_only", v.startEndOnly);
-                                p.field("locked", v.locked);
-                                p.field("uuid", v.uuid);
+                                p.field("locked", v.locked());
+                                p.field("uuid", v.uuid());
                                 showVerbatim(p, v.extra);
                             });
                         } else if constexpr (std::is_same_v<T, kicad::board::ZoneItem>) {
@@ -1863,7 +1881,7 @@ namespace {
 
     void showSchematicProperty(Printer& p, const kicad::schematic::Property& prop) {
         p.section(std::format("Property {}{} = {}", prop.isPrivate ? "(private) " : "", fmt(prop.name), fmt(prop.text.text)), [&] {
-            p.line("at: " + fmt(prop.text.placement));
+            p.line("at: " + fmt(prop.position));
             p.field("hide", prop.hide);
             p.field("show_name", prop.showName);
             p.field("do_not_autoplace", prop.doNotAutoplace);
@@ -1915,8 +1933,8 @@ namespace {
             showSchematicFill(p, g.fill);
             showLineEnding(p, "start_shape", g.startShape);
             showLineEnding(p, "end_shape", g.endShape);
-            p.field("locked", g.locked);
-            p.field("uuid", g.uuid);
+            p.field("locked", g.locked());
+            p.field("uuid", g.uuid());
             showCustom(p, g.customProperties);
             showVerbatim(p, g.extra);
         });
@@ -1927,7 +1945,7 @@ namespace {
 
     void showSchematicText(Printer& p, const kicad::schematic::TextItem& t) {
         static constexpr std::array<std::string_view, 5> kinds = {"Text", "Label", "Global label", "Hierarchical label", "Directive label"};
-        const auto& at = t.text.placement;
+        const auto& at = t.position();
         p.section(std::format("{}{} {}", nameOf(kinds, t.kind), t.isPrivate ? " (private)" : "", fmt(t.text.text)), [&] {
             p.line("at: " + fmt(at));
             p.field("exclude_from_sim", t.excludeFromSimulation);
@@ -1936,12 +1954,12 @@ namespace {
             }
             p.field("length", t.length, "mm");
             p.field("fields_autoplaced", t.fieldsAutoplaced);
-            p.field("uuid", t.uuid);
+            p.field("uuid", t.uuid());
             showEffects(p, t.text, t.effectsExtra, /*schematic=*/true);
             for (const auto& prop : t.properties) {
                 showSchematicProperty(p, prop);
             }
-            p.field("locked", t.locked);
+            p.field("locked", t.locked());
             showCustom(p, t.customProperties);
             showVerbatim(p, t.extra);
         });
@@ -1949,21 +1967,21 @@ namespace {
 
     template <class Box>
     void showBox(Printer& p, const Box& b) {
-        p.line(std::format("at: {}, size {} x {} mm", fmt(b.text.placement), fmt(b.size.x()), fmt(b.size.y())));
+        p.line(std::format("at: {}, size {} x {} mm", fmt(b.position()), fmt(b.size.x()), fmt(b.size.y())));
         p.field("exclude_from_sim", b.excludeFromSimulation);
         if (b.margins) {
             p.line(std::format("margins: {} {} {} {} mm", fmt(b.margins->left), fmt(b.margins->top), fmt(b.margins->right), fmt(b.margins->bottom)));
         }
         showSchematicFill(p, b.fill);
         showEffects(p, b.text, b.effectsExtra, /*schematic=*/true);
-        p.field("uuid", b.uuid);
+        p.field("uuid", b.uuid());
     }
 
     void showTextBox(Printer& p, const kicad::schematic::TextBoxItem& b) {
         p.section(std::string("Text box ") + (b.isPrivate ? "(private) " : "") + fmt(b.text.text), [&] {
             showBox(p, b);
             showStroke(p, b.stroke);
-            p.field("locked", b.locked);
+            p.field("locked", b.locked());
             showCustom(p, b.customProperties);
             showVerbatim(p, b.extra);
         });
@@ -1974,7 +1992,11 @@ namespace {
         p.field("exclude_from_sim", t.excludeFromSimulation);
         p.field("in_bom", t.inBom);
         p.field("on_board", t.onBoard);
-        p.field("dnp", t.dnp);
+        if constexpr (requires { t.doNotPopulate; }) {
+            p.field("dnp", t.doNotPopulate);
+        } else {
+            p.field("dnp", t.dnp);
+        }
         if constexpr (requires { t.inPositionFiles; }) {
             p.field("in_pos_files", t.inPositionFiles);
         }
@@ -2191,7 +2213,7 @@ namespace {
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
                         if constexpr (std::is_same_v<T, kicad::schematic::SymbolInstanceItem>) {
-                            p.section(std::format("Symbol {} at {}", fmt(v.libraryId), fmt(v.at)), [&] {
+                            p.section(std::format("Symbol {} at {}", fmt(v.libraryId), fmt(v.position())), [&] {
                                 p.field("lib_name", v.libraryName);
                                 p.field("unit", v.unit);
                                 p.field("body_style", v.bodyStyle);
@@ -2200,7 +2222,7 @@ namespace {
                                 }
                                 showAssemblyFlags(p, v);
                                 p.field("fields_autoplaced", v.fieldsAutoplaced);
-                                p.field("uuid", v.uuid);
+                                p.field("uuid", v.uuid());
                                 for (const auto& prop : v.properties) {
                                     showSchematicProperty(p, prop);
                                 }
@@ -2227,27 +2249,27 @@ namespace {
                         } else if constexpr (std::is_same_v<T, kicad::schematic::ShapeItem>) {
                             showSchematicGraphic(p, v);
                         } else if constexpr (std::is_same_v<T, kicad::schematic::JunctionItem>) {
-                            p.section("Junction at " + fmt(v.at), [&] {
+                            p.section("Junction at " + fmt(v.position()), [&] {
                                 p.field("diameter", v.diameter, "mm");
                                 p.field("color", v.color);
-                                p.field("uuid", v.uuid);
-                                p.field("locked", v.locked);
+                                p.field("uuid", v.uuid());
+                                p.field("locked", v.locked());
                                 showCustom(p, v.customProperties);
                                 showVerbatim(p, v.extra);
                             });
                         } else if constexpr (std::is_same_v<T, kicad::schematic::NoConnectItem>) {
-                            p.section("No-connect at " + fmt(v.at), [&] {
-                                p.field("uuid", v.uuid);
-                                p.field("locked", v.locked);
+                            p.section("No-connect at " + fmt(v.position()), [&] {
+                                p.field("uuid", v.uuid());
+                                p.field("locked", v.locked());
                                 showCustom(p, v.customProperties);
                                 showVerbatim(p, v.extra);
                             });
                         } else if constexpr (std::is_same_v<T, kicad::schematic::BusEntryItem>) {
-                            p.section("Bus entry at " + fmt(v.at), [&] {
+                            p.section("Bus entry at " + fmt(v.position()), [&] {
                                 p.field("displacement", v.size);
                                 showStroke(p, v.stroke);
-                                p.field("uuid", v.uuid);
-                                p.field("locked", v.locked);
+                                p.field("uuid", v.uuid());
+                                p.field("locked", v.locked());
                                 showCustom(p, v.customProperties);
                                 showVerbatim(p, v.extra);
                             });
@@ -2283,10 +2305,10 @@ namespace {
                             for (const auto& chunk : v.data) {
                                 bytes += chunk.size();
                             }
-                            p.section(std::format("Image at {} ({} base64 characters)", fmt(v.at), bytes), [&] {
+                            p.section(std::format("Image at {} ({} base64 characters)", fmt(v.position()), bytes), [&] {
                                 p.field("scale", v.scale);
-                                p.field("uuid", v.uuid);
-                                p.field("locked", v.locked);
+                                p.field("uuid", v.uuid());
+                                p.field("locked", v.locked());
                                 showCustom(p, v.customProperties);
                                 showVerbatim(p, v.extra);
                             });
@@ -2305,17 +2327,17 @@ namespace {
                                 std::format("Sheet {} -> {}", v.sheetName() ? fmt(*v.sheetName()) : "(unnamed)",
                                             v.sheetFile() ? fmt(*v.sheetFile()) : "(no file)"),
                                 [&] {
-                                    p.line(std::format("at {} size {} x {} mm", fmt(v.at), fmt(v.size.x()), fmt(v.size.y())));
+                                    p.line(std::format("at {} size {} x {} mm", fmt(v.position()), fmt(v.size.x()), fmt(v.size.y())));
                                     showAssemblyFlags(p, v);
                                     p.field("fields_autoplaced", v.fieldsAutoplaced);
                                     showStroke(p, v.stroke);
                                     showSchematicFill(p, v.fill);
-                                    p.field("uuid", v.uuid);
+                                    p.field("uuid", v.uuid());
                                     for (const auto& prop : v.properties) {
                                         showSchematicProperty(p, prop);
                                     }
                                     for (const auto& pin : v.pins) {
-                                        p.line(std::format("pin {} ({}) at {}", fmt(pin.text.text), nameOf(labelShapes, pin.shape), fmt(pin.text.placement)));
+                                        p.line(std::format("pin {} ({}) at {}", fmt(pin.text.text), nameOf(labelShapes, pin.shape), fmt(pin.position())));
                                     }
                                     showInstances(p, v.instances,
                                                   [](const kicad::schematic::SheetInstance& e) { return e.page ? " page " + fmt(*e.page) : std::string(); });
@@ -2666,7 +2688,7 @@ namespace {
                             const auto& text = v.text;
                             p.section("Text " + fmt(text.text), [&] {
                                 showWorksheetCommon(p, v);
-                                p.line("position: " + fmt(kicad::worksheet::Coordinate{text.placement.position.x(), text.placement.position.y(), v.anchor}));
+                                p.line("position: " + fmt(kicad::worksheet::Coordinate{v.placement.position.x(), v.placement.position.y(), v.anchor}));
                                 p.field("font face", text.font.face);
                                 if (text.font.width || text.font.height) {
                                     p.line(std::format("font size: {} x {} mm", text.font.width ? fmt(*text.font.width) : "(setup)",
@@ -2686,7 +2708,7 @@ namespace {
                                     kicad::Justification{kicad::HorizontalJustification::Left, kicad::VerticalJustification::Center});
                                 p.line(std::format("justify: {} {}", horizontal.at(static_cast<std::size_t>(justification.horizontal)),
                                                    vertical.at(static_cast<std::size_t>(justification.vertical))));
-                                p.field("rotation", text.placement.angle);
+                                p.field("rotation", v.placement.angle);
                                 p.field("max length", v.maxLength, "mm");
                                 p.field("max height", v.maxHeight, "mm");
                                 p.field("label increment", v.incrementLabel);

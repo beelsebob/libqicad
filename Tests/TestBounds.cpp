@@ -11,7 +11,7 @@
 #include "KiCad/Board/FootprintInstanceItem.hpp"
 #include "KiCad/Board/GridItem.hpp"
 #include "KiCad/Board/ImageItem.hpp"
-#include "KiCad/Board/Pad.hpp"
+#include "KiCad/Board/PadItem.hpp"
 #include "KiCad/Board/ShapeItem.hpp"
 #include "KiCad/Board/TableItem.hpp"
 #include "KiCad/Board/TargetItem.hpp"
@@ -28,6 +28,7 @@
 #include "KiCad/Geometry/Ellipse.hpp"
 #include "KiCad/Geometry/EllipseArc.hpp"
 #include "KiCad/Geometry/RigidTransform.hpp"
+#include "KiCad/Geometry/SimilarityTransform.hpp"
 #include "KiCad/Geometry/RoundBox.hpp"
 #include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Item.hpp"
@@ -99,10 +100,8 @@ TEST_CASE("Arcs take in the axis extremes they pass") {
     CHECK(near(arc.boundingBox(environment), -1.0, 0.0, 1.0, 1.0));
 
     // A quarter arc passes no extreme but its ends.
-    kicad::board::TrackArcItem track;
-    track.start = {1.0, 0.0};
-    track.mid = {std::sqrt(0.5), std::sqrt(0.5)};
-    track.end = {0.0, 1.0};
+    const Point2d mid{std::sqrt(0.5), std::sqrt(0.5)};
+    kicad::board::TrackArcItem track(RigidTransform{mid}, *kicad::detail::arcThrough(Point2d{1.0, 0.0} - mid, Point2d{}, Point2d{0.0, 1.0} - mid));
     track.width = 0.0;
     CHECK(near(track.boundingBox(environment), 0.0, 0.0, 1.0, 1.0));
 }
@@ -145,8 +144,7 @@ TEST_CASE("Elliptical arcs are bounded by the parametric sweep") {
 }
 
 TEST_CASE("Images are centred on their position at their resolution") {
-    kicad::board::ImageItem image;
-    image.at = Point2d{10.0, 10.0};
+    kicad::board::ImageItem image(RigidTransform{{10.0, 10.0}});
     image.scale = 0.5;
     image.data = {png.substr(0, 40), png.substr(40)};
     const auto box = image.boundingBox(environment);
@@ -180,13 +178,11 @@ TEST_CASE("Tracks, vias, targets and zones") {
     segment.width = 1.0;
     CHECK(near(segment.boundingBox(environment), -0.5, -0.5, 10.5, 0.5));
 
-    kicad::board::ViaItem via;
-    via.at = {2.0, 2.0};
+    kicad::board::ViaItem via(RigidTransform{{2.0, 2.0}});
     via.size = 0.8;
     CHECK(near(via.boundingBox(environment), 1.6, 1.6, 2.4, 2.4));
 
     kicad::board::TargetItem target;
-    target.at = Point2d{0.0, 0.0};
     target.size = 2.0;
     target.width = 0.2;
     CHECK(near(target.boundingBox(environment), -1.1, -1.1, 1.1, 1.1));
@@ -197,13 +193,13 @@ TEST_CASE("Tracks, vias, targets and zones") {
 }
 
 TEST_CASE("Pads are bounded as placed") {
-    kicad::board::Pad pad;
+    kicad::board::PadItem pad;
     pad.size = Vector2d{2.0, 1.0};
-    pad.at = RigidTransform{{10.0, 10.0}, Angled::degrees(90.0)};
+    pad.setPosition(RigidTransform{{10.0, 10.0}, Angled::degrees(90.0)});
     CHECK(near(pad.boundingBox(environment), 9.5, 9.0, 10.5, 11.0));
 
     pad.shape = kicad::board::PadShape::Trapezoid;
-    pad.at = RigidTransform{{0.0, 0.0}, std::nullopt};
+    pad.setPosition(RigidTransform{{0.0, 0.0}});
     pad.rectangleDelta = Point2d{0.0, 0.4};
     CHECK(near(pad.boundingBox(environment), -1.2, -0.5, 1.2, 0.5));
 
@@ -212,37 +208,37 @@ TEST_CASE("Pads are bounded as placed") {
 }
 
 TEST_CASE("Pad bounding boxes cover every point the pad is hit at") {
-    kicad::board::Pad pad;
+    kicad::board::PadItem pad;
     pad.size = Vector2d{2.0, 1.0};
     pad.padstack = kicad::board::Padstack{};
 
     kicad::board::PadstackLayer offset;
     offset.offset = Point2d{5.0, 0.0};
     pad.padstack->layers = {offset};
-    CHECK(pad.hitTest(environment, {5.9, 0.4}));
+    CHECK(pad.hitTest(environment, {5.9, 0.4, 1.0}));
     CHECK(near(pad.boundingBox(environment), -1.0, -0.5, 6.0, 0.5));
 
     kicad::board::PadstackLayer trapezoid;
     trapezoid.shape = kicad::board::PadShape::Trapezoid;
     trapezoid.rectangleDelta = Point2d{0.0, 1.0};
     pad.padstack->layers = {trapezoid};
-    CHECK(pad.hitTest(environment, {1.4, -0.45}));
+    CHECK(pad.hitTest(environment, {1.4, -0.45, 1.0}));
     CHECK(near(pad.boundingBox(environment), -1.5, -0.5, 1.5, 0.5));
 }
 
 TEST_CASE("Footprint instances bound their contents moved by the transform") {
-    kicad::board::Pad pad;
+    kicad::board::PadItem pad;
     pad.size = Vector2d{2.0, 1.0};
-    pad.at = RigidTransform{{3.0, 0.0}, std::nullopt};
+    pad.setPosition(RigidTransform{{3.0, 0.0}});
     kicad::board::FootprintInstanceItem instance;
     instance.footprint.items = {pad};
-    instance.transform = kicad::board::FootprintTransform{.translate = {100.0, 50.0}, .rotate = Angled::degrees(90.0)};
+    instance.setTransform(kicad::geometry::SimilarityTransform{{100.0, 50.0}, Angled::degrees(90.0)});
     const auto box = instance.boundingBox(kicad::Environment{.useSystemFonts = false});
     REQUIRE_OK(box);
     CHECK(near(*box, 99.5, 52.0, 100.5, 54.0));
 
     kicad::board::FootprintInstanceItem empty;
-    empty.transform = kicad::board::FootprintTransform{.translate = {1.0, 2.0}};
+    empty.setTransform(kicad::geometry::SimilarityTransform{{1.0, 2.0}});
     const auto emptyBox = empty.boundingBox(kicad::Environment{.useSystemFonts = false});
     REQUIRE_OK(emptyBox);
     CHECK(near(*emptyBox, 1.0, 2.0, 1.0, 2.0));
@@ -250,7 +246,7 @@ TEST_CASE("Footprint instances bound their contents moved by the transform") {
 
 TEST_CASE("Board text boxes and tables bound their frames") {
     kicad::board::TextBoxItem box;
-    box.text.placement.position = {5.0, 5.0};
+    box.setPosition(RigidTransform{{5.0, 5.0}});
     box.end = Point2d{1.0, 2.0};
     CHECK(near(box.boundingBox(environment), 1.0, 2.0, 5.0, 5.0));
     box.stroke = strokeOf(0.2);
@@ -261,10 +257,10 @@ TEST_CASE("Board text boxes and tables bound their frames") {
     kicad::board::TableItem table;
     CHECK(near(table.boundingBox(environment), 0.0, 0.0, 0.0, 0.0));
     kicad::board::TableCell cell;
-    cell.text.placement.position = {0.0, 0.0};
+    cell.setPosition(RigidTransform{{0.0, 0.0}});
     cell.end = Point2d{2.0, 1.0};
     table.cells.push_back(cell);
-    cell.text.placement.position = {2.0, 0.0};
+    cell.setPosition(RigidTransform{{2.0, 0.0}});
     cell.end = Point2d{5.0, 1.0};
     table.cells.push_back(cell);
     CHECK(near(table.boundingBox(environment), 0.0, 0.0, 5.0, 1.0));
@@ -276,14 +272,14 @@ TEST_CASE("Board text boxes and tables bound their frames") {
 
 TEST_CASE("Schematic boxes, sheets and connectivity") {
     kicad::schematic::TextBoxItem box;
-    box.text.placement = RigidTransform{{10.0, 10.0}, Angled::degrees(90.0)};
+    box.setPosition(RigidTransform{{10.0, 10.0}, Angled::degrees(90.0)});
     box.size = {4.0, 2.0};
     CHECK(near(box.boundingBox(environment), 8.0, 10.0, 10.0, 14.0));
     box.stroke = strokeOf(0.2);
     CHECK(near(box.boundingBox(environment), 7.9, 9.9, 10.1, 14.1));
 
     kicad::schematic::SheetItem sheet;
-    sheet.at.position = {1.0, 1.0};
+    sheet.setPosition(RigidTransform{{1.0, 1.0}});
     sheet.size = {10.0, 5.0};
     CHECK(near(sheet.boundingBox(environment), 1.0, 1.0, 11.0, 6.0));
 
@@ -292,12 +288,12 @@ TEST_CASE("Schematic boxes, sheets and connectivity") {
     CHECK(near(wire.boundingBox(environment), 0.0, 0.0, 5.0, 0.0));
 
     kicad::schematic::JunctionItem junction;
-    junction.at.position = {1.0, 1.0};
+    junction.setPosition(RigidTransform{{1.0, 1.0}});
     junction.diameter = 1.0;
     CHECK(near(junction.boundingBox(environment), 0.5, 0.5, 1.5, 1.5));
 
     kicad::schematic::BusEntryItem entry;
-    entry.at.position = {5.0, 5.0};
+    entry.setPosition(RigidTransform{{5.0, 5.0}});
     entry.size = Point2d{2.54, -2.54};
     CHECK(near(entry.boundingBox(environment), 5.0, 2.46, 7.54, 5.0));
 }
@@ -331,7 +327,7 @@ TEST_CASE("Text items measure their text") {
     const std::filesystem::path fonts = std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "fonts";
     kicad::schematic::TextItem label;
     label.text.text = "AB";
-    label.text.placement.position = {10.0, 20.0};
+    label.setPosition(RigidTransform{{10.0, 20.0}});
     label.text.font.face = "KiCad RW Test";
     label.text.font.height = 2.0;
     const auto box = label.boundingBox(kicad::Environment{{fonts}, false});
@@ -360,7 +356,7 @@ TEST_CASE("Text items outline their text") {
 
     kicad::board::TextItem label;
     label.text = text;
-    label.text.placement.position = {10.0, 20.0};
+    label.setPosition(RigidTransform{{10.0, 20.0}});
     const auto labelOutline = label.polygons(kicad::Environment{{fonts}, false});
     REQUIRE_OK(labelOutline);
     REQUIRE(labelOutline->size() == 1u);
@@ -370,24 +366,23 @@ TEST_CASE("Text items outline their text") {
     // A schematic box sets the text inside its margins, turned with it.
     kicad::schematic::TextBoxItem schematicBox;
     schematicBox.text = text;
-    schematicBox.text.placement = RigidTransform{{10.0, 20.0}, Angled::degrees(90.0)};
+    schematicBox.setPosition(RigidTransform{{10.0, 20.0}, Angled::degrees(90.0)});
     schematicBox.size = {10.0, 5.0};
     schematicBox.margins = kicad::Margins{1.0, 0.5, 1.0, 0.5};
     const auto schematicOutline = schematicBox.polygons(kicad::Environment{{fonts}, false});
     REQUIRE_OK(schematicOutline);
     REQUIRE(schematicOutline->size() == 1u);
     // The same text placed by hand at the inset corner, (1, 0.5) in the box's axes.
-    kicad::Text inset = schematicBox.text;
-    inset.placement.position = kicad::geometry::transformPoint(schematicBox.text.placement.matrix(), Point2d{1.0, 0.5});
-    const auto insetOutline = inset.polygons({fonts}, false);
+    const RigidTransform inset{kicad::geometry::transformPoint(schematicBox.position().matrix(), Point2d{1.0, 0.5}), schematicBox.position().angle};
+    const auto insetOutline = schematicBox.text.polygons({fonts}, false);
     REQUIRE_OK(insetOutline);
-    CHECK((*schematicOutline)[0] == (*insetOutline)[0]);
+    CHECK((*schematicOutline)[0] == (*insetOutline)[0].transformed(inset.matrix()));
 
     // A board box justified bottom-right sets the text in that corner.
     kicad::board::TextBoxItem boardBox;
     boardBox.text = text;
     boardBox.text.justification = kicad::Justification{kicad::HorizontalJustification::Right, kicad::VerticalJustification::Bottom};
-    boardBox.text.placement.position = {0.0, 0.0};
+    boardBox.setPosition(RigidTransform{{0.0, 0.0}});
     boardBox.end = Point2d{10.0, 5.0};
     const auto boardOutline = boardBox.polygons(kicad::Environment{{fonts}, false});
     REQUIRE_OK(boardOutline);
@@ -415,296 +410,293 @@ TEST_CASE("Strokes are hit within half their width") {
     kicad::board::SegmentItem segment;
     segment.end = {10.0, 0.0};
     segment.width = 1.0;
-    CHECK(segment.hitTest(environment, {5.0, 0.4}));
-    CHECK(segment.hitTest(environment, {10.4, 0.0}));
-    CHECK(!segment.hitTest(environment, {5.0, 0.6}));
+    CHECK(segment.hitTest(environment, {5.0, 0.4, 1.0}));
+    CHECK(segment.hitTest(environment, {10.4, 0.0, 1.0}));
+    CHECK(!segment.hitTest(environment, {5.0, 0.6, 1.0}));
 
     // The upper half of the unit circle (y down).
-    kicad::board::TrackArcItem arc;
-    arc.start = {1.0, 0.0};
-    arc.mid = {0.0, -1.0};
-    arc.end = {-1.0, 0.0};
+    const Point2d top{0.0, -1.0};
+    kicad::board::TrackArcItem arc(RigidTransform{top}, *kicad::detail::arcThrough(Point2d{1.0, 0.0} - top, Point2d{}, Point2d{-1.0, 0.0} - top));
     arc.width = 0.2;
-    CHECK(arc.hitTest(environment, {0.0, -1.05}));
-    CHECK(!arc.hitTest(environment, {0.0, 1.0}));
-    CHECK(!arc.hitTest(environment, {0.0, 0.0}));
+    CHECK(arc.hitTest(environment, {0.0, -1.05, 1.0}));
+    CHECK(!arc.hitTest(environment, {0.0, 1.0, 1.0}));
+    CHECK(!arc.hitTest(environment, {0.0, 0.0, 1.0}));
 
     kicad::schematic::WireItem wire;
     wire.points = {Point2d{0.0, 0.0}, Point2d{5.0, 0.0}, Point2d{5.0, 5.0}};
-    CHECK(wire.hitTest(environment, {5.0, 2.0}));
-    CHECK(!wire.hitTest(environment, {2.0, 2.0}));
+    CHECK(wire.hitTest(environment, {5.0, 2.0, 1.0}));
+    CHECK(!wire.hitTest(environment, {2.0, 2.0, 1.0}));
 }
 
 TEST_CASE("Graphics are hit on their outline, and inside when filled") {
     kicad::schematic::ShapeItem circle;
     circle.shape = kicad::geometry::Circle2d{{0.0, 0.0}, 2.0};
     circle.stroke = strokeOf(0.2);
-    CHECK(circle.hitTest(environment, {0.0, 2.05}));
-    CHECK(!circle.hitTest(environment, {0.0, 0.0}));
-    CHECK(!circle.hitTest(environment, {1.9, 1.9}));
+    CHECK(circle.hitTest(environment, {0.0, 2.05, 1.0}));
+    CHECK(!circle.hitTest(environment, {0.0, 0.0, 1.0}));
+    CHECK(!circle.hitTest(environment, {1.9, 1.9, 1.0}));
     circle.fill = kicad::schematic::Fill{.type = kicad::schematic::FillType::Background};
-    CHECK(circle.hitTest(environment, {0.0, 0.0}));
+    CHECK(circle.hitTest(environment, {0.0, 0.0, 1.0}));
 
     kicad::schematic::ShapeItem box;
     box.shape = kicad::geometry::Box2d{{0.0, 0.0}, {4.0, 2.0}};
     box.stroke = strokeOf(0.2);
-    CHECK(box.hitTest(environment, {4.05, 1.0}));
-    CHECK(!box.hitTest(environment, {2.0, 1.0}));
+    CHECK(box.hitTest(environment, {4.05, 1.0, 1.0}));
+    CHECK(!box.hitTest(environment, {2.0, 1.0, 1.0}));
 
     kicad::schematic::ShapeItem rounded;
     rounded.shape = kicad::geometry::RoundBox2d{{{0.0, 0.0}, {4.0, 4.0}}, 1.0};
     rounded.stroke = strokeOf(0.2);
-    CHECK(rounded.hitTest(environment, {1.0 - std::sqrt(0.5), 1.0 - std::sqrt(0.5)}));
-    CHECK(!rounded.hitTest(environment, {0.0, 0.0}));
+    CHECK(rounded.hitTest(environment, {1.0 - std::sqrt(0.5), 1.0 - std::sqrt(0.5), 1.0}));
+    CHECK(!rounded.hitTest(environment, {0.0, 0.0, 1.0}));
 
     // The curve passes (2, 3) at its middle, well inside its control points.
     kicad::schematic::ShapeItem curve;
     curve.shape = kicad::geometry::Bezier2d{{0.0, 0.0}, {0.0, 4.0}, {4.0, 4.0}, {4.0, 0.0}};
     curve.stroke = strokeOf(0.2);
-    CHECK(curve.hitTest(environment, {2.0, 3.05}));
-    CHECK(!curve.hitTest(environment, {2.0, 2.0}));
+    CHECK(curve.hitTest(environment, {2.0, 3.05, 1.0}));
+    CHECK(!curve.hitTest(environment, {2.0, 2.0, 1.0}));
 
     kicad::schematic::ShapeItem ellipse;
     ellipse.shape = kicad::geometry::Ellipse2d{{0.0, 0.0}, {3.0, 1.0}, Angled::degrees(90.0)};
     ellipse.stroke = strokeOf(0.2);
-    CHECK(ellipse.hitTest(environment, {0.0, 3.05}));
-    CHECK(ellipse.hitTest(environment, {1.05, 0.0}));
-    CHECK(!ellipse.hitTest(environment, {0.9, 2.5}));
-    CHECK(!ellipse.hitTest(environment, {0.0, 0.0}));
+    CHECK(ellipse.hitTest(environment, {0.0, 3.05, 1.0}));
+    CHECK(ellipse.hitTest(environment, {1.05, 0.0, 1.0}));
+    CHECK(!ellipse.hitTest(environment, {0.9, 2.5, 1.0}));
+    CHECK(!ellipse.hitTest(environment, {0.0, 0.0, 1.0}));
     ellipse.fill = kicad::schematic::Fill{.type = kicad::schematic::FillType::Outline};
-    CHECK(ellipse.hitTest(environment, {0.0, 2.0}));
-    CHECK(!ellipse.hitTest(environment, {0.9, 2.5}));
+    CHECK(ellipse.hitTest(environment, {0.0, 2.0, 1.0}));
+    CHECK(!ellipse.hitTest(environment, {0.9, 2.5, 1.0}));
 
     // A filled quarter arc covers the part of its circle beyond the chord.
     kicad::schematic::ShapeItem arc;
     arc.shape = kicad::geometry::EllipseArc2d{{0.0, 0.0}, {2.0, 1.0}, {}, Angled::degrees(0.0), Angled::degrees(90.0)};
     arc.stroke = strokeOf(0.2);
-    CHECK(arc.hitTest(environment, {std::sqrt(2.0), std::sqrt(0.5)}));
-    CHECK(!arc.hitTest(environment, {-2.0, 0.0}));
+    CHECK(arc.hitTest(environment, {std::sqrt(2.0), std::sqrt(0.5), 1.0}));
+    CHECK(!arc.hitTest(environment, {-2.0, 0.0, 1.0}));
     arc.fill = kicad::schematic::Fill{.type = kicad::schematic::FillType::Background};
-    CHECK(arc.hitTest(environment, {1.2, 0.6}));
-    CHECK(!arc.hitTest(environment, {0.5, 0.2}));
+    CHECK(arc.hitTest(environment, {1.2, 0.6, 1.0}));
+    CHECK(!arc.hitTest(environment, {0.5, 0.2, 1.0}));
 
     kicad::board::ShapeItem boardCircle;
     boardCircle.shape = kicad::geometry::Circle2d{{1.0, 1.0}, 5.0};
     boardCircle.stroke = strokeOf(0.2);
-    CHECK(boardCircle.hitTest(environment, {6.0, 1.0}));
-    CHECK(!boardCircle.hitTest(environment, {1.0, 1.0}));
-    boardCircle.fill = kicad::board::Fill{.type = kicad::board::FillType::Yes};
-    CHECK(boardCircle.hitTest(environment, {1.0, 1.0}));
+    CHECK(boardCircle.hitTest(environment, {6.0, 1.0, 1.0}));
+    CHECK(!boardCircle.hitTest(environment, {1.0, 1.0, 1.0}));
+    boardCircle.fill = kicad::board::Fill{.type = kicad::board::FillType::Solid};
+    CHECK(boardCircle.hitTest(environment, {1.0, 1.0, 1.0}));
 }
 
 TEST_CASE("No-connect flags are hit in the box of the stylesheet's cross") {
     kicad::schematic::NoConnectItem flag;
-    flag.at = RigidTransform{{10.0, 10.0}, std::nullopt};
+    flag.setPosition(RigidTransform{{10.0, 10.0}});
     const auto box = flag.boundingBox(environment);
     REQUIRE_OK(box);
     CHECK(box->contains({10.6, 10.6}));
-    CHECK(flag.hitTest(environment, {10.5, 9.6}));
-    CHECK(!flag.hitTest(environment, {11.0, 10.0}));
+    CHECK(flag.hitTest(environment, {10.5, 9.6, 1.0}));
+    CHECK(!flag.hitTest(environment, {11.0, 10.0, 1.0}));
 
     kicad::Environment plain;
     plain.stylesheet.noConnect.clear();
-    CHECK(!flag.hitTest(plain, {10.5, 9.6}));
+    CHECK(!flag.hitTest(plain, {10.5, 9.6, 1.0}));
 }
 
 TEST_CASE("Sheet pins are hit inside their stylesheet shape") {
     // No fonts, so the text has no box and only the shape is hit.
     const kicad::Environment noFonts{.useSystemFonts = false};
     kicad::schematic::SheetPin pin;
-    pin.text.placement = RigidTransform{{5.0, 5.0}, Angled::degrees(180.0)};
+    pin.setPosition(RigidTransform{{5.0, 5.0}, Angled::degrees(180.0)});
     pin.text.font.height = 2.0;
     pin.shape = kicad::schematic::LabelShape::Passive;
     // The square spans x from 0 to 2 along the text, which runs toward -x.
-    CHECK(pin.hitTest(noFonts, {4.0, 5.5}));
-    CHECK(!pin.hitTest(noFonts, {6.0, 5.0}));
-    CHECK(!pin.hitTest(noFonts, {4.0, 6.5}));
+    CHECK(pin.hitTest(noFonts, {4.0, 5.5, 1.0}));
+    CHECK(!pin.hitTest(noFonts, {6.0, 5.0, 1.0}));
+    CHECK(!pin.hitTest(noFonts, {4.0, 6.5, 1.0}));
 
     // An input arrow's tip is at the position, so its corners beside the tip are not hit.
     pin.shape = kicad::schematic::LabelShape::Input;
-    CHECK(pin.hitTest(noFonts, {3.5, 5.0}));
-    CHECK(!pin.hitTest(noFonts, {4.8, 5.9}));
+    CHECK(pin.hitTest(noFonts, {3.5, 5.0, 1.0}));
+    CHECK(!pin.hitTest(noFonts, {4.8, 5.9, 1.0}));
 }
 
 TEST_CASE("Pads are hit in their shape, turned with them") {
-    kicad::board::Pad pad;
+    kicad::board::PadItem pad;
     pad.size = Vector2d{4.0, 2.0};
-    pad.at = RigidTransform{{10.0, 0.0}, Angled::degrees(90.0)};
-    CHECK(pad.hitTest(environment, {10.0, 1.9}));
-    CHECK(!pad.hitTest(environment, {11.9, 0.0}));
+    pad.setPosition(RigidTransform{{10.0, 0.0}, Angled::degrees(90.0)});
+    CHECK(pad.hitTest(environment, {10.0, 1.9, 1.0}));
+    CHECK(!pad.hitTest(environment, {11.9, 0.0, 1.0}));
 
-    pad.at = RigidTransform{{0.0, 0.0}, std::nullopt};
+    pad.setPosition(RigidTransform{{0.0, 0.0}});
     pad.shape = kicad::board::PadShape::Oval;
-    CHECK(pad.hitTest(environment, {1.5, 0.0}));
-    CHECK(!pad.hitTest(environment, {1.9, 0.9}));
+    CHECK(pad.hitTest(environment, {1.5, 0.0, 1.0}));
+    CHECK(!pad.hitTest(environment, {1.9, 0.9, 1.0}));
 
     pad.shape = kicad::board::PadShape::Circle;
-    CHECK(pad.hitTest(environment, {0.0, 1.9}));
-    CHECK(!pad.hitTest(environment, {1.5, 1.5}));
+    CHECK(pad.hitTest(environment, {0.0, 1.9, 1.0}));
+    CHECK(!pad.hitTest(environment, {1.5, 1.5, 1.0}));
 
     pad.shape = kicad::board::PadShape::RoundRectangle;
     pad.roundrectRratio = 0.25;
-    CHECK(pad.hitTest(environment, {1.9, 0.0}));
-    CHECK(!pad.hitTest(environment, {1.95, 0.95}));
+    CHECK(pad.hitTest(environment, {1.9, 0.0, 1.0}));
+    CHECK(!pad.hitTest(environment, {1.95, 0.95, 1.0}));
 
     pad.shape = kicad::board::PadShape::Rectangle;
     pad.chamferRatio = 0.25;
     pad.chamfer = kicad::board::ChamferCorners{.topRight = true};
-    CHECK(pad.hitTest(environment, {1.9, 0.9}));
-    CHECK(!pad.hitTest(environment, {1.9, -0.9}));
+    CHECK(pad.hitTest(environment, {1.9, 0.9, 1.0}));
+    CHECK(!pad.hitTest(environment, {1.9, -0.9, 1.0}));
 
     pad.shape = kicad::board::PadShape::Trapezoid;
     pad.chamfer.reset();
     pad.rectangleDelta = Point2d{0.0, 1.0};
-    CHECK(pad.hitTest(environment, {2.4, -0.95}));
-    CHECK(!pad.hitTest(environment, {1.9, 0.95}));
+    CHECK(pad.hitTest(environment, {2.4, -0.95, 1.0}));
+    CHECK(!pad.hitTest(environment, {1.9, 0.95, 1.0}));
 }
 
 TEST_CASE("Footprint instances are hit on their children") {
-    kicad::board::Pad pad;
+    kicad::board::PadItem pad;
     pad.size = Vector2d{2.0, 1.0};
-    pad.at = RigidTransform{{3.0, 0.0}, std::nullopt};
+    pad.setPosition(RigidTransform{{3.0, 0.0}});
     kicad::board::FootprintInstanceItem instance;
     instance.footprint.items = {pad};
-    instance.transform = kicad::board::FootprintTransform{.translate = {100.0, 50.0}, .rotate = Angled::degrees(90.0)};
-    CHECK(instance.hitTest(environment, {100.0, 53.0}));
-    CHECK(!instance.hitTest(environment, {100.0, 50.0}));
+    instance.setTransform(kicad::geometry::SimilarityTransform{{100.0, 50.0}, Angled::degrees(90.0)});
+    CHECK(instance.hitTest(environment, {100.0, 53.0, 1.0}));
+    CHECK(!instance.hitTest(environment, {100.0, 50.0, 1.0}));
 }
 
 TEST_CASE("Targets are hit on their strokes") {
     kicad::board::TargetItem target;
-    target.at = Point2d{1.0, 1.0};
+    target.setPosition(RigidTransform{{1.0, 1.0}});
     target.size = 4.0;
     target.width = 0.2;
-    CHECK(target.hitTest(environment, {2.5, 1.05}));
-    CHECK(!target.hitTest(environment, {2.5, 2.5}));
+    CHECK(target.hitTest(environment, {2.5, 1.05, 1.0}));
+    CHECK(!target.hitTest(environment, {2.5, 2.5, 1.0}));
     target.shape = kicad::board::TargetShape::X;
-    CHECK(target.hitTest(environment, {2.5, 2.5}));
-    CHECK(!target.hitTest(environment, {2.5, 1.05}));
+    CHECK(target.hitTest(environment, {2.5, 2.5, 1.0}));
+    CHECK(!target.hitTest(environment, {2.5, 1.05, 1.0}));
 }
 
 TEST_CASE("Turned images and text boxes are hit in their turned box") {
     kicad::schematic::ImageItem image;
     image.data = {png};
-    image.at = RigidTransform{{0.0, 0.0}, Angled::degrees(90.0)};
-    CHECK(image.hitTest(environment, {2.0, 0.0}));
-    CHECK(!image.hitTest(environment, {0.0, 2.0}));
+    image.setPosition(RigidTransform{{0.0, 0.0}, Angled::degrees(90.0)});
+    CHECK(image.hitTest(environment, {2.0, 0.0, 1.0}));
+    CHECK(!image.hitTest(environment, {0.0, 2.0, 1.0}));
     const auto box = image.boundingBox(environment);
     REQUIRE_OK(box);
     CHECK(near(*box, -2.54, -1.27, 2.54, 1.27));
 
     kicad::schematic::TextBoxItem textBox;
-    textBox.text.placement = RigidTransform{{0.0, 0.0}, Angled::degrees(45.0)};
+    textBox.setPosition(RigidTransform{{0.0, 0.0}, Angled::degrees(45.0)});
     textBox.size = {4.0, 1.0};
-    CHECK(textBox.hitTest(environment, {2.0, 2.0}));
-    CHECK(!textBox.hitTest(environment, {2.0, 0.0}));
+    CHECK(textBox.hitTest(environment, {2.0, 2.0, 1.0}));
+    CHECK(!textBox.hitTest(environment, {2.0, 0.0, 1.0}));
 
     kicad::board::TextBoxItem boardBox;
     boardBox.points = {Point2d{0.0, 0.0}, Point2d{2.0, 2.0}, Point2d{1.0, 3.0}, Point2d{-1.0, 1.0}};
-    CHECK(boardBox.hitTest(environment, {0.5, 1.5}));
-    CHECK(!boardBox.hitTest(environment, {1.8, 0.4}));
+    CHECK(boardBox.hitTest(environment, {0.5, 1.5, 1.0}));
+    CHECK(!boardBox.hitTest(environment, {1.8, 0.4, 1.0}));
 }
 
 TEST_CASE("Areas are hit inside, and other items in their bounding box") {
     kicad::board::ZoneItem zone;
     zone.polygons.push_back({.shape = {{{{kicad::geometry::Line2d{{0.0, 0.0}, {4.0, 0.0}}, kicad::geometry::Line2d{{4.0, 0.0}, {0.0, 4.0}}}}}}});
-    CHECK(zone.hitTest(environment, {1.0, 1.0}));
-    CHECK(!zone.hitTest(environment, {3.0, 3.0}));
+    CHECK(zone.hitTest(environment, {1.0, 1.0, 1.0}));
+    CHECK(!zone.hitTest(environment, {3.0, 3.0, 1.0}));
 
     kicad::board::ViaItem via;
-    via.at = {2.0, 2.0};
+    via.setPosition(RigidTransform{{2.0, 2.0}});
     via.size = 0.8;
-    CHECK(via.hitTest(environment, {2.3, 2.0}));
-    CHECK(!via.hitTest(environment, {2.35, 2.35}));
+    CHECK(via.hitTest(environment, {2.3, 2.0, 1.0}));
+    CHECK(!via.hitTest(environment, {2.35, 2.35, 1.0}));
 
     kicad::schematic::SheetItem sheet;
-    sheet.at = RigidTransform{{1.0, 1.0}, std::nullopt};
+    sheet.setPosition(RigidTransform{{1.0, 1.0}});
     sheet.size = {10.0, 5.0};
-    CHECK(sheet.hitTest(environment, {5.0, 3.0}));
-    CHECK(!sheet.hitTest(environment, {12.0, 3.0}));
+    CHECK(sheet.hitTest(environment, {5.0, 3.0, 1.0}));
+    CHECK(!sheet.hitTest(environment, {12.0, 3.0, 1.0}));
 
     // Turned off a quarter turn, the sheet is hit only where it lies, not across its bounding box.
-    sheet.at = RigidTransform{{0.0, 0.0}, Angled::degrees(45.0)};
+    sheet.setPosition(RigidTransform{{0.0, 0.0}, Angled::degrees(45.0)});
     sheet.size = {2.0, 2.0};
     const auto turned = sheet.boundingBox(environment);
     REQUIRE_OK(turned);
     CHECK(turned->contains({1.4, 0.0}));
-    CHECK(sheet.hitTest(environment, {0.0, 1.4}));
-    CHECK(!sheet.hitTest(environment, {1.4, 0.0}));
+    CHECK(sheet.hitTest(environment, {0.0, 1.4, 1.0}));
+    CHECK(!sheet.hitTest(environment, {1.4, 0.0, 1.0}));
 
     kicad::schematic::TableItem table;
     kicad::schematic::TableCell cell;
-    cell.text.placement = RigidTransform{{0.0, 0.0}, Angled::degrees(45.0)};
+    cell.setPosition(RigidTransform{{0.0, 0.0}, Angled::degrees(45.0)});
     cell.size = {2.0, 2.0};
     table.cells = {cell};
-    CHECK(cell.hitTest(environment, {0.0, 1.4}));
-    CHECK(!cell.hitTest(environment, {1.4, 0.0}));
-    CHECK(table.hitTest(environment, {0.0, 1.4}));
-    CHECK(!table.hitTest(environment, {1.4, 0.0}));
+    CHECK(cell.hitTest(environment, {0.0, 1.4, 1.0}));
+    CHECK(!cell.hitTest(environment, {1.4, 0.0, 1.0}));
+    CHECK(table.hitTest(environment, {0.0, 1.4, 1.0}));
+    CHECK(!table.hitTest(environment, {1.4, 0.0, 1.0}));
 
     // Through the base class.
     const kicad::Item& item = via;
-    CHECK(item.hitTest(environment, {2.0, 2.0}));
-    CHECK(!item.toPolygons());
+    CHECK(item.hitTest(environment, {2.0, 2.0, 1.0}));
 }
 
 TEST_CASE("bounds: barcodes and grid items") {
     kicad::board::BarcodeItem barcode;
-    barcode.at = kicad::geometry::RigidTransform{{10, 20}, kicad::Angled::degrees(90)};
+    barcode.setPosition(RigidTransform{{10, 20}, kicad::Angled::degrees(90)});
     barcode.size = kicad::Vector2d{4, 2};
     auto box = barcode.boundingBox(environment);
     REQUIRE_OK(box);
     CHECK(near(box, 9, 18, 11, 22));
-    CHECK(barcode.hitTest(environment, {10.5, 21.5}));
-    CHECK(!barcode.hitTest(environment, {11.5, 20}));
+    CHECK(barcode.hitTest(environment, {10.5, 21.5, 1.0}));
+    CHECK(!barcode.hitTest(environment, {11.5, 20, 1.0}));
     barcode.knockout = true;
     barcode.margins = kicad::Vector2d{1, 0.5};  // in the barcode's own frame
     box = barcode.boundingBox(environment);
     REQUIRE_OK(box);
     CHECK(near(box, 8.5, 17, 11.5, 23));
-    CHECK(barcode.hitTest(environment, {11.25, 20}));
+    CHECK(barcode.hitTest(environment, {11.25, 20, 1.0}));
 
     // Visible text hangs 1 mm below the symbol; knocked out, both are widened
     // by at least a tenth of the symbol's smaller side.
     kicad::board::BarcodeItem labelled;
-    labelled.at = kicad::geometry::RigidTransform{{0, 0}, std::nullopt};
+    labelled.setPosition(RigidTransform{{0, 0}});
     labelled.size = kicad::Vector2d{4, 2};
     labelled.text = "AB";
     labelled.textHeight = 1.0;
     CHECK(near(labelled.boundingBox(environment), -2, -1, 2, 3.125));
-    CHECK(!labelled.hitTest(environment, {0, 1.5}));
-    CHECK(labelled.hitTest(environment, {0, 2.5}));
+    CHECK(!labelled.hitTest(environment, {0, 1.5, 1.0}));
+    CHECK(labelled.hitTest(environment, {0, 2.5, 1.0}));
     labelled.hide = true;  // the text only
     CHECK(near(labelled.boundingBox(environment), -2, -1, 2, 1));
     labelled.hide = false;
     labelled.knockout = true;
     CHECK(near(labelled.boundingBox(environment), -2.2, -1.2, 2.2, 3.325));
-    CHECK(labelled.hitTest(environment, {0, 1.5}));
+    CHECK(labelled.hitTest(environment, {0, 1.5, 1.0}));
 
     kicad::board::DrillMapItem map;
     CHECK(!map.boundingBox(environment));
-    CHECK(!map.hitTest(environment, {0, 0}));
+    CHECK(!map.hitTest(environment, {0, 0, 1.0}));
 
     kicad::board::GridItem grid;
-    grid.at = kicad::Point2d{5, 5};
+    grid.setPosition(RigidTransform{{5, 5}});
     grid.extent = kicad::Vector2d{3, 1};
     box = grid.boundingBox(environment);
     REQUIRE_OK(box);
     CHECK(near(box, 2, 4, 8, 6));
     grid.angle = kicad::Angled::degrees(90);
-    CHECK(grid.hitTest(environment, {5, 7.5}));
-    CHECK(!grid.hitTest(environment, {7.5, 5}));
+    CHECK(grid.hitTest(environment, {5, 7.5, 1.0}));
+    CHECK(!grid.hitTest(environment, {7.5, 5, 1.0}));
 
     // A quarter sector from angle zero, turned so it sweeps from +y to -x.
     kicad::board::GridItem polar;
     polar.kind = kicad::board::GridKind::Polar;
-    polar.at = kicad::Point2d{0, 0};
+    polar.setPosition(RigidTransform{{0, 0}});
     polar.extent = kicad::Vector2d{2, 90};
     polar.angle = kicad::Angled::degrees(90);
     box = polar.boundingBox(environment);
     REQUIRE_OK(box);
     CHECK(near(box, -2, 0, 0, 2));
-    CHECK(polar.hitTest(environment, {-1, 1}));
-    CHECK(!polar.hitTest(environment, {1, 1}));
-    CHECK(!polar.hitTest(environment, {-2, 2}));
+    CHECK(polar.hitTest(environment, {-1, 1, 1.0}));
+    CHECK(!polar.hitTest(environment, {1, 1, 1.0}));
+    CHECK(!polar.hitTest(environment, {-2, 2, 1.0}));
 }
