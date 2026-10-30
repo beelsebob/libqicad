@@ -1444,6 +1444,7 @@ namespace kicad::detail::pcb {
             m.boolean("remove_unused_layers", v.removeUnusedLayers, /*legacy=*/true);
             m.boolean("keep_end_layers", v.keepEndLayers, /*legacy=*/true);
             m.boolean("start_end_only", v.startEndOnly, /*legacy=*/true);
+            m.strings("zone_layer_connections", v.zoneLayerConnections);
             m.on("padstack", [&](const List& a, const std::string& at) {
                 v.padstack = viaPadstack(c, a, at);
                 return v.padstack.has_value();

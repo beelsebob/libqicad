@@ -124,6 +124,9 @@ namespace kicad::board {
         std::optional<bool> removeUnusedLayers;
         std::optional<bool> keepEndLayers;
         std::optional<bool> startEndOnly;
+        /// Copper layers whose land is kept under `remove_unused_layers`,
+        /// for a zone to connect.
+        StringList zoneLayerConnections;
 
         /// The diameter on copper layer `layer` (`F.Cu`, `B.Cu` or `InN.Cu`),
         /// from the padstack, or `size` when it has none for that layer.  This

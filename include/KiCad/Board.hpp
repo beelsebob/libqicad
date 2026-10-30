@@ -235,9 +235,9 @@ namespace kicad {
         // in the table.  A footprint has a pad on a layer when one of its
         // plated pads lists the layer, `*.Cu`, or (for an outer layer)
         // `F&B.Cu`; a via spans its start and end layers inclusive, or every
-        // copper layer without a `layers` pair.  Approximation:
-        // `remove_unused_layers` is not evaluated (it depends on
-        // connectivity), so such pads and vias count on every layer they span.
+        // copper layer without a `layers` pair.  This is membership of the
+        // padstack: `remove_unused_layers` does not change it (see
+        // copperShapes() for the lands it leaves).
 
         /// The number of copper layers in the layer table.
         [[nodiscard]] std::size_t copperLayerCount() const;
@@ -256,7 +256,7 @@ namespace kicad {
         //
         //  * Segments and arcs are their stroke, round-ended, at their width.
         //  * Vias are the disc of their size on each layer they span (see
-        //    hasPadOnLayer()).
+        //    hasPadOnLayer()), less layer removal (below).
         //  * Pads, plated or not, are on each copper layer they list, by name,
         //    as `*.Cu`, or (an outer layer) as `F&B.Cu`.  On each, the pad is
         //    its padstack's
@@ -332,8 +332,23 @@ namespace kicad {
         // rectangle the same way, in the smallest square size that holds
         // the text in ASCII encodation alone (its bytes as they are, digit
         // pairs packed, bytes from 128 after an Upper Shift).
-        // Approximations: as for hasPadOnLayer(),
-        // `remove_unused_layers` is not evaluated.  With no application
+        // Layer removal: under `remove_unused_layers`, a via's land, or a
+        // plated through-hole pad's, is left off a layer unless a track,
+        // routed arc, other via or pad on its net shares some area with it
+        // there (the unconnected net counting as a net, and copper touching
+        // only at a point or along an edge not connecting).
+        // Another via or pad offers only its drilled hole on a layer where
+        // its land is conditional: every layer under `remove_unused_layers`,
+        // and all but its span's ends under `keep_end_layers` or
+        // `start_end_only` (a land kept by `zone_layer_connections` is still
+        // conditional).  A via keeps its span's ends with
+        // `keep_end_layers` (its `start_end_only` decides alone); a pad its
+        // F.Cu and B.Cu lands.  Both keep the layers in
+        // `zone_layer_connections`; a zone alone connects nothing.  A
+        // removable via's hole is a disc of its drill; a pad's its drill's
+        // disc or slot, turned with it but not moved by the drill's offset.
+        // The setting does nothing on SMD, connector and non-plated pads.
+        // Approximations: with no application
         // context, dimension values use a full stop as the decimal separator
         // and millimetres for automatic units, as the format advises.  Text
         // variables in table cells are not expanded before wrapping.  Both

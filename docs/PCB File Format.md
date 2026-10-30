@@ -144,13 +144,13 @@ A footprint starts with a quoted library identifier, normally in the `library:it
 
 A pad begins with a pad number, one type atom, and one shape atom. The number may be quoted or an unquoted numeric token. The type atoms are `thru_hole`, `smd`, `connect`, and `np_thru_hole`. The shape atoms are `circle`, `rect`, `oval`, `trapezoid`, `roundrect`, and `custom`. Chamfered rectangles are encoded as `roundrect` plus `chamfer_ratio` and a `chamfer` list containing any of `top_left`, `top_right`, `bottom_left`, and `bottom_right`; `round-rect` and `chamfered-rect` are not format atoms.
 
-Pad `at` is X, Y, and optional degrees; `size` is width then height. `drill` contains one diameter for a round hole, or begins with `oval` followed by width and height for an oblong hole; it can also contain an `offset` X/Y child list. The pad's `layers` list follows its layer names. Other standard siblings are `net`, `pinfunction`, `pintype`, `property`, `roundrect_rratio`, `solder_mask_margin`, `solder_paste_margin`, `clearance`, `zone_connect`, `thermal_gap`, `primitives`, `padstack`, and `uuid`.
+Pad `at` is X, Y, and optional degrees; `size` is width then height. `drill` contains one diameter for a round hole, or begins with `oval` followed by width and height for an oblong hole; it can also contain an `offset` X/Y child list. Despite its historical placement in `drill`, that `offset` belongs to the front copper shape, not to the hole: it never moves the drill centre. The pad's `layers` list follows its layer names. Other standard siblings are `net`, `pinfunction`, `pintype`, `property`, `roundrect_rratio`, `solder_mask_margin`, `solder_paste_margin`, `clearance`, `zone_connect`, `thermal_gap`, `primitives`, `padstack`, and `uuid`.
 
 ### Nets, tracks, and vias
 
 A board net definition has integer code then a quoted net name. In current objects, a net reference is a `net` list containing the quoted net name only. For legacy tracks, vias, zones, and graphics, the valid reference is code-only: `(net CODE)`. For legacy pads, the valid reference is code followed by name: `(net CODE NAME)`. A reader must resolve a code-only reference through the board net table; it must not interpret the digits as a name. Do not write either legacy object form in a current file.
 
-A via has a bare `blind`, `buried`, or `micro` atom when that is its type. Through vias have no type atom; `free` is an independent flag, not a via type. Its required practical members are `at` (X Y), `size` (diameter), `drill` (diameter), and `layers` (exactly two layer names, start then end), with optional `net`, `uuid`, copper-padstack, and protection members. A via uses the same secondary-drill syntax as a pad: `(backdrill (size DIAMETER) (layers START-LAYER END-LAYER))`; it is a direct via child, normally after `drill` and before its primary `layers` record. `tertiary_drill` has the same layout for the tertiary operation. Quoted layer names are the portable writer form.
+A via has a bare `blind`, `buried`, or `micro` atom when that is its type. Through vias have no type atom; `free` is an independent flag, not a via type. Its required practical members are `at` (X Y), `size` (diameter), `drill` (diameter), and `layers` (exactly two layer names, start then end), with optional `net`, `uuid`, copper-padstack, and protection members. A tolerant reader defaults an omitted `layers` pair to `F.Cu`/`B.Cu`; current output must write the pair. A via uses the same secondary-drill syntax as a pad: `(backdrill (size DIAMETER) (layers START-LAYER END-LAYER))`; it is a direct via child, normally after `drill` and before its primary `layers` record. `tertiary_drill` has the same layout for the tertiary operation. Quoted layer names are the portable writer form.
 
 #### Via copper padstacks
 
@@ -187,12 +187,12 @@ only with the top-level `size`, writes `Inner` and `B.Cu` in
 layer other than `F.Cu`, including layers outside the via span.  A reader that
 sees a missing custom-layer record uses the front definition as the fallback.
 
-Canonical order puts this `padstack` after the layer-removal flags and via
-protection records, after the top-level `at`, `size`, `drill`, optional
-backdrills/post-machining records, and `layers` record.  Order does not change
-its meaning.  A strict typed reader must reject another member within a via
-padstack layer record rather than importing the broader pad-layer grammar;
-lossless readers may retain unfamiliar material separately.
+The canonical via-member order is: top-level `at`, `size`, `drill`, optional
+backdrill/post-machining records, `layers`, layer-removal flags, `locked`,
+`free`, `zone_layer_connections`, protection records, then `padstack`.
+Order does not change meaning.  A strict typed reader must reject another
+member within a via-padstack layer record rather than importing the broader
+pad-layer grammar; lossless readers may retain unfamiliar material separately.
 
 #### Via layer removal
 
@@ -213,12 +213,35 @@ them for the first state, writes the paired `remove_unused_layers` and
 `keep_end_layers` records for either connectivity-dependent state, and writes
 only `start_end_only yes` for the last state.
 
-For either connectivity-dependent state, “connected” means the board
-connectivity result on that same copper layer through a track, routed arc,
-via, or pad.  A zone does not by itself satisfy that test.  A via with layer
-removal may carry `(zone_layer_connections LAYER-NAME...)`; each listed copper
-layer is forced to retain its land, allowing an intended zone connection to
-flash it.  This decision depends on the containing board's connectivity, so a
+For either connectivity-dependent state, “connected” means a **same-net**
+track, routed arc, via, or pad on that same copper layer whose effective
+connection-test shapes have positive-area overlap. Touching only at a point or
+along a boundary is not a connection. The unconnected net (including a missing
+net assignment or the empty net name) participates as the ordinary shared
+unconnected-net code: two touching unconnected items therefore count as
+connected. Zones do not by themselves satisfy this test.
+
+The test is per layer, not per item. A non-conditional layer contributes its
+full land. A layer is conditional for `remove_unused_layers` on every layer,
+and for `keep_end_layers` or `start_end_only` on every layer except the via's
+drill start and end layers. A conditional via or plated-through-hole pad
+instead contributes its unflashed primary drilled-hole shape, not its annular
+land. Thus an intermediate layer of a `start_end_only` via contributes the
+hole shape—not no shape—to this dependency test. This special hole shape is
+only a connectivity-test representation; it does not mean that an annular land
+is present on that layer. Consequently, conditional lands cannot justify one
+another and resolving the result needs no iteration. SMD, connector, and
+non-plated pads have no conditional-land behaviour; these flags do not remove
+their copper.
+
+A via with layer removal may carry `(zone_layer_connections LAYER-NAME...)`.
+When present, this record explicitly disables zone connection on every copper
+layer in the via span except those named in the list; each named copper layer
+is explicitly flashed for a zone connection. It follows `locked` and `free`
+when either is present, and precedes via-protection records in canonical output.
+It does not override the `start_end_only` rule for intermediate layers, nor
+does it make that layer non-conditional for a direct item-to-item connectivity
+test. This decision depends on the containing board's connectivity, so a
 standalone item geometry routine must either receive that connectivity context
 or expose the conditional lands rather than silently treating them as absent.
 
@@ -230,6 +253,44 @@ default; an absent value inherits it. In files earlier than `20250228`, absent
 covering, plugging, filling, and capping mean `no`, rather than inheritance.
 The `backdrill` and `tertiary_drill` forms have no protection members: their
 serialized operations have all eight drill-symbol protection flags clear.
+
+#### Pad layer removal and conditional connectivity
+
+`remove_unused_layers` and `keep_end_layers` have the same file spelling for a
+plated-through-hole pad as for a via, but their pad meaning is more specific.
+They apply only to copper layers named by the pad's own `layers` record: they
+never create a land on another copper layer. With removal enabled,
+`keep_end_layers yes` retains the pad's declared `F.Cu` and `B.Cu` lands;
+every declared inner-layer land is retained only when connected. It does not
+mean the outermost two layers in an arbitrary layer list. Backdrill and
+tertiary-drill spans do not alter this choice. A pad with no declared front or
+back land has no such land to retain.
+
+The optional `(zone_layer_connections LAYER-NAME...)` has the same semantics
+on a pad as on a via. Its presence disables zone connection on every copper
+layer declared by the pad, except for layers named in the list, which are
+explicitly flashed for a zone connection. A listed layer on which the pad has
+no land cannot create one. Current output writes this record for a board
+plated-through-hole pad only when connection-dependent removal is enabled;
+standalone footprint-library output has no board zone context and omits it.
+
+The shared connectivity rule is deliberately narrow. Only tracks, routed arcs,
+vias, and pads are candidate connections; net-bearing copper graphics,
+footprint graphics, and copper text are not. A pad's effective shape includes
+its custom-pad anchor and primitives, so they do participate as part of that
+pad. For a conditionally removable via or plated-through-hole pad, use the
+primary drill hole as its non-flashed connection shape: a round drill is a
+disc centred at the item position, and an oval drill is a round-ended slot of
+the stated width and height, rotated with the pad. The hole is not displaced by
+the historical drill `offset`. Backdrill, tertiary-drill, and post-machining
+diameters are relevant to physical-clearance operations, but do not enlarge
+this connectivity-test hole.
+
+Layer membership and flashing are separate facts. A query such as “has a pad
+on this layer” describes the padstack's declared layer membership and must not
+be changed by connection-dependent removal. A separate effective-copper or
+flashed-on-layer query is required when the caller needs to know whether the
+land survives on that board.
 
 ### Zones and fills
 

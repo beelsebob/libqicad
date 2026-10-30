@@ -141,6 +141,102 @@ TEST_CASE("copper: via padstacks size each layer") {
     CHECK(ends.copperShape(ends.items().front(), "In1.Cu", environment).value().loops.empty());
 }
 
+TEST_CASE("copper: remove_unused_layers drops lands nothing connects to") {
+    const std::string via = "(via (at 0 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"GND\") (remove_unused_layers yes) (keep_end_layers no)";
+    const auto empty = [](const kicad::Board& b, const std::string& layer) {
+        return b.copperShape(b.items().front(), layer, environment).value().loops.empty();
+    };
+
+    // Alone, it has no land anywhere.
+    const auto alone = board(via + ")");
+    for (const char* layer : {"F.Cu", "In1.Cu", "B.Cu"}) {
+        CHECK(empty(alone, layer));
+    }
+
+    // A track on its net keeps the land on its own layer only.
+    const auto routed = board(via + ")\n(segment (start 0 0) (end 5 0) (width 0.2) (layer \"In1.Cu\") (net \"GND\"))");
+    CHECK(near(copper(routed, "In1.Cu").signedArea(), pi * 0.09));
+    CHECK(empty(routed, "F.Cu"));
+    CHECK(empty(routed, "B.Cu"));
+
+    // A track on another net, or none, connects nothing; but the unconnected
+    // net connects to itself.
+    CHECK(empty(board(via + ")\n(segment (start 0 0) (end 5 0) (width 0.2) (layer \"In1.Cu\") (net \"VCC\"))"), "In1.Cu"));
+    CHECK(empty(board(via + ")\n(segment (start 0 0) (end 5 0) (width 0.2) (layer \"In1.Cu\"))"), "In1.Cu"));
+    CHECK(!empty(board("(via (at 0 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (remove_unused_layers yes) (keep_end_layers no))\n"
+                      "(segment (start 0 0) (end 5 0) (width 0.2) (layer \"In1.Cu\"))"),
+                "In1.Cu"));
+
+    // keep_end_layers keeps the span's ends; zone_layer_connections its listed layers.
+    const auto ends = board("(via (at 0 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (remove_unused_layers yes) (keep_end_layers yes))");
+    CHECK(!empty(ends, "F.Cu"));
+    CHECK(!empty(ends, "B.Cu"));
+    CHECK(empty(ends, "In1.Cu"));
+    const auto zoned = board(via + " (zone_layer_connections \"In1.Cu\"))");
+    CHECK(!empty(zoned, "In1.Cu"));
+    CHECK(empty(zoned, "F.Cu"));
+
+    // A zone alone connects nothing.
+    const auto zone = board(via + ")\n(zone (net \"GND\") (layer \"F.Cu\") (uuid \"00000000-0000-0000-0000-000000000001\") (hatch edge 0.5)"
+                                  " (polygon (pts (xy -5 -5) (xy 5 -5) (xy 5 5) (xy -5 5)))"
+                                  " (filled_polygon (layer \"F.Cu\") (pts (xy -5 -5) (xy 5 -5) (xy 5 5) (xy -5 5))))");
+    CHECK(empty(zone, "F.Cu"));
+
+    // Another via's land connects; a track that misses it does not.
+    const auto vias = board(via + ")\n(via (at 0.4 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))");
+    CHECK(!empty(vias, "In1.Cu"));
+    const auto missed = board(via + ")\n(segment (start 2 0) (end 5 0) (width 0.2) (layer \"F.Cu\") (net \"GND\"))");
+    CHECK(empty(missed, "F.Cu"));
+
+    // Two removable vias whose lands overlap but whose holes do not keep
+    // neither; where one's hole reaches the other's land, that one stays.
+    const auto removableAt = [](const std::string& x) {
+        return "(via (at " + x + " 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"GND\") (remove_unused_layers yes) (keep_end_layers no))\n";
+    };
+    const auto apart = board(removableAt("0") + removableAt("0.5"));
+    CHECK(empty(apart, "In1.Cu"));
+    const auto reaching = board(removableAt("0") + removableAt("0.4"));
+    CHECK(!empty(reaching, "In1.Cu"));
+
+    // Kept ends offer their whole land; intermediate layers of a
+    // keep_end_layers or start_end_only via, and layers kept for a zone,
+    // offer only the hole.
+    const auto ended = [](const std::string& flags, const std::string& x = "0.5") {
+        return "(via (at " + x + " 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"GND\") " + flags + ")\n";
+    };
+    const auto keptEnd = board(removableAt("0") + ended("(remove_unused_layers yes) (keep_end_layers yes)"));
+    CHECK(!empty(keptEnd, "F.Cu"));
+    CHECK(empty(keptEnd, "In1.Cu"));
+    CHECK(empty(board(removableAt("0") + ended("(remove_unused_layers yes) (keep_end_layers no) (zone_layer_connections \"In1.Cu\")")), "In1.Cu"));
+    CHECK(empty(board(removableAt("0") + ended("(start_end_only yes)")), "In1.Cu"));
+    CHECK(!empty(board(removableAt("0") + ended("(start_end_only yes)", "0.4")), "In1.Cu"));
+
+    // A removable pad's hole stays centred on it whatever the drill's
+    // offset: moved by it, the hole would reach this via's land.
+    const auto offset = board(removableAt("0.45") +
+                              "(footprint \"L:F\" (layer \"F.Cu\") (at 0 0)\n"
+                              "  (pad \"1\" thru_hole circle (at 1 0) (size 1 1) (drill 0.4 (offset -0.3 0)) (layers \"*.Cu\") (net \"GND\")"
+                              " (remove_unused_layers yes) (keep_end_layers no)))");
+    CHECK(empty(offset, "In1.Cu"));
+    const auto centred = board(removableAt("0.55") +
+                               "(footprint \"L:F\" (layer \"F.Cu\") (at 0 0)\n"
+                               "  (pad \"1\" thru_hole circle (at 1 0) (size 1 1) (drill 0.4) (layers \"*.Cu\") (net \"GND\")"
+                               " (remove_unused_layers yes) (keep_end_layers no)))");
+    CHECK(!empty(centred, "In1.Cu"));
+
+    // A through-hole pad keeps lands where a track or another pad on its net meets it.
+    const auto pads = board(
+        "(footprint \"L:F\" (layer \"F.Cu\") (at 10 0)\n"
+        "  (pad \"1\" thru_hole circle (at 0 0) (size 1 1) (drill 0.5) (layers \"*.Cu\") (net \"GND\") (remove_unused_layers yes) (keep_end_layers no))\n"
+        "  (pad \"2\" thru_hole circle (at 3 0) (size 1 1) (drill 0.5) (layers \"*.Cu\") (net \"GND\") (remove_unused_layers yes) (keep_end_layers yes)))\n"
+        "(segment (start 10 0) (end 10 5) (width 0.2) (layer \"B.Cu\") (net \"GND\"))");
+    const auto shapes = [&](const std::string& layer) { return pads.copperShapes(pads.items().front(), layer, environment).value(); };
+    REQUIRE(shapes("F.Cu").size() == 1u);
+    CHECK(shapes("F.Cu")[0].child == 1u);
+    CHECK(shapes("In1.Cu").empty());
+    REQUIRE(shapes("B.Cu").size() == 2u);
+}
+
 TEST_CASE("copper: pad shapes") {
     CHECK(near(padArea("rect (size 2 1)"), 2.0));
     CHECK(near(padArea("circle (size 1 1)"), pi / 4));

@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -340,26 +341,38 @@ namespace kicad {
             return placed(track.arc.strokeBrep(std::max(track.width.value_or(0.0), 0.0)), track.position().matrix());
         }
 
+        /// Whether `via` spans `layer`: from its start layer to its end layer,
+        /// or, without a `layers` pair, F.Cu to B.Cu (every copper layer).
+        bool spans(const board::ViaItem& via, const CopperLayer& layer) {
+            if (!via.layers) {
+                return true;
+            }
+            const auto position = [&](const std::string& name) {
+                return std::ranges::find(layer.stack, name) - layer.stack.begin();
+            };
+            auto start = position(via.layers->start);
+            auto end = position(via.layers->end);
+            const auto at = position(layer.name);
+            if (start == std::ssize(layer.stack) || end == std::ssize(layer.stack)) {
+                return false;
+            }
+            if (start > end) {
+                std::swap(start, end);
+            }
+            return start <= at && at <= end;
+        }
+
+        /// Whether `layer` is the start or end of `via`'s span.
+        bool spanEnd(const board::ViaItem& via, const CopperLayer& layer) {
+            return via.layers ? layer.name == via.layers->start || layer.name == via.layers->end : layer.outer();
+        }
+
         Result<BRep2d> copperOf(const board::ViaItem& via, const CopperLayer& layer) {
-            if (via.layers) {
-                const auto position = [&](const std::string& name) {
-                    return std::ranges::find(layer.stack, name) - layer.stack.begin();
-                };
-                auto start = position(via.layers->start);
-                auto end = position(via.layers->end);
-                const auto at = position(layer.name);
-                if (start == std::ssize(layer.stack) || end == std::ssize(layer.stack)) {
-                    return BRep2d{};
-                }
-                if (start > end) {
-                    std::swap(start, end);
-                }
-                if (at < start || at > end) {
-                    return BRep2d{};
-                }
+            if (!spans(via, layer)) {
+                return BRep2d{};
             }
             // `start_end_only` keeps only the lands on the span's ends.
-            if (via.startEndOnly.value_or(false) && via.layers && layer.name != via.layers->start && layer.name != via.layers->end) {
+            if (via.startEndOnly.value_or(false) && !spanEnd(via, layer)) {
                 return BRep2d{};
             }
             const double radius = via.diameter(layer.name).value_or(0.0) / 2.0;
@@ -1316,6 +1329,161 @@ namespace kicad {
             }
         }
 
+        // `remove_unused_layers` takes a via's or plated pad's land off a
+        // layer where nothing connects to it.  The ends of the span stay
+        // with `keep_end_layers`, and the layers in `zone_layer_connections`
+        // always; a via's `start_end_only` decides alone.
+        //
+        // Whether a land is flashed and whether it is conditional are apart:
+        // a conditional land offers only its hole when another land is
+        // tested against it, though `zone_layer_connections` keeps it, and
+        // an intermediate `start_end_only` layer offers its hole too.
+
+        bool listed(const StringList& layers, const CopperLayer& layer) {
+            return std::ranges::find(layers, layer.name) != layers.end();
+        }
+
+        /// Whether `via`'s land on `layer` depends on what connects to it.
+        bool conditional(const board::ViaItem& via, const CopperLayer& layer) {
+            if (via.startEndOnly.value_or(false) || (via.removeUnusedLayers.value_or(false) && via.keepEndLayers.value_or(false))) {
+                return !spanEnd(via, layer);
+            }
+            return via.removeUnusedLayers.value_or(false);
+        }
+
+        /// Whether `pad`'s land on `layer` depends on what connects to it.
+        /// Only plated through-hole pads have such lands, and
+        /// `keep_end_layers` keeps F.Cu and B.Cu.
+        bool conditional(const board::PadItem& pad, const CopperLayer& layer) {
+            return pad.type == board::PadType::ThroughHole && pad.removeUnusedLayers.value_or(false) && !(layer.outer() && pad.keepEndLayers.value_or(false));
+        }
+
+        /// Whether the land of `via` on `layer` goes when nothing connects to it.
+        bool removable(const board::ViaItem& via, const CopperLayer& layer) {
+            return !via.startEndOnly.value_or(false) && conditional(via, layer) && !listed(via.zoneLayerConnections, layer);
+        }
+
+        /// Whether the land of `pad` on `layer` goes when nothing connects to
+        /// it, on the layers it lists.
+        bool removable(const board::PadItem& pad, const CopperLayer& layer) {
+            return conditional(pad, layer) && !listed(pad.zoneLayerConnections, layer);
+        }
+
+        template <class T>
+        bool removable(const T&, const CopperLayer&) {
+            return false;
+        }
+
+        /// Whether `a` and `b` share some area.
+        bool overlap(const BRep2d& a, const BRep2d& b) {
+            if (a.loops.empty() || b.loops.empty()) {
+                return false;
+            }
+            const Box2d boxA = a.boundingBox();
+            const Box2d boxB = b.boundingBox();
+            if (boxA.max().x() < boxB.min().x() || boxB.max().x() < boxA.min().x() || boxA.max().y() < boxB.min().y() ||
+                boxB.max().y() < boxA.min().y()) {
+                return false;
+            }
+            return !a.intersected(b).loops.empty();
+        }
+
+        /// The drilled hole of `via`, in the board's frame.
+        BRep2d holeOf(const board::ViaItem& via) {
+            const double radius = via.drill.value_or(0.0) / 2.0;
+            return radius > 0.0 ? geo::Circle2d{via.position().position, radius}.brep() : BRep2d{};
+        }
+
+        /// The drilled hole of `pad`, in its footprint's frame: a disc, or an
+        /// oval slot turned with the pad, centred on the pad whatever the
+        /// drill's offset.  Backdrills do not widen it.
+        BRep2d holeOf(const board::PadItem& pad) {
+            if (!pad.drill) {
+                return {};
+            }
+            const Point2d at{};
+            BRep2d hole;
+            if (pad.drill->oval) {
+                const Vector2d half{pad.drill->width.value_or(0.0) / 2.0, pad.drill->height.value_or(0.0) / 2.0};
+                if (half.x() > 0.0 && half.y() > 0.0) {
+                    hole = geo::RoundBox2d{Box2d{at - half, at + half}, std::min(half.x(), half.y())}.brep();
+                }
+            } else if (const double radius = pad.drill->diameter.value_or(0.0) / 2.0; radius > 0.0) {
+                hole = geo::Circle2d{at, radius}.brep();
+            }
+            return placed(std::move(hole), pad.position().matrix());
+        }
+
+        /// What a via or pad offers a connection on `layer`: its land, or,
+        /// where that land is conditional, only its hole, so that no two
+        /// conditional lands keep each other.
+        Result<BRep2d> connectingCopper(const board::ViaItem& via, const CopperLayer& layer) {
+            if (!spans(via, layer)) {
+                return BRep2d{};
+            }
+            if (conditional(via, layer)) {
+                return holeOf(via);
+            }
+            return copperOf(via, layer);
+        }
+
+        Result<BRep2d> connectingCopper(const board::PadItem& pad, const CopperLayer& layer) {
+            if (!listsLayer(pad.layers, layer)) {
+                return BRep2d{};
+            }
+            if (conditional(pad, layer)) {
+                return holeOf(pad);
+            }
+            return copperOf(pad, layer);
+        }
+
+        template <class T>
+        Result<BRep2d> connectingCopper(const T& value, const CopperLayer& layer) {
+            return copperOf(value, layer);
+        }
+
+        /// The name of a net, "" for the unconnected net or none.
+        std::string_view netName(const std::optional<NetName>& net) {
+            return net ? std::string_view{net->name} : std::string_view{};
+        }
+
+        /// Whether a track, routed arc, via or pad on the board, other than
+        /// the land's own item and on its net (the unconnected net counting as one), shares some area with `land`
+        /// on `layer`.  `self` is the top-level item the land belongs to, and
+        /// `child` its index in a footprint.
+        bool connected(const BRep2d& land, const std::optional<NetName>& net, std::span<const board::Item> items, const board::Item& self,
+                       std::optional<std::size_t> child, const CopperLayer& layer) {
+            const auto onNet = [&](const auto& value) { return netName(value.net) == netName(net); };
+            const auto touches = [&](const Result<BRep2d>& shape) { return shape && overlap(land, *shape); };
+            for (const auto& item : items) {
+                const bool same = &item == &self || item == self;
+                const bool found = kicad::visit(
+                    [&](const auto& value) {
+                        using T = std::decay_t<decltype(value)>;
+                        if constexpr (std::is_same_v<T, board::SegmentItem> || std::is_same_v<T, board::TrackArcItem> || std::is_same_v<T, board::ViaItem>) {
+                            return !same && onNet(value) && touches(connectingCopper(value, layer));
+                        } else if constexpr (std::is_same_v<T, board::FootprintInstanceItem>) {
+                            const Matrix3x3d matrix = value.transform().matrix();
+                            for (std::size_t i = 0; i < value.footprint.items.size(); ++i) {
+                                const auto* pad = kicad::getIf<board::PadItem>(&value.footprint.items[i]);
+                                if (pad && !(same && child == i) && onNet(*pad) &&
+                                    touches(connectingCopper(*pad, layer).transform([&](BRep2d s) { return placed(std::move(s), matrix); }))) {
+                                    return true;
+                                }
+                            }
+                            return false;
+                        } else {
+                            return false;
+                        }
+                    },
+                    item);
+                if (found) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
     }  // namespace
 
 std::string detail::dimensionValue(const board::DimensionFormat& format, double measured) {
@@ -1416,9 +1584,14 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
             if (!shape) {
                 return std::unexpected(shape.error());
             }
-            if (!shape->loops.empty()) {
-                out.push_back({child, netOf(value), matrix ? placed(std::move(*shape), *matrix) : std::move(*shape)});
+            if (shape->loops.empty()) {
+                return {};
             }
+            BRep2d onBoard = matrix ? placed(std::move(*shape), *matrix) : std::move(*shape);
+            if (removable(value, on) && !connected(onBoard, netOf(value), items(), item, child, on)) {
+                return {};
+            }
+            out.push_back({child, netOf(value), std::move(onBoard)});
             return {};
         };
         Result<void> added;

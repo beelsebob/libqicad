@@ -600,6 +600,14 @@ namespace kicad::detail::pcb {
                     layers.string(v.layers->end);
                     l.add(std::move(layers));
                 }
+                optBool(l, "remove_unused_layers", v.removeUnusedLayers);
+                optBool(l, "keep_end_layers", v.keepEndLayers);
+                optBool(l, "start_end_only", v.startEndOnly);
+                optBool(l, "locked", v.locked());
+                optBool(l, "free", v.free);
+                if (!v.zoneLayerConnections.empty()) {
+                    l.add(stringsForm("zone_layer_connections", v.zoneLayerConnections));
+                }
                 for (const auto& [head, protection] :
                      {std::pair{"tenting", &v.tenting}, std::pair{"covering", &v.covering}, std::pair{"plugging", &v.plugging}}) {
                     if (*protection) {
@@ -608,14 +616,9 @@ namespace kicad::detail::pcb {
                 }
                 optBool(l, "filling", v.filling);
                 optBool(l, "capping", v.capping);
-                optBool(l, "free", v.free);
-                optBool(l, "remove_unused_layers", v.removeUnusedLayers);
-                optBool(l, "keep_end_layers", v.keepEndLayers);
-                optBool(l, "start_end_only", v.startEndOnly);
                 if (v.padstack) {
                     l.add(viaPadstack(*v.padstack));
                 }
-                optBool(l, "locked", v.locked());
                 if (v.net) {
                     l.add(net(*v.net));
                 }

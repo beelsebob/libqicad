@@ -405,6 +405,7 @@ namespace kicad {
             }
             flipSpan(v.backdrill, flip);
             flipSpan(v.tertiaryDrill, flip);
+            flip.layers(v.zoneLayerConnections);
             if (v.padstack) {
                 // The back diameter becomes the front one, held in `size`, and
                 // the front one the back's record.

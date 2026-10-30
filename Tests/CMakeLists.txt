@@ -64,7 +64,8 @@ add_test(NAME kicad_rw_tests COMMAND kicad_rw_tests)
 # with `ctest -LE performance`.
 add_executable(kicad_rw_performance
     TestMain.cpp
-    TestBRepPerformance.cpp)
+    TestBRepPerformance.cpp
+    TestCopperPerformance.cpp)
 
 target_link_libraries(kicad_rw_performance PRIVATE kicad_rw::kicad_rw)
 kicad_rw_set_warnings(kicad_rw_performance)
