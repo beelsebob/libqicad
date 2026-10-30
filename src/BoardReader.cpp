@@ -738,11 +738,41 @@ namespace kicad::detail::pcb {
 
         // --- zones ---------------------------------------------------------------------
 
+        /// A zone keyword, which is never quoted: a quoted atom is a string.
+        template <class E>
+        std::optional<E> zoneKeyword(Ctx& c, const Node& n, const std::string& path, std::initializer_list<std::pair<std::string_view, E>> choices) {
+            if (n.isAtom() && n.atom().quoted) {
+                c.pc.report(ErrorCode::InvalidValue, where(path, n.position()), "\"" + n.atom().value + "\" is quoted, so it is a string, not a keyword");
+                return std::nullopt;
+            }
+            return keyword<E>(c, n, path, choices);
+        }
+
+        void pointMember(Ctx& c, Members& m, std::string name, std::optional<Point2d>& out);
+
+        /// `(name LENGTH)`: a length that must not be negative, or, when
+        /// `positive`, must be greater than zero.
+        void length(Ctx& c, Members& m, std::string name, std::optional<double>& out, bool positive = false) {
+            m.on(std::move(name), [&c, &out, positive](const List& l, const std::string& path) {
+                const auto v = singleNumber(c, l, path);
+                if (!v) {
+                    return false;
+                }
+                if (positive ? *v <= 0.0 : *v < 0.0) {
+                    c.pc.report(ErrorCode::InvalidValue, where(path, l.position),
+                                "(" + l.head + " ...) must be " + (positive ? "positive" : "non-negative"));
+                    return false;
+                }
+                out = v;
+                return true;
+            });
+        }
+
         std::optional<board::ZoneConnectPads> connectPads(Ctx& c, const List& l, const std::string& path) {
             board::ZoneConnectPads cp;
             std::size_t first = 0;
             if (!l.args.empty() && l.args[0].isAtom()) {
-                const auto mode = keyword<board::PadConnection>(
+                const auto mode = zoneKeyword<board::PadConnection>(
                     c, l.args[0], path,
                     {{"yes", board::PadConnection::Yes}, {"no", board::PadConnection::No}, {"thru_hole_only", board::PadConnection::ThroughHoleOnly}});
                 if (!mode) {
@@ -751,34 +781,82 @@ namespace kicad::detail::pcb {
                 cp.mode = *mode;
                 first = 1;
             }
-            std::optional<double> clearance;
             Members m(c, l, path);
-            m.number("clearance", clearance);
+            length(c, m, "clearance", cp.clearance);
             m.run(first, cp.extra);
             if (!m.valid()) {
                 return std::nullopt;
             }
-            cp.clearance = clearance.value_or(0.0);
             return cp;
+        }
+
+        /// Thieving fill cannot be read from content of a format before it.
+        bool thievingAllowed(Ctx& c, const List& l, const std::string& path) {
+            if (c.version >= board::versions::copperThieving) {
+                return true;
+            }
+            c.pc.report(ErrorCode::InvalidValue, where(path, l.position),
+                        "thieving fill begins at format " + std::to_string(board::versions::copperThieving) + "; this content is of format " +
+                            std::to_string(c.version));
+            return false;
+        }
+
+        std::optional<board::ZoneThieving> thieving(Ctx& c, const List& l, const std::string& path) {
+            if (!thievingAllowed(c, l, path)) {
+                return std::nullopt;
+            }
+            board::ZoneThieving t;
+            Members m(c, l, path);
+            std::optional<board::ThievingPattern> pattern;
+            std::optional<double> size;
+            std::optional<double> gap;
+            std::optional<double> width;
+            std::optional<bool> stagger;
+            std::optional<Angled> orientation;
+            m.on("type", [&](const List& v, const std::string& at) {
+                if (!arity(c, v, at, 1, 1)) {
+                    return false;
+                }
+                pattern = zoneKeyword<board::ThievingPattern>(
+                    c, v.args[0], at,
+                    {{"dots", board::ThievingPattern::Dots}, {"squares", board::ThievingPattern::Squares}, {"hatch", board::ThievingPattern::Hatch}});
+                return pattern.has_value();
+            });
+            length(c, m, "size", size, /*positive=*/true);
+            length(c, m, "gap", gap, /*positive=*/true);
+            length(c, m, "width", width, /*positive=*/true);
+            m.boolean("stagger", stagger, /*legacy=*/false);
+            m.angle("orientation", orientation);
+            m.run(0, t.extra);
+            for (const char* head : {"type", "size", "gap", "width", "stagger", "orientation"}) {
+                m.require(head);
+            }
+            if (!m.valid() || !pattern || !size || !gap || !width || !stagger || !orientation) {
+                return std::nullopt;
+            }
+            t.pattern = *pattern;
+            t.size = *size;
+            t.gap = *gap;
+            t.width = *width;
+            t.stagger = *stagger;
+            t.orientation = *orientation;
+            return t;
         }
 
         std::optional<board::ZoneFill> zoneFill(Ctx& c, const List& l, const std::string& path) {
             board::ZoneFill f;
             Members m(c, l, path);
             m.onAtom("yes", [&f] { f.filled = true; });
-            m.onAtom("no", [&f] { f.filled = false; });
+            m.onAtom("no", [&f] { f.filled = false; });  // not in the format, but harmless
             m.on("mode", [&](const List& mode, const std::string& at) {
                 if (!arity(c, mode, at, 1, 1)) {
                     return false;
                 }
-                if (!mode.args[0].atom().quoted && mode.args[0].atom().value == "thieving" && c.version < board::versions::copperThieving) {
-                    c.pc.report(ErrorCode::InvalidValue, where(at, mode.position),
-                                "thieving fill begins at format " + std::to_string(board::versions::copperThieving) + "; this content is of format " +
-                                    std::to_string(c.version));
+                if (!mode.args[0].atom().quoted && mode.args[0].atom().value == "thieving" && !thievingAllowed(c, mode, at)) {
                     return false;
                 }
-                const auto v = keyword<board::ZoneFillMode>(c, mode.args[0], at,
-                                                            {{"segment", board::ZoneFillMode::Segment},
+                const auto v = zoneKeyword<board::ZoneFillMode>(c, mode.args[0], at,
+                                                            {{"segment", board::ZoneFillMode::Polygon},
                                                              {"polygon", board::ZoneFillMode::Polygon},
                                                              {"hatch", board::ZoneFillMode::Hatch},
                                                              {"thieving", board::ZoneFillMode::Thieving}});
@@ -787,6 +865,64 @@ namespace kicad::detail::pcb {
                 }
                 return v.has_value();
             });
+            length(c, m, "thermal_gap", f.thermalGap);
+            length(c, m, "thermal_bridge_width", f.thermalBridgeWidth);
+            m.on("smoothing", [&](const List& v, const std::string& at) {
+                if (!arity(c, v, at, 1, 1)) {
+                    return false;
+                }
+                // Legacy `none` is the same as no smoothing member.
+                const auto style = zoneKeyword<std::optional<board::ZoneSmoothing>>(
+                    c, v.args[0], at, {{"none", std::nullopt}, {"chamfer", board::ZoneSmoothing::Chamfer}, {"fillet", board::ZoneSmoothing::Fillet}});
+                if (style) {
+                    f.smoothing = *style;
+                }
+                return style.has_value();
+            });
+            length(c, m, "radius", f.radius);
+            m.on("island_removal_mode", [&](const List& v, const std::string& at) {
+                const auto code = singleInteger(c, v, at);
+                if (!code) {
+                    return false;
+                }
+                if (*code < 0 || *code > 2) {
+                    c.pc.report(ErrorCode::InvalidValue, where(at, v.position), "island_removal_mode must be 0, 1 or 2, not " + std::to_string(*code));
+                    return false;
+                }
+                f.islandRemoval = static_cast<board::IslandRemoval>(*code);
+                return true;
+            });
+            m.number("island_area_min", f.islandAreaMin);
+            length(c, m, "hatch_thickness", f.hatchThickness);
+            length(c, m, "hatch_gap", f.hatchGap);
+            m.angle("hatch_orientation", f.hatchOrientation);
+            m.on("hatch_smoothing_level", [&](const List& v, const std::string& at) {
+                const auto level = singleInteger(c, v, at);
+                if (level && *level < 0) {
+                    c.pc.report(ErrorCode::InvalidValue, where(at, v.position), "hatch_smoothing_level must not be negative");
+                    return false;
+                }
+                f.hatchSmoothingLevel = level;
+                return level.has_value();
+            });
+            m.number("hatch_smoothing_value", f.hatchSmoothingValue);
+            m.on("hatch_border_algorithm", [&](const List& v, const std::string& at) {
+                if (!arity(c, v, at, 1, 1)) {
+                    return false;
+                }
+                f.hatchBorderAlgorithm = zoneKeyword<board::HatchBorderAlgorithm>(
+                    c, v.args[0], at,
+                    {{"hatch_thickness", board::HatchBorderAlgorithm::HatchThickness}, {"min_thickness", board::HatchBorderAlgorithm::MinThickness}});
+                return f.hatchBorderAlgorithm.has_value();
+            });
+            m.number("hatch_min_hole_area", f.hatchMinHoleArea);
+            m.on("thieving", [&](const List& v, const std::string& at) {
+                f.thieving = thieving(c, v, at);
+                return f.thieving.has_value();
+            });
+            // Obsolete, and ignored by current geometry: read and dropped.
+            std::optional<std::int64_t> arcSegments;
+            m.integer("arc_segments", arcSegments);
             m.run(0, f.extra);
             if (!m.valid()) {
                 return std::nullopt;
@@ -802,7 +938,7 @@ namespace kicad::detail::pcb {
                     if (!arity(c, r, at, 1, 1)) {
                         return false;
                     }
-                    const auto v = keyword<board::KeepoutRule>(c, r.args[0], at,
+                    const auto v = zoneKeyword<board::KeepoutRule>(c, r.args[0], at,
                                                                {{"allowed", board::KeepoutRule::Allowed}, {"not_allowed", board::KeepoutRule::NotAllowed}});
                     if (v) {
                         out = *v;
@@ -864,6 +1000,141 @@ namespace kicad::detail::pcb {
             return polygon;
         }
 
+        /// Custom properties with names unique ignoring ASCII case: a repeated
+        /// name keeps its first spelling and place, and takes the last value.
+        CustomProperties uniqueCustomProperties(CustomProperties properties) {
+            CustomProperties out;
+            for (auto& p : properties) {
+                const auto it = std::ranges::find_if(out, [&](const CustomProperty& q) { return sameNameIgnoringAsciiCase(q.name, p.name); });
+                if (it != out.end()) {
+                    it->value = std::move(p.value);
+                } else {
+                    out.push_back(std::move(p));
+                }
+            }
+            return out;
+        }
+
+        std::optional<board::ZonePlacementLink> placementLink(Ctx& c, const List& l, const std::string& path) {
+            if (!positional(c, l, path, 0, "the link UUID")) {
+                return std::nullopt;
+            }
+            board::ZonePlacementLink link;
+            link.uuid = Uuid(l.args[0].atom().value);
+            Members m(c, l, path);
+            m.boolean("placement", link.placement, /*legacy=*/false);
+            m.boolean("routing", link.routing, /*legacy=*/false);
+            m.boolean("connected_routing", link.connectedRouting, /*legacy=*/false);
+            m.boolean("other_items", link.otherItems, /*legacy=*/false);
+            m.boolean("group_items", link.groupItems, /*legacy=*/false);
+            m.boolean("locked_items", link.lockedItems, /*legacy=*/false);
+            m.on("anchor", [&](const List& v, const std::string& at) {
+                link.anchor = singleUuid(c, v, at);
+                return link.anchor.has_value();
+            });
+            m.run(1, link.extra);
+            if (!m.valid()) {
+                return std::nullopt;
+            }
+            return link;
+        }
+
+        std::optional<board::ZonePlacement> zonePlacement(Ctx& c, const List& l, const std::string& path) {
+            board::ZonePlacement p;
+            Members m(c, l, path);
+            m.boolean("enabled", p.enabled, /*legacy=*/false);
+            std::size_t selectors = 0;
+            const auto selector = [&](std::string head, board::PlacementSourceType type) {
+                m.on(std::move(head), [&c, &p, &selectors, type](const List& v, const std::string& at) {
+                    auto name = singleString(c, v, at);
+                    if (name) {
+                        ++selectors;
+                        p.source = board::ZonePlacementSource{type, std::move(*name)};
+                    }
+                    return name.has_value();
+                });
+            };
+            selector("sheetname", board::PlacementSourceType::Sheet);
+            selector("component_class", board::PlacementSourceType::ComponentClass);
+            selector("group", board::PlacementSourceType::Group);
+            m.on("link", [&](const List& v, const std::string& at) {
+                p.link = placementLink(c, v, at);
+                return p.link.has_value();
+            });
+            m.run(0, p.extra);
+            if (m.valid() && selectors > 1) {
+                c.pc.report(ErrorCode::InvalidValue, where(path, l.position),
+                            "a placement rule area selects by one of sheetname, component_class or group, not several");
+                m.invalidate();
+            }
+            if (!m.valid()) {
+                return std::nullopt;
+            }
+            return p;
+        }
+
+        /// `(property (layer L) (hatch_position (xy X Y)))`
+        std::optional<board::ZoneLayerProperties> zoneLayerProperties(Ctx& c, const List& l, const std::string& path) {
+            board::ZoneLayerProperties p;
+            Members m(c, l, path);
+            std::optional<std::string> layer;
+            std::optional<Point2d> position;
+            m.string("layer", layer);
+            m.on("hatch_position", [&](const List& v, const std::string& at) {
+                Members hp(c, v, at);
+                pointMember(c, hp, "xy", position);
+                Extra unexpected;
+                hp.run(0, unexpected);
+                hp.require("xy");
+                if (hp.valid() && !unexpected.empty()) {
+                    c.pc.report(ErrorCode::InvalidValue, where(at, v.position), "(hatch_position ...) holds only an (xy X Y) point");
+                    hp.invalidate();
+                }
+                return hp.valid() && position.has_value();
+            });
+            m.run(0, p.extra);
+            m.require("layer");
+            m.require("hatch_position");
+            if (!m.valid() || !layer || !position) {
+                return std::nullopt;
+            }
+            p.layer = std::move(*layer);
+            p.hatchPosition = *position;
+            return p;
+        }
+
+        /// `(attr [(teardrop (type T))])`
+        std::optional<board::ZoneAttributes> zoneAttributes(Ctx& c, const List& l, const std::string& path) {
+            board::ZoneAttributes a;
+            Members m(c, l, path);
+            m.on("teardrop", [&](const List& v, const std::string& at) {
+                board::ZoneTeardrop t;
+                Members tm(c, v, at);
+                std::optional<board::TeardropType> type;
+                tm.on("type", [&](const List& tv, const std::string& tat) {
+                    if (!arity(c, tv, tat, 1, 1)) {
+                        return false;
+                    }
+                    type = zoneKeyword<board::TeardropType>(c, tv.args[0], tat,
+                                                            {{"padvia", board::TeardropType::PadVia}, {"track_end", board::TeardropType::TrackEnd}});
+                    return type.has_value();
+                });
+                tm.run(0, t.extra);
+                tm.require("type");
+                if (!tm.valid() || !type) {
+                    return false;
+                }
+                t.type = *type;
+                a.teardrop = std::move(t);
+                return true;
+            });
+            m.run(0, a.extra);
+            if (!m.valid()) {
+                return std::nullopt;
+            }
+            return a;
+        }
+
         std::optional<board::ZoneItem> zone(Ctx& c, const List& l, const std::string& path) {
             board::ZoneItem z;
             Members m(c, l, path);
@@ -881,15 +1152,23 @@ namespace kicad::detail::pcb {
             m.strings("layers", z.layers);
             std::optional<std::string> name;
             m.string("name", name);
+            m.on("attr", [&](const List& v, const std::string& at) {
+                z.attributes = zoneAttributes(c, v, at);
+                return z.attributes.has_value();
+            });
             m.uuid(z.uuid());
             m.on("hatch", [&](const List& h, const std::string& at) {
                 if (!arity(c, h, at, 2, 2)) {
                     return false;
                 }
-                const auto style = keyword<board::HatchStyle>(
+                const auto style = zoneKeyword<board::HatchStyle>(
                     c, h.args[0], at, {{"none", board::HatchStyle::None}, {"edge", board::HatchStyle::Edge}, {"full", board::HatchStyle::Full}});
                 const auto pitch = number(c, h.args[1], at);
                 if (!style || !pitch) {
+                    return false;
+                }
+                if (*pitch < 0.0) {
+                    c.pc.report(ErrorCode::InvalidValue, where(at, h.position), "a hatch pitch must be non-negative");
                     return false;
                 }
                 z.hatch = board::ZoneHatch{*style, *pitch};
@@ -900,15 +1179,42 @@ namespace kicad::detail::pcb {
                 z.connectPads = connectPads(c, v, at);
                 return z.connectPads.has_value();
             });
-            m.number("min_thickness", z.minThickness);
+            length(c, m, "min_thickness", z.minThickness);
             m.on("fill", [&](const List& v, const std::string& at) {
                 z.fill = zoneFill(c, v, at);
                 return z.fill.has_value();
             });
+            m.on(
+                "property",
+                [&](const List& v, const std::string& at) {
+                    auto p = zoneLayerProperties(c, v, at);
+                    if (!p) {
+                        return false;
+                    }
+                    // The first record for a layer is the one that applies;
+                    // a later one is kept as it is.
+                    if (std::ranges::any_of(z.layerProperties, [&](const auto& q) { return q.layer == p->layer; })) {
+                        z.extra.push_back(keep(Node(v)));
+                    } else {
+                        z.layerProperties.push_back(std::move(*p));
+                    }
+                    return true;
+                },
+                /*repeatable=*/true);
+            // Compatibility metadata for an old fill algorithm, and a very old
+            // fill cache: read and dropped, as current output has neither.
+            std::optional<bool> filledAreasThickness;
+            m.boolean("filled_areas_thickness", filledAreasThickness, /*legacy=*/false);
+            m.on("fill_segments", [](const List&, const std::string&) { return true; });
             m.on("keepout", [&](const List& v, const std::string& at) {
                 z.keepout = keepout(c, v, at);
                 return z.keepout.has_value();
             });
+            m.on("placement", [&](const List& v, const std::string& at) {
+                z.placement = zonePlacement(c, v, at);
+                return z.placement.has_value();
+            });
+            customProperties(c, m, z.customProperties);
             m.boolean("locked", z.locked(), /*legacy=*/false);  // never presence-only
             m.on(
                 "polygon",
@@ -931,6 +1237,7 @@ namespace kicad::detail::pcb {
                 },
                 /*repeatable=*/true);
             m.run(0, z.extra);
+            z.customProperties = uniqueCustomProperties(std::move(z.customProperties));
             if (m.valid() && !z.layers.empty() &&
                 std::ranges::count_if(l.args, [](const Node& n) { return n.isList() && (n.list().head == "layer" || n.list().head == "layers"); }) > 1) {
                 c.pc.report(ErrorCode::DuplicateEntry, where(path, l.position), "a zone may have (layer ...) or (layers ...), not both");
@@ -946,8 +1253,6 @@ namespace kicad::detail::pcb {
         // --- groups --------------------------------------------------------------------
 
         // --- tracks and vias -----------------------------------------------------------
-
-        void pointMember(Ctx& c, Members& m, std::string name, std::optional<Point2d>& out);
 
         template <class T>
         void trackMembers(Ctx& c, Members& m, T& t) {
@@ -2911,7 +3216,8 @@ namespace kicad::detail::pcb {
             return points;
         }
 
-        /// The `pts` lists of a zone's outline and cached fill.
+        /// The `pts` lists of a zone's outline and cached fill.  (A layer's
+        /// `hatch_position` is in board coordinates in every frame.)
         std::vector<List*> zoneOutlines(List& zone) {
             std::vector<List*> out;
             for (auto& z : zone.args) {

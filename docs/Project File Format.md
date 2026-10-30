@@ -222,6 +222,15 @@ following typed members:
 | `hatch_smoothing_value` | Dimensionless real. |
 | `min_island_area` | Real square millimetres. |
 
+For `defaults.zones`, the integer codes are the persistent values used by a
+new zone: `fill_mode` is 0 polygon, 1 hatch, or 2 copper thieving;
+`border_display_style` is 0 no hatch, 1 full diagonal hatch, 2 edge diagonal
+hatch, or 3 invisible border; `pad_connection` is 0 no connection, 1 thermal,
+2 solid, or 3 thermal for through-hole pads only; `corner_smoothing` is 0
+none, 1 chamfer, or 2 fillet; and `remove_islands` is 0 always remove, 1
+never remove, or 2 remove below `min_island_area`.  The zone-file spelling and
+mode-specific fill controls are specified in [PCB File Format.md](PCB%20File%20Format.md#zones-and-fills).
+
 `defaults.dimensions` contains `units_format` and `text_position` as integer
 enumerations; `suppress_zeroes` and `keep_text_aligned` as booleans; and
 `arrow_length` and `extension_offset` as integer internal units.  In the JSON

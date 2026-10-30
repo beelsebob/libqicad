@@ -1,11 +1,13 @@
 // Internal: binding between S-expression trees and the Board model.
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "Detail/Reader.hpp"
 #include "Detail/SExpression.hpp"
@@ -14,6 +16,13 @@
 #include "KiCad/Common.hpp"
 
 namespace kicad::detail::pcb {
+
+    /// Whether two custom-property names are the same, ignoring the case of
+    /// ASCII letters only (whatever the locale).
+    inline bool sameNameIgnoringAsciiCase(std::string_view a, std::string_view b) {
+        const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+        return std::ranges::equal(a, b, [&](char x, char y) { return lower(x) == lower(y); });
+    }
 
     /// Rotate `p` about `centre` by `angle` with the format's convention:
     /// x' = x cos a - y sin a, y' = x sin a + y cos a on the stored coordinates,

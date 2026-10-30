@@ -346,6 +346,28 @@ TEST_CASE("board editing: flipItems mirrors items to the other side and replaces
     CHECK(kicad::get<kicad::board::SegmentItem>(*board.find(ids[0])).id == ids[0]);
 }
 
+TEST_CASE("board editing: flipItems keeps a zone's fill orientations and hatch positions") {
+    using kicad::Angled;
+    using kicad::Point2d;
+    auto board = fixtureBoard();
+    kicad::board::ZoneItem zone;
+    zone.layers = {"F.Cu"};
+    zone.fill = kicad::board::ZoneFill{.mode = kicad::board::ZoneFillMode::Hatch, .hatchOrientation = Angled::degrees(30)};
+    zone.fill->thieving = kicad::board::ZoneThieving{.orientation = Angled::degrees(45)};
+    zone.layerProperties.push_back({"F.Cu", Point2d{2, 1}, {}});
+    kicad::ItemId id;
+    REQUIRE_OK(board.transaction("Add", [&](auto& m) { id = m.addItem(zone); }));
+    std::vector<kicad::board::Item> items{*board.find(id)};
+    REQUIRE_OK(board.transaction("Flip", [&](auto& m) { m.flipItems(items, kicad::Axis::vertical({10, 0})); }));
+    const auto& flipped = kicad::get<kicad::board::ZoneItem>(items[0]);
+    CHECK((flipped.layers == kicad::StringList{"B.Cu"}));
+    // The stored orientations are unchanged.
+    CHECK_EQ(*flipped.fill->hatchOrientation, Angled::degrees(30));
+    CHECK_EQ(flipped.fill->thieving->orientation, Angled::degrees(45));
+    CHECK(flipped.layerProperties.at(0).layer == "B.Cu");
+    CHECK((flipped.layerProperties.at(0).hatchPosition == Point2d{2, 1}));  // board coordinates
+}
+
 TEST_CASE("board editing: flipItems turns a footprint over, mirroring its children in its own frame") {
     using kicad::Angled;
     using kicad::Point2d;

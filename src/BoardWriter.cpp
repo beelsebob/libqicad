@@ -318,11 +318,92 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
+            List zonePlacement(const board::ZonePlacement& p) {
+                List l("placement");
+                l.add(boolForm("enabled", p.enabled));
+                if (p.source) {
+                    static constexpr std::array<std::string_view, 3> heads = {"sheetname", "component_class", "group"};
+                    l.add(stringForm(pick(heads, p.source->type), p.source->name));
+                }
+                if (p.link) {
+                    List link("link");
+                    link.string(p.link->uuid.str());
+                    link.add(boolForm("placement", p.link->placement));
+                    link.add(boolForm("routing", p.link->routing));
+                    link.add(boolForm("connected_routing", p.link->connectedRouting));
+                    link.add(boolForm("other_items", p.link->otherItems));
+                    link.add(boolForm("group_items", p.link->groupItems));
+                    link.add(boolForm("locked_items", p.link->lockedItems));
+                    if (p.link->anchor) {
+                        link.add(stringForm("anchor", p.link->anchor->str()));
+                    }
+                    extra(link, p.link->extra);
+                    l.add(std::move(link));
+                }
+                extra(l, p.extra);
+                return l;
+            }
+
+            List zoneFill(const board::ZoneFill& z) {
+                List f("fill");
+                if (z.filled) {
+                    f.symbol("yes");
+                }
+                if (z.mode != board::ZoneFillMode::Polygon) {
+                    static constexpr std::array<std::string_view, 3> modes = {"polygon", "hatch", "thieving"};
+                    List mode("mode");
+                    mode.symbol(pick(modes, z.mode));
+                    f.add(std::move(mode));
+                }
+                optNumber(f, "thermal_gap", z.thermalGap);
+                optNumber(f, "thermal_bridge_width", z.thermalBridgeWidth);
+                if (z.smoothing) {
+                    static constexpr std::array<std::string_view, 2> styles = {"chamfer", "fillet"};
+                    List smoothing("smoothing");
+                    smoothing.symbol(pick(styles, *z.smoothing));
+                    f.add(std::move(smoothing));
+                }
+                optNumber(f, "radius", z.radius);
+                if (z.islandRemoval) {
+                    optInteger(f, "island_removal_mode", static_cast<std::int64_t>(*z.islandRemoval));
+                }
+                optNumber(f, "island_area_min", z.islandAreaMin);
+                optNumber(f, "hatch_thickness", z.hatchThickness);
+                optNumber(f, "hatch_gap", z.hatchGap);
+                optAngle(f, "hatch_orientation", z.hatchOrientation);
+                optInteger(f, "hatch_smoothing_level", z.hatchSmoothingLevel);
+                optNumber(f, "hatch_smoothing_value", z.hatchSmoothingValue);
+                if (z.hatchBorderAlgorithm) {
+                    static constexpr std::array<std::string_view, 2> algorithms = {"hatch_thickness", "min_thickness"};
+                    List algorithm("hatch_border_algorithm");
+                    algorithm.symbol(pick(algorithms, *z.hatchBorderAlgorithm));
+                    f.add(std::move(algorithm));
+                }
+                optNumber(f, "hatch_min_hole_area", z.hatchMinHoleArea);
+                if (z.thieving) {
+                    static constexpr std::array<std::string_view, 3> patterns = {"dots", "squares", "hatch"};
+                    List t("thieving");
+                    List type("type");
+                    type.symbol(pick(patterns, z.thieving->pattern));
+                    t.add(std::move(type));
+                    t.add(numberForm("size", z.thieving->size));
+                    t.add(numberForm("gap", z.thieving->gap));
+                    t.add(numberForm("width", z.thieving->width));
+                    t.add(boolForm("stagger", z.thieving->stagger));
+                    t.add(numberForm("orientation", z.thieving->orientation.degrees()));
+                    extra(t, z.thieving->extra);
+                    f.add(std::move(t));
+                }
+                extra(f, z.extra);
+                return f;
+            }
+
             List zone(const board::ZoneItem& z) {
                 List l("zone");
                 if (z.net) {
                     l.add(net(*z.net));
                 }
+                optBool(l, "locked", z.locked());
                 if (!z.layers.empty()) {
                     if (z.layers.size() == 1) {
                         l.add(stringForm("layer", z.layers.front()));
@@ -342,6 +423,20 @@ namespace kicad::detail::pcb {
                     l.add(std::move(h));
                 }
                 optInteger(l, "priority", z.priority);
+                if (z.attributes) {
+                    List a("attr");
+                    if (z.attributes->teardrop) {
+                        static constexpr std::array<std::string_view, 2> types = {"padvia", "track_end"};
+                        List t("teardrop");
+                        List type("type");
+                        type.symbol(pick(types, z.attributes->teardrop->type));
+                        t.add(std::move(type));
+                        extra(t, z.attributes->teardrop->extra);
+                        a.add(std::move(t));
+                    }
+                    extra(a, z.attributes->extra);
+                    l.add(std::move(a));
+                }
                 if (z.connectPads) {
                     static constexpr std::array<std::string_view, 4> modes = {"", "yes", "no", "thru_hole_only"};
                     List cp("connect_pads");
@@ -368,21 +463,24 @@ namespace kicad::detail::pcb {
                     extra(k, z.keepout->extra);
                     l.add(std::move(k));
                 }
-                if (z.fill) {
-                    static constexpr std::array<std::string_view, 4> modes = {"segment", "polygon", "hatch", "thieving"};
-                    List f("fill");
-                    if (z.fill->filled) {
-                        f.symbol("yes");
-                    }
-                    if (z.fill->mode != board::ZoneFillMode::Polygon) {
-                        List mode("mode");
-                        mode.symbol(pick(modes, z.fill->mode));
-                        f.add(std::move(mode));
-                    }
-                    extra(f, z.fill->extra);
-                    l.add(std::move(f));
+                if (z.placement) {
+                    l.add(zonePlacement(*z.placement));
                 }
-                optBool(l, "locked", z.locked());
+                if (z.fill) {
+                    l.add(zoneFill(*z.fill));
+                }
+                for (const auto& p : z.layerProperties) {
+                    if (std::ranges::count(z.layerProperties, p.layer, &board::ZoneLayerProperties::layer) > 1) {
+                        fail(ErrorCode::InvalidValue, "a zone holds more than one hatch position for layer \"" + p.layer + "\"");
+                    }
+                    List pl("property");
+                    pl.add(stringForm("layer", p.layer));
+                    List position("hatch_position");
+                    position.add(pointForm("xy", p.hatchPosition));
+                    pl.add(std::move(position));
+                    extra(pl, p.extra);
+                    l.add(std::move(pl));
+                }
                 for (const auto& polygon : z.polygons) {
                     List pl("polygon");
                     pl.add(points(shapePath(polygon.shape)));
@@ -401,6 +499,14 @@ namespace kicad::detail::pcb {
                     extra(pl, polygon.extra);
                     l.add(std::move(pl));
                 }
+                for (auto a = z.customProperties.begin(); a != z.customProperties.end(); ++a) {
+                    for (auto b = std::next(a); b != z.customProperties.end(); ++b) {
+                        if (sameNameIgnoringAsciiCase(a->name, b->name)) {
+                            fail(ErrorCode::InvalidValue, "a zone holds more than one custom property named \"" + b->name + "\", ignoring case");
+                        }
+                    }
+                }
+                custom(l, z.customProperties);
                 extra(l, z.extra);
                 return l;
             }
@@ -1247,6 +1353,9 @@ namespace kicad::detail::pcb {
             }
             if (h == "fill" && parent == "zone" && childWith("mode", "thieving")) {
                 return refuse("copper thieving fill", board::versions::copperThieving);
+            }
+            if (h == "thieving" && parent == "fill") {
+                return refuse("a copper thieving pattern", board::versions::copperThieving);
             }
             if (h == "net_chains") {
                 return refuse(form, board::versions::netChains);

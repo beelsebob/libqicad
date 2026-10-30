@@ -14,16 +14,20 @@
 
 namespace kicad::board {
 
+    // Zone settings are optional where the file may leave them out: an absent
+    // setting inherits the project's `defaults.zones` value, which is not the
+    // same as any explicit value.
+
     enum class HatchStyle {
         None,
         Edge,
         Full
     };
 
-    /// `(hatch STYLE PITCH)`
+    /// `(hatch STYLE PITCH)`: the outline's display hatching, not hatch filling.
     struct ZoneHatch {
         HatchStyle style = HatchStyle::Edge;
-        double pitch = 0.0;
+        double pitch = 0.0;  ///< Non-negative; zero suppresses the hatch.
 
         friend bool operator==(const ZoneHatch&, const ZoneHatch&) = default;
     };
@@ -38,24 +42,77 @@ namespace kicad::board {
     /// `(connect_pads [MODE] [(clearance X)])`
     struct ZoneConnectPads {
         PadConnection mode = PadConnection::ThermalReliefs;
-        double clearance = 0.0;
+        std::optional<double> clearance;  ///< Non-negative.
         Extra extra;
 
         friend bool operator==(const ZoneConnectPads&, const ZoneConnectPads&) = default;
     };
 
+    /// `(mode ...)`; legacy `segment` is read as `Polygon`.
     enum class ZoneFillMode {
-        Segment,
         Polygon,
         Hatch,
         Thieving
     };
 
-    /// Zone `(fill [yes] [(mode MODE)] TUNING ...)`; tuning members are in `extra`.
-    /// `(mode polygon)` is the default and is not written.
+    enum class ZoneSmoothing {
+        Chamfer,
+        Fillet
+    };
+
+    /// `(island_removal_mode 0|1|2)`
+    enum class IslandRemoval {
+        Always,
+        Never,
+        BelowArea  ///< Islands smaller than `islandAreaMin`.
+    };
+
+    /// `(hatch_border_algorithm ...)`
+    enum class HatchBorderAlgorithm {
+        HatchThickness,
+        MinThickness
+    };
+
+    enum class ThievingPattern {
+        Dots,
+        Squares,
+        Hatch
+    };
+
+    /// `(thieving (type T) (size X) (gap X) (width X) (stagger BOOL)
+    /// (orientation DEGREES))`, every member required.
+    struct ZoneThieving {
+        ThievingPattern pattern = ThievingPattern::Dots;
+        double size = 0.0;   ///< Positive.
+        double gap = 0.0;    ///< Positive.
+        double width = 0.0;  ///< Positive.
+        bool stagger = false;
+        Angled orientation;
+        Extra extra;
+
+        friend bool operator==(const ZoneThieving&, const ZoneThieving&) = default;
+    };
+
+    /// Zone `(fill [yes] [(mode MODE)] ...)`.  `(mode polygon)` is the default
+    /// and is not written.  Settings that do not apply to `mode` are kept and
+    /// written back as they are.  Lengths are non-negative.
     struct ZoneFill {
         bool filled = false;
         ZoneFillMode mode = ZoneFillMode::Polygon;
+        std::optional<double> thermalGap;
+        std::optional<double> thermalBridgeWidth;
+        std::optional<ZoneSmoothing> smoothing;  ///< None when absent.
+        std::optional<double> radius;            ///< Chamfer distance or fillet radius.
+        std::optional<IslandRemoval> islandRemoval;
+        std::optional<double> islandAreaMin;  ///< May be negative (remove every island).
+        std::optional<double> hatchThickness;
+        std::optional<double> hatchGap;
+        std::optional<Angled> hatchOrientation;
+        std::optional<std::int64_t> hatchSmoothingLevel;  ///< Non-negative; 0 is none.
+        std::optional<double> hatchSmoothingValue;
+        std::optional<HatchBorderAlgorithm> hatchBorderAlgorithm;
+        std::optional<double> hatchMinHoleArea;  ///< A ratio, despite the name.
+        std::optional<ZoneThieving> thieving;
         Extra extra;
 
         friend bool operator==(const ZoneFill&, const ZoneFill&) = default;
@@ -78,6 +135,60 @@ namespace kicad::board {
         friend bool operator==(const ZoneKeepout&, const ZoneKeepout&) = default;
     };
 
+    enum class PlacementSourceType {
+        Sheet,           ///< `sheetname`
+        ComponentClass,  ///< `component_class`
+        Group            ///< `group`
+    };
+
+    /// The selector of a placement rule area: what it places.
+    struct ZonePlacementSource {
+        PlacementSourceType type = PlacementSourceType::Sheet;
+        std::string name;
+
+        friend bool operator==(const ZonePlacementSource&, const ZonePlacementSource&) = default;
+    };
+
+    /// `(link UUID (placement BOOL) (routing BOOL) (connected_routing BOOL)
+    /// (other_items BOOL) (group_items BOOL) (locked_items BOOL) [(anchor UUID)])`:
+    /// a linked placement area and which classes of object it repeats.  A
+    /// missing flag reads as its default; every flag is written.
+    struct ZonePlacementLink {
+        Uuid uuid;
+        bool placement = true;
+        bool routing = true;
+        bool connectedRouting = false;
+        bool otherItems = true;
+        bool groupItems = false;
+        bool lockedItems = true;
+        std::optional<Uuid> anchor;
+        Extra extra;
+
+        friend bool operator==(const ZonePlacementLink&, const ZonePlacementLink&) = default;
+    };
+
+    /// `(placement (enabled BOOL) [SELECTOR] [(link ...)])`: makes the zone a
+    /// placement rule area.  A missing `enabled` reads as false.
+    struct ZonePlacement {
+        bool enabled = false;
+        std::optional<ZonePlacementSource> source;
+        std::optional<ZonePlacementLink> link;
+        Extra extra;
+
+        friend bool operator==(const ZonePlacement&, const ZonePlacement&) = default;
+    };
+
+    /// `(property (layer L) (hatch_position (xy X Y)))`: one layer's hatch
+    /// phase offset, in board coordinates even in a footprint's zone.  A
+    /// record for a layer that already has one is kept in the zone's `extra`.
+    struct ZoneLayerProperties {
+        std::string layer;
+        Point2d hatchPosition;
+        Extra extra;
+
+        friend bool operator==(const ZoneLayerProperties&, const ZoneLayerProperties&) = default;
+    };
+
     /// `(polygon (pts ...))`: the authoritative outline, as one loop.  Records
     /// in `pts` other than `xy` and `arc` are dropped when read.
     struct ZonePolygon {
@@ -98,6 +209,27 @@ namespace kicad::board {
         friend bool operator==(const FilledPolygon&, const FilledPolygon&) = default;
     };
 
+    enum class TeardropType {
+        PadVia,
+        TrackEnd
+    };
+
+    /// `(teardrop (type padvia|track_end))`
+    struct ZoneTeardrop {
+        TeardropType type = TeardropType::PadVia;
+        Extra extra;
+
+        friend bool operator==(const ZoneTeardrop&, const ZoneTeardrop&) = default;
+    };
+
+    /// `(attr [(teardrop ...)])`: a teardrop marks the zone as a teardrop area.
+    struct ZoneAttributes {
+        std::optional<ZoneTeardrop> teardrop;
+        Extra extra;
+
+        friend bool operator==(const ZoneAttributes&, const ZoneAttributes&) = default;
+    };
+
     struct ZoneItem : PositionedItem {
     public:
         explicit ZoneItem(const geo::RigidTransform& transform = {})
@@ -108,15 +240,21 @@ namespace kicad::board {
         /// Written as `(layer L)` when there is one layer, else `(layers ...)`.
         StringList layers;
         std::string name;  ///< Not written when empty.
+        std::optional<ZoneAttributes> attributes;
         std::optional<ZoneHatch> hatch;
         std::optional<std::int64_t> priority;
         std::optional<ZoneConnectPads> connectPads;
-        std::optional<double> minThickness;
+        std::optional<double> minThickness;  ///< Non-negative.
         std::optional<ZoneFill> fill;
         std::optional<ZoneKeepout> keepout;
+        std::optional<ZonePlacement> placement;
+        std::vector<ZoneLayerProperties> layerProperties;
         std::vector<ZonePolygon> polygons;
         /// Cached fill results.  Clear these when changing the outline.
         std::vector<FilledPolygon> filledPolygons;
+        /// Names are unique ignoring ASCII case; a repeated name read from a
+        /// file keeps its first spelling and its last value.
+        CustomProperties customProperties;
 
         friend bool operator==(const ZoneItem&, const ZoneItem&) = default;
     private:

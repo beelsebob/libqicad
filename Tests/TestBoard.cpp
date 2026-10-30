@@ -216,7 +216,9 @@ TEST_CASE("board: full fixture parses with typed values") {
     CHECK(zones[0].hatch->style == kicad::board::HatchStyle::Edge);
     CHECK(zones[0].fill->filled);
     CHECK(zones[0].fill->mode == kicad::board::ZoneFillMode::Hatch);
-    CHECK_EQ(zones[0].fill->extra.size(), 2U);  // tuning members kept
+    CHECK_EQ(*zones[0].fill->thermalGap, 0.5);
+    CHECK_EQ(*zones[0].fill->thermalBridgeWidth, 0.5);
+    CHECK(zones[0].fill->extra.empty());
     CHECK_EQ(zones[0].filledPolygons.at(0).shape.loops.at(0).edges.size(), 2U);
     CHECK(zones[1].keepout->tracks == kicad::board::KeepoutRule::NotAllowed);
     CHECK(zones[1].keepout->pads == kicad::board::KeepoutRule::Allowed);
@@ -1029,6 +1031,292 @@ TEST_CASE("board: legacy zone outlines with arcs, and unknown outline records") 
     CHECK(test::flat(*out).find("bezier") == std::string::npos);
 }
 
+TEST_CASE("board: zone fill settings") {
+    using kicad::board::ZoneFillMode;
+    const std::string hatched = R"((zone (net "GND") (layers "F.Cu" "B.Cu") (uuid "z1") (hatch full 0.5)
+        (connect_pads yes (clearance 0.3)) (min_thickness 0.2)
+        (fill yes (mode hatch) (thermal_gap 0.4) (thermal_bridge_width 0.6) (smoothing fillet) (radius 1.5)
+          (island_removal_mode 2) (island_area_min 10) (hatch_thickness 1) (hatch_gap 1.5) (hatch_orientation 45)
+          (hatch_smoothing_level 2) (hatch_smoothing_value 0.1) (hatch_border_algorithm min_thickness) (hatch_min_hole_area 0.3)
+          (future_setting 7))
+        (property (layer "F.Cu") (hatch_position (xy 1 2)))
+        (property (layer "B.Cu") (hatch_position (xy 3 4)))
+        (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10)))))";
+    const auto b = kicad::Board::parse(board(hatched));
+    REQUIRE_OK(b);
+    const auto zone = all_of<kicad::board::ZoneItem>(b->items()).at(0);
+    CHECK(zone.connectPads->mode == kicad::board::PadConnection::Yes);
+    CHECK_EQ(*zone.connectPads->clearance, 0.3);
+    CHECK_EQ(*zone.minThickness, 0.2);
+    const auto& fill = *zone.fill;
+    CHECK(fill.filled);
+    CHECK(fill.mode == ZoneFillMode::Hatch);
+    CHECK_EQ(*fill.thermalGap, 0.4);
+    CHECK_EQ(*fill.thermalBridgeWidth, 0.6);
+    CHECK(fill.smoothing == kicad::board::ZoneSmoothing::Fillet);
+    CHECK_EQ(*fill.radius, 1.5);
+    CHECK(fill.islandRemoval == kicad::board::IslandRemoval::BelowArea);
+    CHECK_EQ(*fill.islandAreaMin, 10.0);
+    CHECK_EQ(*fill.hatchThickness, 1.0);
+    CHECK_EQ(*fill.hatchGap, 1.5);
+    CHECK_EQ(*fill.hatchOrientation, kicad::Angled::degrees(45.0));
+    CHECK_EQ(*fill.hatchSmoothingLevel, 2);
+    CHECK_EQ(*fill.hatchSmoothingValue, 0.1);
+    CHECK(fill.hatchBorderAlgorithm == kicad::board::HatchBorderAlgorithm::MinThickness);
+    CHECK_EQ(*fill.hatchMinHoleArea, 0.3);
+    CHECK(!fill.thieving);
+    CHECK_EQ(fill.extra.size(), 1U);  // an unknown setting is kept
+    REQUIRE(zone.layerProperties.size() == 2U);
+    CHECK_EQ(zone.layerProperties[1].layer, std::string("B.Cu"));
+    CHECK((zone.layerProperties[1].hatchPosition == kicad::Point2d{3, 4}));
+    // Written back in the documented order, and read back the same.
+    const auto out = b->serialize();
+    REQUIRE_OK(out);
+    CHECK(test::flat(*out).find("(fill yes (mode hatch) (thermal_gap 0.4) (thermal_bridge_width 0.6) (smoothing fillet) (radius 1.5) "
+                                "(island_removal_mode 2) (island_area_min 10) (hatch_thickness 1) (hatch_gap 1.5) (hatch_orientation 45) "
+                                "(hatch_smoothing_level 2) (hatch_smoothing_value 0.1) (hatch_border_algorithm min_thickness) "
+                                "(hatch_min_hole_area 0.3) (future_setting 7)) (property (layer \"F.Cu\") (hatch_position (xy 1 2)))") !=
+          std::string::npos);
+    const auto again = kicad::Board::parse(*out);
+    REQUIRE_OK(again);
+    CHECK(*again == *b);
+
+    // Absent settings stay absent: they inherit the project's defaults.
+    const auto bare = kicad::Board::parse(board("(zone (connect_pads) (fill) (polygon (pts (xy 0 0))))"));
+    REQUIRE_OK(bare);
+    const auto plain = all_of<kicad::board::ZoneItem>(bare->items()).at(0);
+    CHECK(!plain.connectPads->clearance);
+    CHECK((*plain.fill == kicad::board::ZoneFill{}));
+}
+
+TEST_CASE("board: thieving zone fill") {
+    using kicad::ErrorCode;
+    const std::string thieving = R"((zone (layer "F.Cu") (fill yes (mode thieving) (island_removal_mode 0)
+        (thieving (type squares) (size 1) (gap 0.5) (width 0.2) (stagger yes) (orientation 30)))
+        (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10)))))";
+    const auto b = kicad::Board::parse(board(thieving, "20260513"));
+    REQUIRE_OK(b);
+    const auto fill = *all_of<kicad::board::ZoneItem>(b->items()).at(0).fill;
+    CHECK(fill.mode == kicad::board::ZoneFillMode::Thieving);
+    CHECK(fill.islandRemoval == kicad::board::IslandRemoval::Always);
+    REQUIRE(fill.thieving.has_value());
+    CHECK(fill.thieving->pattern == kicad::board::ThievingPattern::Squares);
+    CHECK_EQ(fill.thieving->size, 1.0);
+    CHECK_EQ(fill.thieving->gap, 0.5);
+    CHECK_EQ(fill.thieving->width, 0.2);
+    CHECK(fill.thieving->stagger);
+    CHECK_EQ(fill.thieving->orientation, kicad::Angled::degrees(30.0));
+    // A thieving pattern belongs to 20260513, with or without its mode.
+    const kicad::WriteOptions downgrade{.allowVersionDowngrade = true};
+    CHECK(!b->serialize(downgrade));
+    const auto patternOnly = kicad::Board::parse(
+        board("(zone (fill (thieving (type dots) (size 1) (gap 1) (width 1) (stagger no) (orientation 0))))", "20260513"));
+    REQUIRE_OK(patternOnly);
+    const auto refused = patternOnly->serialize(downgrade);
+    REQUIRE(!refused);
+    CHECK(refused.error().message.find("copper thieving pattern") != std::string::npos);
+    expectError(board("(zone (fill (thieving (type dots) (size 1) (gap 1) (width 1) (stagger no) (orientation 0))))", "20260512"),
+                ErrorCode::InvalidValue, "thieving fill begins at format 20260513");
+    // Every member is required, and the lengths are positive.
+    expectError(board("(zone (fill (thieving (type dots) (size 1) (gap 1) (width 1) (orientation 0))))", "20260513"),
+                ErrorCode::MissingRequiredField, "(stagger ...)");
+    expectError(board("(zone (fill (thieving (type dots) (size 0) (gap 1) (width 1) (stagger no) (orientation 0))))", "20260513"),
+                ErrorCode::InvalidValue, "must be positive");
+    expectError(board("(zone (fill (thieving (type stars) (size 1) (gap 1) (width 1) (stagger no) (orientation 0))))", "20260513"),
+                ErrorCode::InvalidValue, "stars");
+}
+
+TEST_CASE("board: legacy zone fill forms") {
+    const auto b = kicad::Board::parse(board(R"((zone (layer "F.Cu") (filled_areas_thickness no)
+        (fill yes (mode segment) (arc_segments 32) (smoothing none) (thermal_gap 0.5))
+        (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10)))))",
+                                             "20200101"));
+    REQUIRE_OK(b);
+    const auto zone = all_of<kicad::board::ZoneItem>(b->items()).at(0);
+    CHECK(zone.fill->mode == kicad::board::ZoneFillMode::Polygon);
+    CHECK(!zone.fill->smoothing);
+    CHECK(zone.fill->extra.empty());
+    CHECK(zone.extra.empty());
+    const auto out = b->serialize(kicad::WriteOptions{.allowVersionDowngrade = true});
+    REQUIRE_OK(out);
+    CHECK(test::flat(*out).find("(fill yes (thermal_gap 0.5))") != std::string::npos);
+    CHECK(out->find("filled_areas_thickness") == std::string::npos);
+    CHECK(out->find("arc_segments") == std::string::npos);
+}
+
+TEST_CASE("board: zone fill validation") {
+    using kicad::ErrorCode;
+    expectError(board("(zone (fill (thermal_gap -0.1)))"), ErrorCode::InvalidValue, "must be non-negative");
+    expectError(board("(zone (fill (radius -1)))"), ErrorCode::InvalidValue, "must be non-negative");
+    expectError(board("(zone (fill (hatch_gap -1)))"), ErrorCode::InvalidValue, "must be non-negative");
+    expectError(board("(zone (min_thickness -1))"), ErrorCode::InvalidValue, "must be non-negative");
+    expectError(board("(zone (connect_pads (clearance -1)))"), ErrorCode::InvalidValue, "must be non-negative");
+    expectError(board("(zone (hatch edge -1))"), ErrorCode::InvalidValue, "pitch must be non-negative");
+    expectError(board("(zone (fill (island_removal_mode 3)))"), ErrorCode::InvalidValue, "0, 1 or 2");
+    expectError(board("(zone (fill (hatch_smoothing_level -1)))"), ErrorCode::InvalidValue, "must not be negative");
+    expectError(board("(zone (fill (smoothing round)))"), ErrorCode::InvalidValue, "round");
+    expectError(board("(zone (fill (smoothing \"fillet\")))"), ErrorCode::InvalidValue, "is quoted");
+    expectError(board("(zone (hatch \"edge\" 0.5))"), ErrorCode::InvalidValue, "is quoted");
+    expectError(board("(zone (fill (hatch_border_algorithm edge)))"), ErrorCode::InvalidValue, "edge");
+    expectError(board("(zone (property (layer \"F.Cu\")))"), ErrorCode::MissingRequiredField, "(hatch_position ...)");
+    expectError(board("(zone (attr (teardrop (type fin))))"), ErrorCode::InvalidValue, "fin");
+    expectError(board("(zone (attr (teardrop)))"), ErrorCode::MissingRequiredField, "(type ...)");
+    // A zero pitch is tolerated, and suppresses the displayed hatch.
+    CHECK(kicad::Board::parse(board("(zone (hatch none 0))")).has_value());
+    CHECK(kicad::Board::parse(board("(zone (hatch edge 0))")).has_value());
+    // A negative island threshold is historical: it removes every island, and is kept.
+    const auto negative = kicad::Board::parse(board("(zone (fill (island_area_min -1)))"));
+    REQUIRE_OK(negative);
+    CHECK_EQ(*all_of<kicad::board::ZoneItem>(negative->items()).at(0).fill->islandAreaMin, -1.0);
+}
+
+TEST_CASE("board: zone layer properties, teardrop areas and old fill caches") {
+    const auto b = kicad::Board::parse(board(R"((zone (layers "F.Cu" "B.Cu") (name "td") (attr (teardrop (type track_end))) (priority 2)
+        (connect_pads (clearance 0.2)) (filled_areas_thickness no) (fill yes (island_removal_mode 1))
+        (property (layer "F.Cu") (hatch_position (xy 1 2)))
+        (property (layer "F.Cu") (hatch_position (xy 3 4)))
+        (property (layer "In9.Cu") (hatch_position (xy 5 6)))
+        (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10)))
+        (fill_segments (pts (xy 0 0) (xy 1 1)))))"));
+    REQUIRE_OK(b);
+    const auto zone = all_of<kicad::board::ZoneItem>(b->items()).at(0);
+    REQUIRE(zone.attributes.has_value());
+    CHECK(zone.attributes->teardrop->type == kicad::board::TeardropType::TrackEnd);
+    // The first record for a layer applies; a later one is kept as it is, and
+    // a layer outside the zone's is accepted.
+    REQUIRE(zone.layerProperties.size() == 2U);
+    CHECK((zone.layerProperties[0].hatchPosition == kicad::Point2d{1, 2}));
+    CHECK_EQ(zone.layerProperties[1].layer, std::string("In9.Cu"));
+    REQUIRE(zone.extra.size() == 1U);  // fill_segments and filled_areas_thickness are dropped
+    const auto out = b->serialize();
+    REQUIRE_OK(out);
+    const std::string flat = test::flat(*out);
+    CHECK(flat.find("(name \"td\") (priority 2) (attr (teardrop (type track_end))) (connect_pads (clearance 0.2))") != std::string::npos);
+    CHECK(flat.find("(hatch_position (xy 3 4))") != std::string::npos);
+    CHECK(flat.find("fill_segments") == std::string::npos);
+    CHECK(flat.find("filled_areas_thickness") == std::string::npos);
+    const auto again = kicad::Board::parse(*out);
+    REQUIRE_OK(again);
+    CHECK(*again == *b);
+
+    // A model with two hatch positions for one layer cannot be written.
+    auto edited = kicad::Board::parse(board(""));
+    REQUIRE_OK(edited);
+    REQUIRE_OK(edited->transaction("Duplicate", [&](auto& m) {
+        auto z = zone;
+        z.layerProperties.push_back({"F.Cu", kicad::Point2d{7, 8}, {}});
+        m.addItem(z);
+    }));
+    const auto refused = edited->serialize();
+    REQUIRE(!refused);
+    CHECK(refused.error().message.find("more than one hatch position for layer \"F.Cu\"") != std::string::npos);
+}
+
+TEST_CASE("board: zone member order, placement rule areas and custom properties") {
+    using kicad::ErrorCode;
+    // Members out of order are written in canonical order.
+    const std::string text = R"((zone (custom_property "owner" "power") (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10)))
+        (placement (enabled yes) (group "G1") (link "l1" (placement yes) (routing no) (connected_routing yes)
+          (other_items no) (group_items yes) (locked_items no) (anchor "a1")))
+        (keepout (tracks allowed) (vias allowed) (pads allowed) (copperpour allowed) (footprints allowed))
+        (fill (island_removal_mode 1)) (min_thickness 0.2) (connect_pads (clearance 0.1)) (attr (teardrop (type padvia)))
+        (priority 1) (hatch edge 0.5) (name "r") (uuid "z") (layer "F.Cu") (locked no) (net "GND")))";
+    const auto b = kicad::Board::parse(board(text, "20261018"));
+    REQUIRE_OK(b);
+    const auto zone = all_of<kicad::board::ZoneItem>(b->items()).at(0);
+    REQUIRE(zone.placement.has_value());
+    CHECK(zone.placement->enabled);
+    CHECK(zone.placement->source->type == kicad::board::PlacementSourceType::Group);
+    CHECK_EQ(zone.placement->source->name, std::string("G1"));
+    REQUIRE(zone.placement->link.has_value());
+    CHECK_EQ(zone.placement->link->uuid.str(), std::string("l1"));
+    CHECK(zone.placement->link->connectedRouting);
+    CHECK(!zone.placement->link->lockedItems);
+    CHECK_EQ(zone.placement->link->anchor->str(), std::string("a1"));
+    REQUIRE(zone.customProperties.size() == 1U);
+    CHECK_EQ(zone.customProperties[0].name, std::string("owner"));
+    CHECK(zone.extra.empty());
+    const auto out = b->serialize(kicad::WriteOptions{.allowVersionDowngrade = true});
+    REQUIRE(!out);  // the placement link and custom property belong to later formats
+    CHECK(out.error().message.find("20261018") != std::string::npos);
+
+    // Without them, the order is the documented one.
+    const auto current = kicad::Board::parse(board(R"((zone (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10)))
+        (placement (enabled no) (sheetname "/power/")) (fill (island_removal_mode 1)) (connect_pads (clearance 0.1))
+        (priority 1) (name "r") (uuid "z") (layer "F.Cu") (locked yes) (net "GND")))"));
+    REQUIRE_OK(current);
+    const auto written = current->serialize();
+    REQUIRE_OK(written);
+    CHECK(test::flat(*written).find("(zone (net \"GND\") (locked yes) (layer \"F.Cu\") (uuid \"z\") (name \"r\") (priority 1) "
+                                    "(connect_pads (clearance 0.1)) (placement (enabled no) (sheetname \"/power/\")) "
+                                    "(fill (island_removal_mode 1)) (polygon") != std::string::npos);
+
+    // A missing enabled reads as no, and is written; missing link flags take their defaults.
+    const auto defaults = kicad::Board::parse(board("(zone (placement (sheetname \"/a/\")) (polygon (pts (xy 0 0))))"));
+    REQUIRE_OK(defaults);
+    const auto bare = all_of<kicad::board::ZoneItem>(defaults->items()).at(0);
+    CHECK(!bare.placement->enabled);
+    const auto bareOut = defaults->serialize();
+    REQUIRE_OK(bareOut);
+    CHECK(test::flat(*bareOut).find("(placement (enabled no) (sheetname \"/a/\"))") != std::string::npos);
+    const auto linked = kicad::Board::parse(board("(zone (placement (enabled yes) (link \"l\")))", "20261018"));
+    REQUIRE_OK(linked);
+    const auto link = *all_of<kicad::board::ZoneItem>(linked->items()).at(0).placement->link;
+    CHECK((link == kicad::board::ZonePlacementLink{.uuid = kicad::Uuid("l")}));
+    CHECK(link.placement);
+    CHECK(link.routing);
+    CHECK(!link.connectedRouting);
+    CHECK(link.otherItems);
+    CHECK(!link.groupItems);
+    CHECK(link.lockedItems);
+
+    // Custom property names are unique ignoring ASCII case: the first spelling
+    // and the last value win.  Only ASCII letters fold.
+    const auto repeated = kicad::Board::parse(board(
+        "(zone (custom_property \"Owner\" \"a\") (custom_property \"x\" \"1\") (custom_property \"OWNER\" \"b\") "
+        "(custom_property \"Été\" \"1\") (custom_property \"été\" \"2\"))", "20260831"));
+    REQUIRE_OK(repeated);
+    const auto properties = all_of<kicad::board::ZoneItem>(repeated->items()).at(0).customProperties;
+    REQUIRE(properties.size() == 4U);
+    CHECK_EQ(properties[0].name, std::string("Owner"));
+    CHECK_EQ(properties[0].value, std::string("b"));
+    CHECK_EQ(properties[1].name, std::string("x"));
+    CHECK_EQ(properties[2].name, std::string("Été"));  // not folded into "été"
+    CHECK_EQ(properties[3].name, std::string("été"));
+    // A model holding a repeated name cannot be written.
+    auto built = kicad::Board::parse(board("", "20260831"));
+    REQUIRE_OK(built);
+    REQUIRE_OK(built->transaction("Add", [](auto& m) {
+        kicad::board::ZoneItem z;
+        z.customProperties = {{"k", "1"}, {"K", "2"}};
+        m.addItem(z);
+    }));
+    const auto duplicate = built->serialize(kicad::WriteOptions{.allowVersionDowngrade = true});
+    REQUIRE(!duplicate);
+    CHECK(duplicate.error().message.find("more than one custom property named \"K\"") != std::string::npos);
+
+    expectError(board("(zone (placement (sheetname \"/a/\") (group \"g\")))"), ErrorCode::InvalidValue, "not several");
+    expectError(board("(zone (placement (link)))"), ErrorCode::MissingRequiredField, "link UUID");
+    expectError(board("(zone (placement (enabled maybe)))"), ErrorCode::InvalidValue, "not a boolean");
+}
+
+TEST_CASE("board: legacy footprint zone hatch positions") {
+    const auto b = kicad::Board::parse(board(R"((footprint "L:F" (at 5 5 90)
+        (zone (layers "F.Cu" "B.Cu") (fill yes (mode hatch)) (property (layer "F.Cu") (hatch_position (xy 6 5)))
+          (polygon (pts (xy 6 5) (xy 7 6) (xy 5 7))))))",
+                                             "20250302"));
+    REQUIRE_OK(b);
+    const auto footprint = all_of<kicad::board::FootprintInstanceItem>(b->items()).at(0);
+    const auto zone = all_of<kicad::board::ZoneItem>(footprint.footprint.items).at(0);
+    // Board coordinates: unlike the outline, not mapped into the footprint's frame...
+    CHECK((zone.layerProperties.at(0).hatchPosition == kicad::Point2d{6, 5}));
+    CHECK(((kicad::get<kicad::geo::Line2d>(zone.polygons.at(0).shape.loops.at(0).edges.at(0)).start - kicad::Point2d{0, -1}).magnitude() < 1e-9));
+    // ...nor out of it when written with that placement.
+    const auto out = b->serialize();
+    REQUIRE_OK(out);
+    CHECK(test::flat(*out).find("(hatch_position (xy 6 5))") != std::string::npos);
+}
+
 TEST_CASE("board: image scales from 20260623") {
     // 37.8 px/cm: corrected PPI 96, legacy PPI 94.
     const std::string png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
@@ -1212,7 +1500,7 @@ TEST_CASE("board: unknown forms and members are preserved") {
     const std::string text = board(
         "(gr_line (start 0 0) (end 1 1) (layer \"F.SilkS\") (future_member 1 2) (uuid \"u\"))\n"
         "(segment (start 0 0) (end 1 1) (shiny yes))\n"
-        "(zone (layer \"F.Cu\") (fill_segments (layer \"F.Cu\") (pts (xy 0 0))) (polygon (pts (xy 0 0) (arc (start 0 0) (mid 1 1) (end 2 0)) (spline (xy 1 "
+        "(zone (layer \"F.Cu\") (future_zone_member (pts (xy 0 0))) (polygon (pts (xy 0 0) (arc (start 0 0) (mid 1 1) (end 2 0)) (spline (xy 1 "
         "1)))))\n"
         "(dimension (type aligned) (layer \"F.Fab\") (uuid \"d\"))\n"
         "(future_top_level (anything \"here\"))");
@@ -1222,7 +1510,7 @@ TEST_CASE("board: unknown forms and members are preserved") {
     REQUIRE(line.extra.size() == 1U);
     CHECK_EQ(kicad::get<kicad::Unrecognized>(line.extra[0]).name(), std::string("future_member"));
     const auto zone = all_of<kicad::board::ZoneItem>(b->items()).at(0);
-    CHECK_EQ(zone.extra.size(), 1U);  // fill_segments
+    CHECK_EQ(zone.extra.size(), 1U);  // future_zone_member
     // An arc record is typed; an unknown outline record is dropped.
     REQUIRE(zone.polygons.at(0).shape.loops.at(0).edges.size() == 1U);
     CHECK(kicad::holdsAlternative<kicad::geo::Arc2d>(zone.polygons[0].shape.loops[0].edges[0]));
@@ -1231,7 +1519,7 @@ TEST_CASE("board: unknown forms and members are preserved") {
     const auto out = b->serialize();
     REQUIRE_OK(out);
     for (const std::string_view kept : std::initializer_list<std::string_view>{
-             "(future_member 1 2)", "(shiny yes)", "(fill_segments", "(arc (start 0 0) (mid 1 1)", "(dimension (type aligned)",
+             "(future_member 1 2)", "(shiny yes)", "(future_zone_member", "(arc (start 0 0) (mid 1 1)", "(dimension (type aligned)",
              "(future_top_level (anything \"here\"))"}) {
         CHECK(test::flat(*out).find(kept) != std::string::npos);
     }

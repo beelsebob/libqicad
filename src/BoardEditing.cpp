@@ -338,6 +338,11 @@ namespace kicad {
                     polygon.layer = flip.layer(polygon.layer);
                 }
             }
+            // The hatch and thieving orientations and the hatch positions are
+            // stored values that a flip leaves as they are.
+            for (auto& p : z.layerProperties) {
+                p.layer = flip.layer(p.layer);
+            }
         }
 
         void flipItem(board::ReferencePointItem& r, const Flip& flip) {
