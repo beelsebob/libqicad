@@ -133,6 +133,14 @@ namespace kicad::geo {
         /// call this.
         [[nodiscard]] auto strokeBrep(T thickness) const { return BRep<T>::stroke(*this, thickness); }
 
+        /// The region within `amount` of the arc: its stroke twice that
+        /// thick (see strokeBrep()).  An arc has no inside to shrink, so an
+        /// amount of zero or less gives an empty shape.
+        ///
+        /// BRep includes this header, so include KiCad/Geometry/BRep.hpp to
+        /// call this.
+        [[nodiscard]] auto expandedBrep(T amount) const { return strokeBrep(2 * amount); }
+
         friend constexpr bool operator==(const EllipseArc&, const EllipseArc&) noexcept = default;
     };
 

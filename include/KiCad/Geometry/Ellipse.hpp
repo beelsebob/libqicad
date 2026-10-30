@@ -138,6 +138,14 @@ namespace kicad::geo {
             return BRep<T>::stroke(EllipseArc<T>{center, radii, rotation, Angle<T>::degrees(T{}), Angle<T>::degrees(T{360})}, thickness);
         }
 
+        /// The region within `amount` of the ellipse, or with the points
+        /// within `-amount` of its outline taken away when that's negative,
+        /// its sides Béziers close to the true offset (see BRep::expanded()).
+        ///
+        /// BRep includes this header, so include KiCad/Geometry/BRep.hpp to
+        /// call this.
+        [[nodiscard]] auto expandedBrep(T amount) const { return brep().expanded(amount); }
+
         friend constexpr bool operator==(const Ellipse&, const Ellipse&) noexcept = default;
     };
 

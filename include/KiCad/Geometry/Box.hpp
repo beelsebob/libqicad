@@ -104,6 +104,18 @@ namespace kicad::geo {
             return RoundBox<2, T>{*this, T{}}.strokeBrep(thickness);
         }
 
+        /// The box grown by `amount`, its corners rounded to that radius, or
+        /// shrunk by `-amount` when that's negative, its corners staying
+        /// square.  Shrinking it until a side vanishes gives an empty shape.
+        ///
+        /// BRep includes this header, so include KiCad/Geometry/RoundBox.hpp
+        /// to call this.
+        [[nodiscard]] auto expandedBrep(T amount) const
+            requires(N == 2 && std::floating_point<T>)
+        {
+            return RoundBox<2, T>{*this, T{}}.expandedBrep(amount);
+        }
+
         friend constexpr bool operator==(const Box&, const Box&) noexcept = default;
     };
 

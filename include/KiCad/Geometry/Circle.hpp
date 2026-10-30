@@ -89,6 +89,19 @@ namespace kicad::geo {
             return BRep<T>::stroke(Arc<T>{center, radius, Angle<T>::degrees(T{}), Angle<T>::degrees(T{360})}, thickness);
         }
 
+        /// The disc grown by `amount`, or shrunk by `-amount` when that's
+        /// negative, exactly: a circle `amount` larger in radius.  Shrinking
+        /// it to nothing gives an empty shape.
+        ///
+        /// BRep includes this header, so include KiCad/Geometry/BRep.hpp to
+        /// call this.
+        [[nodiscard]] auto expandedBrep(T amount) const {
+            if (!(radius + amount > T{})) {
+                return BRep<T>{};
+            }
+            return Circle{center, radius + amount}.brep();
+        }
+
         friend constexpr bool operator==(const Circle&, const Circle&) noexcept = default;
     };
 

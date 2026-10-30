@@ -141,6 +141,22 @@ namespace kicad::geo {
             return out;
         }
 
+        /// The rounded box grown by `amount`, exactly: its sides moved out
+        /// that much and its corners rounded that much more.  A negative
+        /// `amount` shrinks it instead, its sides moved in by `-amount` and
+        /// its corners rounded that much less, down to square.  Shrinking it
+        /// until a side vanishes gives an empty shape.
+        [[nodiscard]] BRep<T> expandedBrep(T amount) const
+            requires(N == 2 && std::floating_point<T>)
+        {
+            const Vector<2, T> low = box.min() - Vector<2, T>(amount);
+            const Vector<2, T> high = box.max() + Vector<2, T>(amount);
+            if (!(high.x() > low.x() && high.y() > low.y())) {
+                return {};
+            }
+            return RoundBox{{low, high}, std::max(roundingRadius() + amount, T{})}.brep();
+        }
+
         friend constexpr bool operator==(const RoundBox&, const RoundBox&) noexcept = default;
     };
 

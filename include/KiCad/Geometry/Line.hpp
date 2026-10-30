@@ -62,6 +62,18 @@ namespace kicad::geo {
             return BRep<T>::stroke(*this, thickness);
         }
 
+        /// The region within `amount` of the segment: its stroke twice that
+        /// thick (see strokeBrep()).  A segment has no inside to shrink, so an
+        /// amount of zero or less gives an empty shape.
+        ///
+        /// BRep includes this header, so include KiCad/Geometry/BRep.hpp to
+        /// call this.
+        [[nodiscard]] auto expandedBrep(T amount) const
+            requires(N == 2 && std::floating_point<T>)
+        {
+            return strokeBrep(2 * amount);
+        }
+
         friend constexpr bool operator==(const Line&, const Line&) noexcept = default;
     };
 

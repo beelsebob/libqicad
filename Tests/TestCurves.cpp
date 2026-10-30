@@ -443,3 +443,215 @@ TEST_CASE("geometry: strokes trim where their sides fold") {
         CHECK(loop.signedArea() > 0);
     }
 }
+
+TEST_CASE("geometry: boundary representation intersections and differences") {
+    using Edge = BRep2d::Edge;
+    using kicad::geo::Line2d;
+    const auto square = [](double x, double y, double size) {
+        return BRep2d{
+            {{{Edge{Line2d{{x, y}, {x + size, y}}}, Edge{Line2d{{x + size, y}, {x + size, y + size}}}, Edge{Line2d{{x + size, y + size}, {x, y + size}}},
+               Edge{Line2d{{x, y + size}, {x, y}}}}}}};
+    };
+    const auto circle = [](double x, double y, double radius) {
+        return BRep2d{
+            {{{Edge{Arc2d{{x, y}, radius, Angled::degrees(0), Angled::degrees(180)}},
+               Edge{Arc2d{{x, y}, radius, Angled::degrees(180), Angled::degrees(180)}}}}}};
+    };
+
+    // Two overlapping squares share a unit square, and each loses it.
+    const BRep2d shared = square(0, 0, 2).intersected(square(1, 1, 2));
+    CHECK(shared.loops.size() == 1);
+    CHECK(shared.loops[0].edges.size() == 4);
+    CHECK(shared.closed(1e-9));
+    CHECK(near(shared.signedArea(), 1.0));
+    CHECK(near(shared.boundingBox(), Box2d{{1, 1}, {2, 2}}));
+    const BRep2d notched = square(0, 0, 2).subtracted(square(1, 1, 2));
+    CHECK(notched.loops.size() == 1);
+    CHECK(notched.loops[0].edges.size() == 6);
+    CHECK(notched.closed(1e-9));
+    CHECK(near(notched.signedArea(), 3.0));
+    CHECK(near(notched.boundingBox(), Box2d{{0, 0}, {2, 2}}));
+
+    // Apart, nothing is shared and nothing is taken away.
+    CHECK(square(0, 0, 1).intersected(square(2, 0, 1)).loops.empty());
+    CHECK(near(square(0, 0, 1).subtracted(square(2, 0, 1)).signedArea(), 1.0));
+
+    // One inside the other: the inner is shared, and taking it from the
+    // outer leaves a hole turning the other way, while taking the outer
+    // from it leaves nothing.
+    CHECK(near(square(0, 0, 4).intersected(square(1, 1, 1)).signedArea(), 1.0));
+    CHECK(near(square(1, 1, 1).intersected(square(0, 0, 4)).signedArea(), 1.0));
+    const BRep2d holed = square(0, 0, 4).subtracted(square(1, 1, 1));
+    CHECK(holed.loops.size() == 2);
+    CHECK(holed.closed(1e-9));
+    CHECK(near(holed.signedArea(), 15.0));
+    CHECK(std::ranges::count_if(holed.loops, [](const BRep2d::Loop& loop) { return near(loop.signedArea(), -1.0); }) == 1);
+    CHECK(square(1, 1, 1).subtracted(square(0, 0, 4)).loops.empty());
+
+    // Sharing only a side, the squares share no area and take none from
+    // each other; sharing everything, they share all of it and leave
+    // nothing.
+    CHECK(square(0, 0, 1).intersected(square(1, 0, 1)).loops.empty());
+    const BRep2d beside = square(0, 0, 1).subtracted(square(1, 0, 1));
+    CHECK(beside.loops.size() == 1);
+    CHECK(beside.closed(1e-9));
+    CHECK(near(beside.signedArea(), 1.0));
+    const BRep2d same = square(0, 0, 1).intersected(square(0, 0, 1));
+    CHECK(same.loops.size() == 1);
+    CHECK(near(same.signedArea(), 1.0));
+    CHECK(square(0, 0, 1).subtracted(square(0, 0, 1)).loops.empty());
+
+    // A circle over a square's corner keeps its arcs as arcs.
+    const BRep2d corner = square(0, 0, 2).intersected(circle(2, 2, 1));
+    CHECK(corner.loops.size() == 1);
+    CHECK(corner.closed(1e-9));
+    CHECK(near(corner.signedArea(), pi / 4));
+    CHECK(std::ranges::any_of(corner.loops[0].edges, [](const Edge& e) { return std::holds_alternative<Arc2d>(e); }));
+    const BRep2d bitten = square(0, 0, 2).subtracted(circle(2, 2, 1));
+    CHECK(bitten.loops.size() == 1);
+    CHECK(bitten.closed(1e-9));
+    CHECK(near(bitten.signedArea(), 4 - pi / 4));
+    CHECK(std::ranges::any_of(bitten.loops[0].edges, [](const Edge& e) { return std::holds_alternative<Arc2d>(e); }));
+
+    // Two equal circles a radius apart share a lens.
+    const double lensArea = 2 * pi / 3 - std::sqrt(3.0) / 2;
+    CHECK(near(circle(0, 0, 1).intersected(circle(1, 0, 1)).signedArea(), lensArea));
+    CHECK(near(circle(0, 0, 1).subtracted(circle(1, 0, 1)).signedArea(), pi - lensArea));
+
+    // A square with a hole, and another square over the hole's corner: the
+    // cut joins the hole.
+    BRep2d framed = square(0, 0, 4);
+    framed.loops.push_back(square(1, 1, 2).loops[0].reversed());
+    CHECK(near(framed.intersected(square(0.5, 0.5, 1.5)).signedArea(), 1.25));
+    const BRep2d cut = framed.subtracted(square(0.5, 0.5, 1.5));
+    CHECK(cut.loops.size() == 2);
+    CHECK(cut.closed(1e-9));
+    CHECK(near(cut.signedArea(), 12 - 1.25));
+
+    // A Bézier lens with a square across part of its flat side.
+    const BRep2d lens{{{{Edge{Line2d{{0, 0}, {3, 0}}}, Edge{Bezier2d{{3, 0}, {3, 3}, {0, 3}, {0, 0}}}}}}};
+    CHECK(lens.intersected(square(1, -1, 1)).loops.empty());
+    CHECK(near(lens.subtracted(square(1, -1, 1)).signedArea(), 5.4));
+    CHECK(near(lens.intersected(square(1, -0.5, 1)).signedArea(), 0.5));
+    const BRep2d trimmed = lens.subtracted(square(1, -0.5, 1));
+    CHECK(trimmed.loops.size() == 1);
+    CHECK(trimmed.closed(1e-9));
+    CHECK(near(trimmed.signedArea(), 4.9));
+
+    CHECK(kicad::geo::BRep2f{}.intersected(kicad::geo::BRep2f{}).loops.empty());
+    CHECK(kicad::geo::BRep2f{}.subtracted(kicad::geo::BRep2f{}).loops.empty());
+}
+
+TEST_CASE("geometry: expanded boundary representations") {
+    using kicad::geo::Polygon2d;
+    const BRep2d square = Box2d{{0, 0}, {2, 2}}.brep();
+
+    // Growing rounds the corners; shrinking keeps them square.
+    const BRep2d grown = square.expanded(1);
+    CHECK(grown.loops.size() == 1);
+    CHECK(grown.closed(1e-9));
+    CHECK(near(grown.signedArea(), 12 + pi));
+    CHECK(near(grown.boundingBox(), Box2d{{-1, -1}, {3, 3}}));
+    const BRep2d shrunk = square.expanded(-0.5);
+    CHECK(shrunk.loops.size() == 1);
+    CHECK(shrunk.closed(1e-9));
+    CHECK(near(shrunk.signedArea(), 1.0));
+    CHECK(near(shrunk.boundingBox(), Box2d{{0.5, 0.5}, {1.5, 1.5}}));
+    CHECK(square.expanded(-1.5).loops.empty());
+    CHECK((square.expanded(0) == square));
+
+    // Turning the other way, the shape is grown just the same.
+    BRep2d backward = square;
+    backward.loops[0] = backward.loops[0].reversed();
+    CHECK(near(backward.expanded(1).signedArea(), 12 + pi));
+    CHECK(near(backward.expanded(-0.5).signedArea(), 1.0));
+
+    // An L: growing it fills in the inside corner square, and shrinking it
+    // rounds that corner to the amount.
+    const Polygon2d ell{{{0, 0}, {2, 0}, {2, 1}, {1, 1}, {1, 2}, {0, 2}}};
+    const BRep2d fat = ell.expandedBrep(0.5);
+    CHECK(fat.loops.size() == 1);
+    CHECK(fat.closed(1e-9));
+    CHECK(near(fat.signedArea(), 3 + 8 * 0.5 + 5 * pi / 16 - 0.25));
+    const BRep2d thin = ell.expandedBrep(-0.25);
+    CHECK(thin.loops.size() == 1);
+    CHECK(thin.closed(1e-9));
+    CHECK(near(thin.signedArea(), 1.25 + 0.0625 * (1 - pi / 4)));
+    CHECK(std::ranges::any_of(thin.loops[0].edges, [](const BRep2d::Edge& e) { return std::holds_alternative<Arc2d>(e); }));
+
+    // A frame: growing it shrinks the hole, square, until it's gone.
+    BRep2d frame = Box2d{{0, 0}, {4, 4}}.brep();
+    frame.loops.push_back(Box2d{{1, 1}, {3, 3}}.brep().loops[0].reversed());
+    const BRep2d thicker = frame.expanded(0.5);
+    CHECK(thicker.loops.size() == 2);
+    CHECK(thicker.closed(1e-9));
+    CHECK(near(thicker.signedArea(), 24 + pi / 4 - 1));
+    const BRep2d filled = frame.expanded(1.5);
+    CHECK(filled.loops.size() == 1);
+    CHECK(near(filled.signedArea(), 40 + 2.25 * pi));
+    const BRep2d thinner = frame.expanded(-0.25);
+    CHECK(thinner.loops.size() == 2);
+    CHECK(near(thinner.signedArea(), 3.5 * 3.5 - (2.5 * 2.5 - (4 - pi) * 0.0625)));
+}
+
+TEST_CASE("geometry: expanded shapes") {
+    using kicad::geo::Line2d;
+    using kicad::geo::Polygon2d;
+
+    CHECK(near(Circle2d{{1, 2}, 2}.expandedBrep(1).signedArea(), 9 * pi));
+    CHECK(near(Circle2d{{1, 2}, 2}.expandedBrep(-1).signedArea(), pi));
+    CHECK((Circle2d{{1, 2}, 2}.expandedBrep(-2).loops.empty()));
+
+    // A box grown has rounded corners, a box shrunk square ones, both
+    // matching the general BRep::expanded().
+    const Box2d box{{4, 2}, {0, 0}};
+    CHECK(near(box.expandedBrep(1).signedArea(), 20 + pi));
+    CHECK(near(box.expandedBrep(1).signedArea(), box.brep().expanded(1).signedArea()));
+    CHECK(near(box.expandedBrep(-0.5).signedArea(), 3.0));
+    CHECK(near(box.expandedBrep(-0.5).boundingBox(), Box2d{{0.5, 0.5}, {3.5, 1.5}}));
+    CHECK(box.expandedBrep(-1).loops.empty());
+
+    // A rounded box keeps its corners' centres.
+    const RoundBox2d rounded{{{0, 0}, {6, 4}}, 2};
+    CHECK(near(rounded.expandedBrep(1).signedArea(), 48 - (4 - pi) * 9));
+    CHECK(near(rounded.expandedBrep(-1).signedArea(), 4 + pi));
+    CHECK(near(rounded.expandedBrep(-1).signedArea(), rounded.brep().expanded(-1).signedArea()));
+    CHECK(rounded.expandedBrep(-2).loops.empty());
+    CHECK(near(RoundBox2d{{{0, 0}, {6, 4}}, 0.5}.expandedBrep(-1).signedArea(), 8.0));
+
+    // A convex shape grown by r gains its perimeter times r and a disc of
+    // radius r, either way round.
+    const Polygon2d triangle{{{0, 0}, {4, 0}, {0, 3}}};
+    CHECK(near(triangle.expandedBrep(0.5).signedArea(), 6 + 12 * 0.5 + pi * 0.25));
+    const Polygon2d backward{{{0, 3}, {4, 0}, {0, 0}}};
+    CHECK(near(backward.expandedBrep(0.5).signedArea(), 6 + 12 * 0.5 + pi * 0.25));
+
+    // An ellipse's offsets are close, and shrinking one bending gently
+    // enough loses its perimeter times r and gains the disc back.
+    const Ellipse2d ellipse{{1, -1}, {4, 3}, Angled::degrees(30)};
+    double perimeter = 0;
+    const int steps = 20000;
+    for (int i = 0; i < steps; ++i) {
+        const double t = 2 * pi * (i + 0.5) / steps;
+        perimeter += std::hypot(4 * std::sin(t), 3 * std::cos(t)) * 2 * pi / steps;
+    }
+    const BRep2d outer = ellipse.expandedBrep(0.5);
+    CHECK(outer.loops.size() == 1);
+    CHECK(outer.closed(1e-9));
+    CHECK(std::abs(outer.signedArea() - (12 * pi + perimeter * 0.5 + pi * 0.25)) < 1e-5 * outer.signedArea());
+    const BRep2d inner = ellipse.expandedBrep(-0.5);
+    CHECK(inner.loops.size() == 1);
+    CHECK(inner.closed(1e-9));
+    CHECK(std::abs(inner.signedArea() - (12 * pi - perimeter * 0.5 + pi * 0.25)) < 1e-5 * inner.signedArea());
+
+    // A curve has no inside, so it grows into its stroke and no further.
+    CHECK(near(Line2d{{0, 0}, {4, 0}}.expandedBrep(1).signedArea(), 8 + pi));
+    CHECK((Line2d{{0, 0}, {4, 0}}.expandedBrep(0).loops.empty()));
+    CHECK((Line2d{{0, 0}, {4, 0}}.expandedBrep(-1).loops.empty()));
+    const Arc2d arc{{0, 0}, 3, Angled::degrees(0), Angled::degrees(90)};
+    CHECK((arc.expandedBrep(1) == arc.strokeBrep(2)));
+    const EllipseArc2d halfEllipse{{0, 0}, {4, 3}, Angled::degrees(0), Angled::degrees(0), Angled::degrees(180)};
+    CHECK((halfEllipse.expandedBrep(0.25) == halfEllipse.strokeBrep(0.5)));
+    const Bezier2d curve{{0, 0}, {1, 1}, {3, 1}, {4, 0}};
+    CHECK((curve.expandedBrep(0.25) == curve.strokeBrep(0.5)));
+}

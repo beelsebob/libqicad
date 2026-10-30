@@ -97,6 +97,17 @@ namespace kicad::geo {
             return brep().stroked(thickness);
         }
 
+        /// The region within `amount` of the polygon, its corners rounded,
+        /// or with the points within `-amount` of its outline taken away
+        /// when that's negative (see BRep::expanded()).  The points may turn
+        /// either way; the result's outer loops turn from the x axis toward
+        /// the y axis.
+        [[nodiscard]] auto expandedBrep(T amount) const
+            requires(std::floating_point<T>)
+        {
+            return brep().expanded(amount);
+        }
+
         friend bool operator==(const Polygon&, const Polygon&) = default;
     };
 
