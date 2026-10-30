@@ -161,11 +161,314 @@ covering, plugging, filling, and capping mean `no`, rather than inheritance.
 The `backdrill` and `tertiary_drill` forms have no protection members: their
 serialized operations have all eight drill-symbol protection flags clear.
 
-### Zones and groups
+### Zones and fills
 
-A zone's core members are `net`, `layer` or `layers`, `uuid`, `hatch`, `priority`, `connect_pads`, `min_thickness`, `fill`, and one or more `polygon` records. `hatch` contains `none`, `edge`, or `full`, then its pitch. A `connect_pads` list contains `yes`, `no`, or `thru_hole_only`, plus an optional `clearance` child. `fill` may contain `yes`, a `mode` of `segment`, `polygon`, `hatch`, or (in current versions) `thieving`, followed by fill tuning members. A keepout is a rule-area zone with a `keepout` list containing `tracks`, `vias`, `copperpour`, `pads`, and/or `footprints`; each carries `allowed` or `not_allowed`.
+A zone's authoritative boundary is one or more `polygon` records.  Its fill is
+derived from that boundary, its net/keepout state, and the zone settings in
+this section; `filled_polygon` records are disposable cached results.  The
+principal zone children are `net`, `layer` or `layers`, `uuid`, `hatch`,
+`priority`, `connect_pads`, `min_thickness`, `fill`, and `polygon`.
 
-Each `polygon` contains one `pts` list of outline-point records. Each cached `filled_polygon` contains the same `pts` grammar and may first identify its `layer` and `island` flag. An outline point is either `(xy X Y)` or `(arc (start X Y) (mid X Y) (end X Y))`; therefore readers must accept arc records in cached fills as well as in authoritative boundaries. Filled polygons are cached fill results, not the authoritative boundary; they may be omitted when the zone must be refilled.
+For byte-stable canonical output, write the ordinary zone header in this
+order: `net`, `locked`, `layer`/`layers`, `uuid`, `name`, `hatch`, `priority`,
+then `attr`, followed by `connect_pads`, `min_thickness`, rule-area or
+placement records, `fill`, per-layer `property` records, boundary and cached
+fill geometry, and custom properties.  `attr` therefore follows `priority`,
+not `name`.  Omit any inapplicable optional member without disturbing the
+relative order of those that remain.
+
+All keywords and enum values below are unquoted atoms.  Numeric lengths are
+millimetres, angles are degrees, and areas are square millimetres.  A quoted
+enum is a string, not the enum value.  When a setting is absent, its effective
+value is the project file's `board.design_settings.defaults.zones` value (or
+the application's built-in new-zone default where that object is absent).
+This is important: absence does **not** mean zero.  A reader must retain the
+distinction between an inherited setting and an explicitly stored value when a
+lossless round trip is required.
+
+`hatch` is a display-style record, separate from hatch *filling*:
+
+```
+(hatch none|edge|full PITCH)
+```
+
+`none`, `edge`, and `full` select no outline hatching, an edge hatch, and a
+full-zone hatch, respectively; `PITCH` is a non-negative length.  A zero pitch
+is meaningful with `none` and is tolerated for the other styles (where it
+suppresses the displayed hatch).  A current writer emits it before
+`connect_pads`.
+
+`connect_pads` is a zone child, not a child of `fill`:
+
+```
+(connect_pads [yes|no|thru_hole_only] (clearance LENGTH))
+```
+
+The omitted first atom means thermal connection, `yes` means solid connection,
+`no` means no connection, and `thru_hole_only` means thermal connections only
+for through-hole pads.  `clearance` is a non-negative length.  Missing
+`connect_pads`, its mode, or its clearance inherits the corresponding zone
+defaults (`pad_connection` and `min_clearance`).  A fully resolved canonical
+writer emits `clearance`; a board-only or lossless writer that cannot resolve
+the project default must preserve its absence rather than manufacture a
+built-in value.  Thus an empty `(connect_pads)` is accepted and means thermal
+connection with inherited clearance.  A lossless writer may retain that empty
+form; a fully resolved canonical writer writes its `clearance` child.  There
+is no numeric or quoted spelling of these modes.
+
+`min_thickness` is likewise a direct zone child:
+
+```
+(min_thickness LENGTH)
+```
+
+It is the minimum permitted copper width for the zone and is a non-negative
+length.  It has not moved into `fill`; a missing value inherits
+`defaults.zones.min_thickness`.
+
+A teardrop area is identified outside `fill` by:
+
+```
+(attr (teardrop (type padvia|track_end)))
+```
+
+`padvia` identifies a pad/via teardrop and `track_end` a track-end teardrop.
+This marker is why a writer omits the ordinary zone thermal-gap and
+thermal-bridge-width children for such an area.  It was introduced in version
+`20220609`.  `attr` is an extensible container: retain unknown children of
+`attr` or its `teardrop` child as opaque material in a lossless reader.  A
+canonical writer emits only the documented `teardrop/type` form.
+
+#### `fill` layout
+
+The fill record contains a bare `yes` atom when cached filling is enabled and
+then zero or more child lists.  Canonical current output has no bare `no`:
+absence of `yes` means the zone is not filled.  A compatibility reader may
+accept legacy bare `no` and normalize it to that absent state.  The following
+is the canonical current layout; square brackets mean optional material, not
+literal syntax.
+
+At zone level, `(locked no)` is accepted but a current writer omits it; it
+emits `(locked yes)` only for a locked zone.  Similarly, a cached
+`filled_polygon` may carry `(island yes|no)`, but canonical output emits the
+`island` child only when its value is `yes`.
+
+```
+(fill [yes]
+  [(mode hatch|thieving)]
+  [(thermal_gap LENGTH)]
+  [(thermal_bridge_width LENGTH)]
+  [(smoothing chamfer|fillet) [(radius LENGTH)]]
+  (island_removal_mode 0|1|2)
+  [(island_area_min AREA)]
+  [HATCH-SETTINGS | THIEVING-SETTINGS])
+```
+
+Omitting `mode` means solid polygon filling.  `(mode polygon)` is the
+equivalent explicit spelling; a current writer omits it.  `(mode hatch)`
+selects a grid-pattern fill.  `(mode thieving)` selects netless, single-layer
+plating-balance copper and first appears in format version `20260513`; a strict
+reader rejects it when the declared version is earlier.
+`(mode segment)` is a legacy spelling for ordinary polygon fill and must be
+normalized to polygon mode on current output.  Modes are never quoted and do
+not have integer codes.
+
+The ordinary-fill members are as follows, in the order a current writer emits
+them.
+
+| Child | Value and meaning | Presence and validation |
+| --- | --- | --- |
+| bare `yes` | Enables stored/cached fill. | Optional; absent is false. |
+| `mode` | `polygon` (solid), `hatch` (grid), or `thieving` (plating-balance stamps). | Optional; missing is `polygon`.  `thieving` requires `20260513` or later. |
+| `thermal_gap` | Non-negative length from a thermally connected pad to the surrounding copper. | Optional; inherits `thermal_relief_gap`.  Current output writes it for ordinary zones, but not teardrop areas. |
+| `thermal_bridge_width` | Non-negative width of a thermal spoke. | Optional; inherits `thermal_relief_spoke_width`.  Current output writes it for ordinary zones, but not teardrop areas.  A zone has no per-zone spoke-count or spoke-angle member. |
+| `smoothing` | `chamfer` replaces corners with straight cuts; `fillet` replaces them with circular arcs. | Optional; its absence is no smoothing.  It applies to ordinary copper fill, not a rule area. |
+| `radius` | Non-negative chamfer distance or fillet radius. | Meaningful only with `smoothing`; missing or zero gives zero radius. |
+| `island_removal_mode` | Integer: `0` always remove disconnected islands, `1` never remove them, `2` remove islands below `island_area_min`. | A fully resolved canonical writer writes it.  A lossless writer may preserve absence when it cannot establish the inherited value.  The only valid codes are 0, 1, and 2; they are historical integer codes, not quoted names. |
+| `island_area_min` | Area threshold used by mode `2`. | Meaningful only with removal mode `2`; it is optional otherwise.  A non-negative area is portable.  Historical negative thresholds mean that every island is removed and should be preserved rather than silently clamped. |
+
+`smoothing` has no `none` spelling in a current `fill`: omit the child for
+none.  A reader may accept a legacy `(smoothing none)` and normalize it by
+omission.  Settings that are not applicable to the selected fill mode should
+not be emitted by a canonical writer.  A lossless reader may retain such
+material, rather than discard it, so that an old or extension-bearing file can
+be written back unchanged.
+
+For `(mode hatch)`, append these children after the island settings, in this
+order:
+
+```
+(hatch_thickness LENGTH)
+(hatch_gap LENGTH)
+(hatch_orientation DEGREES)
+[(hatch_smoothing_level INTEGER) (hatch_smoothing_value RATIO)]
+(hatch_border_algorithm hatch_thickness|min_thickness)
+(hatch_min_hole_area RATIO)
+```
+
+`hatch_thickness` is the non-negative bar width; `hatch_gap` is the
+non-negative clear spacing; and `hatch_orientation` is the grid angle.  The
+smoothing level is a non-negative integer: zero means no hole smoothing; one
+selects fillet-style smoothing; values two and above select the arc-style
+historical smoothing levels.  `hatch_smoothing_value` is a dimensionless ratio
+controlling the smoothing size relative to the affected hole.
+`hatch_border_algorithm` selects whether boundary treatment uses the hatch
+thickness or the zone's minimum thickness.  `hatch_min_hole_area` is, despite
+its name, a dimensionless hole-size ratio below which holes are discarded.  The
+two ratios are normally in the interval 0 through 1, but the file grammar
+accepts any finite real and must preserve an out-of-range value.  A canonical writer omits
+the smoothing level and value when the level is zero; a lossless writer may
+retain an explicitly stored zero and its accompanying value, because that
+spelling records an explicit local value rather than inheritance.  The other
+hatch children are written for every hatch fill.  Hatch-grid settings were
+introduced with the advanced hatch-zone settings in version `20200807`.
+
+For `(mode thieving)`, append exactly one `thieving` record after the island
+settings:
+
+```
+(thieving
+  (type dots|squares|hatch)
+  (size LENGTH)
+  (gap LENGTH)
+  (width LENGTH)
+  (stagger yes|no)
+  (orientation DEGREES))
+```
+
+`dots` stamps circles of diameter `size`; `squares` stamps squares of side
+`size`; and `hatch` makes cross-hatch lines.  `gap` is edge-to-edge stamp
+spacing, or spacing between cross-hatch lines; `width` is the line width (it
+is retained for every pattern, though only hatch uses it visibly); `stagger`
+offsets alternating rows by half a stride; and `orientation` rotates the
+pattern.  `size`, `gap`, and `width` must be positive lengths.  `stagger` is
+an explicit `yes`/`no` Boolean, never a presence-only atom.  All six children
+are required in canonical thieving output, occur in the displayed order, and
+were introduced together in `20260513`.
+
+Flipping a zone mirrors its boundary and cached fill geometry and moves its
+per-layer properties to the corresponding opposite layers.  It does **not**
+mirror `hatch_orientation`, `thieving.orientation`, or a `hatch_position`
+coordinate; those stored values are unchanged.  The same is true when moving
+or rotating a zone, or moving or rotating its parent footprint.
+
+#### Per-layer settings and legacy zone material
+
+A multilayer zone can carry a per-layer hatch-origin adjustment.  It is a
+direct `zone` child, after `fill` and before the outline/cache data:
+
+```
+(property (layer "LAYER") (hatch_position (xy X Y)))
+```
+
+Both child lists are required.  `X` and `Y` are millimetres in the board frame:
+they specify a global phase offset, not a point in the zone outline's local
+frame.  This remains true for a zone inside a footprint; legacy footprint
+outline conversion therefore does not inverse-transform `hatch_position`.
+This adjustment was introduced in `20250302`; it is the only per-layer fill
+setting.  Do not confuse this `property` record with a board or footprint
+name/value property.
+
+A canonical zone has at most one such record for a layer.  Compatibility
+reading accepts records for layers outside the zone layer set and duplicate
+records for a layer; KiCad's semantic map retains the first duplicate.  A
+lossless reader should preserve later duplicates as extra material, while a
+canonical writer emits no more than one record per layer.  Extra material is
+opaque: a geometric operation such as a zone flip transforms only the typed
+property record.  It does not alter a duplicate record retained verbatim in
+extra, including its layer name or `hatch_position` coordinates.
+
+Older zones may contain `(filled_areas_thickness yes|no)` directly on the
+zone.  It is compatibility metadata for the historical cached-fill algorithm,
+not a current fill control; preserve it when preserving old material and omit
+it from current canonical output.  The obsolete `arc_segments` integer may
+occur inside `fill`; it is ignored by current geometry and is likewise omitted
+on current output.  Very old cached results may be represented by a direct
+`fill_segments` record containing one or more `(pts (xy X Y) (xy X Y))`
+segments.  It is cached, non-authoritative fill data: retain it losslessly or
+rebuild ordinary cached filled polygons from the authoritative boundary, but
+never treat it as an additional boundary polygon.  A writer that always emits
+the current format may drop `filled_areas_thickness` and `arc_segments`, and
+must rebuild or drop `fill_segments`; it must not emit `fill_segments` as
+current canonical material.
+
+A reader must retain an unknown list or atom in `fill`, `thieving`, a
+zone-layer `property`, `placement`, `link`, `attr`, or `teardrop` as opaque
+extension data in a lossless representation.  A strict semantic writer must
+not invent a meaning for it; it either retains it
+in a lossless rewrite or rejects canonical output.  The same rule applies to
+known settings used outside their applicable mode.  Reject malformed arity,
+non-finite numbers, unknown enum atoms, and negative lengths where this
+section requires a non-negative or positive value.  Readers may recognize
+hatch settings and `hatch_position` before their introduction dates for
+compatibility; a writer targeting an earlier version must omit or refuse them.
+
+A keepout is a rule-area zone with a `keepout` list containing `tracks`,
+`vias`, `copperpour`, `pads`, and/or `footprints`; each carries the unquoted
+atom `allowed` or `not_allowed`.  Rule-area and placement-zone records are not
+fill tuning: they may have a `fill` record for compatibility, but a renderer
+must not interpret ordinary copper-fill controls as making a rule area
+electrically filled.
+
+The companion `placement` record makes the zone a placement rule area and has
+this current layout:
+
+```
+(placement
+  (enabled yes|no)
+  [(sheetname STRING) | (component_class STRING) | (group STRING)]
+  [(link UUID
+     (placement yes|no)
+     (routing yes|no)
+     (connected_routing yes|no)
+     (other_items yes|no)
+     (group_items yes|no)
+     (locked_items yes|no)
+     [(anchor UUID)])])
+```
+
+`enabled` controls the rule area.  The optional selector names a schematic
+sheet, component class, or placement group.  `link` identifies a linked
+placement area and specifies which classes of objects are repeated; `anchor`
+is optional.  A compatibility reader accepts a missing `enabled` as `no`.
+Within `link`, omitted flags default to: `placement yes`, `routing yes`,
+`connected_routing no`, `other_items yes`, `group_items no`, and
+`locked_items yes`.  A current canonical writer emits `enabled` and, when a
+`link` is present, all six flags in the displayed order.  A zone may have both
+`keepout` and `placement`; it is one rule area, and canonical output writes
+`keepout` before `placement`.  Placement-rule areas were revised in
+`20241009`; `group` selection dates from `20250401`; and `link`,
+`connected_routing`, `other_items`, `group_items`, and `locked_items` date
+from `20261018`.  Readers may accept recognized earlier spellings, but a
+writer targeting an earlier version must omit or refuse the unavailable data.
+
+`custom_property` is a typed zone child from version `20260831`:
+
+```
+(custom_property "NAME" "VALUE")
+```
+
+Both values are strings; current writers quote them and place all custom
+properties after geometry and cached-fill records.  Property names are unique
+case-insensitively.  On a duplicate, the last value is the semantic value, but
+the first record's spelling of the name is retained; canonical output emits
+that spelling once with the last value.  ASCII `A` through `Z` fold to `a`
+through `z`.  The format does not define a portable non-ASCII case-folding
+table, so a clean-room reader must not reject or merge non-ASCII-only spelling
+differences on the basis of an assumed Unicode or locale-specific equivalence.
+A reader may accept the form at an earlier declared version for compatibility,
+but a writer targeting a version before `20260831` must retain it losslessly or
+refuse output.  They are not opaque unknown material in a current-format zone.
+
+Each `polygon` contains one `pts` list of outline-point records.  Each cached
+`filled_polygon` contains the same `pts` grammar and may first identify its
+`layer` and `island` flag.  An outline point is either `(xy X Y)` or
+`(arc (start X Y) (mid X Y) (end X Y))`; therefore readers must accept arc
+records in cached fills as well as in authoritative boundaries.  Filled
+polygons are cached fill results, not the authoritative boundary; they may be
+omitted when the zone must be refilled.
+
+### Groups
 
 A group starts with its quoted name as a positional argument; legacy bare `locked` may follow immediately. Its members are `uuid`, optional `locked`, optional `lib_id`, zero or more custom properties, and `members`. The `members` list contains bare UUID strings, not nested member lists. A bare `locked` in any other position is not an extension: a strict reader rejects the group. A lossless reader may retain the entire malformed group as opaque material, but must not silently treat that stray atom as an unknown child or as a lock.
 
@@ -414,6 +717,97 @@ merely to make the file valid.  Treat generated-table data as authoritative
 saved editing state, not as content that can be regenerated identically
 without the record.
 
+### Ordinary table rendering
+
+An ordinary table is one rectangular grid, not a collection of independently
+positioned boxes.  `column_count`, `column_widths`, and `row_heights` define
+the grid.  Cells are listed in row-major order and normally contain exactly
+one entry for every grid location.  On load, KiCad normalizes each cell's
+`start`/`end` or `pts` geometry to the rectangle implied by that grid, retaining
+the table's common rotation.  A writer must therefore preserve the grid data;
+the geometry in a cell is not an alternative source of column or row sizes.
+
+The grid is anchored by the centre of cell zero (row 0, column 0), not by a
+literal `start` token.  Before the common rotation is reapplied, its local
+grid origin is that centre minus half the width and height covered by cell
+zero's own span (the first column/row width in the ordinary unmerged case).
+For an ordinary unrotated, unmerged first cell this is
+`min(start.x,end.x), min(start.y,end.y)`; a reversed or rotated first-cell
+record must therefore not be interpreted as making its raw `start` point the
+origin.
+
+A cell whose `(span C R)` has positive values is the upper-left, visible cell
+of a merged `C`-by-`R` rectangle.  Its generated box covers the combined widths
+and heights.  The covered grid locations remain represented by positional
+`table_cell` records, but use a zero span in at least one direction.  They have
+no visible text or cell body.  This placeholder rule is important: removing
+them shifts subsequent row-major addresses and changes the table.  A reader
+should retain their text-box data even though it is not rendered.
+
+The `external` border is the four straight sides of the normalized grid's
+outer rectangle.  Its corners are square, including when the table is
+rotated.  `header yes` adds the boundary after the first row using the border
+stroke.  It also causes vertical boundaries within the first row to use the
+border stroke; it is therefore not merely an isolated horizontal rule.
+`rows yes` and `cols yes` draw the remaining horizontal and vertical internal
+boundaries with the separator stroke.  A boundary is omitted where the
+originating visible cell spans across it, so separators do not pass through a
+merged cell.  If both a header rule and a separator select a first-row
+boundary, the border stroke takes precedence.
+
+The table's `layer` is authoritative.  Native loading assigns that layer to
+every cell, even if a cell record supplied another layer; an implementation
+should normalize children the same way rather than treating a cell as a
+multi-layer item.  Table borders, separators, and all visible cell text are
+drawn on that layer.
+
+Each cell is text-box-like for text layout: its four margins reduce the usable
+text rectangle, its `effects` select font, size, justification and rotation,
+and text wraps to the usable width.  More precisely, resolve text variables,
+retain explicit newline boundaries, then measure words using the selected font
+at the selected size, boldness, italic state, and effective text-pen width.
+Add words separated by spaces to a line until the next word would exceed the
+usable width less one pen width.  At that point, insert a newline and discard
+the pending leading spaces.  A single word wider than the usable width is not
+split: it remains and overflows.  For horizontal text the usable width is the
+cell width less its left and right margins; for vertical text it is the
+corresponding cell edge less its top and bottom margins.  Thus a renderer that
+does not implement compatible font metrics must regard its cell layout as an
+approximation, rather than letting all long text silently remain unwrapped.
+
+Cell justification and margins are applied in the cell's rotated local axes.
+Choose the relevant corner, edge midpoint, or centre of the rotated cell from
+the horizontal and vertical justification; then offset it inward by the
+corresponding left/right and top/bottom margins, after rotating that margin
+vector by the cell/table angle.  The resulting point is the text anchor.  The
+glyphs are then rendered at the cell's text angle.  Thus a quarter-turned cell
+does not lay text out in an unrotated cell and rotate the finished result: its
+left/right and top/bottom semantics turn with the cell.
+
+Table cells have no individual drawn box border; their visible frame comes
+solely from the table's border and separator rules.  A cell's `knockout`
+applies to its text/glyph rendering only.  It does not erase its whole
+rectangular cell or create a gap in an external border or separator.
+
+When a table is created or an old/incomplete record omits a stroke, the native
+default border and separator stroke is a solid 0.1 mm line.  All four Boolean
+controls (`external`, `header`, `rows`, and `cols`) default to `yes`.  A stroke
+width of zero is different: it selects the active renderer's outline width,
+not the table's 0.1 mm default and not “draw nothing”.  KiCad's native render
+settings initialize that outline width to one internal unit (1 nm), although a
+renderer may configure it as a display setting.  A geometry implementation
+that needs a stable, non-UI value should use 1 nm for this zero-width case. To
+suppress a class of lines, use the corresponding Boolean `no`, not a
+zero-width stroke.
+
+For exact board/copper geometry, table border and separator strokes are
+round-capped: each is the Minkowski sum of its centre segment and a radius
+half-width circle.  They are independent strokes and are not clipped to the
+grid rectangle.  Therefore, with `external no`, a separator may extend by half
+its width beyond the nominal first or last cell edge.  A screen renderer may
+draw one-pixel hairlines with backend-specific butt caps, but that is a display
+optimization and not the persisted item's geometric outline.
+
 ### Rendering and selection geometry
 
 The following rules describe KiCad's rendering semantics as well as the stored
@@ -567,10 +961,11 @@ name, hatch, priority, connect-pads, min-thickness, fill, keepout, locked,
 UUID, and `polygon` or `filled_polygon` geometry.
 
 Zone outlines use `polygon` with a `pts` list.  Filled results may be held in
-`filled_polygon`, `fill_segments`, and related cache forms.  A writer that
-changes an outline should either recompute fill data or omit stale cached fill
-data.  Keepout zones specify which object classes are permitted; rule areas
-have no copper net and constrain objects by their layer and area geometry.
+`filled_polygon` and related cache forms; legacy files may use `fill_segments`.
+A writer that changes an outline should either recompute fill data or omit
+stale cached fill data.  Keepout zones specify which object classes are
+permitted; rule areas have no copper net and constrain objects by their layer
+and area geometry.
 
 `fill` can express solid, hatch, and smoothing choices, thermal-relief
 settings, island removal, and similar fill controls.  As these options expand
@@ -584,6 +979,244 @@ Supported types include aligned, orthogonal, radial, leader, and center
 dimensions.  Dimension formatting specifies units, precision, suppression of
 zeroes, prefix/suffix text, and placement.  Preserve types and format members
 you do not implement.
+
+### Dimension construction and rendering
+
+Dimensions are generated drawing objects: the `pts`, `height`, `leader_length`,
+and style records describe the construction, rather than storing every visible
+line.  All lengths below are millimetres in the file coordinate system.  The
+dimension's `style (thickness T)` is the pen width for every generated line,
+including extension lines, crossbars, arrows, leader lines, frames, and centre
+marks.  It is independent of the thickness in the embedded text's `effects`.
+
+The portable current layout is:
+
+`(dimension (type aligned|orthogonal|radial|leader|center) [(locked yes|no)] (layer LAYER) (uuid UUID) (pts (xy X1 Y1) (xy X2 Y2)) [(height H)] [(leader_length L)] [(orientation 0|1)] [(format ...)] (style (thickness T) (arrow_length A) (text_position_mode 0|1|2) [(arrow_direction inward|outward)] [(extension_height E)] [(extension_offset O)] [(text_frame 0|1|2|3)] [(keep_text_aligned yes)]) [(gr_text ...)] ...)`
+
+`height` belongs to aligned and orthogonal dimensions; `leader_length` belongs
+to radial dimensions; `orientation` belongs to orthogonal dimensions; and
+`text_frame` belongs to leaders.  Numeric text-position values are `0`
+(outside), `1` (inline), and `2` (manual).  A writer emits the embedded
+`gr_text` after `style`, because its visible position and angle depend on the
+style.
+
+#### Linear dimensions
+
+Let the two stored points be `P` and `Q`, and let `d = Q - P`.  For an aligned
+dimension, let `n` be the unit vector `(-d.y, d.x) / |d|`, using the file's
+X-right, Y-down coordinates.  The crossbar runs from
+`P + n × |height|` to `Q + n × |height|` when `height` is positive, and on the
+opposite side when it is negative.  Equivalently, a positive height uses the
+left normal `(-d.y, d.x)` in the stored coordinate plane; a negative height
+uses the right normal.  This explicit vector rule avoids an ambiguous
+screen-clockwise versus mathematical-counter-clockwise interpretation.
+
+For an orthogonal dimension, `orientation 0` is horizontal and measures
+`abs(Q.x - P.x)`; `orientation 1` is vertical and measures
+`abs(Q.y - P.y)`.  With orientation 0, the crossbar begins at
+`(P.x, P.y + height)` and ends at `(Q.x, P.y + height)`.  With orientation 1,
+it begins at `(P.x + height, P.y)` and ends at `(P.x + height, Q.y)`.  Thus its
+placement is referenced to the first point, even when the two feature points
+are not aligned on the other axis.
+
+For either linear type, an extension line starts at its feature point moved
+toward the crossbar by `extension_offset`.  It then extends in that same
+direction for
+`abs(height) - extension_offset + extension_height`.  Consequently,
+`extension_offset` leaves a gap at the measured point, and
+`extension_height` is the amount by which the line passes the crossbar.  The
+second orthogonal extension line uses the corresponding direction from the
+crossbar toward `Q`; this gives the same gap and overshoot at `Q` even if its
+other coordinate differs from `P`'s.  Zero and negative resulting lengths are
+not a special omission in the stored construction: KiCad still creates the
+degenerate/reversed segment, so a compatible renderer should apply its normal
+zero-length-stroke behaviour rather than silently deleting the record.
+
+`text_position_mode inline` puts the text **anchor** at the crossbar midpoint.
+The constructed coordinate is always the `gr_text` anchor, not the centre of
+its visible glyph bounds.  A dimension normally writes centred justification,
+but if an accepted file supplies another `justify` choice, the normal text
+justification rules move the glyphs relative to that same constructed anchor.
+The crossbar is split wherever it intersects the rotated text exclusion rectangle,
+so it is visibly broken around the text.  “Inflate” values in this paragraph
+are **per side**, not a total addition: for an aligned dimension KiCad adds
+half the text width to both left and right sides and historically *insets* the
+top and bottom by one effective text-pen width.  For an orthogonal or radial
+dimension it adds half the text width to both horizontal sides and one
+effective text-pen width to both vertical sides.  The gap is therefore derived
+from the actual text metrics and pen, not a separate stored clearance.
+
+`outside` puts the aligned-dimension text one text-height plus one effective
+text-pen-width beyond the crossbar by this exact construction.  Let
+`c = (Q - P) / 2`; choose rotation `r` as +90 degrees when `c.x > 0`, -90
+degrees when `c.x < 0`, and `90 × sign(-c.y)` when `c.x = 0`.  In the stored
+X-right, Y-down coordinates, the text centre is
+`crossbar_start + c + unit(rotate(c, r)) × (text_height + effective_text_pen_width)`.
+Here `rotate((x, y), +90°) = (y, -x)`: a positive quarter turn takes screen
+right toward screen up.  Thus a left-to-right aligned dimension places its
+outside text above the crossbar, agreeing with the horizontal orthogonal rule.
+Thus the outside side follows the measured-point direction, not the sign of
+`height`.  For an orthogonal dimension it is negative Y for a horizontal
+crossbar and negative X for a vertical crossbar.  The orthogonal constructed
+anchor is its crossbar midpoint plus `(0, -(text_height + effective_text_pen_width))`
+for a horizontal crossbar, or plus
+`(-(text_height + effective_text_pen_width), 0)` for a vertical crossbar.  Its
+midpoint is half the **crossbar** vector, not `(Q - P) / 2` when the measured
+points differ on their unmeasured axis.  `manual` retains the text position
+stored in `gr_text`.
+
+When `keep_text_aligned` is true for an aligned dimension, let `a` be the
+stored-coordinate angle of `c`.  Set the text angle to `normalize(360° - a)`;
+if that result is greater than 90 degrees and at most 270 degrees, subtract
+180 degrees.  This is the exact upright rule.  Orthogonal dimensions instead
+choose horizontal text when `abs(c.x) > abs(c.y)`, and vertical text otherwise.
+
+#### Arrows and defaults
+
+Every arrowhead is open: two `thickness`-wide strokes start at the tip, each
+has length `arrow_length`, and their directions differ by 55 degrees (27.5
+degrees on either side of the arrow's rearward direction).  It is neither a
+filled triangle nor a separate polygon.  For a linear dimension, `outward`
+places the two tips facing away from one another and adds no shafts.  `inward`
+places them facing one another and adds a `2 × arrow_length` shaft extending
+outboard from each tip; the normal crossbar is otherwise unchanged.  Thus the
+inward shaft is what makes the drawing run past the extension-line
+intersections.
+
+Every generated dimension segment uses round-cap geometric strokes: its exact
+filled outline is the segment swept by a circle of radius `thickness / 2`.
+This applies to extension lines, crossbars, arrow legs and shafts, leaders,
+and centre marks.  As with table strokes, a thin screen-hairline renderer may
+show a backend-specific cap, but copper, hit, clearance, and polygon geometry
+must use the round-capped outline.
+
+If a style member is absent while reading, KiCad's construction defaults are:
+
+| Member | Default |
+| --- | --- |
+| `thickness` | 0.2 mm |
+| `arrow_length` | 50 mil = 1.27 mm |
+| `extension_offset` | 0 mm |
+| `extension_height`, aligned or orthogonal | `50 mil × sin(27.5°)`, about 0.586 mm |
+| `arrow_direction` | `outward` |
+| `text_position_mode` | `outside` |
+| `keep_text_aligned` | `yes` |
+| `precision` | `4` (four fixed decimal places) |
+
+The extension-height default is the historical value calculated from the
+default 50-mil arrow.  It is not automatically recomputed if a file supplies a
+different arrow length but omits `extension_height`.
+
+#### Leaders, radial dimensions, and centre marks
+
+For a leader, the first `pts` point is the arrow tip and the second is the
+knee.  The first leader segment begins after `extension_offset` along the
+tip-to-knee direction, then ends at the knee unless it meets the text frame
+first.  When it reaches the knee, a second segment runs toward the text and
+ends at the first intersection with the text frame—not at the text origin.
+“Toward the text” means toward the stored text anchor, not the centre of the
+glyph bounds or of a text frame.  This distinction remains effective for a
+non-centred `justify` value.
+The arrow tip is at the start of the first segment.  It uses the same open
+two-stroke head, with no added shaft.
+
+`text_frame` is an integer: `0` none, `1` rectangle, `2` circle, and `3`
+rounded rectangle.  A rectangular frame is the rotated text bounding rectangle
+enlarged **on each side** by half the text width horizontally and twice the
+effective text-pen width vertically; its four sides use the dimension line
+thickness.  A circle
+is centred on that rectangle and has radius half its width minus half the text
+pen width.  Those are also the shapes used to stop leader segments.  Current
+KiCad draws no rounded-rectangle outline for value `3`, although it retains
+the value and uses the rectangular boundary for leader intersection.  Preserve
+that value; do not substitute an invented corner radius.  Value `0` likewise
+uses the rectangular boundary for both leader-segment intersection tests, but
+draws no frame.  Thus an unframed leader still stops at the invisible expanded
+text rectangle rather than running to its anchor.
+
+For a radial dimension, the first point is the circle centre and the second is
+the selected point on its circumference.  Its measurement is their distance.
+A centre cross is drawn at the first point with horizontal and vertical strokes
+whose endpoints are one `arrow_length` on either side of the centre.  The
+radial leader starts at the circumference point, continues directly away from
+the centre for `leader_length`, and then runs from that derived knee toward the
+text.  Both segments are broken by the rotated text exclusion rectangle.  The
+single arrowhead is at the circumference point and points toward the centre.
+Its text position is not automatically recomputed from `outside` or `inline`:
+the stored `gr_text` anchor is used.  The second segment aims at that anchor,
+not at the text-box or glyph centre.  When `keep_text_aligned` is true, let
+`a` be the stored-coordinate angle of `text_anchor - knee`; set the text angle
+to `normalize(360° - a)`, subtract 180 degrees if the result is greater than
+90 degrees and at most 270 degrees, then round to the nearest whole degree.
+When it is false, retain the stored text angle.  Radial dimensions have no
+implicit `R` prefix; add `R` only through the stored `format.prefix`.
+
+A centre dimension stores its centre as the first point and one arm endpoint
+as the second.  Let `v = Q - P`.  It draws one stroke from `P - v` to `P + v`
+and a second from `P - rotate90(v)` to `P + rotate90(v)`.  The two full strokes
+therefore form a four-armed, equal-length centre mark.  It has no displayed
+dimension text.
+
+#### Embedded dimension text
+
+The `gr_text` nested in a dimension carries the text effects, font, position,
+angle, and cached text presentation data.  It is not an independent graphic.
+For an ordinary measured dimension its string is regenerated from the measured
+value and `format` (or `override_value`) before drawing; a reader must not
+assume that the stored literal is the final displayed measurement.
+
+A leader has no measured value.  Its displayed text is regenerated from its
+`override_value` through the same prefix, suffix, and units-format pipeline;
+when no override is stored, its native default value is `Leader`.  The nested
+`gr_text` literal is therefore not authoritative for a leader either, although
+it still supplies effects, anchor, and angle.
+
+For a non-override measurement, first convert the integer-nanometre measured
+length into the selected units and round it to fixed decimal precision.  Codes
+`0` through `5` mean respectively zero through five digits after the decimal
+point.  Codes `6` through `9` are the unit-dependent sets below:
+
+| Precision code | Inches | Mils | Millimetres |
+| --- | ---: | ---: | ---: |
+| `6` | 2 | 0 | 1 |
+| `7` | 3 | 1 | 2 |
+| `8` | 4 | 2 | 3 |
+| `9` | 5 | 3 | 4 |
+
+Use the application's current decimal separator.  If `suppress_zeroes` is
+true, remove trailing fractional zeroes and then remove the decimal separator
+if it becomes final.  `units_format 0` appends no unit string; `1` appends the
+ordinary unit suffix—exactly ` in`, ` mils`, or ` mm` for inches, mils, or
+millimetres respectively—and `2` appends that suffix without its leading
+space, enclosed after one space in parentheses: ` (in)`, ` (mils)`, or
+` (mm)`.  Finally prepend `prefix` and append `suffix`.  `override_value`
+replaces only the formatted numeric value; the selected unit-format suffix,
+prefix, and suffix are still applied.  With automatic units, use the board's
+current user/display units at the time the dimension is refreshed; an off-board
+object defaults to millimetres.
+
+A context-free file library, which has neither application locale nor display
+settings, should use a full stop as its decimal separator and millimetres for
+automatic units, and expose both choices as presentation settings rather than
+silently modifying stored dimension data.
+
+The effective text pen width used by every dimension construction calculation
+is determined by ordinary text effects.  An explicit `font.thickness` greater
+than one internal unit is used as the base width.  If it is absent, zero, or
+one internal unit, use `round(text_width / 8)` for ordinary text and
+`round(text_width / 5)` for bold text.  For an explicit thickness on a bold
+stroke-font face, multiply that explicit base width by 1.6 and round to the
+nearest internal unit; bold outline-font faces do not receive that multiplier.
+Finally clamp the result to no more than one quarter of the smaller absolute
+text width or height.  These rules mean that bold normally changes the
+effective pen, and that the barcode's normal-text eighth-width shortcut is not
+the complete general dimension rule.
+
+For aligned and orthogonal dimensions, its position is meaningful for `manual`
+placement and is otherwise recomputed by the construction rules above.  Radial
+and leader text positions follow their own rules above.  Dimension text uses
+ordinary text effects and has no `knockout` member; `knockout` is a
+text-box/cell feature, not a dimension-text feature.
 
 `group` has a name, UUID, optional locked state, and a `members` list of UUIDs.
 Groups are resolved only after all possible members are available.  Unknown or

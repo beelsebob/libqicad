@@ -357,9 +357,11 @@ from the number.
 
 A footprint may additionally contain `zone`, `group`, `point`, `dimension`,
 `constraint`, `variant`, `barcode`, `table`, `model`, and typed 3D body records.
-`barcode` and `table` use the same layouts as their board-level counterparts
+`barcode`, `table`, and `dimension` use the same layouts and rendering rules as their board-level counterparts
 in [PCB File Format — Auxiliary, tabular, and construction
-objects](PCB%20File%20Format.md#auxiliary-tabular-and-construction-objects),
+objects](PCB%20File%20Format.md#auxiliary-tabular-and-construction-objects)
+and [PCB File Format — Dimension construction and
+rendering](PCB%20File%20Format.md#dimension-construction-and-rendering),
 but all of their geometry is in the footprint's local coordinate frame.
 Drill charts, drill maps, targets, and grid items are board-only and are not
 valid footprint children.  Zone outlines
@@ -367,7 +369,25 @@ and cached fill polygons use `(polygon (pts OUTLINE-POINT...))` and
 `(filled_polygon (pts OUTLINE-POINT...))`, respectively, where an outline
 point is either `(xy X Y)` or `(arc (start X Y) (mid X Y) (end X Y))`. Cached
 fill polygons are non-authoritative and may be omitted after editing an
-outline. An `image` child uses the board image layout and applies the
+outline.  A footprint zone otherwise uses the complete zone grammar, including
+`connect_pads`, `min_thickness`, `fill`, `attr`, rule-area/placement records,
+per-layer properties, and `custom_property`; see [PCB File Format — Zones and
+fills](PCB%20File%20Format.md#zones-and-fills).  Version-gated zone forms use
+the footprint's effective version for writing.  Thus a writer requires
+`20260513` or later for copper thieving and `20260831` or later for zone custom
+properties.  A strict reader also rejects thieving in a footprint whose
+effective version is earlier than `20260513`; a lossless reader that does not
+apply semantic validation may retain it as opaque material.  Custom properties
+may be recognized for compatibility in an older declared footprint, subject to
+the writer rule above.
+
+`hatch_position` is a global pattern-phase value, not a footprint-local outline
+point.  A standalone library footprint has no host board yet, so its numeric
+value is retained verbatim as the future board-frame phase; it is not mapped
+through `at` or `transform` when the footprint is placed.  The same rule holds
+when converting a legacy footprint's board-frame outline into its local frame.
+
+An `image` child uses the board image layout and applies the
 `20260623` PPI scale correction according to the footprint's effective
 version (the greater of its own and enclosing board versions). A `group` has positional name,
 identity, optional lock, and `(members UUID...)`, whose UUIDs are bare tokens.

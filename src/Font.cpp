@@ -1,7 +1,10 @@
 // Measuring and outlining text in outline fonts: finding a face by name (in
 // given paths, then through Fontconfig), laying text out in it with FreeType
 // and HarfBuzz, and tracing its glyphs' outlines, flattened into polygons or
-// kept as curves.
+// kept as curves.  KiCad's stroke font names are set in the default font
+// compiled into the library (Inductance), or an installed KiCadFont, whose
+// glyphs are stroked along the centre lines in their SVG tables, when they
+// have them, at the text's thickness.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -9,7 +12,9 @@
 #include <cstdio>
 #include <filesystem>
 #include <memory>
+#include <numbers>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -18,6 +23,7 @@
 
 #include "Detail/Paths.hpp"
 #include "Detail/Reader.hpp"
+#include "Detail/SvgGlyphs.hpp"
 #include "KiCad/Drawing.hpp"
 #include "KiCad/Geometry/BRep.hpp"
 
@@ -28,11 +34,20 @@
 #include FT_OUTLINE_H
 #include FT_SFNT_NAMES_H
 #include FT_TRUETYPE_IDS_H
+#include FT_TRUETYPE_TABLES_H
 #include <hb-ft.h>
 #include <hb.h>
 #endif
 
 namespace kicad {
+
+#if KICAD_RW_WITH_FONTS
+    namespace detail {
+        // The default font's file, generated from src/Fonts/Inductance.otf.
+        extern const unsigned char defaultFont[];
+        extern const std::size_t defaultFontSize;
+    }  // namespace detail
+#endif
 
     namespace {
 
@@ -42,10 +57,30 @@ namespace kicad {
             return std::unexpected(Error{code, std::move(message)});
         }
 
-        /// Whether `face` names one of KiCad's stroke fonts rather than an
-        /// outline face.
-        bool isStrokeFont(const std::optional<std::string>& face) {
-            return !face || face->empty() || *face == "KiCad Font" || *face == "Default Font";
+        /// The family name of the default font compiled into the library.
+        constexpr std::string_view defaultFontName = "Inductance";
+
+        /// The family an installed outline copy of KiCad's stroke font goes
+        /// by, used for `KiCad Font` when it is found.
+        constexpr std::string_view kicadFontName = "KiCadFont";
+
+        /// How a font's face is found: the default font for no face (or an
+        /// empty one), `Default Font` and its own name; KiCadFont, if
+        /// installed, else the default font, for `KiCad Font`; any other face
+        /// by its name alone.
+        struct FaceRequest {
+            std::string name;
+            bool fallBackToDefault = false;  ///< A stroke font: its glyphs' centre lines are stroked.
+        };
+
+        FaceRequest faceRequest(const std::optional<std::string>& face) {
+            if (!face || face->empty() || *face == "Default Font") {
+                return {std::string(defaultFontName), true};
+            }
+            if (*face == "KiCad Font") {
+                return {std::string(kicadFontName), true};
+            }
+            return {*face, *face == defaultFontName};
         }
 
         /// The tolerance curves are flattened within by Text::polygons, as a
@@ -64,6 +99,7 @@ namespace kicad {
             };
             Kind kind = Kind::None;
             double tolerance = 0.0;
+            bool centreLines = false;  ///< Glyphs' centre lines, where the face's SVG table has them.
         };
 
         /// One line of laid-out text, in font units: its advance and, when
@@ -73,6 +109,7 @@ namespace kicad {
             double width = 0.0;
             std::vector<geo::Polygon2d> contours;
             std::vector<geo::BRep2d::Loop> loops;
+            std::vector<geo::BRep2d::Loop> centreLines;  ///< Of glyphs drawn as strokes, open or closed.
         };
 
         /// `text`, split at `\n` (with a `\r` before it dropped), laid out in
@@ -84,6 +121,7 @@ namespace kicad {
             double descender = 0.0;
             double lineHeight = 0.0;
             double unitsPerEm = 0.0;
+            double strokeWidth = 0.0;  ///< The width the centre lines are drawn with in the face.
             std::vector<LaidOutLine> lines;
         };
 
@@ -134,10 +172,17 @@ namespace kicad {
         struct FaceLocation {
             fs::path file;
             FT_Long index = 0;
+            std::span<const unsigned char> memory;  ///< In place of `file`, when not empty.
         };
 
         FacePtr openFace(FT_Library library, const FaceLocation& location) {
             FT_Face face = nullptr;
+            if (!location.memory.empty()) {
+                if (FT_New_Memory_Face(library, location.memory.data(), static_cast<FT_Long>(location.memory.size()), location.index, &face) != 0) {
+                    return nullptr;
+                }
+                return FacePtr(face);
+            }
             if (FT_New_Face(library, detail::toUtf8(location.file).c_str(), location.index, &face) != 0) {
                 return nullptr;
             }
@@ -244,7 +289,7 @@ namespace kicad {
         void considerFile(FT_Library library, const fs::path& file, std::string_view name, bool bold, bool italic, std::optional<Candidate>& best) {
             FT_Long count = 1;
             for (FT_Long index = 0; index < count; ++index) {
-                const auto face = openFace(library, {file, index});
+                const auto face = openFace(library, {file, index, {}});
                 if (!face) {
                     return;
                 }
@@ -254,7 +299,7 @@ namespace kicad {
                 }
                 const int distance = styleDistance(face.get(), bold, italic);
                 if (!best || distance < best->distance) {
-                    best = Candidate{{file, index}, distance};
+                    best = Candidate{{file, index, {}}, distance};
                 }
             }
         }
@@ -328,7 +373,7 @@ namespace kicad {
             }
             int index = 0;
             FcPatternGetInteger(match.get(), FC_INDEX, 0, &index);
-            return FaceLocation{detail::fromUtf8(reinterpret_cast<const char*>(file)), index};
+            return FaceLocation{detail::fromUtf8(reinterpret_cast<const char*>(file)), index, {}};
         }
 
         /// The code point that starts at byte `offset` of valid UTF-8 `text`.
@@ -572,6 +617,27 @@ namespace kicad {
             return {};
         }
 
+        /// Appends a glyph's centre lines, moved by `matrix`, to `out`, less
+        /// any edge drawn already (as a stroke out and back along itself
+        /// draws each), which stroking would only draw again.
+        void appendCentreLines(const detail::svg::CentreLines& strokes, const Matrix3x3d& matrix, std::vector<geo::BRep2d::Loop>& out) {
+            std::vector<geo::BRep2d::Edge> drawn;
+            for (const auto& path : strokes.paths) {
+                geo::BRep2d::Loop& placed = out.emplace_back();
+                for (const auto& edge : path.edges) {
+                    const auto moved = std::visit([&](const auto& e) -> geo::BRep2d::Edge { return e.transformed(matrix); }, edge);
+                    if (std::ranges::find(drawn, moved) != drawn.end() || std::ranges::find(drawn, geo::BRep2d::reversed(moved)) != drawn.end()) {
+                        continue;
+                    }
+                    drawn.push_back(moved);
+                    placed.edges.push_back(moved);
+                }
+                if (placed.edges.empty()) {
+                    out.pop_back();
+                }
+            }
+        }
+
         Result<Layout> layOut(FT_Library library, const FaceLocation& location, std::string_view faceName, std::string_view text, Outlines outlines = {}) {
             const auto face = openFace(library, location);
             if (!face) {
@@ -590,6 +656,18 @@ namespace kicad {
             const BufferPtr buffer(hb_buffer_create());
             if (!hb_buffer_allocation_successful(buffer.get())) {
                 return failure(ErrorCode::RenderingFailed, "cannot allocate a text buffer");
+            }
+
+            std::vector<unsigned char> svgTable;
+            if (outlines.centreLines && outlines.kind != Outlines::Kind::None) {
+                const FT_ULong tag = FT_MAKE_TAG('S', 'V', 'G', ' ');
+                FT_ULong length = 0;
+                if (FT_Load_Sfnt_Table(face.get(), tag, 0, nullptr, &length) == 0 && length > 0) {
+                    svgTable.resize(length);
+                    if (FT_Load_Sfnt_Table(face.get(), tag, 0, svgTable.data(), &length) != 0) {
+                        svgTable.clear();
+                    }
+                }
             }
 
             Layout layout;
@@ -622,7 +700,16 @@ namespace kicad {
                         return failure(ErrorCode::RenderingFailed,
                                        detail::quotedName(faceName) + " has no glyph for " + describeCodePoint(codePointAt(line, glyphs[i].cluster)));
                     }
-                    if (outlines.kind != Outlines::Kind::None) {
+                    std::optional<detail::svg::CentreLines> strokes;
+                    if (!svgTable.empty()) {
+                        strokes = detail::svg::centreLines(svgTable, glyphs[i].codepoint);
+                    }
+                    if (strokes) {
+                        const geo::Vector<2, double> origin{
+                            static_cast<double>(advance + positions[i].x_offset) / 64.0, static_cast<double>(positions[i].y_offset) / 64.0};
+                        appendCentreLines(*strokes, geo::translationMatrix(origin), laidOut.centreLines);
+                        layout.strokeWidth = strokes->width;
+                    } else if (outlines.kind != Outlines::Kind::None) {
                         const geo::Vector<2, double> origin{
                             static_cast<double>(advance + positions[i].x_offset) / 64.0, static_cast<double>(positions[i].y_offset) / 64.0};
                         const auto added = outlines.kind == Outlines::Kind::Curves ? appendLoops(face.get(), glyphs[i].codepoint, origin, laidOut.loops)
@@ -666,10 +753,6 @@ namespace kicad {
 
         Result<ScaledLayout> layOutInFont(const Font& font, const std::string& text, const std::vector<fs::path>& fontPaths, bool useSystemFonts,
                                           Outlines outlines) {
-            if (isStrokeFont(font.face)) {
-                return failure(ErrorCode::InvalidArgument, (font.face ? detail::quotedName(*font.face) : std::string("a font with no face")) +
-                                                               " is a stroke font; only outline fonts can be measured");
-            }
             const auto positive = [](const std::optional<double>& value) {
                 return value && std::isfinite(*value) && *value > 0.0;
             };
@@ -686,17 +769,23 @@ namespace kicad {
             }
             const LibraryPtr library(rawLibrary);
 
-            const std::string& name = *font.face;
+            const FaceRequest request = faceRequest(font.face);
+            outlines.centreLines = request.fallBackToDefault;
+            std::string name = request.name;
             const bool wantBold = font.bold.value_or(false);
             const bool wantItalic = font.italic.value_or(false);
             std::optional<FaceLocation> location;
-            for (const auto& path : fontPaths) {
+            for (const auto& path : name == defaultFontName ? std::vector<fs::path>{} : fontPaths) {
                 if ((location = findInPath(library.get(), path, name, wantBold, wantItalic))) {
                     break;
                 }
             }
-            if (!location && useSystemFonts) {
+            if (!location && useSystemFonts && name != defaultFontName) {
                 location = findOnSystem(name, wantBold, wantItalic);
+            }
+            if (!location && request.fallBackToDefault) {
+                name = std::string(defaultFontName);
+                location = FaceLocation{{}, 0, {detail::defaultFont, detail::defaultFontSize}};
             }
             if (!location) {
                 return failure(ErrorCode::FontNotFound, "no font named " + detail::quotedName(name) + " was found" +
@@ -781,6 +870,82 @@ namespace kicad {
             return {matrix, matrix.determinant() > 0.0};
         }
 
+        /// The glyphs of `laidOut` drawn as strokes, placed as placeLine
+        /// places their lines, and stroked with round ends and joins at the
+        /// font's `thickness`, or, without one, at the width the face draws
+        /// them with.
+        geo::BRep2d strokedCentreLines(const Text& text, const ScaledLayout& laidOut) {
+            geo::BRep2d lines;
+            for (std::size_t i = 0; i < laidOut.layout.lines.size(); ++i) {
+                const Matrix3x3d matrix = placeLine(text, laidOut, i).matrix;
+                for (const auto& loop : laidOut.layout.lines[i].centreLines) {
+                    auto& placed = lines.loops.emplace_back(loop);
+                    for (auto& edge : placed.edges) {
+                        edge = std::visit([&](const auto& e) -> geo::BRep2d::Edge { return e.transformed(matrix); }, edge);
+                    }
+                }
+            }
+            if (lines.loops.empty()) {
+                return {};
+            }
+            const auto& thickness = text.font.thickness;
+            const double width = thickness && std::isfinite(*thickness) && *thickness > 0.0
+                                     ? *thickness
+                                     : laidOut.layout.strokeWidth * std::sqrt(laidOut.scaleX * laidOut.scaleY);
+            return lines.stroked(width);
+        }
+
+        /// `shape`'s loops as polygons, each edge within `tolerance` of its
+        /// chords.
+        std::vector<geo::Polygon2d> flattened(const geo::BRep2d& shape, double tolerance) {
+            std::vector<geo::Polygon2d> out;
+            for (const auto& loop : shape.loops) {
+                if (loop.edges.empty()) {
+                    continue;
+                }
+                geo::Polygon2d& polygon = out.emplace_back();
+                polygon.points.push_back(geo::BRep2d::startPoint(loop.edges.front()));
+                for (const auto& edge : loop.edges) {
+                    std::visit(
+                        [&](const auto& e) {
+                            using E = std::decay_t<decltype(e)>;
+                            if constexpr (std::same_as<E, geo::Line2d>) {
+                                polygon.points.push_back(e.end);
+                            } else if constexpr (std::same_as<E, geo::Bezier2d>) {
+                                const double bend = std::max((e.start - e.control1 * 2.0 + e.control2).magnitude(),
+                                                             (e.control1 - e.control2 * 2.0 + e.end).magnitude());
+                                const int pieces = std::max(1, static_cast<int>(std::ceil(std::sqrt(0.75 * bend / tolerance))));
+                                for (int k = 1; k <= pieces; ++k) {
+                                    polygon.points.push_back(e.pointAt(static_cast<double>(k) / pieces));
+                                }
+                            } else {
+                                // Circular and elliptical arcs, by angle.
+                                double step = std::numbers::pi / 32.0;
+                                if constexpr (std::same_as<E, geo::Arc2d>) {
+                                    if (e.radius > tolerance) {
+                                        step = 2.0 * std::acos(1.0 - tolerance / e.radius);
+                                    }
+                                }
+                                const double sweep = e.sweep.radians();
+                                const int pieces = std::max(1, static_cast<int>(std::ceil(std::abs(sweep) / step)));
+                                for (int k = 1; k <= pieces; ++k) {
+                                    polygon.points.push_back(e.pointAt(e.start + e.sweep * (static_cast<double>(k) / pieces)));
+                                }
+                            }
+                        },
+                        edge);
+                }
+                // The walk ends back where the loop started.
+                if (polygon.points.size() > 1 && (polygon.points.back() - polygon.points.front()).magnitude() <= tolerance) {
+                    polygon.points.pop_back();
+                }
+                if (polygon.points.size() < 3) {
+                    out.pop_back();
+                }
+            }
+            return out;
+        }
+
     }  // namespace
 
     Result<Vector2d> Font::measureText(const std::string& text, const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
@@ -816,6 +981,10 @@ namespace kicad {
                 }
             }
         }
+        const double tolerance = polygonTolerance * laidOut->layout.unitsPerEm * laidOut->scaleY;
+        for (auto& polygon : flattened(strokedCentreLines(*this, *laidOut), tolerance)) {
+            out.push_back(std::move(polygon));
+        }
         return out;
     }
 
@@ -836,6 +1005,9 @@ namespace kicad {
                     reverseLoop(placed);
                 }
             }
+        }
+        for (auto& loop : strokedCentreLines(*this, *laidOut).loops) {
+            out.loops.push_back(std::move(loop));
         }
         return out;
     }

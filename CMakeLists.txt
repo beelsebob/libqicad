@@ -75,6 +75,7 @@ endif()
 # --- library ------------------------------------------------------------------
 
 add_library(kicad_rw
+    src/BoardCopper.cpp
     src/BoardEditing.cpp
     src/BoardQueries.cpp
     src/BoardReader.cpp
@@ -84,12 +85,14 @@ add_library(kicad_rw
     src/CustomRulesReader.cpp
     src/CustomRulesWriter.cpp
     src/DatabaseLibrary.cpp
+    src/DataMatrix.cpp
     src/DesignBlock.cpp
     src/DRCExpression.cpp
     src/Environment.cpp
     src/TextVariables.cpp
     src/Font.cpp
     src/Stylesheet.cpp
+    src/SvgGlyphs.cpp
     src/FootprintLibrary.cpp
     src/FootprintPadIterator.cpp
     src/LibraryTable.cpp
@@ -105,6 +108,7 @@ add_library(kicad_rw
     src/LocalStateWriter.cpp
     src/ProjectReader.cpp
     src/ProjectWriter.cpp
+    src/QrCode.cpp
     src/SchematicEditing.cpp
     src/SchematicHierarchy.cpp
     src/SchematicQueries.cpp
@@ -115,6 +119,18 @@ add_library(kicad_rw
     src/SymbolLibraryDirectory.cpp
     src/UUID.cpp
     src/Worksheet.cpp)
+
+# The default board font, compiled into the library.
+if(KICAD_RW_WITH_FONTS)
+    set(KICAD_RW_DEFAULT_FONT ${CMAKE_CURRENT_SOURCE_DIR}/src/Fonts/Inductance.otf)
+    set(KICAD_RW_DEFAULT_FONT_SOURCE ${CMAKE_CURRENT_BINARY_DIR}/DefaultFont.cpp)
+    add_custom_command(OUTPUT ${KICAD_RW_DEFAULT_FONT_SOURCE}
+        COMMAND ${CMAKE_COMMAND} -DINPUT=${KICAD_RW_DEFAULT_FONT} -DOUTPUT=${KICAD_RW_DEFAULT_FONT_SOURCE} -DSYMBOL=defaultFont
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedFile.cmake
+        DEPENDS ${KICAD_RW_DEFAULT_FONT} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedFile.cmake
+        VERBATIM)
+    target_sources(kicad_rw PRIVATE ${KICAD_RW_DEFAULT_FONT_SOURCE})
+endif()
 add_library(kicad_rw::kicad_rw ALIAS kicad_rw)
 
 target_compile_features(kicad_rw PUBLIC cxx_std_23)

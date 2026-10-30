@@ -51,20 +51,19 @@ namespace kicad::board {
         friend bool operator==(const BarcodeItem&, const BarcodeItem&) = default;
 
     private:
-        /// An approximate, conservative box around the barcode: the symbol
-        /// rectangle, and below it, unless hidden, a band for the text (1 mm
-        /// below the symbol, `text_height` plus its pen width (an eighth of
-        /// `text_height`, to the nanometre) tall, and as wide
-        /// as the symbol or `text_height` plus the pen width per character,
-        /// whichever is wider), widened when knocked out by the larger of
-        /// `margins` and a tenth of the symbol's smaller side (rounded up to
-        /// 0.1 mm), all turned with the barcode.  The text is in the stroke
-        /// font, which this library does not lay out, and the encoded artwork
-        /// is not generated, so this is not the exact outline.
+        /// The box around the barcode: the symbol rectangle, and below it,
+        /// unless hidden, its text's glyphs (the default stroke font,
+        /// `text_height` tall and wide with a pen of an eighth of that, to
+        /// the nanometre, centred across with their top 1 mm below the
+        /// symbol), widened when knocked out by the larger of `margins` and a
+        /// tenth of the symbol's smaller side (rounded up to 0.1 mm), all
+        /// turned with the barcode.  Text that cannot be laid out is taken as
+        /// a band `text_height` plus its pen tall and as wide as the symbol or
+        /// `text_height` plus the pen per character, whichever is wider.
         [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
-        /// Whether `point` lies in the (turned) symbol rectangle or text band,
-        /// widened as for boundingBox(): an approximation, not a test against
-        /// the generated artwork.
+        /// Whether `point` lies in the (turned) symbol rectangle or text box,
+        /// widened as for boundingBox(): boxes, not a test against the
+        /// generated artwork.
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 

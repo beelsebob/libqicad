@@ -98,6 +98,20 @@ namespace kicad {
         /// `italic` is used; a regular face stands in for a missing bold or
         /// italic one, and is measured as it is.
         ///
+        /// KiCad's stroke fonts are set in outline faces instead.  No face (or
+        /// an empty one), `Default Font` and `Inductance` are the library's
+        /// default font, Inductance, compiled into it: a fixed-width face of
+        /// even strokes, not KiCad's own stroke font, so its glyphs and
+        /// advances differ from KiCad's.  `KiCad Font` is the face named
+        /// `KiCadFont`, looked for as above, and the default font when none is
+        /// found.  Where such a face's OpenType SVG table draws a glyph as
+        /// centre lines (paths with no fill and a stroke), Text::polygons()
+        /// and Text::brep() stroke them, with round ends and joins, at
+        /// `thickness` (or the table's own width when it is absent); other
+        /// glyphs, and every glyph of other faces, are their outlines.
+        /// Measurements are of the glyphs' advances and the face's metrics,
+        /// so the stroke does not change them.
+        ///
         /// The face's em square is `height` tall and `width` wide (either stands
         /// in for the other when absent).  Lines, separated by `\n`, are laid out
         /// with HarfBuzz (so kerning applies) and are the face's line height
@@ -106,8 +120,7 @@ namespace kicad {
         /// the first line's baseline to its descender below the last line's.
         ///
         /// Fails with ErrorCode::FontNotFound when no face of that name is
-        /// found; ErrorCode::InvalidArgument for a stroke font (no face, `KiCad
-        /// Font` or `Default Font`) or a font with no positive size;
+        /// found; ErrorCode::InvalidArgument for a font with no positive size;
         /// ErrorCode::InvalidEncoding when `text` is not valid UTF-8; and
         /// ErrorCode::RenderingFailed when the face found cannot be read or is
         /// not an outline font, when it has no glyph for a character of `text`,

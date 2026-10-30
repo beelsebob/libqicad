@@ -7,6 +7,7 @@
 
 #include "KiCad/Common.hpp"
 #include "KiCad/Drawing.hpp"
+#include "KiCad/Geometry/BRep.hpp"
 #include "KiCad/PlacedItem.hpp"
 
 namespace kicad::board {
@@ -32,6 +33,11 @@ namespace kicad::board {
         /// kicad::Text::polygons (which see for the fonts looked up in `environment`
         /// and the errors).
         [[nodiscard]] Result<std::vector<geo::Polygon2d>> polygons(const Environment& environment) const;
+
+        /// The outlines of the text's glyphs as placed, as one shape with its
+        /// curves kept, from kicad::Text::brep (which see for the turn of its
+        /// loops, the fonts looked up in `environment` and the errors).
+        [[nodiscard]] Result<geo::BRep2d> brep(const Environment& environment) const;
         
         friend bool operator==(const TextItem&, const TextItem&) = default;
     private:
@@ -74,6 +80,11 @@ namespace kicad::board {
         /// the fonts looked up in `environment` and the errors).  Lines are not
         /// wrapped to the box's width.
         [[nodiscard]] Result<std::vector<geo::Polygon2d>> polygons(const Environment& environment) const;
+
+        /// The outlines of the text's glyphs, set inside the frame as for
+        /// polygons(), as one shape with its curves kept (see
+        /// kicad::Text::brep).
+        [[nodiscard]] Result<geo::BRep2d> brep(const Environment& environment) const;
         
         friend bool operator==(const TextBoxItem&, const TextBoxItem&) = default;
     private:

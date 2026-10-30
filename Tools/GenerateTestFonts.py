@@ -11,6 +11,9 @@ widths can be checked exactly:
   Regular          250   600   700   600   700
   Bold             250   700   800   700   800
 
+A third file, KiCadFont-Regular.ttf, is the regular face renamed to the family
+"KiCadFont", standing in for an installed outline copy of KiCad's stroke font.
+
 O is a ring of quadratic curves, for checking how curves are flattened: its
 outer and inner contours each pass through the eight points at radii of 300
 and 200 about (advance / 2, 350) at every eighth of a turn from 22.5 degrees,
@@ -78,7 +81,7 @@ def glyph(name, advance):
     return box_glyph(advance)
 
 
-def build(style, settings, path):
+def build(style, settings, path, family=FAMILY):
     advances = {".notdef": 500, "space": 250, **settings["advances"]}
     builder = FontBuilder(UNITS_PER_EM, isTTF=True)
     builder.setupGlyphOrder(GLYPH_ORDER)
@@ -88,11 +91,11 @@ def build(style, settings, path):
     builder.setupHorizontalMetrics({name: (advances[name], getattr(glyf[name], "xMin", 0)) for name in GLYPH_ORDER})
     builder.setupHorizontalHeader(ascent=ASCENDER, descent=DESCENDER, lineGap=LINE_GAP)
     builder.setupNameTable({
-        "familyName": FAMILY,
+        "familyName": family,
         "styleName": style,
-        "uniqueFontIdentifier": f"{FAMILY} {style}",
-        "fullName": f"{FAMILY} {style}",
-        "psName": f"KiCadRWTest-{style}",
+        "uniqueFontIdentifier": f"{family} {style}",
+        "fullName": f"{family} {style}",
+        "psName": f"{family.replace(' ', '')}-{style}",
         "version": "Version 1.000",
     })
     builder.setupOS2(sTypoAscender=ASCENDER, sTypoDescender=DESCENDER, sTypoLineGap=LINE_GAP,
@@ -114,6 +117,7 @@ def main():
     directory.mkdir(parents=True, exist_ok=True)
     for style, settings in STYLES.items():
         build(style, settings, directory / f"KiCadRWTest-{style}.ttf")
+    build("Regular", STYLES["Regular"], directory / "KiCadFont-Regular.ttf", "KiCadFont")
 
 
 if __name__ == "__main__":

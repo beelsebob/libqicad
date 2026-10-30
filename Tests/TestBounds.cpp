@@ -663,15 +663,23 @@ TEST_CASE("bounds: barcodes and grid items") {
     labelled.size = kicad::Vector2d{4, 2};
     labelled.text = "AB";
     labelled.textHeight = 1.0;
-    CHECK(near(labelled.boundingBox(environment), -2, -1, 2, 3.125));
-    CHECK(!labelled.hitTest(environment, {0, 1.5, 1.0}));
-    CHECK(labelled.hitTest(environment, {0, 2.5, 1.0}));
+#if KICAD_RW_TEST_FONTS
+    // The text is laid out in the default font: its glyphs' top is 1 mm below
+    // the symbol, and they are under 1 mm tall in 1 mm text.
+    const auto shown = labelled.boundingBox(environment);
+    REQUIRE_OK(shown);
+    CHECK(near(shown->min().x(), -2) && near(shown->max().x(), 2) && near(shown->min().y(), -1));
+    CHECK(shown->max().y() > 2.5);
+    CHECK(shown->max().y() < 3.0);
+    CHECK(!labelled.hitTest(environment, {0, 1.9, 1.0}));
+    CHECK(labelled.hitTest(environment, {0, 2.3, 1.0}));
     labelled.hide = true;  // the text only
     CHECK(near(labelled.boundingBox(environment), -2, -1, 2, 1));
     labelled.hide = false;
     labelled.knockout = true;
-    CHECK(near(labelled.boundingBox(environment), -2.2, -1.2, 2.2, 3.325));
+    CHECK(near(labelled.boundingBox(environment), -2.2, -1.2, 2.2, shown->max().y() + 0.2));
     CHECK(labelled.hitTest(environment, {0, 1.5, 1.0}));
+#endif
 
     kicad::board::DrillMapItem map;
     CHECK(!map.boundingBox(environment));

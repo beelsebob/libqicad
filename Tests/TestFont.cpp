@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <numbers>
 #include <string>
@@ -8,6 +9,7 @@
 #include <variant>
 #include <vector>
 
+#include "Detail/SvgGlyphs.hpp"
 #include "KiCad/Drawing.hpp"
 #include "KiCad/Geometry/RigidTransform.hpp"
 #include "TestFramework.hpp"
@@ -445,18 +447,69 @@ TEST_CASE("measureText fails without font support") {
 
 #endif
 
-TEST_CASE("measureText refuses stroke fonts, missing sizes and invalid text") {
+#if KICAD_RW_TEST_FONTS
+
+TEST_CASE("stroke font names are set in the default font") {
     Font stroke;
     stroke.height = 1.0;
-    const auto noFace = stroke.measureText("AB", {fontDirectory}, false);
-    REQUIRE(!noFace);
-    CHECK_EQ(noFace.error().code, ErrorCode::InvalidArgument);
+    const auto noFace = stroke.measureText("AB", {}, false);
+    REQUIRE_OK(noFace);
+    CHECK(noFace->x() > 0.0);
+    CHECK(noFace->y() > 0.0);
 
-    stroke.face = "KiCad Font";
-    const auto kicadFont = stroke.measureText("AB", {fontDirectory}, false);
-    REQUIRE(!kicadFont);
-    CHECK_EQ(kicadFont.error().code, ErrorCode::InvalidArgument);
+    // Default Font and the default font's own name are the same face, as is
+    // KiCad Font when no KiCadFont is found.
+    for (const char* face : {"", "Default Font", "Inductance", "KiCad Font"}) {
+        stroke.face = face;
+        const auto size = stroke.measureText("AB", {}, false);
+        REQUIRE_OK(size);
+        CHECK(*size == *noFace);
+    }
 
+    // It is fixed width, scales with the size, and has every printable ASCII
+    // character.
+    stroke.face.reset();
+    CHECK(stroke.measureText("iiii", {}, false)->x() == stroke.measureText("WWWW", {}, false)->x());
+    stroke.height = 2.0;
+    CHECK(std::abs(stroke.measureText("AB", {}, false)->x() - 2.0 * noFace->x()) < 1e-9);
+    std::string printable;
+    for (char c = ' '; c <= '~'; ++c) {
+        printable.push_back(c);
+    }
+    CHECK(stroke.measureText(printable, {}, false).has_value());
+
+    Text text;
+    text.text = "Ag";
+    text.font = stroke;
+    const auto outline = text.brep({}, false);
+    REQUIRE_OK(outline);
+    CHECK(outline->closed(1e-9));
+    CHECK(outline->signedArea() > 0.0);
+}
+
+TEST_CASE("KiCad Font is an installed KiCadFont when there is one") {
+    // The test fonts include the regular test face renamed KiCadFont, whose
+    // A and B advance 600 and 700 in a 1000-unit em.
+    Font font;
+    font.face = "KiCad Font";
+    font.height = 1.0;
+    const auto installed = font.measureText("AB", {fontDirectory}, false);
+    REQUIRE_OK(installed);
+    CHECK(std::abs(installed->x() - 1.3) < 1e-9);
+    CHECK(std::abs(installed->y() - 1.0) < 1e-9);
+
+    // Without it, KiCad Font is the default font, but the default font's
+    // name never finds it.
+    const auto fallback = font.measureText("AB", {}, false);
+    REQUIRE_OK(fallback);
+    CHECK(*fallback != *installed);
+    font.face.reset();
+    CHECK(*font.measureText("AB", {fontDirectory}, false) == *fallback);
+}
+
+#endif
+
+TEST_CASE("measureText refuses missing sizes and invalid text") {
     auto font = testFont(1.0);
     font.height.reset();
     const auto noSize = font.measureText("AB", {fontDirectory}, false);
@@ -475,8 +528,147 @@ TEST_CASE("measureText refuses stroke fonts, missing sizes and invalid text") {
 
 TEST_CASE("Text::measure reports what measuring the font reports") {
     auto text = testText("AB", 1.0);
-    text.font.face.reset();
+    text.font.height.reset();
     const auto box = text.measure({fontDirectory}, false);
     REQUIRE(!box);
     CHECK_EQ(box.error().code, ErrorCode::InvalidArgument);
 }
+
+namespace {
+
+    namespace svg = kicad::detail::svg;
+
+    using Edge = BRep2d::Edge;
+
+    bool isLine(const Edge& edge, Vector2d start, Vector2d end) {
+        const auto* line = std::get_if<Line2d>(&edge);
+        return line && (line->start - start).magnitude() < 1e-12 && (line->end - end).magnitude() < 1e-12;
+    }
+
+    /// An OpenType SVG table of one document covering glyphs `first` to `last`.
+    std::vector<unsigned char> svgTable(const std::string& document, unsigned first, unsigned last) {
+        std::vector<unsigned char> out;
+        const auto put = [&](std::uint32_t value, int bytes) {
+            for (int i = bytes - 1; i >= 0; --i) {
+                out.push_back(static_cast<unsigned char>(value >> (8 * i)));
+            }
+        };
+        put(0, 2);   // version
+        put(10, 4);  // the document list follows the header
+        put(0, 4);
+        put(1, 2);
+        put(first, 2);
+        put(last, 2);
+        put(14, 4);  // from the start of the list
+        put(static_cast<std::uint32_t>(document.size()), 4);
+        out.insert(out.end(), document.begin(), document.end());
+        return out;
+    }
+
+}  // namespace
+
+TEST_CASE("svg: path data") {
+    // Absolute and relative lines, with implied commands and terse numbers.
+    const auto lines = svg::parsePath("M1,2 L3 4 h2 v-1 l-1-1.5.0.5");
+    REQUIRE(lines);
+    REQUIRE(lines->size() == 1u);
+    const auto& edges = lines->front().edges;
+    REQUIRE(edges.size() == 5u);
+    CHECK(isLine(edges[0], {1, 2}, {3, 4}));
+    CHECK(isLine(edges[1], {3, 4}, {5, 4}));
+    CHECK(isLine(edges[2], {5, 4}, {5, 3}));
+    CHECK(isLine(edges[3], {5, 3}, {4, 1.5}));
+    CHECK(isLine(edges[4], {4, 1.5}, {4, 2}));  // "-1.5.0.5" is -1.5, .0 and .5
+
+    // A moveto's further pairs are lines; Z closes back to the start.
+    const auto closed = svg::parsePath("m0 0 10 0 0 10z");
+    REQUIRE(closed);
+    REQUIRE(closed->front().edges.size() == 3u);
+    CHECK(isLine(closed->front().edges[2], {10, 10}, {0, 0}));
+    CHECK(closed->front().closed());
+
+    // Curves: smooth cubics reflect the last control point, and quadratics
+    // are raised to cubics.
+    const auto curves = svg::parsePath("M0 0 C0 1 1 1 1 0 S2 -1 2 0 Q3 3 4 0");
+    REQUIRE(curves);
+    const auto& c = curves->front().edges;
+    REQUIRE(c.size() == 3u);
+    const auto& smooth = std::get<Bezier2d>(c[1]);
+    CHECK((smooth.control1 - Vector2d{1, -1}).magnitude() < 1e-12);
+    const auto& quadratic = std::get<Bezier2d>(c[2]);
+    CHECK((quadratic.control1 - Vector2d{8.0 / 3.0, 2}).magnitude() < 1e-12);
+    CHECK((quadratic.control2 - Vector2d{10.0 / 3.0, 2}).magnitude() < 1e-12);
+
+    // Dots, subpaths, and what is not read.
+    const auto dots = svg::parsePath("M1 1L1 1 M2 2Z M5 5");
+    REQUIRE(dots);
+    REQUIRE(dots->size() == 2u);
+    CHECK(isLine(dots->at(0).edges.front(), {1, 1}, {1, 1}));
+    CHECK(isLine(dots->at(1).edges.front(), {2, 2}, {2, 2}));
+    CHECK(!svg::parsePath("M0 0 A1 1 0 0 1 2 0"));
+    CHECK(!svg::parsePath("M0 0 L1"));
+    CHECK(!svg::parsePath("0 0"));
+}
+
+TEST_CASE("svg: centre lines in an SVG table") {
+    const std::string stroked =
+        "<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\"><!-- glyph three -->"
+        "<g id=\"glyph3\" fill=\"none\" stroke=\"black\" style=\"stroke-width: 20\"><path d=\"M0 0L0 -100\"/></g></svg>";
+    const auto lines = svg::centreLines(svgTable(stroked, 3, 3), 3);
+    REQUIRE(lines);
+    CHECK(lines->width == 20.0);
+    REQUIRE(lines->paths.size() == 1u);
+    CHECK(isLine(lines->paths.front().edges.front(), {0, 0}, {0, 100}));  // y up
+    CHECK(!svg::centreLines(svgTable(stroked, 3, 3), 4));
+    CHECK(!svg::centreLines(svgTable(stroked, 2, 4), 2));  // no element is glyph2
+
+    // Filled paths, transforms and mixed widths are not centre lines.
+    CHECK(!svg::centreLines(svgTable("<svg><g id=\"glyph1\" stroke=\"black\"><path d=\"M0 0L1 1\"/></g></svg>", 1, 1), 1));
+    CHECK(!svg::centreLines(
+        svgTable("<svg><g id=\"glyph1\" fill=\"none\" stroke=\"black\" transform=\"scale(2)\"><path d=\"M0 0L1 1\"/></g></svg>", 1, 1), 1));
+    CHECK(!svg::centreLines(svgTable("<svg><g id=\"glyph1\" fill=\"none\" stroke=\"black\"><path d=\"M0 0L1 1\"/>"
+                                     "<path stroke-width=\"2\" d=\"M0 0L1 1\"/></g></svg>",
+                                     1, 1),
+                            1));
+    CHECK(!svg::centreLines(svgTable("<svg><g id=\"glyph1\" fill=\"none\" stroke=\"black\"><circle r=\"1\"/></g></svg>", 1, 1), 1));
+    CHECK(!svg::centreLines(std::vector<unsigned char>{0, 0, 0}, 1));
+}
+
+#if KICAD_RW_TEST_FONTS
+
+TEST_CASE("the default font's glyphs are stroked at the text's thickness") {
+    Text text;
+    text.text = "l!";
+    text.font.height = 1.0;
+    const auto natural = text.brep({}, false);
+    REQUIRE_OK(natural);
+    text.font.thickness = 0.1;
+    const auto thin = text.brep({}, false);
+    text.font.thickness = 0.3;
+    const auto thick = text.brep({}, false);
+    REQUIRE_OK(thin);
+    REQUIRE_OK(thick);
+    CHECK(thin->closed(1e-9));
+    CHECK(thin->signedArea() > 0.0);
+    CHECK(thick->signedArea() > thin->signedArea() * 2.0);
+    // The design draws its strokes about 0.08 of the em wide.
+    CHECK(natural->signedArea() > 0.0);
+    CHECK(natural->signedArea() < thin->signedArea());
+
+    // A stroke widens the glyphs but leaves the measured box alone.
+    const auto box = text.measure({}, false);
+    text.font.thickness = 0.1;
+    REQUIRE_OK(box);
+    CHECK(text.measure({}, false)->box == box->box);
+
+    // Polygons are the same strokes, flattened.
+    const auto polygons = text.polygons({}, false);
+    REQUIRE_OK(polygons);
+    double area = 0.0;
+    for (const auto& polygon : *polygons) {
+        area += polygon.signedArea();
+    }
+    CHECK(std::abs(area - thin->simplified().signedArea()) < 0.01 * thin->simplified().signedArea());
+}
+
+#endif

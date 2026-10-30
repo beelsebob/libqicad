@@ -56,8 +56,10 @@
 #include "KiCad/EmbeddedFiles.hpp"
 #include "KiCad/FootprintPadIterator.hpp"
 #include "KiCad/Geometry/Axis.hpp"
+#include "KiCad/Geometry/BRep.hpp"
 #include "KiCad/Geometry/RigidTransform.hpp"
 #include "KiCad/ItemIterator.hpp"
+#include "KiCad/Nets.hpp"
 #include "KiCad/Unrecognized.hpp"
 
 namespace kicad {
@@ -91,6 +93,19 @@ namespace kicad {
             std::vector<Comment> trailingComments;
 
             friend bool operator==(const Content&, const Content&) = default;
+        };
+
+        /// One part of an item's copper on a layer (see Board::copperShapes()).
+        struct CopperShape {
+            /// The footprint child the part is, as an index into its
+            /// footprint's `items`; none for the item itself.
+            std::optional<std::size_t> child;
+            /// The part's net; none for a part without one (text, say).
+            std::optional<NetName> net;
+            /// The copper, in board coordinates.
+            geo::BRep2d shape;
+
+            friend bool operator==(const CopperShape&, const CopperShape&) = default;
         };
 
     }  // namespace board
@@ -230,6 +245,109 @@ namespace kicad {
         [[nodiscard]] bool hasPadOnLayer(const board::Item& item, std::uint16_t layerIndex) const;
         /// hasPadOnLayer for each of the layers.
         [[nodiscard]] std::unordered_map<std::uint16_t, bool> hasPadOnLayers(const board::Item& item, const std::vector<std::uint16_t>& layerIndices) const;
+
+        // An item's copper on a copper layer is the region its metal covers
+        // there, in board coordinates: closed loops that cross neither
+        // themselves nor each other, outer loops turning from the x axis
+        // toward the y axis and holes the other way, ready for
+        // geo::BRep::united() and the rest.  Curves stay curves: arcs stay
+        // circular unless a footprint's uneven scale stretches them.  Holes
+        // are not cut out: a pad or via is copper across its drill.
+        //
+        //  * Segments and arcs are their stroke, round-ended, at their width.
+        //  * Vias are the disc of their size on each layer they span (see
+        //    hasPadOnLayer()).
+        //  * Pads, plated or not, are on each copper layer they list, by name,
+        //    as `*.Cu`, or (an outer layer) as `F&B.Cu`.  On each, the pad is
+        //    its padstack's
+        //    record for the layer (`F.Cu`, `B.Cu`, `Inner` or the layer's
+        //    own name, by the padstack's mode), its members defaulting to the
+        //    pad's own, or else the pad's own shape, as hit testing reads them
+        //    (see PadItem): a custom pad is its anchor and its primitives,
+        //    turned and moved with the pad.
+        //  * Graphics are their stroke at its width, round-ended and
+        //    round-cornered, with what they enclose when filled (a filled arc
+        //    or elliptical arc enclosing what its chord cuts off).  An
+        //    outline that crosses itself encloses where it winds.
+        //  * Text is its glyphs; knocked-out text is the box it is measured
+        //    in (see kicad::Text::measure), less its glyphs.  A text box adds
+        //    its border's stroke, or, knocked out, is its frame grown by
+        //    half that stroke, less its glyphs.  Hidden footprint text has
+        //    none.  Text variables are not expanded.
+        //  * Zones are their cached fill on the layer (`filled_polygon`s):
+        //    a zone that has not been filled has none.
+        //  * Footprints are each child's copper, placed by the footprint's
+        //    transform.
+        //  * Code 39 and Code 128 barcodes are their bars, and QR, Micro QR
+        //    and Data Matrix barcodes their dark modules, with their visible
+        //    text's glyphs in the default font, centred 1 mm below the symbol
+        //    (see BarcodeItem); a knockout is its widened box less the bars or
+        //    modules and the glyphs.  Text a symbology cannot hold is taken as the
+        //    symbol rectangle and text band, or the widened box, so its
+        //    copper covers more than a true symbol's would.
+        //  * Dimensions are their construction, as the PCB format describes
+        //    it: extension lines, crossbar (broken around inline text), open
+        //    arrowheads and any inward shafts; leaders and their text frame;
+        //    radial leaders and centre crosses; and centre marks; every line
+        //    round-ended at the style's thickness, with the style's defaults
+        //    for members it lacks.  Their text is the embedded `gr_text`,
+        //    showing the measured value by the format (aligned, orthogonal and
+        //    radial) or a leader's override (by default "Leader"), and, for
+        //    linear dimensions not placed by hand, anchored and turned by the
+        //    construction.
+        //  * Tables are their grid's external border (square-cornered), header
+        //    rule and separators, at their strokes (0.1 when absent, 1 nm when
+        //    zero),
+        //    left out where a merged cell spans them, and each visible cell's
+        //    text wrapped and set in its grid rectangle; a cell's knockout is
+        //    its text's
+        //    box less its glyphs.  The grid is anchored at the first cell's
+        //    centre, turned with it, its sizes from the column widths and row
+        //    heights.
+        //  * Other items (targets, images, reference points, groups, ...) have
+        //    none.
+        //
+        // Conventions chosen by this library, where the format gives none: a
+        // hatched graphic is taken as filled solid; a dashed stroke as
+        // drawn whole; line endings add nothing; and a knockout has no margin
+        // beyond its box.  Code 39 symbols (ISO/IEC 16388) fill their
+        // symbol rectangle edge to edge, with no quiet zones and with the
+        // optional modulo 43 symbol check character, wide elements three times narrow ones and gaps one
+        // narrow element wide, the bars running its full height; text
+        // outside the basic character set is encoded whole in the optional
+        // full ASCII mode of its Annex A, and text beyond ASCII not at all.  Code 128 symbols (ISO/IEC 15417)
+        // fill theirs the same way, their start, code set and shift
+        // characters chosen by the rules of its Annex E, and each byte from
+        // 128 an FNC4 and the byte less 128.  QR and Micro QR symbols
+        // (ISO/IEC 18004) fill their symbol rectangle edge to edge, a module
+        // its width and height over the modules per side, with no quiet
+        // zone; their data is one segment in the densest mode that holds it
+        // (numeric, alphanumeric, or byte mode with the text's UTF-8 bytes
+        // and no ECI), in the smallest version that holds it at the
+        // barcode's level (a Micro QR symbol's H made at Q, and its L
+        // allowing M1); M1's and M3's final 4-bit data codeword enters the
+        // error correction in its high nibble; and the finder-like-pattern
+        // penalty looks for its light modules within the symbol.  Data
+        // Matrix symbols (ISO/IEC 16022, ECC 200) fill their symbol
+        // rectangle the same way, in the smallest square size that holds
+        // the text in ASCII encodation alone (its bytes as they are, digit
+        // pairs packed, bytes from 128 after an Upper Shift).
+        // Approximations: as for hasPadOnLayer(),
+        // `remove_unused_layers` is not evaluated.  With no application
+        // context, dimension values use a full stop as the decimal separator
+        // and millimetres for automatic units, as the format advises.  Text
+        // variables in table cells are not expanded before wrapping.  Both
+        // fail with ErrorCode::InvalidArgument when
+        // `layer` is no copper layer of the board, and with text's errors (see
+        // kicad::Text::brep).
+
+        /// The copper of `item` on `layer`, a part at a time: one for the item
+        /// itself, or one for each child of a footprint with copper there.
+        /// An item with none there gives none.
+        [[nodiscard]] Result<std::vector<board::CopperShape>> copperShapes(const board::Item& item, const std::string& layer,
+                                                                           const Environment& environment) const;
+        /// The copper of `item` on `layer`, its parts joined into one shape.
+        [[nodiscard]] Result<geo::BRep2d> copperShape(const board::Item& item, const std::string& layer, const Environment& environment) const;
 
         // A drill map draws a mark on each hole it selects, and the board's
         // outline (its own and its footprints' Edge.Cuts shapes), all moved by

@@ -19,7 +19,10 @@
 #include <variant>
 #include <vector>
 
+#include "Detail/Barcodes.hpp"
+#include "Detail/FramedText.hpp"
 #include "Detail/ImageResolution.hpp"
+#include "Detail/Pads.hpp"
 #include "Detail/Unrecognized.hpp"
 #include "KiCad/Board.hpp"
 #include "KiCad/Board/BarcodeItem.hpp"
@@ -251,6 +254,12 @@ namespace kicad {
             /// The box the text fills, placed (see kicad::Text::measure).
             [[nodiscard]] Result<OrientedBox2d> measure(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
                 return text.measure(fontPaths, useSystemFonts).transform([&](const OrientedBox2d& box) { return box.transformed(placement.matrix()); });
+            }
+
+            /// The outlines of the text's glyphs as one shape, placed (see
+            /// kicad::Text::brep).
+            [[nodiscard]] Result<geo::BRep2d> brep(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
+                return text.brep(fontPaths, useSystemFonts).transform([&](const geo::BRep2d& shape) { return shape.transformed(placement.matrix()); });
             }
 
             /// The outlines of the text's glyphs, placed (see kicad::Text::polygons).
@@ -685,18 +694,7 @@ namespace kicad {
             return found == environment.stylesheet.sheetPins.end() ? nullptr : &found->second;
         }
 
-        /// The members a pad and each layer of its padstack shape themselves
-        /// with.
-        struct PadOutline {
-            board::PadShape shape;
-            Vector2d size;
-            Point2d offset;
-            double roundrectRratio;
-            double chamferRatio;
-            board::ChamferCorners chamfer;
-            Vector2d rectangleDelta;
-            const std::vector<board::PadPrimitive>* primitives;
-        };
+        using detail::PadOutline;
 
         /// Whether `point`, in the pad's own frame, lies on `pad`.
         ///
@@ -708,7 +706,7 @@ namespace kicad {
         /// `rectangleDelta.y()` wider than `size.x()` and its side at +y that
         /// much narrower, and its side at -x is `rectangleDelta.x()` taller
         /// than `size.y()` and its side at +x that much shorter; and a custom
-        /// pad is its primitives and the rectangle of its size.
+        /// pad is its primitives and its anchor (see detail::PadAnchor).
         bool onPad(const Point2d& point, const PadOutline& pad, const Environment& environment) {
             const Vector2d p = point - pad.offset;
             const Vector2d half = pad.size / 2.0;
@@ -729,7 +727,8 @@ namespace kicad {
                     return insideEdges(p, outline) || nearEdges(p, outline, 0.0, true);
                 }
                 case board::PadShape::Custom:
-                    return box.contains(p) || std::ranges::any_of(*pad.primitives, [&](const auto& primitive) {
+                    return (pad.anchor == detail::PadAnchor::Circle ? p.magnitude() <= half.x() : box.contains(p)) ||
+                           std::ranges::any_of(*pad.primitives, [&](const auto& primitive) {
                                const auto* graphic = kicad::getIf<board::ShapeItem>(&primitive);
                                return graphic && graphic->hitTest(environment, Point3d(Point2d(p), 1.0));
                            });
@@ -750,32 +749,8 @@ namespace kicad {
                      cutAway(pad.chamfer.bottomRight, 1, 1));
         }
 
-        /// The outline a pad shapes itself with.
-        PadOutline padOutline(const board::PadItem& pad) {
-            return {
-                pad.shape,
-                pad.size.value_or(Vector2d{}),
-                Point2d{},
-                pad.roundrectRratio.value_or(0.0),
-                pad.chamferRatio.value_or(0.0),
-                pad.chamfer.value_or(board::ChamferCorners{}),
-                pad.rectangleDelta.value_or(Vector2d{}),
-                &pad.primitives};
-        }
-
-        /// The outline a padstack layer shapes itself with, taking each member
-        /// it leaves out from the pad's own outline `own`.
-        PadOutline layerOutline(const board::PadstackLayer& layer, const PadOutline& own) {
-            return {
-                layer.shape.value_or(own.shape),
-                layer.size.value_or(own.size),
-                layer.offset.value_or(Point2d{}),
-                layer.roundrectRratio.value_or(own.roundrectRratio),
-                layer.chamferRatio.value_or(own.chamferRatio),
-                layer.chamfer.value_or(own.chamfer),
-                layer.rectangleDelta.value_or(own.rectangleDelta),
-                &layer.primitives};
-        }
+        using detail::layerOutline;
+        using detail::padOutline;
 
         /// The box, in the pad's own frame, around every point onPad() finds
         /// on `pad`.
@@ -815,6 +790,12 @@ namespace kicad {
 
     }  // namespace
 
+    detail::FramedText detail::framedText(const kicad::Text& text, const Box2d& frame, const geo::RigidTransform& placement,
+                                          const std::optional<Margins>& margins) {
+        PlacedText placed = kicad::framedText(text, frame, placement, margins);
+        return {std::move(placed.text), placed.placement};
+    }
+
     // --- Board ------------------------------------------------------------------
     //
     // A positioned item gives its box and hit test in its own frame, which
@@ -833,12 +814,20 @@ namespace kicad {
         return PlacedText{text, position()}.polygons(environment.fontPaths, environment.useSystemFonts);
     }
 
+    Result<geo::BRep2d> board::TextItem::brep(const Environment& environment) const {
+        return PlacedText{text, position()}.brep(environment.fontPaths, environment.useSystemFonts);
+    }
+
     Result<Box2d> board::TextBoxItem::_localBoundingBox(const Environment&) const {
         return widened(localFrameBox(*this), border.value_or(true) ? halfWidth(stroke) : 0.0);
     }
 
     Result<std::vector<geo::Polygon2d>> board::TextBoxItem::polygons(const Environment& environment) const {
         return framedText(text, localFrameBox(*this), position(), margins).polygons(environment.fontPaths, environment.useSystemFonts);
+    }
+
+    Result<geo::BRep2d> board::TextBoxItem::brep(const Environment& environment) const {
+        return framedText(text, localFrameBox(*this), position(), margins).brep(environment.fontPaths, environment.useSystemFonts);
     }
 
     Result<Box2d> board::TableCell::_localBoundingBox(const Environment&) const {
@@ -863,33 +852,25 @@ namespace kicad {
 
     namespace {
 
-        /// A barcode's approximate artwork in its own frame (see
-        /// BarcodeItem::_localBoundingBox()): its symbol and text band, or,
-        /// knocked out, the one box around both, widened.
-        std::vector<Box2d> barcodeFrame(const board::BarcodeItem& b) {
-            const Vector2d size = b.size;
-            const Box2d symbol{Point2d{-size.x() / 2.0, -size.y() / 2.0}, Point2d{size.x() / 2.0, size.y() / 2.0}};
-            std::vector<Box2d> boxes{symbol};
-            const std::string text = b.text.value_or("");
-            if (!b.hide.value_or(false) && !text.empty()) {
-                const double height = std::max(b.textHeight.value_or(0.0), 0.0);
-                const double pen = std::round(height / 8.0 * 1e6) / 1e6;  // to the nearest nanometre
-                const auto characters = std::ranges::count_if(text, [](char ch) { return (static_cast<unsigned char>(ch) & 0xC0) != 0x80; });
-                const double half = std::max(size.x(), static_cast<double>(characters) * (height + pen)) / 2.0;
-                const double top = symbol.max().y() + 1.0;
-                boxes.push_back(Box2d{Point2d{-half, top}, Point2d{half, top + height + pen}});
+        /// A barcode's artwork boxes in its own frame (see
+        /// BarcodeItem::_localBoundingBox()): its symbol and its text's box,
+        /// or, knocked out, the one box around both, widened.  Text that
+        /// cannot be laid out is estimated by a band.
+        std::vector<Box2d> barcodeFrame(const board::BarcodeItem& b, const Environment& environment) {
+            const auto text = detail::barcodeText(b, environment);
+            std::optional<Box2d> textBox;
+            if (text && *text) {
+                textBox = (*text)->boundingBox();
             }
-            if (!b.knockout.value_or(false)) {
-                return boxes;
+            const detail::BarcodeLayout layout = detail::barcodeLayout(b, textBox);
+            if (b.knockout.value_or(false)) {
+                return {layout.knockout};
             }
-            Bounds all;
-            for (const auto& box : boxes) {
-                all.add(box);
+            std::vector<Box2d> boxes{layout.symbol};
+            if (layout.text) {
+                boxes.push_back(*layout.text);
             }
-            const double least = std::ceil(std::min(size.x(), size.y()) * 0.10 * 10.0 - 1e-9) / 10.0;
-            const Vector2d margins = b.margins.value_or(Vector2d{});
-            const Vector2d grow{std::max(margins.x(), least), std::max(margins.y(), least)};
-            return {Box2d{all.box().min() - grow, all.box().max() + grow}};
+            return boxes;
         }
 
         /// A polar grid's sweep in degrees, at most a full turn.
@@ -899,9 +880,9 @@ namespace kicad {
 
     }  // namespace
 
-    Result<Box2d> board::BarcodeItem::_localBoundingBox(const Environment&) const {
+    Result<Box2d> board::BarcodeItem::_localBoundingBox(const Environment& environment) const {
         Bounds bounds;
-        for (const auto& box : barcodeFrame(*this)) {
+        for (const auto& box : barcodeFrame(*this, environment)) {
             bounds.add(box);
         }
         return bounds.box();
@@ -1203,8 +1184,8 @@ namespace kicad {
         return nearSegment(p, {-half, -half}, {half, half}, reach) || nearSegment(p, {-half, half}, {half, -half}, reach);
     }
 
-    bool board::BarcodeItem::_localHitTest(const Environment&, const Point3d& point) const {
-        return std::ranges::any_of(barcodeFrame(*this), [&](const Box2d& box) { return box.contains(planar(point)); });
+    bool board::BarcodeItem::_localHitTest(const Environment& environment, const Point3d& point) const {
+        return std::ranges::any_of(barcodeFrame(*this, environment), [&](const Box2d& box) { return box.contains(planar(point)); });
     }
 
     bool board::DrillMapItem::_localHitTest(const Environment&, const Point3d&) const {
