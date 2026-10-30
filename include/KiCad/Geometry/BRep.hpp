@@ -243,30 +243,29 @@ namespace kicad::geo {
             if (tolerance <= T{}) {
                 tolerance = defaultTolerance();
             }
-            const auto splits = splitParameters(*this, *this, tolerance);
+            const std::vector<Prepared> edges = prepare(*this);
+            const Splits splits = splitParameters(edges, edges, true, tolerance).first;
             // Each piece is kept where the winding is zero on one side of it
             // and not on the other, turned so the inside is on its left.
             // Pieces running along each other are kept once, as the first.
             const T reach = tolerance * 8;
             std::vector<Edge> kept;
-            BRep keptSoFar;
-            for (std::size_t l = 0; l < loops.size(); ++l) {
-                for (std::size_t e = 0; e < loops[l].edges.size(); ++e) {
-                    const Edge& edge = loops[l].edges[e];
-                    const auto& at = splits[l][e];
-                    for (std::size_t i = 0; i + 1 < at.size(); ++i) {
-                        const T mid = (at[i] + at[i + 1]) / 2;
-                        const Vector<2, T> point = pointAt(edge, mid);
-                        const Vector<2, T> side = leftOf(derivativeAt(edge, mid)) * reach;
-                        const bool left = winding(point + side) != 0;
-                        const bool right = winding(point - side) != 0;
-                        if (left == right || boundaryDirection(keptSoFar, point, tolerance)) {
-                            continue;
-                        }
-                        const Edge part = piece(edge, at[i], at[i + 1]);
-                        kept.push_back(left ? part : reversed(part));
-                        keptSoFar.loops.push_back(Loop{{kept.back()}});
+            std::vector<Prepared> keptSoFar;
+            for (std::size_t k = 0; k < edges.size(); ++k) {
+                const Edge& edge = edges[k].edge;
+                const auto& at = splits[k];
+                for (std::size_t i = 0; i + 1 < at.size(); ++i) {
+                    const T mid = (at[i] + at[i + 1]) / 2;
+                    const Vector<2, T> point = pointAt(edge, mid);
+                    const Vector<2, T> side = leftOf(derivativeAt(edge, mid)) * reach;
+                    const bool left = winding(edges, point + side) != 0;
+                    const bool right = winding(edges, point - side) != 0;
+                    if (left == right || boundaryDirection(keptSoFar, point, tolerance)) {
+                        continue;
                     }
+                    const Edge part = piece(edge, at[i], at[i + 1]);
+                    kept.push_back(left ? part : reversed(part));
+                    keptSoFar.push_back(prepare(kept.back()));
                 }
             }
             return stitch(std::move(kept), tolerance);
@@ -371,43 +370,49 @@ namespace kicad::geo {
 
             // Where each edge must be split: where it crosses an edge of the
             // other shape, and where an end of the other's edges touches it.
-            const auto splitsA = splitParameters(*this, other, tolerance);
-            const auto splitsB = splitParameters(other, *this, tolerance);
+            // A shape combined with itself is split as simplified() splits
+            // it, each edge apart from itself.
+            const bool same = this == &other;
+            const std::vector<Prepared> edgesA = prepare(*this);
+            const std::vector<Prepared> preparedB = same ? std::vector<Prepared>{} : prepare(other);
+            const std::vector<Prepared>& edgesB = same ? edgesA : preparedB;
+            auto [splitsA, splitsB] = splitParameters(edgesA, edgesB, same, tolerance);
+            if (same) {
+                splitsB = splitsA;
+            }
 
             // Taking `other` away is intersecting with its outside, bounded
             // by its loops run backward.
             const bool subtract = operation == Operation::subtract;
             std::vector<Edge> kept;
-            const auto keep = [&](const BRep& shape, const auto& splits, const BRep& against, bool first) {
+            const auto keep = [&](const std::vector<Prepared>& edges, const Splits& splits, const std::vector<Prepared>& against, bool first) {
                 const bool keepInside = operation == Operation::intersect || (subtract && !first);
                 // Which way the stand-in for `against` runs along it.
                 const T sign = subtract && first ? T{-1} : T{1};
-                for (std::size_t l = 0; l < shape.loops.size(); ++l) {
-                    for (std::size_t e = 0; e < shape.loops[l].edges.size(); ++e) {
-                        const Edge& edge = shape.loops[l].edges[e];
-                        const auto& at = splits[l][e];
-                        for (std::size_t i = 0; i + 1 < at.size(); ++i) {
-                            const T mid = (at[i] + at[i + 1]) / 2;
-                            const Vector<2, T> point = pointAt(edge, mid);
-                            // A piece running along the other's boundary is
-                            // kept once, from the first shape, when both run
-                            // the same way, and dropped when they run apart
-                            // since the shapes then lie either side of it.
-                            if (const auto direction = boundaryDirection(against, point, tolerance)) {
-                                if (!first || derivativeAt(edge, mid).dot(*direction) * sign <= T{}) {
-                                    continue;
-                                }
-                            } else if ((against.winding(point) != 0) != keepInside) {
+                for (std::size_t k = 0; k < edges.size(); ++k) {
+                    const Edge& edge = edges[k].edge;
+                    const auto& at = splits[k];
+                    for (std::size_t i = 0; i + 1 < at.size(); ++i) {
+                        const T mid = (at[i] + at[i + 1]) / 2;
+                        const Vector<2, T> point = pointAt(edge, mid);
+                        // A piece running along the other's boundary is kept
+                        // once, from the first shape, when both run the same
+                        // way, and dropped when they run apart since the
+                        // shapes then lie either side of it.
+                        if (const auto direction = boundaryDirection(against, point, tolerance)) {
+                            if (!first || derivativeAt(edge, mid).dot(*direction) * sign <= T{}) {
                                 continue;
                             }
-                            const Edge part = piece(edge, at[i], at[i + 1]);
-                            kept.push_back(subtract && !first ? reversed(part) : part);
+                        } else if ((winding(against, point) != 0) != keepInside) {
+                            continue;
                         }
+                        const Edge part = piece(edge, at[i], at[i + 1]);
+                        kept.push_back(subtract && !first ? reversed(part) : part);
                     }
                 }
             };
-            keep(*this, splitsA, other, true);
-            keep(other, splitsB, *this, false);
+            keep(edgesA, splitsA, edgesB, true);
+            keep(edgesB, splitsB, edgesA, false);
             return stitch(std::move(kept), tolerance);
         }
 
@@ -619,7 +624,70 @@ namespace kicad::geo {
             return out;
         }
 
-        using Splits = std::vector<std::vector<std::vector<T>>>;
+        // For each edge of a shape in turn, loop by loop, the sorted
+        // parameters it's split at, from 0 to 1.
+        using Splits = std::vector<std::vector<T>>;
+
+        // An edge with what splitting it and sorting its pieces look up
+        // again and again: its ends and box, the polyline samples() divides
+        // it into, with each segment's box grown to take in the slack
+        // crossings() allows and a box round all of those, the parameters
+        // between which it runs only one way in y, and the most x moves for
+        // a unit of parameter along it.
+        struct Prepared {
+            Edge edge;
+            Vector<2, T> first;
+            Vector<2, T> last;
+            Box<2, T> box;
+            std::vector<T> at;
+            std::vector<Vector<2, T>> points;
+            std::vector<Box<2, T>> segments;
+            Box<2, T> reach;
+            std::vector<T> turns;
+            T xSpeed;
+        };
+
+        [[nodiscard]] static Prepared prepare(const Edge& edge) {
+            Prepared out{edge, startPoint(edge), endPoint(edge), edgeBox(edge), samples(edge), {}, {}, {}, yTurns(edge), xSpeed(edge)};
+            out.points.reserve(out.at.size());
+            for (const T s : out.at) {
+                out.points.push_back(pointAt(edge, s));
+            }
+            // Polylines crossing within 1/64 of a segment's length past its
+            // ends count; twice that keeps rounding from losing any.
+            out.segments.reserve(out.points.size() - 1);
+            out.reach = {out.points.front(), out.points.front()};
+            for (std::size_t i = 0; i + 1 < out.points.size(); ++i) {
+                const Vector<2, T>& a = out.points[i];
+                const Vector<2, T>& b = out.points[i + 1];
+                Box<2, T> segment;
+                for (std::size_t k = 0; k < 2; ++k) {
+                    const T slack = std::abs(b[k] - a[k]) / 32;
+                    segment.start[k] = std::min(a[k], b[k]) - slack;
+                    segment.end[k] = std::max(a[k], b[k]) + slack;
+                    out.reach.start[k] = std::min(out.reach.start[k], segment.start[k]);
+                    out.reach.end[k] = std::max(out.reach.end[k], segment.end[k]);
+                }
+                out.segments.push_back(segment);
+            }
+            return out;
+        }
+
+        // Every edge of `shape` prepared, loop by loop.
+        [[nodiscard]] static std::vector<Prepared> prepare(const BRep& shape) {
+            std::vector<Prepared> out;
+            std::size_t count = 0;
+            for (const auto& loop : shape.loops) {
+                count += loop.edges.size();
+            }
+            out.reserve(count);
+            for (const auto& loop : shape.loops) {
+                for (const auto& edge : loop.edges) {
+                    out.push_back(prepare(edge));
+                }
+            }
+            return out;
+        }
 
         // Each edge is followed by a parameter s from 0 at its start to 1 at
         // its end: along the line, through the sweep, or Bezier t.
@@ -670,6 +738,26 @@ namespace kicad::geo {
                         }
                         const T angle = theta(arc, s);
                         return (axisV(arc) * std::cos(angle) - axisU(arc) * std::sin(angle)) * arc.sweep.radians();
+                    }
+                },
+                edge);
+        }
+
+        // The most x moves for a unit of parameter along `edge`.
+        [[nodiscard]] static T xSpeed(const Edge& edge) noexcept {
+            return std::visit(
+                [](const auto& e) -> T {
+                    using E = std::decay_t<decltype(e)>;
+                    if constexpr (std::same_as<E, Line<2, T>>) {
+                        return std::abs(e.direction().x());
+                    } else if constexpr (std::same_as<E, Bezier<2, T>>) {
+                        // The derivative blends the control polygon's sides,
+                        // three times over.
+                        return 3 * std::max({std::abs(e.control1.x() - e.start.x()), std::abs(e.control2.x() - e.control1.x()), std::abs(e.end.x() - e.control2.x())});
+                    } else if constexpr (std::same_as<E, Arc<T>>) {
+                        return std::abs(e.sweep.radians() * e.radius);
+                    } else {
+                        return std::abs(e.sweep.radians()) * std::max(std::abs(e.radii.x()), std::abs(e.radii.y()));
                     }
                 },
                 edge);
@@ -738,14 +826,16 @@ namespace kicad::geo {
             return true;
         }
 
-        // The parameter on `edge` nearest `point`, and its distance.
-        [[nodiscard]] static std::pair<T, T> nearest(const Edge& edge, const Vector<2, T>& point) {
-            const auto at = samples(edge);
+        // The parameter on the edge `prepared` nearest `point`, and its
+        // distance.
+        [[nodiscard]] static std::pair<T, T> nearest(const Prepared& prepared, const Vector<2, T>& point) {
+            const Edge& edge = prepared.edge;
+            const auto& at = prepared.at;
             T best{};
             T bestDistance = std::numeric_limits<T>::infinity();
             for (std::size_t i = 0; i + 1 < at.size(); ++i) {
-                const Vector<2, T> a = pointAt(edge, at[i]);
-                const Vector<2, T> d = pointAt(edge, at[i + 1]) - a;
+                const Vector<2, T> a = prepared.points[i];
+                const Vector<2, T> d = prepared.points[i + 1] - a;
                 const T length = d.dot(d);
                 const T t = length > T{} ? std::clamp((point - a).dot(d) / length, T{}, T{1}) : T{};
                 const T distance = static_cast<T>((a + d * t - point).magnitude());
@@ -754,32 +844,40 @@ namespace kicad::geo {
                     best = at[i] + (at[i + 1] - at[i]) * t;
                 }
             }
+            // Newton's method, until it settles.
             for (int i = 0; i < 16; ++i) {
                 const Vector<2, T> d = derivativeAt(edge, best);
                 const T length = d.dot(d);
                 if (length == T{}) {
                     break;
                 }
-                best = std::clamp(best - (pointAt(edge, best) - point).dot(d) / length, T{}, T{1});
+                const T next = std::clamp(best - (pointAt(edge, best) - point).dot(d) / length, T{}, T{1});
+                if (next == best) {
+                    break;
+                }
+                best = next;
             }
             return {best, static_cast<T>((pointAt(edge, best) - point).magnitude())};
         }
 
-        // Where edges `a` and `b` cross, as pairs of parameters.
-        [[nodiscard]] static std::vector<std::pair<T, T>> crossings(const Edge& a, const Edge& b, T tolerance) {
+        // Where the edges `a` and `b` cross, as pairs of parameters.
+        [[nodiscard]] static std::vector<std::pair<T, T>> crossings(const Prepared& a, const Prepared& b, T tolerance) {
             std::vector<std::pair<T, T>> out;
-            const auto atA = samples(a);
-            const auto atB = samples(b);
-            std::vector<Vector<2, T>> pointsB;
-            for (const T s : atB) {
-                pointsB.push_back(pointAt(b, s));
-            }
+            const auto& atA = a.at;
+            const auto& atB = b.at;
             for (std::size_t i = 0; i + 1 < atA.size(); ++i) {
-                const Vector<2, T> p = pointAt(a, atA[i]);
-                const Vector<2, T> r = pointAt(a, atA[i + 1]) - p;
+                // Segments whose grown boxes miss can't cross.
+                if (!overlap(a.segments[i], b.reach, T{})) {
+                    continue;
+                }
+                const Vector<2, T> p = a.points[i];
+                const Vector<2, T> r = a.points[i + 1] - p;
                 for (std::size_t j = 0; j + 1 < atB.size(); ++j) {
-                    const Vector<2, T> q = pointsB[j];
-                    const Vector<2, T> d = pointsB[j + 1] - q;
+                    if (!overlap(a.segments[i], b.segments[j], T{})) {
+                        continue;
+                    }
+                    const Vector<2, T> q = b.points[j];
+                    const Vector<2, T> d = b.points[j + 1] - q;
                     const T denominator = cross(r, d);
                     if (denominator == T{}) {
                         continue;
@@ -791,21 +889,26 @@ namespace kicad::geo {
                         continue;
                     }
                     // Newton's method on a(s) = b(t), from where the
-                    // polylines cross.
+                    // polylines cross, until it settles.
                     T s = std::clamp(atA[i] + (atA[i + 1] - atA[i]) * u, T{}, T{1});
                     T t = std::clamp(atB[j] + (atB[j + 1] - atB[j]) * v, T{}, T{1});
                     for (int k = 0; k < 16; ++k) {
-                        const Vector<2, T> f = pointAt(a, s) - pointAt(b, t);
-                        const Vector<2, T> da = derivativeAt(a, s);
-                        const Vector<2, T> db = derivativeAt(b, t);
+                        const Vector<2, T> f = pointAt(a.edge, s) - pointAt(b.edge, t);
+                        const Vector<2, T> da = derivativeAt(a.edge, s);
+                        const Vector<2, T> db = derivativeAt(b.edge, t);
                         const T determinant = cross(db, da);
                         if (determinant == T{}) {
                             break;
                         }
-                        s = std::clamp(s - cross(db, f) / determinant, T{}, T{1});
-                        t = std::clamp(t - cross(da, f) / determinant, T{}, T{1});
+                        const T nextS = std::clamp(s - cross(db, f) / determinant, T{}, T{1});
+                        const T nextT = std::clamp(t - cross(da, f) / determinant, T{}, T{1});
+                        if (nextS == s && nextT == t) {
+                            break;
+                        }
+                        s = nextS;
+                        t = nextT;
                     }
-                    if ((pointAt(a, s) - pointAt(b, t)).magnitude() <= tolerance) {
+                    if ((pointAt(a.edge, s) - pointAt(b.edge, t)).magnitude() <= tolerance) {
                         out.emplace_back(s, t);
                     }
                 }
@@ -813,37 +916,46 @@ namespace kicad::geo {
             return out;
         }
 
-        // For each edge of `shape`, the sorted parameters it's split at,
-        // from 0 to 1, where it meets `other`.
-        [[nodiscard]] static Splits splitParameters(const BRep& shape, const BRep& other, T tolerance) {
-            Splits out;
-            for (const auto& loop : shape.loops) {
-                auto& edges = out.emplace_back();
-                for (const auto& edge : loop.edges) {
-                    std::vector<T> at{T{}, T{1}};
-                    const Box<2, T> box = edgeBox(edge);
-                    for (const auto& otherLoop : other.loops) {
-                        for (const auto& otherEdge : otherLoop.edges) {
-                            if (!overlap(box, edgeBox(otherEdge), tolerance)) {
-                                continue;
-                            }
-                            // An edge's crossings with itself are everywhere.
-                            if (&edge == &otherEdge) {
-                                continue;
-                            }
-                            for (const auto& [s, t] : crossings(edge, otherEdge, tolerance)) {
-                                at.push_back(s);
-                            }
-                            for (const auto& end : {startPoint(otherEdge), endPoint(otherEdge)}) {
-                                if (const auto [s, distance] = nearest(edge, end); distance <= tolerance) {
-                                    at.push_back(s);
-                                }
-                            }
-                        }
+        // Where each edge of `a`, and each of `b`, is split: where it
+        // crosses an edge of the other, and where an end of the other's
+        // edges touches it.  Each pair of edges is looked at once, for both.
+        // When `a` and `b` are the same edges, as `same` says, no edge is
+        // split against itself, since its crossings with itself are
+        // everywhere, and only the splits of `a` are given.
+        [[nodiscard]] static std::pair<Splits, Splits> splitParameters(const std::vector<Prepared>& a, const std::vector<Prepared>& b, bool same, T tolerance) {
+            Splits splitsA(a.size(), std::vector<T>{T{}, T{1}});
+            Splits splitsB(same ? 0 : b.size(), std::vector<T>{T{}, T{1}});
+            Splits& splitsOther = same ? splitsA : splitsB;
+            // Where the ends of `other` touch `edge`.
+            const auto touches = [&](const Prepared& edge, const Prepared& other, std::vector<T>& at) {
+                for (const auto& end : {other.first, other.last}) {
+                    if (!overlap(Box<2, T>{end, end}, edge.box, tolerance)) {
+                        continue;
                     }
+                    if (const auto [s, distance] = nearest(edge, end); distance <= tolerance) {
+                        at.push_back(s);
+                    }
+                }
+            };
+            for (std::size_t i = 0; i < a.size(); ++i) {
+                for (std::size_t j = same ? i + 1 : 0; j < b.size(); ++j) {
+                    if (!overlap(a[i].box, b[j].box, tolerance)) {
+                        continue;
+                    }
+                    for (const auto& [s, t] : crossings(a[i], b[j], tolerance)) {
+                        splitsA[i].push_back(s);
+                        splitsOther[j].push_back(t);
+                    }
+                    touches(a[i], b[j], splitsA[i]);
+                    touches(b[j], a[i], splitsOther[j]);
+                }
+            }
+            // Drop splits too close to the one before, keeping the ends.
+            const auto tidy = [&](Splits& splits, const std::vector<Prepared>& edges) {
+                for (std::size_t k = 0; k < splits.size(); ++k) {
+                    const Edge& edge = edges[k].edge;
+                    std::vector<T>& at = splits[k];
                     std::ranges::sort(at);
-                    // Drop splits too close to the one before, keeping the
-                    // ends.
                     std::vector<T> kept{T{}};
                     for (std::size_t i = 1; i < at.size(); ++i) {
                         const bool last = i + 1 == at.size();
@@ -853,7 +965,7 @@ namespace kicad::geo {
                             }
                             continue;
                         }
-                        if (!last && (pointAt(edge, at[i]) - endPoint(edge)).magnitude() <= tolerance) {
+                        if (!last && (pointAt(edge, at[i]) - edges[k].last).magnitude() <= tolerance) {
                             continue;
                         }
                         kept.push_back(at[i]);
@@ -862,61 +974,73 @@ namespace kicad::geo {
                         kept.push_back(T{1});
                     }
                     kept.front() = T{};
-                    edges.push_back(std::move(kept));
+                    at = std::move(kept);
                 }
-            }
-            return out;
+            };
+            tidy(splitsA, a);
+            tidy(splitsB, b);
+            return {std::move(splitsA), std::move(splitsB)};
         }
 
         // The direction of the edge of `shape` passing within `tolerance` of
         // `point`, if one does.
-        [[nodiscard]] static std::optional<Vector<2, T>> boundaryDirection(const BRep& shape, const Vector<2, T>& point, T tolerance) {
+        [[nodiscard]] static std::optional<Vector<2, T>> boundaryDirection(const std::vector<Prepared>& shape, const Vector<2, T>& point, T tolerance) {
             const Box<2, T> box{point, point};
-            for (const auto& loop : shape.loops) {
-                for (const auto& edge : loop.edges) {
-                    if (!overlap(box, edgeBox(edge), tolerance)) {
-                        continue;
-                    }
-                    if (const auto [s, distance] = nearest(edge, point); distance <= tolerance) {
-                        return derivativeAt(edge, s);
-                    }
+            for (const Prepared& edge : shape) {
+                if (!overlap(box, edge.box, tolerance)) {
+                    continue;
+                }
+                if (const auto [s, distance] = nearest(edge, point); distance <= tolerance) {
+                    return derivativeAt(edge.edge, s);
                 }
             }
             return std::nullopt;
         }
 
-        // How many times the loops wind round `point`, counted where they
-        // cross the ray from it toward +x.
-        [[nodiscard]] int winding(const Vector<2, T>& point) const {
+        // How many times the loops of `shape` wind round `point`, counted
+        // where they cross the ray from it toward +x.
+        [[nodiscard]] static int winding(const std::vector<Prepared>& shape, const Vector<2, T>& point) {
             int out = 0;
-            for (const auto& loop : loops) {
-                for (const auto& edge : loop.edges) {
-                    const Box<2, T> box = edgeBox(edge);
-                    if (box.end.x() < point.x() || box.start.y() > point.y() || box.end.y() < point.y()) {
+            for (const Prepared& prepared : shape) {
+                const Box<2, T>& box = prepared.box;
+                if (box.end.x() < point.x() || box.start.y() > point.y() || box.end.y() < point.y()) {
+                    continue;
+                }
+                // Split the edge where it turns in y, then count each piece
+                // by its ends, as a polygon's edges are counted.
+                const Edge& edge = prepared.edge;
+                const auto& at = prepared.turns;
+                for (std::size_t i = 0; i + 1 < at.size(); ++i) {
+                    T lo = at[i];
+                    T hi = at[i + 1];
+                    const T y0 = pointAt(edge, lo).y() - point.y();
+                    const T y1 = pointAt(edge, hi).y() - point.y();
+                    if ((y0 <= T{}) == (y1 <= T{})) {
                         continue;
                     }
-                    // Split the edge where it turns in y, then count each
-                    // piece by its ends, as a polygon's edges are counted.
-                    const auto at = yTurns(edge);
-                    for (std::size_t i = 0; i + 1 < at.size(); ++i) {
-                        T lo = at[i];
-                        T hi = at[i + 1];
-                        const T y0 = pointAt(edge, lo).y() - point.y();
-                        const T y1 = pointAt(edge, hi).y() - point.y();
-                        if ((y0 <= T{}) == (y1 <= T{})) {
-                            continue;
+                    // Close in on where the piece crosses the ray's line
+                    // until x, moving no more than xSpeed for a unit of
+                    // parameter, can't reach the point's from where it's
+                    // got to.  An edge wholly to the right crosses the ray.
+                    bool right = box.start.x() > point.x();
+                    bool decided = right;
+                    for (int k = 0; !decided && k < 64; ++k) {
+                        const T mid = (lo + hi) / 2;
+                        const Vector<2, T> here = pointAt(edge, mid);
+                        if (std::abs(here.x() - point.x()) > prepared.xSpeed * (hi - lo) / 2) {
+                            right = here.x() > point.x();
+                            decided = true;
+                        } else if ((here.y() - point.y() <= T{}) == (y0 <= T{})) {
+                            lo = mid;
+                        } else {
+                            hi = mid;
                         }
-                        for (int k = 0; k < 64; ++k) {
-                            const T mid = (lo + hi) / 2;
-                            if ((pointAt(edge, mid).y() - point.y() <= T{}) == (y0 <= T{})) {
-                                lo = mid;
-                            } else {
-                                hi = mid;
-                            }
-                        }
-                        if (pointAt(edge, (lo + hi) / 2).x() > point.x()) {
-                            out += y1 > y0 ? 1 : -1;
-                        }
+                    }
+                    if (!decided) {
+                        right = pointAt(edge, (lo + hi) / 2).x() > point.x();
+                    }
+                    if (right) {
+                        out += y1 > y0 ? 1 : -1;
                     }
                 }
             }
@@ -976,20 +1100,28 @@ namespace kicad::geo {
         [[nodiscard]] static BRep stitch(std::vector<Edge> edges, T tolerance) {
             BRep out;
             std::vector<bool> used(edges.size());
+            std::vector<Vector<2, T>> starts;
+            starts.reserve(edges.size());
+            for (const auto& edge : edges) {
+                starts.push_back(startPoint(edge));
+            }
             for (std::size_t first = 0; first < edges.size(); ++first) {
                 if (used[first]) {
                     continue;
                 }
                 used[first] = true;
                 Loop loop{{edges[first]}};
-                const Vector<2, T> origin = startPoint(edges[first]);
+                const Vector<2, T> origin = starts[first];
                 while ((endPoint(loop.edges.back()) - origin).magnitude() > tolerance) {
                     const Vector<2, T> end = endPoint(loop.edges.back());
                     std::size_t next = edges.size();
                     T best = std::numeric_limits<T>::infinity();
                     for (std::size_t i = 0; i < edges.size(); ++i) {
-                        const T gap = static_cast<T>((startPoint(edges[i]) - end).magnitude());
-                        if (!used[i] && gap < best) {
+                        if (used[i]) {
+                            continue;
+                        }
+                        const T gap = static_cast<T>((starts[i] - end).magnitude());
+                        if (gap < best) {
                             best = gap;
                             next = i;
                         }

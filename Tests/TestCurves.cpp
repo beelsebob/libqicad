@@ -67,15 +67,54 @@ namespace {
     // The area of the points within `h` of the polyline through `points`,
     // counted on a grid of spacing `step` over `box`.
     double reachArea(const std::vector<Vector2d>& points, double h, const Box2d& box, double step) {
+        // Each segment is listed in every cell, h / 2 wide, that its box
+        // grown by h touches, with a cell to spare each way, so each point
+        // need only be tried against the segments listed in its cell.
+        const Vector2d origin = box.min() - Vector2d{h, h};
+        const double cell = h / 2;
+        const auto index = [&](double v, double from) {
+            return static_cast<long>(std::floor((v - from) / cell));
+        };
+        const long columns = index(box.max().x() + h, origin.x()) + 1;
+        const long rows = index(box.max().y() + h, origin.y()) + 1;
+        const auto clampedIndex = [&](double v, double from, long count) {
+            return std::clamp(index(v, from), 0L, count - 1);
+        };
+        std::vector<std::vector<std::size_t>> cells(static_cast<std::size_t>(columns * rows));
+        for (std::size_t i = 0; i + 1 < points.size(); ++i) {
+            const Vector2d& a = points[i];
+            const Vector2d& b = points[i + 1];
+            const long x0 = std::max(index(std::min(a.x(), b.x()) - h, origin.x()) - 1, 0L);
+            const long x1 = std::min(index(std::max(a.x(), b.x()) + h, origin.x()) + 1, columns - 1);
+            const long y0 = std::max(index(std::min(a.y(), b.y()) - h, origin.y()) - 1, 0L);
+            const long y1 = std::min(index(std::max(a.y(), b.y()) + h, origin.y()) + 1, rows - 1);
+            for (long cx = x0; cx <= x1; ++cx) {
+                for (long cy = y0; cy <= y1; ++cy) {
+                    cells[static_cast<std::size_t>(cx * rows + cy)].push_back(i);
+                }
+            }
+        }
+
+        const auto reaches = [&](std::size_t i, const Vector2d& p) {
+            const Vector2d d = points[i + 1] - points[i];
+            const double t = std::clamp((p - points[i]).dot(d) / d.dot(d), 0.0, 1.0);
+            return (points[i] + d * t - p).magnitude() <= h;
+        };
         long inside = 0;
+        // The segment that reached the last point likely reaches the next.
+        std::size_t last = 0;
         for (double x = box.min().x() - h; x <= box.max().x() + h; x += step) {
             for (double y = box.min().y() - h; y <= box.max().y() + h; y += step) {
                 const Vector2d p{x, y};
-                for (std::size_t i = 0; i + 1 < points.size(); ++i) {
-                    const Vector2d d = points[i + 1] - points[i];
-                    const double t = std::clamp((p - points[i]).dot(d) / d.dot(d), 0.0, 1.0);
-                    if ((points[i] + d * t - p).magnitude() <= h) {
+                if (points.size() > 1 && reaches(last, p)) {
+                    ++inside;
+                    continue;
+                }
+                const auto& candidates = cells[static_cast<std::size_t>(clampedIndex(x, origin.x(), columns) * rows + clampedIndex(y, origin.y(), rows))];
+                for (const std::size_t i : candidates) {
+                    if (reaches(i, p)) {
                         ++inside;
+                        last = i;
                         break;
                     }
                 }
