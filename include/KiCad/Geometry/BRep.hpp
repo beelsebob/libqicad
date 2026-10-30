@@ -172,13 +172,14 @@ namespace kicad::geo {
 
         /// The union of this shape and `other`: the region inside either,
         /// with every edge of the result a piece of an edge of one or the
-        /// other, so curves stay curves.  Each shape's inside is where its
-        /// loops wind round a point a nonzero number of times, so both should
-        /// be closed() and neither should cross itself.  Points closer than
-        /// `tolerance` count as the same, and a tolerance of zero picks one in
-        /// proportion to the shapes' size.  The loops of the result turn the
-        /// way those of the inputs do, outer loops from the x axis toward the
-        /// y axis when the inputs' do.
+        /// other, so curves stay curves, and pieces of the same line or
+        /// circle meeting end to end joined into one.  Each shape's inside is
+        /// where its loops wind round a point a nonzero number of times, so
+        /// both should be closed() and neither should cross itself.  Points
+        /// closer than `tolerance` count as the same, and a tolerance of zero
+        /// picks one in proportion to the shapes' size.  The loops of the
+        /// result turn the way those of the inputs do, outer loops from the x
+        /// axis toward the y axis when the inputs' do.
         [[nodiscard]] BRep united(const BRep& other, T tolerance = T{}) const { return combined(other, Operation::unite, tolerance); }
 
         /// The intersection of this shape and `other`: the region inside
@@ -235,10 +236,11 @@ namespace kicad::geo {
         /// the loops wind round a point a nonzero number of times, bounded by
         /// loops that don't cross themselves or each other, so that it can
         /// be given to united().  Every edge of the result is a piece of an
-        /// edge of this shape, so curves stay curves.  Outer loops turn from
-        /// the x axis toward the y axis and holes the other way, whichever
-        /// way this shape's loops turn.  Points closer than `tolerance` count
-        /// as the same, as united() takes it.
+        /// edge of this shape, so curves stay curves, and pieces of the same
+        /// line or circle meeting end to end are joined into one.  Outer loops
+        /// turn from the x axis toward the y axis and holes the other way,
+        /// whichever way this shape's loops turn.  Points closer than
+        /// `tolerance` count as the same, as united() takes it.
         [[nodiscard]] BRep simplified(T tolerance = T{}) const {
             if (tolerance <= T{}) {
                 tolerance = defaultTolerance();
@@ -333,13 +335,33 @@ namespace kicad::geo {
         /// of that width draws along every loop, with rounded corners.  Points
         /// closer than `tolerance` count as the same, as united() takes it.
         [[nodiscard]] BRep stroked(T thickness, T tolerance = T{}) const {
-            BRep out;
+            std::vector<BRep> parts;
             for (const auto& loop : loops) {
                 for (const auto& edge : loop.edges) {
-                    out = out.united(stroke(edge, thickness), tolerance);
+                    if (BRep part = stroke(edge, thickness); !part.loops.empty()) {
+                        parts.push_back(std::move(part));
+                    }
                 }
             }
-            return out;
+            if (parts.empty()) {
+                return {};
+            }
+            // Joined in pairs, then pairs of those, and so on: each union
+            // joins two shapes of about the same size, neighbours first, so
+            // every edge takes part in only as many unions as there are
+            // rounds.
+            while (parts.size() > 1) {
+                std::vector<BRep> joined;
+                joined.reserve((parts.size() + 1) / 2);
+                for (std::size_t i = 0; i + 1 < parts.size(); i += 2) {
+                    joined.push_back(parts[i].united(parts[i + 1], tolerance));
+                }
+                if (parts.size() % 2 == 1) {
+                    joined.push_back(std::move(parts.back()));
+                }
+                parts = std::move(joined);
+            }
+            return std::move(parts.front());
         }
 
         friend bool operator==(const BRep&, const BRep&) = default;
@@ -753,7 +775,9 @@ namespace kicad::geo {
                     } else if constexpr (std::same_as<E, Bezier<2, T>>) {
                         // The derivative blends the control polygon's sides,
                         // three times over.
-                        return 3 * std::max({std::abs(e.control1.x() - e.start.x()), std::abs(e.control2.x() - e.control1.x()), std::abs(e.end.x() - e.control2.x())});
+                        return 3 *
+                               std::max(
+                                   {std::abs(e.control1.x() - e.start.x()), std::abs(e.control2.x() - e.control1.x()), std::abs(e.end.x() - e.control2.x())});
                     } else if constexpr (std::same_as<E, Arc<T>>) {
                         return std::abs(e.sweep.radians() * e.radius);
                     } else {
@@ -832,7 +856,7 @@ namespace kicad::geo {
             const Edge& edge = prepared.edge;
             const auto& at = prepared.at;
             T best{};
-            T bestDistance = std::numeric_limits<T>::infinity();
+            T bestDistance = std::numeric_limits<T>::max();
             for (std::size_t i = 0; i + 1 < at.size(); ++i) {
                 const Vector<2, T> a = prepared.points[i];
                 const Vector<2, T> d = prepared.points[i + 1] - a;
@@ -1008,13 +1032,19 @@ namespace kicad::geo {
                 }
                 // Split the edge where it turns in y, then count each piece
                 // by its ends, as a polygon's edges are counted.
+                // The edge's own ends are used where pieces end there, so
+                // that edges meeting at a point the ray passes through see it
+                // at the same height and count it once between them.
                 const Edge& edge = prepared.edge;
                 const auto& at = prepared.turns;
+                const auto heightAt = [&](T s) {
+                    return (s == T{} ? prepared.first : s == T{1} ? prepared.last : pointAt(edge, s)).y() - point.y();
+                };
                 for (std::size_t i = 0; i + 1 < at.size(); ++i) {
                     T lo = at[i];
                     T hi = at[i + 1];
-                    const T y0 = pointAt(edge, lo).y() - point.y();
-                    const T y1 = pointAt(edge, hi).y() - point.y();
+                    const T y0 = heightAt(lo);
+                    const T y1 = heightAt(hi);
                     if ((y0 <= T{}) == (y1 <= T{})) {
                         continue;
                     }
@@ -1105,6 +1135,14 @@ namespace kicad::geo {
             for (const auto& edge : edges) {
                 starts.push_back(startPoint(edge));
             }
+            // The edges in order of where they start in x, so those starting
+            // within `tolerance` of a point are found without looking at the
+            // rest.
+            std::vector<std::size_t> byX(edges.size());
+            for (std::size_t i = 0; i < byX.size(); ++i) {
+                byX[i] = i;
+            }
+            std::ranges::sort(byX, [&](std::size_t a, std::size_t b) { return starts[a].x() < starts[b].x(); });
             for (std::size_t first = 0; first < edges.size(); ++first) {
                 if (used[first]) {
                     continue;
@@ -1114,14 +1152,18 @@ namespace kicad::geo {
                 const Vector<2, T> origin = starts[first];
                 while ((endPoint(loop.edges.back()) - origin).magnitude() > tolerance) {
                     const Vector<2, T> end = endPoint(loop.edges.back());
+                    // The nearest unused start, the first of those equally
+                    // near.
                     std::size_t next = edges.size();
-                    T best = std::numeric_limits<T>::infinity();
-                    for (std::size_t i = 0; i < edges.size(); ++i) {
+                    T best = std::numeric_limits<T>::max();
+                    const auto from = std::ranges::lower_bound(byX, end.x() - tolerance, {}, [&](std::size_t i) { return starts[i].x(); });
+                    for (auto at = from; at != byX.end() && starts[*at].x() <= end.x() + tolerance; ++at) {
+                        const std::size_t i = *at;
                         if (used[i]) {
                             continue;
                         }
                         const T gap = static_cast<T>((starts[i] - end).magnitude());
-                        if (gap < best) {
+                        if (gap < best || (gap == best && i < next)) {
                             best = gap;
                             next = i;
                         }
@@ -1132,9 +1174,10 @@ namespace kicad::geo {
                     used[next] = true;
                     loop.edges.push_back(edges[next]);
                 }
+                const bool closed = (endPoint(loop.edges.back()) - origin).magnitude() <= tolerance;
+                rejoin(loop, closed, tolerance);
                 // Close the small gaps left where pieces meet, so that lines
                 // and curves start exactly where the edge before them ends.
-                const bool closed = (endPoint(loop.edges.back()) - origin).magnitude() <= tolerance;
                 for (std::size_t i = closed ? 0 : 1; i < loop.edges.size(); ++i) {
                     const Vector<2, T> end = endPoint(loop.edges[(i + loop.edges.size() - 1) % loop.edges.size()]);
                     if (auto* line = std::get_if<Line<2, T>>(&loop.edges[i])) {
@@ -1146,6 +1189,61 @@ namespace kicad::geo {
                 out.loops.push_back(std::move(loop));
             }
             return out;
+        }
+
+        // `a` and the edge `b` following it as one edge, if they're pieces
+        // of the same line or circle running on the same way.
+        [[nodiscard]] static std::optional<Edge> joined(const Edge& a, const Edge& b, T tolerance) {
+            if (const auto* first = std::get_if<Line<2, T>>(&a)) {
+                const auto* second = std::get_if<Line<2, T>>(&b);
+                if (second == nullptr || first->direction().dot(second->direction()) <= T{}) {
+                    return std::nullopt;
+                }
+                // Where they meet strays from the line joining their far
+                // ends no further than the points that count as the same.
+                const Line<2, T> line{first->start, second->end};
+                const T length = static_cast<T>(line.direction().magnitude());
+                if (!(length > T{}) || std::abs(cross(line.direction(), first->end - line.start)) > tolerance * length) {
+                    return std::nullopt;
+                }
+                return line;
+            }
+            if (const auto* first = std::get_if<Arc<T>>(&a)) {
+                const auto* second = std::get_if<Arc<T>>(&b);
+                if (second == nullptr || (first->center - second->center).magnitude() > tolerance || std::abs(first->radius - second->radius) > tolerance ||
+                    first->sweep.radians() * second->sweep.radians() <= T{} ||
+                    std::abs(first->sweep.radians() + second->sweep.radians()) > 2 * std::numbers::pi_v<T>) {
+                    return std::nullopt;
+                }
+                Arc<T> out = *first;
+                out.sweep = first->sweep + second->sweep;
+                return out;
+            }
+            return std::nullopt;
+        }
+
+        // Join each run of pieces of the same line or circle in `loop` into
+        // one edge, the last edge running on into the first when the loop
+        // is `closed`.
+        static void rejoin(Loop& loop, bool closed, T tolerance) {
+            std::vector<Edge> out;
+            out.reserve(loop.edges.size());
+            for (auto& edge : loop.edges) {
+                if (!out.empty()) {
+                    if (auto both = joined(out.back(), edge, tolerance)) {
+                        out.back() = std::move(*both);
+                        continue;
+                    }
+                }
+                out.push_back(std::move(edge));
+            }
+            if (closed && out.size() > 1) {
+                if (auto both = joined(out.back(), out.front(), tolerance)) {
+                    out.front() = std::move(*both);
+                    out.pop_back();
+                }
+            }
+            loop.edges = std::move(out);
         }
 
         [[nodiscard]] static T cross(const Vector<2, T>& a, const Vector<2, T>& b) noexcept { return a.x() * b.y() - b.x() * a.y(); }

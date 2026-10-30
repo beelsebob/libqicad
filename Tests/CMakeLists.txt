@@ -1,3 +1,18 @@
+# The tests are built optimised for size, with fast floating point.
+function(kicad_rw_set_test_options target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /O1 /fp:fast)
+    else()
+        target_compile_options(${target} PRIVATE -Os -ffast-math)
+    endif()
+endfunction()
+
+# These check that infinities and NaNs are refused, which fast math would
+# assume never happen.
+if(NOT MSVC)
+    set_source_files_properties(TestBoard.cpp TestValidation.cpp PROPERTIES COMPILE_OPTIONS -fno-finite-math-only)
+endif()
+
 add_executable(kicad_rw_tests
     TestMain.cpp
     TestProject.cpp
@@ -38,5 +53,19 @@ target_compile_definitions(kicad_rw_tests PRIVATE
     $<$<BOOL:${KICAD_RW_WITH_JPEG}>:KICAD_RW_TEST_JPEG=1>
     $<$<BOOL:${KICAD_RW_WITH_FONTS}>:KICAD_RW_TEST_FONTS=1>)
 kicad_rw_set_warnings(kicad_rw_tests)
+kicad_rw_set_test_options(kicad_rw_tests)
 
 add_test(NAME kicad_rw_tests COMMAND kicad_rw_tests)
+
+# Timed apart from the unit tests, whose run time they would swamp; skip them
+# with `ctest -LE performance`.
+add_executable(kicad_rw_performance
+    TestMain.cpp
+    TestBRepPerformance.cpp)
+
+target_link_libraries(kicad_rw_performance PRIVATE kicad_rw::kicad_rw)
+kicad_rw_set_warnings(kicad_rw_performance)
+kicad_rw_set_test_options(kicad_rw_performance)
+
+add_test(NAME kicad_rw_performance COMMAND kicad_rw_performance)
+set_tests_properties(kicad_rw_performance PROPERTIES LABELS performance)

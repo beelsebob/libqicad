@@ -1,4 +1,5 @@
 // Reading, writing and validating .kicad_mod footprint-library files.
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -299,7 +300,7 @@ TEST_CASE("footprint: legacy forms are converted") {
     const auto arc = kicad::detail::arcPoints(kicad::get<kicad::geo::Arc2d>(graphics[1].shape));
     CHECK((arc.start == kicad::Point2d{1, 0}));
     CHECK((arc.end == kicad::Point2d{0, 1}));
-    CHECK_EQ(arc.mid.x(), 0.707107);
+    CHECK(std::abs(arc.mid.x() - 0.707107) < 1e-9);
     const auto pads = all_of<kicad::board::PadItem>(footprint.items());
     REQUIRE(pads.size() == 1U);
     CHECK_EQ(pads[0].net->name, std::string("GND"));  // the name, never the code

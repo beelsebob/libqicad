@@ -551,12 +551,12 @@ TEST_CASE("board: a 2020 board converts page, module, legacy arcs and widths") {
     REQUIRE(kicad::holdsAlternative<kicad::geo::Arc2d>(arc.shape));
     const auto boardArc = kicad::detail::arcPoints(kicad::get<kicad::geo::Arc2d>(arc.shape));
     CHECK((boardArc.start == kicad::Point2d{1, 0}));
-    CHECK((boardArc.mid == kicad::Point2d{0.707107, 0.707107}));
+    CHECK(near(boardArc.mid.x(), 0.707107) && near(boardArc.mid.y(), 0.707107));
     CHECK((boardArc.end == kicad::Point2d{0, 1}));
     const auto footprintArc = all_of<kicad::board::ShapeItem>(footprint.footprint.items).at(0);
     const auto footprintPoints = kicad::detail::arcPoints(kicad::get<kicad::geo::Arc2d>(footprintArc.shape));
     CHECK((footprintPoints.start == kicad::Point2d{2, 0}));
-    CHECK((footprintPoints.mid == kicad::Point2d{1.414214, -1.414214}));  // negative sweep kept signed
+    CHECK(near(footprintPoints.mid.x(), 1.414214) && near(footprintPoints.mid.y(), -1.414214));  // negative sweep kept signed
     CHECK((footprintPoints.end == kicad::Point2d{0, -2}));
     // Legacy (width W) becomes a solid stroke of that width.
     REQUIRE(arc.stroke.has_value());
