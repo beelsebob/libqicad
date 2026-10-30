@@ -34,7 +34,7 @@ namespace kicad::board {
     /// `at` and turned by its angle.
     struct BarcodeItem : PlacedItem {
     public:
-        explicit BarcodeItem(const geometry::RigidTransform& position = {}, const std::string& layer = {})
+        explicit BarcodeItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
         {}
 
@@ -61,7 +61,7 @@ namespace kicad::board {
         /// 0.1 mm), all turned with the barcode.  The text is in the stroke
         /// font, which this library does not lay out, and the encoded artwork
         /// is not generated, so this is not the exact outline.
-        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
         /// Whether `point` lies in the (turned) symbol rectangle or text band,
         /// widened as for boundingBox(): an approximation, not a test against
         /// the generated artwork.

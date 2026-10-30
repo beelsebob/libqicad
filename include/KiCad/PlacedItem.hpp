@@ -17,7 +17,7 @@ namespace kicad {
         friend bool operator==(const PlacedItem&, const PlacedItem&) = default;
 
     protected:
-        explicit PlacedItem(const geometry::RigidTransform& position = {}, const std::string& layer = {})
+        explicit PlacedItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PositionedItem(position)
         , _layer(layer)
         {}

@@ -72,8 +72,8 @@ namespace kicad::board {
         CustomProperties customProperties;
 
         /// The empty box at the origin: a constraint has no geometry.
-        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
-        [[nodiscard]] Result<geometry::OrientedBox2d> orientedBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::Box2d> boundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::OrientedBox2d> orientedBoundingBox(const Environment& environment) const override;
         /// False: a constraint has no geometry.
         [[nodiscard]] bool hitTest(const Environment& environment, const Point3d& point) const override;
 

@@ -15,7 +15,7 @@ namespace kicad::board {
     /// [(custom_property ...)] ...)`, on a board or in a footprint.
     struct ReferencePointItem : PlacedItem {
     public:
-        explicit ReferencePointItem(const geometry::RigidTransform& position = {}, const std::string& layer = {})
+        explicit ReferencePointItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
         {}
 
@@ -25,7 +25,7 @@ namespace kicad::board {
     private:
         /// The square of side `size` centred on the point (the point itself
         /// when it has no size).
-        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
 
         friend bool operator==(const ReferencePointItem&, const ReferencePointItem&) = default;

@@ -5,23 +5,23 @@
 #include "KiCad/Geometry/Transform.hpp"
 #include "TestFramework.hpp"
 
-using kicad::geometry::aboutPoint;
-using kicad::geometry::affineMatrix;
-using kicad::geometry::Angled;
-using kicad::geometry::Matrix;
-using kicad::geometry::Matrix2x2d;
-using kicad::geometry::Matrix3x3d;
-using kicad::geometry::Matrix4x4d;
-using kicad::geometry::reflectionMatrix;
-using kicad::geometry::RigidTransform;
-using kicad::geometry::rotationMatrix;
-using kicad::geometry::scaleMatrix;
-using kicad::geometry::transformDirection;
-using kicad::geometry::transformPoint;
-using kicad::geometry::translationMatrix;
-using kicad::geometry::Vector;
-using kicad::geometry::Vector2d;
-using kicad::geometry::Vector3d;
+using kicad::geo::aboutPoint;
+using kicad::geo::affineMatrix;
+using kicad::geo::Angled;
+using kicad::geo::Matrix;
+using kicad::geo::Matrix2x2d;
+using kicad::geo::Matrix3x3d;
+using kicad::geo::Matrix4x4d;
+using kicad::geo::reflectionMatrix;
+using kicad::geo::RigidTransform;
+using kicad::geo::rotationMatrix;
+using kicad::geo::scaleMatrix;
+using kicad::geo::transformDirection;
+using kicad::geo::transformPoint;
+using kicad::geo::translationMatrix;
+using kicad::geo::Vector;
+using kicad::geo::Vector2d;
+using kicad::geo::Vector3d;
 
 namespace {
 
@@ -133,5 +133,5 @@ TEST_CASE("transform: rigid transforms rotate by degrees and then move") {
     CHECK((unrotated == RigidTransform{{1, 2}, Angled::degrees(0.0)}));
 
     // The inverse undoes the turn and the move.
-    CHECK(near(placed.inverseMatrix() * placed.matrix(), kicad::geometry::Matrix3x3d::identity()));
+    CHECK(near(placed.inverseMatrix() * placed.matrix(), kicad::geo::Matrix3x3d::identity()));
 }

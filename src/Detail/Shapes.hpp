@@ -18,7 +18,7 @@ namespace kicad::detail {
 
     /// The circular arc from `start` through `mid` to `end`, or nothing when
     /// the three are on a line (or coincide) and so define no circle.
-    inline std::optional<geometry::Arc2d> arcThrough(const Point2d& start, const Point2d& mid, const Point2d& end) {
+    inline std::optional<geo::Arc2d> arcThrough(const Point2d& start, const Point2d& mid, const Point2d& end) {
         const Vector2d b = mid - start;
         const Vector2d c = end - start;
         const double d = 2.0 * (b.x() * c.y() - b.y() * c.x());
@@ -41,13 +41,13 @@ namespace kicad::detail {
         if (positive(angleOf(mid) - from) > sweep) {
             sweep -= turn;  // mid lies the other way round
         }
-        return geometry::Arc2d{center, (start - center).magnitude(), geometry::Angled::radians(from), geometry::Angled::radians(sweep)};
+        return geo::Arc2d{center, (start - center).magnitude(), geo::Angled::radians(from), geo::Angled::radians(sweep)};
     }
 
     /// The start, middle and end of `arc`, rounded to 1e-6 mm (a file's internal
     /// unit) to drop the noise of computing them, so that an arc read from
     /// points in that unit is written with the same points.
-    inline PathArc arcPoints(const geometry::Arc2d& arc) {
+    inline PathArc arcPoints(const geo::Arc2d& arc) {
         const auto rounded = [](const Point2d& p) {
             return Point2d{std::round(p.x() * 1e6) / 1e6, std::round(p.y() * 1e6) / 1e6};
         };
@@ -59,12 +59,12 @@ namespace kicad::detail {
     /// is not where it starts.  An arc record whose points are on a line is
     /// taken as the line from its start to its end.  Comments and other kept
     /// records are dropped.
-    inline geometry::BRep2d::Loop pathLoop(const std::vector<PathElement>& path) {
-        geometry::BRep2d::Loop loop;
+    inline geo::BRep2d::Loop pathLoop(const std::vector<PathElement>& path) {
+        geo::BRep2d::Loop loop;
         std::optional<Point2d> last;
         const auto lineTo = [&](const Point2d& next) {
             if (last) {
-                loop.edges.emplace_back(geometry::Line2d{*last, next});
+                loop.edges.emplace_back(geo::Line2d{*last, next});
             }
             last = next;
         };
@@ -78,7 +78,7 @@ namespace kicad::detail {
                 if (const auto edge = arcThrough(arc->start, arc->mid, arc->end)) {
                     loop.edges.emplace_back(*edge);
                 } else {
-                    loop.edges.emplace_back(geometry::Line2d{arc->start, arc->end});
+                    loop.edges.emplace_back(geo::Line2d{arc->start, arc->end});
                 }
                 last = arc->end;
             }
@@ -90,28 +90,28 @@ namespace kicad::detail {
     /// `arc` records (see arcPoints()), with a point wherever an edge does not start where the
     /// one before it ends.  Elliptical arcs and curves, which a `pts` list
     /// cannot draw, are drawn as the line between their ends.
-    inline std::vector<PathElement> loopPath(const geometry::BRep2d::Loop& loop) {
+    inline std::vector<PathElement> loopPath(const geo::BRep2d::Loop& loop) {
         std::vector<PathElement> out;
         std::optional<Point2d> last;
         for (const auto& edge : loop.edges) {
-            if (const auto* arc = kicad::getIf<geometry::Arc2d>(&edge)) {
+            if (const auto* arc = kicad::getIf<geo::Arc2d>(&edge)) {
                 const PathArc points = arcPoints(*arc);
                 out.emplace_back(points);
                 last = points.end;
                 continue;
             }
-            const Point2d start = geometry::BRep2d::startPoint(edge);
+            const Point2d start = geo::BRep2d::startPoint(edge);
             if (!last || *last != start) {
                 out.emplace_back(start);
             }
-            last = geometry::BRep2d::endPoint(edge);
+            last = geo::BRep2d::endPoint(edge);
             out.emplace_back(*last);
         }
         return out;
     }
 
     /// The `pts` list drawing every loop of `shape` in turn (see loopPath()).
-    inline std::vector<PathElement> shapePath(const geometry::BRep2d& shape) {
+    inline std::vector<PathElement> shapePath(const geo::BRep2d& shape) {
         std::vector<PathElement> out;
         for (const auto& loop : shape.loops) {
             const auto drawn = loopPath(loop);

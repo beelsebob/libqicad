@@ -13,7 +13,7 @@
 #include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Geometry/Vector.hpp"
 
-namespace kicad::geometry {
+namespace kicad::geo {
 
     /// The `N`-dimensional axis-aligned box with opposite corners `start` and
     /// `end`, its corners' elements stored as `T`.  The corners are kept as
@@ -112,4 +112,4 @@ namespace kicad::geometry {
     using Box3f = Box<3, float>;
     using Box3d = Box<3, double>;
 
-}  // namespace kicad::geometry
+}  // namespace kicad::geo

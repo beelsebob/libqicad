@@ -249,7 +249,7 @@ namespace kicad {
 
         /// The smallest axis-aligned box containing the drill map's marks and
         /// outline; the empty box at its offset when it has neither.
-        [[nodiscard]] Result<geometry::Box2d> drillMapBoundingBox(ItemId id, const Environment& environment) const;
+        [[nodiscard]] Result<geo::Box2d> drillMapBoundingBox(ItemId id, const Environment& environment) const;
         /// Whether `point` lies on one of the drill map's marks or its outline.
         [[nodiscard]] Result<bool> drillMapHitTest(ItemId id, const Environment& environment, const Point2d& point) const;
 
@@ -421,7 +421,7 @@ namespace kicad {
         /// fresh UUID and the translation and rotation of `position` (a missing
         /// angle placing it unrotated).  Its children keep their own UUIDs, as
         /// groups refer to their members by them.
-        const board::FootprintInstanceItem& placeFootprint(const Footprint& footprint, geometry::RigidTransform position);
+        const board::FootprintInstanceItem& placeFootprint(const Footprint& footprint, geo::RigidTransform position);
 
         /// Append to `layers`, returning the new element's identifier.
         ItemId addLayer(board::LayerDefinition value) { return add(&board::Content::layers, std::move(value)); }

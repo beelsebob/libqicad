@@ -33,11 +33,11 @@ namespace kicad {
 
         /// The smallest axis-aligned box containing the item, with resources
         /// looked up in `environment`.
-        [[nodiscard]] virtual Result<geometry::Box2d> boundingBox(const Environment& environment) const = 0;
+        [[nodiscard]] virtual Result<geo::Box2d> boundingBox(const Environment& environment) const = 0;
 
         /// A box containing the item, turned with it: for a positioned item,
         /// its local box placed by its position.
-        [[nodiscard]] virtual Result<geometry::OrientedBox2d> orientedBoundingBox(const Environment& environment) const = 0;
+        [[nodiscard]] virtual Result<geo::OrientedBox2d> orientedBoundingBox(const Environment& environment) const = 0;
 
         /// Whether `point` lies on the item, with resources looked up in
         /// `environment`.  `point` is in homogeneous coordinates (x, y, w), so

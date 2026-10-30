@@ -8,7 +8,7 @@
 #include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Geometry/Vector.hpp"
 
-namespace kicad::geometry {
+namespace kicad::geo {
     struct SimilarityTransform {
         SimilarityTransform()
         : position()
@@ -48,4 +48,4 @@ namespace kicad::geometry {
         friend bool operator==(const SimilarityTransform&, const SimilarityTransform&) = default;
     };
 
-}  // namespace kicad::geometry
+}  // namespace kicad::geo

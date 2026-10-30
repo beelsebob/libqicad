@@ -62,7 +62,7 @@ namespace kicad::detail::sch {
             explicit Encoder(std::vector<Error>& violations, bool library = false) : _violations(violations), _library(library) {}
 
             /// Labels, symbols and library pins must be written with a cardinal angle.
-            void requireCardinal(const geometry::RigidTransform& at, std::string_view what) {
+            void requireCardinal(const geo::RigidTransform& at, std::string_view what) {
                 const Angled a = at.angle;
                 if (!a.isCardinal()) {
                     _violations.push_back(Error{
@@ -71,7 +71,7 @@ namespace kicad::detail::sch {
             }
 
             /// `(at X Y ANGLE)`, the angle written in `unit`.
-            List atWithAngle(const geometry::RigidTransform& p, AngleUnit unit = AngleUnit::Degrees) {
+            List atWithAngle(const geo::RigidTransform& p, AngleUnit unit = AngleUnit::Degrees) {
                 List l("at");
                 num(l, p.position.x());
                 num(l, p.position.y());
@@ -79,7 +79,7 @@ namespace kicad::detail::sch {
                 return l;
             }
 
-            List atWithoutAngle(const geometry::RigidTransform& p) {
+            List atWithoutAngle(const geo::RigidTransform& p) {
                 List l("at");
                 num(l, p.position.x());
                 num(l, p.position.y());
@@ -153,36 +153,36 @@ namespace kicad::detail::sch {
                 kicad::visit(
                     [&](const auto& shape) {
                         using T = std::decay_t<decltype(shape)>;
-                        if constexpr (std::is_same_v<T, geometry::BRep2d>) {
+                        if constexpr (std::is_same_v<T, geo::BRep2d>) {
                             std::vector<PathElement> path;
                             for (const auto& loop : shape.loops) {
                                 const auto drawn = loopPath(loop);
                                 path.insert(path.end(), drawn.begin(), drawn.end());
                             }
                             l.add(points(path));
-                        } else if constexpr (std::is_same_v<T, geometry::Arc2d>) {
+                        } else if constexpr (std::is_same_v<T, geo::Arc2d>) {
                             const PathArc points = arcPoints(shape);
                             l.add(pointForm("start", points.start));
                             l.add(pointForm("mid", points.mid));
                             l.add(pointForm("end", points.end));
-                        } else if constexpr (std::is_same_v<T, geometry::Circle2d>) {
+                        } else if constexpr (std::is_same_v<T, geo::Circle2d>) {
                             l.add(pointForm("center", shape.center));
                             optNumber(l, "radius", shape.radius);
-                        } else if constexpr (std::is_same_v<T, geometry::Box2d>) {
+                        } else if constexpr (std::is_same_v<T, geo::Box2d>) {
                             l.add(pointForm("start", shape.start));
                             l.add(pointForm("end", shape.end));
-                        } else if constexpr (std::is_same_v<T, geometry::RoundBox2d>) {
+                        } else if constexpr (std::is_same_v<T, geo::RoundBox2d>) {
                             l.add(pointForm("start", shape.box.start));
                             l.add(pointForm("end", shape.box.end));
                             optNumber(l, "radius", shape.radius);
-                        } else if constexpr (std::is_same_v<T, geometry::Bezier2d>) {
+                        } else if constexpr (std::is_same_v<T, geo::Bezier2d>) {
                             l.add(points({shape.start, shape.control1, shape.control2, shape.end}));
                         } else {
                             l.add(pointForm("center", shape.center));
                             optNumber(l, "major_radius", shape.radii.x());
                             optNumber(l, "minor_radius", shape.radii.y());
                             optAngle(l, "rotation_angle", shape.rotation);
-                            if constexpr (std::is_same_v<T, geometry::EllipseArc2d>) {
+                            if constexpr (std::is_same_v<T, geo::EllipseArc2d>) {
                                 optAngle(l, "start_angle", shape.start);
                                 optAngle(l, "end_angle", shape.end());
                             }

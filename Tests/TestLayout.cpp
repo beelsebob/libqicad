@@ -547,7 +547,7 @@ TEST_CASE("layout: a new item is laid out like its siblings") {
     const auto via = std::ranges::find_if(board->items(), [](const kicad::board::Item& item) { return kicad::holdsAlternative<kicad::board::ViaItem>(item); });
     REQUIRE(via != board->items().end());
     auto copy = kicad::get<kicad::board::ViaItem>(*via);
-    copy.setPosition(kicad::geometry::RigidTransform({42.0, 43.0}));
+    copy.setPosition(kicad::geo::RigidTransform({42.0, 43.0}));
     copy.uuid() = kicad::Uuid("0b6b1f9a-9999-4c1e-8b7a-000000000001");
     const auto position = static_cast<std::size_t>(via - board->items().begin()) + 1;
     REQUIRE_OK(board->transaction("Edit", [&](auto& m) { return m.insertItem(position, copy).transform([](auto) {}); }));
@@ -571,7 +571,7 @@ TEST_CASE("layout: a new item of a new kind is readable and takes the file's ind
     writeFile(path, text);
     auto board = kicad::Board::read(path);
     REQUIRE_OK(board);
-    kicad::board::ViaItem via(kicad::geometry::RigidTransform({10.0, 0.0}));
+    kicad::board::ViaItem via(kicad::geo::RigidTransform({10.0, 0.0}));
     via.size = 0.3;
     via.drill = 0.1;
     via.layers = kicad::board::ViaLayers{"F.Cu", "B.Cu"};

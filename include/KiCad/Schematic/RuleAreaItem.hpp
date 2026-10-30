@@ -21,9 +21,9 @@ namespace kicad::schematic {
         CustomProperties customProperties;
 
         /// The boundary's bounding box (see Graphic::boundingBox()).
-        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::Box2d> boundingBox(const Environment& environment) const override;
         /// The bounding box, unturned.
-        [[nodiscard]] Result<geometry::OrientedBox2d> orientedBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::OrientedBox2d> orientedBoundingBox(const Environment& environment) const override;
         [[nodiscard]] bool hitTest(const Environment& environment, const Point3d& point) const override;
 
         friend bool operator==(const RuleAreaItem&, const RuleAreaItem&) = default;

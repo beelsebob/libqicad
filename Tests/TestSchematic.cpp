@@ -137,7 +137,7 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     REQUIRE(bodies.size() == 2U);
     CHECK((kicad::schematic::bodyUnitAndStyle(library, bodies[0]) == std::pair<std::int64_t, std::int64_t>{0, 1}));
     CHECK((kicad::schematic::bodyUnitAndStyle(library, bodies[1]) == std::pair<std::int64_t, std::int64_t>{1, 1}));
-    CHECK(kicad::holdsAlternative<kicad::geometry::Box2d>(all_of<kicad::schematic::ShapeItem>(bodies[0].items).at(0).shape));
+    CHECK(kicad::holdsAlternative<kicad::geo::Box2d>(all_of<kicad::schematic::ShapeItem>(bodies[0].items).at(0).shape));
     const auto pins = all_of<kicad::schematic::LibraryPin>(bodies[1].items);
     REQUIRE(pins.size() == 2U);
     CHECK(pins[0].type == kicad::schematic::PinElectricalType::Passive);
@@ -166,9 +166,9 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     CHECK(graphics[0].endShape->style == kicad::LineEndingStyle::Arrow);
     CHECK_EQ(*graphics[0].endShape->width, 0.5);
     CHECK(graphics[1].fill->type == kicad::schematic::FillType::Color);
-    CHECK(kicad::holdsAlternative<kicad::geometry::Bezier2d>(graphics[3].shape));
-    REQUIRE(kicad::holdsAlternative<kicad::geometry::EllipseArc2d>(graphics[4].shape));
-    CHECK_EQ(kicad::get<kicad::geometry::EllipseArc2d>(graphics[4].shape).end(), kicad::Angled::degrees(90.0));
+    CHECK(kicad::holdsAlternative<kicad::geo::Bezier2d>(graphics[3].shape));
+    REQUIRE(kicad::holdsAlternative<kicad::geo::EllipseArc2d>(graphics[4].shape));
+    CHECK_EQ(kicad::get<kicad::geo::EllipseArc2d>(graphics[4].shape).end(), kicad::Angled::degrees(90.0));
 
     const auto texts = all_of<kicad::schematic::TextItem>(s.items());
     REQUIRE(texts.size() == 5U);
@@ -196,8 +196,8 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     CHECK_EQ(*img.scale, 1.5);
     CHECK_EQ(img.data.size(), 2U);
     const auto area = all_of<kicad::schematic::RuleAreaItem>(s.items()).at(0);
-    REQUIRE(kicad::holdsAlternative<kicad::geometry::BRep2d>(area.boundary.shape));
-    CHECK_EQ(kicad::get<kicad::geometry::BRep2d>(area.boundary.shape).loops.at(0).edges.size(), 2U);  // three points
+    REQUIRE(kicad::holdsAlternative<kicad::geo::BRep2d>(area.boundary.shape));
+    CHECK_EQ(kicad::get<kicad::geo::BRep2d>(area.boundary.shape).loops.at(0).edges.size(), 2U);  // three points
     CHECK_EQ(*area.inBom, true);
 
     const auto symbol = all_of<kicad::schematic::SymbolInstanceItem>(s.items()).at(0);
@@ -396,7 +396,7 @@ TEST_CASE("schematic: defined upgrades are applied on read") {
     CHECK(pin.type == kicad::schematic::PinElectricalType::NoConnect);
     CHECK_EQ(pin.name->text.text, std::string(""));
     const auto box = all_of<kicad::schematic::TextBoxItem>(s->items()).at(0);
-    CHECK((box.position() == kicad::geometry::RigidTransform{{1, 2}, kicad::Angled::degrees(0.0)}));
+    CHECK((box.position() == kicad::geo::RigidTransform{{1, 2}, kicad::Angled::degrees(0.0)}));
     CHECK((box.size == kicad::Vector2d{10, 5}));
 
     // The first format's sheet fields are the sheet name and file.
@@ -629,7 +629,7 @@ TEST_CASE("schematic: legacy symbol_instances move into each symbol") {
     REQUIRE(footprint != nullptr);
     CHECK_EQ(footprint->text.text, std::string("R_0603"));
     CHECK_EQ(*footprint->hide, true);
-    CHECK((footprint->position == kicad::geometry::RigidTransform{{10, 20}, kicad::Angled::degrees(0.0)}));
+    CHECK((footprint->position == kicad::geo::RigidTransform{{10, 20}, kicad::Angled::degrees(0.0)}));
     // The entry for a symbol in another file of the hierarchy stays at the root.
     REQUIRE(!s._legacy().symbolInstances().empty() && s._legacy().symbolInstances().size() == 1U);
     CHECK_EQ(*s._legacy().symbolInstances().at(0).reference, std::string("R8"));
@@ -774,7 +774,7 @@ TEST_CASE("schematic: specification clarifications") {
     // A legacy text box has no rotation: its text angle becomes 0.
     const auto box = kicad::Schematic::parse(sch("(text_box \"T\" (at 5 5 90) (start 1 2) (end 11 7) " + U + ")", "20220101"));
     REQUIRE_OK(box);
-    CHECK((all_of<kicad::schematic::TextBoxItem>(box->items()).at(0).position() == kicad::geometry::RigidTransform{{1, 2}, kicad::Angled::degrees(0.0)}));
+    CHECK((all_of<kicad::schematic::TextBoxItem>(box->items()).at(0).position() == kicad::geo::RigidTransform{{1, 2}, kicad::Angled::degrees(0.0)}));
 
     // Embedded-file data is delimited by | atoms, joined to the chunks or not.
     const auto joined = kicad::Schematic::parse(sch("(embedded_files (file (name \"m\") (type model) (data |AAAA BBBB|) (checksum \"C\")))"));
@@ -846,13 +846,13 @@ TEST_CASE("schematic: building a schematic from code") {
     kicad::schematic::TextItem label;
     label.kind = kicad::schematic::TextKind::HierarchicalLabel;
     label.text.text = "OUT";
-    label.setPosition(kicad::geometry::RigidTransform{{10, 0}, kicad::Angled::degrees(180.0)});
+    label.setPosition(kicad::geo::RigidTransform{{10, 0}, kicad::Angled::degrees(180.0)});
     label.shape = kicad::schematic::LabelShape::Output;
     label.uuid() = kicad::newUuid();
     REQUIRE_OK(s.transaction("Edit", [&](auto& m) { m.addItem(label); }));
     kicad::schematic::SymbolInstanceItem sym;
     sym.libraryId = "Device:R";
-    sym.setPosition(kicad::geometry::RigidTransform{{5, 5}, kicad::Angled::degrees(0.0)});
+    sym.setPosition(kicad::geo::RigidTransform{{5, 5}, kicad::Angled::degrees(0.0)});
     sym.unit = 1;
     sym.bodyStyle = 0;
     sym.excludeFromSimulation = false;
@@ -865,7 +865,7 @@ TEST_CASE("schematic: building a schematic from code") {
     kicad::schematic::Property reference;
     reference.name = "Reference";
     reference.text.text = "R1";
-    reference.position = kicad::geometry::RigidTransform{{5, 4}, kicad::Angled::degrees(0.0)};
+    reference.position = kicad::geo::RigidTransform{{5, 4}, kicad::Angled::degrees(0.0)};
     sym.properties.push_back(reference);
     sym.pins.push_back(kicad::schematic::SymbolInstancePin{"1", kicad::newUuid(), std::nullopt});
     REQUIRE_OK(s.transaction("Edit", [&](auto& m) { m.addItem(sym); }));
@@ -1156,7 +1156,7 @@ TEST_CASE("schematic: placeSymbol caches the definition and places its pins") {
     definition.setLibraryId("Device:R");
 
     kicad::Schematic sheet;
-    const kicad::geometry::RigidTransform at{kicad::Point2d{100.0, 50.0}};
+    const kicad::geo::RigidTransform at{kicad::Point2d{100.0, 50.0}};
     kicad::schematic::SymbolInstanceItem placed;
     REQUIRE_OK(sheet.transaction("Place", [&](auto& m) { placed = m.placeSymbol(definition, at, "R1"); }));
     REQUIRE_OK(sheet.transaction("Place", [&](auto& m) { m.placeSymbol(definition, at, "R2", 1); }));

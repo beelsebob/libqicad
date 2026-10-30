@@ -48,7 +48,7 @@ namespace kicad::worksheet {
         /// are widened by half their line width (the setup's when absent),
         /// polygons by half theirs.  A bitmap is centred on its position and
         /// sized as for board::Image::boundingBox(), whose errors it reports.
-        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Setup& setup, const Vector2d& page) const;
+        [[nodiscard]] Result<geo::Box2d> boundingBox(const Setup& setup, const Vector2d& page) const;
 
         friend bool operator==(const GeometryItem&, const GeometryItem&) = default;
     };

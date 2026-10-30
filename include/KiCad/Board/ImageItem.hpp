@@ -17,7 +17,7 @@ namespace kicad::board {
     /// keep the displayed size (see the specification's PPI correction).
     struct ImageItem : PlacedItem {
     public:
-        explicit ImageItem(const geometry::RigidTransform& position = {}, const std::string& layer = {})
+        explicit ImageItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
         {}
 
@@ -38,7 +38,7 @@ namespace kicad::board {
         /// Fails with ErrorCode::InvalidValue when the data is not base64 or no
         /// available decoder (PNG, BMP, and JPEG when built with libjpeg) can
         /// read its header.
-        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 

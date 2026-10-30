@@ -71,8 +71,8 @@ namespace kicad {
         /// line's start on the baseline at the origin and y up.
         struct LaidOutLine {
             double width = 0.0;
-            std::vector<geometry::Polygon2d> contours;
-            std::vector<geometry::BRep2d::Loop> loops;
+            std::vector<geo::Polygon2d> contours;
+            std::vector<geo::BRep2d::Loop> loops;
         };
 
         /// `text`, split at `\n` (with a `\r` before it dropped), laid out in
@@ -89,12 +89,12 @@ namespace kicad {
 
         /// `loop` run the other way round: its edges in reverse order, each
         /// reversed.  Only lines and Béziers are expected.
-        void reverseLoop(geometry::BRep2d::Loop& loop) {
+        void reverseLoop(geo::BRep2d::Loop& loop) {
             std::ranges::reverse(loop.edges);
             for (auto& edge : loop.edges) {
-                if (auto* line = std::get_if<geometry::Line2d>(&edge)) {
+                if (auto* line = std::get_if<geo::Line2d>(&edge)) {
                     std::swap(line->start, line->end);
-                } else if (auto* curve = std::get_if<geometry::Bezier2d>(&edge)) {
+                } else if (auto* curve = std::get_if<geo::Bezier2d>(&edge)) {
                     std::swap(curve->start, curve->end);
                     std::swap(curve->control1, curve->control2);
                 }
@@ -359,17 +359,17 @@ namespace kicad {
         /// stray from it by at most `tolerance` (all in font units).
         struct Flattener {
             double tolerance = 0.0;
-            geometry::Vector<2, double> offset;
-            std::vector<geometry::Polygon2d>* contours = nullptr;
-            geometry::Vector<2, double> current;
+            geo::Vector<2, double> offset;
+            std::vector<geo::Polygon2d>* contours = nullptr;
+            geo::Vector<2, double> current;
 
             static Flattener& from(void* user) { return *static_cast<Flattener*>(user); }
 
-            geometry::Vector<2, double> point(const FT_Vector* v) const {
+            geo::Vector<2, double> point(const FT_Vector* v) const {
                 return {static_cast<double>(v->x) + offset.x(), static_cast<double>(v->y) + offset.y()};
             }
 
-            void add(const geometry::Vector<2, double>& p) {
+            void add(const geo::Vector<2, double>& p) {
                 contours->back().points.push_back(p);
                 current = p;
             }
@@ -391,11 +391,11 @@ namespace kicad {
             void flatten(At at, Velocity velocity, Acceleration acceleration) {
                 // No curve is cut into more than this many steps.
                 constexpr double shortest = 1.0 / 1024.0;
-                const auto across = [](const geometry::Vector<2, double>& direction, const geometry::Vector<2, double>& v) {
+                const auto across = [](const geo::Vector<2, double>& direction, const geo::Vector<2, double>& v) {
                     return std::abs(direction.x() * v.y() - direction.y() * v.x());
                 };
                 double t = 0.0;
-                geometry::Vector<2, double> start = at(0.0);
+                geo::Vector<2, double> start = at(0.0);
                 while (t < 1.0) {
                     const auto tangent = velocity(t);
                     const double speed = tangent.magnitude();
@@ -470,8 +470,8 @@ namespace kicad {
         /// `origin`, to `contours`, in font units with y up.  Each contour's
         /// points turn as TrueType's outer contours do (clockwise with y up)
         /// when it is filled, and the other way when it is a hole.
-        Result<void> appendOutline(FT_Face face, FT_UInt glyph, const geometry::Vector<2, double>& origin, double tolerance,
-                                   std::vector<geometry::Polygon2d>& contours) {
+        Result<void> appendOutline(FT_Face face, FT_UInt glyph, const geo::Vector<2, double>& origin, double tolerance,
+                                   std::vector<geo::Polygon2d>& contours) {
             if (FT_Load_Glyph(face, glyph, FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) != 0 || face->glyph->format != FT_GLYPH_FORMAT_OUTLINE) {
                 return failure(ErrorCode::RenderingFailed, "glyph " + std::to_string(glyph) + " has no outline");
             }
@@ -493,7 +493,7 @@ namespace kicad {
                     std::ranges::reverse(points);
                 }
             }
-            std::erase_if(contours, [&](const geometry::Polygon2d& contour) { return contour.points.size() < 3; });
+            std::erase_if(contours, [&](const geo::Polygon2d& contour) { return contour.points.size() < 3; });
             return {};
         }
 
@@ -501,13 +501,13 @@ namespace kicad {
         /// walks them, each quadratic curve raised to the cubic it is (all in
         /// font units).
         struct Tracer {
-            geometry::Vector<2, double> offset;
-            std::vector<geometry::BRep2d::Loop>* loops = nullptr;
-            geometry::Vector<2, double> current;
+            geo::Vector<2, double> offset;
+            std::vector<geo::BRep2d::Loop>* loops = nullptr;
+            geo::Vector<2, double> current;
 
             static Tracer& from(void* user) { return *static_cast<Tracer*>(user); }
 
-            geometry::Vector<2, double> point(const FT_Vector* v) const {
+            geo::Vector<2, double> point(const FT_Vector* v) const {
                 return {static_cast<double>(v->x) + offset.x(), static_cast<double>(v->y) + offset.y()};
             }
 
@@ -524,7 +524,7 @@ namespace kicad {
                 // The walk closes each contour with a line, of no length when
                 // it already ends where it started.
                 if (p != self.current) {
-                    self.loops->back().edges.emplace_back(geometry::Line2d{self.current, p});
+                    self.loops->back().edges.emplace_back(geo::Line2d{self.current, p});
                     self.current = p;
                 }
                 return 0;
@@ -535,7 +535,7 @@ namespace kicad {
                 const auto p1 = self.point(control);
                 const auto p2 = self.point(to);
                 const auto& p0 = self.current;
-                self.loops->back().edges.emplace_back(geometry::Bezier2d{p0, p0 + (p1 - p0) * (2.0 / 3.0), p2 + (p1 - p2) * (2.0 / 3.0), p2});
+                self.loops->back().edges.emplace_back(geo::Bezier2d{p0, p0 + (p1 - p0) * (2.0 / 3.0), p2 + (p1 - p2) * (2.0 / 3.0), p2});
                 self.current = p2;
                 return 0;
             }
@@ -543,7 +543,7 @@ namespace kicad {
             static int cubicTo(const FT_Vector* control1, const FT_Vector* control2, const FT_Vector* to, void* user) {
                 auto& self = from(user);
                 const auto p3 = self.point(to);
-                self.loops->back().edges.emplace_back(geometry::Bezier2d{self.current, self.point(control1), self.point(control2), p3});
+                self.loops->back().edges.emplace_back(geo::Bezier2d{self.current, self.point(control1), self.point(control2), p3});
                 self.current = p3;
                 return 0;
             }
@@ -552,7 +552,7 @@ namespace kicad {
         /// Appends the outline of glyph `glyph` of `face`, its origin at
         /// `origin`, to `loops`, as appendOutline appends it to contours but
         /// with its curves kept.
-        Result<void> appendLoops(FT_Face face, FT_UInt glyph, const geometry::Vector<2, double>& origin, std::vector<geometry::BRep2d::Loop>& loops) {
+        Result<void> appendLoops(FT_Face face, FT_UInt glyph, const geo::Vector<2, double>& origin, std::vector<geo::BRep2d::Loop>& loops) {
             if (FT_Load_Glyph(face, glyph, FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) != 0 || face->glyph->format != FT_GLYPH_FORMAT_OUTLINE) {
                 return failure(ErrorCode::RenderingFailed, "glyph " + std::to_string(glyph) + " has no outline");
             }
@@ -568,7 +568,7 @@ namespace kicad {
                     reverseLoop(loops[i]);
                 }
             }
-            std::erase_if(loops, [](const geometry::BRep2d::Loop& loop) { return loop.edges.empty(); });
+            std::erase_if(loops, [](const geo::BRep2d::Loop& loop) { return loop.edges.empty(); });
             return {};
         }
 
@@ -623,7 +623,7 @@ namespace kicad {
                                        detail::quotedName(faceName) + " has no glyph for " + describeCodePoint(codePointAt(line, glyphs[i].cluster)));
                     }
                     if (outlines.kind != Outlines::Kind::None) {
-                        const geometry::Vector<2, double> origin{
+                        const geo::Vector<2, double> origin{
                             static_cast<double>(advance + positions[i].x_offset) / 64.0, static_cast<double>(positions[i].y_offset) / 64.0};
                         const auto added = outlines.kind == Outlines::Kind::Curves ? appendLoops(face.get(), glyphs[i].codepoint, origin, laidOut.loops)
                                                                                    : appendOutline(face.get(), glyphs[i].codepoint, origin,
@@ -747,7 +747,7 @@ namespace kicad {
             }
             Matrix3x3d matrix = Matrix3x3d::identity();
             if (justify.mirror) {
-                matrix = geometry::scaleMatrix(Vector2d{-1.0, 1.0});
+                matrix = geo::scaleMatrix(Vector2d{-1.0, 1.0});
             }
             return {{left, top}, matrix};
         }
@@ -774,8 +774,8 @@ namespace kicad {
             }
             const double baseline = (laidOut.layout.ascender + laidOut.pitch * static_cast<double>(index)) * laidOut.scaleY;
             // Font units have y up; the text's frame has it down.
-            const Matrix3x3d matrix = frame.matrix * geometry::translationMatrix(frame.topLeft + Vector2d{indent, baseline}) *
-                                      geometry::scaleMatrix(Vector2d{laidOut.scaleX, -laidOut.scaleY});
+            const Matrix3x3d matrix = frame.matrix * geo::translationMatrix(frame.topLeft + Vector2d{indent, baseline}) *
+                                      geo::scaleMatrix(Vector2d{laidOut.scaleX, -laidOut.scaleY});
             // Outer contours turn clockwise with y up; keep them turning
             // clockwise as displayed (a positive signedArea) once placed.
             return {matrix, matrix.determinant() > 0.0};
@@ -791,22 +791,22 @@ namespace kicad {
         return layout->size();
     }
 
-    Result<geometry::OrientedBox2d> Text::measure(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
+    Result<geo::OrientedBox2d> Text::measure(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
         const auto size = font.measureText(text, fontPaths, useSystemFonts);
         if (!size) {
             return std::unexpected(size.error());
         }
         const Frame frame = frameOf(*this, *size);
-        const geometry::Box2d box{frame.topLeft, frame.topLeft + *size};
+        const geo::Box2d box{frame.topLeft, frame.topLeft + *size};
         return box.transformed(frame.matrix);
     }
 
-    Result<std::vector<geometry::Polygon2d>> Text::polygons(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
+    Result<std::vector<geo::Polygon2d>> Text::polygons(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
         const auto laidOut = layOutInFont(font, text, fontPaths, useSystemFonts, {Outlines::Kind::Polygons, polygonTolerance});
         if (!laidOut) {
             return std::unexpected(laidOut.error());
         }
-        std::vector<geometry::Polygon2d> out;
+        std::vector<geo::Polygon2d> out;
         for (std::size_t i = 0; i < laidOut->layout.lines.size(); ++i) {
             const auto [matrix, reverse] = placeLine(*this, *laidOut, i);
             for (const auto& contour : laidOut->layout.lines[i].contours) {
@@ -819,18 +819,18 @@ namespace kicad {
         return out;
     }
 
-    Result<geometry::BRep2d> Text::brep(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
+    Result<geo::BRep2d> Text::brep(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
         const auto laidOut = layOutInFont(font, text, fontPaths, useSystemFonts, {Outlines::Kind::Curves, 0.0});
         if (!laidOut) {
             return std::unexpected(laidOut.error());
         }
-        geometry::BRep2d out;
+        geo::BRep2d out;
         for (std::size_t i = 0; i < laidOut->layout.lines.size(); ++i) {
             const auto [matrix, reverse] = placeLine(*this, *laidOut, i);
             for (const auto& loop : laidOut->layout.lines[i].loops) {
                 auto& placed = out.loops.emplace_back(loop);
                 for (auto& edge : placed.edges) {
-                    edge = std::visit([&](const auto& e) -> geometry::BRep2d::Edge { return e.transformed(matrix); }, edge);
+                    edge = std::visit([&](const auto& e) -> geo::BRep2d::Edge { return e.transformed(matrix); }, edge);
                 }
                 if (reverse) {
                     reverseLoop(placed);

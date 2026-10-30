@@ -19,7 +19,7 @@
 
 #include "KiCad/Geometry/Angle.hpp"
 
-namespace kicad::geometry {
+namespace kicad::geo {
 
     /// An `N`-dimensional vector whose elements are stored as `T`.
     ///
@@ -440,41 +440,41 @@ namespace kicad::geometry {
     using Color4u16 = Vector<4, std::uint16_t>;
     using Color4f = Vector<4, float>;
 
-}  // namespace kicad::geometry
+}  // namespace kicad::geo
 
 namespace kicad {
 
-    using geometry::to_string;
-    using geometry::Vector;
+    using geo::to_string;
+    using geo::Vector;
 
-    using geometry::Vector2d;
-    using geometry::Vector2f;
-    using geometry::Vector3d;
-    using geometry::Vector3f;
-    using geometry::Vector4d;
-    using geometry::Vector4f;
+    using geo::Vector2d;
+    using geo::Vector2f;
+    using geo::Vector3d;
+    using geo::Vector3f;
+    using geo::Vector4d;
+    using geo::Vector4f;
 
-    using geometry::Point2d;
-    using geometry::Point2f;
-    using geometry::Point3d;
-    using geometry::Point3f;
-    using geometry::Point4d;
-    using geometry::Point4f;
+    using geo::Point2d;
+    using geo::Point2f;
+    using geo::Point3d;
+    using geo::Point3f;
+    using geo::Point4d;
+    using geo::Point4f;
 
-    using geometry::Color3f;
-    using geometry::Color3u16;
-    using geometry::Color3u8;
-    using geometry::Color4f;
-    using geometry::Color4u16;
-    using geometry::Color4u8;
+    using geo::Color3f;
+    using geo::Color3u16;
+    using geo::Color3u8;
+    using geo::Color4f;
+    using geo::Color4u16;
+    using geo::Color4u8;
 
 }  // namespace kicad
 
 /// Vectors hash by their elements, so they can key unordered containers.
 template <std::size_t N, class T>
     requires(N >= 1 && std::is_arithmetic_v<T>)
-struct std::hash<kicad::geometry::Vector<N, T>> {
-    [[nodiscard]] std::size_t operator()(const kicad::geometry::Vector<N, T>& v) const noexcept {
+struct std::hash<kicad::geo::Vector<N, T>> {
+    [[nodiscard]] std::size_t operator()(const kicad::geo::Vector<N, T>& v) const noexcept {
         std::size_t seed = N;
         for (std::size_t i = 0; i < N; ++i) {
             seed ^= std::hash<T>{}(v[i]) + static_cast<std::size_t>(0x9e3779b97f4a7c15ULL) + (seed << 6) + (seed >> 2);

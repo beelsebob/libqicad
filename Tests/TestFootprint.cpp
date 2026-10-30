@@ -125,10 +125,10 @@ TEST_CASE("footprint: full fixture parses with typed values") {
 
     const auto graphics = all_of<kicad::board::ShapeItem>(footprint.items());
     REQUIRE(graphics.size() == 6U);
-    CHECK_EQ(kicad::get<kicad::geometry::RoundBox2d>(graphics[1].shape).radius, 0.1);
+    CHECK_EQ(kicad::get<kicad::geo::RoundBox2d>(graphics[1].shape).radius, 0.1);
     CHECK(graphics[2].fill->type == kicad::board::FillType::Solid);
-    CHECK_EQ(kicad::detail::arcPoints(kicad::get<kicad::geometry::Arc2d>(graphics[3].shape)).mid.y(), -1.45);
-    CHECK(kicad::holdsAlternative<kicad::geometry::Bezier2d>(graphics[5].shape));
+    CHECK_EQ(kicad::detail::arcPoints(kicad::get<kicad::geo::Arc2d>(graphics[3].shape)).mid.y(), -1.45);
+    CHECK(kicad::holdsAlternative<kicad::geo::Bezier2d>(graphics[5].shape));
 
     const auto pads = all_of<kicad::board::PadItem>(footprint.items());
     REQUIRE(pads.size() == 4U);
@@ -296,7 +296,7 @@ TEST_CASE("footprint: legacy forms are converted") {
     CHECK_EQ(*graphics[0].stroke->width, 0.12);
     CHECK(*graphics[0].stroke->type == kicad::StrokeType::Solid);
     // Legacy arc: centre (0 0), start (1 0), 90 degrees.
-    const auto arc = kicad::detail::arcPoints(kicad::get<kicad::geometry::Arc2d>(graphics[1].shape));
+    const auto arc = kicad::detail::arcPoints(kicad::get<kicad::geo::Arc2d>(graphics[1].shape));
     CHECK((arc.start == kicad::Point2d{1, 0}));
     CHECK((arc.end == kicad::Point2d{0, 1}));
     CHECK_EQ(arc.mid.x(), 0.707107);
@@ -456,7 +456,7 @@ TEST_CASE("footprint: cached fills map arc records too") {
                                                         "20250101"));
     REQUIRE_OK(file);
     const auto zone = all_of<kicad::board::ZoneItem>(file->items()).at(0);
-    const auto& arc = kicad::get<kicad::geometry::Arc2d>(zone.filledPolygons.at(0).shape.loops.at(0).edges.at(0));
+    const auto& arc = kicad::get<kicad::geo::Arc2d>(zone.filledPolygons.at(0).shape.loops.at(0).edges.at(0));
     CHECK(((arc.startPoint() - kicad::Point2d{0, -1}).magnitude() < 1e-9));
     CHECK(((arc.midPoint() - kicad::Point2d{1, 0}).magnitude() < 1e-9));
     CHECK(((arc.endPoint() - kicad::Point2d{0, 1}).magnitude() < 1e-9));
@@ -586,7 +586,7 @@ TEST_CASE("footprint: versions") {
         (fp_arc (start 0 0) (end 1 0) (angle 90) (layer F.SilkS) (width 0.1))))");
     REQUIRE_OK(old);
     CHECK(
-        (kicad::detail::arcPoints(kicad::get<kicad::geometry::Arc2d>(all_of<kicad::board::ShapeItem>(old->items()).at(0).shape)).end == kicad::Point2d{0, 1}));
+        (kicad::detail::arcPoints(kicad::get<kicad::geo::Arc2d>(all_of<kicad::board::ShapeItem>(old->items()).at(0).shape)).end == kicad::Point2d{0, 1}));
 
     // The transform milestone is read, but writing it is a downgrade.
     const auto newer =

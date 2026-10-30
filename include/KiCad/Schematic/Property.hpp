@@ -18,7 +18,7 @@ namespace kicad::schematic {
         bool isPrivate = false;
         std::string name;
         /// `(at X Y ANGLE)`: required, with an angle.
-        geometry::RigidTransform position;
+        geo::RigidTransform position;
         kicad::Text text;
         /// Members of `(effects ...)` other than the typed ones.
         Extra effectsExtra;

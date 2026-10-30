@@ -77,15 +77,15 @@ namespace kicad {
             /// This reflection as seen from `frame`'s own coordinates: reflecting
             /// a frame's contents by it reflects them on the board by this one,
             /// with the frame left where it is.
-            [[nodiscard]] Flip inFrame(const geometry::RigidTransform& frame) const {
-                const Vector2d direction = transformPoint(geometry::rotationMatrix(-frame.angle), axis.direction);
+            [[nodiscard]] Flip inFrame(const geo::RigidTransform& frame) const {
+                const Vector2d direction = transformPoint(geo::rotationMatrix(-frame.angle), axis.direction);
                 return across(Axis{transformPoint(frame.inverseMatrix(), axis.point), direction});
             }
 
             /// As inFrame(), for a frame whose origin moves to its reflection
             /// (with its angle kept): the reflection of directions alone.
-            [[nodiscard]] Flip directionsInFrame(const geometry::RigidTransform& frame) const {
-                return across(Axis{Point2d{}, transformPoint(geometry::rotationMatrix(-frame.angle), axis.direction)});
+            [[nodiscard]] Flip directionsInFrame(const geo::RigidTransform& frame) const {
+                return across(Axis{Point2d{}, transformPoint(geo::rotationMatrix(-frame.angle), axis.direction)});
             }
 
             [[nodiscard]] Point2d point(const Point2d& p) const { return transformPoint(matrix, p); }
@@ -153,14 +153,14 @@ namespace kicad {
 
             /// A frame reflected, with its own y axis reversed: its contents are
             /// then mirrored across their own x axis.
-            [[nodiscard]] geometry::RigidTransform reflected(geometry::RigidTransform position) const {
+            [[nodiscard]] geo::RigidTransform reflected(geo::RigidTransform position) const {
                 position.position = point(position.position);
                 position.angle = angle(position.angle);
                 return position;
             }
 
             /// A frame whose origin is reflected, and which keeps its angle.
-            [[nodiscard]] geometry::RigidTransform moved(geometry::RigidTransform position) const {
+            [[nodiscard]] geo::RigidTransform moved(geo::RigidTransform position) const {
                 position.position = point(position.position);
                 return position;
             }
@@ -193,23 +193,23 @@ namespace kicad {
         }
 
         /// `arc` reflected: its center moves and it sweeps the other way.
-        geometry::Arc2d flipped(const geometry::Arc2d& arc, const Flip& flip) {
+        geo::Arc2d flipped(const geo::Arc2d& arc, const Flip& flip) {
             return {flip.point(arc.center), arc.radius, flip.angle(arc.start), Angled::degrees(-arc.sweep.degrees())};
         }
 
         /// Reflecting an ellipse's frame reverses its parameter, so the arc
         /// from s to e becomes the arc from -e to -s.
-        geometry::EllipseArc2d flipped(const geometry::EllipseArc2d& arc, const Flip& flip) {
+        geo::EllipseArc2d flipped(const geo::EllipseArc2d& arc, const Flip& flip) {
             return {flip.point(arc.center), arc.radii, flip.angle(arc.rotation), Angled::degrees(-arc.end().degrees()), arc.sweep};
         }
 
-        void flipShape(geometry::BRep2d& shape, const Flip& flip) {
+        void flipShape(geo::BRep2d& shape, const Flip& flip) {
             for (auto& loop : shape.loops) {
                 for (auto& edge : loop.edges) {
                     kicad::visit(
                         [&](auto& e) {
                             using E = std::decay_t<decltype(e)>;
-                            if constexpr (std::is_same_v<E, geometry::Arc2d> || std::is_same_v<E, geometry::EllipseArc2d>) {
+                            if constexpr (std::is_same_v<E, geo::Arc2d> || std::is_same_v<E, geo::EllipseArc2d>) {
                                 e = flipped(e, flip);
                             } else {
                                 e = e.transformed(flip.matrix);
@@ -225,26 +225,26 @@ namespace kicad {
             const Flip flip = board.inFrame(g.position());
             // A square-cornered rectangle stays axis-aligned only across a
             // horizontal or vertical axis; across any other it becomes a polygon.
-            if (const auto* round = kicad::getIf<geometry::RoundBox2d>(&g.shape); round && flip.oblique && round->radius == 0.0) {
+            if (const auto* round = kicad::getIf<geo::RoundBox2d>(&g.shape); round && flip.oblique && round->radius == 0.0) {
                 g.shape = round->box;
             }
-            if (const auto* box = kicad::getIf<geometry::Box2d>(&g.shape); box && flip.oblique) {
-                g.shape = geometry::BRep2d{{detail::pathLoop(corners(box->start, box->end))}};
+            if (const auto* box = kicad::getIf<geo::Box2d>(&g.shape); box && flip.oblique) {
+                g.shape = geo::BRep2d{{detail::pathLoop(corners(box->start, box->end))}};
             }
             kicad::visit(
                 [&](auto& shape) {
                     using T = std::decay_t<decltype(shape)>;
-                    if constexpr (std::is_same_v<T, geometry::Line2d> || std::is_same_v<T, geometry::Box2d>) {
+                    if constexpr (std::is_same_v<T, geo::Line2d> || std::is_same_v<T, geo::Box2d>) {
                         shape = {flip.point(shape.start), flip.point(shape.end)};
-                    } else if constexpr (std::is_same_v<T, geometry::RoundBox2d>) {
+                    } else if constexpr (std::is_same_v<T, geo::RoundBox2d>) {
                         shape.box = {flip.point(shape.box.start), flip.point(shape.box.end)};
-                    } else if constexpr (std::is_same_v<T, geometry::Circle2d>) {
+                    } else if constexpr (std::is_same_v<T, geo::Circle2d>) {
                         shape.center = flip.point(shape.center);
-                    } else if constexpr (std::is_same_v<T, geometry::Arc2d> || std::is_same_v<T, geometry::EllipseArc2d>) {
+                    } else if constexpr (std::is_same_v<T, geo::Arc2d> || std::is_same_v<T, geo::EllipseArc2d>) {
                         shape = flipped(shape, flip);
-                    } else if constexpr (std::is_same_v<T, geometry::BRep2d>) {
+                    } else if constexpr (std::is_same_v<T, geo::BRep2d>) {
                         flipShape(shape, flip);
-                    } else if constexpr (std::is_same_v<T, geometry::Bezier2d>) {
+                    } else if constexpr (std::is_same_v<T, geo::Bezier2d>) {
                         shape = shape.transformed(flip.matrix);
                     } else {
                         shape.center = flip.point(shape.center);
@@ -460,25 +460,25 @@ namespace kicad {
         }
 
         /// The smallest box containing `a` and `b`.
-        geometry::Box2d unite(const geometry::Box2d& a, const geometry::Box2d& b) {
+        geo::Box2d unite(const geo::Box2d& a, const geo::Box2d& b) {
             return {
                 Point2d{std::min(a.min().x(), b.min().x()), std::min(a.min().y(), b.min().y())},
                 Point2d{std::max(a.max().x(), b.max().x()), std::max(a.max().y(), b.max().y())}};
         }
 
         /// The box around the parts of `item` this library can bound.
-        std::optional<geometry::Box2d> bounds(const board::Item& item, const Environment& environment) {
+        std::optional<geo::Box2d> bounds(const board::Item& item, const Environment& environment) {
             return kicad::visit(
-                [&](const auto& i) -> std::optional<geometry::Box2d> {
+                [&](const auto& i) -> std::optional<geo::Box2d> {
                     using T = std::remove_cvref_t<decltype(i)>;
                     if constexpr (std::derived_from<T, kicad::Item>) {
                         auto box = i.boundingBox(environment);
                         return box ? std::optional(*box) : std::nullopt;
                     } else if constexpr (std::is_same_v<T, board::DimensionItem>) {
-                        std::optional<geometry::Box2d> box;
+                        std::optional<geo::Box2d> box;
                         for (const auto& element : i.points) {
                             if (const auto* p = kicad::getIf<Point2d>(&element)) {
-                                box = box ? unite(*box, {*p, *p}) : geometry::Box2d{*p, *p};
+                                box = box ? unite(*box, {*p, *p}) : geo::Box2d{*p, *p};
                             }
                         }
                         return box;
@@ -491,8 +491,8 @@ namespace kicad {
 
     }  // namespace
 
-    const board::FootprintInstanceItem& Mutable<Board>::placeFootprint(const Footprint& footprint, geometry::RigidTransform position) {
-        board::FootprintInstanceItem placed(geometry::SimilarityTransform(position.position, position.angle, Point2d{1.0, 1.0}), "F.Cu");
+    const board::FootprintInstanceItem& Mutable<Board>::placeFootprint(const Footprint& footprint, geo::RigidTransform position) {
+        board::FootprintInstanceItem placed(geo::SimilarityTransform(position.position, position.angle, Point2d{1.0, 1.0}), "F.Cu");
         placed.footprint = footprint.content();
         placed.uuid() = newUuid();
         return kicad::get<board::FootprintInstanceItem>(element(&board::Content::items, addItem(std::move(placed))));
@@ -526,7 +526,7 @@ namespace kicad {
 
     void Mutable<Board>::flipItems(std::span<board::Item> items) {
         const Environment environment;
-        std::optional<geometry::Box2d> box;
+        std::optional<geo::Box2d> box;
         for (const auto& item : items) {
             if (const auto b = bounds(item, environment)) {
                 box = box ? unite(*box, *b) : *b;

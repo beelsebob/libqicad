@@ -12,7 +12,7 @@
 #include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Geometry/Vector.hpp"
 
-namespace kicad::geometry {
+namespace kicad::geo {
 
     /// The `N`-dimensional segment from `start` to `end`, its points' elements
     /// stored as `T`.
@@ -70,4 +70,4 @@ namespace kicad::geometry {
     using Line3f = Line<3, float>;
     using Line3d = Line<3, double>;
 
-}  // namespace kicad::geometry
+}  // namespace kicad::geo

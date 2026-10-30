@@ -40,7 +40,7 @@ namespace kicad {
     // HEIGHT)`) are Vector2d with the width in x and the height in y, and
     // colours (`(color R G B A)`) are Color4f: red, green and blue are integers
     // from 0 to 255 in the file, and alpha a decimal from 0 to 1 (see Geometry/Vector.hpp).
-    // Placements (`(at X Y [ANGLE])`) are geometry::RigidTransform (see
+    // Placements (`(at X Y [ANGLE])`) are geo::RigidTransform (see
     // Geometry/RigidTransform.hpp).
     // ---------------------------------------------------------------------------
 
@@ -169,7 +169,7 @@ namespace kicad {
         /// hangs below it and bottom-justified text sits above it, since y grows
         /// downward.  A mirrored justification reflects the box across the
         /// text's local y axis.
-        [[nodiscard]] Result<geometry::OrientedBox2d> measure(const std::vector<std::filesystem::path>& fontPaths = {}, bool useSystemFonts = true) const;
+        [[nodiscard]] Result<geo::OrientedBox2d> measure(const std::vector<std::filesystem::path>& fontPaths = {}, bool useSystemFonts = true) const;
 
         /// The outlines of `text`'s glyphs in its own frame: one polygon per
         /// contour, in no particular order.
@@ -184,11 +184,11 @@ namespace kicad {
         /// Curves are replaced by straight segments that stray from them by
         /// at most a thousandth of the font size (the larger of its height and
         /// width), with every vertex on the curve.  Filled contours turn
-        /// clockwise as displayed (a positive geometry::Polygon::signedArea())
+        /// clockwise as displayed (a positive geo::Polygon::signedArea())
         /// and holes the other way, whatever the mirroring; a contour may lie
         /// inside a hole, or overlap another glyph's.  Spaces, and empty text,
         /// give no polygons.
-        [[nodiscard]] Result<std::vector<geometry::Polygon2d>> polygons(const std::vector<std::filesystem::path>& fontPaths = {},
+        [[nodiscard]] Result<std::vector<geo::Polygon2d>> polygons(const std::vector<std::filesystem::path>& fontPaths = {},
                                                                         bool useSystemFonts = true) const;
 
         /// The outlines of `text`'s glyphs in its own frame, as one shape: a
@@ -198,12 +198,12 @@ namespace kicad {
         /// The curves are kept exactly: a font's quadratic curves become the
         /// cubic Béziers they are, its cubic ones are kept as they are, and
         /// its straight segments become lines.  Filled loops turn clockwise
-        /// as displayed (a positive geometry::BRep::Loop::signedArea()) and
+        /// as displayed (a positive geo::BRep::Loop::signedArea()) and
         /// holes the other way, whatever the mirroring; a loop may lie inside
         /// a hole, or overlap another glyph's, and loops that overlap are
         /// each counted in the shape's signedArea().  Spaces, and empty
         /// text, give a shape with no loops.
-        [[nodiscard]] Result<geometry::BRep2d> brep(const std::vector<std::filesystem::path>& fontPaths = {}, bool useSystemFonts = true) const;
+        [[nodiscard]] Result<geo::BRep2d> brep(const std::vector<std::filesystem::path>& fontPaths = {}, bool useSystemFonts = true) const;
 
         friend bool operator==(const Text&, const Text&) = default;
     };
@@ -328,7 +328,7 @@ namespace kicad {
 
     /// A segment drawn with a line width.
     struct Line {
-        geometry::Line2d line;
+        geo::Line2d line;
         std::optional<double> lineWidth;
 
         friend bool operator==(const Line&, const Line&) = default;
@@ -336,7 +336,7 @@ namespace kicad {
 
     /// An axis-aligned rectangle drawn with a line width.
     struct Rectangle {
-        geometry::Box2d box;
+        geo::Box2d box;
         std::optional<double> lineWidth;
 
         friend bool operator==(const Rectangle&, const Rectangle&) = default;
@@ -345,10 +345,10 @@ namespace kicad {
     /// Filled contours with an optional outline.  Each contour's points are
     /// relative to the placement's position, rotated about it by its angle.
     struct Polygon {
-        std::optional<geometry::RigidTransform> placement;
+        std::optional<geo::RigidTransform> placement;
         /// The outline width.
         std::optional<double> lineWidth;
-        std::vector<geometry::Polygon2d> contours;
+        std::vector<geo::Polygon2d> contours;
 
         friend bool operator==(const Polygon&, const Polygon&) = default;
     };

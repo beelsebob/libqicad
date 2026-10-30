@@ -11,7 +11,7 @@
 #include <numbers>
 #include <string>
 
-namespace kicad::geometry {
+namespace kicad::geo {
 
     /// The units an Angle may be held in.
     enum class AngleUnit {
@@ -205,15 +205,15 @@ namespace kicad::geometry {
     using Anglef = Angle<float>;
     using Angled = Angle<double>;
 
-}  // namespace kicad::geometry
+}  // namespace kicad::geo
 
 namespace kicad {
 
-    using geometry::Angle;
-    using geometry::AngleUnit;
-    using geometry::to_string;
+    using geo::Angle;
+    using geo::AngleUnit;
+    using geo::to_string;
 
-    using geometry::Angled;
-    using geometry::Anglef;
+    using geo::Angled;
+    using geo::Anglef;
 
 }  // namespace kicad

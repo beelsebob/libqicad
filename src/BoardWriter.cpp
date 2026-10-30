@@ -76,7 +76,7 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
-            void textAttributes(List& l, const geometry::RigidTransform& position, const board::TextAttributes& t) {
+            void textAttributes(List& l, const geo::RigidTransform& position, const board::TextAttributes& t) {
                 l.add(placement(position));
                 optString(l, "layer", t.layer);
                 optBool(l, "hide", t.text.hidden);
@@ -94,31 +94,31 @@ namespace kicad::detail::pcb {
                 kicad::visit(
                     [&](const auto& shape) {
                         using T = std::decay_t<decltype(shape)>;
-                        if constexpr (std::is_same_v<T, geometry::Line2d> || std::is_same_v<T, geometry::Box2d>) {
+                        if constexpr (std::is_same_v<T, geo::Line2d> || std::is_same_v<T, geo::Box2d>) {
                             l.add(pointForm("start", shape.start));
                             l.add(pointForm("end", shape.end));
-                        } else if constexpr (std::is_same_v<T, geometry::RoundBox2d>) {
+                        } else if constexpr (std::is_same_v<T, geo::RoundBox2d>) {
                             l.add(pointForm("start", shape.box.start));
                             l.add(pointForm("end", shape.box.end));
                             optNumber(l, "radius", shape.radius);
-                        } else if constexpr (std::is_same_v<T, geometry::Circle2d>) {
+                        } else if constexpr (std::is_same_v<T, geo::Circle2d>) {
                             l.add(pointForm("center", shape.center));
                             l.add(pointForm("end", shape.center + Vector2d{shape.radius, 0.0}));
-                        } else if constexpr (std::is_same_v<T, geometry::Arc2d>) {
+                        } else if constexpr (std::is_same_v<T, geo::Arc2d>) {
                             const PathArc points = detail::arcPoints(shape);
                             l.add(pointForm("start", points.start));
                             l.add(pointForm("mid", points.mid));
                             l.add(pointForm("end", points.end));
-                        } else if constexpr (std::is_same_v<T, geometry::BRep2d>) {
+                        } else if constexpr (std::is_same_v<T, geo::BRep2d>) {
                             l.add(points(shapePath(shape)));
-                        } else if constexpr (std::is_same_v<T, geometry::Bezier2d>) {
+                        } else if constexpr (std::is_same_v<T, geo::Bezier2d>) {
                             l.add(points({shape.start, shape.control1, shape.control2, shape.end}));
                         } else {
                             l.add(pointForm("center", shape.center));
                             optNumber(l, "major_radius", shape.radii.x());
                             optNumber(l, "minor_radius", shape.radii.y());
                             optAngle(l, "rotation_angle", shape.rotation);
-                            if constexpr (std::is_same_v<T, geometry::EllipseArc2d>) {
+                            if constexpr (std::is_same_v<T, geo::EllipseArc2d>) {
                                 optAngle(l, "start_angle", shape.start);
                                 optAngle(l, "end_angle", shape.end());
                             }
@@ -421,7 +421,7 @@ namespace kicad::detail::pcb {
             /// in board coordinates, rounded to the nanometre (the board
             /// format's resolution) so that a point read is written back as it
             /// was, not with the rounding error of the computation.
-            static Point2d placed(const geometry::RigidTransform& position, const Point2d& local) {
+            static Point2d placed(const geo::RigidTransform& position, const Point2d& local) {
                 const Point2d p = transformPoint(position.matrix(), local);
                 const auto nanometres = [](double v) { return std::round(v * 1e6) / 1e6; };
                 return Point2d{nanometres(p.x()), nanometres(p.y())};
@@ -517,7 +517,7 @@ namespace kicad::detail::pcb {
                                                            "written with a different placement");
                     return instance;
                 }
-                const geometry::SimilarityTransform t = instance.transform();
+                const geo::SimilarityTransform t = instance.transform();
                 if (t.scale != Point2d{1.0, 1.0}) {
                     fail(ErrorCode::ConversionRefused, what + " has a non-unit transform scale, which (at X Y [ANGLE]) placement cannot express");
                     return instance;
@@ -530,7 +530,7 @@ namespace kicad::detail::pcb {
                     const Point2d turned = rotate(p, Point2d{}, t.angle);
                     return Point2d{turned.x() + t.position.x(), turned.y() + t.position.y()};
                 };
-                const auto toBoard = [&](geometry::BRep2d& shape) {
+                const auto toBoard = [&](geo::BRep2d& shape) {
                     for (auto& loop : shape.loops) {
                         std::vector<PathElement> points = detail::loopPath(loop);
                         for (auto& e : points) {
@@ -543,7 +543,7 @@ namespace kicad::detail::pcb {
                         loop = detail::pathLoop(points);
                     }
                 };
-                const auto absolute = [&](geometry::RigidTransform& position) {
+                const auto absolute = [&](geo::RigidTransform& position) {
                     if (rotated) {
                         position.angle = position.angle + t.angle;
                     }
@@ -561,7 +561,7 @@ namespace kicad::detail::pcb {
                             toBoard(polygon.shape);
                         }
                     } else if (auto* point = kicad::getIf<board::ReferencePointItem>(&item)) {
-                        point->setPosition(geometry::RigidTransform{boardPoint(point->position().position), point->position().angle});
+                        point->setPosition(geo::RigidTransform{boardPoint(point->position().position), point->position().angle});
                     } else if (kicad::holdsAlternative<board::TextBoxItem>(item) && !keptFrame) {
                         fail(ErrorCode::ConversionRefused, what + " contains (fp_text_box ...), whose frame under (at ...) placement is not specified");
                     }
@@ -588,7 +588,7 @@ namespace kicad::detail::pcb {
                 optString(l, "layer", instance.layer());
                 uuid(l, instance.uuid());
                 // A footprint file's definition has no placement of its own.
-                if (const geometry::RigidTransform& at = instance.position(); !standalone || at != geometry::RigidTransform{}) {
+                if (const geo::RigidTransform& at = instance.position(); !standalone || at != geo::RigidTransform{}) {
                     l.add(placement(at));
                 }
                 optBool(l, "locked", instance.locked());
@@ -1359,7 +1359,7 @@ namespace kicad::detail::pcb {
                                              "cannot contain one"});
         }
         // A footprint file holds the definition alone, always on the front.
-        board::FootprintInstanceItem file(geometry::SimilarityTransform{}, "F.Cu");
+        board::FootprintInstanceItem file(geo::SimilarityTransform{}, "F.Cu");
         file.footprint = boardInstanceData ? footprint : withoutBoardInstanceData(footprint);
         file.footprint.version = version;
         if (!file.footprint.generator) {

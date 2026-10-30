@@ -46,9 +46,9 @@
 
 using kicad::Point2d;
 using kicad::Vector2d;
-using kicad::geometry::Angled;
-using kicad::geometry::Box2d;
-using kicad::geometry::RigidTransform;
+using kicad::geo::Angled;
+using kicad::geo::Box2d;
+using kicad::geo::RigidTransform;
 
 namespace {
 
@@ -80,12 +80,12 @@ namespace {
 
 TEST_CASE("Board graphics bound their shape and half the stroke") {
     kicad::board::ShapeItem line;
-    line.shape = kicad::geometry::Line2d{{4.0, 1.0}, {0.0, 3.0}};
+    line.shape = kicad::geo::Line2d{{4.0, 1.0}, {0.0, 3.0}};
     line.stroke = strokeOf(0.2);
     CHECK(near(line.boundingBox(environment), -0.1, 0.9, 4.1, 3.1));
 
     kicad::board::ShapeItem circle;
-    circle.shape = kicad::geometry::Circle2d{{1.0, 1.0}, 5.0};
+    circle.shape = kicad::geo::Circle2d{{1.0, 1.0}, 5.0};
     CHECK(near(circle.boundingBox(environment), -4.0, -4.0, 6.0, 6.0));
 }
 
@@ -108,20 +108,20 @@ TEST_CASE("Arcs take in the axis extremes they pass") {
 
 TEST_CASE("Bezier curves are bounded by their extremes, not their control points") {
     kicad::schematic::ShapeItem curve;
-    curve.shape = kicad::geometry::Bezier2d{{0.0, 0.0}, {0.0, 4.0}, {4.0, 4.0}, {4.0, 0.0}};
+    curve.shape = kicad::geo::Bezier2d{{0.0, 0.0}, {0.0, 4.0}, {4.0, 4.0}, {4.0, 0.0}};
     CHECK(near(curve.boundingBox(environment), 0.0, 0.0, 4.0, 3.0));
 }
 
 TEST_CASE("Ellipses are bounded by their turned radii") {
     kicad::schematic::ShapeItem ellipse;
-    ellipse.shape = kicad::geometry::Ellipse2d{{0.0, 0.0}, {3.0, 1.0}, Angled::degrees(90.0)};
+    ellipse.shape = kicad::geo::Ellipse2d{{0.0, 0.0}, {3.0, 1.0}, Angled::degrees(90.0)};
     CHECK(near(ellipse.boundingBox(environment), -1.0, -3.0, 1.0, 3.0));
 }
 
 TEST_CASE("Elliptical arcs are bounded by the parametric sweep") {
     kicad::board::ShapeItem arc;
     const auto ellipseArc = [](double rotation, double start, double sweep) {
-        return kicad::geometry::EllipseArc2d{{0.0, 0.0}, {2.0, 1.0}, Angled::degrees(rotation), Angled::degrees(start), Angled::degrees(sweep)};
+        return kicad::geo::EllipseArc2d{{0.0, 0.0}, {2.0, 1.0}, Angled::degrees(rotation), Angled::degrees(start), Angled::degrees(sweep)};
     };
     // From the major axis to the minor axis: the quarter (2,0) to (0,1).
     arc.shape = ellipseArc(0.0, 0.0, 90.0);
@@ -188,7 +188,7 @@ TEST_CASE("Tracks, vias, targets and zones") {
     CHECK(near(target.boundingBox(environment), -1.1, -1.1, 1.1, 1.1));
 
     kicad::board::ZoneItem zone;
-    zone.polygons.push_back({.shape = {{{{kicad::geometry::Line2d{{1.0, 1.0}, {5.0, 2.0}}, kicad::geometry::Line2d{{5.0, 2.0}, {3.0, 7.0}}}}}}});
+    zone.polygons.push_back({.shape = {{{{kicad::geo::Line2d{{1.0, 1.0}, {5.0, 2.0}}, kicad::geo::Line2d{{5.0, 2.0}, {3.0, 7.0}}}}}}});
     CHECK(near(zone.boundingBox(environment), 1.0, 1.0, 5.0, 7.0));
 }
 
@@ -232,13 +232,13 @@ TEST_CASE("Footprint instances bound their contents moved by the transform") {
     pad.setPosition(RigidTransform{{3.0, 0.0}});
     kicad::board::FootprintInstanceItem instance;
     instance.footprint.items = {pad};
-    instance.setTransform(kicad::geometry::SimilarityTransform{{100.0, 50.0}, Angled::degrees(90.0)});
+    instance.setTransform(kicad::geo::SimilarityTransform{{100.0, 50.0}, Angled::degrees(90.0)});
     const auto box = instance.boundingBox(kicad::Environment{.useSystemFonts = false});
     REQUIRE_OK(box);
     CHECK(near(*box, 99.5, 52.0, 100.5, 54.0));
 
     kicad::board::FootprintInstanceItem empty;
-    empty.setTransform(kicad::geometry::SimilarityTransform{{1.0, 2.0}});
+    empty.setTransform(kicad::geo::SimilarityTransform{{1.0, 2.0}});
     const auto emptyBox = empty.boundingBox(kicad::Environment{.useSystemFonts = false});
     REQUIRE_OK(emptyBox);
     CHECK(near(*emptyBox, 1.0, 2.0, 1.0, 2.0));
@@ -373,7 +373,7 @@ TEST_CASE("Text items outline their text") {
     REQUIRE_OK(schematicOutline);
     REQUIRE(schematicOutline->size() == 1u);
     // The same text placed by hand at the inset corner, (1, 0.5) in the box's axes.
-    const RigidTransform inset{kicad::geometry::transformPoint(schematicBox.position().matrix(), Point2d{1.0, 0.5}), schematicBox.position().angle};
+    const RigidTransform inset{kicad::geo::transformPoint(schematicBox.position().matrix(), Point2d{1.0, 0.5}), schematicBox.position().angle};
     const auto insetOutline = schematicBox.text.polygons({fonts}, false);
     REQUIRE_OK(insetOutline);
     CHECK((*schematicOutline)[0] == (*insetOutline)[0].transformed(inset.matrix()));
@@ -430,7 +430,7 @@ TEST_CASE("Strokes are hit within half their width") {
 
 TEST_CASE("Graphics are hit on their outline, and inside when filled") {
     kicad::schematic::ShapeItem circle;
-    circle.shape = kicad::geometry::Circle2d{{0.0, 0.0}, 2.0};
+    circle.shape = kicad::geo::Circle2d{{0.0, 0.0}, 2.0};
     circle.stroke = strokeOf(0.2);
     CHECK(circle.hitTest(environment, {0.0, 2.05, 1.0}));
     CHECK(!circle.hitTest(environment, {0.0, 0.0, 1.0}));
@@ -439,26 +439,26 @@ TEST_CASE("Graphics are hit on their outline, and inside when filled") {
     CHECK(circle.hitTest(environment, {0.0, 0.0, 1.0}));
 
     kicad::schematic::ShapeItem box;
-    box.shape = kicad::geometry::Box2d{{0.0, 0.0}, {4.0, 2.0}};
+    box.shape = kicad::geo::Box2d{{0.0, 0.0}, {4.0, 2.0}};
     box.stroke = strokeOf(0.2);
     CHECK(box.hitTest(environment, {4.05, 1.0, 1.0}));
     CHECK(!box.hitTest(environment, {2.0, 1.0, 1.0}));
 
     kicad::schematic::ShapeItem rounded;
-    rounded.shape = kicad::geometry::RoundBox2d{{{0.0, 0.0}, {4.0, 4.0}}, 1.0};
+    rounded.shape = kicad::geo::RoundBox2d{{{0.0, 0.0}, {4.0, 4.0}}, 1.0};
     rounded.stroke = strokeOf(0.2);
     CHECK(rounded.hitTest(environment, {1.0 - std::sqrt(0.5), 1.0 - std::sqrt(0.5), 1.0}));
     CHECK(!rounded.hitTest(environment, {0.0, 0.0, 1.0}));
 
     // The curve passes (2, 3) at its middle, well inside its control points.
     kicad::schematic::ShapeItem curve;
-    curve.shape = kicad::geometry::Bezier2d{{0.0, 0.0}, {0.0, 4.0}, {4.0, 4.0}, {4.0, 0.0}};
+    curve.shape = kicad::geo::Bezier2d{{0.0, 0.0}, {0.0, 4.0}, {4.0, 4.0}, {4.0, 0.0}};
     curve.stroke = strokeOf(0.2);
     CHECK(curve.hitTest(environment, {2.0, 3.05, 1.0}));
     CHECK(!curve.hitTest(environment, {2.0, 2.0, 1.0}));
 
     kicad::schematic::ShapeItem ellipse;
-    ellipse.shape = kicad::geometry::Ellipse2d{{0.0, 0.0}, {3.0, 1.0}, Angled::degrees(90.0)};
+    ellipse.shape = kicad::geo::Ellipse2d{{0.0, 0.0}, {3.0, 1.0}, Angled::degrees(90.0)};
     ellipse.stroke = strokeOf(0.2);
     CHECK(ellipse.hitTest(environment, {0.0, 3.05, 1.0}));
     CHECK(ellipse.hitTest(environment, {1.05, 0.0, 1.0}));
@@ -470,7 +470,7 @@ TEST_CASE("Graphics are hit on their outline, and inside when filled") {
 
     // A filled quarter arc covers the part of its circle beyond the chord.
     kicad::schematic::ShapeItem arc;
-    arc.shape = kicad::geometry::EllipseArc2d{{0.0, 0.0}, {2.0, 1.0}, {}, Angled::degrees(0.0), Angled::degrees(90.0)};
+    arc.shape = kicad::geo::EllipseArc2d{{0.0, 0.0}, {2.0, 1.0}, {}, Angled::degrees(0.0), Angled::degrees(90.0)};
     arc.stroke = strokeOf(0.2);
     CHECK(arc.hitTest(environment, {std::sqrt(2.0), std::sqrt(0.5), 1.0}));
     CHECK(!arc.hitTest(environment, {-2.0, 0.0, 1.0}));
@@ -479,7 +479,7 @@ TEST_CASE("Graphics are hit on their outline, and inside when filled") {
     CHECK(!arc.hitTest(environment, {0.5, 0.2, 1.0}));
 
     kicad::board::ShapeItem boardCircle;
-    boardCircle.shape = kicad::geometry::Circle2d{{1.0, 1.0}, 5.0};
+    boardCircle.shape = kicad::geo::Circle2d{{1.0, 1.0}, 5.0};
     boardCircle.stroke = strokeOf(0.2);
     CHECK(boardCircle.hitTest(environment, {6.0, 1.0, 1.0}));
     CHECK(!boardCircle.hitTest(environment, {1.0, 1.0, 1.0}));
@@ -559,7 +559,7 @@ TEST_CASE("Footprint instances are hit on their children") {
     pad.setPosition(RigidTransform{{3.0, 0.0}});
     kicad::board::FootprintInstanceItem instance;
     instance.footprint.items = {pad};
-    instance.setTransform(kicad::geometry::SimilarityTransform{{100.0, 50.0}, Angled::degrees(90.0)});
+    instance.setTransform(kicad::geo::SimilarityTransform{{100.0, 50.0}, Angled::degrees(90.0)});
     CHECK(instance.hitTest(environment, {100.0, 53.0, 1.0}));
     CHECK(!instance.hitTest(environment, {100.0, 50.0, 1.0}));
 }
@@ -600,7 +600,7 @@ TEST_CASE("Turned images and text boxes are hit in their turned box") {
 
 TEST_CASE("Areas are hit inside, and other items in their bounding box") {
     kicad::board::ZoneItem zone;
-    zone.polygons.push_back({.shape = {{{{kicad::geometry::Line2d{{0.0, 0.0}, {4.0, 0.0}}, kicad::geometry::Line2d{{4.0, 0.0}, {0.0, 4.0}}}}}}});
+    zone.polygons.push_back({.shape = {{{{kicad::geo::Line2d{{0.0, 0.0}, {4.0, 0.0}}, kicad::geo::Line2d{{4.0, 0.0}, {0.0, 4.0}}}}}}});
     CHECK(zone.hitTest(environment, {1.0, 1.0, 1.0}));
     CHECK(!zone.hitTest(environment, {3.0, 3.0, 1.0}));
 

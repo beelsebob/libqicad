@@ -39,7 +39,7 @@ namespace kicad::worksheet {
     /// spacing; lenient writing drops them.
     struct TextItem : ItemBase {
         kicad::Text text;
-        geometry::RigidTransform placement;
+        geo::RigidTransform placement;
         Anchor anchor = Anchor::RightBottom;
         /// `(maxlen D)`, `(maxheight D)`: nonzero limits the text is shrunk to fit.
         std::optional<double> maxLength;
@@ -55,13 +55,13 @@ namespace kicad::worksheet {
         /// centred; `${VARIABLE}` references are measured as written.  Each
         /// copy is measured with kicad::Text::measure (which see for
         /// `fontPaths`, `useSystemFonts` and the errors).
-        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Setup& setup, const Vector2d& page, const std::vector<std::filesystem::path>& fontPaths = {},
+        [[nodiscard]] Result<geo::Box2d> boundingBox(const Setup& setup, const Vector2d& page, const std::vector<std::filesystem::path>& fontPaths = {},
                                                           bool useSystemFonts = true) const;
 
         /// The outlines of the text's glyphs over every repeated copy that is
         /// drawn, placed as for boundingBox(), from kicad::Text::polygons
         /// (which see for `fontPaths`, `useSystemFonts` and the errors).
-        [[nodiscard]] Result<std::vector<geometry::Polygon2d>> polygons(const Setup& setup, const Vector2d& page,
+        [[nodiscard]] Result<std::vector<geo::Polygon2d>> polygons(const Setup& setup, const Vector2d& page,
                                                                         const std::vector<std::filesystem::path>& fontPaths = {},
                                                                         bool useSystemFonts = true) const;
 

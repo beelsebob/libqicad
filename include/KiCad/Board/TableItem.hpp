@@ -17,7 +17,7 @@ namespace kicad::board {
     /// `end` and `points` stay in board coordinates.
     struct TableCell : PlacedItem {
     public:
-        explicit TableCell(const geometry::RigidTransform& position = {}, const std::string& layer = {})
+        explicit TableCell(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
         {}
 
@@ -37,7 +37,7 @@ namespace kicad::board {
     private:
         /// The cell's frame, as for TextBoxItem, without a stroke (a cell has
         /// none).
-        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 
@@ -58,9 +58,9 @@ namespace kicad::board {
         /// on every side by half the border stroke width unless the external
         /// border is turned off; the empty box at the origin for a table with
         /// no cells.
-        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::Box2d> boundingBox(const Environment& environment) const override;
         /// The bounding box, unturned.
-        [[nodiscard]] Result<geometry::OrientedBox2d> orientedBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::OrientedBox2d> orientedBoundingBox(const Environment& environment) const override;
         [[nodiscard]] bool hitTest(const Environment& environment, const Point3d& point) const override;
 
         friend bool operator==(const TableItem&, const TableItem&) = default;

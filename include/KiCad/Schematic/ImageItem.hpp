@@ -15,7 +15,7 @@ namespace kicad::schematic {
     /// an image neither can read keeps its stored scale.
     struct ImageItem : public kicad::PositionedItem {
     public:
-        explicit ImageItem(const geometry::RigidTransform& position = {})
+        explicit ImageItem(const geo::RigidTransform& position = {})
         : PositionedItem(position)
         {}
 
@@ -32,7 +32,7 @@ namespace kicad::schematic {
         /// Fails with ErrorCode::InvalidValue when the data is not base64 or no
         /// available decoder (PNG, BMP, and JPEG when built with libjpeg) can
         /// read its header.
-        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 

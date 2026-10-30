@@ -17,7 +17,7 @@
 #include "KiCad/Geometry/Line.hpp"
 #include "KiCad/Geometry/Vector.hpp"
 
-namespace kicad::geometry {
+namespace kicad::geo {
 
     /// The `N`-dimensional axis-aligned `box` with its corners, and in three
     /// or more dimensions its edges, rounded off to `radius`, its elements
@@ -149,4 +149,4 @@ namespace kicad::geometry {
     using RoundBox3f = RoundBox<3, float>;
     using RoundBox3d = RoundBox<3, double>;
 
-}  // namespace kicad::geometry
+}  // namespace kicad::geo

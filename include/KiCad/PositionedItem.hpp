@@ -17,12 +17,12 @@ namespace kicad {
     class PositionedItem : public Item {
     public:
         /// The local box placed by the position, bounded on the axes.
-        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override {
-            return orientedBoundingBox(environment).transform([](const geometry::OrientedBox2d& box) { return box.boundingBox(); });
+        [[nodiscard]] Result<geo::Box2d> boundingBox(const Environment& environment) const override {
+            return orientedBoundingBox(environment).transform([](const geo::OrientedBox2d& box) { return box.boundingBox(); });
         }
 
-        [[nodiscard]] Result<geometry::OrientedBox2d> orientedBoundingBox(const Environment& environment) const override {
-            return _localBoundingBox(environment).transform([this](const geometry::Box2d& box) { return box.transformed(_transform); });
+        [[nodiscard]] Result<geo::OrientedBox2d> orientedBoundingBox(const Environment& environment) const override {
+            return _localBoundingBox(environment).transform([this](const geo::Box2d& box) { return box.transformed(_transform); });
         }
 
         /// `point` taken into the local frame by the inverse matrix and tested
@@ -35,9 +35,9 @@ namespace kicad {
 
         [[nodiscard]] bool locked() const { return _locked; }
 
-        [[nodiscard]] const geometry::RigidTransform& position() const { return _position; }
+        [[nodiscard]] const geo::RigidTransform& position() const { return _position; }
 
-        void setPosition(const geometry::RigidTransform& newPosition) {
+        void setPosition(const geo::RigidTransform& newPosition) {
             _position = newPosition;
             _transform = _position.matrix();
             _inverseTransform = _position.inverseMatrix();
@@ -54,23 +54,23 @@ namespace kicad {
         }
 
     protected:
-        explicit PositionedItem(const geometry::RigidTransform& position = {})
+        explicit PositionedItem(const geo::RigidTransform& position = {})
         : _position(position)
         , _transform(position.matrix())
         , _inverseTransform(position.inverseMatrix())
         {}
 
         /// The item's box in its own frame.
-        [[nodiscard]] virtual Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const = 0;
+        [[nodiscard]] virtual Result<geo::Box2d> _localBoundingBox(const Environment& environment) const = 0;
 
         /// Whether `point`, homogeneous coordinates in the item's own frame,
         /// lies on the item.
         [[nodiscard]] virtual bool _localHitTest(const Environment& environment, const Point3d& point) const = 0;
 
         bool _locked = false;
-        geometry::RigidTransform _position;
-        geometry::Matrix3x3d _transform;
-        geometry::Matrix3x3d _inverseTransform;
+        geo::RigidTransform _position;
+        geo::Matrix3x3d _transform;
+        geo::Matrix3x3d _inverseTransform;
         std::optional<Uuid> _uuid = std::nullopt;
     };
 

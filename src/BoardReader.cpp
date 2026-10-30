@@ -346,17 +346,17 @@ namespace kicad::detail::pcb {
             }
             switch (shape) {
                 case GraphicKind::Line:
-                    g.shape = geometry::Line2d{*start, *end};
+                    g.shape = geo::Line2d{*start, *end};
                     break;
                 case GraphicKind::Rectangle:
                     if (radius) {
-                        g.shape = geometry::RoundBox2d{{*start, *end}, *radius};
+                        g.shape = geo::RoundBox2d{{*start, *end}, *radius};
                     } else {
-                        g.shape = geometry::Box2d{*start, *end};
+                        g.shape = geo::Box2d{*start, *end};
                     }
                     break;
                 case GraphicKind::Circle:
-                    g.shape = geometry::Circle2d{*center, (*end - *center).magnitude()};
+                    g.shape = geo::Circle2d{*center, (*end - *center).magnitude()};
                     break;
                 case GraphicKind::Arc: {
                     const auto arc = detail::arcThrough(*start, *mid, *end);
@@ -368,7 +368,7 @@ namespace kicad::detail::pcb {
                     break;
                 }
                 case GraphicKind::Polygon:
-                    g.shape = geometry::BRep2d{{detail::pathLoop(pts)}};
+                    g.shape = geo::BRep2d{{detail::pathLoop(pts)}};
                     break;
                 case GraphicKind::Curve: {
                     std::vector<Point2d> controls;
@@ -377,14 +377,14 @@ namespace kicad::detail::pcb {
                             controls.push_back(*p);
                         }
                     }
-                    g.shape = geometry::Bezier2d{controls[0], controls[1], controls[2], controls[3]};
+                    g.shape = geo::Bezier2d{controls[0], controls[1], controls[2], controls[3]};
                     break;
                 }
                 case GraphicKind::Ellipse:
-                    g.shape = geometry::Ellipse2d{*center, Vector2d{*majorRadius, *minorRadius}, *rotationAngle};
+                    g.shape = geo::Ellipse2d{*center, Vector2d{*majorRadius, *minorRadius}, *rotationAngle};
                     break;
                 case GraphicKind::EllipseArc:
-                    g.shape = geometry::EllipseArc2d{*center, Vector2d{*majorRadius, *minorRadius}, *rotationAngle, *startAngle, *endAngle - *startAngle};
+                    g.shape = geo::EllipseArc2d{*center, Vector2d{*majorRadius, *minorRadius}, *rotationAngle, *startAngle, *endAngle - *startAngle};
                     break;
             }
             return g;
@@ -613,7 +613,7 @@ namespace kicad::detail::pcb {
             
             Members m(c, l, path);
             m.on("at", [&](const List& a, const std::string& at) {
-                std::optional<geometry::RigidTransform> position = placement(c, a, at);
+                std::optional<geo::RigidTransform> position = placement(c, a, at);
                 if (position.has_value()) {
                     p.setPosition(position.value());
                 }
@@ -828,7 +828,7 @@ namespace kicad::detail::pcb {
             m.on("pts", [&](const List& p, const std::string& at) {
                 auto v = points(c, p, at);
                 if (v) {
-                    polygon.shape = geometry::BRep2d{{detail::pathLoop(*v)}};
+                    polygon.shape = geo::BRep2d{{detail::pathLoop(*v)}};
                 }
                 return v.has_value();
             });
@@ -850,7 +850,7 @@ namespace kicad::detail::pcb {
             m.on("pts", [&](const List& p, const std::string& at) {
                 auto v = points(c, p, at);
                 if (v) {
-                    polygon.shape = geometry::BRep2d{{detail::pathLoop(*v)}};
+                    polygon.shape = geo::BRep2d{{detail::pathLoop(*v)}};
                 }
                 return v.has_value();
             });
@@ -976,7 +976,7 @@ namespace kicad::detail::pcb {
             if (!m.valid()) {
                 return std::nullopt;
             }
-            s.setPosition(geometry::RigidTransform(*start));
+            s.setPosition(geo::RigidTransform(*start));
             s.end = *end - *start;
             return s;
         }
@@ -1006,7 +1006,7 @@ namespace kicad::detail::pcb {
                 c.pc.report(ErrorCode::InvalidValue, where(path, l.position), "an arc's start, mid and end must not lie on a line");
                 return std::nullopt;
             }
-            a.setPosition(geometry::RigidTransform(*mid));
+            a.setPosition(geo::RigidTransform(*mid));
             a.arc = *arc;
             return a;
         }
@@ -1089,8 +1089,8 @@ namespace kicad::detail::pcb {
 
         // --- footprints ----------------------------------------------------------------
 
-        std::optional<geometry::SimilarityTransform> transform(Ctx& c, const List& l, const std::string& path) {
-            geometry::SimilarityTransform t;
+        std::optional<geo::SimilarityTransform> transform(Ctx& c, const List& l, const std::string& path) {
+            geo::SimilarityTransform t;
             Members m(c, l, path);
             Vector2d translate{0.0, 0.0};
             Angle<double> rotate;
@@ -1127,7 +1127,7 @@ namespace kicad::detail::pcb {
             m.require("rotate");
             m.require("scale");
 
-            t = geometry::SimilarityTransform(translate, rotate, scale);
+            t = geo::SimilarityTransform(translate, rotate, scale);
             if (!m.valid()) {
                 return std::nullopt;
             }
@@ -1322,7 +1322,7 @@ namespace kicad::detail::pcb {
             m.on("at", [&](const List& v, const std::string& at) {
                 const auto pt = point(c, v, at);
                 if (pt) {
-                    p.setPosition(geometry::RigidTransform(*pt));
+                    p.setPosition(geo::RigidTransform(*pt));
                 }
                 return pt.has_value();
             });
@@ -1496,7 +1496,7 @@ namespace kicad::detail::pcb {
             m.on("at", [&](const List& v, const std::string& at) {
                 const auto p = placement(c, v, at);
                 if (p) {
-                    t.setPosition(geometry::RigidTransform(*p));
+                    t.setPosition(geo::RigidTransform(*p));
                 }
                 return p.has_value();
             });
@@ -1518,7 +1518,7 @@ namespace kicad::detail::pcb {
             m.on("start", [&c, &b](const List& v, const std::string& at) {
                 const auto p = point(c, v, at);
                 if (p) {
-                    b.setPosition(geometry::RigidTransform(*p, b.position().angle));
+                    b.setPosition(geo::RigidTransform(*p, b.position().angle));
                 }
                 return p.has_value();
             });
@@ -1527,7 +1527,7 @@ namespace kicad::detail::pcb {
             m.on("angle", [&c, &b](const List& v, const std::string& at) {
                 const auto angle = singleNumber(c, v, at);
                 if (angle) {
-                    b.setPosition(geometry::RigidTransform(b.position().position, Angled::degrees(*angle)));
+                    b.setPosition(geo::RigidTransform(b.position().position, Angled::degrees(*angle)));
                 }
                 return angle.has_value();
             });
@@ -1692,7 +1692,7 @@ namespace kicad::detail::pcb {
             m.on("at", [&c, &img](const List& v, const std::string& at) {
                 const auto p = point(c, v, at);
                 if (p) {
-                    img.setPosition(geometry::RigidTransform(*p));
+                    img.setPosition(geo::RigidTransform(*p));
                 }
                 return p.has_value();
             });
@@ -1816,7 +1816,7 @@ namespace kicad::detail::pcb {
             m.on("at", [&c, &t](const List& v, const std::string& at) {
                 const auto p = point(c, v, at);
                 if (p) {
-                    t.setPosition(geometry::RigidTransform(*p));
+                    t.setPosition(geo::RigidTransform(*p));
                 }
                 return p.has_value();
             });
@@ -1848,7 +1848,7 @@ namespace kicad::detail::pcb {
             Members m(c, l, path);
             m.boolean("locked", b.locked(), /*legacy=*/false);
             m.on("at", [&](const List& v, const std::string& at) {
-                std::optional<geometry::RigidTransform> position = placement(c, v, at);
+                std::optional<geo::RigidTransform> position = placement(c, v, at);
                 if (position) {
                     b.setPosition(position.value());
                 }
@@ -2007,7 +2007,7 @@ namespace kicad::detail::pcb {
             m.on("at", [&c, &g](const List& v, const std::string& at) {
                 const auto p = point(c, v, at);
                 if (p) {
-                    g.setPosition(geometry::RigidTransform(*p));
+                    g.setPosition(geo::RigidTransform(*p));
                 }
                 return p.has_value();
             });
@@ -2087,7 +2087,7 @@ namespace kicad::detail::pcb {
             m.on("offset", [&c, &d](const List& v, const std::string& at) {
                 const auto p = point(c, v, at);
                 if (p) {
-                    d.setPosition(geometry::RigidTransform(*p));
+                    d.setPosition(geo::RigidTransform(*p));
                 }
                 return p.has_value();
             });
@@ -2242,7 +2242,7 @@ namespace kicad::detail::pcb {
             m.on("at", [&c, &p](const List& l, const std::string& ps) {
                 const auto v = placement(c, l, ps);
                 if (v) {
-                    p.position = geometry::RigidTransform(*v);
+                    p.position = geo::RigidTransform(*v);
                 }
                 return v.has_value();
             });
@@ -2280,7 +2280,7 @@ namespace kicad::detail::pcb {
                 return false;
             });
             m.on("transform", [&](const List& v, const std::string& at) {
-                std::optional<geometry::SimilarityTransform> t = transform(c, v, at);
+                std::optional<geo::SimilarityTransform> t = transform(c, v, at);
                 if (t) {
                     instance.setTransform(t.value());
                 }
@@ -2978,14 +2978,14 @@ namespace kicad::detail::pcb {
         struct Placed {
             /// Children that cannot be mapped (text boxes, whose legacy frame is
             /// unspecified) are kept as read, under this placement.
-            std::optional<geometry::SimilarityTransform> unresolvedFrame;
+            std::optional<geo::SimilarityTransform> unresolvedFrame;
         };
 
         /// Read a legacy footprint's children into its own frame.  `placement` is
         /// the index of its `at` (replaced by the equivalent `transform`) or its
         /// `transform` (kept exactly, scale included).  Children that cannot be
         /// mapped stay as they are, and the placement is recorded in `out`.
-        void convertLegacyChildren(Ctx& c, List& f, const std::string& path, std::size_t placement, const geometry::SimilarityTransform& t, Placed& out) {
+        void convertLegacyChildren(Ctx& c, List& f, const std::string& path, std::size_t placement, const geo::SimilarityTransform& t, Placed& out) {
             // Board coordinates -> the footprint frame: the full inverse transform.
             const Matrix3x3d toFootprintFrame = t.inverseMatrix();
             const Point2d translate = t.position;
@@ -3066,13 +3066,13 @@ namespace kicad::detail::pcb {
                             "a footprint may have (at ...) or (transform ...) placement, not both");
                 return;
             }
-            std::optional<geometry::SimilarityTransform> t;
+            std::optional<geo::SimilarityTransform> t;
             if (ai) {
                 const auto at = sx::placement(c, f.args[*ai].list(), path + "/at");
                 if (!at) {
                     return;
                 }
-                t = geometry::SimilarityTransform{Point2d{at->position.x(), at->position.y()}, at->angle, Point2d{1.0, 1.0}};
+                t = geo::SimilarityTransform{Point2d{at->position.x(), at->position.y()}, at->angle, Point2d{1.0, 1.0}};
             } else if (ti) {
                 t = transform(c, f.args[*ti].list(), path + "/transform");
                 if (!t) {

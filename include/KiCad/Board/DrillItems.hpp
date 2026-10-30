@@ -42,7 +42,7 @@ namespace kicad::board {
     /// `offset` is held as the item's position.
     struct DrillMapItem : public PlacedItem {
     public:
-        explicit DrillMapItem(const geometry::RigidTransform& position = {}, const std::string& layer = {})
+        explicit DrillMapItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
         {}
 
@@ -54,7 +54,7 @@ namespace kicad::board {
         friend bool operator==(const DrillMapItem&, const DrillMapItem&) = default;
     private:
         /// Fails with ErrorCode::InvalidArgument: the board is required.
-        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
         /// False: the board is required.
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };

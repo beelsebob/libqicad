@@ -76,8 +76,8 @@ namespace kicad {
     namespace {
 
         namespace fs = std::filesystem;
-        using geometry::Box2d;
-        using geometry::OrientedBox2d;
+        using geo::Box2d;
+        using geo::OrientedBox2d;
 
         /// A box grown to take in points and boxes, empty until the first.
         class Bounds {
@@ -246,7 +246,7 @@ namespace kicad {
         /// document.
         struct PlacedText {
             kicad::Text text;
-            geometry::RigidTransform placement;
+            geo::RigidTransform placement;
 
             /// The box the text fills, placed (see kicad::Text::measure).
             [[nodiscard]] Result<OrientedBox2d> measure(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
@@ -254,8 +254,8 @@ namespace kicad {
             }
 
             /// The outlines of the text's glyphs, placed (see kicad::Text::polygons).
-            [[nodiscard]] Result<std::vector<geometry::Polygon2d>> polygons(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
-                return text.polygons(fontPaths, useSystemFonts).transform([&](std::vector<geometry::Polygon2d> polygons) {
+            [[nodiscard]] Result<std::vector<geo::Polygon2d>> polygons(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
+                return text.polygons(fontPaths, useSystemFonts).transform([&](std::vector<geo::Polygon2d> polygons) {
                     const Matrix3x3d matrix = placement.matrix();
                     for (auto& polygon : polygons) {
                         polygon.transform(matrix);
@@ -284,10 +284,10 @@ namespace kicad {
             std::vector<PathElement> local = framePath(cell);
             for (auto& element : local) {
                 if (auto* point = kicad::getIf<Point2d>(&element)) {
-                    *point = geometry::transformPoint(inverse, *point);
+                    *point = geo::transformPoint(inverse, *point);
                 } else if (auto* arc = kicad::getIf<PathArc>(&element)) {
-                    *arc = PathArc{geometry::transformPoint(inverse, arc->start), geometry::transformPoint(inverse, arc->mid),
-                                   geometry::transformPoint(inverse, arc->end)};
+                    *arc = PathArc{geo::transformPoint(inverse, arc->start), geo::transformPoint(inverse, arc->mid),
+                                   geo::transformPoint(inverse, arc->end)};
                 }
             }
             Bounds bounds;
@@ -296,7 +296,7 @@ namespace kicad {
         }
 
         /// A box of `size` from `placement`'s position, turned about it.
-        OrientedBox2d placedBox(const geometry::RigidTransform& placement, const Vector2d& size) {
+        OrientedBox2d placedBox(const geo::RigidTransform& placement, const Vector2d& size) {
             return Box2d{{}, size}.transformed(placement.matrix());
         }
 
@@ -316,7 +316,7 @@ namespace kicad {
         /// justification names (an absent axis is centred), turned with the
         /// frame.  A mirrored justification runs the text from the opposite
         /// side, so it still reads into the frame.
-        PlacedText framedText(const kicad::Text& text, const Box2d& frame, const geometry::RigidTransform& placement, const std::optional<Margins>& margins) {
+        PlacedText framedText(const kicad::Text& text, const Box2d& frame, const geo::RigidTransform& placement, const std::optional<Margins>& margins) {
             const Margins inset = margins.value_or(Margins{});
             Point2d low = frame.min() + Vector2d{inset.left, inset.top};
             Point2d high = frame.max() - Vector2d{inset.right, inset.bottom};
@@ -341,7 +341,7 @@ namespace kicad {
             } else if (justification.vertical == VerticalJustification::Bottom) {
                 local[1] = high.y();
             }
-            return {text, geometry::RigidTransform{geometry::transformPoint(placement.matrix(), local), placement.angle}};
+            return {text, geo::RigidTransform{geo::transformPoint(placement.matrix(), local), placement.angle}};
         }
 
         /// Worksheet text as drawn on a page of size `page` laid out by
@@ -367,8 +367,8 @@ namespace kicad {
         }
 
         /// The outlines of every text in `texts` (see kicad::Text::polygons).
-        Result<std::vector<geometry::Polygon2d>> outlines(const std::vector<PlacedText>& texts, const std::vector<fs::path>& fontPaths, bool useSystemFonts) {
-            std::vector<geometry::Polygon2d> out;
+        Result<std::vector<geo::Polygon2d>> outlines(const std::vector<PlacedText>& texts, const std::vector<fs::path>& fontPaths, bool useSystemFonts) {
+            std::vector<geo::Polygon2d> out;
             for (const auto& text : texts) {
                 auto polygons = text.polygons(fontPaths, useSystemFonts);
                 if (!polygons) {
@@ -476,7 +476,7 @@ namespace kicad {
         }
 
         /// Whether `point` lies within `reach` of the circular `arc`.
-        bool nearCircularArc(const Point2d& point, const geometry::Arc2d& arc, double reach) {
+        bool nearCircularArc(const Point2d& point, const geo::Arc2d& arc, double reach) {
             return nearArc(point, arc.startPoint(), arc.midPoint(), arc.endPoint(), reach);
         }
 
@@ -510,17 +510,17 @@ namespace kicad {
             return std::min(distance((low + high) / 2.0), distance(from + nearest * step));
         }
 
-        bool nearEllipseArc(const Point2d& point, const geometry::EllipseArc2d& arc, double reach) {
+        bool nearEllipseArc(const Point2d& point, const geo::EllipseArc2d& arc, double reach) {
             const double from = arc.start.radians();
-            return distanceToCurve(point, [&](double t) { return arc.pointAt(geometry::Angled::radians(t)); }, from, from + arc.sweep.radians()) <= reach;
+            return distanceToCurve(point, [&](double t) { return arc.pointAt(geo::Angled::radians(t)); }, from, from + arc.sweep.radians()) <= reach;
         }
 
-        bool nearBezier(const Point2d& point, const geometry::Bezier2d& curve, double reach) {
+        bool nearBezier(const Point2d& point, const geo::Bezier2d& curve, double reach) {
             return distanceToCurve(point, [&](double t) { return curve.pointAt(t); }, 0.0, 1.0) <= reach;
         }
 
         /// Whether `point` lies on or inside `ellipse`.
-        bool insideEllipse(const Point2d& point, const geometry::Ellipse2d& ellipse) {
+        bool insideEllipse(const Point2d& point, const geo::Ellipse2d& ellipse) {
             const Vector2d offset = point - ellipse.center;
             const double c = ellipse.rotation.cos();
             const double s = ellipse.rotation.sin();
@@ -543,17 +543,17 @@ namespace kicad {
 
         /// Whether `point` lies within `reach` of an edge of `shape`, each loop
         /// joined back to its start when `closed`.
-        bool nearEdges(const Point2d& point, const geometry::BRep2d& shape, double reach, bool closed = false) {
+        bool nearEdges(const Point2d& point, const geo::BRep2d& shape, double reach, bool closed = false) {
             for (const auto& loop : shape.loops) {
                 for (const auto& edge : loop.edges) {
                     const bool hit = kicad::visit(
                         [&](const auto& e) {
                             using T = std::decay_t<decltype(e)>;
-                            if constexpr (std::is_same_v<T, geometry::Line2d>) {
+                            if constexpr (std::is_same_v<T, geo::Line2d>) {
                                 return nearSegment(point, e.start, e.end, reach);
-                            } else if constexpr (std::is_same_v<T, geometry::Arc2d>) {
+                            } else if constexpr (std::is_same_v<T, geo::Arc2d>) {
                                 return nearCircularArc(point, e, reach);
-                            } else if constexpr (std::is_same_v<T, geometry::EllipseArc2d>) {
+                            } else if constexpr (std::is_same_v<T, geo::EllipseArc2d>) {
                                 return nearEllipseArc(point, e, reach);
                             } else {
                                 return nearBezier(point, e, reach);
@@ -565,7 +565,7 @@ namespace kicad {
                     }
                 }
                 if (closed && !loop.edges.empty() &&
-                    nearSegment(point, geometry::BRep2d::endPoint(loop.edges.back()), geometry::BRep2d::startPoint(loop.edges.front()), reach)) {
+                    nearSegment(point, geo::BRep2d::endPoint(loop.edges.back()), geo::BRep2d::startPoint(loop.edges.front()), reach)) {
                     return true;
                 }
             }
@@ -575,7 +575,7 @@ namespace kicad {
         /// Whether `point` lies inside `shape`, each loop closed, by the
         /// even-odd rule.  Lines are followed exactly and curved edges through
         /// evenly spaced points along them.
-        bool insideEdges(const Point2d& point, const geometry::BRep2d& shape) {
+        bool insideEdges(const Point2d& point, const geo::BRep2d& shape) {
             constexpr int samples = 64;
             bool inside = false;
             for (const auto& loop : shape.loops) {
@@ -584,9 +584,9 @@ namespace kicad {
                     kicad::visit(
                         [&](const auto& e) {
                             using T = std::decay_t<decltype(e)>;
-                            if constexpr (std::is_same_v<T, geometry::Line2d>) {
+                            if constexpr (std::is_same_v<T, geo::Line2d>) {
                                 corners.push_back(e.start);
-                            } else if constexpr (std::is_same_v<T, geometry::Bezier2d>) {
+                            } else if constexpr (std::is_same_v<T, geo::Bezier2d>) {
                                 for (int i = 0; i < samples; ++i) {
                                     corners.push_back(e.pointAt(static_cast<double>(i) / samples));
                                 }
@@ -600,7 +600,7 @@ namespace kicad {
                 }
                 // A loop left open is closed back to its start.
                 if (!loop.edges.empty() && !loop.closed()) {
-                    corners.push_back(geometry::BRep2d::endPoint(loop.edges.back()));
+                    corners.push_back(geo::BRep2d::endPoint(loop.edges.back()));
                 }
                 for (std::size_t i = 0, j = corners.size() - 1; i < corners.size(); j = i++) {
                     const Point2d& a = corners[i];
@@ -622,28 +622,28 @@ namespace kicad {
             return kicad::visit(
                 [&](const auto& s) {
                     using T = std::decay_t<decltype(s)>;
-                    if constexpr (std::is_same_v<T, geometry::Line2d>) {
+                    if constexpr (std::is_same_v<T, geo::Line2d>) {
                         return nearSegment(point, s.start, s.end, reach);
-                    } else if constexpr (std::is_same_v<T, geometry::BRep2d>) {
+                    } else if constexpr (std::is_same_v<T, geo::BRep2d>) {
                         return (filled && insideEdges(point, s)) || nearEdges(point, s, reach, filled);
-                    } else if constexpr (std::is_same_v<T, geometry::Arc2d>) {
+                    } else if constexpr (std::is_same_v<T, geo::Arc2d>) {
                         return (filled && (point - s.center).magnitude() <= s.radius && besideChord(point, s.startPoint(), s.endPoint(), s.midPoint())) ||
                                nearCircularArc(point, s, reach);
-                    } else if constexpr (std::is_same_v<T, geometry::Circle2d>) {
+                    } else if constexpr (std::is_same_v<T, geo::Circle2d>) {
                         const double distance = (point - s.center).magnitude();
                         return (filled && distance <= s.radius) || std::abs(distance - s.radius) <= reach;
-                    } else if constexpr (std::is_same_v<T, geometry::Box2d>) {
+                    } else if constexpr (std::is_same_v<T, geo::Box2d>) {
                         const Point2d low = s.min();
                         const Point2d high = s.max();
                         const Point2d corners[] = {low, {high.x(), low.y()}, high, {low.x(), high.y()}};
                         return (filled && s.contains(point)) ||
                                std::ranges::any_of(std::views::iota(0, 4), [&](int i) { return nearSegment(point, corners[i], corners[(i + 1) % 4], reach); });
-                    } else if constexpr (std::is_same_v<T, geometry::RoundBox2d>) {
+                    } else if constexpr (std::is_same_v<T, geo::RoundBox2d>) {
                         return (filled && s.contains(point)) || nearEdges(point, s.brep(), reach);
-                    } else if constexpr (std::is_same_v<T, geometry::Bezier2d>) {
+                    } else if constexpr (std::is_same_v<T, geo::Bezier2d>) {
                         return nearBezier(point, s, reach);
-                    } else if constexpr (std::is_same_v<T, geometry::Ellipse2d>) {
-                        const geometry::EllipseArc2d whole{s.center, s.radii, s.rotation, {}, geometry::Angled::degrees(360.0)};
+                    } else if constexpr (std::is_same_v<T, geo::Ellipse2d>) {
+                        const geo::EllipseArc2d whole{s.center, s.radii, s.rotation, {}, geo::Angled::degrees(360.0)};
                         return (filled && insideEllipse(point, s)) || nearEllipseArc(point, whole, reach);
                     } else {
                         return (filled && insideEllipse(point, s.ellipse()) &&
@@ -661,22 +661,22 @@ namespace kicad {
             if (!inverse) {
                 return std::nullopt;
             }
-            return geometry::transformPoint(*inverse, point);
+            return geo::transformPoint(*inverse, point);
         }
 
         /// The closed outline through `corners`.
-        geometry::BRep2d closedOutline(std::initializer_list<Point2d> corners) {
-            geometry::BRep2d::Loop loop;
+        geo::BRep2d closedOutline(std::initializer_list<Point2d> corners) {
+            geo::BRep2d::Loop loop;
             for (auto a = corners.begin(); a != corners.end(); ++a) {
-                loop.edges.emplace_back(geometry::Line2d{*a, a + 1 == corners.end() ? *corners.begin() : *(a + 1)});
+                loop.edges.emplace_back(geo::Line2d{*a, a + 1 == corners.end() ? *corners.begin() : *(a + 1)});
             }
-            return geometry::BRep2d{{loop}};
+            return geo::BRep2d{{loop}};
         }
 
         /// The frame a sheet pin's prototype shape is drawn in, in the pin's
         /// own frame: scaled by its text height (see Stylesheet::sheetPins).
         Matrix3x3d sheetPinFrame(const schematic::SheetPin& pin) {
-            return geometry::scaleMatrix<2>(pin.text.font.height.value_or(0.0));
+            return geo::scaleMatrix<2>(pin.text.font.height.value_or(0.0));
         }
 
         /// The prototype graphics of `pin`'s shape, or none.
@@ -718,7 +718,7 @@ namespace kicad {
                 case board::PadShape::Circle:
                     return p.magnitude() <= half.x();
                 case board::PadShape::Oval:
-                    return geometry::RoundBox2d{box, smaller / 2.0}.contains(p);
+                    return geo::RoundBox2d{box, smaller / 2.0}.contains(p);
                 case board::PadShape::Trapezoid: {
                     const Vector2d d = pad.rectangleDelta / 2.0;
                     const auto outline = closedOutline(
@@ -738,7 +738,7 @@ namespace kicad {
                     break;
             }
             const double radius = pad.shape == board::PadShape::RoundRectangle ? std::clamp(pad.roundrectRratio, 0.0, 0.5) * smaller : 0.0;
-            if (!geometry::RoundBox2d{box, radius}.contains(p)) {
+            if (!geo::RoundBox2d{box, radius}.contains(p)) {
                 return false;
             }
             const double cut = std::clamp(pad.chamferRatio, 0.0, 0.5) * smaller;
@@ -829,7 +829,7 @@ namespace kicad {
         return aligned(text.measure(environment.fontPaths, environment.useSystemFonts));
     }
 
-    Result<std::vector<geometry::Polygon2d>> board::TextItem::polygons(const Environment& environment) const {
+    Result<std::vector<geo::Polygon2d>> board::TextItem::polygons(const Environment& environment) const {
         return PlacedText{text, position()}.polygons(environment.fontPaths, environment.useSystemFonts);
     }
 
@@ -837,7 +837,7 @@ namespace kicad {
         return widened(localFrameBox(*this), border.value_or(true) ? halfWidth(stroke) : 0.0);
     }
 
-    Result<std::vector<geometry::Polygon2d>> board::TextBoxItem::polygons(const Environment& environment) const {
+    Result<std::vector<geo::Polygon2d>> board::TextBoxItem::polygons(const Environment& environment) const {
         return framedText(text, localFrameBox(*this), position(), margins).polygons(environment.fontPaths, environment.useSystemFonts);
     }
 
@@ -916,7 +916,7 @@ namespace kicad {
         const Vector2d reach = extent.value_or(Vector2d{});
         const Angled turn = angle.value_or(Angled{});
         if (kind == GridKind::Cartesian) {
-            return Box2d{Point2d{-reach.x(), -reach.y()}, Point2d{reach.x(), reach.y()}}.transformed(geometry::rotationMatrix(turn)).boundingBox();
+            return Box2d{Point2d{-reach.x(), -reach.y()}, Point2d{reach.x(), reach.y()}}.transformed(geo::rotationMatrix(turn)).boundingBox();
         }
         // The apex, both ends of the sweep, and each axis direction it crosses.
         const double radius = std::max(reach.x(), 0.0);
@@ -925,7 +925,7 @@ namespace kicad {
         Bounds bounds;
         bounds.add(Point2d{});
         const auto toward = [&](double degrees) {
-            bounds.add(geometry::transformPoint(geometry::rotationMatrix(Angled::degrees(degrees)), Point2d{radius, 0.0}));
+            bounds.add(geo::transformPoint(geo::rotationMatrix(Angled::degrees(degrees)), Point2d{radius, 0.0}));
         };
         toward(start);
         toward(start + sweep);
@@ -980,7 +980,7 @@ namespace kicad {
 
     Result<Box2d> board::FootprintInstanceItem::_localBoundingBox(const Environment& environment) const {
         Bounds local;
-        const auto addText = [&](const kicad::Text& text, const geometry::RigidTransform& placement) -> Result<void> {
+        const auto addText = [&](const kicad::Text& text, const geo::RigidTransform& placement) -> Result<void> {
             if (text.hidden.value_or(false)) {
                 return {};
             }
@@ -1007,7 +1007,7 @@ namespace kicad {
         if (local.empty()) {
             return Box2d{};
         }
-        return local.box().transformed(geometry::scaleMatrix(scale)).boundingBox();
+        return local.box().transformed(geo::scaleMatrix(scale)).boundingBox();
     }
 
     // --- Board items with no position of their own ------------------------------
@@ -1054,7 +1054,7 @@ namespace kicad {
         return aligned(text.measure(environment.fontPaths, environment.useSystemFonts));
     }
 
-    Result<std::vector<geometry::Polygon2d>> schematic::TextItem::polygons(const Environment& environment) const {
+    Result<std::vector<geo::Polygon2d>> schematic::TextItem::polygons(const Environment& environment) const {
         return PlacedText{text, position()}.polygons(environment.fontPaths, environment.useSystemFonts);
     }
 
@@ -1062,7 +1062,7 @@ namespace kicad {
         return widened(Box2d{{}, size}, halfWidth(stroke));
     }
 
-    Result<std::vector<geometry::Polygon2d>> schematic::TextBoxItem::polygons(const Environment& environment) const {
+    Result<std::vector<geo::Polygon2d>> schematic::TextBoxItem::polygons(const Environment& environment) const {
         return framedText(text, Box2d{{}, size}, position(), margins).polygons(environment.fontPaths, environment.useSystemFonts);
     }
 
@@ -1161,7 +1161,7 @@ namespace kicad {
             return inBox(_localBoundingBox(environment), planar(point));
         }
         // A turned box is held as its corners, in board coordinates.
-        const Point2d onBoard = geometry::transformPoint(position().matrix(), planar(point));
+        const Point2d onBoard = geo::transformPoint(position().matrix(), planar(point));
         const double reach = border.value_or(true) ? halfWidth(stroke) : 0.0;
         return insidePath(onBoard, points) || nearPath(onBoard, points, reach, true);
     }
@@ -1171,7 +1171,7 @@ namespace kicad {
             return localFrameBox(*this).contains(planar(point));
         }
         // A turned cell is held as its corners, in board coordinates.
-        const Point2d onBoard = geometry::transformPoint(position().matrix(), planar(point));
+        const Point2d onBoard = geo::transformPoint(position().matrix(), planar(point));
         return insidePath(onBoard, points) || nearPath(onBoard, points, 0.0, true);
     }
 
@@ -1212,7 +1212,7 @@ namespace kicad {
     }
 
     bool board::GridItem::_localHitTest(const Environment&, const Point3d& point) const {
-        const Point2d local = geometry::transformPoint(geometry::rotationMatrix(-angle.value_or(Angled{})), planar(point));
+        const Point2d local = geo::transformPoint(geo::rotationMatrix(-angle.value_or(Angled{})), planar(point));
         const Vector2d reach = extent.value_or(Vector2d{});
         if (kind == GridKind::Cartesian) {
             return std::abs(local.x()) <= reach.x() && std::abs(local.y()) <= reach.y();
@@ -1260,13 +1260,13 @@ namespace kicad {
     }
 
     bool board::FootprintInstanceItem::_localHitTest(const Environment& environment, const Point3d& point) const {
-        const auto unscale = geometry::scaleMatrix(scale).inverse();
+        const auto unscale = geo::scaleMatrix(scale).inverse();
         if (!unscale) {
             return false;
         }
         const Point3d local = *unscale * point;
         const Point2d unscaled = planar(local);
-        const auto textHit = [&](const kicad::Text& text, const geometry::RigidTransform& placement) {
+        const auto textHit = [&](const kicad::Text& text, const geo::RigidTransform& placement) {
             if (text.hidden.value_or(false)) {
                 return false;
             }
@@ -1323,7 +1323,7 @@ namespace kicad {
     }
 
     bool schematic::RuleAreaItem::hitTest(const Environment&, const Point3d& point) const {
-        const auto* path = kicad::getIf<geometry::BRep2d>(&boundary.shape);
+        const auto* path = kicad::getIf<geo::BRep2d>(&boundary.shape);
         const auto local = localPoint(boundary.position().matrix(), planar(point));
         return path && local && (insideEdges(*local, *path) || nearEdges(*local, *path, halfWidth(boundary.stroke), true));
     }
@@ -1393,13 +1393,13 @@ namespace kicad {
                         const double width = std::max(shape.lineWidth.value_or(setup.lineWidth), 0.0);
                         item.add(widened(Box2d{positions[0], positions[1]}, width / 2.0));
                     } else if constexpr (std::is_same_v<Shape, Polygon>) {
-                        const geometry::RigidTransform placement = shape.placement.value_or(geometry::RigidTransform{});
-                        const geometry::RigidTransform placed{resolve(placement.position, anchor, copy), placement.angle};
+                        const geo::RigidTransform placement = shape.placement.value_or(geo::RigidTransform{});
+                        const geo::RigidTransform placed{resolve(placement.position, anchor, copy), placement.angle};
                         positions = {placed.position};
                         Bounds contours;
                         for (const auto& contour : shape.contours) {
                             for (const auto& point : contour.points) {
-                                contours.add(geometry::transformPoint(placed.matrix(), point));
+                                contours.add(geo::transformPoint(placed.matrix(), point));
                             }
                         }
                         if (!contours.empty()) {
@@ -1435,7 +1435,7 @@ namespace kicad {
         return bounds.box();
     }
 
-    Result<std::vector<geometry::Polygon2d>> worksheet::TextItem::polygons(const Setup& setup, const Vector2d& page, const std::vector<fs::path>& fontPaths,
+    Result<std::vector<geo::Polygon2d>> worksheet::TextItem::polygons(const Setup& setup, const Vector2d& page, const std::vector<fs::path>& fontPaths,
                                                                            bool useSystemFonts) const {
         return outlines(drawnCopies(*this, setup, page), fontPaths, useSystemFonts);
     }
@@ -1734,9 +1734,9 @@ namespace kicad {
                             continue;
                         }
                         const Matrix3x3d frame = matrix * pad->position().matrix() *
-                                                 geometry::translationMatrix(pad->drill->offset.value_or(Point2d{}));
+                                                 geo::translationMatrix(pad->drill->offset.value_or(Point2d{}));
                         DrillHole hole{
-                            geometry::transformPoint(frame, Point2d{}),
+                            geo::transformPoint(frame, Point2d{}),
                             std::nullopt,
                             normal,
                             pad->drill->diameter.value_or(0.0),
@@ -1793,7 +1793,7 @@ namespace kicad {
                 g.shape = kicad::visit(
                     [&](const auto& shape) -> board::GraphicShape {
                         using T = std::decay_t<decltype(shape)>;
-                        if constexpr (std::is_same_v<T, Box2d> || std::is_same_v<T, geometry::RoundBox2d>) {
+                        if constexpr (std::is_same_v<T, Box2d> || std::is_same_v<T, geo::RoundBox2d>) {
                             return shape.brep().transformed(placed);
                         } else {
                             return shape.transformed(placed);
@@ -1852,7 +1852,7 @@ namespace kicad {
             if (art.outlineSlots && hole.slot) {
                 const auto& [frame, size] = *hole.slot;
                 const Box2d oval{Point2d{-size.x() / 2.0, -size.y() / 2.0}, Point2d{size.x() / 2.0, size.y() / 2.0}};
-                bounds.add(widened(oval, art.width / 2.0).transformed(geometry::translationMatrix(offset) * frame));
+                bounds.add(widened(oval, art.width / 2.0).transformed(geo::translationMatrix(offset) * frame));
             }
         }
         for (const auto& graphic : art.outline) {
@@ -1860,7 +1860,7 @@ namespace kicad {
             if (!box) {
                 return std::unexpected(box.error());
             }
-            bounds.add(box->transformed(geometry::translationMatrix(offset)));
+            bounds.add(box->transformed(geo::translationMatrix(offset)));
         }
         return bounds.box(Point2d{} + offset);
     }

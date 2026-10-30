@@ -190,11 +190,11 @@ TEST_CASE("board: full fixture parses with typed values") {
     const auto boardGraphics = all_of<kicad::board::ShapeItem>(b.items());
     REQUIRE(boardGraphics.size() == 5U);
     CHECK_EQ(boardGraphics[1].stroke->color->r(), 255);
-    CHECK(kicad::holdsAlternative<kicad::geometry::Arc2d>(boardGraphics[2].shape));
-    CHECK_EQ(kicad::get<kicad::geometry::BRep2d>(boardGraphics[3].shape).loops.at(0).edges.size(), 2U);
+    CHECK(kicad::holdsAlternative<kicad::geo::Arc2d>(boardGraphics[2].shape));
+    CHECK_EQ(kicad::get<kicad::geo::BRep2d>(boardGraphics[3].shape).loops.at(0).edges.size(), 2U);
     const auto text = all_of<kicad::board::TextItem>(b.items()).at(0);
     CHECK_EQ(text.text.text, std::string("Hello"));
-    CHECK((text.position() == kicad::geometry::RigidTransform{{10, 10}}));
+    CHECK((text.position() == kicad::geo::RigidTransform{{10, 10}}));
     CHECK_EQ(text.layer(), std::string("F.SilkS"));
     CHECK_EQ(*text.text.font.height, 1.0);
     const auto target = all_of<kicad::board::TargetItem>(b.items()).at(0);
@@ -340,7 +340,7 @@ TEST_CASE("board: custom pad primitives and padstacks") {
     const auto pad = all_of<kicad::board::PadItem>(footprint.footprint.items).at(0);
     REQUIRE(!pad.primitives.empty() && pad.primitives.size() == 3U);
     const auto& polygon = kicad::get<kicad::board::ShapeItem>((pad.primitives)[0]);
-    CHECK(kicad::holdsAlternative<kicad::geometry::BRep2d>(polygon.shape));
+    CHECK(kicad::holdsAlternative<kicad::geo::BRep2d>(polygon.shape));
     CHECK_EQ(*polygon.stroke->width, 0.1);  // the direct width
     CHECK(!polygon.stroke->type);
     CHECK(kicad::get<kicad::board::ShapeItem>((pad.primitives)[1]).stroke->type == kicad::StrokeType::Solid);
@@ -491,18 +491,18 @@ TEST_CASE("board: a 2022 board is converted to the current format") {
     // relative to the footprint rotation.
     const auto texts = all_of<kicad::board::FootprintText>(footprint.footprint.items);
     REQUIRE(texts.size() == 2U);
-    CHECK((texts[0].position == kicad::geometry::RigidTransform{{1, 0}, kicad::Angled::degrees(-180.0)}));
-    CHECK((texts[1].position == kicad::geometry::RigidTransform{{0, 2}, kicad::Angled::degrees(-90.0)}));
+    CHECK((texts[0].position == kicad::geo::RigidTransform{{1, 0}, kicad::Angled::degrees(-180.0)}));
+    CHECK((texts[1].position == kicad::geo::RigidTransform{{0, 2}, kicad::Angled::degrees(-90.0)}));
     CHECK_EQ(*texts[0].attributes.text.hidden, true);
     CHECK_EQ(*texts[0].attributes.text.font.bold, true);
     // Other children keep their local coordinates.
-    CHECK((kicad::get<kicad::geometry::Line2d>(all_of<kicad::board::ShapeItem>(footprint.footprint.items).at(0).shape).start == kicad::Point2d{-1, 0}));
+    CHECK((kicad::get<kicad::geo::Line2d>(all_of<kicad::board::ShapeItem>(footprint.footprint.items).at(0).shape).start == kicad::Point2d{-1, 0}));
     // A footprint zone is mapped from board coordinates into the footprint frame.
     const auto footprintZone = all_of<kicad::board::ZoneItem>(footprint.footprint.items).at(0);
     const auto& outline = footprintZone.polygons.at(0).shape.loops.at(0).edges;
     REQUIRE(outline.size() == 2U);
-    CHECK((kicad::get<kicad::geometry::Line2d>(outline[0]) == kicad::geometry::Line2d{{0, 0}, {-2, 0}}));
-    CHECK((kicad::get<kicad::geometry::Line2d>(outline[1]) == kicad::geometry::Line2d{{-2, 0}, {-2, -1}}));
+    CHECK((kicad::get<kicad::geo::Line2d>(outline[0]) == kicad::geo::Line2d{{0, 0}, {-2, 0}}));
+    CHECK((kicad::get<kicad::geo::Line2d>(outline[1]) == kicad::geo::Line2d{{-2, 0}, {-2, -1}}));
     CHECK_EQ(footprintZone.net->name, std::string("GND"));  // (net 1) resolved
 
     const auto pad = all_of<kicad::board::PadItem>(footprint.footprint.items).at(0);
@@ -548,13 +548,13 @@ TEST_CASE("board: a 2020 board converts page, module, legacy arcs and widths") {
     // mid and end points are S rotated about C by A/2 and A (positive is
     // clockwise on screen, since Y grows downward).
     const auto arc = all_of<kicad::board::ShapeItem>(parsed->items()).at(0);
-    REQUIRE(kicad::holdsAlternative<kicad::geometry::Arc2d>(arc.shape));
-    const auto boardArc = kicad::detail::arcPoints(kicad::get<kicad::geometry::Arc2d>(arc.shape));
+    REQUIRE(kicad::holdsAlternative<kicad::geo::Arc2d>(arc.shape));
+    const auto boardArc = kicad::detail::arcPoints(kicad::get<kicad::geo::Arc2d>(arc.shape));
     CHECK((boardArc.start == kicad::Point2d{1, 0}));
     CHECK((boardArc.mid == kicad::Point2d{0.707107, 0.707107}));
     CHECK((boardArc.end == kicad::Point2d{0, 1}));
     const auto footprintArc = all_of<kicad::board::ShapeItem>(footprint.footprint.items).at(0);
-    const auto footprintPoints = kicad::detail::arcPoints(kicad::get<kicad::geometry::Arc2d>(footprintArc.shape));
+    const auto footprintPoints = kicad::detail::arcPoints(kicad::get<kicad::geo::Arc2d>(footprintArc.shape));
     CHECK((footprintPoints.start == kicad::Point2d{2, 0}));
     CHECK((footprintPoints.mid == kicad::Point2d{1.414214, -1.414214}));  // negative sweep kept signed
     CHECK((footprintPoints.end == kicad::Point2d{0, -2}));
@@ -953,7 +953,7 @@ TEST_CASE("board: a footprint's own version raises its effective version") {
     REQUIRE_OK(newer);
     const auto footprint = all_of<kicad::board::FootprintInstanceItem>(newer->items()).at(0);
     CHECK((footprint.transform().position == kicad::Point2d{1, 1}));
-    CHECK((kicad::get<kicad::geometry::Arc2d>(all_of<kicad::board::ShapeItem>(footprint.footprint.items).at(0).shape).midPoint() == kicad::Point2d{1, 1}));
+    CHECK((kicad::get<kicad::geo::Arc2d>(all_of<kicad::board::ShapeItem>(footprint.footprint.items).at(0).shape).midPoint() == kicad::Point2d{1, 1}));
     CHECK_EQ(all_of<kicad::board::PadItem>(footprint.footprint.items).at(0).net->name, std::string("GND"));
     // '|' splits atoms inside the newer footprint only.
     expectError(board("(footprint \"L:F\" (version 20260206) (descr a|b))", "20201201"), ErrorCode::InvalidDimensions, "found 3");
@@ -996,7 +996,7 @@ TEST_CASE("board: legacy text boxes stay in their frame") {
     // Moved, it cannot be written.
     kicad::Board moved{*b};
     auto translated = kicad::get<kicad::board::FootprintInstanceItem>(moved.items().at(0));
-    translated.setPosition(kicad::geometry::RigidTransform{{7, 7}, translated.position().angle});
+    translated.setPosition(kicad::geo::RigidTransform{{7, 7}, translated.position().angle});
     REQUIRE_OK(moved.transaction("Edit", [&](auto& m) { return m.replaceItem(moved.itemIds().at(0), translated); }));
     const auto refused = moved.serialize();
     REQUIRE(!refused);
@@ -1015,7 +1015,7 @@ TEST_CASE("board: legacy zone outlines with arcs, and unknown outline records") 
     const auto zones = all_of<kicad::board::ZoneItem>(footprint.footprint.items);
     REQUIRE(zones.size() == 2U);
     // Every point of an arc record gets the full inverse transform...
-    const auto& arc = kicad::get<kicad::geometry::Arc2d>(zones[0].polygons[0].shape.loops.at(0).edges.at(0));
+    const auto& arc = kicad::get<kicad::geo::Arc2d>(zones[0].polygons[0].shape.loops.at(0).edges.at(0));
     CHECK(((arc.startPoint() - kicad::Point2d{0, -1}).magnitude() < 1e-9));
     CHECK(((arc.endPoint() - kicad::Point2d{2, 0}).magnitude() < 1e-9));
     // ...and an unknown record is dropped, so it holds nothing in the legacy frame.
@@ -1225,7 +1225,7 @@ TEST_CASE("board: unknown forms and members are preserved") {
     CHECK_EQ(zone.extra.size(), 1U);  // fill_segments
     // An arc record is typed; an unknown outline record is dropped.
     REQUIRE(zone.polygons.at(0).shape.loops.at(0).edges.size() == 1U);
-    CHECK(kicad::holdsAlternative<kicad::geometry::Arc2d>(zone.polygons[0].shape.loops[0].edges[0]));
+    CHECK(kicad::holdsAlternative<kicad::geo::Arc2d>(zone.polygons[0].shape.loops[0].edges[0]));
     CHECK_EQ(all_of<kicad::board::DimensionItem>(b->items()).size(), 1U);
 
     const auto out = b->serialize();
@@ -1267,12 +1267,12 @@ TEST_CASE("board: lenient mode keeps invalid data verbatim") {
 
 TEST_CASE("board: building a board from code") {
     kicad::Board b = kicad::Board();
-    kicad::board::ViaItem v(kicad::geometry::RigidTransform{{10, 0}});
+    kicad::board::ViaItem v(kicad::geo::RigidTransform{{10, 0}});
     v.type = kicad::board::ViaType::Micro;
     v.size = 0.3;
     v.drill = 0.1;
     v.layers = kicad::board::ViaLayers{"F.Cu", "In1.Cu"};
-    kicad::board::SegmentItem s(kicad::geometry::RigidTransform{{0, 0}}, "F.Cu");
+    kicad::board::SegmentItem s(kicad::geo::RigidTransform{{0, 0}}, "F.Cu");
     s.end = {10, 0};
     s.width = 0.25;
     s.net = kicad::NetName{"GND"};

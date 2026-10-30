@@ -7,15 +7,15 @@
 #include "KiCad/Geometry/Matrix.hpp"
 #include "TestFramework.hpp"
 
-using kicad::geometry::Matrix;
-using kicad::geometry::Matrix2x2d;
-using kicad::geometry::Matrix2x2f;
-using kicad::geometry::Matrix3x3d;
-using kicad::geometry::Matrix3x3f;
-using kicad::geometry::Matrix4x4d;
-using kicad::geometry::Vector;
-using kicad::geometry::Vector2d;
-using kicad::geometry::Vector3d;
+using kicad::geo::Matrix;
+using kicad::geo::Matrix2x2d;
+using kicad::geo::Matrix2x2f;
+using kicad::geo::Matrix3x3d;
+using kicad::geo::Matrix3x3f;
+using kicad::geo::Matrix4x4d;
+using kicad::geo::Vector;
+using kicad::geo::Vector2d;
+using kicad::geo::Vector3d;
 
 namespace {
 
@@ -167,6 +167,6 @@ TEST_CASE("matrix: equality, hashing and text") {
     std::unordered_set<Matrix2x2f> set{Matrix2x2f{{1, 2}, {3, 4}}, Matrix2x2f{{1, 2}, {3, 4}}, Matrix2x2f{{1, 3}, {2, 4}}};
     CHECK_EQ(set.size(), std::size_t{2});
 
-    CHECK_EQ(kicad::geometry::to_string(Wide{{1, 2}, {3, 4}, {5, 6}}), std::string("((1, 2), (3, 4), (5, 6))"));
+    CHECK_EQ(kicad::geo::to_string(Wide{{1, 2}, {3, 4}, {5, 6}}), std::string("((1, 2), (3, 4), (5, 6))"));
     CHECK_EQ(kicad::to_string((Matrix<1, 1, std::uint8_t>{{200}})), std::string("((200))"));
 }

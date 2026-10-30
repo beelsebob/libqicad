@@ -19,11 +19,11 @@ using kicad::Justification;
 using kicad::Text;
 using kicad::Vector2d;
 using kicad::VerticalJustification;
-using kicad::geometry::Bezier2d;
-using kicad::geometry::Box2d;
-using kicad::geometry::BRep2d;
-using kicad::geometry::Line2d;
-using kicad::geometry::Polygon2d;
+using kicad::geo::Bezier2d;
+using kicad::geo::Box2d;
+using kicad::geo::BRep2d;
+using kicad::geo::Line2d;
+using kicad::geo::Polygon2d;
 
 namespace {
 
@@ -44,9 +44,9 @@ namespace {
     /// Text in its own frame, as kicad::Text measures and outlines it, set on
     /// the page by `placement` as an owner would place it.
     struct PlacedText : Text {
-        kicad::geometry::RigidTransform placement;
+        kicad::geo::RigidTransform placement;
 
-        [[nodiscard]] kicad::Result<kicad::geometry::OrientedBox2d> measure(const std::vector<std::filesystem::path>& fontPaths, bool useSystemFonts) const {
+        [[nodiscard]] kicad::Result<kicad::geo::OrientedBox2d> measure(const std::vector<std::filesystem::path>& fontPaths, bool useSystemFonts) const {
             return Text::measure(fontPaths, useSystemFonts).transform([&](const auto& box) { return box.transformed(placement.matrix()); });
         }
 

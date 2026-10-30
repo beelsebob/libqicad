@@ -15,7 +15,7 @@
 #include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Geometry/Vector.hpp"
 
-namespace kicad::geometry {
+namespace kicad::geo {
 
     /// A closed outline in the plane: `points` in order, the last joined back
     /// to the first, their elements stored as `T`.
@@ -103,4 +103,4 @@ namespace kicad::geometry {
     using Polygon2f = Polygon<float>;
     using Polygon2d = Polygon<double>;
 
-}  // namespace kicad::geometry
+}  // namespace kicad::geo

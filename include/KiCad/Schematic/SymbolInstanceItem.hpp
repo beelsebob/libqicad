@@ -38,7 +38,7 @@ namespace kicad::schematic {
     /// written; the angle must be cardinal.
     struct SymbolInstanceItem : public PositionedItem {
     public:
-        explicit SymbolInstanceItem(const geometry::RigidTransform& position = {})
+        explicit SymbolInstanceItem(const geo::RigidTransform& position = {})
         : PositionedItem(position)
         {}
 
@@ -65,7 +65,7 @@ namespace kicad::schematic {
     private:
         /// Fails with ErrorCode::InvalidArgument: the symbol's artwork is in its
         /// definition, which the item does not hold.
-        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
         /// False: the definition is required.
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };

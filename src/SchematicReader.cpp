@@ -207,7 +207,7 @@ namespace kicad::detail::sch {
             schematic::Property p;
             p.name = std::string(name);
             p.text.text = std::move(value);
-            p.position = geometry::RigidTransform{s.position().position, Angled::degrees(0.0)};
+            p.position = geo::RigidTransform{s.position().position, Angled::degrees(0.0)};
             p.hide = true;
             s.properties.push_back(std::move(p));
         }
@@ -256,7 +256,7 @@ namespace kicad::detail::sch {
         }
 
         /// `(at X Y ANGLE)` where the layout requires the angle, held in `unit`.
-        std::optional<geometry::RigidTransform> placementWithAngle(Ctx& c, const List& l, const std::string& path, AngleUnit unit = AngleUnit::Degrees) {
+        std::optional<geo::RigidTransform> placementWithAngle(Ctx& c, const List& l, const std::string& path, AngleUnit unit = AngleUnit::Degrees) {
             if (!arity(c, l, path, 3, 3)) {
                 return std::nullopt;
             }
@@ -264,7 +264,7 @@ namespace kicad::detail::sch {
         }
 
         /// `(at X Y)` where the layout omits the angle (sheets, images).
-        std::optional<geometry::RigidTransform> placementWithoutAngle(Ctx& c, const List& l, const std::string& path) {
+        std::optional<geo::RigidTransform> placementWithoutAngle(Ctx& c, const List& l, const std::string& path) {
             if (!arity(c, l, path, 2, 2)) {
                 return std::nullopt;
             }
@@ -273,7 +273,7 @@ namespace kicad::detail::sch {
 
         /// `(at X Y [ANGLE])` as `angle` (one of the constants below) allows,
         /// the angle being held in `unit`.
-        void atMember(Ctx& c, Members& m, geometry::RigidTransform& out, int angle, AngleUnit unit = AngleUnit::Degrees) {
+        void atMember(Ctx& c, Members& m, geo::RigidTransform& out, int angle, AngleUnit unit = AngleUnit::Degrees) {
             m.on("at", [&c, &out, angle, unit](const List& l, const std::string& at) {
                 const auto v = angle > 0 ? placementWithAngle(c, l, at, unit) : angle < 0 ? placementWithoutAngle(c, l, at) : placement(c, l, at, unit);
                 if (v) {
@@ -545,7 +545,7 @@ namespace kicad::detail::sch {
             }
             switch (shape) {
                 case ShapeKind::Polyline:
-                    g.shape = geometry::BRep2d{{detail::pathLoop(points)}};
+                    g.shape = geo::BRep2d{{detail::pathLoop(points)}};
                     break;
                 case ShapeKind::Bezier: {
                     std::vector<Point2d> controls;
@@ -554,7 +554,7 @@ namespace kicad::detail::sch {
                             controls.push_back(*p);
                         }
                     }
-                    g.shape = geometry::Bezier2d{controls[0], controls[1], controls[2], controls[3]};
+                    g.shape = geo::Bezier2d{controls[0], controls[1], controls[2], controls[3]};
                     break;
                 }
                 case ShapeKind::Arc: {
@@ -567,20 +567,20 @@ namespace kicad::detail::sch {
                     break;
                 }
                 case ShapeKind::Circle:
-                    g.shape = geometry::Circle2d{*center, *radius};
+                    g.shape = geo::Circle2d{*center, *radius};
                     break;
                 case ShapeKind::Rectangle:
                     if (radius) {
-                        g.shape = geometry::RoundBox2d{{*start, *end}, *radius};
+                        g.shape = geo::RoundBox2d{{*start, *end}, *radius};
                     } else {
-                        g.shape = geometry::Box2d{*start, *end};
+                        g.shape = geo::Box2d{*start, *end};
                     }
                     break;
                 case ShapeKind::Ellipse:
-                    g.shape = geometry::Ellipse2d{*center, Vector2d{*majorRadius, *minorRadius}, *rotationAngle};
+                    g.shape = geo::Ellipse2d{*center, Vector2d{*majorRadius, *minorRadius}, *rotationAngle};
                     break;
                 case ShapeKind::EllipseArc:
-                    g.shape = geometry::EllipseArc2d{*center, Vector2d{*majorRadius, *minorRadius}, *rotationAngle, *startAngle, *endAngle - *startAngle};
+                    g.shape = geo::EllipseArc2d{*center, Vector2d{*majorRadius, *minorRadius}, *rotationAngle, *startAngle, *endAngle - *startAngle};
                     break;
             }
             return g;
@@ -786,7 +786,7 @@ namespace kicad::detail::sch {
         template <class T>
         bool settleBoxGeometry(Ctx& c, Members& m, T& b, const std::optional<Point2d>& start, const std::optional<Point2d>& end) {
             if (start && end) {
-                b.setPosition(geometry::RigidTransform{*start, Angled::degrees(0.0)});
+                b.setPosition(geo::RigidTransform{*start, Angled::degrees(0.0)});
                 b.size = Vector2d{end->x() - start->x(), end->y() - start->y()};
                 return true;
             }

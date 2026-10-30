@@ -13,7 +13,7 @@
 #include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Geometry/Vector.hpp"
 
-namespace kicad::geometry {
+namespace kicad::geo {
 
     /// The `N`-dimensional cubic Bézier curve from `start` to `end`, pulled
     /// toward `control1` and then `control2`, its points' elements stored as
@@ -112,4 +112,4 @@ namespace kicad::geometry {
     using Bezier3f = Bezier<3, float>;
     using Bezier3d = Bezier<3, double>;
 
-}  // namespace kicad::geometry
+}  // namespace kicad::geo

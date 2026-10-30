@@ -9,7 +9,7 @@
 #include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Geometry/Vector.hpp"
 
-namespace kicad::geometry {
+namespace kicad::geo {
 
     /// `(at X Y [ANGLE])`: a rotation by `angle` about the origin, then a move
     /// to `position`.  The angle is held in the unit the file stores it in
@@ -50,4 +50,4 @@ namespace kicad::geometry {
         friend bool operator==(const RigidTransform&, const RigidTransform&) = default;
     };
 
-}  // namespace kicad::geometry
+}  // namespace kicad::geo

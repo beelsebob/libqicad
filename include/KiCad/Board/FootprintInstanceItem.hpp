@@ -25,18 +25,18 @@ namespace kicad::board {
     /// footprint's contents are on the back layers too.
     struct FootprintInstanceItem : PlacedItem {
     public:
-        explicit FootprintInstanceItem(const geometry::SimilarityTransform& transform = {}, const std::string& layer = {})
-        : PlacedItem(geometry::RigidTransform(transform.position, transform.angle), layer)
+        explicit FootprintInstanceItem(const geo::SimilarityTransform& transform = {}, const std::string& layer = {})
+        : PlacedItem(geo::RigidTransform(transform.position, transform.angle), layer)
         , scale(transform.scale)
         {}
 
         /// The placement, scale included.
-        [[nodiscard]] geometry::SimilarityTransform transform() const {
-            return geometry::SimilarityTransform(position().position, position().angle, scale);
+        [[nodiscard]] geo::SimilarityTransform transform() const {
+            return geo::SimilarityTransform(position().position, position().angle, scale);
         }
 
-        void setTransform(const geometry::SimilarityTransform& transform) {
-            setPosition(geometry::RigidTransform(transform.position, transform.angle));
+        void setTransform(const geo::SimilarityTransform& transform) {
+            setPosition(geo::RigidTransform(transform.position, transform.angle));
             scale = transform.scale;
         }
 
@@ -52,7 +52,7 @@ namespace kicad::board {
         /// is not specified): those are kept as read, expressed under this placement.  The
         /// footprint can then only be written with this same placement, not
         /// moved.
-        std::optional<geometry::SimilarityTransform> unresolvedFrame;
+        std::optional<geo::SimilarityTransform> unresolvedFrame;
 
         friend bool operator==(const FootprintInstanceItem&, const FootprintInstanceItem&) = default;
 
@@ -63,7 +63,7 @@ namespace kicad::board {
         /// kicad::Text::measure (which see for the fonts looked up in
         /// `environment` and the errors).  The empty box at the origin for a
         /// footprint with none of these.
-        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 

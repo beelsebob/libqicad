@@ -16,7 +16,7 @@
 #include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Geometry/Vector.hpp"
 
-namespace kicad::geometry {
+namespace kicad::geo {
 
     /// The circle of `radius` about `center`, stored as `T`.
     template <std::floating_point T>
@@ -95,4 +95,4 @@ namespace kicad::geometry {
     using Circle2f = Circle<float>;
     using Circle2d = Circle<double>;
 
-}  // namespace kicad::geometry
+}  // namespace kicad::geo

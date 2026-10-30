@@ -157,7 +157,7 @@ namespace kicad::board {
     /// `(pad NUMBER TYPE SHAPE MEMBER ...)`
     struct PadItem : public PositionedItem {
     public:
-        explicit PadItem(const geometry::RigidTransform& rigidTransform = {})
+        explicit PadItem(const geo::RigidTransform& rigidTransform = {})
         : PositionedItem(rigidTransform)
         {}
         
@@ -210,7 +210,7 @@ namespace kicad::board {
         /// size (widened by half of a trapezoid's rectangle delta), the size of
         /// every padstack layer, and its custom primitives, centred on the
         /// pad's position and turned by its angle.
-        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 

@@ -9,26 +9,26 @@
 #include "KiCad/Geometry/Transform.hpp"
 #include "TestFramework.hpp"
 
-using kicad::geometry::aboutPoint;
-using kicad::geometry::Angled;
-using kicad::geometry::Box;
-using kicad::geometry::Box2d;
-using kicad::geometry::Box3d;
-using kicad::geometry::Box3f;
-using kicad::geometry::Line;
-using kicad::geometry::Line2d;
-using kicad::geometry::Line3d;
-using kicad::geometry::OrientedBox2d;
-using kicad::geometry::Polygon;
-using kicad::geometry::Polygon2d;
-using kicad::geometry::reflectionMatrix;
-using kicad::geometry::rotationMatrix;
-using kicad::geometry::scaleMatrix;
-using kicad::geometry::translationMatrix;
-using kicad::geometry::Vector;
-using kicad::geometry::Vector2d;
-using kicad::geometry::Vector3d;
-using kicad::geometry::Vector3f;
+using kicad::geo::aboutPoint;
+using kicad::geo::Angled;
+using kicad::geo::Box;
+using kicad::geo::Box2d;
+using kicad::geo::Box3d;
+using kicad::geo::Box3f;
+using kicad::geo::Line;
+using kicad::geo::Line2d;
+using kicad::geo::Line3d;
+using kicad::geo::OrientedBox2d;
+using kicad::geo::Polygon;
+using kicad::geo::Polygon2d;
+using kicad::geo::reflectionMatrix;
+using kicad::geo::rotationMatrix;
+using kicad::geo::scaleMatrix;
+using kicad::geo::translationMatrix;
+using kicad::geo::Vector;
+using kicad::geo::Vector2d;
+using kicad::geo::Vector3d;
+using kicad::geo::Vector3f;
 
 namespace {
 

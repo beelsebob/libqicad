@@ -11,7 +11,7 @@
 #include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Geometry/Vector.hpp"
 
-namespace kicad::geometry {
+namespace kicad::geo {
 
     /// The `N`-dimensional axis-aligned `box` placed by `matrix` (see
     /// Transform.hpp): a box turned, scaled or mirrored any way, or under a
@@ -90,4 +90,4 @@ namespace kicad::geometry {
     using OrientedBox3f = OrientedBox<3, float>;
     using OrientedBox3d = OrientedBox<3, double>;
 
-}  // namespace kicad::geometry
+}  // namespace kicad::geo

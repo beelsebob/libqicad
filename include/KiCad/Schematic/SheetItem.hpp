@@ -20,7 +20,7 @@ namespace kicad::schematic {
     /// position is its placement.
     struct SheetPin : kicad::PositionedItem {
     public:
-        explicit SheetPin(const geometry::RigidTransform& position = {})
+        explicit SheetPin(const geo::RigidTransform& position = {})
         : PositionedItem(position)
         {}
 
@@ -37,7 +37,7 @@ namespace kicad::schematic {
         /// and the errors), and the stylesheet's prototypes for the pin's shape
         /// (see Stylesheet::sheetPins).  The pin is hit in the text's box or
         /// anywhere inside the shape.
-        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 
@@ -45,7 +45,7 @@ namespace kicad::schematic {
     /// assembly flags, stroke and fill are required, so are always written.
     struct SheetItem : kicad::PositionedItem {
     public:
-        explicit SheetItem(const geometry::RigidTransform& position = {})
+        explicit SheetItem(const geo::RigidTransform& position = {})
         : PositionedItem(position)
         {}
 
@@ -72,7 +72,7 @@ namespace kicad::schematic {
         /// The box from the position to the position plus `size`, widened on
         /// every side by half the stroke width.  Pins and properties are not
         /// included.
-        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 

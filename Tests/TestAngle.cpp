@@ -6,10 +6,10 @@
 #include "KiCad/Geometry/Angle.hpp"
 #include "TestFramework.hpp"
 
-using kicad::geometry::Angle;
-using kicad::geometry::Angled;
-using kicad::geometry::Anglef;
-using kicad::geometry::AngleUnit;
+using kicad::geo::Angle;
+using kicad::geo::Angled;
+using kicad::geo::Anglef;
+using kicad::geo::AngleUnit;
 
 namespace {
 

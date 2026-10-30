@@ -81,7 +81,7 @@ namespace kicad::board {
     /// `(polygon (pts ...))`: the authoritative outline, as one loop.  Records
     /// in `pts` other than `xy` and `arc` are dropped when read.
     struct ZonePolygon {
-        geometry::BRep2d shape;
+        geo::BRep2d shape;
         Extra extra;
 
         friend bool operator==(const ZonePolygon&, const ZonePolygon&) = default;
@@ -92,7 +92,7 @@ namespace kicad::board {
     struct FilledPolygon {
         std::string layer;
         bool island = false;
-        geometry::BRep2d shape;
+        geo::BRep2d shape;
         Extra extra;
 
         friend bool operator==(const FilledPolygon&, const FilledPolygon&) = default;
@@ -100,7 +100,7 @@ namespace kicad::board {
 
     struct ZoneItem : PositionedItem {
     public:
-        explicit ZoneItem(const geometry::RigidTransform& transform = {})
+        explicit ZoneItem(const geo::RigidTransform& transform = {})
         : PositionedItem(transform)
         {}
         
@@ -123,7 +123,7 @@ namespace kicad::board {
         /// The smallest axis-aligned box containing every outline polygon (not
         /// the cached fill); the empty box at the origin for a zone with no
         /// outline points.
-        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 

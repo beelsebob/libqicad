@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <type_traits>
 
-namespace kicad::geometry {
+namespace kicad::geo {
 
     template <std::size_t N, class T>
         requires(N >= 1 && std::is_arithmetic_v<T>)
@@ -33,4 +33,4 @@ namespace kicad::geometry {
         requires(N >= 1 && std::is_arithmetic_v<T>)
     struct OrientedBox;
 
-}  // namespace kicad::geometry
+}  // namespace kicad::geo

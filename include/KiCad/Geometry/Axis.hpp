@@ -8,7 +8,7 @@
 #include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Geometry/Vector.hpp"
 
-namespace kicad::geometry {
+namespace kicad::geo {
 
     /// The infinite line through `point` along `direction`, which need not be
     /// of length 1.  A zero direction makes no line: reflection() is then the
@@ -39,10 +39,10 @@ namespace kicad::geometry {
     inline constexpr Axis Axis::X{Point2d{}, Vector2d{1.0, 0.0}};
     inline constexpr Axis Axis::Y{Point2d{}, Vector2d{0.0, 1.0}};
 
-}  // namespace kicad::geometry
+}  // namespace kicad::geo
 
 namespace kicad {
 
-    using geometry::Axis;
+    using geo::Axis;
 
 }  // namespace kicad

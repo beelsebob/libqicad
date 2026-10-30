@@ -15,7 +15,7 @@
 #include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Geometry/Vector.hpp"
 
-namespace kicad::geometry {
+namespace kicad::geo {
 
     namespace detail {
 
@@ -139,4 +139,4 @@ namespace kicad::geometry {
     using EllipseArc2f = EllipseArc<float>;
     using EllipseArc2d = EllipseArc<double>;
 
-}  // namespace kicad::geometry
+}  // namespace kicad::geo

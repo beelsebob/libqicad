@@ -18,7 +18,7 @@ namespace kicad::board {
     /// rendering (`render_cache`) is kept in `extra`.
     struct TextItem : public PlacedItem {
     public:
-        explicit TextItem(const geometry::RigidTransform& position = {}, const std::string& layer = {})
+        explicit TextItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
         {}
 
@@ -31,14 +31,14 @@ namespace kicad::board {
         /// The outlines of the text's glyphs as placed, from
         /// kicad::Text::polygons (which see for the fonts looked up in `environment`
         /// and the errors).
-        [[nodiscard]] Result<std::vector<geometry::Polygon2d>> polygons(const Environment& environment) const;
+        [[nodiscard]] Result<std::vector<geo::Polygon2d>> polygons(const Environment& environment) const;
         
         friend bool operator==(const TextItem&, const TextItem&) = default;
     private:
         /// The smallest axis-aligned box containing the text as placed, from
         /// kicad::Text::measure (which see for the fonts looked up in `environment`
         /// and the errors).
-        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 
@@ -50,7 +50,7 @@ namespace kicad::board {
     /// written when there are no corner points.
     struct TextBoxItem : PlacedItem {
     public:
-        explicit TextBoxItem(const geometry::RigidTransform& position = {}, const std::string& layer = {})
+        explicit TextBoxItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
         {}
 
@@ -73,7 +73,7 @@ namespace kicad::board {
         /// frame, then outlined by kicad::Text::polygons (which see for
         /// the fonts looked up in `environment` and the errors).  Lines are not
         /// wrapped to the box's width.
-        [[nodiscard]] Result<std::vector<geometry::Polygon2d>> polygons(const Environment& environment) const;
+        [[nodiscard]] Result<std::vector<geo::Polygon2d>> polygons(const Environment& environment) const;
         
         friend bool operator==(const TextBoxItem&, const TextBoxItem&) = default;
     private:
@@ -81,7 +81,7 @@ namespace kicad::board {
         /// points when it has them, else its start and end, widened on every
         /// side by half the stroke width unless `border` is false.  The text
         /// inside is not measured.
-        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 

@@ -225,7 +225,7 @@ namespace kicad::detail::sx {
     }
 
     /// `(at X Y [ANGLE])`, the angle being held in `unit`.
-    inline std::optional<geometry::RigidTransform> placement(BindContext& c, const List& l, const std::string& path, AngleUnit unit = AngleUnit::Degrees) {
+    inline std::optional<geo::RigidTransform> placement(BindContext& c, const List& l, const std::string& path, AngleUnit unit = AngleUnit::Degrees) {
         if (!arity(c, l, path, 2, 3)) {
             return std::nullopt;
         }
@@ -242,7 +242,7 @@ namespace kicad::detail::sx {
         if (!x || !y) {
             return std::nullopt;
         }
-        return geometry::RigidTransform{{*x, *y}, angle};
+        return geo::RigidTransform{{*x, *y}, angle};
     }
 
     inline std::optional<Color4f> color(BindContext& c, const List& l, const std::string& path) {

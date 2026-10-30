@@ -8,17 +8,17 @@
 #include "KiCad/Geometry/Vector.hpp"
 #include "TestFramework.hpp"
 
-using kicad::geometry::Angled;
-using kicad::geometry::Color3f;
-using kicad::geometry::Color3u8;
-using kicad::geometry::Color4f;
-using kicad::geometry::Color4u8;
-using kicad::geometry::Point2d;
-using kicad::geometry::Vector;
-using kicad::geometry::Vector2f;
-using kicad::geometry::Vector3d;
-using kicad::geometry::Vector3f;
-using kicad::geometry::Vector4f;
+using kicad::geo::Angled;
+using kicad::geo::Color3f;
+using kicad::geo::Color3u8;
+using kicad::geo::Color4f;
+using kicad::geo::Color4u8;
+using kicad::geo::Point2d;
+using kicad::geo::Vector;
+using kicad::geo::Vector2f;
+using kicad::geo::Vector3d;
+using kicad::geo::Vector3f;
+using kicad::geo::Vector4f;
 
 namespace {
 
@@ -171,7 +171,7 @@ TEST_CASE("vector: equality, hashing and text") {
     CHECK_EQ(set.size(), std::size_t{2});
     CHECK_EQ(std::hash<Vector2f>{}(Vector2f(1, 2)), std::hash<Vector2f>{}(Vector2f(1, 2)));
 
-    CHECK_EQ(kicad::geometry::to_string(Vector3f(1, 2.5f, -3)), std::string("(1, 2.5, -3)"));
-    CHECK_EQ(kicad::geometry::to_string(Color4u8(255, 0, 128, 7)), std::string("(255, 0, 128, 7)"));  // numbers, not characters
-    CHECK_EQ(kicad::geometry::to_string(Vector<1, int>(5)), std::string("(5)"));
+    CHECK_EQ(kicad::geo::to_string(Vector3f(1, 2.5f, -3)), std::string("(1, 2.5, -3)"));
+    CHECK_EQ(kicad::geo::to_string(Color4u8(255, 0, 128, 7)), std::string("(255, 0, 128, 7)"));  // numbers, not characters
+    CHECK_EQ(kicad::geo::to_string(Vector<1, int>(5)), std::string("(5)"));
 }

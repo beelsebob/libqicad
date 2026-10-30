@@ -48,13 +48,13 @@ namespace kicad::board {
     ///   `curve`: a Bezier2d
     ///   `ellipse`: an Ellipse2d, its radii the major and minor radius
     ///   `ellipse_arc`: an EllipseArc2d, swept from start_angle to end_angle
-    using GraphicShape = std::variant<geometry::Line2d, geometry::Box2d, geometry::RoundBox2d, geometry::Circle2d, geometry::Arc2d, geometry::BRep2d,
-                                      geometry::Bezier2d, geometry::Ellipse2d, geometry::EllipseArc2d>;
+    using GraphicShape = std::variant<geo::Line2d, geo::Box2d, geo::RoundBox2d, geo::Circle2d, geo::Arc2d, geo::BRep2d,
+                                      geo::Bezier2d, geo::Ellipse2d, geo::EllipseArc2d>;
 
     /// A graphic primitive.
     struct ShapeItem : PlacedItem {
     public:
-        explicit ShapeItem(const geometry::RigidTransform& position = {}, const std::string& layer = {})
+        explicit ShapeItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
         {}
 
@@ -73,7 +73,7 @@ namespace kicad::board {
         /// The smallest axis-aligned box containing the shape, widened on every
         /// side by half the stroke width.  Arcs, curves, ellipses and elliptical
         /// arcs are bounded exactly.
-        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 

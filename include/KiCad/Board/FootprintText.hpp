@@ -37,7 +37,7 @@ namespace kicad::board {
     struct FootprintText {
         TextRole role = TextRole::User;
         /// `(at X Y [ANGLE])`: an omitted `at` is (0 0) and is written.
-        geometry::RigidTransform position;
+        geo::RigidTransform position;
         TextAttributes attributes;
         Extra extra;
 
@@ -48,7 +48,7 @@ namespace kicad::board {
     struct FootprintProperty {
         std::string name;
         /// `(at X Y [ANGLE])`: an omitted `at` is (0 0) and is written.
-        geometry::RigidTransform position;
+        geo::RigidTransform position;
         TextAttributes attributes;
         Extra extra;
 

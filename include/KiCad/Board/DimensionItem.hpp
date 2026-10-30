@@ -80,8 +80,8 @@ namespace kicad::board {
 
         /// The smallest axis-aligned box containing the measured points and,
         /// when the dimension has one, its text.
-        [[nodiscard]] Result<geometry::Box2d> boundingBox(const Environment& environment) const override;
-        [[nodiscard]] Result<geometry::OrientedBox2d> orientedBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::Box2d> boundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::OrientedBox2d> orientedBoundingBox(const Environment& environment) const override;
         /// Whether `point` lies in the bounding box.
         [[nodiscard]] bool hitTest(const Environment& environment, const Point3d& point) const override;
 

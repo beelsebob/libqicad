@@ -18,7 +18,7 @@
 
 #include "KiCad/Geometry/Vector.hpp"
 
-namespace kicad::geometry {
+namespace kicad::geo {
 
     /// A matrix `W` columns wide and `H` rows high whose elements are stored as
     /// `T`, held as `W` column vectors of `H` elements and looked up by x (the
@@ -355,30 +355,30 @@ namespace kicad::geometry {
     using Matrix4x4f = Matrix<4, 4, float>;
     using Matrix4x4d = Matrix<4, 4, double>;
 
-}  // namespace kicad::geometry
+}  // namespace kicad::geo
 
 namespace kicad {
 
-    using geometry::Matrix;
-    using geometry::to_string;
+    using geo::Matrix;
+    using geo::to_string;
 
-    using geometry::Matrix2x2d;
-    using geometry::Matrix2x2f;
-    using geometry::Matrix3x3d;
-    using geometry::Matrix3x3f;
-    using geometry::Matrix4x4d;
-    using geometry::Matrix4x4f;
+    using geo::Matrix2x2d;
+    using geo::Matrix2x2f;
+    using geo::Matrix3x3d;
+    using geo::Matrix3x3f;
+    using geo::Matrix4x4d;
+    using geo::Matrix4x4f;
 
 }  // namespace kicad
 
 /// Matrices hash by their elements, so they can key unordered containers.
 template <std::size_t W, std::size_t H, class T>
     requires(W >= 1 && H >= 1 && std::is_arithmetic_v<T>)
-struct std::hash<kicad::geometry::Matrix<W, H, T>> {
-    [[nodiscard]] std::size_t operator()(const kicad::geometry::Matrix<W, H, T>& m) const noexcept {
+struct std::hash<kicad::geo::Matrix<W, H, T>> {
+    [[nodiscard]] std::size_t operator()(const kicad::geo::Matrix<W, H, T>& m) const noexcept {
         std::size_t seed = W * H;
         for (std::size_t x = 0; x < W; ++x) {
-            seed ^= std::hash<kicad::geometry::Vector<H, T>>{}(m[x]) + static_cast<std::size_t>(0x9e3779b97f4a7c15ULL) + (seed << 6) + (seed >> 2);
+            seed ^= std::hash<kicad::geo::Vector<H, T>>{}(m[x]) + static_cast<std::size_t>(0x9e3779b97f4a7c15ULL) + (seed << 6) + (seed >> 2);
         }
         return seed;
     }

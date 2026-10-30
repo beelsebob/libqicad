@@ -407,7 +407,7 @@ namespace kicad {
         /// common unit 0, body style 1.  A `unit` of 0 places unit 1 (the
         /// library's own convention).  No `instances` are written, as the
         /// schematic does not know its project's name.
-        const schematic::SymbolInstanceItem& placeSymbol(const Symbol& symbol, geometry::RigidTransform position, std::string reference,
+        const schematic::SymbolInstanceItem& placeSymbol(const Symbol& symbol, geo::RigidTransform position, std::string reference,
                                                          std::uint32_t unit = 0);
 
         /// Append to `librarySymbols`, returning the new element's identifier.

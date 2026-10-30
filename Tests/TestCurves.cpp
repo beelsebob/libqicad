@@ -16,20 +16,20 @@
 #include "KiCad/Geometry/Transform.hpp"
 #include "TestFramework.hpp"
 
-using kicad::geometry::Angled;
-using kicad::geometry::Arc2d;
-using kicad::geometry::Bezier2d;
-using kicad::geometry::Box2d;
-using kicad::geometry::BRep2d;
-using kicad::geometry::Circle2d;
-using kicad::geometry::Ellipse2d;
-using kicad::geometry::EllipseArc2d;
-using kicad::geometry::Matrix3x3d;
-using kicad::geometry::rotationMatrix;
-using kicad::geometry::RoundBox2d;
-using kicad::geometry::scaleMatrix;
-using kicad::geometry::translationMatrix;
-using kicad::geometry::Vector2d;
+using kicad::geo::Angled;
+using kicad::geo::Arc2d;
+using kicad::geo::Bezier2d;
+using kicad::geo::Box2d;
+using kicad::geo::BRep2d;
+using kicad::geo::Circle2d;
+using kicad::geo::Ellipse2d;
+using kicad::geo::EllipseArc2d;
+using kicad::geo::Matrix3x3d;
+using kicad::geo::rotationMatrix;
+using kicad::geo::RoundBox2d;
+using kicad::geo::scaleMatrix;
+using kicad::geo::translationMatrix;
+using kicad::geo::Vector2d;
 
 namespace {
 
@@ -94,10 +94,10 @@ TEST_CASE("geometry: circles") {
     const Ellipse2d moved = c.transformed(translationMatrix(Vector2d{1, 1}) * scaleMatrix(Vector2d{-2, 2}));
     CHECK(near(moved.center, Vector2d{-1, 5}));
     CHECK(near(moved.radii, Vector2d{6, 6}));
-    const Circle2d placed = c.transformed(kicad::geometry::RigidTransform{{10, 0}, Angled::degrees(90)});
+    const Circle2d placed = c.transformed(kicad::geo::RigidTransform{{10, 0}, Angled::degrees(90)});
     CHECK(near(placed.center, Vector2d{8, 1}));
     CHECK(placed.radius == 3);
-    const Circle2d unturned = c.transformed(kicad::geometry::RigidTransform{{10, 0}});
+    const Circle2d unturned = c.transformed(kicad::geo::RigidTransform{{10, 0}});
     CHECK(near(unturned.center, Vector2d{11, 2}));
     const Ellipse2d stretched = c.transformed(scaleMatrix(Vector2d{1, 3}));
     CHECK(near(stretched.radii, Vector2d{9, 3}));
@@ -118,7 +118,7 @@ TEST_CASE("geometry: arcs") {
     const auto mirrored = a.transformed(scaleMatrix(Vector2d{-1, 1}));
     CHECK(near(mirrored.startPoint(), Vector2d{-2, 0}));
     CHECK(near(mirrored.endPoint(), Vector2d{0, 2}));
-    CHECK(mirrored.start.unit() == kicad::geometry::AngleUnit::Degrees);
+    CHECK(mirrored.start.unit() == kicad::geo::AngleUnit::Degrees);
     const EllipseArc2d stretched = a.transformed(scaleMatrix(Vector2d{1, 3}));
     CHECK(near(stretched.startPoint(), Vector2d{2, 0}));
     CHECK(near(stretched.endPoint(), Vector2d{0, 6}));
@@ -170,10 +170,10 @@ TEST_CASE("geometry: boundary representations") {
     // A 4 x 2 rectangle with its right side bulged out by a half circle,
     // turning from x toward y, and a square hole turning the other way.
     BRep2d shape{{
-        {{Edge{kicad::geometry::Line2d{{0, 0}, {4, 0}}}, Edge{Arc2d{{4, 1}, 1, Angled::degrees(-90), Angled::degrees(180)}},
-          Edge{kicad::geometry::Line2d{{4, 2}, {0, 2}}}, Edge{kicad::geometry::Line2d{{0, 2}, {0, 0}}}}},
-        {{Edge{kicad::geometry::Line2d{{1, 0.5}, {1, 1.5}}}, Edge{kicad::geometry::Line2d{{1, 1.5}, {2, 1.5}}},
-          Edge{kicad::geometry::Line2d{{2, 1.5}, {2, 0.5}}}, Edge{kicad::geometry::Line2d{{2, 0.5}, {1, 0.5}}}}},
+        {{Edge{kicad::geo::Line2d{{0, 0}, {4, 0}}}, Edge{Arc2d{{4, 1}, 1, Angled::degrees(-90), Angled::degrees(180)}},
+          Edge{kicad::geo::Line2d{{4, 2}, {0, 2}}}, Edge{kicad::geo::Line2d{{0, 2}, {0, 0}}}}},
+        {{Edge{kicad::geo::Line2d{{1, 0.5}, {1, 1.5}}}, Edge{kicad::geo::Line2d{{1, 1.5}, {2, 1.5}}},
+          Edge{kicad::geo::Line2d{{2, 1.5}, {2, 0.5}}}, Edge{kicad::geo::Line2d{{2, 0.5}, {1, 0.5}}}}},
     }};
     CHECK(shape.closed(1e-12));
     CHECK(near(shape.loops[0].signedArea(), 8 + pi / 2));
@@ -189,19 +189,19 @@ TEST_CASE("geometry: boundary representations") {
 
     // A Bézier closed by a line: under the curve y = 9t(1 - t) and
     // x = 9t^2 - 6t^3, so the area is 162 times the integral of t^2 (1 - t)^2.
-    const BRep2d lens{{{{Edge{kicad::geometry::Line2d{{3, 0}, {0, 0}}}, Edge{Bezier2d{{0, 0}, {0, 3}, {3, 3}, {3, 0}}}}}}};
+    const BRep2d lens{{{{Edge{kicad::geo::Line2d{{3, 0}, {0, 0}}}, Edge{Bezier2d{{0, 0}, {0, 3}, {3, 3}, {3, 0}}}}}}};
     CHECK(lens.closed());
     CHECK(near(std::abs(lens.signedArea()), 5.4));
     CHECK(near(lens.boundingBox(), Box2d{{0, 0}, {3, 2.25}}));
 
-    BRep2d open{{{{Edge{kicad::geometry::Line2d{{0, 0}, {1, 0}}}}}}};
+    BRep2d open{{{{Edge{kicad::geo::Line2d{{0, 0}, {1, 0}}}}}}};
     CHECK(!open.closed());
     CHECK((BRep2d{}.boundingBox() == Box2d{}));
 }
 
 TEST_CASE("geometry: boundary representation unions") {
     using Edge = BRep2d::Edge;
-    using kicad::geometry::Line2d;
+    using kicad::geo::Line2d;
     const auto square = [](double x, double y, double size) {
         return BRep2d{
             {{{Edge{Line2d{{x, y}, {x + size, y}}}, Edge{Line2d{{x + size, y}, {x + size, y + size}}}, Edge{Line2d{{x + size, y + size}, {x, y + size}}},
@@ -272,7 +272,7 @@ TEST_CASE("geometry: boundary representation unions") {
     CHECK(both.closed(1e-9));
     CHECK(near(both.signedArea(), 5.4 + 1));
 
-    const auto floats = kicad::geometry::BRep2f{}.united(kicad::geometry::BRep2f{});
+    const auto floats = kicad::geo::BRep2f{}.united(kicad::geo::BRep2f{});
     CHECK(floats.loops.empty());
 }
 
@@ -300,7 +300,7 @@ TEST_CASE("geometry: round boxes") {
     const RoundBox2d square{{{0, 0}, {1, 1}}, 0};
     CHECK(square.brep().loops[0].edges.size() == 4);
 
-    const kicad::geometry::RoundBox3d cube{{{0, 0, 0}, {2, 2, 2}}, 1};
+    const kicad::geo::RoundBox3d cube{{{0, 0, 0}, {2, 2, 2}}, 1};
     CHECK(cube.contains({1, 1, 1}));
     CHECK(!cube.contains({0.1, 0.1, 1}));
     CHECK(cube.contains({1, 0, 1}));
@@ -326,17 +326,17 @@ TEST_CASE("geometry: closed shapes as boundary representations") {
     CHECK(near(ellipseOutline.signedArea(), ellipse.area()));
     CHECK(near(ellipseOutline.boundingBox(), ellipse.boundingBox()));
 
-    const kicad::geometry::Polygon2d triangle{{{0, 0}, {0, 2}, {2, 0}}};
+    const kicad::geo::Polygon2d triangle{{{0, 0}, {0, 2}, {2, 0}}};
     const auto triangleOutline = triangle.brep();
     CHECK(triangleOutline.loops[0].edges.size() == 3);
     CHECK(triangleOutline.closed());
     CHECK(near(triangleOutline.signedArea(), triangle.signedArea()));
-    CHECK(kicad::geometry::Polygon2d{}.brep().loops[0].edges.empty());
+    CHECK(kicad::geo::Polygon2d{}.brep().loops[0].edges.empty());
 }
 
 TEST_CASE("geometry: strokes as boundary representations") {
-    using kicad::geometry::Line2d;
-    using kicad::geometry::Polygon2d;
+    using kicad::geo::Line2d;
+    using kicad::geo::Polygon2d;
     // A pen of width 2 along a segment of length 4 draws a 4 by 2 rectangle
     // and two half discs.
     const BRep2d capsule = Line2d{{0, 0}, {4, 0}}.strokeBrep(2);
@@ -435,8 +435,8 @@ TEST_CASE("geometry: strokes trim where their sides fold") {
     // other way.
     BRep2d eight;
     eight.loops.push_back(
-        {{kicad::geometry::Line2d{{0, 0}, {1, 1}}, kicad::geometry::Line2d{{1, 1}, {1, 0}}, kicad::geometry::Line2d{{1, 0}, {0, 1}},
-          kicad::geometry::Line2d{{0, 1}, {0, 0}}}});
+        {{kicad::geo::Line2d{{0, 0}, {1, 1}}, kicad::geo::Line2d{{1, 1}, {1, 0}}, kicad::geo::Line2d{{1, 0}, {0, 1}},
+          kicad::geo::Line2d{{0, 1}, {0, 0}}}});
     const BRep2d resolved = eight.simplified();
     CHECK(near(resolved.signedArea(), 0.5));
     for (const auto& loop : resolved.loops) {

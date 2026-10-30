@@ -27,7 +27,7 @@ Supported formats (the only ones currently specified):
 Each file type provides a strongly typed API. Value types shared by these
 formats (text, strokes, drawn shapes, paper, title blocks, groups, tables,
 embedded files) are in `KiCad/Drawing.hpp` and `KiCad/EmbeddedFiles.hpp`, and
-the `kicad::geometry` vectors, lines, boxes and polygons they are built on (and
+the `kicad::geo` vectors, lines, boxes and polygons they are built on (and
 matrices to transform them with) in `KiCad/Geometry/`.
 
 There are currently no known parts of any format that the parser cannot

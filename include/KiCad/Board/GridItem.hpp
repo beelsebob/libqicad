@@ -34,7 +34,7 @@ namespace kicad::board {
     /// then turned about `at` by `angle`.
     struct GridItem : public PlacedItem {
     public:
-        explicit GridItem(const geometry::RigidTransform& position = {}, const std::string& layer = {})
+        explicit GridItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
         {}
 
@@ -55,7 +55,7 @@ namespace kicad::board {
     private:
         /// The smallest axis-aligned box containing the turned rectangle or
         /// sector.
-        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
         /// Whether `point` lies in the turned rectangle or sector.
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };

@@ -23,7 +23,7 @@
 #include "KiCad/Geometry/Matrix.hpp"
 #include "KiCad/Geometry/Vector.hpp"
 
-namespace kicad::geometry {
+namespace kicad::geo {
 
     /// A shape in the plane bounded by `loops`, its points' elements stored as
     /// `T`.  Each loop is a run of edges, each starting where the one before
@@ -982,4 +982,4 @@ namespace kicad::geometry {
     using BRep2f = BRep<float>;
     using BRep2d = BRep<double>;
 
-}  // namespace kicad::geometry
+}  // namespace kicad::geo

@@ -183,7 +183,7 @@ namespace {
         return a.unit() == kicad::AngleUnit::Degrees ? degrees : std::format("{} ({})", kicad::to_string(a), degrees);
     }
 
-    std::string fmt(const kicad::geometry::RigidTransform& p) {
+    std::string fmt(const kicad::geo::RigidTransform& p) {
         return std::format("({}, {}){}", fmt(p.position.x()), fmt(p.position.y()), p.angle != kicad::Angled::degrees(0.0) ? " rotated " + fmt(p.angle) : "");
     }
 
@@ -242,15 +242,15 @@ namespace {
         return kicad::visit([](const auto& v) { return fmt(v); }, e);
     }
 
-    std::string fmt(const kicad::geometry::BRep2d::Edge& e) {
+    std::string fmt(const kicad::geo::BRep2d::Edge& e) {
         return kicad::visit(
             [](const auto& v) {
                 using T = std::decay_t<decltype(v)>;
-                if constexpr (std::is_same_v<T, kicad::geometry::Line2d>) {
+                if constexpr (std::is_same_v<T, kicad::geo::Line2d>) {
                     return "line " + fmt(v.start) + " " + fmt(v.end);
-                } else if constexpr (std::is_same_v<T, kicad::geometry::Arc2d>) {
+                } else if constexpr (std::is_same_v<T, kicad::geo::Arc2d>) {
                     return "arc " + fmt(v.startPoint()) + " " + fmt(v.midPoint()) + " " + fmt(v.endPoint());
-                } else if constexpr (std::is_same_v<T, kicad::geometry::EllipseArc2d>) {
+                } else if constexpr (std::is_same_v<T, kicad::geo::EllipseArc2d>) {
                     return "ellipse arc " + fmt(v.startPoint()) + " " + fmt(v.endPoint());
                 } else {
                     return "bezier " + fmt(v.start) + " " + fmt(v.control1) + " " + fmt(v.control2) + " " + fmt(v.end);
@@ -1053,7 +1053,7 @@ namespace {
         showVerbatim(p, effectsExtra);
     }
 
-    void showTextAttributes(Printer& p, const kicad::geometry::RigidTransform& position, const kicad::board::TextAttributes& t) {
+    void showTextAttributes(Printer& p, const kicad::geo::RigidTransform& position, const kicad::board::TextAttributes& t) {
         p.line("at: " + fmt(position));
         p.field("layer", t.layer);
         p.field("hide", t.text.hidden);
@@ -1077,32 +1077,32 @@ namespace {
             kicad::visit(
                 [&](const auto& shape) {
                     using T = std::decay_t<decltype(shape)>;
-                    if constexpr (std::is_same_v<T, kicad::geometry::Line2d> || std::is_same_v<T, kicad::geometry::Box2d>) {
+                    if constexpr (std::is_same_v<T, kicad::geo::Line2d> || std::is_same_v<T, kicad::geo::Box2d>) {
                         p.line("start: " + fmt(shape.start));
                         p.line("end: " + fmt(shape.end));
-                    } else if constexpr (std::is_same_v<T, kicad::geometry::RoundBox2d>) {
+                    } else if constexpr (std::is_same_v<T, kicad::geo::RoundBox2d>) {
                         p.line("start: " + fmt(shape.box.start));
                         p.line("end: " + fmt(shape.box.end));
                         p.line("radius: " + fmt(shape.radius) + " mm");
-                    } else if constexpr (std::is_same_v<T, kicad::geometry::Circle2d>) {
+                    } else if constexpr (std::is_same_v<T, kicad::geo::Circle2d>) {
                         p.line("center: " + fmt(shape.center));
                         p.line("radius: " + fmt(shape.radius) + " mm");
-                    } else if constexpr (std::is_same_v<T, kicad::geometry::Arc2d>) {
+                    } else if constexpr (std::is_same_v<T, kicad::geo::Arc2d>) {
                         p.line("start: " + fmt(shape.startPoint()));
                         p.line("mid: " + fmt(shape.midPoint()));
                         p.line("end: " + fmt(shape.endPoint()));
-                    } else if constexpr (std::is_same_v<T, kicad::geometry::BRep2d>) {
+                    } else if constexpr (std::is_same_v<T, kicad::geo::BRep2d>) {
                         for (const auto& loop : shape.loops) {
                             p.field("edges", loop.edges);
                         }
-                    } else if constexpr (std::is_same_v<T, kicad::geometry::Bezier2d>) {
+                    } else if constexpr (std::is_same_v<T, kicad::geo::Bezier2d>) {
                         p.line("pts: " + fmt(std::vector{shape.start, shape.control1, shape.control2, shape.end}));
                     } else {
                         p.line("center: " + fmt(shape.center));
                         p.line("major_radius: " + fmt(shape.radii.x()) + " mm");
                         p.line("minor_radius: " + fmt(shape.radii.y()) + " mm");
                         p.line("rotation_angle: " + fmt(shape.rotation));
-                        if constexpr (std::is_same_v<T, kicad::geometry::EllipseArc2d>) {
+                        if constexpr (std::is_same_v<T, kicad::geo::EllipseArc2d>) {
                             p.line("start_angle: " + fmt(shape.start));
                             p.line("end_angle: " + fmt(shape.end()));
                         }
@@ -1897,32 +1897,32 @@ namespace {
             kicad::visit(
                 [&](const auto& shape) {
                     using T = std::decay_t<decltype(shape)>;
-                    if constexpr (std::is_same_v<T, kicad::geometry::BRep2d>) {
+                    if constexpr (std::is_same_v<T, kicad::geo::BRep2d>) {
                         for (const auto& loop : shape.loops) {
                             p.field("edges", loop.edges);
                         }
-                    } else if constexpr (std::is_same_v<T, kicad::geometry::Arc2d>) {
+                    } else if constexpr (std::is_same_v<T, kicad::geo::Arc2d>) {
                         p.line("start: " + fmt(shape.startPoint()));
                         p.line("mid: " + fmt(shape.midPoint()));
                         p.line("end: " + fmt(shape.endPoint()));
-                    } else if constexpr (std::is_same_v<T, kicad::geometry::Circle2d>) {
+                    } else if constexpr (std::is_same_v<T, kicad::geo::Circle2d>) {
                         p.line("center: " + fmt(shape.center));
                         p.line("radius: " + fmt(shape.radius) + " mm");
-                    } else if constexpr (std::is_same_v<T, kicad::geometry::Box2d>) {
+                    } else if constexpr (std::is_same_v<T, kicad::geo::Box2d>) {
                         p.line("start: " + fmt(shape.start));
                         p.line("end: " + fmt(shape.end));
-                    } else if constexpr (std::is_same_v<T, kicad::geometry::RoundBox2d>) {
+                    } else if constexpr (std::is_same_v<T, kicad::geo::RoundBox2d>) {
                         p.line("start: " + fmt(shape.box.start));
                         p.line("end: " + fmt(shape.box.end));
                         p.line("radius: " + fmt(shape.radius) + " mm");
-                    } else if constexpr (std::is_same_v<T, kicad::geometry::Bezier2d>) {
+                    } else if constexpr (std::is_same_v<T, kicad::geo::Bezier2d>) {
                         p.line("pts: " + fmt(std::vector{shape.start, shape.control1, shape.control2, shape.end}));
                     } else {
                         p.line("center: " + fmt(shape.center));
                         p.line("major_radius: " + fmt(shape.radii.x()) + " mm");
                         p.line("minor_radius: " + fmt(shape.radii.y()) + " mm");
                         p.line("rotation_angle: " + fmt(shape.rotation));
-                        if constexpr (std::is_same_v<T, kicad::geometry::EllipseArc2d>) {
+                        if constexpr (std::is_same_v<T, kicad::geo::EllipseArc2d>) {
                             p.line("start_angle: " + fmt(shape.start));
                             p.line("end_angle: " + fmt(shape.end()));
                         }
@@ -2316,7 +2316,7 @@ namespace {
                             p.section("Rule area", [&] {
                                 showAssemblyFlags(p, v);
                                 p.field("locked", v.locked);
-                                if (const auto* boundary = kicad::getIf<kicad::geometry::BRep2d>(&v.boundary.shape); boundary && !boundary->loops.empty()) {
+                                if (const auto* boundary = kicad::getIf<kicad::geo::BRep2d>(&v.boundary.shape); boundary && !boundary->loops.empty()) {
                                     p.line("boundary: " + fmt(boundary->loops.front().edges));
                                 }
                                 showCustom(p, v.customProperties);

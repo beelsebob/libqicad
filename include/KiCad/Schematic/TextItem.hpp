@@ -50,7 +50,7 @@ namespace kicad::schematic {
     /// text and is kept whole, verbatim.
     struct TextItem : kicad::PositionedItem {
     public:
-        explicit TextItem(const geometry::RigidTransform& position = {})
+        explicit TextItem(const geo::RigidTransform& position = {})
         : PositionedItem(position)
         {}
 
@@ -70,7 +70,7 @@ namespace kicad::schematic {
         /// The outlines of the text's glyphs as placed, from
         /// kicad::Text::polygons (which see for the fonts looked up in `environment`
         /// and the errors).
-        [[nodiscard]] Result<std::vector<geometry::Polygon2d>> polygons(const Environment& environment) const;
+        [[nodiscard]] Result<std::vector<geo::Polygon2d>> polygons(const Environment& environment) const;
 
         friend bool operator==(const TextItem&, const TextItem&) = default;
 
@@ -78,7 +78,7 @@ namespace kicad::schematic {
         /// The box the text fills in its own frame, from
         /// kicad::Text::measure (which see for the fonts looked up in `environment`
         /// and the errors).
-        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 
@@ -88,7 +88,7 @@ namespace kicad::schematic {
     /// to `at` (angle 0) and `size` on read.
     struct TextBoxItem : kicad::PositionedItem {
     public:
-        explicit TextBoxItem(const geometry::RigidTransform& position = {})
+        explicit TextBoxItem(const geo::RigidTransform& position = {})
         : PositionedItem(position)
         {}
 
@@ -111,14 +111,14 @@ namespace kicad::schematic {
         /// box, then outlined by kicad::Text::polygons (which see for
         /// the fonts looked up in `environment` and the errors).  Lines are not
         /// wrapped to the box's width.
-        [[nodiscard]] Result<std::vector<geometry::Polygon2d>> polygons(const Environment& environment) const;
+        [[nodiscard]] Result<std::vector<geo::Polygon2d>> polygons(const Environment& environment) const;
 
         friend bool operator==(const TextBoxItem&, const TextBoxItem&) = default;
 
     private:
         /// The box `size` from the origin of its own frame, widened on every
         /// side by half the stroke width.  The text inside is not measured.
-        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 

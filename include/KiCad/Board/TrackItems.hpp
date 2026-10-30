@@ -19,7 +19,7 @@ namespace kicad::board {
     /// held relative to it.
     struct SegmentItem : PlacedItem {
     public:
-        explicit SegmentItem(const geometry::RigidTransform& position = {}, const std::string& layer = {})
+        explicit SegmentItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
         {}
 
@@ -32,7 +32,7 @@ namespace kicad::board {
     private:
         /// The smallest axis-aligned box containing the segment, widened on
         /// every side by half the track width.
-        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 
@@ -41,12 +41,12 @@ namespace kicad::board {
     /// origin, is held relative to it.
     struct TrackArcItem : PlacedItem {
     public:
-        explicit TrackArcItem(const geometry::RigidTransform& position = {}, const geometry::Arc2d& a = {}, const std::string& layer = {})
+        explicit TrackArcItem(const geo::RigidTransform& position = {}, const geo::Arc2d& a = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
         , arc(a)
         {}
 
-        geometry::Arc2d arc;
+        geo::Arc2d arc;
         std::optional<double> width;
         std::optional<NetName> net;
 
@@ -55,7 +55,7 @@ namespace kicad::board {
     private:
         /// The smallest axis-aligned box containing the arc, widened on every
         /// side by half the track width.
-        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 
@@ -76,7 +76,7 @@ namespace kicad::board {
     /// `(via [blind|buried|micro] MEMBER ...)`
     struct ViaItem : public PositionedItem {
     public:
-        explicit ViaItem(const geometry::RigidTransform& position = {})
+        explicit ViaItem(const geo::RigidTransform& position = {})
         : PositionedItem(position)
         {}
 
@@ -104,7 +104,7 @@ namespace kicad::board {
         friend bool operator==(const ViaItem&, const ViaItem&) = default;
     private:
         /// The square around the via's diameter, centred on its position.
-        [[nodiscard]] Result<geometry::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 

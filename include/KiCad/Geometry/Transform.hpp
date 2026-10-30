@@ -15,7 +15,7 @@
 #include "KiCad/Geometry/Matrix.hpp"
 #include "KiCad/Geometry/Vector.hpp"
 
-namespace kicad::geometry {
+namespace kicad::geo {
 
     // --- building transforms ----------------------------------------------------
 
@@ -126,17 +126,17 @@ namespace kicad::geometry {
         return (transform * Vector<N + 1, T>(direction, T{})).template first<N>();
     }
 
-}  // namespace kicad::geometry
+}  // namespace kicad::geo
 
 namespace kicad {
 
-    using geometry::aboutPoint;
-    using geometry::affineMatrix;
-    using geometry::reflectionMatrix;
-    using geometry::rotationMatrix;
-    using geometry::scaleMatrix;
-    using geometry::transformDirection;
-    using geometry::transformPoint;
-    using geometry::translationMatrix;
+    using geo::aboutPoint;
+    using geo::affineMatrix;
+    using geo::reflectionMatrix;
+    using geo::rotationMatrix;
+    using geo::scaleMatrix;
+    using geo::transformDirection;
+    using geo::transformPoint;
+    using geo::translationMatrix;
 
 }  // namespace kicad

@@ -38,7 +38,7 @@ namespace {
     }
 
     kicad::board::Item segment(double x, std::optional<kicad::Uuid> uuid = std::nullopt) {
-        kicad::board::SegmentItem s(kicad::geometry::RigidTransform{{0, 0}}, "F.Cu");
+        kicad::board::SegmentItem s(kicad::geo::RigidTransform{{0, 0}}, "F.Cu");
         s.uuid() = std::move(uuid);
         s.end = {x, 0};
         s.width = 0.25;
@@ -300,12 +300,12 @@ TEST_CASE("board editing: flipItems mirrors items to the other side and replaces
     }));
 
     kicad::board::SegmentItem track = kicad::get<kicad::board::SegmentItem>(segment(4));
-    track.setPosition(kicad::geometry::RigidTransform{{2, 1}});
+    track.setPosition(kicad::geo::RigidTransform{{2, 1}});
     track.end = {4, 2};  // relative to the start
-    kicad::board::ViaItem via(kicad::geometry::RigidTransform{{2, 1}});
+    kicad::board::ViaItem via(kicad::geo::RigidTransform{{2, 1}});
     via.size = 0.6;
     via.layers = kicad::board::ViaLayers{"F.Cu", "In1.Cu"};
-    kicad::board::TextItem text(kicad::geometry::RigidTransform{Point2d{6, 3}, Angled::degrees(30)}, "F.SilkS");
+    kicad::board::TextItem text(kicad::geo::RigidTransform{Point2d{6, 3}, Angled::degrees(30)}, "F.SilkS");
     text.text.text = "X";
     std::vector<kicad::ItemId> ids;
     REQUIRE_OK(board.transaction("Add", [&](auto& m) { ids = {m.addItem(track), m.addItem(via), m.addItem(text)}; }));
@@ -350,9 +350,9 @@ TEST_CASE("board editing: flipItems turns a footprint over, mirroring its childr
     using kicad::Angled;
     using kicad::Point2d;
     auto board = fixtureBoard();
-    kicad::board::FootprintInstanceItem footprint(kicad::geometry::SimilarityTransform{Point2d{5, 5}, Angled::degrees(90)}, "F.Cu");
+    kicad::board::FootprintInstanceItem footprint(kicad::geo::SimilarityTransform{Point2d{5, 5}, Angled::degrees(90)}, "F.Cu");
     footprint.uuid() = kicad::newUuid();
-    kicad::board::PadItem pad(kicad::geometry::RigidTransform{Point2d{1, 2}});
+    kicad::board::PadItem pad(kicad::geo::RigidTransform{Point2d{1, 2}});
     pad.layers = {"F.Cu", "F.Mask"};
     pad.chamfer = kicad::board::ChamferCorners{true, false, false, false};
     footprint.footprint.items.push_back(pad);
@@ -440,13 +440,13 @@ TEST_CASE("board editing: placeFootprint adds a copy of the definition at the pl
     using kicad::Point2d;
     auto board = fixtureBoard();
     kicad::Footprint definition{"Lib:Part"};
-    kicad::board::PadItem pad(kicad::geometry::RigidTransform{Point2d{1, 2}});
+    kicad::board::PadItem pad(kicad::geo::RigidTransform{Point2d{1, 2}});
     REQUIRE_OK(definition.transaction("Pad", [&](auto& m) { m.addItem(pad); }));
 
     const auto before = board.items().size();
     std::optional<kicad::board::FootprintInstanceItem> placed;
     REQUIRE_OK(board.transaction(
-        "Place", [&](auto& m) { placed = m.placeFootprint(definition, kicad::geometry::RigidTransform{Point2d{10, 20}, Angled::degrees(90)}); }));
+        "Place", [&](auto& m) { placed = m.placeFootprint(definition, kicad::geo::RigidTransform{Point2d{10, 20}, Angled::degrees(90)}); }));
     CHECK_EQ(board.items().size(), before + 1);
     CHECK(placed->footprint.libraryId == "Lib:Part");
     CHECK(placed->layer() == "F.Cu");

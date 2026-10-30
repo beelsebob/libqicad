@@ -37,8 +37,8 @@ namespace {
     }
 
     /// The circular arc `graphic` holds (failing the test when it holds another shape).
-    kicad::geometry::Arc2d arcOf(const kicad::schematic::ShapeItem& graphic) {
-        const auto* arc = kicad::getIf<kicad::geometry::Arc2d>(&graphic.shape);
+    kicad::geo::Arc2d arcOf(const kicad::schematic::ShapeItem& graphic) {
+        const auto* arc = kicad::getIf<kicad::geo::Arc2d>(&graphic.shape);
         if (!arc) {
             test::fail(__FILE__, __LINE__, "not a circular arc");
             throw test::Abort{};
@@ -190,11 +190,11 @@ TEST_CASE("symbol library: full fixture parses with typed values") {
     CHECK(!art.unitName);
     const auto graphics = all_of<kicad::schematic::ShapeItem>(art.items);
     REQUIRE(graphics.size() == 7U);
-    REQUIRE(kicad::holdsAlternative<kicad::geometry::RoundBox2d>(graphics[0].shape));
-    CHECK_EQ(kicad::get<kicad::geometry::RoundBox2d>(graphics[0].shape).radius, 0.2);
+    REQUIRE(kicad::holdsAlternative<kicad::geo::RoundBox2d>(graphics[0].shape));
+    CHECK_EQ(kicad::get<kicad::geo::RoundBox2d>(graphics[0].shape).radius, 0.2);
     CHECK(!graphics[0].isPrivate);
     CHECK_EQ(graphics[0].customProperties.at(0).name, std::string("kind"));
-    CHECK(kicad::holdsAlternative<kicad::geometry::BRep2d>(graphics[1].shape));
+    CHECK(kicad::holdsAlternative<kicad::geo::BRep2d>(graphics[1].shape));
     CHECK(graphics[1].isPrivate);
     CHECK(graphics[1].startShape->style == kicad::LineEndingStyle::Arrow);
     CHECK_EQ(*graphics[1].startShape->length, 1.0);
@@ -202,11 +202,11 @@ TEST_CASE("symbol library: full fixture parses with typed values") {
     CHECK(graphics[1].stroke->type == kicad::StrokeType::Dash);
     CHECK(near(arcOf(graphics[2]).midPoint(), kicad::Point2d{1, 0}));
     CHECK(graphics[3].fill->type == kicad::schematic::FillType::Color);
-    CHECK(kicad::holdsAlternative<kicad::geometry::Bezier2d>(graphics[4].shape));
-    REQUIRE(kicad::holdsAlternative<kicad::geometry::Ellipse2d>(graphics[5].shape));
-    CHECK_EQ(kicad::get<kicad::geometry::Ellipse2d>(graphics[5].shape).rotation, kicad::Angled::degrees(30.0));
-    REQUIRE(kicad::holdsAlternative<kicad::geometry::EllipseArc2d>(graphics[6].shape));
-    CHECK_EQ(kicad::get<kicad::geometry::EllipseArc2d>(graphics[6].shape).end(), kicad::Angled::degrees(90.0));
+    CHECK(kicad::holdsAlternative<kicad::geo::Bezier2d>(graphics[4].shape));
+    REQUIRE(kicad::holdsAlternative<kicad::geo::Ellipse2d>(graphics[5].shape));
+    CHECK_EQ(kicad::get<kicad::geo::Ellipse2d>(graphics[5].shape).rotation, kicad::Angled::degrees(30.0));
+    REQUIRE(kicad::holdsAlternative<kicad::geo::EllipseArc2d>(graphics[6].shape));
+    CHECK_EQ(kicad::get<kicad::geo::EllipseArc2d>(graphics[6].shape).end(), kicad::Angled::degrees(90.0));
     const auto texts = all_of<kicad::schematic::TextItem>(art.items);
     REQUIRE(texts.size() == 1U);
     CHECK_EQ(texts[0].position().angle, kicad::Angled::tenthsOfDegree(900.0));  // tenths of a degree, as stored
@@ -282,7 +282,7 @@ TEST_CASE("symbol library: a new library is written by kicad_rw") {
     kicad::schematic::SymbolBody b;
     b.name = "Q_1_1";
     kicad::schematic::LibraryPin p;
-    p.at = kicad::geometry::RigidTransform{{0, 0}, kicad::Angled::degrees(90.0)};
+    p.at = kicad::geo::RigidTransform{{0, 0}, kicad::Angled::degrees(90.0)};
     p.length = 2.54;
     p.name = kicad::schematic::PinText{kicad::Text{.text = "B"}, {}, {}};
     p.number = kicad::schematic::PinText{kicad::Text{.text = "1"}, {}, {}};
@@ -523,7 +523,7 @@ TEST_CASE("symbol library: older files are converted on read") {
         library("(symbol \"A\" (symbol \"A_1_1\" (text_box \"b\" (start 1 2) (end 4 6) (effects (font (size 1 1))))))", "20220126"));
     REQUIRE_OK(box);
     const auto tb = all_of<kicad::schematic::TextBoxItem>(body(symbol(*box, "A"), 0).items).at(0);
-    CHECK((tb.position() == kicad::geometry::RigidTransform{{1, 2}, kicad::Angled::degrees(0.0)}));
+    CHECK((tb.position() == kicad::geo::RigidTransform{{1, 2}, kicad::Angled::degrees(0.0)}));
     CHECK((tb.size == kicad::Vector2d{3, 4}));
 
     // Field ids are ignored at every version and never written.
@@ -680,7 +680,7 @@ TEST_CASE("symbol library: library text angles are written in tenths of a degree
     CHECK_EQ(text.position().angle, kicad::Angled::tenthsOfDegree(900.0));
 
     // An angle held in another unit is converted to tenths when written.
-    text.setPosition(kicad::geometry::RigidTransform{text.position().position, kicad::Angled::degrees(45.0)});
+    text.setPosition(kicad::geo::RigidTransform{text.position().position, kicad::Angled::degrees(45.0)});
     const auto written = kicad::SymbolLibrary(content).serialize();
     REQUIRE_OK(written);
     CHECK(written->find("(at 1 2 450)") != std::string::npos);
@@ -703,7 +703,7 @@ TEST_CASE("symbol library: hidden text stays a text primitive in its body") {
         const auto& t = textsRead[0];
         CHECK(t.isPrivate);
         CHECK_EQ(t.text.text, std::string("secret"));
-        CHECK((t.position() == kicad::geometry::RigidTransform{{1, 2}, kicad::Angled::tenthsOfDegree(900.0)}));  // tenths of a degree, as stored
+        CHECK((t.position() == kicad::geo::RigidTransform{{1, 2}, kicad::Angled::tenthsOfDegree(900.0)}));  // tenths of a degree, as stored
         CHECK_EQ(*t.text.hidden, true);
         CHECK_EQ(*t.text.hyperlink, std::string("https://x"));
         CHECK_EQ(t.customProperties.at(0).value, std::string("v"));

@@ -553,9 +553,9 @@ namespace kicad {
                 number(m, "incry", item.incrementY);
             }
 
-            static geometry::Line2d& segmentEnds(Line& line) { return line.line; }
+            static geo::Line2d& segmentEnds(Line& line) { return line.line; }
 
-            static geometry::Box2d& segmentEnds(Rectangle& rectangle) { return rectangle.box; }
+            static geo::Box2d& segmentEnds(Rectangle& rectangle) { return rectangle.box; }
 
             template <class T>
             std::optional<worksheet::GeometryItem> segment(const List& l, const std::string& path) {
@@ -705,7 +705,7 @@ namespace kicad {
                 m.on("pos", [this, &p, &item](const List& pos, const std::string& at) {
                     const auto v = coordinate(pos, at);
                     if (v) {
-                        p.placement.emplace(geometry::RigidTransform{{v->x, v->y}, p.placement ? p.placement->angle : Angled::degrees(0.0)});
+                        p.placement.emplace(geo::RigidTransform{{v->x, v->y}, p.placement ? p.placement->angle : Angled::degrees(0.0)});
                         item.anchor = v->anchor;
                     }
                     return v.has_value();
@@ -713,7 +713,7 @@ namespace kicad {
                 m.on("rotate", [this, &p](const List& rotate, const std::string& at) {
                     const auto v = sx::singleNumber(_c, rotate, at);
                     if (v) {
-                        p.placement.emplace(geometry::RigidTransform{p.placement ? p.placement->position : Point2d{}, Angled::degrees(*v)});
+                        p.placement.emplace(geo::RigidTransform{p.placement ? p.placement->position : Point2d{}, Angled::degrees(*v)});
                     }
                     return v.has_value();
                 });
@@ -737,7 +737,7 @@ namespace kicad {
                                    "a polygon contour needs at least three points, found " + std::to_string(contour.size()));
                         return false;
                     }
-                    p.contours.push_back(geometry::Polygon2d{std::move(contour)});
+                    p.contours.push_back(geo::Polygon2d{std::move(contour)});
                     return true;
                 });
                 run(m, 0, item.extra, "polygon");
@@ -1062,9 +1062,9 @@ namespace kicad {
                     item.geometry);
             }
 
-            static const geometry::Line2d& segmentEnds(const Line& line) { return line.line; }
+            static const geo::Line2d& segmentEnds(const Line& line) { return line.line; }
 
-            static const geometry::Box2d& segmentEnds(const Rectangle& rectangle) { return rectangle.box; }
+            static const geo::Box2d& segmentEnds(const Rectangle& rectangle) { return rectangle.box; }
 
             template <class T>
             List segment(std::string head, const worksheet::GeometryItem& item, const T& shape, const std::string& path) {

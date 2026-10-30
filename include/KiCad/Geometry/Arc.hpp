@@ -17,7 +17,7 @@
 #include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Geometry/Vector.hpp"
 
-namespace kicad::geometry {
+namespace kicad::geo {
 
     /// The part of the circle of `radius` about `center` swept from the
     /// direction `start` through `sweep`, stored as `T`.  Directions turn
@@ -102,4 +102,4 @@ namespace kicad::geometry {
     using Arc2f = Arc<float>;
     using Arc2d = Arc<double>;
 
-}  // namespace kicad::geometry
+}  // namespace kicad::geo
