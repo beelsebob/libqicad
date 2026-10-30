@@ -11,6 +11,7 @@
 #include <iostream>
 #include <numbers>
 #include <string_view>
+#include <vector>
 
 #include "KiCad/Geometry/BRep.hpp"
 #include "KiCad/Geometry/Ellipse.hpp"
@@ -97,6 +98,19 @@ namespace {
 
     constexpr double clearanceArea = 6 - (4 - pi) * 0.64;
 
+    // `pads` pad clearances in a square grid across a 100 x 100 zone.
+    std::vector<BRep2d> clearances(int pads) {
+        const int across = static_cast<int>(std::lround(std::sqrt(pads)));
+        const double pitch = 90.0 / across;
+        std::vector<BRep2d> out;
+        for (int i = 0; i < across; ++i) {
+            for (int j = 0; j < across; ++j) {
+                out.push_back(clearance(5 + pitch * i, 5 + pitch * j));
+            }
+        }
+        return out;
+    }
+
 }  // namespace
 
 TEST_CASE("performance: intersecting and subtracting crossing outlines") {
@@ -120,25 +134,25 @@ TEST_CASE("performance: intersecting and subtracting crossing outlines") {
     };
     both(64);
 
+    // The edges near each piece are found without looking at the rest, and
+    // the pieces' windings are counted together in one sweep, but the
+    // spikes' boxes overlap in proportion to their number, so the time still
+    // grows faster than the edges do.
     const Timing intersection = timing("intersecting stars", "points", intersect, 128, 4);
-    CHECK(intersection.seconds <= 0.04 * slowdown);
-    CHECK(intersection.exponent <= 2.25);
+    CHECK(intersection.seconds <= 0.012 * slowdown);
+    CHECK(intersection.exponent <= 1.8);
     const Timing difference = timing("subtracting stars", "points", subtract, 128, 4);
-    CHECK(difference.seconds <= 0.04 * slowdown);
-    CHECK(difference.exponent <= 2.25);
+    CHECK(difference.seconds <= 0.012 * slowdown);
+    CHECK(difference.exponent <= 1.8);
 }
 
 TEST_CASE("performance: subtracting pad clearances from a zone") {
     // A zone filled the way a copper pour is cut: a grid of pad clearances
     // taken away one after another, each leaving a hole.
     const auto fill = [](int pads) {
-        const int across = static_cast<int>(std::lround(std::sqrt(pads)));
         BRep2d zone = RoundBox2d{{{0, 0}, {100, 100}}, 0}.brep();
-        const double pitch = 90.0 / across;
-        for (int i = 0; i < across; ++i) {
-            for (int j = 0; j < across; ++j) {
-                zone = zone.subtracted(clearance(5 + pitch * i, 5 + pitch * j));
-            }
+        for (const BRep2d& cut : clearances(pads)) {
+            zone = zone.subtracted(cut);
         }
         return zone;
     };
@@ -150,6 +164,23 @@ TEST_CASE("performance: subtracting pad clearances from a zone") {
     const Timing pads = timing("subtracting pad clearances", "pads", fill, 36, 4);
     CHECK(pads.seconds <= 0.1 * slowdown);
     CHECK(pads.exponent <= 2.25);
+}
+
+TEST_CASE("performance: subtracting pad clearances from a zone at once") {
+    // The same zone with its clearances taken away together: their union is
+    // found in one pass and taken away once, so the time grows little faster
+    // than the number of pads.
+    const auto fill = [](int pads) {
+        return RoundBox2d{{{0, 0}, {100, 100}}, 0}.brep().subtracted(clearances(pads));
+    };
+    const BRep2d zone = fill(36);
+    CHECK(zone.loops.size() == 37);
+    CHECK(zone.closed(1e-9));
+    CHECK(near(zone.signedArea(), 10000 - 36 * clearanceArea));
+
+    const Timing pads = timing("subtracting pad clearances at once", "pads", fill, 144, 4);
+    CHECK(pads.seconds <= 0.04 * slowdown);
+    CHECK(pads.exponent <= 1.3);
 }
 
 TEST_CASE("performance: expanding outlines") {

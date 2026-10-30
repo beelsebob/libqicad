@@ -123,6 +123,32 @@ namespace {
         return static_cast<double>(inside) * step * step;
     }
 
+    // A curve from (1.28, 12.29) bulging out to x = 2.4965... and back to
+    // (2.18, 8.86), its control points moved the same way from a line's,
+    // so that it's a quadratic along x and its cubic coefficient there is
+    // nothing but rounding.  Where the curve turns back in x is then lost
+    // to cancellation by the textbook root of a quadratic.
+    Bezier2d quadraticAlongX() {
+        return {
+            {1.2822877338143477, 12.292174377848387},
+            {2.5044809187185817, 11.391080443062725},
+            {2.8040124371595825, 10.248176039232678},
+            {2.1808822891373505, 8.8634611663582472}};
+    }
+
+    // How far quadraticAlongX() reaches along x, and the height it does so.
+    constexpr double quadraticReach = 2.4965108631;
+    constexpr double quadraticReachHeight = 10.1835160981;
+
+    // `curve` with x and y swapped, so that what it did along x it does
+    // along y.
+    Bezier2d turned(const Bezier2d& curve) {
+        const auto swap = [](const Vector2d& p) {
+            return Vector2d{p.y(), p.x()};
+        };
+        return {swap(curve.start), swap(curve.control1), swap(curve.control2), swap(curve.end)};
+    }
+
 }  // namespace
 
 TEST_CASE("geometry: circles") {
@@ -202,6 +228,19 @@ TEST_CASE("geometry: beziers") {
     CHECK(near(b.boundingBox(), Box2d{{0, 0}, {2, 1.5}}));
     const auto moved = b.transformed(translationMatrix(Vector2d{1, 1}));
     CHECK(near(moved.pointAt(0.5), Vector2d{2, 2.5}));
+
+    // A quadratic along one axis still has its box reach as far along it as
+    // it does, however its cubic coefficient there rounds.
+    const Bezier2d bulge = quadraticAlongX();
+    CHECK(std::abs(bulge.boundingBox().max().x() - quadraticReach) < 1e-9);
+    CHECK(std::abs(turned(bulge).boundingBox().max().y() - quadraticReach) < 1e-9);
+    bool inside = true;
+    for (int i = 0; i <= 1000; ++i) {
+        const Vector2d p = bulge.pointAt(i / 1000.0);
+        const Box2d box = bulge.boundingBox();
+        inside = inside && p.x() >= box.min().x() - 1e-12 && p.x() <= box.max().x() + 1e-12 && p.y() >= box.min().y() - 1e-12 && p.y() <= box.max().y() + 1e-12;
+    }
+    CHECK(inside);
 }
 
 TEST_CASE("geometry: boundary representations") {
@@ -211,8 +250,8 @@ TEST_CASE("geometry: boundary representations") {
     BRep2d shape{{
         {{Edge{kicad::geo::Line2d{{0, 0}, {4, 0}}}, Edge{Arc2d{{4, 1}, 1, Angled::degrees(-90), Angled::degrees(180)}},
           Edge{kicad::geo::Line2d{{4, 2}, {0, 2}}}, Edge{kicad::geo::Line2d{{0, 2}, {0, 0}}}}},
-        {{Edge{kicad::geo::Line2d{{1, 0.5}, {1, 1.5}}}, Edge{kicad::geo::Line2d{{1, 1.5}, {2, 1.5}}},
-          Edge{kicad::geo::Line2d{{2, 1.5}, {2, 0.5}}}, Edge{kicad::geo::Line2d{{2, 0.5}, {1, 0.5}}}}},
+        {{Edge{kicad::geo::Line2d{{1, 0.5}, {1, 1.5}}}, Edge{kicad::geo::Line2d{{1, 1.5}, {2, 1.5}}}, Edge{kicad::geo::Line2d{{2, 1.5}, {2, 0.5}}},
+          Edge{kicad::geo::Line2d{{2, 0.5}, {1, 0.5}}}}},
     }};
     CHECK(shape.closed(1e-12));
     CHECK(near(shape.loops[0].signedArea(), 8 + pi / 2));
@@ -290,6 +329,15 @@ TEST_CASE("geometry: boundary representation unions") {
     const BRep2d circles = circle(0, 0, 1).united(circle(1, 0, 1));
     CHECK(circles.loops.size() == 1);
     CHECK(near(circles.signedArea(), 2 * pi - (2 * pi / 3 - std::sqrt(3.0) / 2)));
+
+    // A circle whose halves meet at (2.5, 0), one ending a hair below the
+    // other's start after rounding, against a piece of another circle whose
+    // middle is level with that hair: the piece is still found inside.
+    const BRep2d column = circle(0, 0, 1).united(circle(0, 1.5, 1));
+    const BRep2d branched = column.united(circle(1.5, 0, 1));
+    CHECK(branched.loops.size() == 1);
+    CHECK(branched.closed(1e-9));
+    CHECK(near(branched.signedArea(), 3 * pi - 2 * (2 * std::acos(0.75) - 0.75 * std::sqrt(1.75))));
 
     // A square with a hole, filled in part by another square.
     BRep2d framed = square(0, 0, 4);
@@ -474,8 +522,7 @@ TEST_CASE("geometry: strokes trim where their sides fold") {
     // other way.
     BRep2d eight;
     eight.loops.push_back(
-        {{kicad::geo::Line2d{{0, 0}, {1, 1}}, kicad::geo::Line2d{{1, 1}, {1, 0}}, kicad::geo::Line2d{{1, 0}, {0, 1}},
-          kicad::geo::Line2d{{0, 1}, {0, 0}}}});
+        {{kicad::geo::Line2d{{0, 0}, {1, 1}}, kicad::geo::Line2d{{1, 1}, {1, 0}}, kicad::geo::Line2d{{1, 0}, {0, 1}}, kicad::geo::Line2d{{0, 1}, {0, 0}}}});
     const BRep2d resolved = eight.simplified();
     CHECK(near(resolved.signedArea(), 0.5));
     for (const auto& loop : resolved.loops) {
@@ -577,8 +624,121 @@ TEST_CASE("geometry: boundary representation intersections and differences") {
     CHECK(trimmed.closed(1e-9));
     CHECK(near(trimmed.signedArea(), 4.9));
 
+    // A shape bounded on one side by a curve that's a quadratic along x,
+    // and a strip just short of where the curve reaches furthest, beyond
+    // where the textbook roots put its turn: the strip is wholly outside
+    // the region east of the curve.  Turned so the curve's a quadratic
+    // along y, a bar just short of its top is wholly inside the region
+    // south of it.
+    const Bezier2d bulge = quadraticAlongX();
+    const BRep2d east{
+        {{{Edge{bulge}, Edge{Line2d{bulge.end, {3.5, bulge.end.y()}}}, Edge{Line2d{{3.5, bulge.end.y()}, {3.5, bulge.start.y()}}},
+           Edge{Line2d{{3.5, bulge.start.y()}, bulge.start}}}}}};
+    const BRep2d strip = RoundBox2d{{{2.3, quadraticReachHeight - 0.02}, {2.49, quadraticReachHeight + 0.02}}, 0}.brep();
+    CHECK(east.intersected(strip).loops.empty());
+    CHECK(strip.subtracted(east).closed(1e-9));
+    CHECK(near(strip.subtracted(east).signedArea(), strip.signedArea()));
+    CHECK(near(east.united(strip).signedArea(), east.signedArea() + strip.signedArea()));
+    const Bezier2d arch = turned(bulge);
+    const BRep2d south{
+        {{{Edge{arch}, Edge{Line2d{arch.end, {arch.end.x(), 0}}}, Edge{Line2d{{arch.end.x(), 0}, {arch.start.x(), 0}}},
+           Edge{Line2d{{arch.start.x(), 0}, arch.start}}}}}};
+    const BRep2d bar = RoundBox2d{{{quadraticReachHeight - 0.02, 2.3}, {quadraticReachHeight + 0.02, 2.49}}, 0}.brep();
+    CHECK(south.intersected(bar).closed(1e-9));
+    CHECK(near(south.intersected(bar).signedArea(), bar.signedArea()));
+    CHECK(bar.subtracted(south).loops.empty());
+    CHECK(near(south.united(bar).signedArea(), south.signedArea()));
+
     CHECK(kicad::geo::BRep2f{}.intersected(kicad::geo::BRep2f{}).loops.empty());
     CHECK(kicad::geo::BRep2f{}.subtracted(kicad::geo::BRep2f{}).loops.empty());
+}
+
+TEST_CASE("geometry: unions and differences of many boundary representations") {
+    using Edge = BRep2d::Edge;
+    using kicad::geo::Line2d;
+    const auto square = [](double x, double y, double size) {
+        return BRep2d{
+            {{{Edge{Line2d{{x, y}, {x + size, y}}}, Edge{Line2d{{x + size, y}, {x + size, y + size}}}, Edge{Line2d{{x + size, y + size}, {x, y + size}}},
+               Edge{Line2d{{x, y + size}, {x, y}}}}}}};
+    };
+    const auto circle = [](double x, double y, double radius) {
+        return BRep2d{
+            {{{Edge{Arc2d{{x, y}, radius, Angled::degrees(0), Angled::degrees(180)}},
+               Edge{Arc2d{{x, y}, radius, Angled::degrees(180), Angled::degrees(180)}}}}}};
+    };
+
+    // A row of squares, each over half the next, given in no order, makes
+    // one bar, its sides' pieces joined back into one edge apiece.
+    std::vector<BRep2d> row;
+    for (int i = 0; i < 20; ++i) {
+        row.push_back(square((i * 7) % 20, 0, 2));
+    }
+    const BRep2d bar = BRep2d::united(row);
+    CHECK(bar.loops.size() == 1);
+    CHECK(bar.loops[0].edges.size() == 4);
+    CHECK(bar.closed(1e-9));
+    CHECK(near(bar.signedArea(), 42.0));
+
+    // Apart, each keeps its own loop.
+    std::vector<BRep2d> apart;
+    for (int i = 0; i < 10; ++i) {
+        apart.push_back(square(3 * i, 0, 1));
+    }
+    CHECK(BRep2d::united(apart).loops.size() == 10);
+    CHECK(near(BRep2d::united(apart).signedArea(), 10.0));
+
+    // A grid of circles, each over its neighbours across and down but not
+    // diagonally, leaves a hole among each four.
+    std::vector<BRep2d> circles;
+    for (int i = 0; i < 5; ++i) {
+        for (int j = 0; j < 5; ++j) {
+            circles.push_back(circle(1.5 * i, 1.5 * j, 1));
+        }
+    }
+    const double lensArea = 2 * std::acos(0.75) - 0.75 * std::sqrt(1.75);
+    const BRep2d grid = BRep2d::united(circles);
+    CHECK(grid.loops.size() == 17);
+    CHECK(grid.closed(1e-9));
+    CHECK(near(grid.signedArea(), 25 * pi - 40 * lensArea));
+    CHECK(std::ranges::count_if(grid.loops, [](const BRep2d::Loop& loop) { return loop.signedArea() < 0; }) == 16);
+    CHECK(std::ranges::all_of(
+        grid.loops, [](const BRep2d::Loop& loop) { return std::ranges::all_of(loop.edges, [](const Edge& e) { return std::holds_alternative<Arc2d>(e); }); }));
+    // Uniting them one at a time comes to the same.
+    BRep2d oneByOne;
+    for (const BRep2d& c : circles) {
+        oneByOne = oneByOne.united(c);
+    }
+    CHECK(oneByOne.loops.size() == 17);
+    CHECK(oneByOne.closed(1e-9));
+    CHECK(near(oneByOne.signedArea(), grid.signedArea()));
+
+    // A shape turned the other way round is turned back, here to fill part
+    // of another's hole.
+    BRep2d framed = square(0, 0, 4);
+    framed.loops.push_back(square(1, 1, 2).loops[0].reversed());
+    BRep2d backward = square(1.5, 1.5, 1);
+    backward.loops[0] = backward.loops[0].reversed();
+    const BRep2d patched = BRep2d::united(std::vector<BRep2d>{framed, backward});
+    CHECK(patched.loops.size() == 3);
+    CHECK(near(patched.signedArea(), 16 - 4 + 1));
+
+    // Taking several away takes their union: two overlapping circles leave
+    // one hole and a third its own.
+    const BRep2d plate = square(0, 0, 10);
+    const std::vector<BRep2d> cutters{circle(3, 3, 1), circle(4, 3, 1), circle(7, 7, 1)};
+    const BRep2d cut = plate.subtracted(cutters);
+    const double pairLens = 2 * pi / 3 - std::sqrt(3.0) / 2;
+    CHECK(cut.loops.size() == 3);
+    CHECK(cut.closed(1e-9));
+    CHECK(near(cut.signedArea(), 100 - (2 * pi - pairLens) - pi));
+    CHECK(std::ranges::count_if(cut.loops, [](const BRep2d::Loop& loop) { return loop.signedArea() < 0; }) == 2);
+
+    // One reaching past the edge notches it, and none leaves it whole.
+    CHECK(near(plate.subtracted(std::vector<BRep2d>{square(-1, 4, 2)}).signedArea(), 98.0));
+    CHECK(plate.subtracted(std::vector<BRep2d>{square(-1, 4, 2)}).loops.size() == 1);
+    CHECK(near(plate.subtracted(std::vector<BRep2d>{}).signedArea(), 100.0));
+    CHECK(BRep2d::united(std::vector<BRep2d>{}).loops.empty());
+    CHECK(kicad::geo::BRep2f::united(std::vector<kicad::geo::BRep2f>{}).loops.empty());
 }
 
 TEST_CASE("geometry: expanded boundary representations") {

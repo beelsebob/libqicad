@@ -7,9 +7,11 @@
 #include <cmath>
 #include <concepts>
 #include <cstddef>
+#include <functional>
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -18,6 +20,7 @@
 #include "KiCad/Geometry/Arc.hpp"
 #include "KiCad/Geometry/Bezier.hpp"
 #include "KiCad/Geometry/Box.hpp"
+#include "KiCad/Geometry/BoxTree.hpp"
 #include "KiCad/Geometry/EllipseArc.hpp"
 #include "KiCad/Geometry/Line.hpp"
 #include "KiCad/Geometry/Matrix.hpp"
@@ -200,6 +203,51 @@ namespace kicad::geo {
         /// becomes a hole turning the other way.
         [[nodiscard]] BRep subtracted(const BRep& other, T tolerance = T{}) const { return combined(other, Operation::subtract, tolerance); }
 
+        /// The union of every one of `shapes`: the region inside any of
+        /// them, found in one pass over all their edges together, so that it
+        /// takes about as long as uniting two shapes with as many edges
+        /// between them, rather than growing with the square of how many
+        /// there are as uniting them one at a time does.  Each shape's inside
+        /// is taken as united() takes it, so each should be closed() and
+        /// not cross itself, though they may overlap one another however
+        /// they like.  A shape whose outer loops turn from the y axis toward
+        /// the x axis is turned round first, and the result's outer loops
+        /// turn from the x axis toward the y axis, its holes the other way.
+        /// Every edge of the result is a piece of an edge of one of the
+        /// shapes, and pieces of the same line or circle meeting end to end
+        /// are joined into one, but they're split where they meet the other
+        /// shapes all at once, so their ends may differ in the last places
+        /// from those of uniting the shapes one at a time.  Points closer
+        /// than `tolerance` count as the same, and a tolerance of zero picks
+        /// one in proportion to the shapes' size.
+        [[nodiscard]] static BRep united(std::span<const BRep> shapes, T tolerance = T{}) {
+            BRep all;
+            for (const BRep& shape : shapes) {
+                const bool backward = shape.signedArea() < T{};
+                for (const auto& loop : shape.loops) {
+                    all.loops.push_back(backward ? loop.reversed() : loop);
+                }
+            }
+            return all.simplified(tolerance);
+        }
+
+        /// This shape with every one of `shapes` taken away: their union,
+        /// found in one pass as united() finds it, taken away at once, as
+        /// subtracted() takes away one shape.  So it takes about as long as
+        /// taking away one shape with all their edges, and the result's ends
+        /// may differ in the last places from those of taking them away one
+        /// at a time.  A tolerance of zero picks one in proportion to the
+        /// size of this shape and the largest of `shapes`.
+        [[nodiscard]] BRep subtracted(std::span<const BRep> shapes, T tolerance = T{}) const {
+            if (tolerance <= T{}) {
+                tolerance = defaultTolerance();
+                for (const BRep& shape : shapes) {
+                    tolerance = std::max(tolerance, shape.defaultTolerance());
+                }
+            }
+            return subtracted(united(shapes, tolerance), tolerance);
+        }
+
         /// The region within `amount` of this shape when `amount` is
         /// positive: the shape grown outward by that much, its convex
         /// corners rounded to that radius and its holes shrunk.  A negative
@@ -245,29 +293,60 @@ namespace kicad::geo {
             if (tolerance <= T{}) {
                 tolerance = defaultTolerance();
             }
-            const std::vector<Prepared> edges = prepare(*this);
-            const Splits splits = splitParameters(edges, edges, true, tolerance).first;
+            const Indexed shape = indexed(*this, edgeCount(*this), tolerance);
+            const Splits splits = splitParameters(shape, shape, true, tolerance).first;
             // Each piece is kept where the winding is zero on one side of it
             // and not on the other, turned so the inside is on its left.
             // Pieces running along each other are kept once, as the first.
+            // The windings either side of every piece are found together.
             const T reach = tolerance * 8;
-            std::vector<Edge> kept;
-            std::vector<Prepared> keptSoFar;
-            for (std::size_t k = 0; k < edges.size(); ++k) {
-                const Edge& edge = edges[k].edge;
+            std::vector<Vector<2, T>> middles;
+            std::vector<Vector<2, T>> sides;
+            middles.reserve(pieceCount(splits));
+            sides.reserve(2 * middles.capacity());
+            for (std::size_t k = 0; k < shape.edges.size(); ++k) {
+                const Edge& edge = shape.edges[k].edge;
                 const auto& at = splits[k];
                 for (std::size_t i = 0; i + 1 < at.size(); ++i) {
                     const T mid = (at[i] + at[i + 1]) / 2;
                     const Vector<2, T> point = pointAt(edge, mid);
                     const Vector<2, T> side = leftOf(derivativeAt(edge, mid)) * reach;
-                    const bool left = winding(edges, point + side) != 0;
-                    const bool right = winding(edges, point - side) != 0;
-                    if (left == right || boundaryDirection(keptSoFar, point, tolerance)) {
+                    middles.push_back(point);
+                    sides.push_back(point + side);
+                    sides.push_back(point - side);
+                }
+            }
+            const std::vector<int> counts = windings(shape, sides);
+            std::vector<Prepared> bounding;
+            std::vector<Vector<2, T>> along;
+            std::size_t n = 0;
+            for (std::size_t k = 0; k < shape.edges.size(); ++k) {
+                const Edge& edge = shape.edges[k].edge;
+                const auto& at = splits[k];
+                for (std::size_t i = 0; i + 1 < at.size(); ++i, ++n) {
+                    const bool left = counts[2 * n] != 0;
+                    const bool right = counts[2 * n + 1] != 0;
+                    if (left == right) {
                         continue;
                     }
                     const Edge part = piece(edge, at[i], at[i + 1]);
-                    kept.push_back(left ? part : reversed(part));
-                    keptSoFar.push_back(prepare(kept.back()));
+                    bounding.push_back(prepare(left ? part : reversed(part)));
+                    along.push_back(middles[n]);
+                }
+            }
+            // A piece is dropped where one before it, itself kept, passes
+            // within the tolerance of its middle, those near found through a
+            // tree of them all.
+            const Indexed pieces = indexed(std::move(bounding), along.size(), tolerance);
+            std::vector<bool> keep(along.size());
+            std::vector<Edge> kept;
+            for (std::size_t c = 0; c < along.size(); ++c) {
+                bool repeated = false;
+                visitNear(pieces, grown({along[c], along[c]}, tolerance),
+                          [&](std::size_t j) { repeated = repeated || (j < c && keep[j] && passing(pieces.edges[j], along[c], tolerance)); });
+                if (!repeated) {
+                    keep[c] = true;
+                    kept.push_back(pieces.edges[c].edge);
                 }
             }
             return stitch(std::move(kept), tolerance);
@@ -395,9 +474,9 @@ namespace kicad::geo {
             // A shape combined with itself is split as simplified() splits
             // it, each edge apart from itself.
             const bool same = this == &other;
-            const std::vector<Prepared> edgesA = prepare(*this);
-            const std::vector<Prepared> preparedB = same ? std::vector<Prepared>{} : prepare(other);
-            const std::vector<Prepared>& edgesB = same ? edgesA : preparedB;
+            const Indexed edgesA = indexed(*this, edgeCount(other), tolerance);
+            const Indexed indexedB = same ? Indexed{} : indexed(other, edgeCount(*this), tolerance);
+            const Indexed& edgesB = same ? edgesA : indexedB;
             auto [splitsA, splitsB] = splitParameters(edgesA, edgesB, same, tolerance);
             if (same) {
                 splitsB = splitsA;
@@ -407,12 +486,21 @@ namespace kicad::geo {
             // by its loops run backward.
             const bool subtract = operation == Operation::subtract;
             std::vector<Edge> kept;
-            const auto keep = [&](const std::vector<Prepared>& edges, const Splits& splits, const std::vector<Prepared>& against, bool first) {
+            const auto keep = [&](const Indexed& shape, const Splits& splits, const Indexed& against, bool first) {
                 const bool keepInside = operation == Operation::intersect || (subtract && !first);
                 // Which way the stand-in for `against` runs along it.
                 const T sign = subtract && first ? T{-1} : T{1};
-                for (std::size_t k = 0; k < edges.size(); ++k) {
-                    const Edge& edge = edges[k].edge;
+                // Whether to keep each piece in turn.  Those off the other's
+                // boundary wait on whether they're inside it, which is found
+                // for them all together.
+                std::vector<bool> keepPiece;
+                std::vector<std::size_t> waiting;
+                std::vector<Vector<2, T>> points;
+                keepPiece.reserve(pieceCount(splits));
+                waiting.reserve(keepPiece.capacity());
+                points.reserve(keepPiece.capacity());
+                for (std::size_t k = 0; k < shape.edges.size(); ++k) {
+                    const Edge& edge = shape.edges[k].edge;
                     const auto& at = splits[k];
                     for (std::size_t i = 0; i + 1 < at.size(); ++i) {
                         const T mid = (at[i] + at[i + 1]) / 2;
@@ -422,14 +510,27 @@ namespace kicad::geo {
                         // way, and dropped when they run apart since the
                         // shapes then lie either side of it.
                         if (const auto direction = boundaryDirection(against, point, tolerance)) {
-                            if (!first || derivativeAt(edge, mid).dot(*direction) * sign <= T{}) {
-                                continue;
-                            }
-                        } else if ((winding(against, point) != 0) != keepInside) {
-                            continue;
+                            keepPiece.push_back(first && derivativeAt(edge, mid).dot(*direction) * sign > T{});
+                        } else {
+                            waiting.push_back(keepPiece.size());
+                            points.push_back(point);
+                            keepPiece.push_back(false);
                         }
-                        const Edge part = piece(edge, at[i], at[i + 1]);
-                        kept.push_back(subtract && !first ? reversed(part) : part);
+                    }
+                }
+                const std::vector<int> counts = windings(against, points);
+                for (std::size_t j = 0; j < waiting.size(); ++j) {
+                    keepPiece[waiting[j]] = (counts[j] != 0) == keepInside;
+                }
+                std::size_t n = 0;
+                for (std::size_t k = 0; k < shape.edges.size(); ++k) {
+                    const Edge& edge = shape.edges[k].edge;
+                    const auto& at = splits[k];
+                    for (std::size_t i = 0; i + 1 < at.size(); ++i, ++n) {
+                        if (keepPiece[n]) {
+                            const Edge part = piece(edge, at[i], at[i + 1]);
+                            kept.push_back(subtract && !first ? reversed(part) : part);
+                        }
                     }
                 }
             };
@@ -650,12 +751,26 @@ namespace kicad::geo {
         // parameters it's split at, from 0 to 1.
         using Splits = std::vector<std::vector<T>>;
 
+        // How many pieces `splits` cut their edges into.
+        [[nodiscard]] static std::size_t pieceCount(const Splits& splits) noexcept {
+            std::size_t out = 0;
+            for (const auto& at : splits) {
+                out += at.size() - 1;
+            }
+            return out;
+        }
+
         // An edge with what splitting it and sorting its pieces look up
         // again and again: its ends and box, the polyline samples() divides
         // it into, with each segment's box grown to take in the slack
         // crossings() allows and a box round all of those, the parameters
-        // between which it runs only one way in y, and the most x moves for
-        // a unit of parameter along it.
+        // between which it runs only one way in y, the most x moves for a
+        // unit of parameter along it, and the height its start is counted at
+        // when counting how its loop winds round a point.  That's the height
+        // the edge before it in its loop ends at, where they meet within the
+        // tolerance, so that a ray level with where they meet sees the two
+        // at the same height, as it must to count them once between them,
+        // even where rounding leaves their ends a hair apart.
         struct Prepared {
             Edge edge;
             Vector<2, T> first;
@@ -667,10 +782,12 @@ namespace kicad::geo {
             Box<2, T> reach;
             std::vector<T> turns;
             T xSpeed;
+            T startHeight;
         };
 
         [[nodiscard]] static Prepared prepare(const Edge& edge) {
-            Prepared out{edge, startPoint(edge), endPoint(edge), edgeBox(edge), samples(edge), {}, {}, {}, yTurns(edge), xSpeed(edge)};
+            Prepared out{edge, startPoint(edge), endPoint(edge), edgeBox(edge), samples(edge), {}, {}, {}, yTurns(edge), xSpeed(edge), {}};
+            out.startHeight = out.first.y();
             out.points.reserve(out.at.size());
             for (const T s : out.at) {
                 out.points.push_back(pointAt(edge, s));
@@ -695,21 +812,102 @@ namespace kicad::geo {
             return out;
         }
 
-        // Every edge of `shape` prepared, loop by loop.
-        [[nodiscard]] static std::vector<Prepared> prepare(const BRep& shape) {
-            std::vector<Prepared> out;
-            std::size_t count = 0;
+        [[nodiscard]] static std::size_t edgeCount(const BRep& shape) noexcept {
+            std::size_t out = 0;
             for (const auto& loop : shape.loops) {
-                count += loop.edges.size();
+                out += loop.edges.size();
             }
-            out.reserve(count);
+            return out;
+        }
+
+        // Every edge of `shape` prepared, loop by loop, each counted as
+        // starting at the height the edge before it ends where they meet
+        // within `tolerance`.
+        [[nodiscard]] static std::vector<Prepared> prepare(const BRep& shape, T tolerance) {
+            std::vector<Prepared> out;
+            out.reserve(edgeCount(shape));
             for (const auto& loop : shape.loops) {
+                const std::size_t begin = out.size();
                 for (const auto& edge : loop.edges) {
                     out.push_back(prepare(edge));
+                }
+                for (std::size_t k = begin; k < out.size(); ++k) {
+                    const Prepared& before = out[k == begin ? out.size() - 1 : k - 1];
+                    if ((out[k].first - before.last).magnitude() <= tolerance) {
+                        out[k].startHeight = before.last.y();
+                    }
                 }
             }
             return out;
         }
+
+        // The box round `edge` and the height its start is counted at.
+        [[nodiscard]] static Box<2, T> countedBox(const Prepared& edge) noexcept {
+            Box<2, T> out = edge.box;
+            out.start[1] = std::min(out.start[1], edge.startHeight);
+            out.end[1] = std::max(out.end[1], edge.startHeight);
+            return out;
+        }
+
+        // A shape's edges, prepared, and perhaps a tree of their boxes, each
+        // taking in the height its start is counted at (see countedBox())
+        // and grown by `tolerance`, so that those near a point or another
+        // edge are found without looking at the rest.  Regions looked for
+        // near a point or edge are grown by the tolerance too, so that
+        // between them they take in every edge the exact test of the boxes
+        // passes, however the sums round, and a few more for that test to
+        // turn away.
+        struct Indexed {
+            std::vector<Prepared> edges;
+            T tolerance{};
+            std::optional<BoxTree<2, T>> tree;
+        };
+
+        // The edges of `shape`, prepared, with a tree of their boxes where it
+        // saves more time than it takes to build: where there are more edges
+        // than fill one of its leaves, and more than a few edges of the other
+        // shape, `others`, to look for near them.  A pad's clearance taken
+        // from a zone is quicker looked through edge by edge, and so is the
+        // zone, for the clearance's few edges.
+        [[nodiscard]] static Indexed indexed(const BRep& shape, std::size_t others, T tolerance) {
+            return indexed(prepare(shape, tolerance), others, tolerance);
+        }
+
+        [[nodiscard]] static Indexed indexed(std::vector<Prepared> edges, std::size_t others, T tolerance) {
+            Indexed out{std::move(edges), tolerance, std::nullopt};
+            if (out.edges.size() <= 8 || others <= 32) {
+                return out;
+            }
+            std::vector<Box<2, T>> boxes;
+            boxes.reserve(out.edges.size());
+            for (const Prepared& edge : out.edges) {
+                boxes.push_back(grown(countedBox(edge), tolerance));
+            }
+            out.tree.emplace(boxes);
+            return out;
+        }
+
+        // Calls `visit` with the index of each edge of `shape` whose
+        // countedBox(), grown by its tolerance, overlaps `region`, in no
+        // particular order.
+        template <class F>
+        static void visitNear(const Indexed& shape, const Box<2, T>& region, F&& visit) {
+            if (!shape.tree) {
+                for (std::size_t i = 0; i < shape.edges.size(); ++i) {
+                    if (overlap(countedBox(shape.edges[i]), region, shape.tolerance)) {
+                        visit(i);
+                    }
+                }
+                return;
+            }
+            (void)shape.tree->anyOverlapping(region, [&](std::size_t i) {
+                visit(i);
+                return false;
+            });
+        }
+
+        // The ordered `box` grown by `amount` on every side.
+        [[nodiscard]] static Box<2, T> grown(const Box<2, T>& box, T amount) noexcept { return {box.start - amount, box.end + amount}; }
 
         // Each edge is followed by a parameter s from 0 at its start to 1 at
         // its end: along the line, through the sweep, or Bezier t.
@@ -946,33 +1144,34 @@ namespace kicad::geo {
         // When `a` and `b` are the same edges, as `same` says, no edge is
         // split against itself, since its crossings with itself are
         // everywhere, and only the splits of `a` are given.
-        [[nodiscard]] static std::pair<Splits, Splits> splitParameters(const std::vector<Prepared>& a, const std::vector<Prepared>& b, bool same, T tolerance) {
-            Splits splitsA(a.size(), std::vector<T>{T{}, T{1}});
-            Splits splitsB(same ? 0 : b.size(), std::vector<T>{T{}, T{1}});
+        [[nodiscard]] static std::pair<Splits, Splits> splitParameters(const Indexed& a, const Indexed& b, bool same, T tolerance) {
+            Splits splitsA(a.edges.size(), std::vector<T>{T{}, T{1}});
+            Splits splitsB(same ? 0 : b.edges.size(), std::vector<T>{T{}, T{1}});
             Splits& splitsOther = same ? splitsA : splitsB;
             // Where the ends of `other` touch `edge`.
             const auto touches = [&](const Prepared& edge, const Prepared& other, std::vector<T>& at) {
                 for (const auto& end : {other.first, other.last}) {
-                    if (!overlap(Box<2, T>{end, end}, edge.box, tolerance)) {
-                        continue;
-                    }
-                    if (const auto [s, distance] = nearest(edge, end); distance <= tolerance) {
-                        at.push_back(s);
+                    if (const auto s = passing(edge, end, tolerance)) {
+                        at.push_back(*s);
                     }
                 }
             };
-            for (std::size_t i = 0; i < a.size(); ++i) {
-                for (std::size_t j = same ? i + 1 : 0; j < b.size(); ++j) {
-                    if (!overlap(a[i].box, b[j].box, tolerance)) {
-                        continue;
+            // The pairs are found in no particular order, which doesn't
+            // matter as each edge's splits are sorted below.
+            for (std::size_t i = 0; i < a.edges.size(); ++i) {
+                const Prepared& edge = a.edges[i];
+                visitNear(b, grown(edge.box, tolerance), [&](std::size_t j) {
+                    const Prepared& other = b.edges[j];
+                    if ((same && j <= i) || !overlap(edge.box, other.box, tolerance)) {
+                        return;
                     }
-                    for (const auto& [s, t] : crossings(a[i], b[j], tolerance)) {
+                    for (const auto& [s, t] : crossings(edge, other, tolerance)) {
                         splitsA[i].push_back(s);
                         splitsOther[j].push_back(t);
                     }
-                    touches(a[i], b[j], splitsA[i]);
-                    touches(b[j], a[i], splitsOther[j]);
-                }
+                    touches(edge, other, splitsA[i]);
+                    touches(other, edge, splitsOther[j]);
+                });
             }
             // Drop splits too close to the one before, keeping the ends.
             const auto tidy = [&](Splits& splits, const std::vector<Prepared>& edges) {
@@ -1001,77 +1200,258 @@ namespace kicad::geo {
                     at = std::move(kept);
                 }
             };
-            tidy(splitsA, a);
-            tidy(splitsB, b);
+            tidy(splitsA, a.edges);
+            tidy(splitsB, b.edges);
             return {std::move(splitsA), std::move(splitsB)};
         }
 
-        // The direction of the edge of `shape` passing within `tolerance` of
-        // `point`, if one does.
-        [[nodiscard]] static std::optional<Vector<2, T>> boundaryDirection(const std::vector<Prepared>& shape, const Vector<2, T>& point, T tolerance) {
-            const Box<2, T> box{point, point};
-            for (const Prepared& edge : shape) {
-                if (!overlap(box, edge.box, tolerance)) {
-                    continue;
-                }
-                if (const auto [s, distance] = nearest(edge, point); distance <= tolerance) {
-                    return derivativeAt(edge.edge, s);
-                }
+        // The parameter at which `edge` passes within `tolerance` of
+        // `point`, if it does.
+        [[nodiscard]] static std::optional<T> passing(const Prepared& edge, const Vector<2, T>& point, T tolerance) {
+            if (!overlap(Box<2, T>{point, point}, edge.box, tolerance) || clearOf(edge.edge, point, tolerance)) {
+                return std::nullopt;
+            }
+            if (const auto [s, distance] = nearest(edge, point); distance <= tolerance) {
+                return s;
             }
             return std::nullopt;
         }
 
+        // Whether `edge` is a line so far from `point`, across it, that
+        // nearest() can't find it within `tolerance`.  Lines' boxes overlap
+        // where the lines don't, so many reach a point that only one passes.
+        [[nodiscard]] static bool clearOf(const Edge& edge, const Vector<2, T>& point, T tolerance) noexcept {
+            const auto* line = std::get_if<Line<2, T>>(&edge);
+            return line != nullptr && across(*line, point, tolerance);
+        }
+
+        // How far `point` is to the left of `line`, turning from its
+        // direction toward the x axis's quarter turn, times the line's
+        // length, if it's further either way than `slack` by more than
+        // rounding here or there could account for: a few units in the last
+        // place of the largest coordinate.
+        [[nodiscard]] static std::optional<T> across(const Line<2, T>& line, const Vector<2, T>& point, T slack) noexcept {
+            const Vector<2, T> d = line.direction();
+            const T length = static_cast<T>(d.magnitude());
+            T scale{};
+            for (std::size_t i = 0; i < 2; ++i) {
+                scale = std::max({scale, std::abs(point[i]), std::abs(line.start[i]), std::abs(line.end[i])});
+            }
+            const T out = cross(d, point - line.start);
+            if (!(length > T{}) || !(std::abs(out) > (slack + scale * 64 * std::numeric_limits<T>::epsilon()) * length)) {
+                return std::nullopt;
+            }
+            return out;
+        }
+
+        // The direction of the first edge of `shape` passing within
+        // `tolerance` of `point`, if one does: the one with the smallest
+        // index, since they're found in no particular order.
+        [[nodiscard]] static std::optional<Vector<2, T>> boundaryDirection(const Indexed& shape, const Vector<2, T>& point, T tolerance) {
+            std::size_t first = shape.edges.size();
+            T at{};
+            visitNear(shape, grown({point, point}, tolerance), [&](std::size_t i) {
+                if (i < first) {
+                    if (const auto s = passing(shape.edges[i], point, tolerance)) {
+                        first = i;
+                        at = *s;
+                    }
+                }
+            });
+            if (first == shape.edges.size()) {
+                return std::nullopt;
+            }
+            return derivativeAt(shape.edges[first].edge, at);
+        }
+
         // How many times the loops of `shape` wind round `point`, counted
-        // where they cross the ray from it toward +x.
-        [[nodiscard]] static int winding(const std::vector<Prepared>& shape, const Vector<2, T>& point) {
+        // where they cross the ray from it toward +x: over the edges whose
+        // boxes reach the ray, in no particular order since only the total
+        // counts.
+        [[nodiscard]] static int winding(const Indexed& shape, const Vector<2, T>& point) {
             int out = 0;
-            for (const Prepared& prepared : shape) {
-                const Box<2, T>& box = prepared.box;
-                if (box.end.x() < point.x() || box.start.y() > point.y() || box.end.y() < point.y()) {
+            const Box<2, T> ray{point, {std::numeric_limits<T>::max(), point.y()}};
+            visitNear(shape, ray, [&](std::size_t i) { out += rayCrossings(shape.edges[i], point); });
+            return out;
+        }
+
+        // How many times the loops of `shape` wind round each of `points`,
+        // as winding() counts it, found for them all together.  An edge
+        // wholly to the right of a point crosses its ray or not by height
+        // alone, so those edges are counted for every point in one sweep
+        // from right to left, and only the edges whose boxes reach a point
+        // are looked at for it alone.  Without a tree the shape is small
+        // enough to look through for each point, as it is too when a
+        // coordinate isn't a number, so can't be sorted.
+        [[nodiscard]] static std::vector<int> windings(const Indexed& shape, const std::vector<Vector<2, T>>& points) {
+            std::vector<int> out(points.size());
+            const auto eachAlone = [&] {
+                for (std::size_t i = 0; i < points.size(); ++i) {
+                    out[i] = winding(shape, points[i]);
+                }
+            };
+            if (!shape.tree) {
+                eachAlone();
+                return out;
+            }
+            std::vector<T> heights;
+            heights.reserve(points.size());
+            for (const auto& point : points) {
+                if (std::isnan(point.x()) || std::isnan(point.y())) {
+                    eachAlone();
+                    return out;
+                }
+                heights.push_back(point.y());
+            }
+            std::ranges::sort(heights);
+            heights.erase(std::ranges::unique(heights).begin(), heights.end());
+
+            // An edge wholly to the right of a point, as rayCrossings() counts
+            // it, crosses the point's ray once more upward than downward if
+            // its end is above the point and its start isn't, once more
+            // downward if the other way round, and as often each way
+            // otherwise: each piece between its turns counts where one end is
+            // above the point and the other isn't, so all but the edge's own
+            // ends cancel.  It's counted only within its box, too.  So each
+            // edge counts `step` for the points left of `x`, where its box
+            // starts, at heights from `bottom` up to `top`, taking in `top`
+            // only when `topIn`: from its lower end, taken in, to its higher,
+            // left out, and from its box's bottom to its top, both taken in.
+            // Comparing heights here comes to the same as rayCrossings()
+            // comparing their differences with zero.
+            struct Span {
+                T x;
+                T bottom;
+                T top;
+                bool topIn;
+                int step;
+            };
+
+            std::vector<Span> spans;
+            spans.reserve(shape.edges.size());
+            for (const Prepared& edge : shape.edges) {
+                const Box<2, T> box = countedBox(edge);
+                const T y0 = edge.startHeight;
+                const T y1 = edge.last.y();
+                if (std::isnan(box.start.x()) || std::isnan(box.start.y()) || std::isnan(box.end.y()) || std::isnan(y0) || std::isnan(y1)) {
+                    eachAlone();
+                    return out;
+                }
+                const T top = std::max(y0, y1);
+                const bool topIn = top > box.end.y();
+                spans.push_back({box.start.x(), std::max(std::min(y0, y1), box.start.y()), topIn ? box.end.y() : top, topIn, y1 > y0 ? 1 : -1});
+            }
+            std::ranges::sort(spans, std::ranges::greater{}, &Span::x);
+
+            // The count at each height of the spans swept so far, as a
+            // Fenwick tree of the steps between heights: adding a span and
+            // totalling a height each take time growing as the logarithm of
+            // how many heights there are.
+            std::vector<int> steps(heights.size() + 1);
+            const auto add = [&](std::size_t place, int step) {
+                for (++place; place < steps.size(); place += place & (~place + 1)) {
+                    steps[place] += step;
+                }
+            };
+            const auto countAt = [&](std::size_t place) {
+                int count = 0;
+                for (++place; place > 0; place -= place & (~place + 1)) {
+                    count += steps[place];
+                }
+                return count;
+            };
+            const auto index = [&](auto found) {
+                return static_cast<std::size_t>(found - heights.begin());
+            };
+
+            std::vector<std::size_t> order(points.size());
+            for (std::size_t i = 0; i < order.size(); ++i) {
+                order[i] = i;
+            }
+            std::ranges::sort(order, std::ranges::greater{}, [&](std::size_t i) { return points[i].x(); });
+            std::size_t swept = 0;
+            for (const std::size_t i : order) {
+                const Vector<2, T>& point = points[i];
+                for (; swept < spans.size() && spans[swept].x > point.x(); ++swept) {
+                    const Span& span = spans[swept];
+                    const auto from = std::ranges::lower_bound(heights, span.bottom);
+                    const auto to = span.topIn ? std::ranges::upper_bound(heights, span.top) : std::ranges::lower_bound(heights, span.top);
+                    if (from < to) {
+                        add(index(from), span.step);
+                        add(index(to), -span.step);
+                    }
+                }
+                int count = countAt(index(std::ranges::lower_bound(heights, point.y())));
+                visitNear(shape, {point, point}, [&](std::size_t k) {
+                    const Prepared& edge = shape.edges[k];
+                    if (!(edge.box.start.x() > point.x())) {
+                        count += rayCrossings(edge, point);
+                    }
+                });
+                out[i] = count;
+            }
+            return out;
+        }
+
+        // How many times `prepared` crosses the ray from `point` toward +x,
+        // each crossing upward counting one and each downward minus one.
+        [[nodiscard]] static int rayCrossings(const Prepared& prepared, const Vector<2, T>& point) {
+            const Box<2, T> box = countedBox(prepared);
+            if (box.end.x() < point.x() || box.start.y() > point.y() || box.end.y() < point.y()) {
+                return 0;
+            }
+            // Split the edge where it turns in y, then count each piece by
+            // its ends, as a polygon's edges are counted.  Where pieces end
+            // at the edge's ends, it's taken to start at its startHeight and
+            // end at its own end, so that edges meeting at a point the ray
+            // passes through see it at the same height and count it once
+            // between them.
+            int out = 0;
+            const Edge& edge = prepared.edge;
+            const auto& at = prepared.turns;
+            const auto heightAt = [&](T s) {
+                return (s == T{} ? prepared.startHeight : (s == T{1} ? prepared.last : pointAt(edge, s)).y()) - point.y();
+            };
+            for (std::size_t i = 0; i + 1 < at.size(); ++i) {
+                T lo = at[i];
+                T hi = at[i + 1];
+                const T y0 = heightAt(lo);
+                const T y1 = heightAt(hi);
+                if ((y0 <= T{}) == (y1 <= T{})) {
                     continue;
                 }
-                // Split the edge where it turns in y, then count each piece
-                // by its ends, as a polygon's edges are counted.
-                // The edge's own ends are used where pieces end there, so
-                // that edges meeting at a point the ray passes through see it
-                // at the same height and count it once between them.
-                const Edge& edge = prepared.edge;
-                const auto& at = prepared.turns;
-                const auto heightAt = [&](T s) {
-                    return (s == T{} ? prepared.first : s == T{1} ? prepared.last : pointAt(edge, s)).y() - point.y();
-                };
-                for (std::size_t i = 0; i + 1 < at.size(); ++i) {
-                    T lo = at[i];
-                    T hi = at[i + 1];
-                    const T y0 = heightAt(lo);
-                    const T y1 = heightAt(hi);
-                    if ((y0 <= T{}) == (y1 <= T{})) {
-                        continue;
+                // Close in on where the piece crosses the ray's line until
+                // x, moving no more than xSpeed for a unit of parameter,
+                // can't reach the point's from where it's got to.  An edge
+                // wholly to the right crosses the ray.  So does a line
+                // running up with the point clearly on its left, or down with
+                // it on its right, which closing in finds too: it can only go
+                // astray where the point is within rounding of the line.
+                bool right = box.start.x() > point.x();
+                bool decided = right;
+                if (const auto* line = std::get_if<Line<2, T>>(&edge); line != nullptr && !decided) {
+                    if (const auto left = across(*line, point, T{})) {
+                        right = *left * line->direction().y() > T{};
+                        decided = true;
                     }
-                    // Close in on where the piece crosses the ray's line
-                    // until x, moving no more than xSpeed for a unit of
-                    // parameter, can't reach the point's from where it's
-                    // got to.  An edge wholly to the right crosses the ray.
-                    bool right = box.start.x() > point.x();
-                    bool decided = right;
-                    for (int k = 0; !decided && k < 64; ++k) {
-                        const T mid = (lo + hi) / 2;
-                        const Vector<2, T> here = pointAt(edge, mid);
-                        if (std::abs(here.x() - point.x()) > prepared.xSpeed * (hi - lo) / 2) {
-                            right = here.x() > point.x();
-                            decided = true;
-                        } else if ((here.y() - point.y() <= T{}) == (y0 <= T{})) {
-                            lo = mid;
-                        } else {
-                            hi = mid;
-                        }
+                }
+                for (int k = 0; !decided && k < 64; ++k) {
+                    const T mid = (lo + hi) / 2;
+                    const Vector<2, T> here = pointAt(edge, mid);
+                    if (std::abs(here.x() - point.x()) > prepared.xSpeed * (hi - lo) / 2) {
+                        right = here.x() > point.x();
+                        decided = true;
+                    } else if ((here.y() - point.y() <= T{}) == (y0 <= T{})) {
+                        lo = mid;
+                    } else {
+                        hi = mid;
                     }
-                    if (!decided) {
-                        right = pointAt(edge, (lo + hi) / 2).x() > point.x();
-                    }
-                    if (right) {
-                        out += y1 > y0 ? 1 : -1;
-                    }
+                }
+                if (!decided) {
+                    right = pointAt(edge, (lo + hi) / 2).x() > point.x();
+                }
+                if (right) {
+                    out += y1 > y0 ? 1 : -1;
                 }
             }
             return out;
@@ -1093,8 +1473,13 @@ namespace kicad::geo {
                                 out.push_back(-c / b);
                             }
                         } else if (const T discriminant = b * b - 4 * a * c; discriminant >= T{}) {
-                            out.push_back((-b + std::sqrt(discriminant)) / (2 * a));
-                            out.push_back((-b - std::sqrt(discriminant)) / (2 * a));
+                            // As Bezier::boundingBox() finds them, without
+                            // losing one to cancellation when a is next to
+                            // nothing.
+                            if (const T q = -(b + std::copysign(std::sqrt(discriminant), b)) / 2; q != T{}) {
+                                out.push_back(q / a);
+                                out.push_back(c / q);
+                            }
                         }
                     } else if constexpr (!std::same_as<E, Line<2, T>>) {
                         EllipseArc<T> arc;

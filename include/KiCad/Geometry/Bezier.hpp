@@ -69,9 +69,15 @@ namespace kicad::geo {
                 if (discriminant < T{}) {
                     continue;
                 }
-                const T root = std::sqrt(discriminant);
-                includeAt((-b + root) / (2 * a));
-                includeAt((-b - root) / (2 * a));
+                // The roots as q / a and c / q, rather than the textbook
+                // (-b ± root) / 2a, which subtracts nearly equal numbers for
+                // one of them when a is next to nothing, as rounding leaves
+                // it for a curve that's a quadratic along this axis.
+                const T q = -(b + std::copysign(std::sqrt(discriminant), b)) / 2;
+                if (q != T{}) {
+                    includeAt(q / a);
+                    includeAt(c / q);
+                }
             }
             return out;
         }
