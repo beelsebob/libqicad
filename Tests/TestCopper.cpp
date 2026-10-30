@@ -118,6 +118,29 @@ TEST_CASE("copper: vias are discs on the layers they span") {
     CHECK(copper(blind, "B.Cu").loops.empty());
 }
 
+TEST_CASE("copper: via padstacks size each layer") {
+    // The top-level size is the front diameter.
+    const auto fib = board("(via (at 0 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\")"
+                           " (padstack (mode front_inner_back) (layer \"Inner\" (size 0.4)) (layer \"B.Cu\" (size 0.8))))");
+    CHECK(near(copper(fib, "F.Cu").signedArea(), pi * 0.09));
+    CHECK(near(copper(fib, "In1.Cu").signedArea(), pi * 0.04));
+    CHECK(near(copper(fib, "B.Cu").signedArea(), pi * 0.16));
+    CHECK(near(kicad::get<kicad::board::ViaItem>(fib.items().front()).boundingBox(environment).value(), -0.4, -0.4, 0.4, 0.4));
+
+    // A custom layer with no record takes the front diameter, which an F.Cu
+    // record overrides.
+    const auto custom = board("(via (at 0 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\")"
+                              " (padstack (mode custom) (layer \"F.Cu\" (size 0.5)) (layer \"In1.Cu\" (size 0.4))))");
+    CHECK(near(copper(custom, "F.Cu").signedArea(), pi * 0.0625));
+    CHECK(near(copper(custom, "In1.Cu").signedArea(), pi * 0.04));
+    CHECK(near(copper(custom, "B.Cu").signedArea(), pi * 0.0625));
+
+    // start_end_only keeps only the end lands.
+    const auto ends = board("(via (at 0 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (start_end_only yes))");
+    CHECK(near(copper(ends, "B.Cu").signedArea(), pi * 0.09));
+    CHECK(ends.copperShape(ends.items().front(), "In1.Cu", environment).value().loops.empty());
+}
+
 TEST_CASE("copper: pad shapes") {
     CHECK(near(padArea("rect (size 2 1)"), 2.0));
     CHECK(near(padArea("circle (size 1 1)"), pi / 4));

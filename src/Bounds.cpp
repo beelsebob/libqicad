@@ -924,8 +924,37 @@ namespace kicad {
         return widened(arc.boundingBox(), std::max(width.value_or(0.0), 0.0) / 2.0);
     }
 
+    std::optional<double> board::ViaItem::diameter(const std::string& layer) const {
+        if (!padstack) {
+            return size;
+        }
+        std::string name = layer;
+        if (padstack->mode == PadstackMode::FrontInnerBack && name != "F.Cu" && name != "B.Cu") {
+            name = "Inner";
+        }
+        // A layer with no record, in either mode, takes the front diameter.
+        const auto found = std::ranges::find(padstack->layers, name, &ViaPadstackLayer::name);
+        if (found != padstack->layers.end()) {
+            return found->diameter;
+        }
+        if (name != "F.Cu") {
+            return diameter("F.Cu");
+        }
+        return size;
+    }
+
+    std::optional<double> board::ViaItem::largestDiameter() const {
+        std::optional<double> largest = diameter("F.Cu");
+        if (padstack) {
+            for (const auto& layer : padstack->layers) {
+                largest = std::max(largest.value_or(layer.diameter), layer.diameter);
+            }
+        }
+        return largest;
+    }
+
     Result<Box2d> board::ViaItem::_localBoundingBox(const Environment&) const {
-        return square(Point2d{}, size.value_or(0.0));
+        return square(Point2d{}, largestDiameter().value_or(0.0));
     }
 
     Result<Box2d> board::ReferencePointItem::_localBoundingBox(const Environment&) const {
@@ -1218,7 +1247,7 @@ namespace kicad {
     }
 
     bool board::ViaItem::_localHitTest(const Environment&, const Point3d& point) const {
-        return planar(point).magnitude() <= std::max(size.value_or(0.0), 0.0) / 2.0;
+        return planar(point).magnitude() <= std::max(largestDiameter().value_or(0.0), 0.0) / 2.0;
     }
 
     bool board::ReferencePointItem::_localHitTest(const Environment& environment, const Point3d& point) const {

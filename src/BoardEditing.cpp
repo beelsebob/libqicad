@@ -405,6 +405,20 @@ namespace kicad {
             }
             flipSpan(v.backdrill, flip);
             flipSpan(v.tertiaryDrill, flip);
+            if (v.padstack) {
+                // The back diameter becomes the front one, held in `size`, and
+                // the front one the back's record.
+                const std::optional<double> front = v.diameter("F.Cu");
+                const std::optional<double> back = v.diameter("B.Cu");
+                std::erase_if(v.padstack->layers, [](const board::ViaPadstackLayer& l) { return l.name == "F.Cu" || l.name == "B.Cu"; });
+                for (auto& layer : v.padstack->layers) {
+                    layer.name = flip.layer(layer.name);
+                }
+                v.size = back;
+                if (front) {
+                    v.padstack->layers.push_back(board::ViaPadstackLayer{"B.Cu", *front});
+                }
+            }
             for (auto* protection : {&v.tenting, &v.covering, &v.plugging}) {
                 if (*protection) {
                     std::swap((*protection)->front, (*protection)->back);

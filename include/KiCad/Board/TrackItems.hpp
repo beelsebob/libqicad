@@ -4,6 +4,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "KiCad/Board/PadItem.hpp"
 #include "KiCad/Board/Setup.hpp"
@@ -73,6 +74,28 @@ namespace kicad::board {
         friend bool operator==(const ViaLayers&, const ViaLayers&) = default;
     };
 
+    /// `(layer NAME (size DIAMETER))` in a via's padstack: the via's diameter
+    /// on one copper layer (`B.Cu`, an inner layer, or `Inner` for every inner
+    /// layer).
+    struct ViaPadstackLayer {
+        std::string name;
+        double diameter = 0.0;
+
+        friend bool operator==(const ViaPadstackLayer&, const ViaPadstackLayer&) = default;
+    };
+
+    /// `(padstack (mode front_inner_back|custom) (layer ...)...)`: a via's
+    /// diameter per copper layer.  Unlike a pad's padstack it holds only
+    /// diameters, since a via is a circle on every layer, and it has no
+    /// `normal` mode: a via with one diameter has no padstack.  ViaItem::size
+    /// is the front diameter, and a `F.Cu` record overrides it.
+    struct ViaPadstack {
+        PadstackMode mode = PadstackMode::FrontInnerBack;  ///< Never PadstackMode::Normal.
+        std::vector<ViaPadstackLayer> layers;
+
+        friend bool operator==(const ViaPadstack&, const ViaPadstack&) = default;
+    };
+
     /// `(via [blind|buried|micro] MEMBER ...)`
     struct ViaItem : public PositionedItem {
     public:
@@ -81,8 +104,9 @@ namespace kicad::board {
         {}
 
         ViaType type = ViaType::Through;
-        std::optional<double> size;   ///< Diameter.
+        std::optional<double> size;   ///< Diameter (on the front layer, with a padstack).
         std::optional<double> drill;  ///< Diameter.
+        std::optional<ViaPadstack> padstack;
         std::optional<ViaLayers> layers;
         /// `(backdrill (size D) (layers START END))`, as for a pad.
         std::optional<LayerSpanDrill> backdrill;
@@ -100,6 +124,13 @@ namespace kicad::board {
         std::optional<bool> removeUnusedLayers;
         std::optional<bool> keepEndLayers;
         std::optional<bool> startEndOnly;
+
+        /// The diameter on copper layer `layer` (`F.Cu`, `B.Cu` or `InN.Cu`),
+        /// from the padstack, or `size` when it has none for that layer.  This
+        /// is the diameter whether or not the via spans `layer`.
+        [[nodiscard]] std::optional<double> diameter(const std::string& layer) const;
+        /// The largest diameter on any layer.
+        [[nodiscard]] std::optional<double> largestDiameter() const;
 
         friend bool operator==(const ViaItem&, const ViaItem&) = default;
     private:

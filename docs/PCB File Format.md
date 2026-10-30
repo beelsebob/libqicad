@@ -91,7 +91,7 @@ The following compact layouts use uppercase placeholders, square brackets for an
 | legacy non-pad object net | `(net CODE)` |
 | legacy pad net | `(net CODE NAME)` |
 | board net definition | `(net CODE NAME)` |
-| via | `(via [blind or buried or micro] MEMBER ...)` with `(layers START-LAYER END-LAYER)` and optional `(backdrill (size DIAMETER) (layers START-LAYER END-LAYER))` |
+| via | `(via [blind or buried or micro] MEMBER ...)` with `(layers START-LAYER END-LAYER)`, optional per-layer-diameter `(padstack ...)`, and optional `(backdrill (size DIAMETER) (layers START-LAYER END-LAYER))` |
 | zone boundary | `(polygon (pts OUTLINE-POINT ...))` |
 | cached zone fill | `(filled_polygon [(layer LAYER)] [(island BOOL)] (pts OUTLINE-POINT ...))` |
 | group | `(group NAME [locked] (uuid UUID) ... (members UUID ...))` |
@@ -150,7 +150,77 @@ Pad `at` is X, Y, and optional degrees; `size` is width then height. `drill` con
 
 A board net definition has integer code then a quoted net name. In current objects, a net reference is a `net` list containing the quoted net name only. For legacy tracks, vias, zones, and graphics, the valid reference is code-only: `(net CODE)`. For legacy pads, the valid reference is code followed by name: `(net CODE NAME)`. A reader must resolve a code-only reference through the board net table; it must not interpret the digits as a name. Do not write either legacy object form in a current file.
 
-A via has a bare `blind`, `buried`, or `micro` atom when that is its type. Through vias have no type atom; `free` is an independent flag, not a via type. Its required practical members are `at` (X Y), `size` (diameter), `drill` (diameter), and `layers` (exactly two layer names, start then end), with optional `net`, `uuid`, and padstack/protection members. A via uses the same secondary-drill syntax as a pad: `(backdrill (size DIAMETER) (layers START-LAYER END-LAYER))`; it is a direct via child, normally after `drill` and before its primary `layers` record. `tertiary_drill` has the same layout for the tertiary operation. Quoted layer names are the portable writer form.
+A via has a bare `blind`, `buried`, or `micro` atom when that is its type. Through vias have no type atom; `free` is an independent flag, not a via type. Its required practical members are `at` (X Y), `size` (diameter), `drill` (diameter), and `layers` (exactly two layer names, start then end), with optional `net`, `uuid`, copper-padstack, and protection members. A via uses the same secondary-drill syntax as a pad: `(backdrill (size DIAMETER) (layers START-LAYER END-LAYER))`; it is a direct via child, normally after `drill` and before its primary `layers` record. `tertiary_drill` has the same layout for the tertiary operation. Quoted layer names are the portable writer form.
+
+#### Via copper padstacks
+
+The via `padstack` record introduced with complex padstacks at `20240929` is a
+direct child of `via`.  It is **not** the general pad `padstack` grammar.  It
+changes only the circular copper diameter on each copper layer; a via cannot
+use it to select a shape, an offset, a rectangle delta, custom primitives,
+mask or paste margins, thermal settings, clearance, or a zone-connection
+override.  Each via copper land remains a circle.
+
+The exact grammar is:
+
+```text
+(padstack (mode front_inner_back)
+          [(layer "F.Cu" (size DIAMETER))]
+          [(layer "Inner" (size DIAMETER))]
+          [(layer "B.Cu" (size DIAMETER))])
+
+(padstack (mode custom)
+          (layer LAYER-NAME (size DIAMETER)) ...)
+```
+
+`normal` is not a `mode` spelling in this record: a normal via omits
+`padstack`.  `size` has exactly one decimal-millimetre diameter, never a
+width/height pair.  `front_inner_back` has three effective definitions.  The
+top-level `(size D)` is the front-copper definition; the `Inner` record applies
+to every inner copper layer in the via's span; and the `B.Cu` record is the
+back-copper definition.  `custom` likewise uses the top-level `size` for
+`F.Cu`; every other record supplies the diameter for the named layer.  A
+reader accepts an explicit `F.Cu` record in either mode; it overrides the
+top-level front value.  The current canonical writer represents that value
+only with the top-level `size`, writes `Inner` and `B.Cu` in
+`front_inner_back` mode, and emits a custom record for every enabled copper
+layer other than `F.Cu`, including layers outside the via span.  A reader that
+sees a missing custom-layer record uses the front definition as the fallback.
+
+Canonical order puts this `padstack` after the layer-removal flags and via
+protection records, after the top-level `at`, `size`, `drill`, optional
+backdrills/post-machining records, and `layers` record.  Order does not change
+its meaning.  A strict typed reader must reject another member within a via
+padstack layer record rather than importing the broader pad-layer grammar;
+lossless readers may retain unfamiliar material separately.
+
+#### Via layer removal
+
+The three flags control whether a via's circular land is flashed on copper
+layers in its span; they do not change the drilled barrel or the stated layer
+pair.  They were introduced with `remove_unused_layers` at `20200809`.
+
+| Form | Meaning |
+| --- | --- |
+| absent | Keep a land on every copper layer in the via span. |
+| `(remove_unused_layers yes)` with `(keep_end_layers no)` | Remove a non-connected land on every layer, including the start and end layers. |
+| `(remove_unused_layers yes)` with `(keep_end_layers yes)` | Remove a non-connected land only on intermediate layers; always retain start and end lands. |
+| `(start_end_only yes)` | Retain only the start and end lands, regardless of connectivity. |
+
+`remove_unused_layers no`, `keep_end_layers no` on its own, and
+`start_end_only no` do not request removal.  A canonical writer omits all of
+them for the first state, writes the paired `remove_unused_layers` and
+`keep_end_layers` records for either connectivity-dependent state, and writes
+only `start_end_only yes` for the last state.
+
+For either connectivity-dependent state, “connected” means the board
+connectivity result on that same copper layer through a track, routed arc,
+via, or pad.  A zone does not by itself satisfy that test.  A via with layer
+removal may carry `(zone_layer_connections LAYER-NAME...)`; each listed copper
+layer is forced to retain its land, allowing an intended zone connection to
+flash it.  This decision depends on the containing board's connectivity, so a
+standalone item geometry routine must either receive that connectivity context
+or expose the conditional lands rather than silently treating them as absent.
 
 Via protection overrides are also direct children. Their forms are `(tenting
 [(front yes|no)] [(back yes|no)])`, `(covering [(front yes|no)] [(back yes|no)])`,
@@ -946,11 +1016,13 @@ and UUID.  `arc` is a routed arc with start, midpoint, end, width, layer, net,
 and UUID.  It must not be replaced with a straight chord.
 
 `via` has an optional bare type atom (`blind`, `buried`, or `micro`); through
-is represented by omission, and `free` is a separate flag. It has position, size,
-drill, layer pair, net, and UUID. It can also carry `remove_unused_layers`,
-`keep_end_layers`, `locked`, and a `via_stack` generator description.  A
-through via spans the outer copper layers unless an explicit legal span is
-given.  Blind and microvia layer order determines their span.
+is represented by omission, and `free` is a separate flag. It has position,
+one top-level circular diameter, drill, layer pair, net, and UUID. It can carry
+the constrained per-layer-diameter `padstack` described above and the
+layer-removal flags. A `via_stack` is not a child of a via: it is a separate
+`generated` record that owns ordinary microvias. A through via spans the outer
+copper layers unless an explicit legal span is given. Blind and microvia layer
+order determines their span.
 
 ## Zones and rule areas
 
@@ -1390,7 +1462,7 @@ valid output.
 | `20260818` | A graphic may carry `start_shape` or `end_shape`, followed by `arrow`, `circle`, `square`, `arrow_open`, or `none`, and optional `length`, `width`, and `stroke`. Earlier output must lower the ending to ordinary graphic geometry or refuse. |
 | `20260826` | No new text syntax. For a bold stroke font, old `thickness` stores the rendered bold width; new `thickness` stores the base width and bold multiplies it by 1.6. The rounding is in internal board units (one million per millimetre): a 0.15 mm base becomes 0.24 mm. A writer targeting an earlier version must write that rounded rendered width. A missing face is a stroke font; explicit `KiCad Font` and `Default Font` are also stroke fonts. Other resolved faces are outline fonts and do not use this conversion. |
 | `20260828` | The footprint `attr` atom `exclude_from_sim`, and its variant Boolean override, are introduced here. |
-| `20260830` | A microvia-stack `generated` record has type `via_stack`. Its settings are start and end layer names, style `stacked` or `staggered`, Booleans `filled`, `capped`, and `use_netclass`, a preset name, pitch, via size, via drill, and optional hop points. |
+| `20260830` | A microvia stack is a separate `generated` record, not a via padstack: `(generated (uuid UUID) (type via_stack) (name STRING) (layer LAYER) (origin (xy X Y)) (start_layer STRING) (end_layer STRING) (style "stacked"|"staggered") (filled yes|no) (capped yes|no) (use_netclass yes|no) (preset STRING) (pitch LENGTH) (via_size LENGTH) (via_drill LENGTH) [(hops (pts (xy X Y)...))] (members UUID...))`. `origin` and the displayed settings are canonical output; a tolerant reader may default an absent origin to `(0,0)`. It owns the listed ordinary vias and, for a staggered stack, its short connecting tracks. The record supplies editability and regeneration settings; the member objects supply the board copper. A regenerated stack uses one microvia for each adjacent copper-layer pair from `start_layer` through `end_layer`; `stacked` makes those hops coaxial, while `staggered` places them at the hop points and joins successive hops. |
 | `20260831` | `custom_property` is an object member with name and value, including on footprints and pads. |
 | `20261018` | A placement-rule area may carry `link` with a link UUID and Boolean `placement`, `routing`, `connected_routing`, `other_items`, `group_items`, and `locked_items`, plus optional anchor UUID. `link` is a child of that zone's `placement` member; it is not valid directly on an ordinary zone. |
 

@@ -358,7 +358,11 @@ namespace kicad {
                     return BRep2d{};
                 }
             }
-            const double radius = via.size.value_or(0.0) / 2.0;
+            // `start_end_only` keeps only the lands on the span's ends.
+            if (via.startEndOnly.value_or(false) && via.layers && layer.name != via.layers->start && layer.name != via.layers->end) {
+                return BRep2d{};
+            }
+            const double radius = via.diameter(layer.name).value_or(0.0) / 2.0;
             if (!(radius > 0.0)) {
                 return BRep2d{};
             }

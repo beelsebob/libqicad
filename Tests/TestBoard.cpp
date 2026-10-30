@@ -378,6 +378,36 @@ TEST_CASE("board: custom pad primitives and padstacks") {
     expectError(board("(footprint \"L:F\" (pad \"1\" smd rect (padstack (mode sideways))))"), kicad::ErrorCode::InvalidValue, "sideways");
 }
 
+TEST_CASE("board: via padstacks hold one diameter per layer") {
+    const std::string via = "(via (at 0 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\")"
+                            " (padstack (mode front_inner_back) (layer \"Inner\" (size 0.4)) (layer \"B.Cu\" (size 0.8))))";
+    const auto b = kicad::Board::parse(board(via));
+    REQUIRE_OK(b);
+    const auto v = all_of<kicad::board::ViaItem>(b->items()).at(0);
+    REQUIRE(v.padstack);
+    CHECK(v.padstack->mode == kicad::board::PadstackMode::FrontInnerBack);
+    CHECK((v.padstack->layers == std::vector<kicad::board::ViaPadstackLayer>{{"Inner", 0.4}, {"B.Cu", 0.8}}));
+    CHECK(v.extra.empty());
+    CHECK_EQ(*v.diameter("F.Cu"), 0.6);
+    CHECK_EQ(*v.diameter("In3.Cu"), 0.4);
+    CHECK_EQ(*v.diameter("B.Cu"), 0.8);
+
+    const auto out = b->serialize();
+    REQUIRE_OK(out);
+    CHECK(test::flat(*out).find("(padstack (mode front_inner_back) (layer \"Inner\" (size 0.4)) (layer \"B.Cu\" (size 0.8)))") != std::string::npos);
+    const auto again = kicad::Board::parse(*out);
+    REQUIRE_OK(again);
+    CHECK((all_of<kicad::board::ViaItem>(again->items()).at(0) == v));
+
+    // Only circular diameters: no normal mode, pad members or size pairs.
+    const auto padstack = [](const std::string& inside) {
+        return "(via (at 0 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (padstack " + inside + "))";
+    };
+    expectError(board(padstack("(mode normal)")), kicad::ErrorCode::InvalidValue, "normal");
+    expectError(board(padstack("(mode custom) (layer \"B.Cu\" (size 0.8) (shape rect))")), kicad::ErrorCode::InvalidValue, "via padstack");
+    expectError(board(padstack("(mode custom) (layer \"B.Cu\" (size 0.8 0.8))")), kicad::ErrorCode::InvalidDimensions, "");
+}
+
 TEST_CASE("board: text, tables, images, dimensions and other board items") {
     const std::string body = R"(
         (gr_text "T" (at 1 2 90) (layer "F.SilkS" knockout) (uuid "t") (effects (font (size 1 1))) (render_cache "T" 0))

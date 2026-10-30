@@ -569,6 +569,20 @@ namespace kicad::detail::pcb {
                 l.add(std::move(dl));
             }
 
+            List viaPadstack(const board::ViaPadstack& p) {
+                List l("padstack");
+                l.add(List("mode").symbol(p.mode == board::PadstackMode::Custom ? "custom" : "front_inner_back"));
+                for (const auto& layer : p.layers) {
+                    List entry("layer");
+                    entry.string(layer.name);
+                    List size("size");
+                    num(size, layer.diameter);
+                    entry.add(std::move(size));
+                    l.add(std::move(entry));
+                }
+                return l;
+            }
+
             List via(const board::ViaItem& v) {
                 List l("via");
                 static constexpr std::array<std::string_view, 4> types = {"", "blind", "buried", "micro"};
@@ -598,6 +612,9 @@ namespace kicad::detail::pcb {
                 optBool(l, "remove_unused_layers", v.removeUnusedLayers);
                 optBool(l, "keep_end_layers", v.keepEndLayers);
                 optBool(l, "start_end_only", v.startEndOnly);
+                if (v.padstack) {
+                    l.add(viaPadstack(*v.padstack));
+                }
                 optBool(l, "locked", v.locked());
                 if (v.net) {
                     l.add(net(*v.net));

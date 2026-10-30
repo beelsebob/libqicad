@@ -1318,6 +1318,73 @@ namespace kicad::detail::pcb {
 
         std::optional<board::ViaProtection> viaProtection(Ctx& c, const List& l, const std::string& path);
 
+        /// A child of `l` that a strict record does not allow.
+        void rejectMember(Ctx& c, const std::string& path, const Node& node) {
+            if (node.isComment()) {
+                return;
+            }
+            c.pc.report(ErrorCode::InvalidValue, where(path, node.position()), "a via padstack allows only (mode ...) and (layer NAME (size DIAMETER)) records");
+        }
+
+        /// `(layer NAME (size DIAMETER))`: strictly that, unlike a pad's padstack
+        /// layer.
+        std::optional<board::ViaPadstackLayer> viaPadstackLayer(Ctx& c, const List& l, const std::string& path) {
+            if (!positional(c, l, path, 0, "a layer name")) {
+                return std::nullopt;
+            }
+            board::ViaPadstackLayer p;
+            p.name = l.args[0].atom().value;
+            Members m(c, l, path);
+            std::optional<double> diameter;
+            length(c, m, "size", diameter, /*positive=*/true);
+            m.run(1, [&](const Node& node) {
+                rejectMember(c, path, node);
+                m.invalidate();
+            });
+            m.require("size");
+            if (!m.valid()) {
+                return std::nullopt;
+            }
+            p.diameter = *diameter;
+            return p;
+        }
+
+        std::optional<board::ViaPadstack> viaPadstack(Ctx& c, const List& l, const std::string& path) {
+            board::ViaPadstack p;
+            Members m(c, l, path);
+            m.on("mode", [&](const List& v, const std::string& at) {
+                if (!arity(c, v, at, 1, 1)) {
+                    return false;
+                }
+                // `normal` is not a via mode: a via with one diameter has no padstack.
+                const auto mode = keyword<board::PadstackMode>(
+                    c, v.args[0], at, {{"front_inner_back", board::PadstackMode::FrontInnerBack}, {"custom", board::PadstackMode::Custom}});
+                if (mode) {
+                    p.mode = *mode;
+                }
+                return mode.has_value();
+            });
+            m.on(
+                "layer",
+                [&](const List& v, const std::string& at) {
+                    auto layer = viaPadstackLayer(c, v, at);
+                    if (layer) {
+                        p.layers.push_back(std::move(*layer));
+                    }
+                    return layer.has_value();
+                },
+                /*repeatable=*/true);
+            m.run(0, [&](const Node& node) {
+                rejectMember(c, path, node);
+                m.invalidate();
+            });
+            m.require("mode");
+            if (!m.valid()) {
+                return std::nullopt;
+            }
+            return p;
+        }
+
         std::optional<board::ViaItem> via(Ctx& c, const List& l, const std::string& path) {
             board::ViaItem v;
             Members m(c, l, path);
@@ -1377,6 +1444,10 @@ namespace kicad::detail::pcb {
             m.boolean("remove_unused_layers", v.removeUnusedLayers, /*legacy=*/true);
             m.boolean("keep_end_layers", v.keepEndLayers, /*legacy=*/true);
             m.boolean("start_end_only", v.startEndOnly, /*legacy=*/true);
+            m.on("padstack", [&](const List& a, const std::string& at) {
+                v.padstack = viaPadstack(c, a, at);
+                return v.padstack.has_value();
+            });
             m.run(0, v.extra);
             if (typeAtoms > 1) {
                 c.pc.report(ErrorCode::InvalidValue, where(path, l.position), "a via may have at most one type atom");
