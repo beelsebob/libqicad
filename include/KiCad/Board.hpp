@@ -66,6 +66,10 @@ namespace kicad {
 
     class Footprint;
 
+    namespace detail {
+        struct CopperIndex;
+    }  // namespace detail
+
     namespace board {
 
         /// The content of a Board: a plain value, which readers fill and other
@@ -348,6 +352,9 @@ namespace kicad {
         // removable via's hole is a disc of its drill; a pad's its drill's
         // disc or slot, turned with it but not moved by the drill's offset.
         // The setting does nothing on SMD, connector and non-plated pads.
+        // Each land is tested only against the copper near it, found through
+        // an index of the board's tracks, vias and pads that is built when
+        // first needed and kept until the content next changes.
         // Approximations: with no application
         // context, dimension values use a full stop as the decimal separator
         // and millimetres for automatic units, as the format advises.  Text
@@ -478,6 +485,8 @@ namespace kicad {
 
     private:
         detail::Cache<std::vector<NetName>> _nets;
+        /// The tracks, vias and pads near each land, for layer removal.
+        detail::Cache<std::shared_ptr<const detail::CopperIndex>> _copperIndex;
     };
 
     /// Changes a Board within Document::transaction, recording each change.

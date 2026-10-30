@@ -7,10 +7,10 @@ function(kicad_rw_set_test_options target)
     endif()
 endfunction()
 
-# These check that infinities and NaNs are refused, which fast math would
-# assume never happen.
+# These check that infinities and NaNs are refused, or found where they
+# could be, which fast math would assume never happen.
 if(NOT MSVC)
-    set_source_files_properties(TestBoard.cpp TestValidation.cpp PROPERTIES COMPILE_OPTIONS -fno-finite-math-only)
+    set_source_files_properties(TestBoard.cpp TestGeometry.cpp TestValidation.cpp PROPERTIES COMPILE_OPTIONS -fno-finite-math-only)
 endif()
 
 add_executable(kicad_rw_tests
@@ -68,6 +68,10 @@ add_executable(kicad_rw_performance
     TestCopperPerformance.cpp)
 
 target_link_libraries(kicad_rw_performance PRIVATE kicad_rw::kicad_rw)
+# The time limits are for an optimised library, and relaxed for one built
+# without optimisation (by a build type other than these).
+target_compile_definitions(kicad_rw_performance PRIVATE
+    $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:KICAD_RW_OPTIMISED_LIBRARY=1>)
 kicad_rw_set_warnings(kicad_rw_performance)
 kicad_rw_set_test_options(kicad_rw_performance)
 

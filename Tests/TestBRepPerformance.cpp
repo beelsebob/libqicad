@@ -1,8 +1,8 @@
 // How long BRep's intersections, differences and expansions take, and how that
 // grows with the number of edges.  Each case checks its results, a time limit
 // at its largest size and how fast the time grows, and prints what it
-// measured.  The limits are for an optimised build on a desktop machine; an
-// unoptimised build gets `slowdown` times as long.
+// measured.  The limits are for an optimised library on a desktop machine;
+// an unoptimised one gets `slowdown` times as long.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -31,7 +31,7 @@ namespace {
 
     constexpr double pi = std::numbers::pi;
 
-#if defined(__OPTIMIZE__) || (defined(_MSC_VER) && defined(NDEBUG))
+#if defined(KICAD_RW_OPTIMISED_LIBRARY)
     constexpr double slowdown = 1;
 #else
     constexpr double slowdown = 40;
@@ -121,11 +121,11 @@ TEST_CASE("performance: intersecting and subtracting crossing outlines") {
     both(64);
 
     const Timing intersection = timing("intersecting stars", "points", intersect, 128, 4);
-    CHECK(intersection.seconds <= 0.1 * slowdown);
-    CHECK(intersection.exponent <= 2.5);
+    CHECK(intersection.seconds <= 0.04 * slowdown);
+    CHECK(intersection.exponent <= 2.25);
     const Timing difference = timing("subtracting stars", "points", subtract, 128, 4);
-    CHECK(difference.seconds <= 0.1 * slowdown);
-    CHECK(difference.exponent <= 2.5);
+    CHECK(difference.seconds <= 0.04 * slowdown);
+    CHECK(difference.exponent <= 2.25);
 }
 
 TEST_CASE("performance: subtracting pad clearances from a zone") {
@@ -148,8 +148,8 @@ TEST_CASE("performance: subtracting pad clearances from a zone") {
     CHECK(near(zone.signedArea(), 10000 - 36 * clearanceArea));
 
     const Timing pads = timing("subtracting pad clearances", "pads", fill, 36, 4);
-    CHECK(pads.seconds <= 0.2 * slowdown);
-    CHECK(pads.exponent <= 3);
+    CHECK(pads.seconds <= 0.1 * slowdown);
+    CHECK(pads.exponent <= 2.25);
 }
 
 TEST_CASE("performance: expanding outlines") {
@@ -180,11 +180,11 @@ TEST_CASE("performance: expanding outlines") {
     // The edges' strokes are joined in pairs, then pairs of those, and so
     // on, so the time grows little faster than the number of edges.
     const Timing growing = timing("growing a star", "points", grow, 64, 4);
-    CHECK(growing.seconds <= 0.1 * slowdown);
-    CHECK(growing.exponent <= 1.75);
+    CHECK(growing.seconds <= 0.06 * slowdown);
+    CHECK(growing.exponent <= 1.25);
     const Timing shrinking = timing("shrinking a star", "points", shrink, 64, 4);
-    CHECK(shrinking.seconds <= 0.1 * slowdown);
-    CHECK(shrinking.exponent <= 1.75);
+    CHECK(shrinking.seconds <= 0.06 * slowdown);
+    CHECK(shrinking.exponent <= 1.25);
 }
 
 TEST_CASE("performance: expanding shapes") {
@@ -196,7 +196,7 @@ TEST_CASE("performance: expanding shapes") {
         }
     });
     std::cout << "    growing 1000 round boxes: " << boxes * 1000 << " ms\n";
-    CHECK(boxes <= 0.005 * slowdown);
+    CHECK(boxes <= 0.0005 * slowdown);
 
     const double tracks = seconds([] {
         for (int i = 0; i < 100; ++i) {
@@ -204,7 +204,7 @@ TEST_CASE("performance: expanding shapes") {
         }
     });
     std::cout << "    growing 100 tracks: " << tracks * 1000 << " ms\n";
-    CHECK(tracks <= 0.005 * slowdown);
+    CHECK(tracks <= 0.00005 * slowdown);
 
     const Ellipse2d ellipse{{1, -1}, {4, 3}, Angled::degrees(30)};
     CHECK(ellipse.expandedBrep(0.5).closed(1e-9));
@@ -213,7 +213,7 @@ TEST_CASE("performance: expanding shapes") {
         (void)ellipse.expandedBrep(-0.5);
     });
     std::cout << "    growing and shrinking an ellipse: " << ellipses * 1000 << " ms\n";
-    CHECK(ellipses <= 0.01 * slowdown);
+    CHECK(ellipses <= 0.0015 * slowdown);
 
     Polygon2d polygon;
     for (int i = 0; i < 32; ++i) {
@@ -224,5 +224,5 @@ TEST_CASE("performance: expanding shapes") {
         (void)polygon.expandedBrep(-0.5);
     });
     std::cout << "    growing and shrinking a 32-sided polygon: " << polygons * 1000 << " ms\n";
-    CHECK(polygons <= 0.01 * slowdown);
+    CHECK(polygons <= 0.003 * slowdown);
 }

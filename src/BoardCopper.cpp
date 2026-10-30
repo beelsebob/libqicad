@@ -6,6 +6,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
+#include <limits>
+#include <map>
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <span>
@@ -45,6 +49,7 @@
 #include "KiCad/Geometry/Arc.hpp"
 #include "KiCad/Geometry/BRep.hpp"
 #include "KiCad/Geometry/Box.hpp"
+#include "KiCad/Geometry/BoxTree.hpp"
 #include "KiCad/Geometry/Circle.hpp"
 #include "KiCad/Geometry/Line.hpp"
 #include "KiCad/Geometry/OrientedBox.hpp"
@@ -1374,15 +1379,14 @@ namespace kicad {
             return false;
         }
 
-        /// Whether `a` and `b` share some area.
-        bool overlap(const BRep2d& a, const BRep2d& b) {
-            if (a.loops.empty() || b.loops.empty()) {
-                return false;
-            }
-            const Box2d boxA = a.boundingBox();
-            const Box2d boxB = b.boundingBox();
-            if (boxA.max().x() < boxB.min().x() || boxB.max().x() < boxA.min().x() || boxA.max().y() < boxB.min().y() ||
-                boxB.max().y() < boxA.min().y()) {
+        /// Whether the boxes `a` and `b` share a point.
+        bool meet(const Box2d& a, const Box2d& b) {
+            return !(a.max().x() < b.min().x() || b.max().x() < a.min().x() || a.max().y() < b.min().y() || b.max().y() < a.min().y());
+        }
+
+        /// Whether `a`, whose box is `boxA`, and `b` share some area.
+        bool overlap(const BRep2d& a, const Box2d& boxA, const BRep2d& b) {
+            if (a.loops.empty() || b.loops.empty() || !meet(boxA, b.boundingBox())) {
                 return false;
             }
             return !a.intersected(b).loops.empty();
@@ -1414,6 +1418,31 @@ namespace kicad {
             return placed(std::move(hole), pad.position().matrix());
         }
 
+        /// The box around holeOf(via), if it has a hole.
+        std::optional<Box2d> holeBox(const board::ViaItem& via) {
+            const double radius = via.drill.value_or(0.0) / 2.0;
+            if (!(radius > 0.0)) {
+                return std::nullopt;
+            }
+            const Point2d at = via.position().position;
+            return Box2d{at - radius, at + radius};
+        }
+
+        /// The box around holeOf(pad), in its footprint's frame, if it has a
+        /// hole.
+        std::optional<Box2d> holeBox(const board::PadItem& pad) {
+            if (!pad.drill) {
+                return std::nullopt;
+            }
+            const double radius = pad.drill->diameter.value_or(0.0) / 2.0;
+            const Vector2d half =
+                pad.drill->oval ? Vector2d{pad.drill->width.value_or(0.0) / 2.0, pad.drill->height.value_or(0.0) / 2.0} : Vector2d{radius, radius};
+            if (!(half.x() > 0.0 && half.y() > 0.0)) {
+                return std::nullopt;
+            }
+            return Box2d{half * -1.0, half}.transformed(pad.position().matrix()).boundingBox();
+        }
+
         /// What a via or pad offers a connection on `layer`: its land, or,
         /// where that land is conditional, only its hole, so that no two
         /// conditional lands keep each other.
@@ -1442,46 +1471,212 @@ namespace kicad {
             return copperOf(value, layer);
         }
 
+        // Whether a via or pad offers only its hole on `layer` and the hole,
+        // moved into the board's frame, cannot reach `box`: told from the
+        // hole's box, without drawing the hole.
+
+        bool holeMisses(const board::ViaItem& via, const CopperLayer& layer, const Box2d& box) {
+            if (!spans(via, layer) || !conditional(via, layer)) {
+                return false;
+            }
+            const auto hole = holeBox(via);
+            return !hole || !meet(*hole, box);
+        }
+
+        /// `matrix` places the pad's footprint.
+        bool holeMisses(const board::PadItem& pad, const CopperLayer& layer, const Matrix3x3d& matrix, const Box2d& box) {
+            if (!listsLayer(pad.layers, layer) || !conditional(pad, layer)) {
+                return false;
+            }
+            const auto hole = holeBox(pad);
+            return !hole || !meet(hole->transformed(matrix).boundingBox(), box);
+        }
+
+        template <class T>
+        bool holeMisses(const T&, const CopperLayer&, const Box2d&) {
+            return false;
+        }
+
         /// The name of a net, "" for the unconnected net or none.
         std::string_view netName(const std::optional<NetName>& net) {
             return net ? std::string_view{net->name} : std::string_view{};
         }
 
-        /// Whether a track, routed arc, via or pad on the board, other than
-        /// the land's own item and on its net (the unconnected net counting as one), shares some area with `land`
-        /// on `layer`.  `self` is the top-level item the land belongs to, and
-        /// `child` its index in a footprint.
-        bool connected(const BRep2d& land, const std::optional<NetName>& net, std::span<const board::Item> items, const board::Item& self,
-                       std::optional<std::size_t> child, const CopperLayer& layer) {
-            const auto onNet = [&](const auto& value) { return netName(value.net) == netName(net); };
-            const auto touches = [&](const Result<BRep2d>& shape) { return shape && overlap(land, *shape); };
-            for (const auto& item : items) {
-                const bool same = &item == &self || item == self;
-                const bool found = kicad::visit(
+        template <class T>
+        concept Track = std::is_same_v<T, board::SegmentItem> || std::is_same_v<T, board::TrackArcItem> || std::is_same_v<T, board::ViaItem>;
+
+        /// The smallest box holding `a` and `b`.
+        Box2d around(const Box2d& a, const Box2d& b) {
+            return {
+                {std::min(a.min().x(), b.min().x()), std::min(a.min().y(), b.min().y())},
+                {std::max(a.max().x(), b.max().x()), std::max(a.max().y(), b.max().y())}};
+        }
+
+        /// A box that overlaps every other, for copper that cannot be bounded.
+        Box2d anywhere() {
+            const double nan = std::numeric_limits<double>::quiet_NaN();
+            return {{nan, nan}, {nan, nan}};
+        }
+
+        /// The box around `shape`, or none when it is empty.
+        std::optional<Box2d> boxOf(const BRep2d& shape) {
+            return shape.loops.empty() ? std::nullopt : std::optional{shape.boundingBox()};
+        }
+
+        // A box, in the item's parent's frame, around the copper a track,
+        // routed arc, via or pad offers a connection on any copper layer
+        // (see connectingCopper()).
+
+        Box2d connectingBox(const board::SegmentItem& segment, const Environment& environment) {
+            return segment.boundingBox(environment).value_or(anywhere());
+        }
+
+        Box2d connectingBox(const board::TrackArcItem& track, const Environment& environment) {
+            return track.boundingBox(environment).value_or(anywhere());
+        }
+
+        Box2d connectingBox(const board::ViaItem& via, const Environment& environment) {
+            const Box2d box = via.boundingBox(environment).value_or(anywhere());
+            const auto hole = holeBox(via);
+            return hole ? around(box, *hole) : box;
+        }
+
+        /// The pad's box, which covers each outline of its padstack, with
+        /// its hole's; and since curved primitives' strokes are drawn only
+        /// close to the true curves, each custom outline's copper as drawn.
+        Box2d connectingBox(const board::PadItem& pad, const Environment& environment) {
+            const auto bounded = pad.boundingBox(environment);
+            if (!bounded) {
+                return anywhere();
+            }
+            Box2d box = *bounded;
+            const auto add = [&](const std::optional<Box2d>& more) {
+                if (more) {
+                    box = around(box, *more);
+                }
+            };
+            add(holeBox(pad));
+            const detail::PadOutline own = detail::padOutline(pad);
+            const auto addCustom = [&](const detail::PadOutline& outline) {
+                if (outline.shape == board::PadShape::Custom) {
+                    add(boxOf(placed(padOutlineCopper(outline), pad.position().matrix())));
+                }
+            };
+            addCustom(own);
+            if (pad.padstack) {
+                for (const auto& record : pad.padstack->layers) {
+                    addCustom(detail::layerOutline(record, own));
+                }
+            }
+            return box;
+        }
+
+    }  // namespace
+
+    /// The board's tracks, routed arcs, vias and footprint pads, by net, each
+    /// with a box around the copper it offers a connection on any copper
+    /// layer, so that layer removal tests a land only against the copper
+    /// near it.
+    struct detail::CopperIndex {
+        /// A top-level item, or the child of a footprint.
+        struct Part {
+            std::size_t item;
+            std::optional<std::size_t> child;
+        };
+
+        /// The parts on one net, and a tree of their boxes, by index.
+        struct Net {
+            std::vector<Part> parts;
+            geo::BoxTree2d boxes;
+        };
+
+        /// By name, "" for the unconnected net.
+        std::map<std::string, Net, std::less<>> nets;
+    };
+
+    namespace {
+
+        std::shared_ptr<const detail::CopperIndex> copperIndex(std::span<const board::Item> items, const Environment& environment) {
+            struct Gathered {
+                std::vector<detail::CopperIndex::Part> parts;
+                std::vector<Box2d> boxes;
+            };
+
+            std::map<std::string, Gathered, std::less<>> nets;
+            const auto add = [&](const std::optional<NetName>& net, detail::CopperIndex::Part part, const Box2d& box) {
+                auto found = nets.find(netName(net));
+                if (found == nets.end()) {
+                    found = nets.try_emplace(std::string{netName(net)}).first;
+                }
+                found->second.parts.push_back(part);
+                found->second.boxes.push_back(box);
+            };
+            for (std::size_t i = 0; i < items.size(); ++i) {
+                kicad::visit(
                     [&](const auto& value) {
                         using T = std::decay_t<decltype(value)>;
-                        if constexpr (std::is_same_v<T, board::SegmentItem> || std::is_same_v<T, board::TrackArcItem> || std::is_same_v<T, board::ViaItem>) {
-                            return !same && onNet(value) && touches(connectingCopper(value, layer));
+                        if constexpr (Track<T>) {
+                            add(value.net, {i, std::nullopt}, connectingBox(value, environment));
                         } else if constexpr (std::is_same_v<T, board::FootprintInstanceItem>) {
                             const Matrix3x3d matrix = value.transform().matrix();
-                            for (std::size_t i = 0; i < value.footprint.items.size(); ++i) {
-                                const auto* pad = kicad::getIf<board::PadItem>(&value.footprint.items[i]);
-                                if (pad && !(same && child == i) && onNet(*pad) &&
-                                    touches(connectingCopper(*pad, layer).transform([&](BRep2d s) { return placed(std::move(s), matrix); }))) {
-                                    return true;
+                            for (std::size_t k = 0; k < value.footprint.items.size(); ++k) {
+                                if (const auto* pad = kicad::getIf<board::PadItem>(&value.footprint.items[k])) {
+                                    add(pad->net, {i, k}, connectingBox(*pad, environment).transformed(matrix).boundingBox());
                                 }
                             }
-                            return false;
+                        }
+                    },
+                    items[i]);
+            }
+            auto out = std::make_shared<detail::CopperIndex>();
+            for (auto& [name, net] : nets) {
+                out->nets.try_emplace(name, detail::CopperIndex::Net{std::move(net.parts), geo::BoxTree2d{net.boxes}});
+            }
+            return out;
+        }
+
+        /// Whether a track, routed arc, via or pad of `index`, other than the
+        /// land's own item and on its net (the unconnected net counting as
+        /// one), shares some area with `land` on `layer`.  `self` is the
+        /// top-level item the land belongs to, and `child` its index in a
+        /// footprint.
+        bool connected(const BRep2d& land, const std::optional<NetName>& net, std::span<const board::Item> items, const detail::CopperIndex& index,
+                       const board::Item& self, std::optional<std::size_t> child, const CopperLayer& layer) {
+            const auto found = index.nets.find(netName(net));
+            if (found == index.nets.end() || land.loops.empty()) {
+                return false;
+            }
+            const Box2d box = land.boundingBox();
+            const auto touches = [&](const Result<BRep2d>& shape) {
+                return shape && overlap(land, box, *shape);
+            };
+            const auto& parts = found->second.parts;
+            // Only copper whose box meets the land's can share area with it;
+            // a nanometre more allows for rounding.
+            const Box2d near{box.min() - 1e-6, box.max() + 1e-6};
+            return found->second.boxes.anyOverlapping(near, [&](std::size_t k) {
+                const auto& part = parts[k];
+                const board::Item& item = items[part.item];
+                const bool same = &item == &self || item == self;
+                return kicad::visit(
+                    [&](const auto& value) {
+                        using T = std::decay_t<decltype(value)>;
+                        if constexpr (Track<T>) {
+                            return !same && !holeMisses(value, layer, near) && touches(connectingCopper(value, layer));
+                        } else if constexpr (std::is_same_v<T, board::FootprintInstanceItem>) {
+                            if (same && child == part.child) {
+                                return false;
+                            }
+                            const Matrix3x3d matrix = value.transform().matrix();
+                            const auto& pad = kicad::get<board::PadItem>(value.footprint.items[*part.child]);
+                            return !holeMisses(pad, layer, matrix, near) &&
+                                   touches(connectingCopper(pad, layer).transform([&](BRep2d s) { return placed(std::move(s), matrix); }));
                         } else {
                             return false;
                         }
                     },
                     item);
-                if (found) {
-                    return true;
-                }
-            }
-            return false;
+            });
         }
 
     }  // namespace
@@ -1588,8 +1783,13 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
                 return {};
             }
             BRep2d onBoard = matrix ? placed(std::move(*shape), *matrix) : std::move(*shape);
-            if (removable(value, on) && !connected(onBoard, netOf(value), items(), item, child, on)) {
-                return {};
+            if (removable(value, on)) {
+                // No item's box depends on the environment, so the index is
+                // kept until the content changes.
+                const auto& index = _copperIndex.get(revision(), [&] { return copperIndex(items(), environment); });
+                if (!connected(onBoard, netOf(value), items(), *index, item, child, on)) {
+                    return {};
+                }
             }
             out.push_back({child, netOf(value), std::move(onBoard)});
             return {};

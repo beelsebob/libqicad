@@ -237,6 +237,49 @@ TEST_CASE("copper: remove_unused_layers drops lands nothing connects to") {
     REQUIRE(shapes("B.Cu").size() == 2u);
 }
 
+TEST_CASE("copper: layer removal follows changes to the board") {
+    const std::string via = "(via (at 0 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"GND\") (remove_unused_layers yes) (keep_end_layers no))\n";
+    const auto empty = [](const kicad::Board& b, const std::string& layer) {
+        return b.copperShape(b.items().front(), layer, environment).value().loops.empty();
+    };
+    auto b = board(via + "(segment (start 3 0) (end 5 0) (width 0.2) (layer \"In1.Cu\") (net \"GND\"))");
+    CHECK(empty(b, "In1.Cu"));
+
+    // A track added to reach the via keeps its land, until it is undone.
+    const kicad::board::Item reaching = board("(segment (start 0 0) (end 0 5) (width 0.2) (layer \"In1.Cu\") (net \"GND\"))").items().front();
+    REQUIRE_OK(b.transaction("Route", [&](auto& m) { (void)m.addItem(reaching); }));
+    CHECK(!empty(b, "In1.Cu"));
+    CHECK(b.undo());
+    CHECK(empty(b, "In1.Cu"));
+    CHECK(b.redo());
+    CHECK(!empty(b, "In1.Cu"));
+
+    // A copy answers as the board does, and changing it changes only its
+    // own answer.
+    kicad::Board copy{b};
+    CHECK(!empty(copy, "In1.Cu"));
+    const kicad::ItemId added = copy.itemIds().back();
+    REQUIRE_OK(copy.transaction("Unroute", [&](auto& m) { return m.removeItem(added); }));
+    CHECK(empty(copy, "In1.Cu"));
+    CHECK(!empty(b, "In1.Cu"));
+
+    // The item asked about may be a copy of the board's: it still does not
+    // connect to itself.
+    const auto alone = board(via);
+    const kicad::board::Item self = alone.items().front();
+    CHECK(alone.copperShape(self, "In1.Cu", environment).value().loops.empty());
+
+    // A custom pad's primitives connect as far as their strokes reach: here
+    // a curve's end, 5 mm from the pad, meets the via.
+    const auto curved = board(
+        "(via (at 5 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"GND\") (remove_unused_layers yes) (keep_end_layers no))\n"
+        "(footprint \"L:F\" (layer \"F.Cu\") (at 0 0)\n"
+        "  (pad \"1\" smd custom (at 0 0) (size 0.5 0.5) (layers \"F.Cu\") (net \"GND\")\n"
+        "    (primitives (gr_curve (pts (xy 0 0) (xy 2 2) (xy 3 2) (xy 5 0)) (width 0.2)))))");
+    CHECK(!empty(curved, "F.Cu"));
+    CHECK(empty(curved, "In1.Cu"));
+}
+
 TEST_CASE("copper: pad shapes") {
     CHECK(near(padArea("rect (size 2 1)"), 2.0));
     CHECK(near(padArea("circle (size 1 1)"), pi / 4));

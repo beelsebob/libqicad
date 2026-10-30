@@ -1,10 +1,11 @@
-// How long layer removal takes to decide a land is unconnected, and how that
-// grows with the number of items on the board.  The case checks its result,
-// a time limit at its largest size and how fast the time grows, and prints
-// what it measured.  The limits are for an optimised build on a desktop
-// machine; an unoptimised build gets `slowdown` times as long.
+// How long layer removal takes to decide whether lands are connected, and how
+// that grows with the number of items on the board.  Each case checks its
+// results, a time limit at its largest size and how fast the time grows, and
+// prints what it measured.  The limits are for an optimised library on a
+// desktop machine; an unoptimised one gets `slowdown` times as long.
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <functional>
 #include <iomanip>
 #include <iostream>
@@ -17,7 +18,7 @@
 
 namespace {
 
-#if defined(__OPTIMIZE__) || (defined(_MSC_VER) && defined(NDEBUG))
+#if defined(KICAD_RW_OPTIMISED_LIBRARY)
     constexpr double slowdown = 1;
 #else
     constexpr double slowdown = 40;
@@ -74,6 +75,50 @@ namespace {
         return std::move(*parsed);
     }
 
+    /// A board with three copper layers holding `count` vias on its net that
+    /// remove their unused lands, in rows of 32 half a millimetre apart, so
+    /// that each land overlaps its neighbours' though none reaches the holes
+    /// they offer; and a track on In1.Cu from every third via, within its
+    /// land.
+    kicad::Board denseBoard(int count) {
+        // A length in tenths of a millimetre, in millimetres.
+        const auto mm = [](int tenths) {
+            return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10);
+        };
+        std::string vias;
+        std::string tracks;
+        for (int i = 0; i < count; ++i) {
+            const int x = (i % 32) * 5;
+            const int y = (i / 32) * 5;
+            vias += "(via (at " + mm(x) + " " + mm(y) +
+                    ") (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"GND\") (remove_unused_layers yes) (keep_end_layers no))\n";
+            if (i % 3 == 0) {
+                tracks += "(segment (start " + mm(x) + " " + mm(y) + ") (end " + mm(x) + " " + mm(y + 1) + ") (width 0.1) (layer \"In1.Cu\") (net \"GND\"))\n";
+            }
+        }
+        auto parsed = kicad::Board::parse(
+            "(kicad_pcb (version 20260206)\n"
+            "  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (2 \"B.Cu\" signal))\n  (net 0 \"\") (net 1 \"GND\")\n" +
+            vias + tracks + ")");
+        if (!parsed) {
+            test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
+            return kicad::Board{};
+        }
+        return std::move(*parsed);
+    }
+
+    /// The number of lands the first `count` items of `b` keep across its
+    /// layers.
+    std::size_t keptLands(const kicad::Board& b, int count) {
+        std::size_t kept = 0;
+        for (int i = 0; i < count; ++i) {
+            for (const char* layer : {"F.Cu", "In1.Cu", "B.Cu"}) {
+                kept += b.copperShapes(b.items()[static_cast<std::size_t>(i)], layer, environment).value().size();
+            }
+        }
+        return kept;
+    }
+
     /// The time to ask for the origin via's copper on every layer of `b`.
     double landTime(const kicad::Board& b) {
         return seconds([&] {
@@ -99,9 +144,35 @@ TEST_CASE("performance: removing unused lands among far-away items") {
     const double smallTime = landTime(small);
     const double largeTime = landTime(large);
     const double exponent = std::log(largeTime / smallTime) / std::log(static_cast<double>(factor));
-    std::cout << "    removing unused lands: " << std::fixed << std::setprecision(2) << largeTime * 1000 << " ms at " << size * factor
+    std::cout << "    removing unused lands: " << std::fixed << std::setprecision(4) << largeTime * 1000 << " ms at " << size * factor
               << " items, growing as n^" << exponent << '\n'
               << std::defaultfloat;
-    CHECK(largeTime <= 0.05 * slowdown);
-    CHECK(exponent <= 1.5);
+    CHECK(largeTime <= 0.00002 * slowdown);
+    CHECK(exponent <= 0.5);
+}
+
+TEST_CASE("performance: removing unused lands across a dense board") {
+    // Every via asked for on every layer, on a board made afresh, so that
+    // its index of nearby copper is built each time.
+    const int size = 400;
+    const int factor = 4;
+    const kicad::Board small = denseBoard(size);
+    const kicad::Board large = denseBoard(size * factor);
+    // Only the vias with a track keep a land, on In1.Cu.
+    CHECK(keptLands(large, size * factor) == static_cast<std::size_t>((size * factor + 2) / 3));
+
+    const auto passTime = [](const kicad::Board& b, int count) {
+        return seconds([&] {
+            const kicad::Board fresh{kicad::board::Content{b.content()}};
+            (void)keptLands(fresh, count);
+        });
+    };
+    const double smallTime = passTime(small, size);
+    const double largeTime = passTime(large, size * factor);
+    const double exponent = std::log(largeTime / smallTime) / std::log(static_cast<double>(factor));
+    std::cout << "    removing unused lands: " << std::fixed << std::setprecision(2) << largeTime * 1000 << " ms for " << size * factor
+              << " vias, growing as n^" << exponent << '\n'
+              << std::defaultfloat;
+    CHECK(largeTime <= 0.025 * slowdown);
+    CHECK(exponent <= 1.25);
 }
