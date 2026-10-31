@@ -299,7 +299,11 @@ namespace kicad::geo {
             // Each piece is kept where the winding is zero on one side of it
             // and not on the other, turned so the inside is on its left.
             // Pieces running along each other are kept once, as the first.
-            // The windings either side of every piece are found together.
+            // The windings either side of every piece are found together, a
+            // little way off its middle: no further than a quarter of its
+            // length, so that a piece shorter than the reach (a nanometre jog
+            // in a filled zone, say) is judged clear of the edges meeting it
+            // at its ends rather than past them.
             const T reach = tolerance * 8;
             std::vector<Vector<2, T>> middles;
             std::vector<Vector<2, T>> sides;
@@ -311,7 +315,9 @@ namespace kicad::geo {
                 for (std::size_t i = 0; i + 1 < at.size(); ++i) {
                     const T mid = (at[i] + at[i + 1]) / 2;
                     const Vector<2, T> point = pointAt(edge, mid);
-                    const Vector<2, T> side = leftOf(derivativeAt(edge, mid)) * reach;
+                    const Vector<2, T> derivative = derivativeAt(edge, mid);
+                    const T length = static_cast<T>(derivative.magnitude()) * (at[i + 1] - at[i]);
+                    const Vector<2, T> side = leftOf(derivative) * std::min(reach, length / 4);
                     middles.push_back(point);
                     sides.push_back(point + side);
                     sides.push_back(point - side);
@@ -337,14 +343,22 @@ namespace kicad::geo {
             }
             // A piece is dropped where one before it, itself kept, passes
             // within the tolerance of its middle, those near found through a
-            // tree of them all.
+            // tree of them all.  A short piece's middle lies that close to a
+            // piece meeting it at an end at any but a steep angle, so one no
+            // longer than `shortPiece` must have both its ends passed too.
+            const T shortPiece = tolerance * 16;
             const Indexed pieces = indexed(std::move(bounding), along.size(), tolerance);
             std::vector<bool> keep(along.size());
             std::vector<Edge> kept;
             for (std::size_t c = 0; c < along.size(); ++c) {
                 bool repeated = false;
-                visitNear(pieces, grown({along[c], along[c]}, tolerance),
-                          [&](std::size_t j) { repeated = repeated || (j < c && keep[j] && passing(pieces.edges[j], along[c], tolerance)); });
+                const Edge& edge = pieces.edges[c].edge;
+                const bool isShort = (endPoint(edge) - startPoint(edge)).magnitude() <= shortPiece;
+                const auto runsAlong = [&](const Prepared& other) {
+                    return passing(other, along[c], tolerance) &&
+                           (!isShort || (passing(other, startPoint(edge), tolerance) && passing(other, endPoint(edge), tolerance)));
+                };
+                visitNear(pieces, grown({along[c], along[c]}, tolerance), [&](std::size_t j) { repeated = repeated || (j < c && keep[j] && runsAlong(pieces.edges[j])); });
                 if (!repeated) {
                     keep[c] = true;
                     kept.push_back(pieces.edges[c].edge);

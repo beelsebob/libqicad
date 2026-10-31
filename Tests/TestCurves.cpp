@@ -540,6 +540,23 @@ TEST_CASE("geometry: strokes trim where their sides fold") {
     for (const auto& loop : resolved.loops) {
         CHECK(loop.signedArea() > 0);
     }
+
+    // Far from the origin, where the tolerance is a fraction of a
+    // nanometre, a loop with jogs a nanometre or two across, shorter than
+    // the reach its sides are tested at, stays one closed loop: a step back
+    // between two rising sides, and a step up then back along a side.
+    const std::vector<Vector2d> jogged{{385.0, 20.0}, {387.625017, 20.0}, {387.633017, 20.0015}, {387.633017, 20.0014990},
+                                       {390.0, 20.4}, {390.0, 29.0}, {390.0, 29.000002}, {389.999999, 29.000002},
+                                       {389.999999, 30.0}, {385.0, 30.0}};
+    BRep2d jogLoop;
+    jogLoop.loops.emplace_back();
+    for (std::size_t i = 0; i < jogged.size(); ++i) {
+        jogLoop.loops.back().edges.emplace_back(kicad::geo::Line2d{jogged[i], jogged[(i + 1) % jogged.size()]});
+    }
+    const BRep2d unjogged = jogLoop.simplified();
+    CHECK(unjogged.closed(1e-9));
+    CHECK(unjogged.loops.size() == 1);
+    CHECK(std::abs(unjogged.signedArea() - jogLoop.signedArea()) < 1e-6);
 }
 
 TEST_CASE("geometry: strokes of Béziers bending tighter than the pen") {

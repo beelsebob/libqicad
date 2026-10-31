@@ -75,6 +75,14 @@ namespace kicad {
         /// How far apart a loop's ends may be and still count as joined.
         constexpr double joinTolerance = 1e-9;
 
+        /// How close points of a zone's cached fill must be to count as the
+        /// same: five nanometres, a few times the file's grid.  Fills carry
+        /// jogs and crossings a nanometre or so across, finer than the grid
+        /// can mean, which a tolerance in proportion to the board's size
+        /// would keep apart and leave the loops round them open.  (Our own
+        /// choice; the format documents none.)
+        constexpr double fillTolerance = 5e-6;
+
         template <class T>
         concept HasNet = requires(const T& item) {
             { item.net } -> std::convertible_to<const std::optional<NetName>&>;
@@ -254,6 +262,38 @@ namespace kicad {
                 if (!loop.closed(joinTolerance)) {
                     loop.edges.emplace_back(geo::Line2d{BRep2d::endPoint(loop.edges.back()), BRep2d::startPoint(loop.edges.front())});
                 }
+            }
+            return shape;
+        }
+
+        /// `shape` with each run of lines that ends within `tolerance` of
+        /// where it starts folded into the line before it (or after it, at a
+        /// loop's start), so no line is left that short.  Other edges are
+        /// kept as they are.
+        BRep2d withoutJogs(BRep2d shape, double tolerance) {
+            for (auto& loop : shape.loops) {
+                std::vector<BRep2d::Edge> edges;
+                for (const auto& edge : loop.edges) {
+                    const auto* line = std::get_if<geo::Line2d>(&edge);
+                    auto* last = edges.empty() ? nullptr : std::get_if<geo::Line2d>(&edges.back());
+                    if (line != nullptr && last != nullptr && (line->end - last->start).magnitude() > tolerance &&
+                        ((last->end - last->start).magnitude() <= tolerance || (line->end - line->start).magnitude() <= tolerance)) {
+                        last->end = line->end;
+                    } else {
+                        edges.push_back(edge);
+                    }
+                }
+                // A short line left at the start goes into the line after it.
+                while (edges.size() > 1) {
+                    auto* first = std::get_if<geo::Line2d>(&edges.front());
+                    auto* second = std::get_if<geo::Line2d>(&edges[1]);
+                    if (first == nullptr || second == nullptr || (first->end - first->start).magnitude() > tolerance) {
+                        break;
+                    }
+                    second->start = first->start;
+                    edges.erase(edges.begin());
+                }
+                loop.edges = std::move(edges);
             }
             return shape;
         }
@@ -1341,7 +1381,7 @@ namespace kicad {
                 // A fill with no layer is on the zone's one layer.
                 const bool onLayer = fill.layer.empty() ? zone.layers.size() == 1 && zone.layers.front() == layer.name : fill.layer == layer.name;
                 if (onLayer) {
-                    parts.push_back(closedLoops(fill.shape).simplified());
+                    parts.push_back(withoutJogs(closedLoops(fill.shape), fillTolerance).simplified(fillTolerance));
                 }
             }
             return placed(joined(std::move(parts)), zone.position().matrix());
