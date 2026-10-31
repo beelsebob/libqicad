@@ -88,6 +88,15 @@ namespace {
 
 }  // namespace
 
+TEST_CASE("copper: a drill offset moves a pad's land, not its hole") {
+    const auto b = board("(footprint \"L:F\" (layer \"F.Cu\") (at 10 0)\n"
+                         "  (pad \"1\" thru_hole rect (at 1 0) (size 2 1) (drill 0.4 (offset 0.5 0)) (layers \"*.Cu\")))");
+    const BRep2d land = copper(b, "F.Cu");
+    CHECK(near(land.boundingBox(), 10.5, -0.5, 12.5, 0.5));
+    CHECK(near(land.signedArea(), 2.0));
+    CHECK(near(copper(b, "B.Cu").boundingBox(), 10.5, -0.5, 12.5, 0.5));
+}
+
 TEST_CASE("copper: tracks are their round-ended stroke on their layer") {
     const auto segment = board("(segment (start 0 0) (end 10 0) (width 0.2) (layer \"F.Cu\") (net \"GND\"))");
     const auto shapes = segment.copperShapes(segment.items().front(), "F.Cu", environment);

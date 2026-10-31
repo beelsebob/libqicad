@@ -51,12 +51,13 @@ namespace kicad::detail {
         return PadAnchor::Rectangle;
     }
 
-    /// The outline a pad shapes itself with.
+    /// The outline a pad shapes itself with.  The drill's historical
+    /// offset moves this land, not the hole.
     inline PadOutline padOutline(const board::PadItem& pad) {
         return {
             pad.shape,
             pad.size.value_or(Vector2d{}),
-            Point2d{},
+            pad.drill ? pad.drill->offset.value_or(Point2d{}) : Point2d{},
             pad.roundrectRratio.value_or(0.0),
             pad.chamferRatio.value_or(0.0),
             pad.chamfer.value_or(board::ChamferCorners{}),
