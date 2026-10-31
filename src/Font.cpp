@@ -6,18 +6,22 @@
 // glyphs are stroked along the centre lines in their SVG tables, when they
 // have them, at the text's thickness.
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <numbers>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -102,6 +106,14 @@ namespace kicad {
             bool centreLines = false;  ///< Glyphs' centre lines, where the face's SVG table has them.
         };
 
+        /// A glyph drawn as strokes, in font units: where its origin is on
+        /// its line, and its centre lines, open or closed, with its origin at
+        /// the origin.
+        struct StrokedGlyph {
+            geo::Vector<2, double> origin;
+            std::vector<geo::BRep2d::Loop> centreLines;
+        };
+
         /// One line of laid-out text, in font units: its advance and, when
         /// outlines were asked for, its glyphs' contours (or loops) with the
         /// line's start on the baseline at the origin and y up.
@@ -109,7 +121,7 @@ namespace kicad {
             double width = 0.0;
             std::vector<geo::Polygon2d> contours;
             std::vector<geo::BRep2d::Loop> loops;
-            std::vector<geo::BRep2d::Loop> centreLines;  ///< Of glyphs drawn as strokes, open or closed.
+            std::vector<StrokedGlyph> strokedGlyphs;  ///< Of glyphs drawn as strokes.
         };
 
         /// `text`, split at `\n` (with a `\r` before it dropped), laid out in
@@ -617,25 +629,26 @@ namespace kicad {
             return {};
         }
 
-        /// Appends a glyph's centre lines, moved by `matrix`, to `out`, less
-        /// any edge drawn already (as a stroke out and back along itself
-        /// draws each), which stroking would only draw again.
-        void appendCentreLines(const detail::svg::CentreLines& strokes, const Matrix3x3d& matrix, std::vector<geo::BRep2d::Loop>& out) {
+        /// A glyph's centre lines, less any edge drawn already (as a stroke
+        /// out and back along itself draws each), which stroking would only
+        /// draw again.
+        std::vector<geo::BRep2d::Loop> drawnCentreLines(const detail::svg::CentreLines& strokes) {
+            std::vector<geo::BRep2d::Loop> out;
             std::vector<geo::BRep2d::Edge> drawn;
             for (const auto& path : strokes.paths) {
-                geo::BRep2d::Loop& placed = out.emplace_back();
+                geo::BRep2d::Loop& kept = out.emplace_back();
                 for (const auto& edge : path.edges) {
-                    const auto moved = std::visit([&](const auto& e) -> geo::BRep2d::Edge { return e.transformed(matrix); }, edge);
-                    if (std::ranges::find(drawn, moved) != drawn.end() || std::ranges::find(drawn, geo::BRep2d::reversed(moved)) != drawn.end()) {
+                    if (std::ranges::find(drawn, edge) != drawn.end() || std::ranges::find(drawn, geo::BRep2d::reversed(edge)) != drawn.end()) {
                         continue;
                     }
-                    drawn.push_back(moved);
-                    placed.edges.push_back(moved);
+                    drawn.push_back(edge);
+                    kept.edges.push_back(edge);
                 }
-                if (placed.edges.empty()) {
+                if (kept.edges.empty()) {
                     out.pop_back();
                 }
             }
+            return out;
         }
 
         Result<Layout> layOut(FT_Library library, const FaceLocation& location, std::string_view faceName, std::string_view text, Outlines outlines = {}) {
@@ -707,7 +720,7 @@ namespace kicad {
                     if (strokes) {
                         const geo::Vector<2, double> origin{
                             static_cast<double>(advance + positions[i].x_offset) / 64.0, static_cast<double>(positions[i].y_offset) / 64.0};
-                        appendCentreLines(*strokes, geo::translationMatrix(origin), laidOut.centreLines);
+                        laidOut.strokedGlyphs.push_back({origin, drawnCentreLines(*strokes)});
                         layout.strokeWidth = strokes->width;
                     } else if (outlines.kind != Outlines::Kind::None) {
                         const geo::Vector<2, double> origin{
@@ -870,29 +883,208 @@ namespace kicad {
             return {matrix, matrix.determinant() > 0.0};
         }
 
+        /// Glyphs' strokes as strokedGlyph() works them out, kept by what they
+        /// are worked out from, so that a glyph is stroked once for each
+        /// size, width, mirroring and thickness it is drawn at, however often
+        /// it is drawn.  Text may be drawn on several threads at once, so a
+        /// lock guards them, and a stroke being drawn is kept alive should
+        /// they be cleared meanwhile.
+        struct GlyphStrokes {
+            std::mutex mutex;
+            std::unordered_map<std::string, std::shared_ptr<const geo::BRep2d>> shapes;
+        };
+
+        /// How many glyphs' strokes are kept, at a few kilobytes each: past
+        /// that they are all forgotten and worked out again as they are
+        /// drawn.
+        constexpr std::size_t keptGlyphStrokes = 4096;
+
+        GlyphStrokes& glyphStrokes() {
+            static GlyphStrokes strokes;
+            return strokes;
+        }
+
+        /// The centre lines `centreLines`, moved by `linear`, stroked with
+        /// round ends and joins `width` wide.
+        std::shared_ptr<const geo::BRep2d> strokedGlyph(const std::vector<geo::BRep2d::Loop>& centreLines, const Matrix3x3d& linear, double width) {
+            // Every number the strokes are worked out from, as stored, so
+            // that only the same numbers find the same strokes.  Centre
+            // lines are lines and Béziers; any other edge isn't kept.
+            std::string key;
+            bool keep = true;
+            const auto add = [&](double value) {
+                const auto bytes = std::bit_cast<std::array<char, sizeof value>>(value);
+                key.append(bytes.data(), bytes.size());
+            };
+            const auto addPoint = [&](const Vector2d& point) {
+                add(point.x());
+                add(point.y());
+            };
+            add(width);
+            for (std::size_t x = 0; x < 2; ++x) {
+                for (std::size_t y = 0; y < 2; ++y) {
+                    add(linear[x, y]);
+                }
+            }
+            geo::BRep2d lines;
+            for (const auto& loop : centreLines) {
+                key.push_back('(');
+                auto& placed = lines.loops.emplace_back();
+                for (const auto& edge : loop.edges) {
+                    if (const auto* line = std::get_if<geo::Line2d>(&edge)) {
+                        key.push_back('l');
+                        addPoint(line->start);
+                        addPoint(line->end);
+                    } else if (const auto* curve = std::get_if<geo::Bezier2d>(&edge)) {
+                        key.push_back('b');
+                        for (const Vector2d& point : {curve->start, curve->control1, curve->control2, curve->end}) {
+                            addPoint(point);
+                        }
+                    } else {
+                        keep = false;
+                    }
+                    placed.edges.push_back(std::visit([&](const auto& e) -> geo::BRep2d::Edge { return e.transformed(linear); }, edge));
+                }
+            }
+
+            GlyphStrokes& strokes = glyphStrokes();
+            if (keep) {
+                const std::scoped_lock lock(strokes.mutex);
+                if (const auto found = strokes.shapes.find(key); found != strokes.shapes.end()) {
+                    return found->second;
+                }
+            }
+            auto shape = std::make_shared<const geo::BRep2d>(lines.stroked(width));
+            if (keep) {
+                const std::scoped_lock lock(strokes.mutex);
+                if (strokes.shapes.size() >= keptGlyphStrokes) {
+                    strokes.shapes.clear();
+                }
+                strokes.shapes.emplace(std::move(key), shape);
+            }
+            return shape;
+        }
+
+        /// `edge` moved by `offset`, a circular arc staying circular.
+        geo::BRep2d::Edge moved(const geo::BRep2d::Edge& edge, const Vector2d& offset) {
+            if (const auto* arc = std::get_if<geo::Arc2d>(&edge)) {
+                geo::Arc2d out = *arc;
+                out.center = out.center + offset;
+                return out;
+            }
+            return std::visit([&](const auto& e) -> geo::BRep2d::Edge { return e.transformed(geo::translationMatrix(offset)); }, edge);
+        }
+
+        /// `shapes` united.  Those whose boxes, grown by `slack`, overlap,
+        /// directly or through others, are united in pairs, neighbours
+        /// first, then pairs of those, and so on, as BRep::stroked() joins
+        /// strokes; the groups that are left cannot meet, so their loops are
+        /// taken as they are.  Glyphs touch only their neighbours, if
+        /// anything, so each union is of a few glyphs, and the rest of the
+        /// text never comes into it.
+        geo::BRep2d joined(std::vector<geo::BRep2d> shapes, double slack) {
+            std::erase_if(shapes, [](const geo::BRep2d& shape) { return shape.loops.empty(); });
+            std::vector<geo::Box2d> boxes;
+            boxes.reserve(shapes.size());
+            for (const geo::BRep2d& shape : shapes) {
+                const geo::Box2d box = shape.boundingBox();
+                boxes.push_back({box.start - Vector2d{slack, slack}, box.end + Vector2d{slack, slack}});
+            }
+            // Each shape's group, by the first shape in it found so far.
+            std::vector<std::size_t> group(shapes.size());
+            for (std::size_t i = 0; i < group.size(); ++i) {
+                group[i] = i;
+            }
+            const auto root = [&](std::size_t i) {
+                while (group[i] != i) {
+                    i = group[i] = group[group[i]];
+                }
+                return i;
+            };
+            // In order of where their boxes start across, each shape against
+            // those before it whose boxes reach it.
+            std::vector<std::size_t> across(shapes.size());
+            for (std::size_t i = 0; i < across.size(); ++i) {
+                across[i] = i;
+            }
+            std::ranges::sort(across, [&](std::size_t a, std::size_t b) { return boxes[a].start.x() < boxes[b].start.x(); });
+            std::vector<std::size_t> reaching;
+            for (const std::size_t i : across) {
+                std::erase_if(reaching, [&](std::size_t j) { return boxes[j].end.x() < boxes[i].start.x(); });
+                for (const std::size_t j : reaching) {
+                    if (boxes[j].start.y() <= boxes[i].end.y() && boxes[i].start.y() <= boxes[j].end.y()) {
+                        const std::size_t a = root(i);
+                        const std::size_t b = root(j);
+                        group[std::max(a, b)] = std::min(a, b);
+                    }
+                }
+                reaching.push_back(i);
+            }
+
+            std::vector<std::vector<std::size_t>> members(shapes.size());
+            for (std::size_t i = 0; i < shapes.size(); ++i) {
+                members[root(i)].push_back(i);
+            }
+            geo::BRep2d out;
+            for (const auto& indices : members) {
+                if (indices.empty()) {
+                    continue;
+                }
+                std::vector<geo::BRep2d> parts;
+                for (const std::size_t i : indices) {
+                    parts.push_back(std::move(shapes[i]));
+                }
+                while (parts.size() > 1) {
+                    std::vector<geo::BRep2d> pairs;
+                    pairs.reserve((parts.size() + 1) / 2);
+                    for (std::size_t i = 0; i + 1 < parts.size(); i += 2) {
+                        pairs.push_back(parts[i].united(parts[i + 1]));
+                    }
+                    if (parts.size() % 2 == 1) {
+                        pairs.push_back(std::move(parts.back()));
+                    }
+                    parts = std::move(pairs);
+                }
+                for (auto& loop : parts.front().loops) {
+                    out.loops.push_back(std::move(loop));
+                }
+            }
+            return out;
+        }
+
         /// The glyphs of `laidOut` drawn as strokes, placed as placeLine
         /// places their lines, and stroked with round ends and joins at the
         /// font's `thickness`, or, without one, at the width the face draws
-        /// them with.
+        /// them with.  Each glyph is stroked about its own origin, scaled and
+        /// mirrored as its line is, and then moved into place.
         geo::BRep2d strokedCentreLines(const Text& text, const ScaledLayout& laidOut) {
-            geo::BRep2d lines;
-            for (std::size_t i = 0; i < laidOut.layout.lines.size(); ++i) {
-                const Matrix3x3d matrix = placeLine(text, laidOut, i).matrix;
-                for (const auto& loop : laidOut.layout.lines[i].centreLines) {
-                    auto& placed = lines.loops.emplace_back(loop);
-                    for (auto& edge : placed.edges) {
-                        edge = std::visit([&](const auto& e) -> geo::BRep2d::Edge { return e.transformed(matrix); }, edge);
-                    }
-                }
-            }
-            if (lines.loops.empty()) {
-                return {};
-            }
             const auto& thickness = text.font.thickness;
             const double width = thickness && std::isfinite(*thickness) && *thickness > 0.0
                                      ? *thickness
                                      : laidOut.layout.strokeWidth * std::sqrt(laidOut.scaleX * laidOut.scaleY);
-            return lines.stroked(width);
+            std::vector<geo::BRep2d> glyphs;
+            for (std::size_t i = 0; i < laidOut.layout.lines.size(); ++i) {
+                const Matrix3x3d matrix = placeLine(text, laidOut, i).matrix;
+                Matrix3x3d linear = matrix;
+                linear[2, 0] = 0.0;
+                linear[2, 1] = 0.0;
+                for (const StrokedGlyph& glyph : laidOut.layout.lines[i].strokedGlyphs) {
+                    if (glyph.centreLines.empty()) {
+                        continue;
+                    }
+                    const std::shared_ptr<const geo::BRep2d> shape = strokedGlyph(glyph.centreLines, linear, width);
+                    const Vector2d offset = geo::transformPoint(matrix, glyph.origin);
+                    geo::BRep2d& placed = glyphs.emplace_back(*shape);
+                    for (auto& loop : placed.loops) {
+                        for (auto& edge : loop.edges) {
+                            edge = moved(edge, offset);
+                        }
+                    }
+                }
+            }
+            // Boxes a 64th of the stroke apart are well past what the unions
+            // take as touching.
+            return joined(std::move(glyphs), width / 64);
         }
 
         /// `shape`'s loops as polygons, each edge within `tolerance` of its

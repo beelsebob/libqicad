@@ -418,16 +418,192 @@ namespace kicad::geo {
 
         /// The region within `thickness / 2` of any edge of this shape, as
         /// stroke() gives it for each edge, joined into one: the outline a pen
-        /// of that width draws along every loop, with rounded corners.  Points
-        /// closer than `tolerance` count as the same, as united() takes it.
+        /// of that width draws along every loop, with rounded corners.  A
+        /// Bézier's sides may be followed by fewer Béziers than stroke()
+        /// gives it, each within `thickness / 32768` of the true offset.
+        /// Points closer than `tolerance` count as the same, as united()
+        /// takes it.
         [[nodiscard]] BRep stroked(T thickness, T tolerance = T{}) const {
+            const T h = thickness / 2;
+            if (!(h > T{})) {
+                return {};
+            }
+            // Lines and Béziers joined end to end are outlined in one piece:
+            // along the right of the run, round its end, back along its left
+            // and round its start, joined at each joint by an arc about it
+            // on the outside of the turn and a chord on the inside.  That
+            // sums the edges' strokes but for their caps at each joint, and
+            // trading those two half turns for an arc and a chord turning as
+            // far one way as the other winds once less round the points
+            // within h of the joint, which both strokes wind round, and once
+            // more round the sliver between the chord and the arc it stands
+            // in for.  So the outline winds round just the points the
+            // strokes cover, and simplified() trims away where it folds over
+            // itself on the inside of a turn.  (An arc on the inside would
+            // double back along the sides it joins, touching them, which
+            // cannot be split to full precision.)  Runs are cut, round at
+            // both ends, where they turn nearly back on themselves, since
+            // their sides there run along each other, and every few edges,
+            // so that each outline is trimmed apart from the far side of the
+            // shape.  Every other edge is stroked on its own.
+            constexpr std::size_t longest = 8;
             std::vector<BRep> parts;
-            for (const auto& loop : loops) {
-                for (const auto& edge : loop.edges) {
-                    if (BRep part = stroke(edge, thickness); !part.loops.empty()) {
-                        parts.push_back(std::move(part));
+            const auto meets = [&](const Vector<2, T>& a, const Vector<2, T>& b) { return (a - b).magnitude() <= tolerance; };
+            // A Bézier that bends tighter than h has an offset that folds
+            // back on itself in cusps, whose sides touch where they meet, so
+            // one bending tighter than 2h anywhere is stroked on its own.
+            const auto chained = [&](const Edge& edge) {
+                if (const auto* line = std::get_if<Line<2, T>>(&edge)) {
+                    return line->start != line->end;
+                }
+                const auto* curve = std::get_if<Bezier<2, T>>(&edge);
+                if (!curve) {
+                    return false;
+                }
+                for (int k = 0; k <= 32; ++k) {
+                    const Jet j = bezierJet(*curve, static_cast<T>(k) / 32);
+                    const T speed = static_cast<T>(j.first.magnitude());
+                    if (!(speed > T{}) || 2 * h * std::abs(cross(j.first, j.second)) >= speed * speed * speed) {
+                        return false;
                     }
                 }
+                return true;
+            };
+            // A Bézier along a line, running one way from its start to its
+            // end, as the default font draws straight strokes, is taken as
+            // that line, as stroke() takes it.  Its sides are then lines too:
+            // another stroke's cap ending on its middle touches them at the
+            // cap's own middle, where uniting the two finds the touch, which
+            // it can miss on the Béziers following an offset.
+            const auto straight = [](const Edge& edge) -> Edge {
+                const auto* curve = std::get_if<Bezier<2, T>>(&edge);
+                if (!curve || !straightened(*curve)) {
+                    return edge;
+                }
+                const Vector<2, T> along = curve->end - curve->start;
+                if (along == Vector<2, T>{} || (curve->control1 - curve->start).dot(along) < T{} || (curve->control2 - curve->control1).dot(along) < T{} ||
+                    (curve->end - curve->control2).dot(along) < T{}) {
+                    return edge;
+                }
+                return Line<2, T>{curve->start, curve->end};
+            };
+            // Which way an edge runs at its start and at its end.
+            const auto tangents = [](const Edge& edge) {
+                if (const auto* line = std::get_if<Line<2, T>>(&edge)) {
+                    return std::pair{line->direction(), line->direction()};
+                }
+                const auto& curve = std::get<Bezier<2, T>>(edge);
+                return std::pair{heading(bezierJet(curve, T{}), false), heading(bezierJet(curve, T{1}), true)};
+            };
+            // The edge moved `offset` to its left.
+            const auto side = [&](const Edge& edge, T offset, std::vector<Edge>& out) {
+                if (const auto* line = std::get_if<Line<2, T>>(&edge)) {
+                    const Vector<2, T> normal = leftOf(line->direction()) * offset;
+                    out.emplace_back(Line<2, T>{line->start + normal, line->end + normal});
+                    return;
+                }
+                // In the fewest of 1, 2, 4, 8 and 16 pieces, as many as
+                // stroke() takes, that keep within h / 16384 of the true
+                // offset where checked, a quarter, a half and three quarters
+                // of the way along each.
+                const auto& curve = std::get<Bezier<2, T>>(edge);
+                const auto jet = [&](T t) { return bezierJet(curve, t); };
+                const T close = h / 16384;
+                std::vector<Edge> pieces;
+                for (std::size_t count = 1;; count *= 2) {
+                    pieces = offsetCurve(jet, count, offset);
+                    bool within = true;
+                    for (std::size_t i = 0; within && count < 16 && i < count; ++i) {
+                        const auto& piece = std::get<Bezier<2, T>>(pieces[i]);
+                        for (const T u : {T{1} / 4, T{1} / 2, T{3} / 4}) {
+                            const Jet j = jet((static_cast<T>(i) + u) / static_cast<T>(count));
+                            if ((piece.pointAt(u) - (j.point + leftOf(j.first) * offset)).magnitude() > close) {
+                                within = false;
+                                break;
+                            }
+                        }
+                    }
+                    if (within) {
+                        break;
+                    }
+                }
+                out.insert(out.end(), pieces.begin(), pieces.end());
+            };
+            // Whether `next` turns nearly back along `edge`.
+            const auto reverses = [&](const Edge& edge, const Edge& next) {
+                const Vector<2, T> from = tangents(edge).second;
+                const Vector<2, T> to = tangents(next).first;
+                return from.dot(to) < T{-0.9} * from.magnitude() * to.magnitude();
+            };
+            const auto outline = [&](std::span<const Edge> run, bool closed) {
+                Loop right;
+                std::vector<Edge> left;
+                for (std::size_t k = 0; k < run.size(); ++k) {
+                    side(run[k], -h, right.edges);
+                    side(run[k], h, left);
+                    if (k + 1 < run.size() || closed) {
+                        const Edge& next = run[(k + 1) % run.size()];
+                        const Vector<2, T> from = tangents(run[k]).second;
+                        const Vector<2, T> to = tangents(next).first;
+                        const T turn = std::atan2(cross(from, to), from.dot(to));
+                        // A chord stands in for the arc on the outside too
+                        // where the run barely turns, short of it by at most
+                        // h turn^2 / 8.
+                        const Vector<2, T> at = endPoint(run[k]);
+                        const bool round = std::abs(turn) > T{1} / 1024;
+                        const auto join = [&](T offset, bool outside, std::vector<Edge>& out) {
+                            if (outside && round) {
+                                out.emplace_back(Arc<T>{at, h, direction(leftOf(from) * offset), Angle<T>::radians(turn)});
+                            } else {
+                                out.emplace_back(Line<2, T>{at + leftOf(from) * (offset * h), at + leftOf(to) * (offset * h)});
+                            }
+                        };
+                        if (turn != T{}) {
+                            join(T{-1}, turn > T{}, right.edges);
+                            join(T{1}, turn < T{}, left);
+                        }
+                    }
+                }
+                // The left side runs back.
+                Loop back;
+                for (auto it = left.rbegin(); it != left.rend(); ++it) {
+                    back.edges.push_back(reversed(*it));
+                }
+                if (closed) {
+                    parts.push_back(BRep{{std::move(right), std::move(back)}}.simplified(tolerance));
+                    return;
+                }
+                right.edges.emplace_back(cap(endPoint(run.back()), leftOf(tangents(run.back()).second) * T{-1}, h));
+                right.edges.insert(right.edges.end(), back.edges.begin(), back.edges.end());
+                right.edges.emplace_back(cap(startPoint(run.front()), leftOf(tangents(run.front()).first), h));
+                parts.push_back(BRep{{std::move(right)}}.simplified(tolerance));
+            };
+            for (const auto& loop : loops) {
+                std::vector<Edge> run;
+                bool wholeLoop = true;
+                const auto finish = [&](bool closed) {
+                    if (!run.empty()) {
+                        outline(run, closed);
+                        run.clear();
+                    }
+                };
+                for (const auto& given : loop.edges) {
+                    const Edge edge = straight(given);
+                    if (!chained(edge)) {
+                        wholeLoop = false;
+                        finish(false);
+                        if (BRep part = stroke(edge, thickness); !part.loops.empty()) {
+                            parts.push_back(std::move(part));
+                        }
+                        continue;
+                    }
+                    if (!run.empty() && (run.size() == longest || !meets(endPoint(run.back()), startPoint(edge)) || reverses(run.back(), edge))) {
+                        wholeLoop = false;
+                        finish(false);
+                    }
+                    run.push_back(edge);
+                }
+                finish(wholeLoop && run.size() > 1 && meets(endPoint(run.back()), startPoint(run.front())) && !reverses(run.back(), run.front()));
             }
             if (parts.empty()) {
                 return {};
@@ -474,6 +650,27 @@ namespace kicad::geo {
         [[nodiscard]] BRep combined(const BRep& other, Operation operation, T tolerance) const {
             if (tolerance <= T{}) {
                 tolerance = std::max(defaultTolerance(), other.defaultTolerance());
+            }
+
+            // Shapes whose boxes are more than `tolerance` apart neither
+            // cross nor touch: their union keeps every edge of both, as the
+            // split and windings below would find.
+            if (operation == Operation::unite && this != &other && !loops.empty() && !other.loops.empty()) {
+                const Box<2, T> a = boundingBox();
+                const Box<2, T> b = other.boundingBox();
+                bool apart = false;
+                for (std::size_t i = 0; i < 2; ++i) {
+                    apart = apart || a.start[i] > b.end[i] + tolerance || b.start[i] > a.end[i] + tolerance;
+                }
+                if (apart) {
+                    std::vector<Edge> kept;
+                    for (const BRep* shape : {this, &other}) {
+                        for (const auto& loop : shape->loops) {
+                            kept.insert(kept.end(), loop.edges.begin(), loop.edges.end());
+                        }
+                    }
+                    return stitch(std::move(kept), tolerance);
+                }
             }
 
             // Where each edge must be split: where it crosses an edge of the

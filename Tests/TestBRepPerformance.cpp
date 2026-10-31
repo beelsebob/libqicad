@@ -10,9 +10,11 @@
 #include <iomanip>
 #include <iostream>
 #include <numbers>
+#include <string>
 #include <string_view>
 #include <vector>
 
+#include "KiCad/Drawing.hpp"
 #include "KiCad/Geometry/BRep.hpp"
 #include "KiCad/Geometry/Ellipse.hpp"
 #include "KiCad/Geometry/Line.hpp"
@@ -256,4 +258,45 @@ TEST_CASE("performance: expanding shapes") {
     });
     std::cout << "    growing and shrinking a 32-sided polygon: " << polygons * 1000 << " ms\n";
     CHECK(polygons <= 0.003 * slowdown);
+}
+
+TEST_CASE("performance: stroking text") {
+    // Text in the stroke font, as a footprint's fields are drawn: each run
+    // of a glyph's strokes outlined in one piece, and the pieces joined.
+    // Glyphs' strokes are kept once worked out, so text drawn at a
+    // thickness of its own is stroked afresh.
+    const std::string line = "Part Code PC-10k on F.Cu (0.25 mm) ";
+    // Every printable character, each a glyph of its own.
+    std::string distinct;
+    for (char c = '!'; c <= '~'; ++c) {
+        distinct.push_back(c);
+    }
+    int drawn = 0;
+    const auto stroked = [&](const std::string& from, int characters, bool afresh) {
+        kicad::Text text;
+        text.font.height = 1.0;
+        text.font.thickness = afresh ? 0.08 + 1e-9 * ++drawn : 0.08;
+        for (int i = 0; i < characters; ++i) {
+            text.text.push_back(from[static_cast<std::size_t>(i) % from.size()]);
+        }
+        return text.brep({}, false);
+    };
+    const auto shape = stroked(line, static_cast<int>(line.size()), true);
+    REQUIRE(shape.has_value());
+    // Closed within the tolerance its size gives it.
+    CHECK(shape->closed(1e-8));
+    CHECK(shape->signedArea() > 0);
+    const auto again = stroked(line, static_cast<int>(line.size()), false);
+    REQUIRE(again.has_value());
+    CHECK(near(again->signedArea(), shape->signedArea(), 1e-6));
+
+    // Only glyphs whose boxes meet are united, so the time grows little
+    // faster than the number of glyphs stroked, and much less once their
+    // strokes are kept.
+    const Timing afresh = timing("stroking new glyphs", "characters", [&](int characters) { (void)stroked(distinct, characters, true); }, 16, 4);
+    CHECK(afresh.seconds <= 0.04 * slowdown);
+    CHECK(afresh.exponent <= 1.3);
+    const Timing kept = timing("stroking text again", "characters", [&](int characters) { (void)stroked(line, characters, false); }, 16, 4);
+    CHECK(kept.seconds <= 0.001 * slowdown);
+    CHECK(kept.exponent <= 1.25);
 }

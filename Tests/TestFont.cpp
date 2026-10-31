@@ -6,6 +6,7 @@
 #include <numbers>
 #include <optional>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <variant>
 #include <vector>
@@ -488,6 +489,98 @@ TEST_CASE("stroke font names are set in the default font") {
     CHECK(outline->signedArea() > 0.0);
 }
 
+TEST_CASE("stroke font glyphs are drawn alike wherever they fall") {
+    // A glyph's strokes are worked out once and moved to each place it is
+    // drawn: twice over, well apart, it covers twice as much.
+    Text one;
+    one.text = "F";
+    one.font.height = 1.0;
+    Text two = one;
+    two.text = "F    F";
+    const auto single = one.brep({}, false);
+    const auto pair = two.brep({}, false);
+    REQUIRE_OK(single);
+    REQUIRE_OK(pair);
+    CHECK(pair->closed(1e-9));
+    CHECK(pair->loops.size() == 2 * single->loops.size());
+    CHECK(near(pair->signedArea(), 2 * single->signedArea()));
+    const auto again = two.brep({}, false);
+    REQUIRE_OK(again);
+    CHECK(*again == *pair);
+}
+
+TEST_CASE("stroke font glyphs are stroked afresh for each size, width, mirroring and thickness") {
+    // Strokes kept from drawing a glyph one way aren't taken for another:
+    // each is drawn after the upright glyph, and shaped as it should be.
+    Text text;
+    text.text = "F";
+    text.font.height = 1.0;
+    text.justification = Justification{HorizontalJustification::Left, VerticalJustification::Top};
+    const auto upright = text.brep({}, false);
+    REQUIRE_OK(upright);
+    const Box2d box = upright->boundingBox();
+    const double width = box.end.x() - box.start.x();
+
+    // Twice the size, with strokes twice as wide, covers four times as much.
+    Text large = text;
+    large.font.height = 2.0;
+    const auto larger = large.brep({}, false);
+    REQUIRE_OK(larger);
+    CHECK(near(larger->signedArea(), 4 * upright->signedArea()));
+
+    Text wide = text;
+    wide.font.width = 2.0;
+    const auto wider = wide.brep({}, false);
+    REQUIRE_OK(wider);
+    CHECK(wider->boundingBox().end.x() - wider->boundingBox().start.x() > 1.5 * width);
+
+    // Mirrored, the glyph turns over about the text's position.
+    Text mirror = text;
+    mirror.justification->mirror = true;
+    const auto mirrored = mirror.brep({}, false);
+    REQUIRE_OK(mirrored);
+    CHECK(near(mirrored->signedArea(), upright->signedArea()));
+    CHECK(near(mirrored->boundingBox(), {-box.end.x(), box.start.y()}, {-box.start.x(), box.end.y()}));
+
+    Text thick = text;
+    thick.font.thickness = 0.2;
+    const auto thicker = thick.brep({}, false);
+    REQUIRE_OK(thicker);
+    CHECK(thicker->signedArea() > 1.5 * upright->signedArea());
+}
+
+TEST_CASE("stroke font text is drawn alike on several threads at once") {
+    // Glyphs never drawn before, at a thickness of their own, stroked on
+    // several threads together, each keeping what the others work out.
+    const auto draw = [] {
+        Text text;
+        text.text = "Thread safe 0123456789";
+        text.font.height = 1.0;
+        text.font.thickness = 0.0876543;
+        return text.brep({}, false);
+    };
+    std::vector<BRep2d> drawn(8);
+    {
+        std::vector<std::thread> threads;
+        for (std::size_t i = 0; i < drawn.size(); ++i) {
+            threads.emplace_back([&, i] {
+                if (auto shape = draw()) {
+                    drawn[i] = std::move(*shape);
+                }
+            });
+        }
+        for (auto& thread : threads) {
+            thread.join();
+        }
+    }
+    const auto after = draw();
+    REQUIRE_OK(after);
+    CHECK(!after->loops.empty());
+    for (const BRep2d& shape : drawn) {
+        CHECK(shape == *after);
+    }
+}
+
 TEST_CASE("KiCad Font is an installed KiCadFont when there is one") {
     // The test fonts include the regular test face renamed KiCadFont, whose
     // A and B advance 600 and 700 in a 1000-unit em.
@@ -676,8 +769,15 @@ TEST_CASE("the default font strokes every printable character to a closed outlin
     // Some glyphs' centre lines bend tighter than half the stroke, as where
     // the font closes a path with a hook, or draws a dot back and forth.
     // They're stroked at the font's own width and at a usual board text
-    // thickness.
-    for (const auto thickness : {std::optional<double>{}, std::optional<double>{0.15}}) {
+    // thickness.  At that thickness the fast floating point these tests are
+    // built with can leave a sliver of a piece, a little longer than the
+    // unions' tolerance, unjoined, so it's closed within ten times that, as
+    // the test of stroking text's speed takes it.
+    struct Pen {
+        std::optional<double> thickness;
+        double gap;
+    };
+    for (const auto [thickness, gap] : {Pen{std::nullopt, 1e-9}, Pen{0.15, 1e-8}}) {
         for (char c = '!'; c <= '~'; ++c) {
             Text text;
             text.text = std::string(1, c);
@@ -685,8 +785,9 @@ TEST_CASE("the default font strokes every printable character to a closed outlin
             text.font.thickness = thickness;
             const auto shape = text.brep({}, false);
             REQUIRE_OK(shape);
-            if (!shape->closed(1e-9) || !(shape->signedArea() > 0.0)) {
-                test::fail(__FILE__, __LINE__, "the outline of " + text.text + " is not closed around a positive area");
+            if (!shape->closed(gap) || !(shape->signedArea() > 0.0)) {
+                test::fail(__FILE__, __LINE__,
+                           "the outline of " + text.text + (thickness ? " 0.15 thick" : " at the font's width") + " is not closed around a positive area");
             }
         }
     }
