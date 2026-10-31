@@ -998,11 +998,12 @@ namespace kicad {
 
     Result<Box2d> board::FootprintInstanceItem::_localBoundingBox(const Environment& environment) const {
         Bounds local;
-        const auto addText = [&](const kicad::Text& text, const geo::RigidTransform& placement) -> Result<void> {
+        const auto addText = [&](const TextAttributes& attributes, const geo::RigidTransform& position) -> Result<void> {
+            const kicad::Text& text = attributes.text;
             if (text.hidden.value_or(false)) {
                 return {};
             }
-            return local.add(PlacedText{text, placement}.measure(environment.fontPaths, environment.useSystemFonts));
+            return local.add(PlacedText{text, drawnPlacement(attributes, position, transform().angle)}.measure(environment.fontPaths, environment.useSystemFonts));
         };
         for (const auto& item : footprint.items) {
             Result<void> added;
@@ -1010,7 +1011,7 @@ namespace kicad {
                 [&](const auto& child) {
                     using Child = std::decay_t<decltype(child)>;
                     if constexpr (std::is_same_v<Child, FootprintText> || std::is_same_v<Child, FootprintProperty>) {
-                        added = addText(child.attributes.text, child.position);
+                        added = addText(child.attributes, child.position);
                     } else if constexpr (std::is_same_v<Child, ShapeItem> || std::is_same_v<Child, TextBoxItem> || std::is_same_v<Child, TableItem> ||
                                          std::is_same_v<Child, PadItem> || std::is_same_v<Child, ZoneItem> || std::is_same_v<Child, ReferencePointItem> ||
                                          std::is_same_v<Child, BarcodeItem>) {
@@ -1284,11 +1285,12 @@ namespace kicad {
         }
         const Point3d local = *unscale * point;
         const Point2d unscaled = planar(local);
-        const auto textHit = [&](const kicad::Text& text, const geo::RigidTransform& placement) {
+        const auto textHit = [&](const TextAttributes& attributes, const geo::RigidTransform& position) {
+            const kicad::Text& text = attributes.text;
             if (text.hidden.value_or(false)) {
                 return false;
             }
-            const auto box = PlacedText{text, placement}.measure(environment.fontPaths, environment.useSystemFonts);
+            const auto box = PlacedText{text, drawnPlacement(attributes, position, transform().angle)}.measure(environment.fontPaths, environment.useSystemFonts);
             return box && box->contains(unscaled);
         };
         return std::ranges::any_of(footprint.items, [&](const FootprintItem& item) {
@@ -1296,7 +1298,7 @@ namespace kicad {
                 [&](const auto& child) {
                     using Child = std::decay_t<decltype(child)>;
                     if constexpr (std::is_same_v<Child, FootprintText> || std::is_same_v<Child, FootprintProperty>) {
-                        return textHit(child.attributes.text, child.position);
+                        return textHit(child.attributes, child.position);
                     } else if constexpr (std::is_base_of_v<kicad::Item, Child>) {
                         return child.hitTest(environment, local);
                     } else {

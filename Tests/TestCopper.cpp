@@ -784,6 +784,53 @@ TEST_CASE("copper: text is its glyphs, or its box less them when knocked out") {
     CHECK(near((*parts)[0].shape.signedArea(), glyphs.signedArea()));
 }
 
+TEST_CASE("copper: footprint text keeps upright unless unlocked") {
+    const kicad::Environment fonts{{std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "fonts"}, false};
+    const std::string effects = "(effects (font (face \"KiCad RW Test\") (size 2 2)) (justify left top))";
+    // The written angle is the board's: 180 here, the text level with its
+    // footprint, so it would read upside down.
+    const auto turned = [&](const std::string& unlocked) {
+        return board("(footprint \"L:F\" (layer \"F.Cu\") (at 0 0 180)\n"
+                     "  (fp_text user \"A\" (at 10 20 180) (layer \"F.Cu\") " + unlocked + effects + "))");
+    };
+    const auto bounds = [&](const kicad::Board& b) {
+        return kicad::get<kicad::board::FootprintInstanceItemPtr>(b.items().front())->boundingBox(fonts);
+    };
+    const auto hits = [&](const kicad::Board& b, double x, double y) {
+        return kicad::get<kicad::board::FootprintInstanceItemPtr>(b.items().front())->hitTest(fonts, kicad::Point3d{x, y, 1.0});
+    };
+
+    // Kept upright, it is drawn as board text at its anchor, (-10, -20).
+    const auto upright = board("(gr_text \"A\" (at -10 -20) (layer \"F.Cu\") " + effects + ")");
+    for (const std::string unlocked : {"", "(unlocked no) "}) {
+        const auto kept = turned(unlocked);
+        CHECK(near(copper(kept, "F.Cu", fonts).boundingBox(), -9.9, -19.8, -8.9, -18.4));
+        const auto box = bounds(kept);
+        const auto plain = upright.items().front();
+        const auto expected = kicad::get<kicad::board::TextItemPtr>(plain)->boundingBox(fonts);
+        REQUIRE_OK(box);
+        REQUIRE_OK(expected);
+        CHECK(near(*box, expected->start.x(), expected->start.y(), expected->end.x(), expected->end.y()));
+        CHECK(hits(kept, -9.5, -18.5));
+        CHECK(!hits(kept, -10.5, -21.5));
+    }
+
+    // Unlocked, it is drawn upside down, turned with the footprint.
+    const auto unlocked = turned("(unlocked yes) ");
+    CHECK(near(copper(unlocked, "F.Cu", fonts).boundingBox(), -11.1, -21.6, -10.1, -20.2));
+    CHECK(hits(unlocked, -10.5, -21.5));
+    CHECK(!hits(unlocked, -9.5, -18.5));
+
+    // At 90 it stays as it is; at 270 it turns to 90.
+    const auto quarter = [&](const std::string& at) {
+        return board("(footprint \"L:F\" (layer \"F.Cu\") (at 0 0 90)\n"
+                     "  (fp_text user \"A\" (at 0 0 " + at + ") (layer \"F.Cu\") " + effects + "))");
+    };
+    const auto ninety = copper(quarter("90"), "F.Cu", fonts).boundingBox();
+    const auto twoSeventy = copper(quarter("270"), "F.Cu", fonts).boundingBox();
+    CHECK(near(twoSeventy, ninety.start.x(), ninety.start.y(), ninety.end.x(), ninety.end.y()));
+}
+
 #endif
 
 TEST_CASE("copper: Code 39 characters are three wide elements of nine") {

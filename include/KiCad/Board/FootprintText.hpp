@@ -2,6 +2,7 @@
 // Board.hpp apply.
 #pragma once
 
+#include <cmath>
 #include <optional>
 #include <string>
 
@@ -26,6 +27,25 @@ namespace kicad::board {
 
         friend bool operator==(const TextAttributes&, const TextAttributes&) = default;
     };
+
+    /// Where footprint text with `attributes` at `position` (in the
+    /// footprint's frame) is drawn in a footprint turned by `footprint`.
+    /// Keep-upright, on unless `(unlocked yes)`, turns it a further 180° when
+    /// its board-frame angle, normalized to [0°, 360°), is above 90° and at
+    /// most 270°.  Justification and the stored angle are unchanged.
+    [[nodiscard]] inline geo::RigidTransform drawnPlacement(const TextAttributes& attributes, const geo::RigidTransform& position, const Angled& footprint) {
+        if (attributes.unlocked.value_or(false)) {
+            return position;
+        }
+        double board = std::fmod(position.angle.degrees() + footprint.degrees(), 360.0);
+        if (board < 0.0) {
+            board += 360.0;
+        }
+        if (board <= 90.0 || board > 270.0) {
+            return position;
+        }
+        return {position.position, Angled::degrees(position.angle.degrees() + 180.0)};
+    }
 
     enum class TextRole {
         Reference,

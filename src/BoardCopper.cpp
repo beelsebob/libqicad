@@ -1272,7 +1272,8 @@ namespace kicad {
             if (attributes.layer != layer.name || attributes.text.hidden.value_or(false)) {
                 return BRep2d{};
             }
-            return placedTextCopper(attributes.text, position, false, layer);
+            const Angled turn = layer.footprint ? layer.footprint->angle : Angled::degrees(0.0);
+            return placedTextCopper(attributes.text, board::drawnPlacement(attributes, position, turn), false, layer);
         }
 
         Result<BRep2d> copperOf(const board::FootprintText& text, const CopperLayer& layer) {
