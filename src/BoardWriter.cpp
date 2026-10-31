@@ -102,8 +102,16 @@ namespace kicad::detail::pcb {
                             l.add(pointForm("end", shape.box.end));
                             optNumber(l, "radius", shape.radius);
                         } else if constexpr (std::is_same_v<T, geo::Circle2d>) {
-                            l.add(pointForm("center", shape.center));
-                            l.add(pointForm("end", shape.center + Vector2d{shape.radius, 0.0}));
+                            // The end is where the outline starts, on the local x
+                            // axis.  Both are rounded to 1e-6 mm (a file's internal
+                            // unit) to drop the noise of placing them.
+                            const Matrix3x3d placement = g.position().matrix();
+                            const auto rounded = [&](const Point2d& p) {
+                                const Point2d placed = geo::transformPoint(placement, p);
+                                return Point2d{std::round(placed.x() * 1e6) / 1e6 + 0.0, std::round(placed.y() * 1e6) / 1e6 + 0.0};  // + 0.0 drops -0
+                            };
+                            l.add(pointForm("center", rounded(shape.center)));
+                            l.add(pointForm("end", rounded(shape.center + Vector2d{shape.radius, 0.0})));
                         } else if constexpr (std::is_same_v<T, geo::Arc2d>) {
                             const PathArc points = detail::arcPoints(shape);
                             l.add(pointForm("start", points.start));

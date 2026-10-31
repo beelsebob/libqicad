@@ -806,6 +806,14 @@ namespace kicad {
         return widened(box, halfWidth(stroke));
     }
 
+    Result<Box2d> board::ShapeItem::boundingBox(const Environment& environment) const {
+        if (const auto* circle = kicad::getIf<geo::Circle2d>(&shape)) {
+            const Point2d center = geo::transformPoint(position().matrix(), circle->center);
+            return widened(geo::Circle2d{center, circle->radius}.boundingBox(), halfWidth(stroke));
+        }
+        return PlacedItem::boundingBox(environment);
+    }
+
     Result<Box2d> board::TextItem::_localBoundingBox(const Environment& environment) const {
         return aligned(text.measure(environment.fontPaths, environment.useSystemFonts));
     }

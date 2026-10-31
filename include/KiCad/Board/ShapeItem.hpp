@@ -41,7 +41,9 @@ namespace kicad::board {
     /// The geometry of a graphic primitive, by its record (`gr_*` or `fp_*`):
     ///   `line`: a Line2d from start to end
     ///   `rect`: a Box2d from start to end, or a RoundBox2d when it has a radius
-    ///   `circle`: a Circle2d, its radius the distance from center to end
+    ///   `circle`: a Circle2d about the local origin, its radius the distance
+    ///     from center to end; the item is placed at the centre and turned
+    ///     toward the end, so the end lies on the local x axis
     ///   `arc`: an Arc2d through its start, mid and end
     ///   `poly`: a BRep2d of one closed loop, of lines and the `arc` records of
     ///     its `pts` (comments in `pts` are dropped)
@@ -68,6 +70,10 @@ namespace kicad::board {
         std::optional<NetName> net;
 
         friend bool operator==(const ShapeItem&, const ShapeItem&) = default;
+
+        /// The placed local box, bounded on the axes; a circle's exactly,
+        /// however its frame is turned.
+        [[nodiscard]] Result<geo::Box2d> boundingBox(const Environment& environment) const override;
         
     private:
         /// The smallest axis-aligned box containing the shape, widened on every

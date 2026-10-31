@@ -3,6 +3,7 @@
 #include <cmath>
 #include <concepts>
 #include <cstdint>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <type_traits>
@@ -239,7 +240,13 @@ namespace kicad {
                     } else if constexpr (std::is_same_v<T, geo::RoundBox2d>) {
                         shape.box = {flip.point(shape.box.start), flip.point(shape.box.end)};
                     } else if constexpr (std::is_same_v<T, geo::Circle2d>) {
-                        shape.center = flip.point(shape.center);
+                        // Its frame is turned to keep its end on the local x
+                        // axis, where the outline starts.
+                        const Matrix3x3d placement = g.position().matrix();
+                        const Point2d center = geo::transformPoint(placement, flip.point(shape.center));
+                        const Vector2d radius = geo::transformPoint(placement, flip.point(shape.center + Vector2d{shape.radius, 0.0})) - center;
+                        g.setPosition(geo::RigidTransform(center, geo::Angled::degrees(std::atan2(radius.y(), radius.x()) * 180.0 / std::numbers::pi)));
+                        shape.center = {};
                     } else if constexpr (std::is_same_v<T, geo::Arc2d> || std::is_same_v<T, geo::EllipseArc2d>) {
                         shape = flipped(shape, flip);
                     } else if constexpr (std::is_same_v<T, geo::BRep2d>) {

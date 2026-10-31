@@ -32,8 +32,10 @@ namespace kicad::detail {
     /// (to the nanometre), its glyphs centred across under the symbol with
     /// their top 1 mm below it.  Nothing when the text is hidden, empty or
     /// draws no glyphs; text's errors (see kicad::Text::brep) when it cannot
-    /// be laid out.
-    [[nodiscard]] Result<std::optional<geo::BRep2d>> barcodeText(const board::BarcodeItem& b, const Environment& environment);
+    /// be laid out.  In a scaled footprint, `scale` stretches the glyphs
+    /// across and up, and the pen by the mean of the two.
+    [[nodiscard]] Result<std::optional<geo::BRep2d>> barcodeText(const board::BarcodeItem& b, const Environment& environment,
+                                                                  const Vector2d& scale = {1.0, 1.0});
 
     /// The layout of a barcode, with its text's glyphs' box `textBox` when
     /// they have been laid out (see barcodeText()); otherwise a band

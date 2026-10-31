@@ -2,6 +2,7 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <numbers>
 #include <string>
 #include <variant>
@@ -345,6 +346,319 @@ TEST_CASE("copper: graphics are their stroke, and what they enclose when filled"
     CHECK(copper(silk, "F.Cu").loops.empty());
 }
 
+TEST_CASE("copper: dashed strokes are their marks, from each edge's start") {
+    // Dashes 11 widths long and gaps 4 widths long: 1.1 and 0.4, twenty
+    // whole dashes along 30.
+    const double mark = 1.1 * 0.1 + pi * 0.05 * 0.05;
+    const auto dashed = board("(gr_line (start 0 0) (end 30 0) (stroke (width 0.1) (type dash)) (layer \"F.Cu\"))");
+    const BRep2d line = copper(dashed, "F.Cu");
+    CHECK(line.loops.size() == 20u);
+    CHECK(near(line.signedArea(), 20 * mark));
+    CHECK(near(line.boundingBox(), -0.05, -0.05, 29.65, 0.05));
+
+    // The plot settings' ratios: dashes of 4 widths and gaps of 2.
+    const auto ratios = board("(setup (pcbplotparams (dashed_line_dash_ratio 5) (dashed_line_gap_ratio 1)))\n"
+                              "(gr_line (start 0 0) (end 3 0) (stroke (width 0.1) (type dash)) (layer \"F.Cu\"))");
+    CHECK(near(copper(ratios, "F.Cu").signedArea(), 5 * (0.4 * 0.1 + pi * 0.0025)));
+
+    // Dots a fifth of the width long.
+    const auto dotted = board("(gr_line (start 0 0) (end 1 0) (stroke (width 0.1) (type dot)) (layer \"F.Cu\"))");
+    CHECK(near(copper(dotted, "F.Cu").signedArea(), 3 * (0.02 * 0.1 + pi * 0.0025)));
+
+    // A dashed outline does not change a solid fill.
+    const auto filled = board("(gr_rect (start 0 0) (end 4 2) (stroke (width 0.2) (type dash)) (fill yes) (layer \"F.Cu\"))");
+    const double area = copper(filled, "F.Cu").signedArea();
+    CHECK(area > 8.0);
+    CHECK(area < 8.0 + 12 * 0.1 + pi * 0.01 - 1e-3);
+
+    // A rectangle's sides run from its stored start through (end.x, start.y):
+    // from (2, 0) its first side is dashed over 2..0.9 and 0.5..0.
+    const auto onAxis = [](const BRep2d& shape, double x) {
+        return shape.intersected(Box2d{{x - 0.01, -0.01}, {x + 0.01, 0.01}}.brep()).signedArea() > 1e-6;
+    };
+    const BRep2d fromRight = copper(board("(gr_rect (start 2 0) (end 0 2) (stroke (width 0.1) (type dash)) (fill no) (layer \"F.Cu\"))"), "F.Cu");
+    CHECK(onAxis(fromRight, 0.3));
+    CHECK(!onAxis(fromRight, 0.7));
+    CHECK(onAxis(fromRight, 1.3));
+    const BRep2d fromLeft = copper(board("(gr_rect (start 0 0) (end 2 2) (stroke (width 0.1) (type dash)) (fill no) (layer \"F.Cu\"))"), "F.Cu");
+    CHECK(!onAxis(fromLeft, 1.3));
+
+    // A Bézier is measured along its length.
+    const auto curve = board("(gr_curve (pts (xy 0 0) (xy 1 0) (xy 2 0) (xy 3 0)) (stroke (width 0.1) (type dash)) (layer \"F.Cu\"))");
+    CHECK(near(copper(curve, "F.Cu").signedArea(), 2 * mark, 1e-4));
+
+    // A circle's pattern starts at its end: here straight below its centre,
+    // the first dash running from there toward -x (y down).
+    const auto circle = board("(gr_circle (center 0 0) (end 0 10) (stroke (width 0.1) (type dash)) (fill no) (layer \"F.Cu\"))");
+    const BRep2d ring = copper(circle, "F.Cu");
+    const auto at = [&](double angle) {
+        const kicad::Point2d p{10 * std::cos(angle), 10 * std::sin(angle)};
+        return ring.intersected(Box2d{{p.x() - 0.01, p.y() - 0.01}, {p.x() + 0.01, p.y() + 0.01}}.brep()).signedArea() > 1e-6;
+    };
+    CHECK(at(pi / 2 + 0.05));
+    CHECK(!at(pi / 2 + 0.13));
+    CHECK(!at(pi / 2 - 0.012));
+    const auto bounds = kicad::get<kicad::board::ShapeItem>(circle.items().front()).boundingBox(environment);
+    REQUIRE_OK(bounds);
+    CHECK(near(*bounds, -10.05, -10.05, 10.05, 10.05));
+    const auto written = circle.serialize();
+    REQUIRE_OK(written);
+    CHECK(written->find("(center 0 0)") != std::string::npos);
+    CHECK(written->find("(end 0 10)") != std::string::npos);
+
+    // Default is solid.
+    const auto plain = board("(gr_line (start 0 0) (end 30 0) (stroke (width 0.1) (type default)) (layer \"F.Cu\"))");
+    CHECK(near(copper(plain, "F.Cu").signedArea(), 30 * 0.1 + pi * 0.0025));
+}
+
+TEST_CASE("copper: hatched fills are marks ten widths apart, phased from the board origin") {
+    const auto outlined = [](const std::string& corners) {
+        return copper(board("(gr_rect " + corners + " (stroke (width 0.1)) (fill no) (layer \"F.Cu\"))"), "F.Cu").signedArea();
+    };
+    const auto hatched = [](const std::string& corners, const std::string& fill) {
+        return copper(board("(gr_rect " + corners + " (stroke (width 0.1)) (fill " + fill + ") (layer \"F.Cu\"))"), "F.Cu").signedArea();
+    };
+
+    // The lines x + y = 1, 2, ... 19 cross a 10 square; each mark 0.1 wide
+    // runs to the outline, its ends under the stroke's inner half.
+    const std::string square = "(start 0 0) (end 10 10)";
+    const double marks = hatched(square, "hatch") - outlined(square);
+    CHECK(near(marks, 0.1 * std::numbers::sqrt2 * 100 - 19 * 2 * 0.05 * 0.1 * std::numbers::sqrt2, 0.02));
+    CHECK(near(hatched(square, "reverse_hatch") - outlined(square), marks, 0.02));
+    const double crossed = hatched(square, "cross_hatch") - outlined(square);
+    CHECK(crossed > marks * 1.5);
+    CHECK(crossed < marks * 2.0);
+
+    // Only x + y = 1 crosses a small square at the board's (0.5, 0.5); one at
+    // the origin holds only the corner of x + y = 0, under its stroke.
+    CHECK(hatched("(start 0.25 0.25) (end 0.75 0.75)", "hatch") > outlined("(start 0.25 0.25) (end 0.75 0.75)") + 0.01);
+    CHECK(near(hatched("(start 0 0) (end 0.5 0.5)", "hatch"), outlined("(start 0 0) (end 0.5 0.5)")));
+
+    // The phase is the board's, not a footprint's.
+    const auto footprint = board("(footprint \"X\" (layer \"F.Cu\") (at 0.25 0.25 90)\n"
+                                 "  (fp_rect (start -0.25 -0.25) (end 0.25 0.25) (stroke (width 0.1)) (fill hatch) (layer \"F.Cu\")))");
+    CHECK(near(copper(footprint, "F.Cu").signedArea(), hatched("(start 0 0) (end 0.5 0.5)", "hatch")));
+
+    // A circle's marks run chord to chord: about the disc's area over the
+    // lines' distance apart (k steps by 1, so 1/√2) in length, less what
+    // lies under the stroke.
+    const auto disc = [](const std::string& fill) {
+        return copper(board("(gr_circle (center 0.3 0.2) (end 5.3 0.2) (stroke (width 0.1)) (fill " + fill + ") (layer \"F.Cu\"))"), "F.Cu").signedArea();
+    };
+    const double chords = disc("hatch") - disc("no");
+    CHECK(chords > 0.1 * std::numbers::sqrt2 * 25 * pi - 0.5);
+    CHECK(chords < 0.1 * std::numbers::sqrt2 * 25 * pi);
+
+    // Arcs hatch nothing, not even what their chord cuts off; a zero width
+    // has no marks.
+    const auto arc = board("(gr_arc (start 10 0) (mid 0 10) (end -10 0) (stroke (width 0.1)) (fill hatch) (layer \"F.Cu\"))");
+    CHECK(near(copper(arc, "F.Cu").signedArea(), 10 * pi * 0.1 + pi * 0.0025));
+    const auto thin = board("(gr_rect (start 0 0) (end 10 10) (stroke (width 0)) (fill hatch) (layer \"F.Cu\"))");
+    CHECK(copper(thin, "F.Cu").loops.empty());
+}
+
+TEST_CASE("copper: line endings cut back their line and add their own copper") {
+    const auto line = [](const std::string& members) {
+        return copper(board("(gr_line (start 0 0) (end 10 0) (stroke (width 0.2)) " + members + " (layer \"F.Cu\"))"), "F.Cu");
+    };
+    // A filled arrow, its tip at the end, its base its length back: the
+    // line stops at the base, its round end inside the arrow.
+    const BRep2d arrow = line("(end_shape arrow (length 1) (width 1))");
+    CHECK(near(arrow.boundingBox(), -0.1, -0.5, 10, 0.5));
+    CHECK(near(arrow.signedArea(), 9 * 0.2 + pi * 0.01 / 2 + 0.5));
+
+    // Without sizes, both are five widths: a disc of diameter 1 centred on
+    // the end, the line stopping half that short.
+    const BRep2d circle = line("(end_shape circle)");
+    CHECK(near(circle.boundingBox(), -0.1, -0.5, 10.5, 0.5));
+
+    // One size stands for both.  An explicit stroke draws no outline (as
+    // Gerber output has none), only cutting the line back half its width less.
+    const BRep2d square = line("(start_shape square (width 2) (stroke (width 0.4)))");
+    CHECK(near(square.boundingBox(), -1, -1, 10.1, 1));
+    const BRep2d bare = line("(start_shape square (width 2))");
+    CHECK(near(bare.boundingBox(), -1, -1, 10.1, 1));
+
+    // A line of no length faces along x, its endings at its one point; the
+    // cut back leaves no body.  Its start's arrow points back along -x.
+    const BRep2d point = copper(board("(gr_line (start 3 3) (end 3 3) (stroke (width 0.2)) (start_shape arrow (length 1) (width 1)) (layer \"F.Cu\"))"), "F.Cu");
+    CHECK(near(point.boundingBox(), 3, 2.5, 4, 3.5));
+    CHECK(near(point.signedArea(), 0.5));
+
+    // An open arrow is two strokes, and does not cut the line back.
+    const BRep2d open = line("(end_shape arrow_open (length 1) (width 1))");
+    CHECK(open.boundingBox().max().x() > 10.05);
+    CHECK(open.signedArea() < 10 * 0.2 + pi * 0.01 + 2 * std::hypot(1.0, 0.5) * 0.2);
+    CHECK(open.signedArea() > 10 * 0.2 + pi * 0.01);
+
+    // A zero-width line's endings have no size unless given one.
+    CHECK(copper(board("(gr_line (start 0 0) (end 10 0) (stroke (width 0)) (end_shape circle) (layer \"F.Cu\"))"), "F.Cu").loops.empty());
+
+    // An arc's ending faces along it at its end: here at (-10, 0), heading -y.
+    const BRep2d arc = copper(board("(gr_arc (start 10 0) (mid 0 10) (end -10 0) (stroke (width 0.2)) (end_shape square (length 2) (width 4)) (layer \"F.Cu\"))"), "F.Cu");
+    CHECK(near(arc.boundingBox().min().x(), -12));
+    CHECK(near(arc.boundingBox().min().y(), -1));
+}
+
+TEST_CASE("copper: a scaled footprint's strokes are its mean scale wider, its endings unscaled") {
+    // Scaled 2 by 4, the stroke is 0.1 * 3 wide and round; its 2-long line
+    // 4 long on the board.
+    const auto scaled = board("(footprint \"X\" (layer \"F.Cu\") (transform (translate 0 0) (rotate 0) (scale 2 4))\n"
+                              "  (fp_line (start 0 0) (end 2 0) (stroke (width 0.1)) (layer \"F.Cu\")))");
+    const BRep2d line = copper(scaled, "F.Cu");
+    CHECK(near(line.boundingBox(), -0.15, -0.15, 4.15, 0.15));
+    CHECK(near(line.signedArea(), 4 * 0.3 + pi * 0.15 * 0.15));
+
+    // An ending keeps its own size.
+    const auto ended = board("(footprint \"X\" (layer \"F.Cu\") (transform (translate 0 0) (rotate 0) (scale 2 4))\n"
+                             "  (fp_line (start 0 0) (end 2 0) (stroke (width 0.1)) (end_shape square (length 1) (width 1)) (layer \"F.Cu\")))");
+    CHECK(near(copper(ended, "F.Cu").boundingBox(), -0.15, -0.5, 4.5, 0.5));
+}
+
+namespace {
+
+    /// A footprint at the origin scaled `scale` (as "SX SY") holding `body`.
+    kicad::Board scaledFootprint(const std::string& scale, const std::string& body) {
+        return board("(footprint \"X\" (layer \"F.Cu\") (transform (translate 0 0) (rotate 0) (scale " + scale + "))\n  " + body + ")");
+    }
+
+}  // namespace
+
+TEST_CASE("copper: a scaled footprint's other items keep their own metrics") {
+    // A pad primitive's geometry stretches, but its stroke stays as stored.
+    const BRep2d pad = copper(scaledFootprint("2 4", "(pad \"1\" smd custom (at 0 0) (size 0.01 0.01) (layers \"F.Cu\")"
+                                                     " (options (clearance outline) (anchor rect))"
+                                                     " (primitives (gr_line (start 0 0) (end 1 0) (width 0.1))))"),
+                              "F.Cu");
+    CHECK(near(pad.boundingBox(), -0.05, -0.05, 2.05, 0.05));
+
+    // A dimension's points move; its lines, offsets and arrows do not scale.
+    const std::string style = "(style (thickness 0.2) (arrow_length 1) (extension_offset 0.5) (extension_height 0.5) (arrow_direction outward))";
+    const BRep2d dimension = copper(scaledFootprint("2 3", "(dimension (type aligned) (layer \"F.Cu\") (pts (xy 0 0) (xy 5 0)) (height 2) " + style + ")"),
+                                    "F.Cu");
+    CHECK(near(dimension.boundingBox(), -0.1, 0.4, 10.1, 2.6));
+
+    // A barcode moves, but its symbol keeps its size.
+    const std::string code = "(barcode (at 1 1) (layer \"F.Cu\") (size 10.1 5) (text \"AIM1234\") (text_height 1) (type code128) (hide yes) (knockout no))";
+    const Box2d plain = copper(scaledFootprint("1 1", code), "F.Cu").boundingBox();
+    const Box2d moved = copper(scaledFootprint("2 3", code), "F.Cu").boundingBox();
+    CHECK(near(moved.size().x(), plain.size().x()));
+    CHECK(near(moved.size().y(), plain.size().y()));
+    CHECK(near(moved.min().x() - plain.min().x(), 1.0));
+    CHECK(near(moved.min().y() - plain.min().y(), 2.0));
+
+    // A table's grid stretches; its border keeps its width.
+    const std::string table = "(table (column_count 1) (layer \"F.Cu\") (border (external yes) (header no) (stroke (width 0.2))) (separators (rows no) (cols no))"
+                              " (column_widths 10) (row_heights 5) (cells (table_cell \"\" (start 0 0) (end 10 5) (span 1 1) (layer \"F.Cu\") (effects (font (size 1 1))))))";
+    CHECK(near(copper(scaledFootprint("2 3", table), "F.Cu").boundingBox(), -0.1, -0.1, 20.1, 15.1));
+
+    // A text box's border is the mean scale times as wide.
+    const std::string box = "(fp_text_box \"\" (start 0 0) (end 10 5) (stroke (width 0.2)) (layer \"F.Cu\") (effects (font (size 1 1))))";
+    CHECK(near(copper(scaledFootprint("2 4", box), "F.Cu").boundingBox(), -0.3, -0.3, 20.3, 20.3));
+
+    // A box turned in the footprint stays a rectangle: its own extents are
+    // scaled (10 by 2, 5 by 1), and then it is turned, standing 5 across and
+    // 20 down rather than stretched as the footprint's axes are.
+    const std::string turned = "(fp_text_box \"\" (start 0 0) (end -5 10) (angle 90) (stroke (width 0.2)) (layer \"F.Cu\") (effects (font (size 1 1))))";
+    const Box2d standing = copper(scaledFootprint("2 1", turned), "F.Cu").boundingBox();
+    CHECK(near(standing.size().x(), 5.3));
+    CHECK(near(standing.size().y(), 20.3));
+
+    // Text stretches with the footprint, its pen the mean scale times as
+    // wide: scaled 2 by 1, a 0.125 pen becomes 0.1875, so the glyphs' strokes
+    // stand 0.0625 taller.
+    const auto text = [](const std::string& scale) {
+        return copper(scaledFootprint(scale, "(fp_text user \"HH\" (at 0 0) (layer \"F.Cu\") (effects (font (size 1 1) (thickness 0.125))))"), "F.Cu")
+            .boundingBox();
+    };
+    const Box2d upright = text("1 1");
+    const Box2d wide = text("2 1");
+    CHECK(near(wide.size().x(), 2 * upright.size().x(), 0.1));
+    CHECK(near(wide.size().y(), upright.size().y() + 0.0625, 1e-3));
+}
+
+TEST_CASE("copper: a scaled footprint's pads scale in their own axes") {
+    const auto pad = [](const std::string& scale, const std::string& members) {
+        return copper(scaledFootprint(scale, "(pad \"1\" smd " + members + " (layers \"F.Cu\"))"), "F.Cu");
+    };
+    CHECK(near(pad("2 3", "rect (at 0 0) (size 1 1)").boundingBox(), -1, -1.5, 1, 1.5));
+    // Turned 45° in the footprint, both sides scale by the mean: a square,
+    // not the parallelogram a stretch would give.
+    CHECK(near(pad("2 3", "rect (at 0 0 45) (size 1 1)").signedArea(), 2.5 * 2.5));
+    // A circle stays round, by the mean scale.
+    CHECK(near(pad("2 4", "circle (at 0 0) (size 1 1)").signedArea(), pi * 1.5 * 1.5));
+    // A rounded rectangle's corner keeps its stored radius.
+    CHECK(near(pad("2 2", "roundrect (at 0 0) (size 2 2) (roundrect_rratio 0.25)").signedArea(), 16 - (4 - pi) * 0.25));
+
+    // A trapezoid's deltas keep their stored lengths.
+    CHECK(near(pad("2 2", "trapezoid (at 0 0) (size 1 1) (rect_delta 0 0.5)").boundingBox(), -1.25, -1, 1.25, 1));
+
+    // A plated hole is scaled with its pad: here by the mean, to a radius
+    // of 0.5, which an unused via's land at 0.55 reaches, keeping it.
+    const std::string via = "(via (at 0.55 0) (size 0.2) (drill 0.1) (layers \"F.Cu\" \"B.Cu\") (net \"GND\") (remove_unused_layers yes) (keep_end_layers no))";
+    const auto drilled = [&](const std::string& scale) {
+        const auto b = board(via + "\n(footprint \"X\" (layer \"F.Cu\") (transform (translate 0 0) (rotate 0) (scale " + scale + "))"
+                                   " (pad \"1\" thru_hole circle (at 0 0) (size 0.6 0.6) (drill 0.4) (layers \"*.Cu\") (net \"GND\") (remove_unused_layers yes)))");
+        return b.copperShape(b.items().front(), "In1.Cu", environment).value();
+    };
+    CHECK(drilled("1 1").loops.empty());
+    CHECK(!drilled("2 3").loops.empty());
+
+    // A scale that is not positive stands as 1.
+    const BRep2d line = copper(scaledFootprint("-1 2", "(fp_line (start 0 0) (end 2 0) (stroke (width 0.1)) (layer \"F.Cu\"))"), "F.Cu");
+    CHECK(near(line.boundingBox(), -0.075, -0.075, 2.075, 0.075));
+}
+
+TEST_CASE("copper: curves are flattened to the project's max_error") {
+    const std::string curve = "(gr_curve (pts (xy 0 0) (xy 0 10) (xy 10 10) (xy 10 0)) (stroke (width 0.1) (type dash)) (layer \"F.Cu\"))";
+    const auto b = board(curve);
+    const auto directory = std::filesystem::temp_directory_path() / "kicad_rw_max_error";
+    std::filesystem::create_directories(directory);
+    const auto project = directory / "coarse.kicad_pro";
+    {
+        std::ofstream file(project);
+        file << R"({"board": {"design_settings": {"rules": {"max_error": 1}}}, "meta": {"filename": "coarse.kicad_pro", "version": 3}})";
+    }
+    kicad::Environment coarse;
+    coarse.projectPath = project;
+    const double fine = copper(b, "F.Cu").signedArea();
+    CHECK(!near(copper(b, "F.Cu", coarse).signedArea(), fine, 1e-4));
+    std::filesystem::remove_all(directory);
+}
+
+TEST_CASE("copper: a non-plated hole as wide as its round or oval land has no copper") {
+    const auto pad = [](const std::string& members) {
+        return copper(board("(footprint \"X\" (layer \"F.Cu\") (at 0 0) (pad \"\" np_thru_hole " + members + " (layers \"*.Cu\")))"), "F.Cu");
+    };
+    CHECK(pad("circle (at 0 0) (size 1 1) (drill 1)").loops.empty());
+    CHECK(pad("circle (at 0 0) (size 1 1) (drill 1.2)").loops.empty());
+    CHECK(!pad("circle (at 0 0) (size 1 1) (drill 0.9)").loops.empty());
+    CHECK(pad("oval (at 0 0) (size 2 1) (drill oval 2 1)").loops.empty());
+    CHECK(!pad("oval (at 0 0) (size 2 1) (drill oval 2 0.9)").loops.empty());
+    // A round drill never covers an oval land, nor any drill a rectangle.
+    CHECK(!pad("oval (at 0 0) (size 1 1) (drill 2)").loops.empty());
+    CHECK(!pad("rect (at 0 0) (size 1 1) (drill 2)").loops.empty());
+    // An offset land is never covered.
+    CHECK(!pad("circle (at 0 0) (size 1 1) (drill 1 (offset 0.1 0))").loops.empty());
+}
+
+TEST_CASE("copper: a footprint zone's cached fill is read from board coordinates") {
+    // In the current format the fill is stored on the board, and kept in
+    // the footprint's frame; its copper is back where it was stored.
+    const auto parsed = kicad::Board::parse(
+        "(kicad_pcb (version 20260616)\n"
+        "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal))\n"
+        "  (footprint \"X\" (layer \"F.Cu\") (transform (translate 5 0) (rotate 90) (scale 1 1))\n"
+        "    (zone (layer \"F.Cu\") (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1) (xy 0 1)))\n"
+        "      (filled_polygon (layer \"F.Cu\") (pts (xy 5 0) (xy 6 0) (xy 6 1) (xy 5 1))))))");
+    REQUIRE_OK(parsed);
+    CHECK(near(copper(*parsed, "F.Cu").boundingBox(), 5, 0, 6, 1));
+    // In the footprint's frame, turned back 90° about (5, 0).
+    const auto& footprint = kicad::get<kicad::board::FootprintInstanceItem>(parsed->items().front());
+    const auto& zone = kicad::get<kicad::board::ZoneItem>(footprint.footprint.items.front());
+    CHECK(near(zone.filledPolygons.front().shape.boundingBox(), 0, -1, 1, 0));
+}
+
 TEST_CASE("copper: zones are their cached fill") {
     const auto filled = board(
         "(zone (net \"GND\") (layers \"F.Cu\" \"B.Cu\") (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10) (xy 0 10)))\n"
@@ -445,12 +759,18 @@ TEST_CASE("copper: text is its glyphs, or its box less them when knocked out") {
     // A's box runs 0.1 to 1.1 across and is 1.4 high on a baseline 1.6 below the top.
     CHECK(near(glyphs.boundingBox(), 10.1, 20.2, 11.1, 21.6));
 
+    // Knocked out, the glyphs' box grows by the larger of half the pen (an
+    // eighth of the width: 0.125) and a ninth of the height (0.222222, to
+    // the nanometre).
     const auto knockout = board("(gr_text \"A\" (at 10 20) (layer \"F.Cu\" knockout) " + effects + ")");
-    const auto& item = kicad::get<kicad::board::TextItem>(knockout.items().front());
-    const auto box = item.boundingBox(fonts);
-    REQUIRE_OK(box);
-    const kicad::Vector2d size = box->size();
-    CHECK(near(copper(knockout, "F.Cu", fonts).signedArea(), size.x() * size.y() - glyphs.signedArea()));
+    const BRep2d knocked = copper(knockout, "F.Cu", fonts);
+    const double margin = 0.222222;
+    CHECK(near(knocked.boundingBox(), 10.1 - margin, 20.2 - margin, 11.1 + margin, 21.6 + margin));
+    CHECK(near(knocked.signedArea(), (1.0 + 2 * margin) * (1.4 + 2 * margin) - glyphs.signedArea()));
+
+    // The box is square to the text, turned with it.
+    const auto turned = board("(gr_text \"A\" (at 10 20 90) (layer \"F.Cu\" knockout) " + effects + ")");
+    CHECK(near(copper(turned, "F.Cu", fonts).signedArea(), knocked.signedArea()));
 
     // Hidden footprint text has no copper.
     const auto footprint = board(

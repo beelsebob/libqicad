@@ -269,12 +269,80 @@ namespace kicad {
         //    pad's own, or else the pad's own shape, as hit testing reads them
         //    (see PadItem): a custom pad is its anchor and its primitives,
         //    turned and moved with the pad.
+        //    A non-plated pad has no copper on a layer where its drill
+        //    covers its land: a centred circle with a round drill at least
+        //    its size, or a centred oval with an oval drill at least its
+        //    size each way.
         //  * Graphics are their stroke at its width, round-ended and
         //    round-cornered, with what they enclose when filled (a filled arc
         //    or elliptical arc enclosing what its chord cuts off).  An
-        //    outline that crosses itself encloses where it winds.
-        //  * Text is its glyphs; knocked-out text is the box it is measured
-        //    in (see kicad::Text::measure), less its glyphs.  A text box adds
+        //    outline that crosses itself encloses where it winds.  A dashed
+        //    stroke is its round-ended marks (as Gerber output draws them),
+        //    by the plot settings' dash and gap ratios
+        //    (`dashed_line_dash_ratio`, `dashed_line_gap_ratio`; 12 and 3
+        //    when absent), the pattern starting afresh on each edge and
+        //    running unbroken along one curve, circle or ellipse.  A
+        //    rectangle's edges run from its stored start through (end.x,
+        //    start.y); a rounded rectangle's from the top side, after its
+        //    upper-left corner, round clockwise, each side and corner its own
+        //    edge; a polygon's include its closing edge, each arc record its
+        //    own edge; a circle's starts at its end point and an ellipse's at
+        //    parametric 0°, both running by increasing angle.  A Bézier is
+        //    measured by flattening it to within the project's
+        //    `rules.max_error` (see Environment::projectPath; 0.005 without
+        //    one).  A solid fill stays whole inside a dashed outline.  A
+        //    footprint's graphics are drawn on the board, their stroke width
+        //    times the mean of its two scales (to the nanometre), so an
+        //    uneven scale moves their geometry but leaves their strokes,
+        //    dashes and hatches round and even.  A
+        //    hatched rectangle, circle, ellipse or polygon adds round-ended
+        //    marks the stroke's width wide along the lines y = -x + k
+        //    (`hatch`), y = x + k (`reverse_hatch`) or both
+        //    (`cross_hatch`), k a multiple of ten widths in board
+        //    coordinates, each cut to where it is inside the outline by the
+        //    non-zero winding rule; other hatched graphics hatch nothing.  A
+        //    custom pad's primitives are copper geometry, not drawings: their
+        //    strokes are whole and their hatched fills solid.  Line
+        //    endings (`start_shape`, `end_shape`) on a line, an unfilled arc
+        //    or elliptical arc, or a curve cut it back along its centreline
+        //    (a filled arrow by its length, a circle or square by half its
+        //    length, less half the ending's own stroke) before it is dashed,
+        //    and add their copper, never dashed: a filled arrow, ellipse or
+        //    rectangle turned along the line, with no outline (as Gerber
+        //    output draws them), or an open arrow's two sides.  An ending's
+        //    size defaults to five widths of the line, so a zero-width
+        //    line's endings have none unless given one; a footprint's scale
+        //    does not change it.  Arcs' endings face along the arc at its
+        //    ends, curves' along what is left of the curve, and a line of no
+        //    length's along x.  A custom pad's primitives take their endings
+        //    too.
+        //  * In a scaled footprint (its `transform`'s `scale`; a scale that
+        //    is not finite and positive stands as 1), each item keeps its own
+        //    metrics.  Graphics are as above.  A pad is scaled in its own
+        //    axes, by X cos²θ + Y sin²θ across and X sin²θ + Y cos²θ along
+        //    (θ its turn in the footprint), its sizes and offset with it, and
+        //    placed unstretched; a circular pad by the mean scale.  Its
+        //    corner radius and trapezoid deltas keep their stored lengths.
+        //    Its drill scales the same way (an oval in its axes, a circle by
+        //    the mean), which matters only to the hole a removable layer's
+        //    land offers others.  A custom pad's primitives are scaled with
+        //    it in its axes, but their strokes and endings keep their
+        //    stored, round widths.  Text, a text box's or
+        //    table cell's text, and barcode and dimension text are scaled
+        //    across by the x scale and up by the y scale, an explicit
+        //    `thickness` by their mean (to the nanometre); without one the
+        //    pen stays automatic, from the scaled width.  A rectangular text
+        //    box or table cell stays a rectangle: its centre moves, its own
+        //    extents scale by the x and y scales, and it is turned by both
+        //    angles; its text is laid out in it, its margins unscaled, and a
+        //    text box's border is the mean scale times as wide.  A table's
+        //    columns and rows scale by the x and y scales, its border and
+        //    separators keeping their widths.  A dimension's measured points move, its lines, arrows,
+        //    offsets and height keeping their lengths.  A barcode is moved
+        //    and turned only, its symbol and margins keeping their sizes.
+        //  * Text is its glyphs; knocked-out text is its glyphs' box, square
+        //    to the text, grown by the larger of half its pen and a ninth of
+        //    its height (each to the nanometre), less its glyphs.  A text box adds
         //    its border's stroke, or, knocked out, is its frame grown by
         //    half that stroke, less its glyphs.  Hidden footprint text has
         //    none.  Text variables are not expanded.
@@ -311,10 +379,8 @@ namespace kicad {
         //  * Other items (targets, images, reference points, groups, ...) have
         //    none.
         //
-        // Conventions chosen by this library, where the format gives none: a
-        // hatched graphic is taken as filled solid; a dashed stroke as
-        // drawn whole; line endings add nothing; and a knockout has no margin
-        // beyond its box.  Code 39 symbols (ISO/IEC 16388) fill their
+        // Conventions chosen by this library, where the format gives none:
+        // Code 39 symbols (ISO/IEC 16388) fill their
         // symbol rectangle edge to edge, with no quiet zones and with the
         // optional modulo 43 symbol check character, wide elements three times narrow ones and gaps one
         // narrow element wide, the bars running its full height; text

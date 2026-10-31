@@ -199,7 +199,9 @@ namespace kicad::board {
     };
 
     /// `(filled_polygon [(layer L)] [(island BOOL)] (pts ...))`: cached fill, as
-    /// one loop.  An empty layer and a false island are not written.
+    /// one loop.  An empty layer and a false island are not written.  In a
+    /// footprint it is held in the footprint's frame, as the zone's outline
+    /// is, though files store it in board coordinates.
     struct FilledPolygon {
         std::string layer;
         bool island = false;

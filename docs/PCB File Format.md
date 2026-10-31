@@ -130,11 +130,312 @@ represented by 0° through 360°.
 
 Before `20211229`, graphics commonly use a direct `width` member instead of a `stroke` list. On upgrade, convert it to a stroke with the same width and type `solid`; legacy width has no dash-style information. This applies to graphic and footprint graphic shapes, not to unrelated `width` fields such as tracks, pads, or dimensions.
 
+#### Graphic stroke and hatch rendering
+
+This subsection describes the visual construction of a graphic `stroke` and
+`fill`; it is unrelated to a copper zone's `(mode hatch)` fill settings. The
+file stores the style and width, but its dash ratios are board plot settings,
+not children of the graphic. They occur in `setup`'s `pcbplotparams` as
+`(dashed_line_dash_ratio R)` and `(dashed_line_gap_ratio R)`, whose defaults
+are 12 and 3.
+
+For the native board canvas and Gerber plotting, let `W` be the effective
+rendered stroke width. The default dash centreline pattern has dash length
+`11W`, dot length `0.2W`, and gap length `4W`. More generally, the dash length is
+`max(Rdash - 1, 1) × W`, the dot length is `0.2 × W`, and the gap is
+`max(Rgap + 1, 1) × W`. The sequences are:
+
+| Style | Centreline sequence |
+| --- | --- |
+| `dash` | dash, gap |
+| `dot` | dot, gap |
+| `dash_dot` | dash, gap, dot, gap |
+| `dash_dot_dot` | dash, gap, dot, gap, dot, gap |
+
+The displayed pattern begins at the start of each independently stroked edge
+and is never stretched to fit. A rectangle and an ordinary polygon restart it
+on each edge; a line and a circular or elliptical arc start it at their stored
+start. A circle begins at its stored `end` radius point (the circle record does
+retain that point); a full ellipse begins at parametric angle 0°. A rectangle's
+first edge begins at its stored `start`, then proceeds through `(end.x,
+start.y)`, `end`, and `(start.x, end.y)`. A curve carries the pattern across
+the segments used to approximate that one curve. The ellipse arclength lookup
+uses 1,024 intervals. A Bézier is adaptively flattened to the normal geometric
+error tolerance; it does not have a fixed 256-sample rule. The board setting
+`rules.max_error` controls that tolerance: its default is 0.005 mm and its
+accepted range is 0.001 mm through 1 mm. A dot is a short,
+non-zero centreline mark, not a specified disc. Mark and gap lengths are
+centreline distances and do not include cap extension. When the stored width
+is zero, the native board canvas substitutes its display-outline width before
+constructing dashes; the file supplies no physical dash length for zero width.
+`default` resolves to `solid` for board graphics.
+
+The circle and full-ellipse walks use increasing KiCad angle. In the board's
+Y-down coordinate system this is clockwise on screen: the first dash begins at
+the circle's stored radius point or the ellipse's 0° point and proceeds
+clockwise until it returns there.
+
+#### Footprint-transform metric rules
+
+For a graphic in a footprint with `(transform ... (scale SX SY))`, coordinate
+geometry is transformed by the two scale factors. Its stored stroke width is
+converted to a board-space width by the scalar
+`(SX + SY) / 2`, rounded to the internal nanometre. Consequently an uneven
+transform does not make the stroke, its caps, or its dashes directionally
+elliptical: it uses one circular board-space width. Dash and gap lengths are
+then computed from that board-space width along the transformed board-space
+path. Hatch width, its `10W` coefficient increment, and its phase are likewise
+board-space values computed after this conversion.
+
+`SX` and `SY` must both be finite and strictly positive.  They are scales, not
+mirror flags: a negative or zero value is malformed and native recovery treats
+that individual value as `1`.  Canonical output must use positive values.
+Mirroring a footprint uses the footprint's normal side/flip operation, not a
+negative transform scale.  Thus no signed-average-width rule or reversed dash,
+circle, or text traversal exists; all width calculations use positive scales.
+
+`start_shape` and `end_shape` numeric dimensions are different: their stored
+`length`, `width`, and optional stroke width are used unchanged by the
+footprint scale. Their attachment points and tangents move with the footprint,
+but their dimensions are already board-space sizes. A clean-room reader must
+preserve this deliberate mixed metric behavior.
+
+These rules are specific to ordinary footprint graphics. A custom-pad
+primitive is rebaked through the pad's coordinate scale, so its centreline
+geometry is transformed, but its stored stroke width is *not* multiplied by
+either footprint scale. Its stroke remains a circular, unchanged board-space
+width, and its line-ending dimensions follow that unchanged width. The
+special custom-pad dash and hatch rules below still apply. In particular, an
+uneven footprint scale must not turn a primitive's stroke or ending into an
+unevenly stretched shape.
+
+Other footprint children use item-specific rules rather than one universal
+transform rule:
+
+- Plain text and text-box text scale glyph width by `SX` and glyph height by
+  `SY`. Thus the glyph design itself stretches under an uneven footprint scale.
+  An explicit, non-zero `thickness` is converted to a circular board-space pen
+  by the rounded average `(SX + SY) / 2`.  An omitted or zero `thickness` is
+  different: KiCad retains automatic pen selection, deriving its stroke from
+  the already X-scaled effective text width (and its bold setting), then
+  clamping it against the scaled text size.  A writer or renderer must not
+  replace that automatic case with an explicit mean-scaled pen.  It can
+  therefore differ from the pen chosen for the same text before uneven
+  scaling.
+- A text box's border follows the ordinary graphic average-width rule. Table
+  cells are text boxes and follow both of those text-box rules. A table's own
+  external border and row/column separator widths are not rescaled.  The four
+  stored text-box or cell margins are also not rescaled: they are subtracted
+  as raw board-space lengths after the footprint transform.
+- A rectangular text box is deliberately not subjected to a general affine
+  transform.  KiCad transforms its centre, scales its local horizontal and
+  vertical half-extents by `SX` and `SY`, constructs an axis-aligned board
+  rectangle from those extents, and then rotates that rectangle by the
+  effective box/text angle.  Thus a box rotated within an unevenly scaled
+  footprint remains a rotated rectangle, not a parallelogram.  Its text is
+  laid out against that same rotated rectangle; tables apply the same rule to
+  every cell.  Clean-room copper generation should follow this compatibility
+  rule rather than applying an exact affine transform to the frame while
+  using an unrelated rectangular frame for its text.
+- Pads have a separate, pad-frame metric rule.  Let `θ` be the pad's rotation
+  relative to its footprint and let `X = abs(SX)` and `Y = abs(SY)`.  For a
+  non-circular pad or non-circular drill, its local width and height factors
+  are respectively `X cos²θ + Y sin²θ` and `X sin²θ + Y cos²θ`; apply those
+  factors to every padstack layer's `size`, to an oval drill's two dimensions,
+  and to its local offset.  The resulting pad is then rotated normally; it is
+  not a sheared parallelogram.  A circular pad or circular drill instead uses
+  the one uniform factor `(X + Y) / 2`, and remains circular.  A custom pad's
+  stored anchor size follows the non-circular pad-frame rule even when the
+  selected anchor shape is `circle`; after that size is derived, the anchor
+  geometry is constructed from it.  Custom primitives have the distinct rule
+  stated above.  In detail, their primitive coordinates are rebaked with the
+  same two pad-frame factors, then rotated by the pad normally.  They are not
+  stretched by the footprint's full affine transform, so a turned pad's
+  primitives do not acquire shear.
+- Pad corner and chamfer metadata is not a general affine transform either.
+  The round-rectangle radius is calculated from the stored local pad size and
+  its stored radius ratio, so that physical radius is not rescaled.  A chamfer
+  ratio remains dimensionless and is applied when constructing the resulting
+  effective pad shape.  This deliberate mixture means a scaled roundrect need
+  not retain the same apparent corner-radius ratio on the board.
+- `rect_delta` is another deliberate exception.  KiCad uses its stored
+  two-component trapezoid delta directly when constructing the effective pad;
+  it does not scale either component with the pad size or the footprint.  Do
+  not apply the size factors to this member.
+- Drill scaling controls the physical drill and hole-aware operations, not the
+  ordinary flashed copper land.  A flashed plated pad remains its effective
+  copper shape across the drill.  The unconnected-layer flashing decision does
+  not depend on normal plated-drill size, and ordinary same-layer copper
+  connectivity uses that land rather than subtracting its drill.  The derived
+  drill does affect drill manufacture, hole-to-hole and physical-clearance
+  tests, zone-clearance handling, and the hole geometry used when a plated pad
+  is not flashed on a removable layer.
+
+  For every board, not just a scaled footprint, an NPTH pad is not flashed as
+  copper on a copper layer only in either of these exact cases: its land shape
+  is `circle`, its drill shape is circular, its layer-local offset is zero, and
+  `drill diameter >= that layer's pad size X`; or its land is `oval`, its drill
+  is oblong, its offset is zero, and both drill dimensions are at least the
+  corresponding layer-local pad dimensions.  Equality counts as covering.  No
+  such automatic suppression applies to rectangular, trapezoidal, roundrect,
+  chamfered, or custom lands.  This is the ordinary `FlashLayer` decision used
+  by the board's normal rendering and output paths, rather than an optional
+  plotting optimization.
+- A footprint zone's `polygon` outlines are local geometry and undergo the
+  footprint transform, including uneven scale.  Its `filled_polygon` records
+  are cached board-frame fill geometry: do not transform them again.  When the
+  footprint transform changes, KiCad discards those cached fills and requires
+  a refill rather than stretching them.  Zone widths and distances—including
+  `min_thickness`, clearance, thermal gap and spoke width, hatch thickness and
+  gap, and corner radius—remain stored board-space values; they are not scaled
+  by `SX`, `SY`, or their average.
+- A dimension transforms its feature points with the footprint. Its dimension
+  text follows the text rule above, but stored line thickness, arrow length,
+  extension offset, and other dimension-line lengths remain unscaled.
+- A barcode transforms its centre and rotation only. Its symbol width, height,
+  and knockout margins remain unscaled. Its human-readable text follows the
+  text rule above.
+
+Fabrication output is not fully renderer-independent. Gerber uses the same
+dash construction and emits each resulting mark with the round circular-aperture
+geometry used for a thick segment; its dash ends are consequently round. ODB++
+currently emits a graphic stroke as an ordinary solid line feature, ignoring
+`dash`, `dot`, `dash_dot`, and `dash_dot_dot`. Its line feature likewise uses
+a circular symbol, so its thick-line ends are round. A clean-room fabrication
+implementation that needs KiCad-compatible copper should therefore use
+round-ended marks for Gerber-style dashed geometry, but must not claim that a
+dash pattern is portable ODB++ output.
+
+For a rounded rectangle, first normalize the two stored corners into its
+axis-aligned bounding box. The outline starts at the top side, one corner
+radius to the right of its upper-left corner, proceeds right, then clockwise
+in the board's Y-down coordinates around the upper-right, lower-right,
+lower-left, and upper-left corners. Each straight side and each corner arc is
+an independent stroke and therefore restarts a dash pattern. The start is thus
+not the sharp stored `start` corner unless the radius is zero.
+
+A solid `fill` remains solid when the outline style is dashed: only the border
+is patterned. A graphic hatch has no additional file members. Its line width
+is `W`; the coefficient increment in its line equation is `10W`. Therefore the
+perpendicular centreline separation of either 45° family is `10W / sqrt(2)`,
+not `10W`. A zero-width graphic produces no hatch marks. In the board
+coordinate system (`X` right, `Y` down), the hatch lines are:
+
+| Fill atom | Hatch centreline equations |
+| --- | --- |
+| `hatch` | `Y = -X + K` |
+| `reverse_hatch` | `Y = X + K` |
+| `cross_hatch` | both of the preceding families |
+
+`K` advances in `10W` steps from board-coordinate zero. The hatch phase is
+consequently board-coordinate based, not derived from the graphic's bounding
+box or local origin; a footprint graphic is transformed into that board frame,
+so the hatch does not acquire a separate footprint-local angle.
+Each hatch centreline is clipped to the unexpanded closed interior. The outline
+is rendered separately, before the hatch marks, so an implementation must not
+assume that the outline is painted over the hatch. Rectangle, circle, closed
+polygon, and full ellipse graphics support this hatch construction. Circular
+arcs, elliptical arcs, line segments, and Bézier curves do not: a hatch fill
+on one of those records produces no hatch marks and does not hatch an
+arc-and-chord region.
+
+A rounded rectangle is a rectangle for this purpose. Its hatch lines are
+clipped by the rounded outline, including its corner arcs.
+
+Gerber and ODB++ obtain hatch geometry from this same construction, including
+its `10W` coefficient increment and coordinate-origin phase. Each single-hatch
+mark is a round-ended width-`W` capsule clipped to the interior, not a
+square-ended stroke. `cross_hatch` is exported as the equivalent generated
+grid geometry. This is distinct from the backend-dependent display treatment
+of a hairline.
+
+Every closed `gr_poly` outline has an implied last-to-first closing edge; it
+is stroked and hence dashed just like the explicit edges. An `(arc ...)` point
+record is a single outline edge from its stated start through its midpoint to
+its end. It is separately stroked and restarts the pattern; the following edge
+also restarts it. For a self-crossing closed polygon, determine the filled
+interior and hatch clipping with the non-zero winding rule, not the even-odd
+rule.
+
+#### Graphic line endings
+
+`start_shape` and `end_shape` are additional physical artwork on an open
+graphic, including a graphic on a copper layer. They apply to segments,
+circular arcs, elliptical arcs, and Bézier curves; they do not alter a closed
+shape such as a rectangle, circle, polygon, or filled region. The style is one
+of `arrow`, `arrow_open`, `circle`, `square`, or `none`. Let `T` be the parent
+graphic's renderer-effective stroke width. If neither explicit `length` nor
+`width` is present, both dimensions are `5T`. If exactly one is present, it
+supplies both dimensions; if both are present, they are independent.
+
+An `arrow` is a filled isosceles triangle with its tip at the line endpoint,
+its base `length` behind the tip along the endpoint tangent, and base width
+`width`. `arrow_open` is the two unfilled sides of the same triangle. A
+`circle` is centred on the endpoint and has the specified length and width as
+its tangent-axis and normal-axis diameters: unequal values therefore make an
+ellipse. A `square` is likewise centred there, rotated with the tangent, with
+those dimensions as its tangent-axis and normal-axis extents. A closed arrow,
+circle, or square is filled. An optional ending `stroke` adds its solid outline
+to a closed ending, or supplies the stroke for an open arrow; without it, a
+closed ending has no outline and an open arrow uses the parent stroke width.
+
+The main line is shortened at a closed-arrow tip by its length, and at a
+circle or square by half its length. When an explicit ending stroke is present,
+subtract half that stroke width from this shortening, never going below zero.
+An open arrow does not shorten the line. For an arc or Bézier this is a
+centreline distance along the curve. Circular and elliptical-arc endings use
+the tangent at the original endpoint; Bézier endings are oriented from the
+shortened visible curve. This shortening applies before the dashed line is
+constructed. The ending is then emitted independently as continuous,
+non-dashed artwork: an arrow, circle, or square consequently adds copper in
+Gerber output; an open arrow adds its two stroke segments. `none` adds
+nothing. If the two shortening depths consume the whole body, the body is not
+drawn but the endings are still drawn at their source endpoints.
+
+A zero-length segment still has usable source endpoints: both endings are
+drawn at that one point with the default zero-degree tangent. A Bézier uses its
+endpoint-control direction, then its flattened endpoint segment, as fallbacks
+for a degenerate tangent; if it has no usable flattened endpoint pair at all,
+it receives no ending.
+
+For canvas display, a zero stored parent width uses the canvas outline width as
+`T`. In physical plotting, including Gerber and ODB++, the stored zero remains
+zero: omitted ending dimensions consequently produce a zero-size ending, while
+explicit ending dimensions still apply. This is a display-versus-fabrication
+difference, not a file-level default.
+
+The canvas draws an explicit ending outline according to its graphics backend;
+there is no file-level rule requiring round joins at an ending's polygon
+corners. Gerber exports a closed ending as its filled polygon, but does not
+separately emit the optional outline in that filled-polygon path. It exports an
+open arrow as an ordinary round-aperture stroke. The current ODB++ board
+exporter does not emit line endings at all. Therefore a clean-room copper
+generator must not add a universal round-corner outline to closed endings or
+assume they are portable ODB++ copper.
+
 ### Text and effects
 
 `effects` contains one `font` list and optional `justify` and hyperlink lists. `font` contains `size` followed by height and width in millimetres, and may contain `face` followed by a quoted face name, `line_spacing`, `thickness`, `bold`, `italic`, and `color` (red, green, blue, alpha). `justify` contains zero or more of `left` or `right`, `top` or `bottom`, and `mirror`; omitting an axis means centered on that axis. `hide` is not an `effects` member: it is a sibling of `at`, `layer`, and `effects` in a footprint field or text record.
 
 An `fp_text` record begins with role atom `reference`, `value`, or `user`, then its quoted text, followed by members including `at`, `layer`, `effects`, `uuid`, optional `hide`, `locked`, and `unlocked`. `unlocked` controls the footprint text's keep-upright behavior; it is not the inverse of object lock.
+
+For plain copper-layer text with `knockout yes`, KiCad does not use a
+zero-margin text bounding box. It constructs the actual glyph outlines,
+temporarily unrotates them into the text's local frame, takes their axis-aligned
+bounding rectangle, and expands it by
+`max(round(EFFECTIVE-PEN-WIDTH / 2), round(TEXT-HEIGHT / 9))` on all sides.
+It then rotates that square-cornered rectangle back and subtracts the glyph
+outlines. `round` is to the nearest internal unit, one nanometre (1e-6 mm).
+The resulting surrounding-and-cut-out artwork is the knockout geometry.
+The local frame uses the text's actual draw rotation: it includes footprint
+orientation and any keep-upright 180° adjustment. Mirroring affects the glyph
+outlines before their local bounding rectangle is measured.
+
+This glyph-margin rule applies to plain text only. A knocked-out text box, and
+therefore a knocked-out table cell, uses its own shaped box and border geometry
+as the surrounding boundary and subtracts the glyph outlines from it; it adds
+no plain-text glyph margin. A barcode uses its separately documented barcode
+margin and minimum-margin rule, not this text rule.
 
 ### Footprints and pads
 
@@ -1061,6 +1362,22 @@ The anchor uses that layer's stored pad size: `rect` is the rotated `WIDTH` by
 hit-test region are the union of this anchor and the non-proxy custom
 primitives, after their local geometry is rotated and translated with the pad.
 Thus a circular anchor must not be hit-tested as the rectangular size box.
+
+Custom-pad primitives use graphic *syntax*, but not graphic rendering
+semantics. They are input geometry for the copper region. A filled primitive
+adds its interior to that region; `hatch`, `reverse_hatch`, and `cross_hatch`
+are all treated as a solid filled interior, rather than as visible hatch marks.
+An unfilled primitive contributes its continuous stroked outline, at its
+stored width. Its graphic dash style is not a copper dash pattern: `dash`,
+`dot`, `dash_dot`, and `dash_dot_dot` all contribute the same continuous
+outline. Consequently an implementation constructing pad copper or doing a
+pad hit test must not apply the graphic dash ratios or the graphic hatch rules
+in this section. A primitive may nevertheless carry `start_shape` or
+`end_shape`; those ending forms are parsed and their non-proxy ending geometry
+is unioned into the pad copper. The anchor and all non-proxy primitive regions
+are then unioned; proxy primitives are annotations only and contribute no
+copper.
+
 For a simple pad the options apply to its front-copper custom shape; in a
 custom padstack, each custom copper-layer record has its own `options` and
 anchor. `clearance` chooses whether zone clearance is derived from the exact

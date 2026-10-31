@@ -5,6 +5,7 @@
 #include <cmath>
 #include <functional>
 #include <map>
+#include <numbers>
 #include <optional>
 #include <set>
 #include <string>
@@ -356,7 +357,13 @@ namespace kicad::detail::pcb {
                     }
                     break;
                 case GraphicKind::Circle:
-                    g.shape = geo::Circle2d{*center, (*end - *center).magnitude()};
+                {
+                    // Placed at its centre and turned toward its end, so that
+                    // the end is where its outline starts, on the local x axis.
+                    const Vector2d toEnd = *end - *center;
+                    g.setPosition(geo::RigidTransform(*center, geo::Angled::degrees(std::atan2(toEnd.y(), toEnd.x()) * 180.0 / std::numbers::pi)));
+                    g.shape = geo::Circle2d{{}, toEnd.magnitude()};
+                }
                     break;
                 case GraphicKind::Arc: {
                     const auto arc = detail::arcThrough(*start, *mid, *end);
@@ -3352,6 +3359,42 @@ namespace kicad::detail::pcb {
             return t;
         }
 
+        /// The `pts` lists of a zone's cached fill.
+        std::vector<List*> zoneFills(List& zone) {
+            std::vector<List*> out;
+            for (auto& z : zone.args) {
+                if (!z.isList() || z.list().head != "filled_polygon") {
+                    continue;
+                }
+                List& polygon = kicad::get<List>(z.value);
+                if (const auto pi = childIndex(polygon, "pts")) {
+                    out.push_back(&kicad::get<List>(polygon.args[*pi].value));
+                }
+            }
+            return out;
+        }
+
+        /// Maps the points of `outlines` by `matrix`.  False when a point
+        /// cannot be read.
+        bool mapOutlines(Ctx& c, const std::vector<List*>& outlines, const Matrix3x3d& matrix, const std::string& path) {
+            std::vector<List*> points;
+            for (List* outline : outlines) {
+                for (auto& e : outline->args) {
+                    if (const auto record = outlinePoints(e)) {
+                        points.insert(points.end(), record->begin(), record->end());
+                    }
+                }
+            }
+            for (List* xy : points) {
+                const auto p = point(c, *xy, path + "/" + xy->head);
+                if (!p) {
+                    return false;
+                }
+                *xy = pointList(xy->head, transformPoint(matrix, *p), xy->position);
+            }
+            return true;
+        }
+
         /// How a footprint's placement was read.
         struct Placed {
             /// Children that cannot be mapped (text boxes, whose legacy frame is
@@ -3461,9 +3504,17 @@ namespace kicad::detail::pcb {
             }
             if (c.version >= board::versions::footprintTransform) {
                 // Children are already in the footprint frame: an `at` only spells
-                // the same placement.
+                // the same placement.  Zones' cached fills alone are in board
+                // coordinates, and are mapped into the footprint frame.
                 if (ai) {
                     f.args[*ai] = Node(transformList(t->position, t->angle, f.args[*ai].position()));
+                }
+                const Matrix3x3d toFootprintFrame = t->inverseMatrix();
+                for (auto& child : f.args) {
+                    if (child.isList() && child.list().head == "zone" &&
+                        !mapOutlines(c, zoneFills(kicad::get<List>(child.value)), toFootprintFrame, path + "/zone")) {
+                        return;
+                    }
                 }
                 return;
             }

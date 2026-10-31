@@ -6,10 +6,13 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <numbers>
 #include <optional>
 #include <span>
@@ -26,7 +29,9 @@
 #include "Detail/FramedText.hpp"
 #include "Detail/Pads.hpp"
 #include "Detail/QrCode.hpp"
+#include "Detail/SExpression.hpp"
 #include "Detail/Shapes.hpp"
+#include "Detail/Unrecognized.hpp"
 #include "KiCad/Board.hpp"
 #include "KiCad/Board/BarcodeItem.hpp"
 #include "KiCad/Board/DimensionItem.hpp"
@@ -57,6 +62,7 @@
 #include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Indirect.hpp"
 #include "KiCad/Nets.hpp"
+#include "KiCad/Project.hpp"
 
 namespace kicad {
 
@@ -73,15 +79,116 @@ namespace kicad {
             { item.net } -> std::convertible_to<const std::optional<NetName>&>;
         };
 
+        /// `(dashed_line_dash_ratio R)` and `(dashed_line_gap_ratio R)` of
+        /// the board's plot settings, which shape its dashed strokes.
+        struct DashRatios {
+            double dash = 12.0;
+            double gap = 3.0;
+        };
+
+        /// The dash ratios of `setup`'s `pcbplotparams`, each defaulted where
+        /// it is absent or not a number.
+        DashRatios dashRatios(const std::optional<board::Setup>& setup) {
+            DashRatios out;
+            if (!setup) {
+                return out;
+            }
+            for (const auto& kept : setup->extra) {
+                const auto& node = detail::nodeOf(kept);
+                if (!node.isList() || node.list().head != "pcbplotparams") {
+                    continue;
+                }
+                for (const auto& n : node.list().args) {
+                    if (!n.isList() || n.list().args.size() != 1 || !n.list().args[0].isAtom()) {
+                        continue;
+                    }
+                    const std::string& text = n.list().args[0].atom().value;
+                    if (!sexpr::isNumber(text)) {
+                        continue;
+                    }
+                    if (n.list().head == "dashed_line_dash_ratio") {
+                        out.dash = std::strtod(text.c_str(), nullptr);
+                    } else if (n.list().head == "dashed_line_gap_ratio") {
+                        out.gap = std::strtod(text.c_str(), nullptr);
+                    }
+                }
+            }
+            return out;
+        }
+
+        /// The settings graphics are drawn by: the board's dash ratios, and
+        /// how far a flattened curve may stray from the true one (the
+        /// project's `rules.max_error`).
+        struct GraphicSettings {
+            DashRatios dashRatios;
+            double maxError = 0.005;
+        };
+
+        /// `rules.max_error` of the project `environment` names, within its
+        /// accepted range of 0.001 to 1; 0.005 without a project or the
+        /// setting.  Projects read are kept by path and modification time.
+        double maxError(const Environment& environment) {
+            constexpr double fallback = 0.005;
+            if (!environment.projectPath) {
+                return fallback;
+            }
+            std::error_code ec;
+            const auto modified = std::filesystem::last_write_time(*environment.projectPath, ec);
+            if (ec) {
+                return fallback;
+            }
+            static std::mutex mutex;
+            static std::map<std::filesystem::path, std::pair<std::filesystem::file_time_type, double>> read;
+            const std::scoped_lock lock(mutex);
+            if (const auto found = read.find(*environment.projectPath); found != read.end() && found->second.first == modified) {
+                return found->second.second;
+            }
+            double value = fallback;
+            if (const auto project = Project::read(*environment.projectPath)) {
+                const auto& board = project->boardSettings();
+                if (board && board->designSettings && board->designSettings->rules && board->designSettings->rules->maxError) {
+                    value = std::clamp(*board->designSettings->rules->maxError, 0.001, 1.0);
+                }
+            }
+            read[*environment.projectPath] = {modified, value};
+            return value;
+        }
+
         /// The copper layer copper is asked for, and the board's copper layers
-        /// in stack order.
+        /// in stack order.  `frame` places the item asked about on the board
+        /// (a footprint's placement for its items), and `widthScale` scales
+        /// its graphics' stroke widths (a footprint's mean scale).
         struct CopperLayer {
             const std::string& name;
             const std::vector<std::string>& stack;
             const Environment& environment;
+            GraphicSettings graphics;
+            Matrix3x3d frame = Matrix3x3d::identity();
+            double widthScale = 1.0;
+            /// The placement of the footprint the item is in, if any.
+            std::optional<geo::SimilarityTransform> footprint;
+
+            /// Whether the item is in a footprint scaled other than evenly by 1.
+            [[nodiscard]] bool scaled() const { return footprint && footprint->scale != Vector2d{1.0, 1.0}; }
 
             [[nodiscard]] bool outer() const { return name == stack.front() || name == stack.back(); }
         };
+
+        /// `layer` for the items of `footprint`, a scale of it that is not
+        /// finite and positive standing as 1.
+        CopperLayer inFootprint(const CopperLayer& layer, const board::FootprintInstanceItem& footprint) {
+            geo::SimilarityTransform placement = footprint.transform();
+            for (double* scale : {&placement.scale.x(), &placement.scale.y()}) {
+                if (!std::isfinite(*scale) || !(*scale > 0.0)) {
+                    *scale = 1.0;
+                }
+            }
+            CopperLayer out = layer;
+            out.frame = placement.matrix();
+            out.widthScale = (placement.scale.x() + placement.scale.y()) / 2.0;
+            out.footprint = placement;
+            return out;
+        }
 
         /// The names of the copper layers, in stack order.
         std::vector<std::string> copperLayers(const std::vector<board::LayerDefinition>& layers) {
@@ -195,30 +302,576 @@ namespace kicad {
             return grownRegion(BRep2d{{std::move(loop)}}, width);
         }
 
-        /// A graphic's copper in its own frame.
-        BRep2d graphicCopper(const board::ShapeItem& graphic) {
-            const double width = strokeWidth(graphic.stroke);
-            // Hatched fills are taken as solid.
-            const bool filled = graphic.fill && graphic.fill->type && *graphic.fill->type != board::FillType::None;
+        /// One step of a dashed stroke's pattern: a length along the
+        /// centreline, and whether the stroke draws it.
+        struct DashStep {
+            double length;
+            bool drawn;
+        };
+
+        /// The steps of `style`'s pattern for a stroke `width` wide, with the
+        /// board's dash and gap ratios; none for a solid stroke.
+        std::vector<DashStep> dashPattern(const std::optional<Stroke>& stroke, double width, const DashRatios& ratios) {
+            const StrokeType style = stroke && stroke->type ? *stroke->type : StrokeType::Solid;
+            const DashStep dash{std::max(ratios.dash - 1.0, 1.0) * width, true};
+            const DashStep dot{0.2 * width, true};
+            const DashStep gap{std::max(ratios.gap + 1.0, 1.0) * width, false};
+            switch (style) {
+                case StrokeType::Dash:
+                    return {dash, gap};
+                case StrokeType::Dot:
+                    return {dot, gap};
+                case StrokeType::DashDot:
+                    return {dash, gap, dot, gap};
+                case StrokeType::DashDotDot:
+                    return {dash, gap, dot, gap, dot, gap};
+                case StrokeType::Solid:
+                case StrokeType::Default:
+                    break;
+            }
+            return {};
+        }
+
+        /// The Bézier `curve` follows from `t0` to `t1`.
+        geo::Bezier2d bezierPiece(const geo::Bezier2d& curve, double t0, double t1) {
+            // Splits at `t`, keeping the part before it.
+            const auto before = [](const geo::Bezier2d& c, double t) {
+                const Point2d a = c.start + (c.control1 - c.start) * t;
+                const Point2d b = c.control1 + (c.control2 - c.control1) * t;
+                const Point2d d = c.control2 + (c.end - c.control2) * t;
+                const Point2d ab = a + (b - a) * t;
+                const Point2d bd = b + (d - b) * t;
+                return geo::Bezier2d{c.start, a, ab, ab + (bd - ab) * t};
+            };
+            const geo::Bezier2d head = before(curve, t1);
+            const geo::Bezier2d reversed{head.end, head.control2, head.control1, head.start};
+            const geo::Bezier2d tail = before(reversed, t1 > 0.0 ? 1.0 - t0 / t1 : 1.0);
+            return {tail.end, tail.control2, tail.control1, tail.start};
+        }
+
+        /// An edge measured along its length, so that the part of it between
+        /// two distances along it can be taken.  An elliptical arc is measured
+        /// over 1,024 even steps of its parameter; a Bézier by flattening it
+        /// into chords, halving each until its control points lie within
+        /// `flatness` of the chord.
+        class MeasuredEdge {
+        public:
+            MeasuredEdge(const BRep2d::Edge& edge, double flatness) : _edge(edge), _flatness(flatness) {
+                if (const auto* curve = kicad::getIf<geo::Bezier2d>(&edge)) {
+                    _parameters.push_back(0.0);
+                    _lengths.push_back(0.0);
+                    flatten(*curve, 0.0, 1.0, 0);
+                } else if (kicad::holdsAlternative<geo::EllipseArc2d>(edge)) {
+                    constexpr std::size_t steps = 1024;
+                    _parameters.push_back(0.0);
+                    _lengths.push_back(0.0);
+                    Point2d last = pointAt(0.0);
+                    for (std::size_t i = 1; i <= steps; ++i) {
+                        const double s = static_cast<double>(i) / steps;
+                        const Point2d next = pointAt(s);
+                        _parameters.push_back(s);
+                        _lengths.push_back(_lengths.back() + (next - last).magnitude());
+                        last = next;
+                    }
+                }
+            }
+
+            [[nodiscard]] double length() const {
+                if (!_lengths.empty()) {
+                    return _lengths.back();
+                }
+                if (const auto* line = kicad::getIf<geo::Line2d>(&_edge)) {
+                    return line->length();
+                }
+                return kicad::get<geo::Arc2d>(_edge).length();
+            }
+
+            /// The part of the edge from `from` to `to` along it.
+            [[nodiscard]] BRep2d::Edge between(double from, double to) const {
+                const double s0 = parameterAt(from);
+                const double s1 = parameterAt(to);
+                return kicad::visit(
+                    [&](const auto& e) -> BRep2d::Edge {
+                        using E = std::decay_t<decltype(e)>;
+                        if constexpr (std::is_same_v<E, geo::Line2d>) {
+                            return geo::Line2d{e.start + e.direction() * s0, e.start + e.direction() * s1};
+                        } else if constexpr (std::is_same_v<E, geo::Bezier2d>) {
+                            return bezierPiece(e, s0, s1);
+                        } else {
+                            E piece = e;
+                            piece.start = e.start + e.sweep * s0;
+                            piece.sweep = e.sweep * (s1 - s0);
+                            return piece;
+                        }
+                    },
+                    _edge);
+            }
+
+        private:
+            /// The point at parameter `s`, from 0 at the start to 1 at the end.
+            [[nodiscard]] Point2d pointAt(double s) const {
+                if (const auto* curve = kicad::getIf<geo::Bezier2d>(&_edge)) {
+                    return curve->pointAt(s);
+                }
+                const auto& arc = kicad::get<geo::EllipseArc2d>(_edge);
+                return arc.pointAt(arc.start + arc.sweep * s);
+            }
+
+            /// The parameter `distance` along the edge.
+            [[nodiscard]] double parameterAt(double distance) const {
+                const double total = length();
+                if (!(total > 0.0)) {
+                    return 0.0;
+                }
+                if (_lengths.empty()) {
+                    return std::clamp(distance / total, 0.0, 1.0);
+                }
+                const auto upper = std::ranges::upper_bound(_lengths, distance);
+                if (upper == _lengths.begin()) {
+                    return 0.0;
+                }
+                if (upper == _lengths.end()) {
+                    return 1.0;
+                }
+                const auto i = static_cast<std::size_t>(upper - _lengths.begin());
+                const double span = _lengths[i] - _lengths[i - 1];
+                const double within = span > 0.0 ? (distance - _lengths[i - 1]) / span : 0.0;
+                return _parameters[i - 1] + (_parameters[i] - _parameters[i - 1]) * within;
+            }
+
+            /// Adds the chords of `piece`, the part of the curve from `t0` to
+            /// `t1`, halving it until it is flat or `depth` runs out.
+            void flatten(const geo::Bezier2d& piece, double t0, double t1, int depth) {
+                const Vector2d chord = piece.end - piece.start;
+                const double length = chord.magnitude();
+                const auto off = [&](const Point2d& p) {
+                    const Vector2d v = p - piece.start;
+                    return length > 0.0 ? std::abs(v.x() * chord.y() - v.y() * chord.x()) / length : v.magnitude();
+                };
+                if (depth >= 24 || std::max(off(piece.control1), off(piece.control2)) <= _flatness) {
+                    _parameters.push_back(t1);
+                    _lengths.push_back(_lengths.back() + length);
+                    return;
+                }
+                const double mid = (t0 + t1) / 2.0;
+                flatten(bezierPiece(piece, 0.0, 0.5), t0, mid, depth + 1);
+                flatten(bezierPiece(piece, 0.5, 1.0), mid, t1, depth + 1);
+            }
+
+            BRep2d::Edge _edge;
+            double _flatness;
+            /// Parameters along a curve, and the distance along it to each.
+            std::vector<double> _parameters;
+            std::vector<double> _lengths;
+        };
+
+        /// The marks `pattern` draws along `edge`, starting at its start, each
+        /// stroked `width` wide with round ends.
+        void addDashes(const BRep2d::Edge& edge, const std::vector<DashStep>& pattern, double width, double flatness, std::vector<BRep2d>& out) {
+            const MeasuredEdge measured(edge, flatness);
+            const double length = measured.length();
+            double at = 0.0;
+            for (std::size_t i = 0; at < length; i = (i + 1) % pattern.size()) {
+                const DashStep& step = pattern[i];
+                if (step.drawn) {
+                    out.push_back(BRep2d::stroke(measured.between(at, std::min(at + step.length, length)), width));
+                }
+                at += step.length;
+            }
+        }
+
+        /// The copper of a graphic's outline, drawn `width` wide along
+        /// `edges`, solid or with `pattern` restarting on each edge.
+        BRep2d outlineCopper(const BRep2d& edges, const std::vector<DashStep>& pattern, double width, double flatness) {
+            if (pattern.empty() || !(width > 0.0)) {
+                return edges.stroked(width);
+            }
+            std::vector<BRep2d> marks;
+            for (const auto& loop : edges.loops) {
+                for (const auto& edge : loop.edges) {
+                    addDashes(edge, pattern, width, flatness, marks);
+                }
+            }
+            return joined(std::move(marks));
+        }
+
+        /// Where `edge` crosses the line `normal` · p = `value`: the distance
+        /// along `along` of each crossing, and +1 or -1 as the edge crosses
+        /// toward +`normal` or away.  An edge counts a crossing at its start
+        /// but not at its end, so that one at a corner counts once.
+        void addCrossings(const BRep2d::Edge& edge, const Vector2d& normal, double value, const Vector2d& along,
+                          std::vector<std::pair<double, int>>& out) {
+            const auto dot = [](const Vector2d& u, const Vector2d& v) { return u.x() * v.x() + u.y() * v.y(); };
+            const auto add = [&](const Point2d& point, double rate) {
+                if (rate != 0.0) {
+                    out.emplace_back(dot(point, along), rate > 0.0 ? 1 : -1);
+                }
+            };
+            kicad::visit(
+                [&](const auto& e) {
+                    using E = std::decay_t<decltype(e)>;
+                    if constexpr (std::is_same_v<E, geo::Line2d>) {
+                        const double from = dot(e.start, normal) - value;
+                        const double to = dot(e.end, normal) - value;
+                        if ((from <= 0.0 && to > 0.0) || (from >= 0.0 && to < 0.0)) {
+                            add(e.start + e.direction() * (from / (from - to)), to - from);
+                        }
+                    } else if constexpr (std::is_same_v<E, geo::Bezier2d>) {
+                        // Sign changes over even steps, each narrowed by halving.
+                        constexpr int steps = 64;
+                        const auto f = [&](double t) { return dot(e.pointAt(t), normal) - value; };
+                        double t0 = 0.0;
+                        double f0 = f(0.0);
+                        for (int i = 1; i <= steps; ++i) {
+                            const double t1 = static_cast<double>(i) / steps;
+                            const double f1 = f(t1);
+                            if ((f0 <= 0.0 && f1 > 0.0) || (f0 >= 0.0 && f1 < 0.0)) {
+                                double low = t0;
+                                double high = t1;
+                                for (int j = 0; j < 50; ++j) {
+                                    const double mid = (low + high) / 2.0;
+                                    ((f(mid) <= 0.0) == (f0 <= 0.0) ? low : high) = mid;
+                                }
+                                add(e.pointAt((low + high) / 2.0), f1 - f0);
+                            }
+                            t0 = t1;
+                            f0 = f1;
+                        }
+                    } else {
+                        // Arcs, circular or elliptical: centre + u cos θ + v sin θ.
+                        const geo::EllipseArc2d arc = [&] {
+                            if constexpr (std::is_same_v<E, geo::Arc2d>) {
+                                return e.ellipseArc();
+                            } else {
+                                return e;
+                            }
+                        }();
+                        const Vector2d u = arc.pointAt(geo::Angled::degrees(0.0)) - arc.center;
+                        const Vector2d v = arc.pointAt(geo::Angled::degrees(90.0)) - arc.center;
+                        const double p = dot(u, normal);
+                        const double q = dot(v, normal);
+                        const double r = std::hypot(p, q);
+                        const double c = value - dot(arc.center, normal);
+                        if (!(r > 0.0) || std::abs(c) > r) {
+                            return;
+                        }
+                        constexpr double turn = 2.0 * std::numbers::pi;
+                        const double sweep = arc.sweep.radians();
+                        const double phase = std::atan2(q, p);
+                        const double offset = std::acos(std::clamp(c / r, -1.0, 1.0));
+                        for (const double theta : {phase + offset, phase - offset}) {
+                            // How far round from the start, in the sweep's direction.
+                            double from = std::fmod((theta - arc.start.radians()) * (sweep < 0.0 ? -1.0 : 1.0), turn);
+                            if (from < 0.0) {
+                                from += turn;
+                            }
+                            if (from < std::abs(sweep)) {
+                                const double at = arc.start.radians() + (sweep < 0.0 ? -from : from);
+                                // The rate of change of normal · p along the sweep.
+                                add(arc.pointAt(geo::Angled::radians(at)), (q * std::cos(at) - p * std::sin(at)) * sweep);
+                            }
+                        }
+                    }
+                },
+                edge);
+        }
+
+        /// The hatch marks of `fill` in `onBoard`, an interior in board
+        /// coordinates.  The marks' centrelines are lines of slope -1
+        /// (`hatch`), +1 (`reverse_hatch`) or both (`cross_hatch`) in board
+        /// coordinates, ten widths apart with one through the board origin,
+        /// cut to the parts within the interior by the non-zero winding rule.
+        /// Each part is drawn `width` wide with round ends.
+        BRep2d hatchCopper(const BRep2d& onBoard, board::FillType fill, double width) {
+            if (!(width > 0.0) || onBoard.loops.empty()) {
+                return {};
+            }
+            const Box2d box = onBoard.boundingBox();
+            const double spacing = 10.0 * width;
+            // The marks along the lines a * x + b * y = K.
+            const auto family = [&](double a, double b) {
+                const Vector2d normal{a, b};
+                const Vector2d along = Vector2d{-b, a} / std::numbers::sqrt2;
+                double low = std::numeric_limits<double>::infinity();
+                double high = -low;
+                for (const Point2d& corner : {box.min(), box.max(), Point2d{box.min().x(), box.max().y()}, Point2d{box.max().x(), box.min().y()}}) {
+                    const double value = a * corner.x() + b * corner.y();
+                    low = std::min(low, value);
+                    high = std::max(high, value);
+                }
+                std::vector<BRep2d> marks;
+                for (double k = std::ceil(low / spacing); k * spacing <= high; k += 1.0) {
+                    const double value = k * spacing;
+                    std::vector<std::pair<double, int>> crossings;
+                    for (const auto& loop : onBoard.loops) {
+                        for (const auto& edge : loop.edges) {
+                            addCrossings(edge, normal, value, along, crossings);
+                        }
+                    }
+                    std::ranges::sort(crossings);
+                    // The point of the line nearest the origin.
+                    const Point2d base = normal * (value / 2.0);
+                    int winding = 0;
+                    for (std::size_t i = 0; i + 1 < crossings.size(); ++i) {
+                        winding += crossings[i].second;
+                        if (winding != 0 && crossings[i + 1].first > crossings[i].first) {
+                            marks.push_back(BRep2d::stroke(geo::Line2d{base + along * crossings[i].first, base + along * crossings[i + 1].first}, width));
+                        }
+                    }
+                }
+                return joined(std::move(marks));
+            };
+            BRep2d marks;
+            switch (fill) {
+                case board::FillType::Hatch:
+                    marks = family(1.0, 1.0);
+                    break;
+                case board::FillType::ReverseHatch:
+                    marks = family(-1.0, 1.0);
+                    break;
+                case board::FillType::CrossHatch:
+                    marks = family(1.0, 1.0).united(family(-1.0, 1.0));
+                    break;
+                case board::FillType::Solid:
+                case board::FillType::None:
+                    break;
+            }
+            return marks;
+        }
+
+        /// The direction `edge` runs in at its start (`atEnd` false) or end.
+        Vector2d tangent(const BRep2d::Edge& edge, bool atEnd) {
+            const auto unit = [](const Vector2d& v) {
+                const double length = v.magnitude();
+                return length > 0.0 ? v / length : Vector2d{};
+            };
+            return kicad::visit(
+                [&](const auto& e) -> Vector2d {
+                    using E = std::decay_t<decltype(e)>;
+                    if constexpr (std::is_same_v<E, geo::Line2d>) {
+                        return unit(e.direction());
+                    } else if constexpr (std::is_same_v<E, geo::Bezier2d>) {
+                        // The first control point apart from the end gives
+                        // the direction.
+                        const Point2d points[] = {e.start, e.control1, e.control2, e.end};
+                        for (std::size_t i = 1; i < 4; ++i) {
+                            const Vector2d v = atEnd ? points[3] - points[3 - i] : points[i] - points[0];
+                            if (v.magnitude() > joinTolerance) {
+                                return unit(v);
+                            }
+                        }
+                        return {};
+                    } else {
+                        const geo::EllipseArc2d arc = [&] {
+                            if constexpr (std::is_same_v<E, geo::Arc2d>) {
+                                return e.ellipseArc();
+                            } else {
+                                return e;
+                            }
+                        }();
+                        const Vector2d u = arc.pointAt(geo::Angled::degrees(0.0)) - arc.center;
+                        const Vector2d v = arc.pointAt(geo::Angled::degrees(90.0)) - arc.center;
+                        const double theta = (atEnd ? arc.end() : arc.start).radians();
+                        const double turning = arc.sweep.radians() < 0.0 ? -1.0 : 1.0;
+                        return unit((v * std::cos(theta) - u * std::sin(theta)) * turning);
+                    }
+                },
+                edge);
+        }
+
+        /// A line ending's size along and across the line: its length and
+        /// width, either standing for both when the other is absent, or five
+        /// times the line's `width` when both are.
+        Vector2d endingSize(const LineEnding& ending, double width) {
+            if (ending.length && ending.width) {
+                return {*ending.length, *ending.width};
+            }
+            const double both = ending.length ? *ending.length : ending.width ? *ending.width : 5.0 * width;
+            return {both, both};
+        }
+
+        /// How far `ending` cuts back the line it ends.
+        double endingCut(const std::optional<LineEnding>& ending, double width) {
+            if (!ending) {
+                return 0.0;
+            }
+            const double length = endingSize(*ending, width).x();
+            double cut = 0.0;
+            switch (ending->style) {
+                case LineEndingStyle::Arrow:
+                    cut = length;
+                    break;
+                case LineEndingStyle::Circle:
+                case LineEndingStyle::Square:
+                    cut = length / 2.0;
+                    break;
+                case LineEndingStyle::ArrowOpen:
+                case LineEndingStyle::None:
+                    return 0.0;
+            }
+            if (ending->stroke) {
+                cut -= strokeWidth(ending->stroke) / 2.0;
+            }
+            return std::max(cut, 0.0);
+        }
+
+        /// The copper of `ending` at `tip`, the line arriving there along
+        /// `direction`, for a line `width` wide.  Closed endings are filled,
+        /// with no outline (as Gerber output draws them; an ending's own
+        /// stroke only shortens the line); an open arrow is its two sides,
+        /// at its own stroke or the line's width.
+        BRep2d endingCopper(const LineEnding& ending, const Point2d& tip, const Vector2d& direction, double width) {
+            const Vector2d size = endingSize(ending, width);
+            const Vector2d across{-direction.y(), direction.x()};
+            if (!(size.x() > 0.0) || !(size.y() > 0.0) || direction.magnitude() == 0.0) {
+                return {};
+            }
+            const Point2d base = tip - direction * size.x();
+            const Point2d left = base + across * (size.y() / 2.0);
+            const Point2d right = base - across * (size.y() / 2.0);
+            BRep2d filled;
+            switch (ending.style) {
+                case LineEndingStyle::Arrow:
+                    filled = polygon({tip, left, right}).simplified();
+                    break;
+                case LineEndingStyle::ArrowOpen: {
+                    const double sides = ending.stroke ? strokeWidth(ending.stroke) : width;
+                    return joined({BRep2d::stroke(geo::Line2d{tip, left}, sides), BRep2d::stroke(geo::Line2d{tip, right}, sides)});
+                }
+                case LineEndingStyle::Circle:
+                    filled = geo::Ellipse2d{tip, size / 2.0, geo::Angled::radians(std::atan2(direction.y(), direction.x()))}.brep();
+                    break;
+                case LineEndingStyle::Square: {
+                    const Vector2d along = direction * (size.x() / 2.0);
+                    const Vector2d side = across * (size.y() / 2.0);
+                    filled = polygon({tip - along - side, tip + along - side, tip + along + side, tip - along + side}).simplified();
+                    break;
+                }
+                case LineEndingStyle::None:
+                    return {};
+            }
+            return filled;
+        }
+
+        /// The copper of an open graphic's `edge`: its stroke, solid or with
+        /// `pattern`, cut back for its line endings, with the endings'
+        /// copper.  An arc's endings face along it at its ends; a Bézier's
+        /// along what is left of it.
+        BRep2d openCopper(const board::ShapeItem& graphic, const BRep2d::Edge& edge, const std::vector<DashStep>& pattern, double width, double flatness) {
+            const bool dashed = !pattern.empty() && width > 0.0;
+            const auto stroke = [&](const BRep2d::Edge& e) {
+                return dashed ? outlineCopper(BRep2d{{{{e}}}}, pattern, width, flatness) : BRep2d::stroke(e, width);
+            };
+            const bool ends = (graphic.startShape && graphic.startShape->style != LineEndingStyle::None) ||
+                              (graphic.endShape && graphic.endShape->style != LineEndingStyle::None);
+            if (!ends) {
+                return stroke(edge);
+            }
+            const MeasuredEdge measured(edge, flatness);
+            const double length = measured.length();
+            const double from = endingCut(graphic.startShape, width);
+            const double to = length - endingCut(graphic.endShape, width);
+            std::vector<BRep2d> parts;
+            std::optional<BRep2d::Edge> body;
+            if (to > from) {
+                body = measured.between(from, to);
+                parts.push_back(stroke(*body));
+            }
+            // A Bézier faces along its visible part; others along the whole.
+            // A line of no length faces along the x axis.
+            const BRep2d::Edge& facing = body && kicad::holdsAlternative<geo::Bezier2d>(edge) ? *body : edge;
+            const auto direction = [&](bool atEnd) {
+                const Vector2d t = tangent(facing, atEnd);
+                return t.magnitude() == 0.0 && kicad::holdsAlternative<geo::Line2d>(edge) ? Vector2d{1.0, 0.0} : t;
+            };
+            if (graphic.startShape) {
+                parts.push_back(endingCopper(*graphic.startShape, BRep2d::startPoint(edge), direction(false) * -1.0, width));
+            }
+            if (graphic.endShape) {
+                parts.push_back(endingCopper(*graphic.endShape, BRep2d::endPoint(edge), direction(true), width));
+            }
+            return joined(std::move(parts));
+        }
+
+        /// A graphic's outline in its own frame, each edge running the way its
+        /// stroke's pattern does: a rectangle's from its stored start through
+        /// (end.x, start.y); a rounded rectangle's from the top side after its
+        /// upper-left corner, clockwise; a circle's from its end (the local x
+        /// axis) and an ellipse's from parametric 0°, by increasing angle; a
+        /// polygon's with its closing edge.
+        BRep2d graphicEdges(const board::GraphicShape& shape) {
             return kicad::visit(
                 [&](const auto& s) -> BRep2d {
                     using S = std::decay_t<decltype(s)>;
-                    if constexpr (std::is_same_v<S, geo::Line2d> || std::is_same_v<S, geo::Bezier2d>) {
-                        return s.strokeBrep(width);
-                    } else if constexpr (std::is_same_v<S, geo::Arc2d> || std::is_same_v<S, geo::EllipseArc2d>) {
-                        return filled ? chordRegion(s, width) : s.strokeBrep(width);
-                    } else if constexpr (std::is_same_v<S, BRep2d>) {
-                        const BRep2d outline = closedLoops(s);
-                        return filled ? grownRegion(outline, width) : outline.stroked(width);
+                    if constexpr (std::is_same_v<S, BRep2d>) {
+                        return closedLoops(s);
+                    } else if constexpr (std::is_same_v<S, Box2d>) {
+                        return polygon({s.start, {s.end.x(), s.start.y()}, s.end, {s.start.x(), s.end.y()}});
+                    } else if constexpr (std::is_same_v<S, geo::RoundBox2d> || std::is_same_v<S, geo::Circle2d> || std::is_same_v<S, geo::Ellipse2d>) {
+                        return s.brep();
                     } else {
-                        // Boxes, rounded boxes, circles and ellipses.
-                        if (!filled) {
-                            return s.strokeBrep(width);
-                        }
-                        return width > 0.0 ? s.expandedBrep(width / 2.0) : s.brep();
+                        return BRep2d{{{{s}}}};
                     }
                 },
-                graphic.shape);
+                shape);
+        }
+
+        /// A graphic's copper in its own frame, which `toBoard` places on the
+        /// board.  It is drawn on the board, `widthScale` times its stroke
+        /// width wide (to the nanometre), and brought back.
+        BRep2d graphicCopper(const board::ShapeItem& graphic, const GraphicSettings& settings, const Matrix3x3d& toBoard, double widthScale) {
+            const auto fromBoard = toBoard.inverse();
+            if (!fromBoard) {
+                return {};
+            }
+            const double width = std::round(strokeWidth(graphic.stroke) * widthScale * 1e6) / 1e6;
+            const std::vector<DashStep> pattern = dashPattern(graphic.stroke, width, settings.dashRatios);
+            const bool dashed = !pattern.empty() && width > 0.0;
+            const board::FillType fill = graphic.fill && graphic.fill->type ? *graphic.fill->type : board::FillType::None;
+            const bool hatched = fill == board::FillType::Hatch || fill == board::FillType::ReverseHatch || fill == board::FillType::CrossHatch;
+            const BRep2d edges = placed(graphicEdges(graphic.shape), toBoard);
+            if (edges.loops.empty()) {
+                return {};
+            }
+            const auto outline = [&] { return dashed ? outlineCopper(edges, pattern, width, settings.maxError) : edges.stroked(width); };
+            const bool open = kicad::holdsAlternative<geo::Line2d>(graphic.shape) || kicad::holdsAlternative<geo::Bezier2d>(graphic.shape) ||
+                              kicad::holdsAlternative<geo::Arc2d>(graphic.shape) || kicad::holdsAlternative<geo::EllipseArc2d>(graphic.shape);
+            BRep2d out;
+            if (open) {
+                const BRep2d::Edge& edge = edges.loops.front().edges.front();
+                // Lines and curves are never filled, and nothing open hatches.
+                // A filled arc encloses what its chord cuts off, and, closed,
+                // has no line endings.
+                const bool arc = !kicad::holdsAlternative<geo::Line2d>(graphic.shape) && !kicad::holdsAlternative<geo::Bezier2d>(graphic.shape);
+                if (arc && fill == board::FillType::Solid) {
+                    out = dashed ? joined({chordRegion(edge, 0.0), outline()}) : chordRegion(edge, width);
+                } else {
+                    out = openCopper(graphic, edge, pattern, width, settings.maxError);
+                }
+            } else if (fill == board::FillType::Solid) {
+                // A dashed outline leaves the fill whole.
+                out = dashed ? joined({edges.simplified(), outline()}) : grownRegion(edges, width);
+            } else if (hatched) {
+                out = joined({outline(), hatchCopper(edges.simplified(), fill, width)});
+            } else {
+                out = outline();
+            }
+            return placed(std::move(out), *fromBoard);
+        }
+
+        /// A custom pad primitive's copper in its own frame, which `toBoard`
+        /// places on the board.  Primitives are copper geometry, not
+        /// drawings: any dashed stroke is drawn whole, and any hatched fill
+        /// is solid.  A footprint's scale moves their geometry but not their
+        /// stroke widths or line endings, which are drawn on the board.
+        BRep2d primitiveCopper(board::ShapeItem graphic, const Matrix3x3d& toBoard) {
+            if (graphic.stroke) {
+                graphic.stroke->type = StrokeType::Solid;
+            }
+            if (graphic.fill && graphic.fill->type && *graphic.fill->type != board::FillType::None) {
+                graphic.fill->type = board::FillType::Solid;
+            }
+            return graphicCopper(graphic, {}, toBoard, 1.0);
         }
 
         /// The rectangle or rounded rectangle of `pad`, centred on the origin,
@@ -253,9 +906,10 @@ namespace kicad {
             return radius > 0.0 ? rounded.brep().intersected(chamfered) : chamfered;
         }
 
-        /// The copper of `pad`, in the pad's own frame (see PadItem's hit
-        /// test for how its members are read).
-        BRep2d padOutlineCopper(const detail::PadOutline& pad) {
+        /// The copper of `pad`, in the pad's own frame, which `toBoard`
+        /// places on the board (see PadItem's hit test for how its members
+        /// are read).
+        BRep2d padOutlineCopper(const detail::PadOutline& pad, const Matrix3x3d& toBoard, const Vector2d& primitiveScale = {1.0, 1.0}) {
             const Vector2d half = pad.size / 2.0;
             const bool sized = pad.size.x() > 0.0 && pad.size.y() > 0.0;
             BRep2d out;
@@ -295,7 +949,9 @@ namespace kicad {
                     }
                     for (const auto& primitive : *pad.primitives) {
                         if (const auto* graphic = kicad::getIf<board::ShapeItem>(&primitive)) {
-                            parts.push_back(placed(graphicCopper(*graphic), graphic->position().matrix()));
+                            const Matrix3x3d matrix = geo::scaleMatrix(primitiveScale) * graphic->position().matrix();
+                            const Matrix3x3d offset = geo::translationMatrix(Vector2d{pad.offset});
+                            parts.push_back(placed(primitiveCopper(*graphic, toBoard * offset * matrix), matrix));
                         }
                     }
                     out = joined(std::move(parts));
@@ -387,40 +1043,189 @@ namespace kicad {
             return geo::Circle2d{via.position().position, radius}.brep();
         }
 
+        /// Where `footprint` puts a child placed at `position`, its scale
+        /// moving the child but neither turning nor stretching it.
+        geo::RigidTransform boardPlacement(const geo::RigidTransform& position, const geo::SimilarityTransform& footprint) {
+            return {geo::transformPoint(footprint.matrix(), position.position), footprint.angle + position.angle};
+        }
+
+        /// `shape`, drawn on the board, in the frame `layer` places on it.
+        BRep2d backFromBoard(BRep2d shape, const CopperLayer& layer) {
+            const auto inverse = layer.frame.inverse();
+            return inverse ? placed(std::move(shape), *inverse) : BRep2d{};
+        }
+
+        /// Whether `pad` is a non-plated hole whose drill covers its land
+        /// `outline` on a layer, which then has no copper: a centred circle
+        /// with a round drill at least its size across, or a centred oval
+        /// with an oval drill at least its size each way.  Neither the layer
+        /// nor the drill may move the land off the hole.
+        bool drillCovers(const board::PadItem& pad, const detail::PadOutline& outline) {
+            if (pad.type != board::PadType::NonPlatedThroughHole || !pad.drill || outline.offset != Point2d{} ||
+                pad.drill->offset.value_or(Point2d{}) != Point2d{}) {
+                return false;
+            }
+            const board::Drill& drill = *pad.drill;
+            if (outline.shape == board::PadShape::Circle && !drill.oval) {
+                return drill.diameter && *drill.diameter >= outline.size.x();
+            }
+            if (outline.shape == board::PadShape::Oval && drill.oval) {
+                return drill.width && drill.height && *drill.width >= outline.size.x() && *drill.height >= outline.size.y();
+            }
+            return false;
+        }
+
         Result<BRep2d> copperOf(const board::PadItem& pad, const CopperLayer& layer) {
             if (!listsLayer(pad.layers, layer)) {
                 return BRep2d{};
             }
             const detail::PadOutline own = detail::padOutline(pad);
             const board::PadstackLayer* record = padstackRecord(pad, layer);
-            return placed(padOutlineCopper(record ? detail::layerOutline(*record, own) : own), pad.position().matrix());
+            detail::PadOutline outline = record ? detail::layerOutline(*record, own) : own;
+            if (drillCovers(pad, outline)) {
+                return BRep2d{};
+            }
+            if (!layer.scaled()) {
+                const Matrix3x3d matrix = pad.position().matrix();
+                return placed(padOutlineCopper(outline, layer.frame * matrix), matrix);
+            }
+            // A scaled footprint scales the pad in its own axes, by the
+            // footprint's scales as the pad is turned in it, and places it
+            // on the board unstretched; a circle by the mean scale.  A
+            // trapezoid's deltas keep their stored lengths.
+            const Vector2d scale = layer.footprint->scale;
+            const double turn = pad.position().angle.radians();
+            const double c = std::cos(turn) * std::cos(turn);
+            const double s = std::sin(turn) * std::sin(turn);
+            const Vector2d factors = outline.shape == board::PadShape::Circle
+                                         ? Vector2d{(scale.x() + scale.y()) / 2.0, (scale.x() + scale.y()) / 2.0}
+                                         : Vector2d{scale.x() * c + scale.y() * s, scale.x() * s + scale.y() * c};
+            // The corner radius keeps its stored length; the chamfer ratio is
+            // applied to the scaled pad.
+            const double radius = std::clamp(outline.roundrectRratio, 0.0, 0.5) * std::min(outline.size.x(), outline.size.y());
+            outline.size = Vector2d{outline.size.x() * factors.x(), outline.size.y() * factors.y()};
+            outline.offset = Point2d{outline.offset.x() * factors.x(), outline.offset.y() * factors.y()};
+            const double smaller = std::min(outline.size.x(), outline.size.y());
+            outline.roundrectRratio = smaller > 0.0 ? radius / smaller : 0.0;
+            const Matrix3x3d onBoard = boardPlacement(pad.position(), *layer.footprint).matrix();
+            return backFromBoard(placed(padOutlineCopper(outline, onBoard, factors), onBoard), layer);
         }
 
         Result<BRep2d> copperOf(const board::ShapeItem& graphic, const CopperLayer& layer) {
             if (graphic.layer() != layer.name) {
                 return BRep2d{};
             }
-            return placed(graphicCopper(graphic), graphic.position().matrix());
+            const Matrix3x3d matrix = graphic.position().matrix();
+            return placed(graphicCopper(graphic, layer.graphics, layer.frame * matrix, layer.widthScale), matrix);
+        }
+
+        /// `length` to the nearest nanometre.
+        double nanometres(double length) {
+            return std::round(length * 1e6) / 1e6;
+        }
+
+        /// `text` as a scaled footprint draws it: its glyphs `scale.x()`
+        /// times as wide and `scale.y()` times as tall, and an explicit pen
+        /// the mean of the two times as wide, to the nanometre.  Without one
+        /// (or with a zero one) its pen stays automatic, from the scaled
+        /// width.
+        kicad::Text scaledText(kicad::Text text, const Vector2d& scale) {
+            const std::optional<double> height = text.font.height ? text.font.height : text.font.width;
+            const std::optional<double> width = text.font.width ? text.font.width : text.font.height;
+            if (height) {
+                text.font.height = *height * scale.y();
+            }
+            if (width) {
+                text.font.width = *width * scale.x();
+            }
+            if (text.font.thickness && *text.font.thickness != 0.0) {
+                text.font.thickness = nanometres(*text.font.thickness * (scale.x() + scale.y()) / 2.0);
+            }
+            return text;
+        }
+
+
+        /// A text box or table cell as a scaled footprint draws it on the
+        /// board, its text scaled (see scaledText()) and its margins kept.
+        /// A rectangular one stays a rectangle: its centre is moved, its
+        /// extents in its own axes scaled by the footprint's x and y scales,
+        /// and it is turned by both angles.  A frame of points has its
+        /// points moved.
+        template <class Box>
+        Box boxOnBoard(Box box, const geo::SimilarityTransform& footprint) {
+            const Matrix3x3d matrix = footprint.matrix();
+            box.text = scaledText(box.text, footprint.scale);
+            if (box.points.empty()) {
+                const geo::RigidTransform own = box.position();
+                const Point2d start = own.position;
+                const Vector2d diagonal = geo::transformDirection(own.inverseMatrix(), box.end.value_or(start) - start);
+                const Vector2d half{diagonal.x() * footprint.scale.x() / 2.0, diagonal.y() * footprint.scale.y() / 2.0};
+                const Point2d centre = geo::transformPoint(matrix, start + geo::transformDirection(own.matrix(), diagonal / 2.0));
+                const geo::RigidTransform turned{Point2d{}, footprint.angle + own.angle};
+                const Vector2d offset = geo::transformDirection(turned.matrix(), half);
+                box.setPosition(geo::RigidTransform{centre - offset, turned.angle});
+                if (box.end) {
+                    box.end = centre + offset;
+                }
+                return box;
+            }
+            for (auto& element : box.points) {
+                if (auto* point = kicad::getIf<Point2d>(&element)) {
+                    *point = geo::transformPoint(matrix, *point);
+                } else if (auto* arc = kicad::getIf<PathArc>(&element)) {
+                    *arc = PathArc{geo::transformPoint(matrix, arc->start), geo::transformPoint(matrix, arc->mid), geo::transformPoint(matrix, arc->end)};
+                }
+            }
+            box.setPosition(boardPlacement(box.position(), footprint));
+            return box;
+        }
+
+        /// `layer` for an item already drawn on the board.
+        CopperLayer boardLayer(const CopperLayer& layer) {
+            CopperLayer out = layer;
+            out.frame = Matrix3x3d::identity();
+            out.widthScale = 1.0;
+            out.footprint.reset();
+            return out;
+        }
+
+        /// The copper of `text`'s glyphs set at `position`, with the knockout
+        /// around them when `knockout` is set, its margin from a pen `pen`
+        /// wide.
+        Result<BRep2d> textCopper(const kicad::Text& text, const geo::RigidTransform& position, bool knockout, double pen, const Environment& environment) {
+            auto glyphs = text.brep(environment.fontPaths, environment.useSystemFonts);
+            if (!glyphs) {
+                return glyphs;
+            }
+            const BRep2d letters = placed(glyphs->simplified(), position.matrix());
+            if (!knockout || letters.loops.empty()) {
+                return letters;
+            }
+            // The glyphs' box in the text's own frame, grown by the larger of
+            // half the pen and a ninth of the height, each to the nanometre.
+            const double margin = std::max(nanometres(pen / 2.0), nanometres(text.font.height.value_or(0.0) / 9.0));
+            const Box2d local = placed(letters, position.inverseMatrix()).boundingBox();
+            const Box2d grown{local.min() - Vector2d{margin, margin}, local.max() + Vector2d{margin, margin}};
+            return placed(grown.brep(), position.matrix()).subtracted(letters);
+        }
+
+        /// The copper of text placed at `position` in `layer`'s frame.  In a
+        /// scaled footprint it is set on the board by scaledText(), its pen
+        /// for a knockout's margin the scaled text's.
+        Result<BRep2d> placedTextCopper(const kicad::Text& text, const geo::RigidTransform& position, bool knockout, const CopperLayer& layer) {
+            if (!layer.scaled()) {
+                return textCopper(text, position, knockout, detail::textPen(text), layer.environment);
+            }
+            const kicad::Text scaled = scaledText(text, layer.footprint->scale);
+            return textCopper(scaled, boardPlacement(position, *layer.footprint), knockout, detail::textPen(scaled), layer.environment)
+                .transform([&](BRep2d shape) { return backFromBoard(std::move(shape), layer); });
         }
 
         Result<BRep2d> copperOf(const board::TextItem& text, const CopperLayer& layer) {
             if (text.layer() != layer.name) {
                 return BRep2d{};
             }
-            auto glyphs = text.brep(layer.environment);
-            if (!glyphs) {
-                return glyphs;
-            }
-            const BRep2d letters = glyphs->simplified();
-            if (!text.knockout) {
-                return letters;
-            }
-            const auto measured = text.text.measure(layer.environment.fontPaths, layer.environment.useSystemFonts);
-            if (!measured) {
-                return std::unexpected(measured.error());
-            }
-            const BRep2d box = placed(measured->box.brep(), text.position().matrix() * measured->matrix);
-            return letters.loops.empty() ? box : box.subtracted(letters);
+            return placedTextCopper(text.text, text.position(), text.knockout, layer);
         }
 
         /// A text box's frame in its parent's frame: its corner points, or
@@ -439,6 +1244,14 @@ namespace kicad {
         Result<BRep2d> copperOf(const board::TextBoxItem& box, const CopperLayer& layer) {
             if (box.layer() != layer.name) {
                 return BRep2d{};
+            }
+            if (layer.scaled()) {
+                // Drawn on the board, its border the mean scale times as wide.
+                board::TextBoxItem moved = boxOnBoard(box, *layer.footprint);
+                if (moved.stroke && moved.stroke->width) {
+                    moved.stroke->width = nanometres(*moved.stroke->width * layer.widthScale);
+                }
+                return copperOf(moved, boardLayer(layer)).transform([&](BRep2d shape) { return backFromBoard(std::move(shape), layer); });
             }
             auto glyphs = box.brep(layer.environment);
             if (!glyphs) {
@@ -459,9 +1272,7 @@ namespace kicad {
             if (attributes.layer != layer.name || attributes.text.hidden.value_or(false)) {
                 return BRep2d{};
             }
-            return attributes.text.brep(layer.environment.fontPaths, layer.environment.useSystemFonts).transform([&](const BRep2d& glyphs) {
-                return placed(glyphs.simplified(), position.matrix());
-            });
+            return placedTextCopper(attributes.text, position, false, layer);
         }
 
         Result<BRep2d> copperOf(const board::FootprintText& text, const CopperLayer& layer) {
@@ -622,11 +1433,9 @@ namespace kicad {
             return std::nullopt;
         }
 
-        Result<BRep2d> copperOf(const board::BarcodeItem& barcode, const CopperLayer& layer) {
-            if (barcode.layer() != layer.name) {
-                return BRep2d{};
-            }
-            const auto text = detail::barcodeText(barcode, layer.environment);
+        /// A barcode's copper, its text `textScale` times as wide and tall.
+        Result<BRep2d> barcodeCopper(const board::BarcodeItem& barcode, const Vector2d& textScale, const Environment& environment) {
+            const auto text = detail::barcodeText(barcode, environment, textScale);
             if (!text) {
                 return std::unexpected(text.error());
             }
@@ -650,6 +1459,23 @@ namespace kicad {
             }
             return placed(std::move(out), barcode.position().matrix());
         }
+
+        Result<BRep2d> copperOf(const board::BarcodeItem& barcode, const CopperLayer& layer) {
+            if (barcode.layer() != layer.name) {
+                return BRep2d{};
+            }
+            if (layer.scaled()) {
+                // A scaled footprint moves and turns the symbol but keeps its
+                // sizes; only its text is scaled, as other text is.
+                board::BarcodeItem moved = barcode;
+                moved.setPosition(boardPlacement(barcode.position(), *layer.footprint));
+                return barcodeCopper(moved, layer.footprint->scale, layer.environment).transform([&](BRep2d shape) {
+                    return backFromBoard(std::move(shape), layer);
+                });
+            }
+            return barcodeCopper(barcode, {1.0, 1.0}, layer.environment);
+        }
+
 
         // --- Tables ------------------------------------------------------------
         //
@@ -750,6 +1576,25 @@ namespace kicad {
             // The table's layer is every cell's.
             if (table.layer != layer.name || table.cells.empty()) {
                 return BRep2d{};
+            }
+            if (layer.scaled()) {
+                // Drawn on the board: its cells as text boxes are, its column
+                // widths and row heights scaled by the footprint's x and y
+                // scales in its own axes, and its border and separators as
+                // wide as they are stored.
+                board::TableItem moved = table;
+                const double across = layer.footprint->scale.x();
+                const double down = layer.footprint->scale.y();
+                for (auto& width : moved.columnWidths) {
+                    width *= across;
+                }
+                for (auto& height : moved.rowHeights) {
+                    height *= down;
+                }
+                for (auto& cell : moved.cells) {
+                    cell = boxOnBoard(cell, *layer.footprint);
+                }
+                return copperOf(moved, boardLayer(layer)).transform([&](BRep2d shape) { return backFromBoard(std::move(shape), layer); });
             }
             const std::size_t columns = static_cast<std::size_t>(std::max<std::int64_t>(table.columnCount.value_or(1), 1));
             const std::size_t rows = (table.cells.size() + columns - 1) / columns;
@@ -1158,10 +2003,32 @@ namespace kicad {
             return text;
         }
 
+        Result<BRep2d> dimensionCopper(const board::DimensionItem& dimension, const CopperLayer& layer);
+
         Result<BRep2d> copperOf(const board::DimensionItem& dimension, const CopperLayer& layer) {
             if (dimension.layer != layer.name) {
                 return BRep2d{};
             }
+            if (!layer.scaled()) {
+                return dimensionCopper(dimension, layer);
+            }
+            // A scaled footprint moves the measured points, and scales the
+            // text as other text; the dimension's own lengths are kept.
+            board::DimensionItem moved = dimension;
+            const Matrix3x3d matrix = layer.footprint->matrix();
+            for (auto& element : moved.points) {
+                if (auto* point = kicad::getIf<Point2d>(&element)) {
+                    *point = geo::transformPoint(matrix, *point);
+                }
+            }
+            if (moved.text) {
+                moved.text->text = scaledText(moved.text->text, layer.footprint->scale);
+                moved.text->setPosition(boardPlacement(moved.text->position(), *layer.footprint));
+            }
+            return dimensionCopper(moved, boardLayer(layer)).transform([&](BRep2d shape) { return backFromBoard(std::move(shape), layer); });
+        }
+
+        Result<BRep2d> dimensionCopper(const board::DimensionItem& dimension, const CopperLayer& layer) {
             std::vector<Point2d> points;
             for (const auto& element : dimension.points) {
                 if (const auto* point = kicad::getIf<Point2d>(&element)) {
@@ -1400,22 +2267,36 @@ namespace kicad {
 
         /// The drilled hole of `pad`, in its footprint's frame: a disc, or an
         /// oval slot turned with the pad, centred on the pad whatever the
-        /// drill's offset.  Backdrills do not widen it.
-        BRep2d holeOf(const board::PadItem& pad) {
+        /// drill's offset.  Backdrills do not widen it.  In a scaled
+        /// footprint the drill is scaled as the pad is: an oval in the pad's
+        /// axes, a disc by the mean scale.
+        BRep2d holeOf(const board::PadItem& pad, const CopperLayer& layer) {
             if (!pad.drill) {
                 return {};
+            }
+            Vector2d factors{1.0, 1.0};
+            geo::RigidTransform position = pad.position();
+            if (layer.scaled()) {
+                const Vector2d scale = layer.footprint->scale;
+                const double turn = pad.position().angle.radians();
+                const double c = std::cos(turn) * std::cos(turn);
+                const double s = std::sin(turn) * std::sin(turn);
+                factors = pad.drill->oval ? Vector2d{scale.x() * c + scale.y() * s, scale.x() * s + scale.y() * c}
+                                          : Vector2d{(scale.x() + scale.y()) / 2.0, (scale.x() + scale.y()) / 2.0};
+                position = boardPlacement(pad.position(), *layer.footprint);
             }
             const Point2d at{};
             BRep2d hole;
             if (pad.drill->oval) {
-                const Vector2d half{pad.drill->width.value_or(0.0) / 2.0, pad.drill->height.value_or(0.0) / 2.0};
+                const Vector2d half{pad.drill->width.value_or(0.0) * factors.x() / 2.0, pad.drill->height.value_or(0.0) * factors.y() / 2.0};
                 if (half.x() > 0.0 && half.y() > 0.0) {
                     hole = geo::RoundBox2d{Box2d{at - half, at + half}, std::min(half.x(), half.y())}.brep();
                 }
-            } else if (const double radius = pad.drill->diameter.value_or(0.0) / 2.0; radius > 0.0) {
+            } else if (const double radius = pad.drill->diameter.value_or(0.0) * factors.x() / 2.0; radius > 0.0) {
                 hole = geo::Circle2d{at, radius}.brep();
             }
-            return placed(std::move(hole), pad.position().matrix());
+            hole = placed(std::move(hole), position.matrix());
+            return layer.scaled() ? backFromBoard(std::move(hole), layer) : hole;
         }
 
         /// The box around holeOf(via), if it has a hole.
@@ -1461,7 +2342,7 @@ namespace kicad {
                 return BRep2d{};
             }
             if (conditional(pad, layer)) {
-                return holeOf(pad);
+                return holeOf(pad, layer);
             }
             return copperOf(pad, layer);
         }
@@ -1483,13 +2364,17 @@ namespace kicad {
             return !hole || !meet(*hole, box);
         }
 
-        /// `matrix` places the pad's footprint.
-        bool holeMisses(const board::PadItem& pad, const CopperLayer& layer, const Matrix3x3d& matrix, const Box2d& box) {
+        /// `layer` is for the pad's footprint.
+        bool holeMisses(const board::PadItem& pad, const CopperLayer& layer, const Box2d& box) {
             if (!listsLayer(pad.layers, layer) || !conditional(pad, layer)) {
                 return false;
             }
+            if (layer.scaled()) {
+                const BRep2d hole = placed(holeOf(pad, layer), layer.frame);
+                return hole.loops.empty() || !meet(hole.boundingBox(), box);
+            }
             const auto hole = holeBox(pad);
-            return !hole || !meet(hole->transformed(matrix).boundingBox(), box);
+            return !hole || !meet(hole->transformed(layer.frame).boundingBox(), box);
         }
 
         template <class T>
@@ -1559,7 +2444,7 @@ namespace kicad {
             const detail::PadOutline own = detail::padOutline(pad);
             const auto addCustom = [&](const detail::PadOutline& outline) {
                 if (outline.shape == board::PadShape::Custom) {
-                    add(boxOf(placed(padOutlineCopper(outline), pad.position().matrix())));
+                    add(boxOf(placed(padOutlineCopper(outline, pad.position().matrix()), pad.position().matrix())));
                 }
             };
             addCustom(own);
@@ -1667,10 +2552,11 @@ namespace kicad {
                             if (same && child == part.child) {
                                 return false;
                             }
-                            const Matrix3x3d matrix = value.transform().matrix();
+                            const CopperLayer within = inFootprint(layer, value);
+                            const Matrix3x3d& matrix = within.frame;
                             const auto& pad = kicad::get<board::PadItem>(value.footprint.items[*part.child]);
-                            return !holeMisses(pad, layer, matrix, near) &&
-                                   touches(connectingCopper(pad, layer).transform([&](BRep2d s) { return placed(std::move(s), matrix); }));
+                            return !holeMisses(pad, within, near) &&
+                                   touches(connectingCopper(pad, within).transform([&](BRep2d s) { return placed(std::move(s), matrix); }));
                         } else {
                             return false;
                         }
@@ -1741,7 +2627,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         return std::min(pen, std::min(width, height) / 4.0);
     }
 
-    Result<std::optional<BRep2d>> detail::barcodeText(const board::BarcodeItem& b, const Environment& environment) {
+    Result<std::optional<BRep2d>> detail::barcodeText(const board::BarcodeItem& b, const Environment& environment, const Vector2d& scale) {
         const std::string content = b.text.value_or("");
         const double height = std::max(b.textHeight.value_or(0.0), 0.0);
         if (b.hide.value_or(false) || content.empty() || !(height > 0.0)) {
@@ -1749,9 +2635,9 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         }
         kicad::Text text;
         text.text = content;
-        text.font.height = height;
-        text.font.width = height;
-        text.font.thickness = std::round(height / 8.0 * 1e6) / 1e6;  // to the nearest nanometre
+        text.font.height = height * scale.y();
+        text.font.width = height * scale.x();
+        text.font.thickness = std::round(height / 8.0 * (scale.x() + scale.y()) / 2.0 * 1e6) / 1e6;  // to the nearest nanometre
         auto glyphs = text.brep(environment.fontPaths, environment.useSystemFonts);
         if (!glyphs) {
             return std::unexpected(glyphs.error());
@@ -1771,11 +2657,14 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         if (std::ranges::find(stack, layer) == stack.end()) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "\"" + layer + "\" is not a copper layer of the board"});
         }
-        const CopperLayer on{layer, stack, environment};
+        const CopperLayer on{layer, stack, environment, {dashRatios(setup()), maxError(environment)}, Matrix3x3d::identity(), 1.0, std::nullopt};
         std::vector<board::CopperShape> out;
-        // Adds `value`'s copper, moved by `matrix`, as the part `child`.
-        const auto add = [&](const auto& value, std::optional<std::size_t> child, const Matrix3x3d* matrix) -> Result<void> {
-            auto shape = copperOf(value, on);
+        // Adds `value`'s copper, moved by `matrix`, as the part `child`; its
+        // graphics' strokes are `widthScale` times as wide.
+        const auto add = [&](const auto& value, std::optional<std::size_t> child, const board::FootprintInstanceItem* footprint) -> Result<void> {
+            const CopperLayer within = footprint ? inFootprint(on, *footprint) : on;
+            const std::optional<Matrix3x3d> matrix = footprint ? std::optional{within.frame} : std::nullopt;
+            auto shape = copperOf(value, within);
             if (!shape) {
                 return std::unexpected(shape.error());
             }
@@ -1798,9 +2687,8 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         kicad::visit(
             [&](const auto& value) {
                 if constexpr (std::is_same_v<std::decay_t<decltype(value)>, board::FootprintInstanceItem>) {
-                    const Matrix3x3d matrix = value.transform().matrix();
                     for (std::size_t i = 0; i < value.footprint.items.size() && added; ++i) {
-                        kicad::visit([&](const auto& child) { added = add(child, i, &matrix); }, value.footprint.items[i]);
+                        kicad::visit([&](const auto& child) { added = add(child, i, &value); }, value.footprint.items[i]);
                     }
                 } else {
                     added = add(value, std::nullopt, nullptr);
