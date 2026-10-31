@@ -281,6 +281,86 @@ namespace kicad::geo {
             return shape.subtracted(shape.stroked(-2 * amount, tolerance), tolerance);
         }
 
+        /// How expanded() joins the offset edges at a corner where they part
+        /// (a convex corner when growing, a concave one when shrinking).
+        enum class Join {
+            /// An arc about the corner, as a true offset has.
+            round,
+            /// A straight cut square to the bisector of the two edges' offset
+            /// directions, through the point `amount` from the corner along
+            /// it: the arc's tangent there, so taking in a little more than
+            /// the arc.
+            square,
+        };
+
+        /// As expanded(amount, tolerance), with the corners where the offset
+        /// edges part joined by `join`.  A square join is cut at each corner
+        /// from the edges' directions there, offset edges that are curved
+        /// taken as their tangents at the corner.
+        [[nodiscard]] BRep expanded(T amount, Join join, T tolerance = T{}) const {
+            BRep out = expanded(amount, tolerance);
+            if (join == Join::round || amount == T{}) {
+                return out;
+            }
+            const bool grow = amount > T{};
+            const T distance = std::abs(amount);
+            const bool upright = signedArea() >= T{};
+            std::vector<BRep> corners;
+            for (const auto& given : loops) {
+                const Loop loop = upright ? given : given.reversed();
+                const std::size_t n = loop.edges.size();
+                for (std::size_t i = 0; i < n; ++i) {
+                    const Edge& arriving = loop.edges[(i + n - 1) % n];
+                    const Edge& leaving = loop.edges[i];
+                    const Vector<2, T> vertex = startPoint(leaving);
+                    const Vector<2, T> along = unit(derivativeAt(arriving, T{1}));
+                    const Vector<2, T> onward = unit(derivativeAt(leaving, T{}));
+                    // The region lies to the left of each edge; offsets go
+                    // out of it when growing and into it when shrinking.
+                    const T turn = cross(along, onward);
+                    if (grow ? turn <= T{} : turn >= T{}) {
+                        continue;
+                    }
+                    const T side = grow ? T{-1} : T{1};
+                    const Vector<2, T> first = leftOf(along) * side;
+                    const Vector<2, T> second = leftOf(onward) * side;
+                    Vector<2, T> bisector = first + second;
+                    bisector = bisector.magnitude() > std::sqrt(std::numeric_limits<T>::epsilon()) ? unit(bisector) : (grow ? onward * T{-1} : along);
+                    const Vector<2, T> tip = vertex + bisector * distance;
+                    // Each offset edge, along its tangent, to the cut.
+                    const auto reach = [&](const Vector<2, T>& normal, const Vector<2, T>& direction) {
+                        const Vector<2, T> from = vertex + normal * distance;
+                        const T rate = direction.x() * bisector.x() + direction.y() * bisector.y();
+                        if (std::abs(rate) < std::numeric_limits<T>::epsilon()) {
+                            return from;
+                        }
+                        const Vector<2, T> gap = tip - from;
+                        return from + direction * ((gap.x() * bisector.x() + gap.y() * bisector.y()) / rate);
+                    };
+                    const std::vector<Vector<2, T>> points = {vertex, vertex + first * distance, reach(first, along), reach(second, onward),
+                                                              vertex + second * distance};
+                    Loop piece;
+                    for (std::size_t k = 0; k < points.size(); ++k) {
+                        if ((points[(k + 1) % points.size()] - points[k]).magnitude() > T{}) {
+                            piece.edges.emplace_back(Line<2, T>{points[k], points[(k + 1) % points.size()]});
+                        }
+                    }
+                    if (piece.edges.size() >= 3) {
+                        BRep part{{std::move(piece)}};
+                        if (part.signedArea() < T{}) {
+                            part.loops.front() = part.loops.front().reversed();
+                        }
+                        corners.push_back(std::move(part));
+                    }
+                }
+            }
+            if (corners.empty()) {
+                return out;
+            }
+            const BRep cut = united(corners, tolerance);
+            return grow ? out.united(cut, tolerance) : out.subtracted(cut, tolerance);
+        }
+
         /// This shape with its loops' crossings resolved: the region where
         /// the loops wind round a point a nonzero number of times, bounded by
         /// loops that don't cross themselves or each other, so that it can
@@ -638,6 +718,310 @@ namespace kicad::geo {
                 parts = std::move(joined);
             }
             return std::move(parts.front());
+        }
+
+        /// How many times the loops wind round `point`, each turning from the
+        /// x axis toward the y axis counting one and each turning the other
+        /// way minus one: nonzero inside a shape whose loops turn as
+        /// simplified() leaves them, zero outside.  A point on the boundary
+        /// may count either way.
+        [[nodiscard]] int windingAt(const Vector<2, T>& point) const { return winding(indexed(*this, 0, defaultTolerance()), point); }
+
+        /// How far `point` is from the nearest edge.
+        [[nodiscard]] T distanceTo(const Vector<2, T>& point) const {
+            T best = std::numeric_limits<T>::max();
+            for (const auto& loop : loops) {
+                for (const auto& edge : loop.edges) {
+                    const Box<2, T> box = edgeBox(edge);
+                    T outside{};
+                    for (std::size_t k = 0; k < 2; ++k) {
+                        outside = std::max({outside, box.start[k] - point[k], point[k] - box.end[k]});
+                    }
+                    if (outside < best) {
+                        best = std::min(best, nearest(prepare(edge), point).second);
+                    }
+                }
+            }
+            return best;
+        }
+
+        /// Whether this shape and `other` meet: share some area, or touch
+        /// along an edge or at a point, with no gap between them.  Points
+        /// closer than `tolerance` count as the same, as united() takes
+        /// them; by default only rounding separates them.
+        [[nodiscard]] bool meets(const BRep& other, T tolerance = T{}) const {
+            if (loops.empty() || other.loops.empty()) {
+                return false;
+            }
+            if (tolerance <= T{}) {
+                tolerance = std::max(defaultTolerance(), other.defaultTolerance());
+            }
+            if (!overlap(boundingBox(), other.boundingBox(), tolerance)) {
+                return false;
+            }
+            // Boundaries that meet: a pair of edges near each other that
+            // cross, or whose closest approach is no gap.  That approach is
+            // found along the first edge, from evenly spaced points, by
+            // closing in on each nearest of them: near a touch the distance
+            // falls toward it one way and rises the other, even where the
+            // edges only graze.
+            const std::vector<Prepared> mine = prepare(*this, tolerance);
+            const std::vector<Prepared> theirs = prepare(other, tolerance);
+            for (const Prepared& a : mine) {
+                for (const Prepared& b : theirs) {
+                    if (!overlap(a.box, b.box, tolerance)) {
+                        continue;
+                    }
+                    if (!crossings(a, b, tolerance).empty()) {
+                        return true;
+                    }
+                    const auto apart = [&](T s) { return nearest(b, pointAt(a.edge, s)).second; };
+                    const std::size_t pieces = std::max<std::size_t>(a.at.size() - 1, 8);
+                    std::vector<T> gaps(pieces + 1);
+                    for (std::size_t k = 0; k <= pieces; ++k) {
+                        gaps[k] = apart(static_cast<T>(k) / static_cast<T>(pieces));
+                        if (gaps[k] <= tolerance) {
+                            return true;
+                        }
+                    }
+                    for (std::size_t k = 0; k <= pieces; ++k) {
+                        if ((k > 0 && gaps[k - 1] < gaps[k]) || (k < pieces && gaps[k + 1] < gaps[k])) {
+                            continue;
+                        }
+                        T lo = static_cast<T>(k == 0 ? 0 : k - 1) / static_cast<T>(pieces);
+                        T hi = static_cast<T>(std::min(k + 1, pieces)) / static_cast<T>(pieces);
+                        for (int n = 0; n < 100 && hi - lo > std::numeric_limits<T>::epsilon(); ++n) {
+                            const T left = lo + (hi - lo) / 3;
+                            const T right = hi - (hi - lo) / 3;
+                            const T atLeft = apart(left);
+                            const T atRight = apart(right);
+                            if (std::min(atLeft, atRight) <= tolerance) {
+                                return true;
+                            }
+                            if (atLeft < atRight) {
+                                hi = right;
+                            } else {
+                                lo = left;
+                            }
+                        }
+                    }
+                }
+            }
+            // Boundaries apart: one wholly inside the other, or apart.
+            return other.windingAt(startPoint(loops.front().edges.front())) != 0 || windingAt(startPoint(other.loops.front().edges.front())) != 0;
+        }
+
+        /// The shape's separate parts: each outer loop (one with positive
+        /// signedArea()) with the holes directly inside it, those turning the
+        /// other way.  The loops should not cross, as simplified() leaves
+        /// them; a hole inside no outer loop is dropped.
+        [[nodiscard]] std::vector<BRep> components() const {
+            std::vector<BRep> out;
+            std::vector<T> areas;
+            std::vector<const Loop*> holes;
+            for (const auto& loop : loops) {
+                if (loop.edges.empty()) {
+                    continue;
+                }
+                if (const T area = loop.signedArea(); area > T{}) {
+                    out.push_back(BRep{{loop}});
+                    areas.push_back(area);
+                } else {
+                    holes.push_back(&loop);
+                }
+            }
+            for (const Loop* hole : holes) {
+                const Vector<2, T> point = pointAt(hole->edges.front(), T{1} / 2);
+                std::optional<std::size_t> best;
+                for (std::size_t i = 0; i < out.size(); ++i) {
+                    if ((!best || areas[i] < areas[*best]) && BRep{{out[i].loops.front()}}.windingAt(point) != 0) {
+                        best = i;
+                    }
+                }
+                if (best) {
+                    out[*best].loops.push_back(*hole);
+                }
+            }
+            return out;
+        }
+
+        /// The shape with each outer loop and the holes inside it (see
+        /// components()) joined into one loop, as formats holding a region
+        /// as a single outline need it: each hole, from its point furthest
+        /// toward +x, is bridged along +x to the nearest boundary beyond, by
+        /// a line there and the same line back.  The bridges have no width,
+        /// so the region is unchanged; every other edge is a piece of an
+        /// edge of this shape, so curves stay curves.  Holes are bridged
+        /// furthest toward +x first, so no bridge crosses a hole.
+        [[nodiscard]] BRep fractured() const {
+            const T tolerance = defaultTolerance();
+            const auto empty = [&](const Edge& edge) { return (pointAt(edge, T{1} / 2) - startPoint(edge)).magnitude() <= tolerance; };
+            const auto add = [&](std::vector<Edge>& edges, const Edge& edge) {
+                if (!empty(edge)) {
+                    edges.push_back(edge);
+                }
+            };
+            BRep out;
+            for (BRep part : components()) {
+                std::vector<Edge> merged = std::move(part.loops.front().edges);
+                std::vector<Loop> holes(std::make_move_iterator(part.loops.begin() + 1), std::make_move_iterator(part.loops.end()));
+                const auto right = [](const Loop& loop) { return BRep{{loop}}.boundingBox().end.x(); };
+                std::ranges::sort(holes, [&](const Loop& a, const Loop& b) { return right(a) > right(b); });
+                for (const Loop& hole : holes) {
+                    // The hole's point furthest toward +x: the end of a line,
+                    // or a curve's, closed in on from its nearest sample.
+                    std::size_t k = 0;
+                    T s{};
+                    T x = std::numeric_limits<T>::lowest();
+                    for (std::size_t i = 0; i < hole.edges.size(); ++i) {
+                        const Edge& edge = hole.edges[i];
+                        if (edgeBox(edge).end.x() < x) {
+                            continue;
+                        }
+                        const std::size_t count = std::holds_alternative<Line<2, T>>(edge) ? 1 : 64;
+                        for (std::size_t j = 0; j <= count; ++j) {
+                            const T at = static_cast<T>(j) / static_cast<T>(count);
+                            if (const T here = pointAt(edge, at).x(); here > x) {
+                                x = here;
+                                k = i;
+                                s = at;
+                            }
+                        }
+                    }
+                    if (!std::holds_alternative<Line<2, T>>(hole.edges[k])) {
+                        T lo = std::max(T{}, s - T{1} / 64);
+                        T hi = std::min(T{1}, s + T{1} / 64);
+                        for (int n = 0; n < 80; ++n) {
+                            const T a = lo + (hi - lo) / 3;
+                            const T b = hi - (hi - lo) / 3;
+                            if (pointAt(hole.edges[k], a).x() < pointAt(hole.edges[k], b).x()) {
+                                lo = a;
+                            } else {
+                                hi = b;
+                            }
+                        }
+                        s = (lo + hi) / 2;
+                    }
+                    // The hole, run from that point round to it again.
+                    std::vector<Edge> around;
+                    add(around, piece(hole.edges[k], s, T{1}));
+                    for (std::size_t i = 1; i < hole.edges.size(); ++i) {
+                        add(around, hole.edges[(k + i) % hole.edges.size()]);
+                    }
+                    add(around, piece(hole.edges[k], T{}, s));
+                    if (around.empty()) {
+                        continue;
+                    }
+                    const Vector<2, T> from = startPoint(around.front());
+                    // The nearest crossing of the ray from it toward +x.
+                    std::optional<std::pair<std::size_t, T>> hit;
+                    T nearest = std::numeric_limits<T>::max();
+                    for (std::size_t i = 0; i < merged.size(); ++i) {
+                        const Edge& edge = merged[i];
+                        const Box<2, T> box = edgeBox(edge);
+                        if (box.end.x() < from.x() - tolerance || box.start.y() > from.y() || box.end.y() < from.y()) {
+                            continue;
+                        }
+                        const std::vector<T> turns = yTurns(edge);
+                        for (std::size_t j = 0; j + 1 < turns.size(); ++j) {
+                            T lo = turns[j];
+                            T hi = turns[j + 1];
+                            const T y0 = pointAt(edge, lo).y() - from.y();
+                            const T y1 = pointAt(edge, hi).y() - from.y();
+                            if ((y0 > T{} && y1 > T{}) || (y0 < T{} && y1 < T{}) || y0 == y1) {
+                                continue;
+                            }
+                            for (int n = 0; n < 80; ++n) {
+                                const T mid = (lo + hi) / 2;
+                                ((pointAt(edge, mid).y() - from.y() <= T{}) == (y0 <= T{}) ? lo : hi) = mid;
+                            }
+                            const T at = (lo + hi) / 2;
+                            if (const T crossing = pointAt(edge, at).x(); crossing >= from.x() - tolerance && crossing < nearest) {
+                                nearest = crossing;
+                                hit = std::pair{i, at};
+                            }
+                        }
+                    }
+                    if (!hit) {
+                        out.loops.push_back(Loop{std::move(around)});
+                        continue;
+                    }
+                    const auto [i, at] = *hit;
+                    std::vector<Edge> next(merged.begin(), merged.begin() + static_cast<std::ptrdiff_t>(i));
+                    const Edge before = piece(merged[i], T{}, at);
+                    add(next, before);
+                    const Vector<2, T> to = endPoint(before);
+                    add(next, Line<2, T>{to, from});
+                    next.insert(next.end(), around.begin(), around.end());
+                    add(next, Line<2, T>{from, to});
+                    add(next, piece(merged[i], at, T{1}));
+                    next.insert(next.end(), merged.begin() + static_cast<std::ptrdiff_t>(i) + 1, merged.end());
+                    merged = std::move(next);
+                }
+                out.loops.push_back(Loop{std::move(merged)});
+            }
+            return out;
+        }
+
+        /// This shape with each curve replaced by lines through points on it,
+        /// close enough together that no line strays more than `tolerance`
+        /// from the curve, for formats and consumers that hold only straight
+        /// edges.  A circular arc is divided evenly by angle, the angle set by
+        /// how far a chord sags below its arc; an elliptical arc likewise, as
+        /// a circular arc of its larger radius; a Bézier evenly by its
+        /// parameter, as many pieces as the bound on its second derivative
+        /// needs.  A full turn has at least three pieces, so no loop
+        /// collapses.  Lines are kept as they are, and a tolerance of zero or
+        /// less leaves the shape as it is.
+        [[nodiscard]] BRep flattened(T tolerance) const {
+            if (!(tolerance > T{})) {
+                return *this;
+            }
+            const T pi = std::numbers::pi_v<T>;
+            // The pieces an arc of `radius` sweeping `sweep` needs.
+            const auto arcPieces = [&](T radius, T sweep) {
+                T step = radius > tolerance ? 2 * std::acos(1 - tolerance / radius) : pi;
+                step = std::min(step, 2 * pi / 3);
+                return std::max<std::size_t>(1, static_cast<std::size_t>(std::ceil(std::abs(sweep) / step)));
+            };
+            BRep out;
+            out.loops.reserve(loops.size());
+            for (const auto& loop : loops) {
+                Loop& flat = out.loops.emplace_back();
+                for (const auto& edge : loop.edges) {
+                    const std::size_t pieces = std::visit(
+                        [&](const auto& e) -> std::size_t {
+                            using E = std::decay_t<decltype(e)>;
+                            if constexpr (std::same_as<E, Line<2, T>>) {
+                                return 0;
+                            } else if constexpr (std::same_as<E, Arc<T>>) {
+                                return arcPieces(e.radius, e.sweep.radians());
+                            } else if constexpr (std::same_as<E, EllipseArc<T>>) {
+                                return arcPieces(std::max(std::abs(e.radii.x()), std::abs(e.radii.y())), e.sweep.radians());
+                            } else {
+                                // A line through n even steps strays at most
+                                // max|B''| / (8 n²), and |B''| is at most six
+                                // times the larger second difference of the
+                                // control points.
+                                const T bend = std::max((e.start - e.control1 * T{2} + e.control2).magnitude(),
+                                                        (e.control1 - e.control2 * T{2} + e.end).magnitude());
+                                return std::max<std::size_t>(1, static_cast<std::size_t>(std::ceil(std::sqrt(T{3} * bend / (T{4} * tolerance)))));
+                            }
+                        },
+                        edge);
+                    if (pieces == 0) {
+                        flat.edges.push_back(edge);
+                        continue;
+                    }
+                    Vector<2, T> from = startPoint(edge);
+                    for (std::size_t k = 1; k <= pieces; ++k) {
+                        const Vector<2, T> to = k == pieces ? endPoint(edge) : pointAt(edge, static_cast<T>(k) / static_cast<T>(pieces));
+                        flat.edges.push_back(Line<2, T>{from, to});
+                        from = to;
+                    }
+                }
+            }
+            return out;
         }
 
         friend bool operator==(const BRep&, const BRep&) = default;
@@ -2159,7 +2543,16 @@ namespace kicad::geo {
                 used[first] = true;
                 Loop loop{{edges[first]}};
                 const Vector<2, T> origin = starts[first];
-                while ((endPoint(loop.edges.back()) - origin).magnitude() > tolerance) {
+                // How far the loop has got from where it starts.  An edge
+                // shorter than `tolerance` ends where it starts, as far as
+                // the tolerance can tell, but closes no loop: the walk goes
+                // on until it has got further, and a run that never does is
+                // a point, and is dropped.
+                const auto reachOf = [&](const Edge& edge) {
+                    return std::max((endPoint(edge) - origin).magnitude(), (pointAt(edge, T{1} / 2) - origin).magnitude());
+                };
+                T reach = reachOf(edges[first]);
+                while (reach <= tolerance || (endPoint(loop.edges.back()) - origin).magnitude() > tolerance) {
                     const Vector<2, T> end = endPoint(loop.edges.back());
                     // The nearest unused start, the first of those equally
                     // near.
@@ -2182,17 +2575,28 @@ namespace kicad::geo {
                     }
                     used[next] = true;
                     loop.edges.push_back(edges[next]);
+                    reach = std::max(reach, reachOf(edges[next]));
+                }
+                if (reach <= tolerance) {
+                    continue;
                 }
                 const bool closed = (endPoint(loop.edges.back()) - origin).magnitude() <= tolerance;
                 rejoin(loop, closed, tolerance);
                 // Close the small gaps left where pieces meet, so that lines
-                // and curves start exactly where the edge before them ends.
+                // and curves start exactly where the edge before them ends;
+                // before an arc, whose start can't move, a line or curve
+                // ends where it starts instead.
                 for (std::size_t i = closed ? 0 : 1; i < loop.edges.size(); ++i) {
-                    const Vector<2, T> end = endPoint(loop.edges[(i + loop.edges.size() - 1) % loop.edges.size()]);
+                    Edge& before = loop.edges[(i + loop.edges.size() - 1) % loop.edges.size()];
+                    const Vector<2, T> end = endPoint(before);
                     if (auto* line = std::get_if<Line<2, T>>(&loop.edges[i])) {
                         line->start = end;
                     } else if (auto* curve = std::get_if<Bezier<2, T>>(&loop.edges[i])) {
                         curve->start = end;
+                    } else if (auto* lineBefore = std::get_if<Line<2, T>>(&before)) {
+                        lineBefore->end = startPoint(loop.edges[i]);
+                    } else if (auto* curveBefore = std::get_if<Bezier<2, T>>(&before)) {
+                        curveBefore->end = startPoint(loop.edges[i]);
                     }
                 }
                 out.loops.push_back(std::move(loop));

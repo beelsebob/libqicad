@@ -7,7 +7,9 @@
 #include <charconv>
 #include <cmath>
 #include <cstddef>
+#include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -15,6 +17,7 @@
 #include <vector>
 
 #include "KiCad/CustomRules.hpp"
+#include "KiCad/CustomRules/Evaluation.hpp"
 #include "KiCad/CustomRules/RuleItem.hpp"
 
 namespace kicad {
@@ -708,6 +711,395 @@ namespace kicad {
             bool _mixesDimensions = false;
         };
 
+        // --- compiling and evaluating ---------------------------------------------------
+
+        using Value = customRules::Value;
+
+    }  // namespace
+
+    /// A compiled subexpression.
+    struct customRules::Condition::Node {
+        enum class Op {
+            Constant,
+            Layer,     ///< `L`, `L.Layer`
+            Object,    ///< `A`, `B`, `AB` without a member: undefined
+            Property,  ///< OBJECT.name
+            Call,      ///< OBJECT.name(children...)
+            Not,
+            Negate,
+            And,
+            Or,
+            Add,
+            Subtract,
+            Multiply,
+            Divide,
+            Equal,
+            NotEqual,
+            Less,
+            LessOrEqual,
+            Greater,
+            GreaterOrEqual,
+        };
+
+        enum class Object {
+            A,
+            B,
+            AB
+        };
+
+        Op op = Op::Constant;
+        Value constant;
+        Object object = Object::A;
+        bool parent = false;
+        std::string name;  ///< Lower case; a function's current spelling.
+        std::vector<Node> children;
+    };
+
+    namespace {
+
+        using Node = customRules::Condition::Node;
+
+        /// Builds the tree of an expression checkExpression() accepted.
+        class Compiler {
+        public:
+            explicit Compiler(std::vector<Token> tokens) : _tokens(std::move(tokens)) {}
+
+            Node run() { return orExpr(); }
+
+            [[nodiscard]] bool refersToB() const { return _refersToB; }
+
+            [[nodiscard]] std::vector<std::string>& calledFunctions() { return _functions; }
+
+        private:
+            using Op = Node::Op;
+
+            [[nodiscard]] const Token& peek() const { return _tokens[std::min(_position, _tokens.size() - 1)]; }
+
+            const Token& next() {
+                const Token& t = peek();
+                if (_position + 1 < _tokens.size()) {
+                    ++_position;
+                }
+                return t;
+            }
+
+            bool accept(std::string_view op) {
+                if (peek().kind == Tok::Op && peek().text == op) {
+                    next();
+                    return true;
+                }
+                return false;
+            }
+
+            static Node binary(Op op, Node left, Node right) {
+                Node out;
+                out.op = op;
+                out.children.push_back(std::move(left));
+                out.children.push_back(std::move(right));
+                return out;
+            }
+
+            Node orExpr() {
+                Node left = andExpr();
+                while (accept("||")) {
+                    left = binary(Op::Or, std::move(left), andExpr());
+                }
+                return left;
+            }
+
+            Node andExpr() {
+                Node left = comparison();
+                while (accept("&&")) {
+                    left = binary(Op::And, std::move(left), comparison());
+                }
+                return left;
+            }
+
+            Node comparison() {
+                Node left = additive();
+                static constexpr std::array<std::pair<std::string_view, Op>, 6> ops = {{
+                    {"==", Op::Equal},
+                    {"!=", Op::NotEqual},
+                    {"<", Op::Less},
+                    {"<=", Op::LessOrEqual},
+                    {">", Op::Greater},
+                    {">=", Op::GreaterOrEqual},
+                }};
+                for (const auto& [text, op] : ops) {
+                    if (accept(text)) {
+                        return binary(op, std::move(left), additive());
+                    }
+                }
+                return left;
+            }
+
+            Node additive() {
+                Node left = multiplicative();
+                while (true) {
+                    if (accept("+")) {
+                        left = binary(Op::Add, std::move(left), multiplicative());
+                    } else if (accept("-")) {
+                        left = binary(Op::Subtract, std::move(left), multiplicative());
+                    } else {
+                        return left;
+                    }
+                }
+            }
+
+            Node multiplicative() {
+                Node left = unary();
+                while (true) {
+                    if (accept("*")) {
+                        left = binary(Op::Multiply, std::move(left), unary());
+                    } else if (accept("/")) {
+                        left = binary(Op::Divide, std::move(left), unary());
+                    } else {
+                        return left;
+                    }
+                }
+            }
+
+            Node unary() {
+                const auto wrap = [](Op op, Node inner) {
+                    Node out;
+                    out.op = op;
+                    out.children.push_back(std::move(inner));
+                    return out;
+                };
+                if (accept("!")) {
+                    return wrap(Op::Not, unary());
+                }
+                if (accept("-")) {
+                    return wrap(Op::Negate, unary());
+                }
+                if (accept("+")) {
+                    return unary();
+                }
+                return primary();
+            }
+
+            Node primary() {
+                const Token t = next();
+                Node out;
+                switch (t.kind) {
+                    case Tok::Number: {
+                        double number = 0.0;
+                        std::from_chars(t.text.data(), t.text.data() + t.text.size(), number);
+                        if (peek().kind == Tok::Ident) {
+                            if (const Unit* unit = findUnit(peek().text)) {
+                                next();
+                                // Lengths evaluate in nanometres, the unit of a bare number.
+                                number *= unit->dimension == customRules::Dimension::Length ? unit->scale * 1e6 : unit->scale;
+                            }
+                        }
+                        out.constant = Value::of(number);
+                        return out;
+                    }
+                    case Tok::String:
+                        out.constant = Value::of(t.text);
+                        return out;
+                    case Tok::Op:  // "(": the checker allows nothing else here
+                    {
+                        Node inner = orExpr();
+                        accept(")");
+                        return inner;
+                    }
+                    case Tok::Ident:
+                        return reference(t);
+                    case Tok::End:
+                        break;
+                }
+                return out;
+            }
+
+            Node reference(const Token& objectToken) {
+                const std::string object = lower(objectToken.text);
+                Node out;
+                if (object == "null") {
+                    out.constant = Value::null();
+                    return out;
+                }
+                if (object == "l") {
+                    if (accept(".")) {
+                        next();  // Layer
+                    }
+                    out.op = Op::Layer;
+                    return out;
+                }
+                out.object = object == "a" ? Node::Object::A : object == "b" ? Node::Object::B : Node::Object::AB;
+                _refersToB = _refersToB || out.object == Node::Object::B;
+                if (!accept(".")) {
+                    out.op = Op::Object;
+                    return out;
+                }
+                std::string member = lower(next().text);
+                if (member == "parent" && accept(".")) {
+                    out.parent = true;
+                    member = lower(next().text);
+                }
+                if (!accept("(")) {
+                    out.op = Op::Property;
+                    out.name = std::move(member);
+                    return out;
+                }
+                out.op = Op::Call;
+                const auto& table = functions();
+                const auto it = std::ranges::find(table, std::string_view(member), &Function::name);
+                out.name = it != table.end() && !it->current.empty() ? lower(it->current) : std::move(member);
+                if (std::ranges::find(_functions, out.name) == _functions.end()) {
+                    _functions.push_back(out.name);
+                }
+                if (!accept(")")) {
+                    do {
+                        out.children.push_back(orExpr());
+                    } while (accept(","));
+                    accept(")");
+                }
+                return out;
+            }
+
+            std::vector<Token> _tokens;
+            std::size_t _position = 0;
+            bool _refersToB = false;
+            std::vector<std::string> _functions;
+        };
+
+        /// The number a value reads as: a number, or a string that is wholly a
+        /// decimal number.
+        std::optional<double> numeric(const Value& v) {
+            if (v.kind == Value::Kind::Number) {
+                return v.number;
+            }
+            if (v.kind != Value::Kind::String) {
+                return std::nullopt;
+            }
+            std::string_view text = v.text;
+            while (!text.empty() && isSpace(text.front())) {
+                text.remove_prefix(1);
+            }
+            while (!text.empty() && isSpace(text.back())) {
+                text.remove_suffix(1);
+            }
+            if (text.starts_with('+')) {
+                text.remove_prefix(1);
+            }
+            double number = 0.0;
+            const auto r = std::from_chars(text.data(), text.data() + text.size(), number, std::chars_format::fixed);
+            if (text.empty() || r.ec != std::errc{} || r.ptr != text.data() + text.size() || !std::isfinite(number)) {
+                return std::nullopt;
+            }
+            return number;
+        }
+
+        /// The number a value coerces to: numeric() of it, else zero.
+        double coerced(const Value& v) {
+            return numeric(v).value_or(0.0);
+        }
+
+        bool truth(const Value& v) {
+            const auto n = v.kind == Value::Kind::Number ? std::optional(v.number) : std::nullopt;
+            return n && *n != 0.0;
+        }
+
+        struct Evaluator {
+            const customRules::Subject& a;
+            const customRules::Subject* b;
+            std::string_view layer;
+
+            [[nodiscard]] const customRules::Subject* subject(const Node& node) const {
+                const customRules::Subject* s = node.object == Node::Object::A ? &a : node.object == Node::Object::B ? b : nullptr;
+                return s && node.parent ? s->parent() : s;
+            }
+
+            [[nodiscard]] const customRules::Subject* other(const Node& node) const { return node.object == Node::Object::A ? b : &a; }
+
+            Value compare(Node::Op op, const Value& l, const Value& r) const {
+                using Op = Node::Op;
+                const bool equality = op == Op::Equal || op == Op::NotEqual;
+                if (equality) {
+                    if (l.kind == Value::Kind::Undefined || r.kind == Value::Kind::Undefined) {
+                        return Value::of(false);
+                    }
+                    if (l.kind == Value::Kind::Null || r.kind == Value::Kind::Null) {
+                        return Value::of((l.kind == r.kind) == (op == Op::Equal));
+                    }
+                    if (l.kind == Value::Kind::String && r.kind == Value::Kind::String) {
+                        return Value::of((lower(l.text) == lower(r.text)) == (op == Op::Equal));
+                    }
+                    const auto x = numeric(l);
+                    const auto y = numeric(r);
+                    if (!x || !y) {
+                        return Value::of(op == Op::NotEqual);
+                    }
+                    return Value::of((*x == *y) == (op == Op::Equal));
+                }
+                const double x = coerced(l);
+                const double y = coerced(r);
+                switch (op) {
+                    case Op::Less:
+                        return Value::of(x < y);
+                    case Op::LessOrEqual:
+                        return Value::of(x <= y);
+                    case Op::Greater:
+                        return Value::of(x > y);
+                    default:
+                        return Value::of(x >= y);
+                }
+            }
+
+            Value arithmetic(Node::Op op, const Value& l, const Value& r) const {
+                using Op = Node::Op;
+                const double x = coerced(l);
+                const double y = coerced(r);
+                const double out = op == Op::Add ? x + y : op == Op::Subtract ? x - y : op == Op::Multiply ? x * y : x / y;
+                return std::isfinite(out) ? Value::of(out) : Value::undefined();
+            }
+
+            Value operator()(const Node& node) const {
+                using Op = Node::Op;
+                switch (node.op) {
+                    case Op::Constant:
+                        return node.constant;
+                    case Op::Layer:
+                        return Value::of(std::string(layer));
+                    case Op::Object:
+                        return Value::undefined();
+                    case Op::Property: {
+                        const auto* s = subject(node);
+                        return s && node.object != Node::Object::AB ? s->property(node.name, layer) : Value::undefined();
+                    }
+                    case Op::Call: {
+                        const auto* s = subject(node);
+                        if (!s || node.object == Node::Object::AB) {
+                            return Value::undefined();
+                        }
+                        std::vector<Value> arguments;
+                        arguments.reserve(node.children.size());
+                        for (const auto& child : node.children) {
+                            arguments.push_back((*this)(child));
+                        }
+                        return s->call(node.name, arguments, layer, other(node));
+                    }
+                    case Op::Not: {
+                        return Value::of(!truth((*this)(node.children[0])));
+                    }
+                    case Op::Negate:
+                        return Value::of(-coerced((*this)(node.children[0])));
+                    case Op::And:
+                        return Value::of(truth((*this)(node.children[0])) && truth((*this)(node.children[1])));
+                    case Op::Or:
+                        return Value::of(truth((*this)(node.children[0])) || truth((*this)(node.children[1])));
+                    case Op::Add:
+                    case Op::Subtract:
+                    case Op::Multiply:
+                    case Op::Divide:
+                        return arithmetic(node.op, (*this)(node.children[0]), (*this)(node.children[1]));
+                    default:
+                        return compare(node.op, (*this)(node.children[0]), (*this)(node.children[1]));
+                }
+            }
+        };
+
     }  // namespace
 
     Result<customRules::ExpressionInfo> customRules::checkExpression(std::string_view expression) {
@@ -811,6 +1203,70 @@ namespace kicad {
                           (kind == customRules::QuantityKind::LengthOrTime ? "a length or a time" : "a length"));
         }
         return out;
+    }
+
+    customRules::Condition::Condition() = default;
+
+    customRules::Condition::Condition(std::shared_ptr<const Node> root, bool refersToB, std::vector<std::string> functions)
+        : _root(std::move(root)), _refersToB(refersToB), _functions(std::move(functions)) {}
+
+    Result<customRules::Condition> customRules::Condition::compile(std::string_view expression) {
+        if (auto checked = checkExpression(expression); !checked) {
+            return std::unexpected(checked.error());
+        }
+        auto tokens = tokenize(expression);
+        if (tokens->front().kind == Tok::End) {
+            return Condition{};
+        }
+        Compiler compiler(std::move(*tokens));
+        auto root = std::make_shared<const Node>(compiler.run());
+        return Condition{std::move(root), compiler.refersToB(), std::move(compiler.calledFunctions())};
+    }
+
+    customRules::Value customRules::Condition::evaluate(const Subject& a, const Subject* b, std::string_view layer) const {
+        return _root ? Evaluator{a, b, layer}(*_root) : Value::of(true);
+    }
+
+    bool customRules::Condition::test(const Subject& a, const Subject* b, std::string_view layer) const {
+        return truth(evaluate(a, b, layer));
+    }
+
+    bool customRules::Condition::unconditional() const noexcept {
+        return !_root;
+    }
+
+    bool customRules::Condition::refersToB() const noexcept {
+        return _refersToB;
+    }
+
+    const std::vector<std::string>& customRules::Condition::functions() const noexcept {
+        return _functions;
+    }
+
+    bool customRules::wildcardMatch(std::string_view pattern, std::string_view text) {
+        // Iterative matching with backtracking to the last `*`.
+        std::size_t p = 0;
+        std::size_t t = 0;
+        std::size_t star = std::string_view::npos;
+        std::size_t resume = 0;
+        while (t < text.size()) {
+            if (p < pattern.size() && (pattern[p] == '?' || pattern[p] == text[t])) {
+                ++p;
+                ++t;
+            } else if (p < pattern.size() && pattern[p] == '*') {
+                star = p++;
+                resume = t;
+            } else if (star != std::string_view::npos) {
+                p = star + 1;
+                t = ++resume;
+            } else {
+                return false;
+            }
+        }
+        while (p < pattern.size() && pattern[p] == '*') {
+            ++p;
+        }
+        return p == pattern.size();
     }
 
 }  // namespace kicad

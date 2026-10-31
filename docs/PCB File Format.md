@@ -670,6 +670,13 @@ A footprint starts with a quoted library identifier, normally in the `library:it
 
 `attr` is a flat list of zero or more atoms: `smd`, `through_hole`, `board_only`, `exclude_from_pos_files`, `exclude_from_bom`, `exclude_from_sim`, `allow_missing_courtyard`, `dnp`, and `allow_soldermask_bridges`. A footprint `property` begins with quoted name and quoted value and then carries the same text members as a field: at minimum `at`, `layer`, `effects`, and `uuid`, with optional `hide` and `unlocked`. It is therefore not merely a name/value pair.
 
+A footprint's direct `(clearance LENGTH)` is the historical pad-clearance
+override. It is inherited by its pads unless a pad has its own `clearance`;
+it does not set a clearance for footprint graphics, copper text, or any other
+non-pad child. The precedence and interaction with net classes, zones,
+custom rules, and the board minimum are defined in [Design Rules File Format
+— Clearance resolution](Design%20Rules%20File%20Format.md#clearance-resolution).
+
 A pad begins with a pad number, one type atom, and one shape atom. The number may be quoted or an unquoted numeric token. The type atoms are `thru_hole`, `smd`, `connect`, and `np_thru_hole`. The shape atoms are `circle`, `rect`, `oval`, `trapezoid`, `roundrect`, and `custom`. Chamfered rectangles are encoded as `roundrect` plus `chamfer_ratio` and a `chamfer` list containing any of `top_left`, `top_right`, `bottom_left`, and `bottom_right`; `round-rect` and `chamfered-rect` are not format atoms.
 
 Pad `at` is X, Y, and optional degrees; `size` is width then height.  X/Y use
@@ -695,7 +702,10 @@ corresponding copper-land position; it does not use a separate footprint-only
 rotation.  The pad's `layers` list follows its layer names. Other standard
 siblings are `net`, `pinfunction`, `pintype`, `property`, `roundrect_rratio`,
 `solder_mask_margin`, `solder_paste_margin`, `clearance`, `zone_connect`,
-`thermal_gap`, `primitives`, `padstack`, and `uuid`.
+`thermal_gap`, `thermal_bridge_width`, `thermal_bridge_angle`, `primitives`,
+`padstack`, and `uuid`. `thermal_bridge_angle` is a decimal-degree pad or
+padstack-layer override for the standard four-spoke thermal base angle; it
+first appears in version `20211227`.
 
 ### Nets, tracks, and vias
 
@@ -845,11 +855,21 @@ land survives on that board.
 
 ### Zones and fills
 
-A zone's authoritative boundary is one or more `polygon` records.  Its fill is
-derived from that boundary, its net/keepout state, and the zone settings in
-this section; `filled_polygon` records are disposable cached results.  The
+A zone's authoritative boundary is one or more `polygon` records. The first
+`polygon` is the outer contour. Every later `polygon` is a cutout inside that
+contour; it neither creates a second disjoint pour nor adds copper back. Use
+separate zones for disjoint copper areas. Its fill is derived from that
+boundary, its net/keepout state, and the zone settings in this section;
+`filled_polygon` records are disposable cached results. The
 principal zone children are `net`, `layer` or `layers`, `uuid`, `hatch`,
 `priority`, `connect_pads`, `min_thickness`, `fill`, and `polygon`.
+
+A reader accepts a self-crossing zone contour. When geometry must be resolved,
+KiCad uses the non-zero winding rule, so contour direction can affect which
+lobes are filled; it is not an even-odd construction. Writers should avoid
+creating self-crossing authoritative boundaries because they are difficult to
+edit and because the first-contour/remaining-cutouts model is unambiguous only
+for ordinary simple contours.
 
 For byte-stable canonical output, write the ordinary zone header in this
 order: `net`, `locked`, `layer`/`layers`, `uuid`, `name`, `hatch`, `priority`,
@@ -888,8 +908,9 @@ suppresses the displayed hatch).  A current writer emits it before
 
 The omitted first atom means thermal connection, `yes` means solid connection,
 `no` means no connection, and `thru_hole_only` means thermal connections only
-for through-hole pads.  `clearance` is a non-negative length.  Missing
-`connect_pads`, its mode, or its clearance inherits the corresponding zone
+for plated through-hole pads. A non-plated-hole pad is not a through-hole pad
+for this choice and connects solidly. `clearance` is a non-negative length.
+Missing `connect_pads`, its mode, or its clearance inherits the corresponding zone
 defaults (`pad_connection` and `min_clearance`).  A fully resolved canonical
 writer emits `clearance`; a board-only or lossless writer that cannot resolve
 the project default must preserve its absence rather than manufacture a
@@ -908,6 +929,159 @@ It is the minimum permitted copper width for the zone and is a non-negative
 length.  It has not moved into `fill`; a missing value inherits
 `defaults.zones.min_thickness`.
 
+#### Board boundary, clearance fallbacks, and minimum width
+
+When the board has a valid closed Edge.Cuts outline, zone filling is clipped to
+that board polygon.  It is not clipped to an inferred bounding box.  KiCad
+forms the polygon from board and footprint graphical Edge.Cuts items, joining
+open endpoints whose separation is at most 0.01 mm; it accepts lines, arcs,
+circles, rectangles, polygons, and curves that can form a closed contour.
+Contour nesting uses even-odd parity: a closed loop inside an enclosing loop
+is a hole, a loop inside that hole is board material again, and so on. The
+written direction of a valid nested loop does not change that result. Separate
+non-overlapping outer loops are separate board regions. Every contour must
+close, and contours must be non-self-intersecting and mutually
+non-intersecting. If any Edge.Cuts contour is open, crossing, or otherwise
+cannot form this valid hierarchy, the entire board outline is invalid and
+filling proceeds without *any* board-boundary clipping; it does not use only
+the closed subset.
+
+Independently, graphical Edge.Cuts items are clearance obstacles. Their gap
+is measured from centre geometry, ignoring the displayed stroke width, and is
+the resolved `edge_clearance` constraint, whose project fallback is
+`rules.min_copper_edge_clearance`. Edge.Cuts text, text boxes, images, zones,
+and other non-shape items neither define the board region nor act as these
+obstacles. The legacy value `-0.01 mm` for the project fallback selects the
+board-wide half-of-widest-Edge.Cuts-stroke compatibility calculation. KiCad
+also accepts a value strictly between `-0.01 mm` and zero. It is an ordinary
+negative clearance, not another sentinel: unless a matching rule raises it,
+it suppresses the Edge.Cuts knockout rather than being clamped to zero. A
+value below `-0.01 mm` is invalid.
+
+For a pad hole, the copper-to-hole gap is the larger applicable
+`hole_clearance` and `physical_hole_clearance` result, together with any
+applicable copper clearance for a plated land.  In the absence of a matching
+rule, `rules.min_hole_clearance` supplies the former; it is 0.25 mm by
+default. This applies to an other-net hole as well as a no-net hole. A slotted
+pad drill is a hole for this purpose, not an Edge.Cuts board edge; its rounded
+slot receives hole clearance. A same-net pad that is electrically connected to
+the zone is different: its drill does not create a hole in the cached zone
+fill. The later board drill
+operation removes that copper. The same is normally true of a connected via,
+although a matching `physical_hole_clearance` rule can explicitly require a
+via-hole knockout. A same-net pad or via that is explicitly disconnected from
+the zone uses the ordinary non-connection hole knockout.
+
+There is deliberately no universal fallback clearance for arbitrary copper
+graphics. A graphic, copper text, dimension, or similar item receives a
+knockout only from a matching `physical_clearance` or `clearance` rule.
+For a track, routed arc, or via, a matching `physical_clearance` is applied
+even when it has the zone's net: the pour is knocked back and a positive value
+therefore deliberately breaks the direct same-net connection. For an
+other-net copper item its result is combined with electrical `clearance` by
+taking the larger value. For a same-net graphic, only its physical clearance
+applies.
+
+Pads differ: a same-net pad connected solidly or thermally is not knocked back
+by `physical_clearance`. Physical clearance is considered for an other-net pad
+and for a same-net pad forced to `zone_connect none`. In the latter case its
+knockout uses the greater of the zone's local `connect_pads/clearance` value
+and the resolved `physical_clearance`, with the hole rules still applied to
+its drill. The built-in barcode visual-separation rule is 1 mm. Zone filling
+uses two rotated rectangular bounding hulls—one for the generated barcode
+symbol and one for its visible human-readable text—not the individual modules
+and not the knockout margin. It can therefore exclude copper from empty space
+between modules. This rule applies regardless of whether the zone has a net
+and can be superseded by a matching rule. The replacement rule value expands
+those same two rectangles; it does not revert to individual barcode modules or
+another copper-only shape. Other such item kinds have no built-in
+physical-clearance value.
+
+A negative matching clearance does not make a zone grow through another net's
+copper. After resolving the applicable electrical and physical clearances,
+KiCad creates a knockout only when the resulting gap is non-negative. Thus a
+negative value can suppress a knockout (or be superseded by a larger matching
+clearance), but it does not shrink the obstacle and create intentional copper
+overlap.
+
+#### Zone-fill constraint bindings
+
+For an `edge_clearance` evaluation, the pair is the filling zone and the
+Edge.Cuts graphical shape. The shape reports the ordinary rule-item type
+`Graphic`, with its layer `Edge.Cuts`; it has no special `EdgeCuts` type.
+For `hole_clearance` and `physical_hole_clearance`, the pair is the zone and
+the drilled pad or via. A `Hole_Size` condition consequently describes that
+pad or via's drill, not a property of the zone. For a clearance to a graphic,
+the pair is the zone and that graphic; where both `physical_clearance` and
+`clearance` match, use the larger result.
+
+For `zone_connection`, `thermal_relief_gap`, and `thermal_spoke_width`, the
+semantic pair is the candidate pad or via and the zone. The evaluation is
+layer-specific, so a condition involving layer membership is tested on each
+copper layer independently. Pair-rule matching is orientation-independent:
+the rule engine may test the condition with the two items exchanged, so a
+rule author must not rely on a fixed textual A/B order to make a zone rule
+apply.
+
+Minimum thickness is a web filter, not an instruction to grow every boundary
+by that amount. KiCad first deflates the clearance-processed fill by
+`(min_thickness / 2) - 0.001 mm` using a square join at every corner. For a
+corner, the square join is a straight cut perpendicular to the offset
+direction's angle bisector, passing through the point one deflation distance
+from the original vertex along that bisector. It is **not** the chord joining
+the two independently offset edge ends. In particular, at an inward-pointing
+corner the cut remains one deflation distance from the vertex along the
+bisector; it does not lie closer to the vertex as an endpoint chord would.
+
+KiCad discards a residual blob whose largest extent in its
+board-axis-aligned bounding box is below `min_thickness`, then reinflates the
+survivors by the same amount with round joins. The result is clipped back to
+the permitted pre-filter region, so reinflation cannot restore copper inside
+a clearance or keepout. Thus narrow necks and small residual blobs disappear;
+outer convex corners that pass this filter return as rounded corners of
+approximately the reinflation radius, not sharp original corners. Outlines
+are not simply offset once. Thermal spokes are proposed after clearance knockouts
+but before this final filter. Their endpoints are tested against a
+minimum-width-filtered copy of the available fill, then all clearance holes
+are subtracted again and the final filter runs. A retained spoke therefore
+does not cut into another pad's thermal gap or another clearance hole, and it
+has no immunity from later width pruning.
+
+The native refill path performs these operations on its polygonal working
+boundary. Curved zone edges and curved clearance boundaries are tessellated to
+the board's geometric-error tolerance before the square deflation, so the
+square construction applies to the resulting short edges and vertices,
+including vertices around a round clearance hole. An implementation may use
+an exact curved offset instead, provided that its resulting boundary and
+topology remain within that same error tolerance; it need not reproduce every
+intermediate tessellation vertex.
+
+#### Zone precedence and same-net overlap
+
+Zone priority is an unsigned integer. Higher priority takes the overlapping
+area from lower priority. If two otherwise ordinary zones have the same
+priority, the UUID provides the deterministic tie-break: the lexicographically
+later UUID has higher priority. A teardrop area outranks an ordinary zone
+regardless of their numeric priorities.
+
+Same-net zones remain separate file objects; a writer must not coalesce their
+records. Their effective copper nevertheless joins where their fills overlap.
+The higher-priority same-net zone owns an overlap; the lower-priority zone
+removes that region from its own cached fill, without clearance between the
+two pours.  It is therefore incorrect to leave the overlap with the
+lower-priority zone. A higher-priority different-net zone instead removes
+lower-priority fill with the applicable clearance. Consequently a same-net
+pour can remain around an object where a higher-priority different-net zone
+has no actual filled copper.
+
+Island connectivity is based on the final filled geometry, not the temporary
+fill order or any old cached polygons. KiCad's zone-to-zone connectivity test
+is a zero-clearance geometric collision test, so two same-net final fills that
+abut along a shared edge or at a common point count as connected. This is
+distinct from the connection-dependent pad/via layer-removal test, whose
+purpose is deciding whether to flash a land rather than joining final copper
+regions.
+
 A teardrop area is identified outside `fill` by:
 
 ```
@@ -921,6 +1095,13 @@ thermal-bridge-width children for such an area.  It was introduced in version
 `attr` or its `teardrop` child as opaque material in a lossless reader.  A
 canonical writer emits only the documented `teardrop/type` form.
 
+A teardrop is filled from its outline and participates in board clipping,
+different-net clearance, and the minimum-width filter. It differs from an
+ordinary pour in three respects: its pad/via connection is solid, it does not
+receive ordinary corner smoothing, and it is not subject to ordinary island
+removal. It affects no pad outside the area it overlaps; those pads follow
+their ordinary zone-connection rules.
+
 #### `fill` layout
 
 The fill record contains a bare `yes` atom when cached filling is enabled and
@@ -929,6 +1110,23 @@ absence of `yes` means the zone is not filled.  A compatibility reader may
 accept legacy bare `no` and normalize it to that absent state.  The following
 is the canonical current layout; square brackets mean optional material, not
 literal syntax.
+
+This flag records whether cached fill geometry was present when the file was
+saved; it is not an instruction to exclude the zone from a full refill. The
+absence of the entire `fill` record has the same fill settings as an empty
+record: solid polygon mode and no corner smoothing. It does **not** inherit
+`defaults.zones.fill_mode` or `defaults.zones.corner_smoothing` at read time;
+those project values are new-zone creation defaults, not implicit per-zone
+file values. A full refill processes every non-rule-area zone with an authoritative boundary,
+including a zone lacking `fill yes`, and marks successfully regenerated cached
+fill as enabled.
+
+An incremental refill may instead name only selected zones. Zones outside that
+selection retain their cached fills. Those retained fills still participate as
+zone-clearance obstacles and in the connectivity graph while the selected
+zones are refilled. Island classification is then recomputed for the selected
+zones against this combined board state; it does not discard unselected cached
+fills merely because they are old.
 
 At zone level, `(locked no)` is accepted but a current writer omits it; it
 emits `(locked yes)` only for a locked zone.  Similarly, a cached
@@ -964,7 +1162,7 @@ them.
 | `mode` | `polygon` (solid), `hatch` (grid), or `thieving` (plating-balance stamps). | Optional; missing is `polygon`.  `thieving` requires `20260513` or later. |
 | `thermal_gap` | Non-negative length from a thermally connected pad to the surrounding copper. | Optional; inherits `thermal_relief_gap`.  Current output writes it for ordinary zones, but not teardrop areas. |
 | `thermal_bridge_width` | Non-negative width of a thermal spoke. | Optional; inherits `thermal_relief_spoke_width`.  Current output writes it for ordinary zones, but not teardrop areas.  A zone has no per-zone spoke-count or spoke-angle member. |
-| `smoothing` | `chamfer` replaces corners with straight cuts; `fillet` replaces them with circular arcs. | Optional; its absence is no smoothing.  It applies to ordinary copper fill, not a rule area. |
+| `smoothing` | `chamfer` replaces corners with straight cuts; `fillet` replaces corners with circular arcs. | Optional; its absence is no smoothing. It applies to ordinary copper fill, not a rule area. |
 | `radius` | Non-negative chamfer distance or fillet radius. | Meaningful only with `smoothing`; missing or zero gives zero radius. |
 | `island_removal_mode` | Integer: `0` always remove disconnected islands, `1` never remove them, `2` remove islands below `island_area_min`. | A fully resolved canonical writer writes it.  A lossless writer may preserve absence when it cannot establish the inherited value.  The only valid codes are 0, 1, and 2; they are historical integer codes, not quoted names. |
 | `island_area_min` | Area threshold used by mode `2`. | Meaningful only with removal mode `2`; it is optional otherwise.  A non-negative area is portable.  Historical negative thresholds mean that every island is removed and should be preserved rather than silently clamped. |
@@ -974,7 +1172,149 @@ none.  A reader may accept a legacy `(smoothing none)` and normalize it by
 omission.  Settings that are not applicable to the selected fill mode should
 not be emitted by a canonical writer.  A lossless reader may retain such
 material, rather than discard it, so that an old or extension-bearing file can
-be written back unchanged.
+be written back unchanged. KiCad tessellates circular fill portions, including
+fillets, within the board geometric-error tolerance. This is an implementation
+method, not a required representation: a clean-room implementation may retain
+and operate on exact curves instead. It need only produce equivalent filled
+geometry, and must apply the board tolerance if it later converts those curves
+to polygons for a consumer that requires polygons.
+
+Corner smoothing is geometric, not restricted to authored straight-line
+joins. KiCad first converts curved outline portions—including circular and
+elliptical arcs and Béziers—to its polygonal working geometry and then applies
+the requested chamfer or fillet to eligible vertices of that contour, subject
+to the requested radius and available adjacent length. A clean-room exact-curve
+implementation may obtain the same result without that intermediate
+tessellation.
+
+The same smoothing operation applies to the first contour and every later
+cutout contour. Therefore both an outer boundary corner and a cutout corner
+are chamfered or filleted under the same local-radius rule.
+
+At a polygonal corner, a chamfer's distance along either adjoining edge is the
+smaller of the requested distance and one half of that edge's length. For a
+fillet, let `θ` be the angle between the two rays from the corner towards its
+neighbours. Its effective radius is the smaller of the requested radius and
+`0.5 × L × sqrt(2 / (1 + cos θ) − 1)` for each adjoining edge length `L`.
+Thus a short side reduces the local chamfer or fillet instead of imposing a
+global half-of-shorter-side radius. Parallel or degenerate adjacent edges do
+not produce a smoothing feature.
+
+The fill pipeline first derives the zone boundary, applies ordinary corner
+smoothing and overlap/clearance knockouts, then enforces `min_thickness`.
+Island analysis is last. An island is one resulting filled-outline component
+on one layer that has no conductive connection to its zone net in the board
+connectivity graph. Contact with a same-net pad, via, track, routed arc, or
+another same-net zone fill makes a component connected. A resolved thermal
+spoke is copper in that graph and therefore also makes its component
+connected. Its threshold area is the area of that final component,
+after smoothing, clearances, minimum-width processing, and clipping—not the
+area of the stored `polygon` outline. A layer whose entire pour is initially
+isolated is retained as an intentionally unconnected pour; the island-removal
+setting does not erase that whole layer merely because it has no net
+attachment. It is detected as fully isolated during fill analysis, but KiCad
+does not mark its cached outlines as removable `island` records; this is how
+an intentionally unconnected pour remains distinguishable from an isolated
+fragment of an otherwise connected zone.
+
+These connectivity tests are zero-clearance geometric contact tests. A
+same-net pad, via, track, or routed arc that merely meets the fill at an edge
+or point therefore counts as connected; overlapping area is not required.
+The same is true of same-net fills, but there is no one-nanometre growth or
+near-contact tolerance: their quantized final geometries must actually touch.
+
+A zone whose net code is zero is not considered electrically the same net as a
+zero-net pad, via, track, or graphic. Such objects do not make its fill
+connected for island analysis and do not receive a same-net zone connection.
+
+An item of the zone's net that has no flashed land on the layer—for example
+because unused-layer removal selected that layer—is treated as not connected
+on that layer. Its drill receives the ordinary hole knockout and it cannot
+provide a same-net island connection there.
+
+For a thermal connection, first subtract the effective land grown outward by
+`thermal_gap`. This is an offset of the land's actual geometry, not a generic
+rounded rectangle: ordinary pad shapes retain their shape-specific outline,
+and a custom pad's merged copper outline is offset with rounded corners.
+KiCad tessellates the circular portions to the board geometric-error tolerance;
+an exact-curve implementation may instead preserve them analytically. The
+offset and all subsequent spoke construction rotate with the pad; consequently
+a rotated rectangular pad's thermal envelope and default spoke axes rotate
+with it.
+
+Every positive zone-clearance offset in this path uses round joins. Thus a
+rectangular, trapezoidal, chamfered, or custom pad first contributes its own
+nominal shape, then its clearance or thermal-gap boundary has circular corner
+arcs of the offset radius. The same round-join rule applies when a
+higher-priority zone's filled copper is grown to make a different-net zone
+knockout. “Retain their shape-specific outline” identifies the shape being
+offset; it does not request sharp offset corners.
+
+For a custom pad, `(options (clearance convexhull) ...)` changes this operation
+and every zone-clearance knockout: first grow the effective pad outline by the
+applicable gap, then replace that grown shape with its convex hull. `outline`
+uses the grown effective outline itself. Thus `convexhull` applies to both an
+other-net clearance and the gap around a same-net thermal pad; it is not only
+a DRC or display option.
+
+For an ordinary pad thermal, KiCad constructs four square-ended spokes at base
+directions `ANGLE`, `ANGLE + 90`, `ANGLE + 180`, and `ANGLE + 270` degrees.
+Each begins inside the land and reaches the bounding envelope of the land
+expanded by `thermal_gap` and half the effective zone web width, then is
+clipped to the available surrounding fill. The default base angle is 45
+degrees for a circular pad (including a circular custom-pad anchor), and 90
+degrees for every other ordinary pad shape. A pad or padstack-layer
+`(thermal_bridge_angle ANGLE)` overrides that base angle; it first appeared
+in version `20211227`.
+
+A custom pad selects an explicit thermal template with one or more proxy
+vectors in its `primitives` group:
+
+```
+(gr_vector (start X1 Y1) (end X2 Y2))
+```
+
+These records are template centre lines, not ordinary copper primitives or
+drawn vector graphics. For each, the endpoint inside the pad is retained, the
+other end is trimmed at the grown thermal envelope, and a square-ended spoke
+of the resolved bridge width is constructed. Other primitive kinds do not
+designate a thermal spoke. Without such vectors, a custom pad uses the
+standard four-spoke construction. Spoke count is not a zone-fill member.
+For the standard construction, the spoke centre lines begin at the centre of
+the effective land's bounding box (including its pad offset), not at the
+drill centre. The rectangular spoke body extends on both sides of that
+centreline within the land before it reaches out through the thermal gap.
+The outer endpoint is retained only when it is strictly inside the
+minimum-width-filtered available fill; a point on its boundary is not a
+successful landing point. The test uses the endpoint as constructed on
+KiCad's one-nanometre internal coordinate grid; it does not shift it inward by
+an arbitrary sub-nanometre margin. Geometric calculations that produce an
+off-grid endpoint are rounded to the nearest internal coordinate, not
+truncated, before this test.
+
+“Available fill” at this stage already excludes all thermal gaps, including
+the gaps of other thermal pads, as well as ordinary item clearances, keepouts,
+and relevant higher-priority-zone clearances. A spoke ending in another pad's
+thermal gap consequently fails the test.
+
+A pad is classified as thermal before its candidate spokes are pruned. That
+classification prevents its drill from becoming a zone-fill knockout, even if
+none of the candidate spokes survives. The final fill nevertheless has no
+copper connection through that pad when all its spokes are pruned, so normal
+island analysis treats the separated fill accordingly.
+
+The resolved thermal settings have this precedence, independently for each
+setting: a direct local override on the pad wins; otherwise a matching custom
+rule constraint (`zone_connection`, `thermal_relief_gap`, or
+`thermal_spoke_width`) wins; otherwise an inherited pad value may come from
+its footprint; finally the zone's `connect_pads`, `thermal_gap`, or
+`thermal_bridge_width` supplies the fallback. A direct pad spoke-width
+override is nevertheless raised to at least the zone `min_thickness`.
+The footprint-level fallback applies only where that setting is present. A via
+has no pad-local thermal fields. It can receive a thermal connection in a
+hatch zone; the standard solid-zone spoke generator does not make thermal
+spokes for vias. A teardrop area always treats a pad connection as solid,
+regardless of the ordinary zone or pad connection setting.
 
 For `(mode hatch)`, append these children after the island settings, in this
 order:
@@ -989,16 +1329,27 @@ order:
 ```
 
 `hatch_thickness` is the non-negative bar width; `hatch_gap` is the
-non-negative clear spacing; and `hatch_orientation` is the grid angle.  The
-smoothing level is a non-negative integer: zero means no hole smoothing; one
-selects fillet-style smoothing; values two and above select the arc-style
-historical smoothing levels.  `hatch_smoothing_value` is a dimensionless ratio
-controlling the smoothing size relative to the affected hole.
-`hatch_border_algorithm` selects whether boundary treatment uses the hatch
-thickness or the zone's minimum thickness.  `hatch_min_hole_area` is, despite
-its name, a dimensionless hole-size ratio below which holes are discarded.  The
-two ratios are normally in the interval 0 through 1, but the file grammar
-accepts any finite real and must preserve an out-of-range value.  A canonical writer omits
+non-negative clear spacing; and `hatch_orientation` is the grid angle. The
+hatch bars are never thinner than `min_thickness + 0.001 mm`. The smoothing
+level is a non-negative integer: zero means no hole smoothing; one chamfers
+grid-hole corners; two makes filleted grid-hole corners; and any value above
+two uses the same fillet geometry with a tighter curve approximation. Let
+`S = round(hatch_gap * hatch_smoothing_value / 2)` in millimetres. If
+`S <= 0.02 mm`, no smoothing is applied. If `0.02 mm < S < 0.04 mm`, a
+requested level above one falls back to the level-one chamfer; at `S >= 0.04
+mm` it uses the selected fillet form. The construction subsequently adds half
+`min_thickness` to `S`, clamped to at most half `hatch_gap`.
+`hatch_smoothing_value` is a dimensionless ratio controlling the smoothing
+size relative to the gap.
+
+`hatch_border_algorithm` creates a solid perimeter around the hatch mesh.
+`hatch_thickness` makes that border the hatch-bar width; `min_thickness`
+makes it the zone minimum width. `hatch_min_hole_area` is, despite its name, a
+dimensionless hole-size ratio below which holes are discarded: a clipped hole
+is discarded when its area is less than
+`hatch_min_hole_area * (hatch_gap + min_thickness)^2`. The two ratios
+are normally in the interval 0 through 1, but the file grammar accepts any
+finite real and must preserve an out-of-range value. A canonical writer omits
 the smoothing level and value when the level is zero; a lossless writer may
 retain an explicitly stored zero and its accompanying value, because that
 spelling records an explicit local value rather than inheritance.  The other
@@ -1027,6 +1378,27 @@ pattern.  `size`, `gap`, and `width` must be positive lengths.  `stagger` is
 an explicit `yes`/`no` Boolean, never a presence-only atom.  All six children
 are required in canonical thieving output, occur in the displayed order, and
 were introduced together in `20260513`.
+
+The hatch grid uses the same effective per-layer `hatch_position` lookup as
+thieving (the zone property overrides the board default), but its phase
+calculation differs. It lays out the unrotated periodic hole grid in board
+coordinates, rotates the holes around the board origin by
+`hatch_orientation`, then adds `hatch_position` modulo the grid pitch in the
+board frame. Thus `hatch_position` changes global phase; it is not an
+outline-local point and it does not move when the zone or its footprint moves
+or rotates. Unlike thieving, the hatch offset is not counter-rotated before
+that final translation.
+
+The thieving grid is anchored at the board coordinate origin after the pattern
+has been counter-rotated by `orientation`, then shifted by the effective
+per-layer `hatch_position` offset. Board defaults provide that offset unless
+the zone supplies a per-layer override. Dots and squares are stamped only
+where the full stamp fits inside the already clearance-processed fill region;
+they do not touch the zone boundary or an obstacle. Hatch thieving subtracts
+its void grid from an interior inset by `width`, leaving a solid perimeter
+border. There is no extra, independently stored thieving-clearance value:
+ordinary zone clearance processing defines the available region before the
+pattern is applied.
 
 Flipping a zone mirrors its boundary and cached fill geometry and moves its
 per-layer properties to the corresponding opposite layers.  It does **not**
@@ -1091,6 +1463,10 @@ atom `allowed` or `not_allowed`.  Rule-area and placement-zone records are not
 fill tuning: they may have a `fill` record for compatibility, but a renderer
 must not interpret ordinary copper-fill controls as making a rule area
 electrically filled.
+
+A rule area that disallows copper pours is subtracted at its exact outline:
+it has no implicit clearance or outline-stroke expansion. A clearance rule
+does not turn that keepout boundary into a clearance boundary.
 
 The companion `placement` record makes the zone a placement rule area and has
 this current layout:

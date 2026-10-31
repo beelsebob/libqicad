@@ -16,8 +16,13 @@
 // are written into OUTPUT (created if missing), leaving other entries there alone.  A block with
 // problems (lenient mode) is reported and not written.
 //
-// `copper` writes a PDF with a page for each copper layer, in stack order,
-// showing every item's copper there (Board::copperShapes()) at one scale
+// `copper` first refills every zone (Board::refillZones()), so the plot shows
+// the fills this library makes rather than those cached in the file (hatched
+// and thieving zones, which it does not fill yet, keep theirs), under
+// the project (FILE.kicad_pro, else the board's namesake beside it, if there
+// is one) and the custom rules beside the board (its namesake .kicad_dru, if
+// there is one).  It then writes a PDF with a page for each copper layer, in
+// stack order, showing every item's copper there (Board::copperShapes()) at one scale
 // across the pages, each part filled by the non-zero winding rule.
 // `--layer-colours` fills each layer in its stackup colour, or, when the
 // stackup gives none, in one of this tool's own palette (a convention of
@@ -31,6 +36,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -38,6 +44,8 @@
 #include <iostream>
 #include <numbers>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <regex>
 #include <span>
@@ -592,8 +600,66 @@ namespace {
         return std::nullopt;
     }
 
-    /// Reads the board at `input` and writes its copper, a layer a page, to
-    /// `output`, coloured as `colours` asks.  Returns success.
+    /// Refills every zone of `board` under `environment` and `rules`, and
+    /// writes the new fills back.  Returns success.
+    bool refillZones(kicad::Board& board, const kicad::Environment& environment, const kicad::CustomRules* rules, const fs::path& input) {
+        // The zones refilled: all but rule areas.
+        std::size_t expected = 0;
+        for (const auto& zone : board.zones()) {
+            if (!zone.keepout && !(zone.placement && zone.placement->enabled)) {
+                ++expected;
+            }
+        }
+        if (expected == 0) {
+            return true;
+        }
+        // The fill runs on another thread; what it reports to is kept alive
+        // by the completion as long as it needs it.
+        struct Collected {
+            std::mutex mutex;
+            std::condition_variable changed;
+            std::vector<kicad::board::ZoneFillResult> results;
+            std::optional<kicad::Error> failure;
+        };
+        auto collected = std::make_shared<Collected>();
+        board.refillZones(environment, rules, [collected](kicad::Result<kicad::board::ZoneFillResult> result) {
+            const std::lock_guard lock(collected->mutex);
+            if (result) {
+                collected->results.push_back(std::move(*result));
+            } else {
+                collected->failure = std::move(result.error());
+            }
+            collected->changed.notify_all();
+        });
+        std::vector<kicad::board::ZoneFillResult> results;
+        {
+            std::unique_lock lock(collected->mutex);
+            collected->changed.wait(lock, [&] { return collected->results.size() == expected || collected->failure; });
+            if (collected->failure) {
+                printError(input, *collected->failure);
+                return false;
+            }
+            results = std::move(collected->results);
+        }
+        std::size_t kept = 0;
+        for (const auto& result : results) {
+            if (auto applied = board.applyZoneFill(result); !applied) {
+                printError(input, applied.error());
+                return false;
+            }
+            kept += result.regenerated ? 0 : 1;
+        }
+        std::cout << input.string() << ": refilled " << results.size() - kept << " zone(s)";
+        if (kept > 0) {
+            std::cout << ", kept the cached fill of " << kept << " hatched or thieving zone(s)";
+        }
+        std::cout << '\n';
+        return true;
+    }
+
+    /// Reads the board at `input`, refills its zones, and writes its copper,
+    /// a layer a page, to `output`, coloured as `colours` asks.  Returns
+    /// success.
     bool plotCopper(const fs::path& input, const fs::path& output, const kicad::ReadOptions& options, const CopperColours& colours) {
         auto result = kicad::Board::read(input, options);
         if (!result) {
@@ -601,14 +667,13 @@ namespace {
             return false;
         }
         printDiagnostics(input, *result);
-        const kicad::Board& board = result->value;
-        kicad::Environment environment;
-        environment.board = &board;
-        environment.boardPath = input;
+        kicad::Board board = std::move(result->value);
 
+        // The project: the one named, else the board's namesake, which net
+        // colours need and zone fills use when there is one.
         std::optional<kicad::Project> project;
-        if (colours.nets) {
-            const fs::path projectPath = colours.project.value_or(fs::path(input).replace_extension(".kicad_pro"));
+        const fs::path projectPath = colours.project.value_or(fs::path(input).replace_extension(".kicad_pro"));
+        if (colours.project || colours.nets || fs::exists(projectPath)) {
             auto read = kicad::Project::read(projectPath, options);
             if (!read) {
                 printError(projectPath, read.error());
@@ -616,6 +681,28 @@ namespace {
             }
             printDiagnostics(projectPath, *read);
             project = std::move(read->value);
+        }
+        // The custom rules beside the board, if there are any.
+        std::optional<kicad::CustomRules> rules;
+        if (const fs::path rulesPath = fs::path(input).replace_extension(".kicad_dru"); fs::exists(rulesPath)) {
+            auto read = kicad::CustomRules::read(rulesPath, options);
+            if (!read) {
+                printError(rulesPath, read.error());
+                return false;
+            }
+            printDiagnostics(rulesPath, *read);
+            rules = std::move(read->value);
+        }
+
+        kicad::Environment environment;
+        environment.board = &board;
+        environment.boardPath = input;
+        if (project) {
+            environment.project = &*project;
+            environment.projectPath = projectPath;
+        }
+        if (!refillZones(board, environment, rules ? &*rules : nullptr, input)) {
+            return false;
         }
 
         struct Layer {
@@ -649,7 +736,7 @@ namespace {
                                                    kicad::Vector2d(std::max(extent->max().x(), box.max().x()), std::max(extent->max().y(), box.max().y()))}
                                     : box;
                     std::optional<Rgb> fill;
-                    if (project && part.net && !part.net->name.empty()) {
+                    if (colours.nets && project && part.net && !part.net->name.empty()) {
                         fill = netColour(*project, *part.net);
                     }
                     layer.shapes[fill.value_or(layerFill)].push_back(std::move(part.shape));

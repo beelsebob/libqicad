@@ -50,6 +50,7 @@
 #include "KiCad/Board/Layers.hpp"
 #include "KiCad/Board/Setup.hpp"
 #include "KiCad/Board/Versions.hpp"
+#include "KiCad/Board/ZoneItem.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Document.hpp"
 #include "KiCad/Drawing.hpp"
@@ -61,6 +62,7 @@
 #include "KiCad/ItemIterator.hpp"
 #include "KiCad/Nets.hpp"
 #include "KiCad/Unrecognized.hpp"
+#include "KiCad/ZoneIterator.hpp"
 
 namespace kicad {
 
@@ -68,6 +70,7 @@ namespace kicad {
 
     namespace detail {
         struct CopperIndex;
+        struct ZoneFillJob;
     }  // namespace detail
 
     namespace board {
@@ -112,8 +115,30 @@ namespace kicad {
             friend bool operator==(const CopperShape&, const CopperShape&) = default;
         };
 
+        /// One zone's new fill, computed from a snapshot of a board by
+        /// Board::refillZones, and written to the board by Board::applyZoneFill.
+        struct ZoneFillResult {
+            /// The top-level item that is the zone, or the footprint holding it.
+            ItemId item;
+            /// The zone's index among the footprint's items; none for a top-level zone.
+            std::optional<std::size_t> child;
+            /// The zone's new cached fill, a part at a time, in the zone's frame.
+            std::vector<FilledPolygon> filledPolygons;
+            /// The refill this result belongs to.
+            std::shared_ptr<kicad::detail::ZoneFillJob> job;
+            /// Whether the fill was made anew, rather than kept as cached
+            /// (see Board::refillZones); applyZoneFill marks a new one as
+            /// filled (`fill yes`).
+            bool regenerated = true;
+        };
+
+        /// Called once for each zone refilled, in fill order, on the thread doing
+        /// the fill; or once with an error, after which it is not called again.
+        using ZoneFillCompletion = std::function<void(Result<ZoneFillResult>)>;
+
     }  // namespace board
 
+    class CustomRules;
     class Project;
     struct Environment;
 
@@ -171,6 +196,10 @@ namespace kicad {
 
         /// The pads of every footprint among `items`, footprint by footprint.
         [[nodiscard]] FootprintPadIterator pads() const;
+
+        /// The zones among `items` and of every footprint among them, in item
+        /// order (see ZoneIterator).
+        [[nodiscard]] ZoneIterator zones() const;
 
         /// The items whose type is one of `types`, in document order.
         [[nodiscard]] ItemIterator<board::Item, board::Item, itemFilter::OfTypes<board::Item>> items(const std::vector<board::ItemType>& types) const {
@@ -481,6 +510,134 @@ namespace kicad {
         [[nodiscard]] Result<geo::Box2d> drillMapBoundingBox(ItemId id, const Environment& environment) const;
         /// Whether `point` lies on one of the drill map's marks or its outline.
         [[nodiscard]] Result<bool> drillMapHitTest(ItemId id, const Environment& environment, const Point2d& point) const;
+
+        // --- filling zones ---------------------------------------------------------
+        //
+        // Refilling copies the board, `environment` (with a copy of its
+        // project) and `rules`, then fills on another thread, so the board
+        // may be read, edited or destroyed meanwhile; the environment's text
+        // resolvers are called from that thread.  Copper zones are filled one
+        // at a time, highest rank first: a teardrop area above any other
+        // zone, then the higher `priority` (none counting as 0), then the
+        // later UUID.  Each is filled against the fills of the zones ranked
+        // above it, new or cached; then, once every zone is filled, each
+        // one's islands are found among all the fills, and the completion is
+        // called with each zone's result in fill order.  Rule areas are not
+        // filled.  The results are
+        // written back by passing each to applyZoneFill, on the thread that
+        // owns the board, in the order they arrive.  When the board has
+        // changed since the refill began (by anything but applyZoneFill
+        // writing this refill's earlier results) the result is refused, and
+        // the rest of the refill abandoned, with ErrorCode::DocumentChanged.
+        // With `refillLowerPriority`, every zone ranked below the highest
+        // named is refilled too, as their fills depend on it.  A zone that
+        // is not this board's fails the call at once, through the
+        // completion, with ErrorCode::InvalidArgument.
+        //
+        // A zone's fill is found layer by layer, in board coordinates, its
+        // curves kept exact (conventions of this library where the
+        // specification is silent are marked *).  "A rule" below is the
+        // custom rules' constraint for the zone and the item named, as
+        // ClearanceResolver::ruleValue() finds it.
+        //
+        //  1. Its outline: its first `polygon` less the later ones (its
+        //     cutouts), with every corner of both chamfered or filleted by
+        //     `smoothing` (not a teardrop's): a chamfer reaches along each
+        //     side the lesser of the radius and half the side, and a fillet
+        //     no more than half of either side.  A corner next to a curve is
+        //     smoothed against the chord the board's `rules.max_error` would
+        //     flatten the curve's end to.  The outline is clipped to the
+        //     board's Edge.Cuts region (below) when that is valid.
+        //  2. Taken away:
+        //     - Edge.Cuts shapes' centre lines, grown by an `edge_clearance`
+        //       rule, else the project's `rules.min_copper_edge_clearance`
+        //       (0.5 mm without it; for the legacy -0.01, half the widest
+        //       Edge.Cuts stroke).  A negative clearance clears none.
+        //     - Other nets' pads, vias, tracks and routed arcs (their copper
+        //       from copperShapes()), grown by the larger of the clearance
+        //       ClearanceResolver gives the pair and a `physical_clearance`
+        //       rule.
+        //     - Other copper (graphics, text, dimensions and so on): of other
+        //       nets, grown by the larger of a `clearance` and a
+        //       `physical_clearance` rule, where one matches; of the zone's
+        //       net, by a `physical_clearance` rule, which also clears the
+        //       zone's own net's vias, tracks and routed arcs that connect to
+        //       it (but not its pads that do).  A barcode's symbol and
+        //       text boxes, turned with it, are grown by 1 mm, or by such a
+        //       rule.
+        //     - Holes, grown by the larger of a `hole_clearance` rule (else
+        //       the project's `rules.min_hole_clearance`, 0.25 mm without
+        //       it) and a `physical_hole_clearance` rule; but not the drills
+        //       of the zone's net's pads that connect to it (thermal ones
+        //       even with no spokes left), nor of its vias that do unless a
+        //       `physical_hole_clearance` rule matches.  A pad or via with no
+        //       land on the layer does not connect.
+        //     - Keepouts forbidding copper pours on the layer, exactly.
+        //     - The fills of zones ranked above: their own net's as they
+        //       are, other nets' grown by the pair's clearance.
+        //     A custom pad whose options ask for its convex hull takes the
+        //     hull of its land grown by the gap.  A negative gap takes
+        //     nothing away, rather than letting the fill overlap.
+        //  3. Its own net's pads, by their connection: solid; none (the land
+        //     grown by the larger of the zone's `connect_pads` clearance and
+        //     a `physical_clearance` rule taken away); or thermal reliefs
+        //     (the land grown by the thermal gap taken away).  Its vias
+        //     connect solidly unless a `zone_connection` rule says none.
+        //  4. Thermal spokes proposed: four square-ended spokes from the
+        //     middle of the land's box in the pad's frame, at the spoke
+        //     angle and its quarter turns, reaching that box grown by the gap
+        //     and half `min_thickness`.  One is kept where its far end, on the
+        //     nanometre grid, lies strictly inside (not on the boundary of)
+        //     the fill as step 5 would leave it, every pad's gap taken away;
+        //     it is clipped to what step 2 leaves and kept out of other pads'
+        //     gaps.
+        //  5. The fill and its spokes filtered for `min_thickness`: shrunk
+        //     by half of it less a micrometre with square joins (see
+        //     geo::BRep::Join), blobs whose board-aligned box is then less
+        //     than it on its longer side dropped, the rest grown back with
+        //     round joins, and clipped to the fill as it was.
+        //  6. Once every zone is filled: its separate parts connect to its
+        //     net where they meet its pads, vias, tracks or routed arcs, or a
+        //     connected part of a fill of its net, new or kept (sharing area,
+        //     an edge or a point; see geo::BRep::meets()).
+        //     The rest are islands, removed or kept (and marked) by
+        //     `island_removal_mode`; when none of the zone's parts on the
+        //     layer connects, or the zone is a teardrop area, every part is
+        //     kept, none marked.  A zone with no net shares it with nothing.
+        //
+        // Settings a zone or pad leaves out come from the project's
+        // `defaults.zones`, else the built-in ones: 0.5 mm clearance, 0.25 mm
+        // minimum thickness, thermal reliefs with a 0.5 mm gap and 0.5 mm
+        // spokes, and removing every island (or, by area, those under
+        // 10 mm²).  A pad's connection is its padstack layer's, else its
+        // own, else a `zone_connection` rule's, else its footprint's, else
+        // the zone's; its thermal gap and spoke width are its padstack
+        // layer's, else its own (a width no narrower than `min_thickness`),
+        // else a `thermal_relief_gap` or `thermal_spoke_width` rule's, else
+        // the zone's; its spoke angle is its padstack layer's, else its own,
+        // else 45° for a circle or a custom pad on a circular anchor and 90°
+        // otherwise.  A teardrop area connects pads solidly.  Not yet taken
+        // into account: custom pads' thermal templates.  *Hatched and
+        // thieving zones keep their cached fill; every other zone's new fill
+        // marks it filled (`fill yes`).
+        //
+        // The board's Edge.Cuts region: its own and its footprints'
+        // Edge.Cuts shapes, closed ones as they are and the rest joined end
+        // to end where they meet within 0.01 mm, nested even-odd (a loop
+        // inside another cuts it out, a loop inside that adds back).  It is
+        // valid only when every run closes and no loop crosses itself or
+        // another; a board without a valid one is not clipped.
+
+        void refillZone(const board::ZoneItem& zone, const Environment& environment, const CustomRules* rules, board::ZoneFillCompletion completion,
+                        bool refillLowerPriority = true) const;
+        void refillZones(ZoneIterator zones, const Environment& environment, const CustomRules* rules, board::ZoneFillCompletion completion,
+                         bool refillLowerPriority = true) const;
+        /// Refill every zone of the board.
+        void refillZones(const Environment& environment, const CustomRules* rules, board::ZoneFillCompletion completion) const;
+
+        /// Write one zone's new fill to the board, as one transaction, returning
+        /// the zone as it now stands.
+        [[nodiscard]] Result<const board::ZoneItem*> applyZoneFill(const board::ZoneFillResult& result);
 
         /// `text` with its text variables (`${NAME}`) expanded, and then, when
         /// `environment.expandEnvironmentVariables` is set, its environment

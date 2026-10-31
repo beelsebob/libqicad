@@ -97,6 +97,9 @@ namespace kicad::detail {
         if (options.indent < -1 || options.indent > 16) {
             return Error{ErrorCode::InvalidArgument, "WriteOptions::indent must be -1 (compact) or in the range 0..16, got " + std::to_string(options.indent)};
         }
+        if (!std::isfinite(options.maxError)) {
+            return Error{ErrorCode::InvalidArgument, "WriteOptions::maxError must be a finite length"};
+        }
         return std::nullopt;
     }
 

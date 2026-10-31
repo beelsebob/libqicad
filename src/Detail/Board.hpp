@@ -60,14 +60,17 @@ namespace kicad::detail::pcb {
     /// tree.  Returns std::nullopt only after reporting.
     std::optional<board::FootprintContent> bindFootprintFile(Ctx& ctx, const sexpr::List& root);
 
-    /// Encode a board as a `(kicad_pcb ...)` tree declaring `version`.  Fails
-    /// only for values that cannot be written at all (non-finite numbers,
-    /// enumerators without a spelling, footprints left in legacy form).
-    Result<sexpr::List> encodeBoard(const Board& board, std::int64_t version);
+    /// Encode a board as a `(kicad_pcb ...)` tree declaring `version`, zone
+    /// fills flattened to within `maxError` (see WriteOptions::maxError).
+    /// Fails only for values that cannot be written at all (non-finite
+    /// numbers, enumerators without a spelling, footprints left in legacy
+    /// form).
+    Result<sexpr::List> encodeBoard(const Board& board, std::int64_t version, double maxError);
 
     /// Encode a footprint-library file's root list declaring `version`.  Without
     /// `boardInstanceData`, the members describing a placed footprint are
-    /// omitted.  Fails only for values that cannot be written at all.
-    Result<sexpr::List> encodeFootprintFile(const board::FootprintContent& footprint, std::int64_t version, bool boardInstanceData);
+    /// omitted.  Zone fills are flattened to within `maxError`.  Fails only
+    /// for values that cannot be written at all.
+    Result<sexpr::List> encodeFootprintFile(const board::FootprintContent& footprint, std::int64_t version, bool boardInstanceData, double maxError);
 
 }  // namespace kicad::detail::pcb

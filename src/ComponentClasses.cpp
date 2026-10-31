@@ -3,6 +3,7 @@
 #include "KiCad/Board/FootprintText.hpp"
 #include "KiCad/Board/FootprintVariant.hpp"
 #include "KiCad/Common.hpp"
+#include "KiCad/CustomRules/Evaluation.hpp"
 #include "KiCad/CustomRules/Expressions.hpp"
 #include "KiCad/Environment.hpp"
 #include "KiCad/Project.hpp"
@@ -32,32 +33,7 @@ namespace kicad {
             return text.substr(first, text.find_last_not_of(space) - first + 1);
         }
 
-        /// Whether all of `text` matches `pattern`, in which `*` stands for
-        /// any run of characters and `?` for any one.
-        bool wildcardMatch(std::string_view pattern, std::string_view text) {
-            std::size_t p = 0;
-            std::size_t t = 0;
-            std::size_t star = std::string_view::npos;
-            std::size_t resume = 0;
-            while (t < text.size()) {
-                if (p < pattern.size() && (pattern[p] == '?' || pattern[p] == text[t])) {
-                    ++p;
-                    ++t;
-                } else if (p < pattern.size() && pattern[p] == '*') {
-                    star = p++;
-                    resume = t;
-                } else if (star != std::string_view::npos) {
-                    p = star + 1;
-                    t = ++resume;
-                } else {
-                    return false;
-                }
-            }
-            while (p < pattern.size() && pattern[p] == '*') {
-                ++p;
-            }
-            return p == pattern.size();
-        }
+        using customRules::wildcardMatch;
 
         /// `path` without a final `/`; the root, `/`, is empty.
         std::string_view sheetPath(std::string_view path) {

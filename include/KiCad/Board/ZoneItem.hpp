@@ -198,10 +198,15 @@ namespace kicad::board {
         friend bool operator==(const ZonePolygon&, const ZonePolygon&) = default;
     };
 
-    /// `(filled_polygon [(layer L)] [(island BOOL)] (pts ...))`: cached fill, as
-    /// one loop.  An empty layer and a false island are not written.  In a
-    /// footprint it is held in the footprint's frame, as the zone's outline
-    /// is, though files store it in board coordinates.
+    /// `(filled_polygon [(layer L)] [(island BOOL)] (pts ...))`: cached fill.
+    /// A file holds one loop of straight lines and arcs, read as it is; in
+    /// memory the shape may be any region, curves and holes included.  It is
+    /// written as one record for each of its parts, holes bridged to the part
+    /// they are in and curves flattened to lines within
+    /// WriteOptions::maxError, as the file format expects; a shape of one
+    /// loop is only flattened.  An empty layer and a false island are not
+    /// written.  In a footprint it is held in the footprint's frame, as the
+    /// zone's outline is, though files store it in board coordinates.
     struct FilledPolygon {
         std::string layer;
         bool island = false;

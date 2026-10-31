@@ -68,6 +68,7 @@ namespace kicad {
         InvalidArgument,       ///< An option or argument passed to the library is not valid.
         FontNotFound,          ///< No font with the requested face name could be found.
         RenderingFailed,       ///< Text could not be laid out in a font (a missing glyph, an unreadable font, ...).
+        DocumentChanged,       ///< A document changed while work derived from it was in progress, so the work was abandoned.
     };
 
     /// Stable, human-readable name of an error code (e.g. "TypeMismatch").
@@ -153,6 +154,12 @@ namespace kicad {
         /// in KiCad's standard library serialization.  The placement itself is
         /// not part of a footprint (see board::FootprintInstance).
         bool keepBoardInstanceData = false;
+        /// Boards and footprints only: how far, in millimetres, a zone's
+        /// cached fill may stray from its curves when written as the straight
+        /// lines the file holds (see geo::BRep::flattened()).  Pass the
+        /// project's `rules.max_error`; it is kept within that setting's
+        /// accepted range of 0.001 to 1, and its default is the setting's.
+        double maxError = 0.005;
     };
 
     /// A successfully read document together with the diagnostics collected in

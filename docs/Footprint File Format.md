@@ -162,6 +162,13 @@ preserved by a library manager even when it does not use them.
 | Embedded resources | `(embedded_files ...)`; retain opaque data if unsupported. |
 | User data | `(custom_property NAME VALUE)` |
 
+Local clearance is a pad override inherited by pads in this footprint. A pad's
+own `clearance` takes precedence when present. It is not a clearance setting
+for footprint graphic copper, text, or other non-pad children. In a board, its
+full interaction with custom clearance rules, net classes, zones, and the
+board minimum is specified in [Design Rules File Format — Clearance
+resolution](Design%20Rules%20File%20Format.md#clearance-resolution).
+
 Within an embedded file, encoded data uses bar delimiters: `(data | BASE64-TEXT... |)`.
 From the embedded-files format onward, `|` is a standalone delimiter token even
 when it touches adjacent data, so `(data |abc|)` is equivalent to the spaced
@@ -358,6 +365,12 @@ uses the stored width as its diameter. In a custom padstack, each custom
 copper-layer record has its own options/anchor. Complex padstacks and custom-pad
 `primitives` are extensible; preserve any member not implemented by the reader
 rather than flattening it to a simple pad.
+
+`clearance outline` makes a zone use the grown effective copper outline for a
+clearance or thermal-gap knockout. `clearance convexhull` instead takes the
+convex hull after growing that outline by the applicable gap. It therefore
+affects both other-net zone clearance and a same-net thermal relief, not merely
+DRC presentation.
 
 The layouts omitted from the compact pad table are:
 

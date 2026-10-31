@@ -49,3 +49,4 @@
 #include "KiCad/Unrecognized.hpp"
 #include "KiCad/Worksheet.hpp"
 #include "KiCad/Worksheet/Items.hpp"
+#include "KiCad/ZoneIterator.hpp"

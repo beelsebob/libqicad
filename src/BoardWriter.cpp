@@ -53,6 +53,27 @@ namespace kicad::detail::pcb {
         /// Board forms on top of the shared list builders.
         class Encoder : public sx::Encoder {
         public:
+            /// Zone fills are flattened to within `maxError`, kept within
+            /// 0.001 to 1 mm (see WriteOptions::maxError).
+            explicit Encoder(double maxError) : _maxError(std::clamp(maxError, 0.001, 1.0)) {}
+
+            /// A cached fill as the file holds it: each part of `shape` as one
+            /// loop, its holes bridged to it (see geo::BRep::fractured()), and
+            /// its curves flattened to lines within the tolerance.  A single
+            /// loop is only flattened, so a fill read from a file is written
+            /// back as it was.
+            [[nodiscard]] std::vector<geo::BRep2d::Loop> fillLoops(geo::BRep2d shape) const {
+                if (shape.loops.size() > 1) {
+                    if (shape.signedArea() < 0.0) {
+                        for (auto& loop : shape.loops) {
+                            loop = loop.reversed();
+                        }
+                    }
+                    shape = shape.fractured();
+                }
+                return shape.flattened(_maxError).loops;
+            }
+
             List net(const NetName& n) { return stringForm("net", n.name); }
 
             List referencePoint(const board::ReferencePointItem& p) {
@@ -503,16 +524,26 @@ namespace kicad::detail::pcb {
                     l.add(std::move(pl));
                 }
                 for (const auto& polygon : z.filledPolygons) {
-                    List pl("filled_polygon");
-                    if (!polygon.layer.empty()) {
-                        pl.add(stringForm("layer", polygon.layer));
+                    std::vector<geo::BRep2d::Loop> loops = fillLoops(polygon.shape);
+                    if (loops.empty()) {
+                        loops.emplace_back();
                     }
-                    if (polygon.island) {
-                        optBool(pl, "island", true);
+                    // A record for each part; its extra material goes with
+                    // the first.
+                    for (std::size_t i = 0; i < loops.size(); ++i) {
+                        List pl("filled_polygon");
+                        if (!polygon.layer.empty()) {
+                            pl.add(stringForm("layer", polygon.layer));
+                        }
+                        if (polygon.island) {
+                            optBool(pl, "island", true);
+                        }
+                        pl.add(points(shapePath(geo::BRep2d{{std::move(loops[i])}})));
+                        if (i == 0) {
+                            extra(pl, polygon.extra);
+                        }
+                        l.add(std::move(pl));
                     }
-                    pl.add(points(shapePath(polygon.shape)));
-                    extra(pl, polygon.extra);
-                    l.add(std::move(pl));
                 }
                 for (auto a = z.customProperties.begin(); a != z.customProperties.end(); ++a) {
                     for (auto b = std::next(a); b != z.customProperties.end(); ++b) {
@@ -1344,6 +1375,9 @@ namespace kicad::detail::pcb {
                 extra(l, v.extra);
                 return l;
             }
+
+        private:
+            double _maxError;
         };
 
         /// A form of a milestone after the written format, anywhere in the written
@@ -1500,7 +1534,7 @@ namespace kicad::detail::pcb {
 
     }  // namespace
 
-    Result<sexpr::List> encodeFootprintFile(const board::FootprintContent& footprint, std::int64_t version, bool boardInstanceData) {
+    Result<sexpr::List> encodeFootprintFile(const board::FootprintContent& footprint, std::int64_t version, bool boardInstanceData, double maxError) {
         if (const auto colon = footprint.libraryId.find(':'); colon != std::string::npos && footprint.libraryId.find(':', colon + 1) != std::string::npos) {
             return std::unexpected(Error{
                 ErrorCode::InvalidValue, "footprint \"" + footprint.libraryId +
@@ -1514,7 +1548,7 @@ namespace kicad::detail::pcb {
         if (!file.footprint.generator) {
             file.footprint.generator = Generator::currentLibKiCadRw;
         }
-        Encoder e;
+        Encoder e(maxError);
         List root = e.footprint(file, /*standalone=*/true);
         if (e.error()) {
             return std::unexpected(*e.error());
@@ -1522,8 +1556,8 @@ namespace kicad::detail::pcb {
         return finish(std::move(root));
     }
 
-    Result<sexpr::List> encodeBoard(const Board& board, std::int64_t version) {
-        Encoder e;
+    Result<sexpr::List> encodeBoard(const Board& board, std::int64_t version, double maxError) {
+        Encoder e(maxError);
         List root("kicad_pcb");
         {
             List v("version");

@@ -2,6 +2,7 @@
 // themselves with, shared by hit testing and copper shapes.
 #pragma once
 
+#include <string_view>
 #include <vector>
 
 #include "Detail/SExpression.hpp"
@@ -33,22 +34,35 @@ namespace kicad::detail {
         const std::vector<board::PadPrimitive>* primitives;
     };
 
-    /// The anchor named by an `(options ...)` form kept in `extra`: a
-    /// rectangle when there is none.
-    inline PadAnchor padAnchor(const Extra& extra) {
+    /// Whether the `(options ...)` form kept in `extra` gives `name` the
+    /// atom `value`, as `(anchor circle)` or `(clearance convexhull)`.
+    inline bool padOption(const Extra& extra, std::string_view name, std::string_view value) {
         for (const auto& kept : extra) {
             const auto* form = kicad::getIf<Unrecognized>(&kept);
             if (!form || form->name() != "options" || !nodeOf(*form).isList()) {
                 continue;
             }
             for (const auto& option : nodeOf(*form).list().args) {
-                if (option.isList() && option.list().head == "anchor" && option.list().args.size() == 1 && option.list().args[0].isAtom() &&
-                    option.list().args[0].atom().value == "circle") {
-                    return PadAnchor::Circle;
+                if (option.isList() && option.list().head == name && option.list().args.size() == 1 && option.list().args[0].isAtom() &&
+                    option.list().args[0].atom().value == value) {
+                    return true;
                 }
             }
         }
-        return PadAnchor::Rectangle;
+        return false;
+    }
+
+    /// The anchor named by an `(options ...)` form kept in `extra`: a
+    /// rectangle when there is none.
+    inline PadAnchor padAnchor(const Extra& extra) {
+        return padOption(extra, "anchor", "circle") ? PadAnchor::Circle : PadAnchor::Rectangle;
+    }
+
+    /// Whether the `(options ...)` form kept in `extra` takes a custom
+    /// pad's zone clearance from its convex hull, `(clearance convexhull)`,
+    /// rather than its outline.
+    inline bool clearsByConvexHull(const Extra& extra) {
+        return padOption(extra, "clearance", "convexhull");
     }
 
     /// The outline a pad shapes itself with.  The drill's historical

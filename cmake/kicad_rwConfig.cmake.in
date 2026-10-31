@@ -3,6 +3,7 @@
 include(CMakeFindDependencyMacro)
 find_dependency(nlohmann_json 3.11)
 find_dependency(PNG)
+find_dependency(Threads)
 if(APPLE AND NOT ICU_ROOT AND EXISTS "@ICU_ROOT@")
     set(ICU_ROOT "@ICU_ROOT@")
 endif()

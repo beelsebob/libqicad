@@ -1088,44 +1088,17 @@ namespace kicad {
         }
 
         /// `shape`'s loops as polygons, each edge within `tolerance` of its
-        /// chords.
+        /// chords (see BRep::flattened()).
         std::vector<geo::Polygon2d> flattened(const geo::BRep2d& shape, double tolerance) {
             std::vector<geo::Polygon2d> out;
-            for (const auto& loop : shape.loops) {
+            for (const auto& loop : shape.flattened(tolerance).loops) {
                 if (loop.edges.empty()) {
                     continue;
                 }
                 geo::Polygon2d& polygon = out.emplace_back();
                 polygon.points.push_back(geo::BRep2d::startPoint(loop.edges.front()));
                 for (const auto& edge : loop.edges) {
-                    std::visit(
-                        [&](const auto& e) {
-                            using E = std::decay_t<decltype(e)>;
-                            if constexpr (std::same_as<E, geo::Line2d>) {
-                                polygon.points.push_back(e.end);
-                            } else if constexpr (std::same_as<E, geo::Bezier2d>) {
-                                const double bend = std::max((e.start - e.control1 * 2.0 + e.control2).magnitude(),
-                                                             (e.control1 - e.control2 * 2.0 + e.end).magnitude());
-                                const int pieces = std::max(1, static_cast<int>(std::ceil(std::sqrt(0.75 * bend / tolerance))));
-                                for (int k = 1; k <= pieces; ++k) {
-                                    polygon.points.push_back(e.pointAt(static_cast<double>(k) / pieces));
-                                }
-                            } else {
-                                // Circular and elliptical arcs, by angle.
-                                double step = std::numbers::pi / 32.0;
-                                if constexpr (std::same_as<E, geo::Arc2d>) {
-                                    if (e.radius > tolerance) {
-                                        step = 2.0 * std::acos(1.0 - tolerance / e.radius);
-                                    }
-                                }
-                                const double sweep = e.sweep.radians();
-                                const int pieces = std::max(1, static_cast<int>(std::ceil(std::abs(sweep) / step)));
-                                for (int k = 1; k <= pieces; ++k) {
-                                    polygon.points.push_back(e.pointAt(e.start + e.sweep * (static_cast<double>(k) / pieces)));
-                                }
-                            }
-                        },
-                        edge);
+                    polygon.points.push_back(geo::BRep2d::endPoint(edge));
                 }
                 // The walk ends back where the loop started.
                 if (polygon.points.size() > 1 && (polygon.points.back() - polygon.points.front()).magnitude() <= tolerance) {

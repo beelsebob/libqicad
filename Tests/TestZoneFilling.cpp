@@ -1,0 +1,735 @@
+// Refilling zones: which zones are filled and in what order, writing the
+// results back, abandoning a refill when the board changes, and the fills
+// themselves.
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <mutex>
+#include <numbers>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "KiCad/Board.hpp"
+#include "KiCad/Board/FootprintInstanceItem.hpp"
+#include "KiCad/Board/Item.hpp"
+#include "KiCad/Board/ZoneItem.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/CustomRules.hpp"
+#include "KiCad/Environment.hpp"
+#include "KiCad/Geometry/Arc.hpp"
+#include "KiCad/Geometry/BRep.hpp"
+#include "KiCad/Geometry/Box.hpp"
+#include "KiCad/Geometry/Circle.hpp"
+#include "KiCad/Project.hpp"
+#include "KiCad/ZoneIterator.hpp"
+#include "TestFramework.hpp"
+
+using kicad::geo::BRep2d;
+
+namespace {
+
+    /// Zones named for their priority, the "fp" one inside a footprint.
+    constexpr const char* zonedBoard = R"((kicad_pcb (version 20260206) (generator "test")
+        (zone (net "A") (layer "F.Cu") (name "p1") (priority 1) (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1))))
+        (zone (net "B") (layer "F.Cu") (name "p0") (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1))))
+        (footprint "Zoned" (layer "F.Cu") (at 0 0)
+            (zone (layer "F.Cu") (name "fp") (priority 2) (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1)))))
+        (zone (net "C") (layer "F.Cu") (name "p3") (priority 3) (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1))))
+        (zone (net "D") (layer "F.Cu") (name "p1b") (priority 1) (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1))))))";
+
+    const kicad::Environment environment;
+
+    /// Collects a refill's completions, for waiting on from the test's thread.
+    struct Collector {
+        std::mutex mutex;
+        std::condition_variable changed;
+        std::vector<kicad::board::ZoneFillResult> results;
+        std::vector<kicad::Error> errors;
+
+        kicad::board::ZoneFillCompletion completion() {
+            return [this](kicad::Result<kicad::board::ZoneFillResult> result) {
+                const std::lock_guard lock(mutex);
+                if (result) {
+                    results.push_back(std::move(*result));
+                } else {
+                    errors.push_back(std::move(result.error()));
+                }
+                changed.notify_all();
+            };
+        }
+
+        /// Wait until `count` results or an error have arrived.
+        bool waitFor(std::size_t count) {
+            std::unique_lock lock(mutex);
+            return changed.wait_for(lock, std::chrono::seconds(60), [&] { return results.size() >= count || !errors.empty(); });
+        }
+    };
+
+    std::vector<std::string> namesOf(kicad::Board& board, const std::vector<kicad::board::ZoneFillResult>& results) {
+        std::vector<std::string> names;
+        for (const auto& result : results) {
+            const auto zone = board.applyZoneFill(result);
+            names.push_back(zone ? (*zone)->name : "error");
+        }
+        return names;
+    }
+
+    const kicad::board::ZoneItem& zoneNamed(const kicad::Board& board, const std::string& name) {
+        for (const auto& zone : board.zones()) {
+            if (zone.name == name) {
+                return zone;
+            }
+        }
+        throw std::logic_error("no zone named " + name);
+    }
+
+    /// A board with two copper layers, Edge.Cuts and the nets GND and VCC,
+    /// holding `body`.
+    kicad::Board board(const std::string& body) {
+        auto parsed = kicad::Board::parse(
+            "(kicad_pcb (version 20260206)\n"
+            "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))\n"
+            "  (net 0 \"\") (net 1 \"GND\") (net 2 \"VCC\")\n" +
+            body + ")");
+        if (!parsed) {
+            test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
+            return kicad::Board{};
+        }
+        return std::move(*parsed);
+    }
+
+    /// `b` with every zone refilled and the results written back.
+    void refill(kicad::Board& b, const kicad::Environment& under = environment, const kicad::CustomRules* rules = nullptr) {
+        Collector collector;
+        b.refillZones(under, rules, collector.completion());
+        const std::size_t count = static_cast<std::size_t>(std::ranges::count_if(b.zones(), [](const kicad::board::ZoneItem& zone) {
+            return !zone.keepout && !(zone.placement && zone.placement->enabled);
+        }));
+        REQUIRE(collector.waitFor(count));
+        REQUIRE(collector.errors.empty());
+        for (const auto& result : collector.results) {
+            REQUIRE_OK(b.applyZoneFill(result));
+        }
+    }
+
+    /// The fill of the top-level zone `name` on `layer`, in board coordinates.
+    BRep2d fillOf(const kicad::Board& b, const std::string& name, const std::string& layer = "F.Cu") {
+        for (const auto& item : b.items()) {
+            if (const auto* zone = kicad::getIf<kicad::board::ZoneItem>(&item); zone && zone->name == name) {
+                auto shape = b.copperShape(item, layer, environment);
+                REQUIRE_OK(shape);
+                return *shape;
+            }
+        }
+        throw std::logic_error("no zone named " + name);
+    }
+
+    bool near(double a, double b, double tolerance = 1e-6) {
+        return std::abs(a - b) < tolerance;
+    }
+
+    /// A zone on F.Cu over the rectangle (x0, y0)-(x1, y1).
+    std::string zone(const std::string& net, const std::string& name, double x0, double y0, double x1, double y1, const std::string& more = "") {
+        const auto n = [](double v) { return std::to_string(v); };
+        return "(zone (net \"" + net + "\") (layer \"F.Cu\") (name \"" + name + "\") " + more + " (polygon (pts (xy " + n(x0) + " " + n(y0) + ") (xy " +
+               n(x1) + " " + n(y0) + ") (xy " + n(x1) + " " + n(y1) + ") (xy " + n(x0) + " " + n(y1) + "))))\n";
+    }
+
+    kicad::Project project(const std::string& json) {
+        auto parsed = kicad::Project::parse(json);
+        if (!parsed) {
+            test::fail(__FILE__, __LINE__, "the project does not parse: " + parsed.error().message);
+            return kicad::Project{};
+        }
+        return std::move(*parsed);
+    }
+
+    kicad::CustomRules rules(const std::string& text) {
+        auto parsed = kicad::CustomRules::parse("(version 1)\n" + text);
+        if (!parsed) {
+            test::fail(__FILE__, __LINE__, "the rules do not parse: " + parsed.error().message);
+            return kicad::CustomRules{};
+        }
+        return std::move(*parsed);
+    }
+
+    bool hasArc(const BRep2d& shape) {
+        return std::ranges::any_of(shape.loops, [](const BRep2d::Loop& loop) {
+            return std::ranges::any_of(loop.edges, [](const BRep2d::Edge& edge) { return std::holds_alternative<kicad::geo::Arc2d>(edge); });
+        });
+    }
+
+}  // namespace
+
+TEST_CASE("zone filling: every zone is filled, highest priority first, ties in item order") {
+    auto board = kicad::Board::parse(zonedBoard);
+    REQUIRE_OK(board);
+    Collector collector;
+    board->refillZones(environment, nullptr, collector.completion());
+    REQUIRE(collector.waitFor(5));
+    CHECK(collector.errors.empty());
+    CHECK(namesOf(*board, collector.results) == (std::vector<std::string>{"p3", "fp", "p1", "p1b", "p0"}));
+}
+
+TEST_CASE("zone filling: one zone brings the zones of lower priority with it, unless asked not to") {
+    auto board = kicad::Board::parse(zonedBoard);
+    REQUIRE_OK(board);
+    {
+        Collector collector;
+        board->refillZone(zoneNamed(*board, "fp"), environment, nullptr, collector.completion());
+        REQUIRE(collector.waitFor(4));
+        CHECK(namesOf(*board, collector.results) == (std::vector<std::string>{"fp", "p1", "p1b", "p0"}));
+    }
+    {
+        Collector collector;
+        board->refillZone(zoneNamed(*board, "p1"), environment, nullptr, collector.completion(), false);
+        REQUIRE(collector.waitFor(1));
+        CHECK(namesOf(*board, collector.results) == (std::vector<std::string>{"p1"}));
+    }
+}
+
+TEST_CASE("zone filling: a list of zones brings those below the highest of them") {
+    auto board = kicad::Board::parse(zonedBoard);
+    REQUIRE_OK(board);
+    Collector collector;
+    auto named = board->zones();
+    // The zones from "p0" (item 1) on: p0, fp, p3, p1b.
+    ++named;
+    board->refillZones(named, environment, nullptr, collector.completion());
+    REQUIRE(collector.waitFor(5));
+    CHECK(namesOf(*board, collector.results) == (std::vector<std::string>{"p3", "fp", "p1", "p1b", "p0"}));
+}
+
+TEST_CASE("zone filling: teardrops first, then priority, then the later UUID") {
+    auto b = kicad::Board::parse(R"((kicad_pcb (version 20260206) (generator "test")
+        (zone (net "A") (layer "F.Cu") (uuid "00000000-0000-0000-0000-000000000001") (name "early") (priority 1) (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1))))
+        (zone (net "B") (layer "F.Cu") (uuid "00000000-0000-0000-0000-000000000002") (name "late") (priority 1) (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1))))
+        (zone (net "C") (layer "F.Cu") (uuid "00000000-0000-0000-0000-000000000003") (name "teardrop") (attr (teardrop (type padvia)))
+            (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1))))
+        (zone (layer "F.Cu") (name "keepout") (keepout (tracks allowed) (vias allowed) (pads allowed) (copperpour not_allowed) (footprints allowed))
+            (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1))))))");
+    REQUIRE_OK(b);
+    Collector collector;
+    b->refillZones(environment, nullptr, collector.completion());
+    REQUIRE(collector.waitFor(3));
+    CHECK(namesOf(*b, collector.results) == (std::vector<std::string>{"teardrop", "late", "early"}));
+}
+
+TEST_CASE("zone filling: a zone not on the board fails at once") {
+    auto board = kicad::Board::parse(zonedBoard);
+    REQUIRE_OK(board);
+    const kicad::board::ZoneItem stranger;
+    Collector collector;
+    board->refillZone(stranger, environment, nullptr, collector.completion());
+    REQUIRE(collector.errors.size() == 1);
+    CHECK(collector.errors[0].code == kicad::ErrorCode::InvalidArgument);
+}
+
+TEST_CASE("zone filling: results are written back to top-level and footprint zones as undoable steps") {
+    auto board = kicad::Board::parse(zonedBoard);
+    REQUIRE_OK(board);
+    Collector collector;
+    board->refillZones(environment, nullptr, collector.completion());
+    REQUIRE(collector.waitFor(5));
+    for (auto result : collector.results) {
+        kicad::board::FilledPolygon fill;
+        fill.layer = "F.Cu";
+        result.filledPolygons = {fill};
+        REQUIRE_OK(board->applyZoneFill(result));
+    }
+    for (const auto& zone : board->zones()) {
+        REQUIRE(zone.filledPolygons.size() == 1);
+        CHECK_EQ(zone.filledPolygons[0].layer, std::string("F.Cu"));
+    }
+    CHECK(board->undo());
+    CHECK(zoneNamed(*board, "p0").filledPolygons.empty());
+    CHECK_EQ(zoneNamed(*board, "p3").filledPolygons.size(), std::size_t{1});
+}
+
+TEST_CASE("zone filling: a change to the board refuses the remaining results") {
+    auto board = kicad::Board::parse(zonedBoard);
+    REQUIRE_OK(board);
+    Collector collector;
+    board->refillZones(environment, nullptr, collector.completion());
+    REQUIRE(collector.waitFor(5));
+    REQUIRE_OK(board->applyZoneFill(collector.results[0]));
+    REQUIRE_OK(board->transaction("Edit", [](kicad::Mutable<kicad::Board>& change) { change.setVersion(1); }));
+    const auto refused = board->applyZoneFill(collector.results[1]);
+    REQUIRE(!refused);
+    CHECK(refused.error().code == kicad::ErrorCode::DocumentChanged);
+    // Once refused, the refill stays abandoned.
+    CHECK(!board->applyZoneFill(collector.results[2]));
+}
+
+TEST_CASE("zone filling: the outline, smoothed, and clipped to the board edge") {
+    // Alone, a zone fills its outline exactly (with no minimum width to
+    // round its corners).
+    auto plain = board(zone("GND", "z", 0, 0, 10, 10, "(min_thickness 0)"));
+    refill(plain);
+    CHECK(near(fillOf(plain, "z").signedArea(), 100));
+    CHECK(fillOf(plain, "z", "B.Cu").loops.empty());
+
+    // Chamfered corners lose a triangle each; filleted ones keep their arcs.
+    auto chamfered = board(zone("GND", "z", 0, 0, 10, 10, "(min_thickness 0) (fill yes (smoothing chamfer) (radius 1))"));
+    refill(chamfered);
+    CHECK(near(fillOf(chamfered, "z").signedArea(), 100 - 4 * 0.5));
+    auto filleted = board(zone("GND", "z", 0, 0, 10, 10, "(min_thickness 0) (fill yes (smoothing fillet) (radius 1))"));
+    refill(filleted);
+    CHECK(near(fillOf(filleted, "z").signedArea(), 100 - 4 + std::numbers::pi));
+    CHECK(hasArc(zoneNamed(filleted, "z").filledPolygons.at(0).shape));
+
+    // Clipped to the board, and kept the edge clearance from its Edge.Cuts
+    // shapes: 0.5 built in, else the project's, and half their stroke for
+    // the legacy -0.01.
+    const std::string edge = "(gr_rect (start 0 0) (end 20 10) (layer \"Edge.Cuts\") (stroke (width 0.1)))\n";
+    auto edged = board(edge + zone("GND", "z", -5, -5, 25, 15, "(min_thickness 0)"));
+    refill(edged);
+    CHECK(near(fillOf(edged, "z").signedArea(), 19 * 9));
+    const auto withEdge = [&](const std::string& clearance) {
+        const kicad::Project p = project(R"({"board": {"design_settings": {"rules": {"min_copper_edge_clearance": )" + clearance + "}}}}");
+        kicad::Environment under;
+        under.project = &p;
+        auto b = board(edge + zone("GND", "z", -5, -5, 25, 15, "(min_thickness 0)"));
+        refill(b, under);
+        return fillOf(b, "z").signedArea();
+    };
+    CHECK(near(withEdge("1"), 18 * 8));
+    CHECK(near(withEdge("-0.01"), 19.9 * 9.9));
+    // Open Edge.Cuts lines meeting within 0.01 mm close the outline.
+    auto lines = board("(gr_line (start 0 0) (end 20 0) (layer \"Edge.Cuts\") (stroke (width 0)))\n"
+                       "(gr_line (start 20.005 0) (end 20 10) (layer \"Edge.Cuts\") (stroke (width 0)))\n"
+                       "(gr_line (start 20 10) (end 0 10) (layer \"Edge.Cuts\") (stroke (width 0)))\n"
+                       "(gr_line (start 0 10.005) (end 0 0) (layer \"Edge.Cuts\") (stroke (width 0)))\n" +
+                       zone("GND", "z", -5, -5, 25, 15, "(min_thickness 0)"));
+    refill(lines);
+    CHECK(fillOf(lines, "z").boundingBox().max().x() < 20);
+}
+
+TEST_CASE("zone filling: other nets' copper and holes are cleared, curves kept") {
+    // A VCC track across a GND zone, and a non-plated hole.
+    const std::string items = "(segment (start 2 5) (end 18 5) (width 0.5) (layer \"F.Cu\") (net \"VCC\"))\n"
+                              "(footprint \"H\" (layer \"F.Cu\") (at 10 8) (pad \"\" np_thru_hole circle (at 0 0) (size 1 1) (drill 1) (layers \"*.Cu\")))\n";
+    auto b = board(items + zone("GND", "z", 0, 0, 20, 10, "(min_thickness 0)"));
+    refill(b);
+    const BRep2d fill = fillOf(b, "z");
+    const BRep2d track = kicad::geo::Line2d{{2, 5}, {18, 5}}.strokeBrep(0.5);
+    CHECK(fill.intersected(track.expanded(0.499)).loops.empty());
+    CHECK(fill.intersected(kicad::geo::Circle2d{{10, 8}, 0.749}.brep()).loops.empty());
+    // The track's stroke grown by the built-in zone clearance of 0.5 (a 16
+    // by 1.5 band with round ends), and the hole by the built-in hole
+    // clearance of 0.25.
+    const double cleared = 16 * 1.5 + std::numbers::pi * 0.75 * 0.75 + std::numbers::pi * 0.75 * 0.75;
+    CHECK(near(fill.signedArea(), 200 - cleared, 1e-5));
+    CHECK(hasArc(zoneNamed(b, "z").filledPolygons.at(0).shape));
+
+    // The project's hole clearance.
+    const kicad::Project holes = project(R"({"board": {"design_settings": {"rules": {"min_hole_clearance": 1}}}})");
+    kicad::Environment under;
+    under.project = &holes;
+    auto drilled = board(items + zone("GND", "z", 0, 0, 20, 10, "(min_thickness 0)"));
+    refill(drilled, under);
+    CHECK(near(fillOf(drilled, "z").signedArea(), 200 - 16 * 1.5 - std::numbers::pi * 0.75 * 0.75 - std::numbers::pi * 1.5 * 1.5, 1e-5));
+}
+
+TEST_CASE("zone filling: copper graphics are cleared only by a rule") {
+    const std::string line = "(gr_line (start 2 5) (end 18 5) (layer \"F.Cu\") (stroke (width 0.5)))\n";
+    auto plain = board(line + zone("GND", "z", 0, 0, 20, 10, "(min_thickness 0)"));
+    refill(plain);
+    CHECK(near(fillOf(plain, "z").signedArea(), 200));
+    const kicad::CustomRules r = rules("(rule \"graphics\" (constraint clearance (min 0.5mm)) (condition \"A.Type == 'Graphic'\"))");
+    auto ruled = board(line + zone("GND", "z", 0, 0, 20, 10, "(min_thickness 0)"));
+    refill(ruled, environment, &r);
+    CHECK(near(fillOf(ruled, "z").signedArea(), 200 - 16 * 1.5 - std::numbers::pi * 0.75 * 0.75, 1e-5));
+}
+
+TEST_CASE("zone filling: pads of the zone's net connect solidly, not at all, or by thermal reliefs") {
+    const auto withPad = [](const std::string& connection) {
+        return board("(footprint \"P\" (layer \"F.Cu\") (at 10 5) (pad \"1\" smd rect (at 0 0) (size 2 2) (layers \"F.Cu\") (net \"GND\") " + connection +
+                     "))\n" + zone("GND", "z", 0, 0, 20, 10, "(connect_pads (clearance 0.5)) (min_thickness 0.25) (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5))"));
+    };
+    const BRep2d land = kicad::geo::Box2d{{9, 4}, {11, 6}}.brep();
+
+    auto solid = withPad("(zone_connect 2)");
+    refill(solid);
+    CHECK(land.subtracted(fillOf(solid, "z")).loops.empty());
+
+    auto none = withPad("(zone_connect 0)");
+    refill(none);
+    CHECK(fillOf(none, "z").intersected(land.expanded(0.499)).loops.empty());
+
+    // Thermal reliefs: four spokes 0.5 wide cross the 0.5 gap round the land.
+    // With no settings, a zone's are the built-in 0.5 gap, 0.5 spokes and
+    // 0.25 minimum width.
+    auto thermal = withPad("");
+    refill(thermal);
+    const BRep2d fill = fillOf(thermal, "z");
+    const BRep2d ring = land.expanded(0.5).subtracted(land);
+    CHECK(near(fill.intersected(ring).signedArea(), 4 * 0.5 * 0.5, 1e-6));
+    CHECK(!fill.intersected(land).loops.empty());
+    // Turned by its own angle, the spokes cross the corners instead.
+    auto turned = withPad("(thermal_bridge_angle 45)");
+    refill(turned);
+    const BRep2d diagonal = fillOf(turned, "z");
+    CHECK(diagonal.intersected(ring).intersected(kicad::geo::Box2d{{11.05, 4.9}, {11.45, 5.1}}.brep()).loops.empty());
+    CHECK(!diagonal.intersected(ring).intersected(kicad::geo::Circle2d{{11.3, 6.3}, 0.2}.brep()).loops.empty());
+    // Spokes narrower than the minimum width are filtered away like any other
+    // copper (but for a sliver where each met the fill), leaving the pad
+    // unreached.
+    auto thin = board("(footprint \"P\" (layer \"F.Cu\") (at 10 5) (pad \"1\" smd rect (at 0 0) (size 2 2) (layers \"F.Cu\") (net \"GND\")))\n" +
+                      zone("GND", "z", 0, 0, 20, 10, "(min_thickness 0.25) (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.1))"));
+    refill(thin);
+    CHECK(fillOf(thin, "z").intersected(land.expanded(0.45)).loops.empty());
+    auto defaults = board("(footprint \"P\" (layer \"F.Cu\") (at 10 5) (pad \"1\" smd rect (at 0 0) (size 2 2) (layers \"F.Cu\") (net \"GND\")))\n" +
+                          zone("GND", "z", 0, 0, 20, 10));
+    refill(defaults);
+    CHECK(near(fillOf(defaults, "z").intersected(ring).signedArea(), 4 * 0.5 * 0.5, 1e-6));
+}
+
+TEST_CASE("zone filling: islands are removed, kept, or all kept when nothing connects") {
+    // A VCC track cuts the zone in two; a GND via is in the left half.
+    const std::string track = "(segment (start 10 -1) (end 10 11) (width 0.5) (layer \"F.Cu\") (net \"VCC\"))\n";
+    const std::string via = "(via (at 5 5) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))\n";
+    auto removed = board(track + via + zone("GND", "z", 0, 0, 20, 10, "(connect_pads (clearance 0.5)) (fill yes (island_removal_mode 0))"));
+    refill(removed);
+    REQUIRE(zoneNamed(removed, "z").filledPolygons.size() == 1);
+    CHECK(fillOf(removed, "z").boundingBox().max().x() < 10);
+
+    auto kept = board(track + via + zone("GND", "z", 0, 0, 20, 10, "(connect_pads (clearance 0.5)) (fill yes (island_removal_mode 1))"));
+    refill(kept);
+    const auto& fills = zoneNamed(kept, "z").filledPolygons;
+    REQUIRE(fills.size() == 2);
+    CHECK(fills[0].island != fills[1].island);
+
+    auto unconnected = board(track + zone("GND", "z", 0, 0, 20, 10, "(connect_pads (clearance 0.5))"));
+    refill(unconnected);
+    const auto& pour = zoneNamed(unconnected, "z").filledPolygons;
+    REQUIRE(pour.size() == 2);
+    CHECK((!pour[0].island && !pour[1].island));
+}
+
+TEST_CASE("zone filling: higher zones and keepouts take their area") {
+    auto b = board(zone("VCC", "high", 0, 0, 10, 10, "(priority 1) (min_thickness 0)") + zone("GND", "low", 0, 0, 20, 10, "(min_thickness 0)") +
+                   "(zone (layer \"F.Cu\") (name \"keepout\") (keepout (tracks allowed) (vias allowed) (pads allowed) (copperpour not_allowed) "
+                   "(footprints allowed)) (polygon (pts (xy 18 0) (xy 20 0) (xy 20 10) (xy 18 10))))\n");
+    refill(b);
+    CHECK(near(fillOf(b, "high").signedArea(), 100));
+    // The high zone's fill grown by 0.5, and the keepout, are taken away.
+    CHECK(near(fillOf(b, "low").signedArea(), 200 - 10 * 10.5 - 20));
+    CHECK(fillOf(b, "low").intersected(fillOf(b, "high").expanded(0.499)).loops.empty());
+
+    // A higher zone of the same net takes what it covers, with no clearance.
+    auto same = board(zone("GND", "high", 0, 0, 10, 10, "(priority 1) (min_thickness 0)") + zone("GND", "low", 0, 0, 20, 10, "(min_thickness 0)"));
+    refill(same);
+    CHECK(near(fillOf(same, "high").signedArea(), 100));
+    CHECK(near(fillOf(same, "low").signedArea(), 100));
+}
+
+TEST_CASE("zone filling: copper narrower than the minimum thickness goes") {
+    // Two squares joined by a neck 0.2 wide: the neck goes, the squares'
+    // corners are rounded by half the minimum, and a little is kept where
+    // the neck joined.
+    auto b = board(
+        "(zone (net \"GND\") (layer \"F.Cu\") (name \"z\") (min_thickness 0.5) (polygon (pts (xy 0 0) (xy 4 0) (xy 4 1.9) (xy 6 1.9) (xy 6 0) (xy 10 0) "
+        "(xy 10 4) (xy 6 4) (xy 6 2.1) (xy 4 2.1) (xy 4 4) (xy 0 4))))\n");
+    refill(b);
+    CHECK(zoneNamed(b, "z").filledPolygons.size() == 2);
+    const BRep2d fill = fillOf(b, "z");
+    CHECK(fill.windingAt({5, 2}) == 0);
+    CHECK(fill.signedArea() > 32 - 8 * 0.25 * 0.25 * (1 - std::numbers::pi / 4));
+    CHECK(fill.signedArea() < 32);
+}
+
+TEST_CASE("zone filling: a footprint's zone is filled in its frame") {
+    // The file gives the zone in board coordinates, (0, 0) to (4, 2).
+    auto b = board("(footprint \"Z\" (layer \"F.Cu\") (at 10 10 90)\n"
+                   "  (zone (net \"GND\") (layer \"F.Cu\") (name \"fp\") (min_thickness 0) (polygon (pts (xy 0 0) (xy 4 0) (xy 4 2) (xy 0 2)))))\n");
+    refill(b);
+    const auto& footprint = kicad::get<kicad::board::FootprintInstanceItem>(b.items().at(0));
+    const auto& zone = kicad::get<kicad::board::ZoneItem>(footprint.footprint.items.back());
+    REQUIRE(zone.filledPolygons.size() == 1);
+    const auto fill = zone.filledPolygons[0].shape.boundingBox();
+    const auto outline = zone.polygons.at(0).shape.boundingBox();
+    CHECK(near(zone.filledPolygons[0].shape.signedArea(), 8));
+    CHECK((near(fill.min().x(), outline.min().x()) && near(fill.min().y(), outline.min().y())));
+    CHECK((near(fill.max().x(), outline.max().x()) && near(fill.max().y(), outline.max().y())));
+    const auto copper = b.copperShape(b.items().at(0), "F.Cu", environment);
+    REQUIRE_OK(copper);
+    CHECK(near(copper->signedArea(), 8));
+    const auto box = copper->boundingBox();
+    CHECK((near(box.min().x(), 0) && near(box.min().y(), 0) && near(box.max().x(), 4) && near(box.max().y(), 2)));
+}
+
+TEST_CASE("zone filling: later polygons are cutouts") {
+    auto b = board("(zone (net \"GND\") (layer \"F.Cu\") (name \"z\") (min_thickness 0)"
+                   " (polygon (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10))) (polygon (pts (xy 5 2) (xy 10 2) (xy 10 8) (xy 5 8))))\n");
+    refill(b);
+    CHECK(near(fillOf(b, "z").signedArea(), 200 - 30));
+    CHECK(fillOf(b, "z").windingAt({7, 5}) == 0);
+}
+
+TEST_CASE("zone filling: the Edge.Cuts outline nests even-odd, and clips nothing unless valid") {
+    const kicad::Project noEdge = project(R"({"board": {"design_settings": {"rules": {"min_copper_edge_clearance": 0}}}})");
+    kicad::Environment under;
+    under.project = &noEdge;
+    const std::string outline = "(gr_rect (start 0 0) (end 20 10) (layer \"Edge.Cuts\") (stroke (width 0.1)))\n";
+    const std::string big = zone("GND", "z", -5, -5, 25, 15, "(min_thickness 0)");
+    // A cutout with an island in it.
+    auto nested = board(outline + "(gr_rect (start 5 2) (end 10 8) (layer \"Edge.Cuts\") (stroke (width 0.1)))\n" +
+                        "(gr_rect (start 6 3) (end 9 7) (layer \"Edge.Cuts\") (stroke (width 0.1)))\n" + big);
+    refill(nested, under);
+    CHECK(near(fillOf(nested, "z").signedArea(), 200 - 30 + 12));
+    // An open line, or crossing loops, leave the zone unclipped.
+    auto open = board(outline + "(gr_line (start 30 0) (end 31 0) (layer \"Edge.Cuts\") (stroke (width 0.1)))\n" + big);
+    refill(open, under);
+    CHECK(near(fillOf(open, "z").signedArea(), 600));
+    auto crossing = board(outline + "(gr_rect (start 15 5) (end 22 12) (layer \"Edge.Cuts\") (stroke (width 0.1)))\n" + big);
+    refill(crossing, under);
+    CHECK(near(fillOf(crossing, "z").signedArea(), 600));
+
+    // The legacy -0.01 clears every Edge.Cuts shape by half the widest stroke.
+    const kicad::Project legacy = project(R"({"board": {"design_settings": {"rules": {"min_copper_edge_clearance": -0.01}}}})");
+    under.project = &legacy;
+    auto widest = board(outline + "(gr_circle (center 10 5) (end 11 5) (layer \"Edge.Cuts\") (stroke (width 0.4)))\n" + big);
+    refill(widest, under);
+    CHECK(near(fillOf(widest, "z").signedArea(), 19.6 * 9.6 - std::numbers::pi * 1.2 * 1.2, 1e-5));
+}
+
+TEST_CASE("zone filling: connected drills of the zone's net leave it whole") {
+    const BRep2d hole = kicad::geo::Circle2d{{10, 5}, 0.5}.brep();
+    const auto withPad = [&](const std::string& connection) {
+        auto b = board("(footprint \"P\" (layer \"F.Cu\") (at 10 5) (pad \"1\" thru_hole circle (at 0 0) (size 2 2) (drill 1) (layers \"*.Cu\") (net \"GND\") " +
+                       connection + "))\n" + zone("GND", "z", 0, 0, 20, 10, "(min_thickness 0)"));
+        refill(b);
+        return fillOf(b, "z");
+    };
+    CHECK(hole.subtracted(withPad("(zone_connect 2)")).loops.empty());
+    CHECK(withPad("(zone_connect 0)").intersected(kicad::geo::Circle2d{{10, 5}, 1.499}.brep()).loops.empty());
+
+    const std::string via = "(via (at 10 5) (size 2) (drill 1) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))\n";
+    auto plain = board(via + zone("GND", "z", 0, 0, 20, 10, "(min_thickness 0)"));
+    refill(plain);
+    CHECK(hole.subtracted(fillOf(plain, "z")).loops.empty());
+    // A physical hole clearance cuts a connected via's drill.
+    const kicad::CustomRules r = rules("(rule \"via holes\" (constraint physical_hole_clearance (min 0.2mm)) (condition \"A.Type == 'Via'\"))");
+    auto cut = board(via + zone("GND", "z", 0, 0, 20, 10, "(min_thickness 0)"));
+    refill(cut, environment, &r);
+    CHECK(near(fillOf(cut, "z").signedArea(), 200 - std::numbers::pi * 0.7 * 0.7, 1e-5));
+}
+
+TEST_CASE("zone filling: custom rules bind to the zone and the item") {
+    const std::string hole = "(footprint \"H\" (layer \"F.Cu\") (at 10 5) (pad \"\" np_thru_hole circle (at 0 0) (size 1 1) (drill 1) (layers \"*.Cu\")))\n";
+    const kicad::CustomRules holes = rules("(rule \"holes\" (constraint hole_clearance (min 1mm)) (condition \"A.Type == 'Pad' && A.Hole_Size_X == 1mm\"))");
+    auto drilled = board(hole + zone("GND", "z", 0, 0, 20, 10, "(min_thickness 0)"));
+    refill(drilled, environment, &holes);
+    CHECK(near(fillOf(drilled, "z").signedArea(), 200 - std::numbers::pi * 1.5 * 1.5, 1e-5));
+
+    const kicad::CustomRules edges = rules("(rule \"edge\" (constraint edge_clearance (min 1mm)) (condition \"A.Type == 'Graphic' && A.Layer == 'Edge.Cuts'\"))");
+    auto edged = board("(gr_rect (start 0 0) (end 20 10) (layer \"Edge.Cuts\") (stroke (width 0.1)))\n" + zone("GND", "z", -5, -5, 25, 15, "(min_thickness 0)"));
+    refill(edged, environment, &edges);
+    CHECK(near(fillOf(edged, "z").signedArea(), 18 * 8));
+
+    // Graphics: the larger of a matching clearance and physical clearance.
+    const std::string line = "(gr_line (start 2 5) (end 18 5) (layer \"F.Cu\") (stroke (width 0.5)))\n";
+    const kicad::CustomRules both = rules("(rule \"electrical\" (constraint clearance (min 0.25mm)) (condition \"A.Type == 'Graphic'\"))\n"
+                                          "(rule \"physical\" (constraint physical_clearance (min 0.5mm)) (condition \"A.Type == 'Graphic'\"))");
+    auto graphic = board(line + zone("GND", "z", 0, 0, 20, 10, "(min_thickness 0)"));
+    refill(graphic, environment, &both);
+    CHECK(near(fillOf(graphic, "z").signedArea(), 200 - 16 * 1.5 - std::numbers::pi * 0.75 * 0.75, 1e-5));
+
+    // Pads: a rule's connection, gap and spoke width, below the pad's own.
+    const BRep2d land = kicad::geo::Box2d{{9, 4}, {11, 6}}.brep();
+    const auto pad = [](const std::string& own) {
+        return "(footprint \"P\" (layer \"F.Cu\") (at 10 5) (pad \"1\" smd rect (at 0 0) (size 2 2) (layers \"F.Cu\") (net \"GND\") " + own + "))\n";
+    };
+    const kicad::CustomRules solid = rules("(rule \"solid\" (constraint zone_connection solid) (condition \"A.Type == 'Pad'\"))");
+    auto ruled = board(pad("") + zone("GND", "z", 0, 0, 20, 10));
+    refill(ruled, environment, &solid);
+    CHECK(land.subtracted(fillOf(ruled, "z")).loops.empty());
+    auto overridden = board(pad("(zone_connect 0)") + zone("GND", "z", 0, 0, 20, 10));
+    refill(overridden, environment, &solid);
+    CHECK(fillOf(overridden, "z").intersected(land).loops.empty());
+    const kicad::CustomRules thermal = rules("(rule \"gap\" (constraint thermal_relief_gap (min 1mm)) (condition \"A.Type == 'Pad'\"))\n"
+                                             "(rule \"spokes\" (constraint thermal_spoke_width (opt 0.3mm)) (condition \"A.Type == 'Pad'\"))");
+    auto relieved = board(pad("") + zone("GND", "z", 0, 0, 20, 10));
+    refill(relieved, environment, &thermal);
+    const BRep2d ring = land.expanded(1).subtracted(land);
+    CHECK(near(fillOf(relieved, "z").intersected(ring).signedArea(), 4 * 0.3 * 1.0, 1e-6));
+}
+
+TEST_CASE("zone filling: chamfers by each side, and corners next to arcs") {
+    // A side shorter than twice the chamfer takes half its length.
+    auto thin = board(zone("GND", "z", 0, 0, 10, 1, "(min_thickness 0) (fill yes (smoothing chamfer) (radius 1))"));
+    refill(thin);
+    CHECK(near(fillOf(thin, "z").signedArea(), 10 - 4 * 0.5 * 1 * 0.5));
+
+    // An arc meeting lines at corners: those corners are filleted against the
+    // arc's first chord at the board's tolerance, so far less than the
+    // corners between lines.
+    const std::string pts = "(pts (xy 10 10) (xy 0 10) (xy 0 0) (xy 10 0) (arc (start 10 0) (mid 12 5) (end 10 10)))";
+    auto plain = board("(zone (net \"GND\") (layer \"F.Cu\") (name \"z\") (min_thickness 0) (polygon " + pts + "))\n");
+    refill(plain);
+    auto filleted = board("(zone (net \"GND\") (layer \"F.Cu\") (name \"z\") (min_thickness 0) (fill yes (smoothing fillet) (radius 1)) (polygon " + pts + "))\n");
+    refill(filleted);
+    const double lost = fillOf(plain, "z").signedArea() - fillOf(filleted, "z").signedArea();
+    const double lineCorners = 2 * (1 - std::numbers::pi / 4);
+    CHECK(lost > lineCorners + 1e-6);
+    CHECK(lost < lineCorners + 0.05);
+}
+
+TEST_CASE("zone filling: teardrops are not smoothed, nor their islands removed") {
+    auto b = board("(segment (start 10 -1) (end 10 11) (width 0.5) (layer \"F.Cu\") (net \"VCC\"))\n"
+                   "(via (at 5 5) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))\n"
+                   "(zone (net \"GND\") (layer \"F.Cu\") (name \"z\") (attr (teardrop (type padvia))) (min_thickness 0)"
+                   " (fill yes (smoothing chamfer) (radius 1) (island_removal_mode 0)) (polygon (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10))))\n");
+    refill(b);
+    const auto& fills = zoneNamed(b, "z").filledPolygons;
+    REQUIRE(fills.size() == 2);
+    CHECK((!fills[0].island && !fills[1].island));
+    // The chamfer would have cut this corner.
+    CHECK(fillOf(b, "z").windingAt({0.01, 0.01}) != 0);
+}
+
+TEST_CASE("zone filling: a refill marks a new fill as filled") {
+    auto b = board(zone("GND", "z", 0, 0, 10, 10));
+    REQUIRE(!zoneNamed(b, "z").fill);
+    refill(b);
+    REQUIRE(zoneNamed(b, "z").fill);
+    CHECK(zoneNamed(b, "z").fill->filled);
+    // A hatched zone keeps its cached fill, and its state.
+    auto hatched = board(zone("GND", "z", 0, 0, 10, 10, "(fill (mode hatch) (hatch_thickness 1) (hatch_gap 1) (hatch_orientation 0) (hatch_border_algorithm hatch_thickness) (hatch_min_hole_area 0.3))"));
+    refill(hatched);
+    CHECK(!zoneNamed(hatched, "z").fill->filled);
+    CHECK(zoneNamed(hatched, "z").filledPolygons.empty());
+}
+
+TEST_CASE("zone filling: a negative edge clearance clears no Edge.Cuts") {
+    const kicad::Project negative = project(R"({"board": {"design_settings": {"rules": {"min_copper_edge_clearance": -0.005}}}})");
+    kicad::Environment under;
+    under.project = &negative;
+    auto b = board("(gr_rect (start 0 0) (end 20 10) (layer \"Edge.Cuts\") (stroke (width 0.1)))\n" + zone("GND", "z", -5, -5, 25, 15, "(min_thickness 0)"));
+    refill(b, under);
+    CHECK(near(fillOf(b, "z").signedArea(), 200));
+}
+
+TEST_CASE("zone filling: barcodes clear their symbol's box by 1 mm") {
+    auto b = board("(barcode (at 15 10) (layer \"F.Cu\") (size 10.1 5) (text \"AIM1234\") (text_height 1) (type code128) (hide yes) (knockout no))\n" +
+                   zone("GND", "z", 0, 0, 30, 20, "(min_thickness 0)"));
+    refill(b);
+    // The 10.1 by 5 box grown by 1 mm, its corners rounded.
+    CHECK(near(fillOf(b, "z").signedArea(), 600 - (12.1 * 7 - (4 - std::numbers::pi)), 1e-5));
+}
+
+TEST_CASE("zone filling: custom pads clear by their outline or its convex hull") {
+    const auto withPad = [](const std::string& net, const std::string& options) {
+        auto b = board("(footprint \"C\" (layer \"F.Cu\") (at 10 5) (pad \"1\" smd custom (at 0 0) (size 1 1) (layers \"F.Cu\") (net \"" + net + "\") " +
+                       options +
+                       " (primitives (gr_rect (start 0 -0.5) (end 3 0.5) (width 0) (fill yes)) (gr_rect (start -0.5 0) (end 0.5 3) (width 0) (fill yes)))))\n" +
+                       zone("GND", "z", 0, 0, 20, 10, "(min_thickness 0)"));
+        refill(b);
+        return fillOf(b, "z");
+    };
+    // Between the L's arms, clear of either, lies fill unless the hull of
+    // the grown L takes it.
+    CHECK(withPad("VCC", "(options (clearance outline) (anchor rect))").windingAt({12, 7}) != 0);
+    CHECK(withPad("VCC", "(options (clearance convexhull) (anchor rect))").windingAt({12, 7}) == 0);
+    // So too a thermal pad's gap.
+    CHECK(withPad("GND", "(options (clearance outline) (anchor rect))").windingAt({12, 7}) != 0);
+    CHECK(withPad("GND", "(options (clearance convexhull) (anchor rect))").windingAt({12, 7}) == 0);
+}
+
+TEST_CASE("zone filling: a custom pad on a circular anchor turns its spokes 45 degrees") {
+    auto b = board("(footprint \"C\" (layer \"F.Cu\") (at 10 5) (pad \"1\" smd custom (at 0 0) (size 2 2) (layers \"F.Cu\") (net \"GND\")"
+                   " (options (clearance outline) (anchor circle)) (primitives)))\n" +
+                   zone("GND", "z", 0, 0, 20, 10, "(min_thickness 0)"));
+    refill(b);
+    const BRep2d fill = fillOf(b, "z");
+    const double diagonal = 1.25 / std::numbers::sqrt2;
+    CHECK(fill.intersected(kicad::geo::Circle2d{{11.25, 5}, 0.05}.brep()).loops.empty());
+    CHECK(!fill.intersected(kicad::geo::Circle2d{{10 + diagonal, 5 + diagonal}, 0.05}.brep()).loops.empty());
+}
+
+TEST_CASE("zone filling: islands are found among every zone's final fill") {
+    // The low zone's left half meets the high zone of its net along an edge,
+    // and so its via; its right half, cut off by a track, is an island.
+    auto b = board("(via (at 5 5) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))\n"
+                   "(segment (start 15 -1) (end 15 11) (width 0.5) (layer \"F.Cu\") (net \"VCC\"))\n" +
+                   zone("GND", "high", 0, 0, 10, 10, "(priority 1) (min_thickness 0)") +
+                   zone("GND", "low", 10, 0, 20, 10, "(min_thickness 0) (fill yes (island_removal_mode 0))"));
+    refill(b);
+    REQUIRE(zoneNamed(b, "low").filledPolygons.size() == 1);
+    CHECK(!zoneNamed(b, "low").filledPolygons[0].island);
+    CHECK(fillOf(b, "low").boundingBox().max().x() < 15);
+}
+
+TEST_CASE("zone filling: cutouts are smoothed too") {
+    auto b = board("(zone (net \"GND\") (layer \"F.Cu\") (name \"z\") (min_thickness 0) (fill yes (smoothing chamfer) (radius 1))"
+                   " (polygon (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10))) (polygon (pts (xy 5 2) (xy 10 2) (xy 10 8) (xy 5 8))))\n");
+    refill(b);
+    // The outline loses its corners, and the cutout gives up its own.
+    CHECK(near(fillOf(b, "z").signedArea(), (200 - 4 * 0.5) - (30 - 4 * 0.5)));
+}
+
+TEST_CASE("zone filling: copper of the net touching a fill at a point connects it") {
+    // A VCC track cuts the zone in two; a GND via inside the left half, and
+    // one outside the zone touching the right half's edge at a point.
+    const std::string common = "(segment (start 10 -1) (end 10 11) (width 0.5) (layer \"F.Cu\") (net \"VCC\"))\n"
+                               "(via (at 5 5) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))\n";
+    const std::string zoneText = zone("GND", "z", 0, 0, 20, 10, "(min_thickness 0) (fill yes (island_removal_mode 0))");
+    auto touching = board(common + "(via (at 20.4 5) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))\n" + zoneText);
+    refill(touching);
+    CHECK(zoneNamed(touching, "z").filledPolygons.size() == 2);
+    auto apart = board(common + "(via (at 20.401 5) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))\n" + zoneText);
+    refill(apart);
+    CHECK(zoneNamed(apart, "z").filledPolygons.size() == 1);
+}
+
+TEST_CASE("zone filling: a negative clearance suppresses a knockout") {
+    const kicad::CustomRules r = rules("(rule \"overlap\" (constraint clearance (min -0.1mm)) (condition \"A.Type == 'Track'\"))");
+    auto b = board("(segment (start 2 5) (end 18 5) (width 0.5) (layer \"F.Cu\") (net \"VCC\"))\n" + zone("GND", "z", 0, 0, 20, 10, "(min_thickness 0)"));
+    refill(b, environment, &r);
+    CHECK(near(fillOf(b, "z").signedArea(), 200));
+}
+
+TEST_CASE("zone filling: a zone without a fill record is solid and unsmoothed, whatever the project's new-zone defaults") {
+    const kicad::Project p =
+        project(R"({"board": {"design_settings": {"defaults": {"zones": {"fill_mode": 1, "corner_smoothing": 1, "corner_radius": 1}}}}})");
+    kicad::Environment under;
+    under.project = &p;
+    auto b = board(zone("GND", "z", 0, 0, 10, 10, "(min_thickness 0)"));
+    refill(b, under);
+    CHECK(near(fillOf(b, "z").signedArea(), 100));
+}
+
+TEST_CASE("zone filling: an outline crossing itself fills by non-zero winding") {
+    // A pentagram: its middle is wound round twice, so is filled.
+    std::string pts;
+    for (const int k : {0, 2, 4, 1, 3}) {
+        const double angle = std::numbers::pi / 2 + 2 * std::numbers::pi * k / 5;
+        pts += "(xy " + std::to_string(10 + 5 * std::cos(angle)) + " " + std::to_string(10 - 5 * std::sin(angle)) + ") ";
+    }
+    auto b = board("(zone (net \"GND\") (layer \"F.Cu\") (name \"z\") (min_thickness 0) (polygon (pts " + pts + ")))\n");
+    refill(b);
+    CHECK(fillOf(b, "z").windingAt({10, 10}) != 0);
+}
+
+TEST_CASE("zone filling: a physical clearance clears the zone's own tracks and vias, not its pads") {
+    const kicad::CustomRules r = rules("(rule \"physical\" (constraint physical_clearance (min 0.3mm)) (condition \"A.Type == 'Track' || A.Type == 'Pad'\"))");
+    auto track = board("(segment (start 2 5) (end 18 5) (width 0.5) (layer \"F.Cu\") (net \"GND\"))\n" + zone("GND", "z", 0, 0, 20, 10, "(min_thickness 0)"));
+    refill(track, environment, &r);
+    CHECK(near(fillOf(track, "z").signedArea(), 200 - 16 * 1.1 - std::numbers::pi * 0.55 * 0.55, 1e-5));
+    auto pad = board("(footprint \"P\" (layer \"F.Cu\") (at 10 5) (pad \"1\" smd rect (at 0 0) (size 2 2) (layers \"F.Cu\") (net \"GND\") (zone_connect 2)))\n" +
+                     zone("GND", "z", 0, 0, 20, 10, "(min_thickness 0)"));
+    refill(pad, environment, &r);
+    CHECK(near(fillOf(pad, "z").signedArea(), 200));
+}
+
+TEST_CASE("zone filling: thermal reliefs for through-hole pads only leave a non-plated pad of the net solid") {
+    const std::string npth = "(footprint \"H\" (layer \"F.Cu\") (at 10 5) (pad \"1\" np_thru_hole circle (at 0 0) (size 3 3) (drill 1) (layers \"*.Cu\") (net \"GND\")))\n";
+    auto b = board(npth + zone("GND", "z", 0, 0, 20, 10, "(min_thickness 0) (connect_pads thru_hole_only)"));
+    refill(b);
+    // Solid: the land is covered, its drill (no flashed land, or flashed) cut
+    // as the drill rules say, and no thermal gap around it.
+    CHECK(!fillOf(b, "z").intersected(kicad::geo::Circle2d{{11.4, 5}, 0.05}.brep()).loops.empty());
+}

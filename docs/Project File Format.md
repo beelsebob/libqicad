@@ -237,9 +237,25 @@ identifier-to-`ignore`/`warning`/`error` pattern as ERC.
 `max_error`, `solder_mask_clearance`, `solder_mask_min_width`,
 `solder_mask_to_copper_clearance`, `solder_paste_clearance`, and
 `solder_paste_margin_ratio`.  The first five named solder values are in
-millimetres; the margin ratio is dimensionless.
-`min_resolved_spokes` is an integer and `use_height_for_length_calcs` is a
-boolean.  Future rules are intentionally represented by this extensible object.
+millimetres; the margin ratio is dimensionless.  In particular,
+`rules.min_clearance` is the board minimum copper clearance,
+`rules.min_hole_clearance` is the fallback copper-to-hole clearance, and
+`rules.min_copper_edge_clearance` is the fallback copper-to-Edge.Cuts
+clearance.  Their built-in values when absent are respectively 0 mm, 0.25 mm,
+and 0.5 mm.  The special legacy value -0.01 mm for
+`min_copper_edge_clearance` requests the historical Edge.Cuts-stroke-based
+edge calculation. Its compatibility result is one board-wide clearance equal
+to half the greatest stroke width of any graphical Edge.Cuts item, clamped to
+zero or greater; it is **not** half the width of each individual edge being
+tested. A mixed-width outline consequently uses its widest stroke. Preserve
+the sentinel rather than normalizing it. Values from `-0.01 mm` through
+`25 mm` are accepted. A negative value other than exactly `-0.01 mm` is an
+ordinary negative clearance rather than a second compatibility sentinel; it
+suppresses the edge knockout unless another matching rule produces a greater
+value. A writer must preserve it rather than clamp it to zero.
+`min_resolved_spokes` is an integer (built-in value 2) and
+`use_height_for_length_calcs` is a boolean.  Future rules are intentionally
+represented by this extensible object.
 
 `defaults` holds new-board/new-footprint style defaults.  Line widths and text
 sizes/thicknesses are millimetre reals; the italic/upright and apply-defaults
@@ -269,6 +285,13 @@ hatch, or 3 invisible border; `pad_connection` is 0 no connection, 1 thermal,
 none, 1 chamfer, or 2 fillet; and `remove_islands` is 0 always remove, 1
 never remove, or 2 remove below `min_island_area`.  The zone-file spelling and
 mode-specific fill controls are specified in [PCB File Format.md](PCB%20File%20Format.md#zones-and-fills).
+
+When both the project member and the zone member are absent, KiCad's built-in
+new-zone defaults are: polygon fill; 0.5 mm zone clearance; 0.25 mm minimum
+thickness; thermal pad connection; 0.5 mm thermal gap; 0.5 mm thermal spoke
+width; no corner smoothing; and always remove islands.  The built-in
+minimum-island area is 10 mm².  These are effective values only: a lossless
+reader must not insert them into an absent project or zone record.
 
 `defaults.dimensions` contains `units_format` and `text_position` as integer
 enumerations; `suppress_zeroes` and `keep_text_aligned` as booleans; and

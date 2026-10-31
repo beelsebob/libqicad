@@ -56,6 +56,34 @@ The rule name is an informational label used in diagnostics; it is not an identi
 
 Rules are evaluated in file order.  For ordinary constraints, each later matching rule replaces the corresponding value supplied by an earlier matching rule.  `min`, `opt`, and `max` are independently replaceable: a later rule containing only `max` preserves an earlier matching `min` and `opt`.  Consequently writers should place general rules first and progressively more specific overrides later.
 
+### Clearance resolution
+
+Clearance has one additional compatibility-resolution path outside the
+ordinary custom-rule sequence.  A clearance test first recognises a net tie
+inside one footprint; that special case resolves to zero clearance.
+
+Next, a legacy local clearance override on either tested pad takes precedence
+over every net-class and custom-rule clearance.  A pad's own `clearance` wins
+over the clearance of its parent footprint; when both tested pads provide an
+override, the larger value wins.  A footprint-level `clearance` is therefore
+inherited by its pads that do not provide their own value.  It does **not**
+apply to the footprint's tracks, graphic copper, text, or other copper
+objects.
+
+If neither pad supplies that legacy override, matching explicit custom
+`clearance` rules are considered in file order.  A later matching rule replaces
+an earlier matching rule.  In the absence of a matching explicit rule, the
+implicit net-class clearance is the larger clearance required by either
+tested net class.  A zone's local clearance then raises that default when it is
+larger; it does not replace it.
+
+The board setup's minimum clearance is applied to legacy pad/footprint
+overrides and to this no-explicit-rule fallback.  It is not an unconditional
+floor: a net tie is zero, and a matching explicit custom clearance rule
+supplies its own result.  In particular, it is incorrect to apply the board
+minimum after every custom rule.  Negative custom clearances are consequently
+meaningful where the rule language accepts them.
+
 `error` is the default severity.  The valid severity names are:
 
 | Name | Meaning |
@@ -127,7 +155,7 @@ Use the following constraint forms.
 | `via_diameter` | min, opt, max | Via diameter. |
 | `skew` | min, opt, max, within_diff_pairs | Length skew across matching nets; with `within_diff_pairs`, evaluate each differential pair separately. |
 
-`min_resolved_spokes` is exceptional: its entire form is `(constraint min_resolved_spokes integer)`.  It has no nested `min` list and specifies the minimum number of resolved thermal spokes on a pad.  KiCad lexes this as a number and converts it to an integer; a writer must emit a non-negative decimal integer.
+`min_resolved_spokes` is exceptional: its entire form is `(constraint min_resolved_spokes integer)`.  It has no nested `min` list and specifies the minimum number of resolved thermal spokes on a pad.  KiCad lexes this as a number and converts it to an integer; a writer must emit a non-negative decimal integer. It is a DRC requirement, not a fill-generation control: the fill retains whatever spokes resolve after clipping, and a pad with too few produces a starved-thermal diagnostic rather than losing its remaining spokes or being disconnected.
 
 `zone_connection` is exceptional: its form is `(constraint zone_connection solid)`, `(constraint zone_connection thermal_reliefs)`, or `(constraint zone_connection none)`.
 
@@ -145,11 +173,32 @@ Deprecated input spellings `mechanical_clearance`, `mechanical_hole_clearance`, 
 
 The `condition` form controls whether a rule applies.  The expression must evaluate true.  `A` denotes the first item, `B` the second item of a binary test, and `L` the layer under test.  `AB` is used by pair-oriented expression functions.  Unary constraints have no `B`; using `B` in their condition is invalid.  A condition containing no text is treated as unconditional, but writers should omit an empty condition rather than emit one.
 
+For a pair constraint, item order is deliberately not significant. KiCad
+evaluates the condition once with the tested pair bound as `A`, `B`, and again
+with the bindings reversed. The rule matches when either evaluation is true.
+Thus a condition may select either item with `A` or `B`; writers need not
+duplicate an asymmetric condition merely to cover the reverse order.
+
 Expressions use case-insensitive variable, property, and function names.  Property values and identifiers returned by the PCB model preserve their own spelling; string comparison should therefore be implemented with the same comparison semantics as the expression evaluator, rather than by lowercasing stored board data.
 
 The expression grammar supports parentheses; unary `!`, unary `+`, and unary `-`; multiplication and division; addition and subtraction; comparisons `==`, `!=`, `<`, `<=`, `>`, and `>=`; and boolean `&&` and `||`.  It has no `%` remainder operator, Boolean `true`/`false` literals, or escape convention inside a single-quoted string.  The usual precedence applies in that order, with comparisons non-associative and `&&` binding more tightly than `||`.  Literals include numbers with units, single-quoted strings, and case-insensitive `null`.  Pattern-taking functions use simple wildcards: `*` matches any sequence and `?` matches one character.
 
-Common item properties include `Type`, `Layer`, `Net`, `Net_Name`, `Net_Class`, `Reference`, `Value`, `Pad_Number`, `Pad_Type`, `Pad_Shape`, `Via_Type`, `Hole_Size_X`, `Hole_Size_Y`, `Line_Width`, `Soldermask_Margin_Override`, and footprint-related properties.  A property not applicable to an item evaluates as undefined, not as a fabricated value.  For a child of a footprint, a footprint property such as `Reference` may be resolved from the parent footprint.  `A.Parent` and `B.Parent` explicitly select that parent; no other navigation segment is valid.
+Common item properties include `Type`, `Layer`, `Net`, `NetName`, `NetClass`,
+`Reference`, `Value`, `Pad_Number`, `Pad_Type`, `Pad_Shape`, `Via_Type`,
+`Hole_Size_X`, `Hole_Size_Y`, `Line_Width`, `Soldermask_Margin_Override`, and
+footprint-related properties.  Property names ignore case.  Except for the
+three compact special names `NetName`, `NetClass`, and `ComponentClass`,
+underscores in an expression property name stand for spaces in its display
+name.  Thus `Pad_Type` addresses `Pad Type`, while `Net_Name` is not an alias
+for `NetName`.
+
+`A.Net` is the numeric board net code, not the net name. `A.NetName` is the
+displayed net name. Comparing two `NetName` values tests net identity; comparing
+one with a quoted literal compares the name.  A property not applicable to an
+item evaluates as undefined, not as a fabricated value.  For a child of a
+footprint, a footprint property such as `Reference` may be resolved from the
+parent footprint.  `A.Parent` and `B.Parent` explicitly select that parent; no
+other navigation segment is valid.
 
 For a project component-class `CUSTOM` condition, `A` is specifically a
 footprint. Consequently the usable footprint-property vocabulary is the
@@ -171,14 +220,36 @@ lengths, Boolean values are numeric zero/nonzero, and strings/enumerations
 compare as their stored display strings. A field whose text happens to look
 numeric is treated as numeric by the evaluator; otherwise it is text.
 
-Equality of strings is exact and case-sensitive. Only arguments to a
-documented pattern-taking function use wildcard matching; `*` and `?` are not
-special in an ordinary string comparison. Missing, inapplicable, or absent
-optional properties are undefined (or `null` for an absent optional numeric
-property). They do not become zero, the empty string, or a default enum. A
-comparison or arithmetic operation that cannot obtain a usable value evaluates
-false for rule-selection purposes. This makes `CUSTOM` deliberately unsuitable
-for inventing a value for a missing field.
+The numeric domain for a bare length-like number is KiCad's board internal
+unit, one nanometre (1e-6 mm), not millimetres.  Thus portable rules must give
+units (for example `0.2mm`) whenever comparing a physical quantity.  `A.Net`,
+counts, and enumerated numeric properties are ordinary unscaled numbers.
+
+The exact canonical values of the common type properties are:
+
+| Property | Values |
+| --- | --- |
+| `Type` | `Footprint`, `Pad`, `Graphic`, `Reference Image`, `Generator`, `Text`, `Text Box`, `Table`, `Drill Chart`, `Drill Map`, `Table Cell`, `Track`, `Via`, `Dimension`, `Leader`, `Target`, `Point`, `Zone`, `Group`, `Barcode`, `Grid`, `3D Body`, plus internal diagnostic values where relevant. Routed arcs have type `Track`, not `Arc`. |
+| `Pad_Type` | `Through-hole`, `SMD`, `Edge connector`, `NPTH, mechanical` |
+| `Pad_Shape` | `Circle`, `Rectangle`, `Oval`, `Trapezoid`, `Rounded rectangle`, `Chamfered rectangle`, `Custom` |
+| `Via_Type` | `Through`, `Blind`, `Buried`, `Micro` |
+
+String equality is exact under KiCad's case-insensitive string comparison.
+Only arguments to a documented pattern-taking function use wildcard matching;
+`*` and `?` are not special in an ordinary string comparison.  Missing,
+inapplicable, or absent optional properties are undefined (or `null` for an
+absent optional numeric property). They do not become a stored zero, empty
+string, or default enum, although their Boolean/numeric coercion is zero.
+Consequently `!undefined` is true; `undefined && X` is false; and
+`undefined || X` has the Boolean value of `X`.  `&&` and `||` short-circuit.
+Both `undefined == X` and `undefined != X` are false.
+
+The ordered comparisons and arithmetic operators coerce their operands to
+numbers. They do not provide a lexical ordering for text: a text value's
+numeric coercion is zero.  A type mismatch may be diagnosed, but evaluation
+still follows that numeric coercion. This makes `CUSTOM` unsuitable for
+inventing a meaningful value for a missing field or for ordering arbitrary
+text.
 
 Built-in member functions include `enclosedByArea`, `existsOnLayer`, `fromTo`, `getField`, `customProperty`, `hasCustomProperty`, `hasComponentClass`, `hasExactNetclass`, `hasNetclass`, `inDiffPair`, `inNetChain`, `hasNetChain`, `inNetChainClass`, `insideArea`, `insideCourtyard`, `insideFrontCourtyard`, `insideBackCourtyard`, `intersectsArea`, `intersectsKeepout`, `intersectsCourtyard`, `intersectsFrontCourtyard`, `intersectsBackCourtyard`, `isBlindBuriedVia`, `isBlindVia`, `isBuriedVia`, `isCoupledDiffPair`, `isMicroVia`, `isPlated`, `isStackedVia`, `memberOfGroup`, `memberOfFootprint`, `memberOfSheet`, and `memberOfSheetOrChildren`.  They are invoked as members of `A`, `B`, or `AB` as appropriate.  Most are predicates; `getField` and `customProperty` return a value for comparison.  `insideArea(name)` is a deprecated compatibility spelling for `intersectsKeepout(name)`, not for `intersectsArea(name)`.  `insideCourtyard(footprint)`, `insideFrontCourtyard(footprint)`, and `insideBackCourtyard(footprint)` are respectively deprecated spellings for the corresponding `intersects...Courtyard` functions.
 

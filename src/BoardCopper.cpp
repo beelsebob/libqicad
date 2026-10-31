@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "Detail/Barcodes.hpp"
+#include "Detail/Copper.hpp"
 #include "Detail/DataMatrix.hpp"
 #include "Detail/DimensionText.hpp"
 #include "Detail/FootprintVariables.hpp"
@@ -1552,6 +1553,37 @@ namespace kicad {
             return placed(std::move(out), barcode.position().matrix());
         }
 
+        /// The rectangles round a barcode's symbol and its visible text, in
+        /// the frame `layer` gives, as copperOf() places its copper.
+        Result<std::vector<BRep2d>> barcodeHullsOf(const board::BarcodeItem& barcode, const CopperLayer& layer) {
+            if (layer.board && barcode.text) {
+                board::BarcodeItem expanded = barcode;
+                expanded.text = shownText(*barcode.text, layer);
+                return barcodeHullsOf(expanded, shownLayer(layer));
+            }
+            board::BarcodeItem moved = barcode;
+            Vector2d textScale{1.0, 1.0};
+            if (layer.scaled()) {
+                moved.setPosition(boardPlacement(barcode.position(), *layer.footprint));
+                textScale = layer.footprint->scale;
+            }
+            const auto text = detail::barcodeText(moved, layer.environment, textScale);
+            if (!text) {
+                return std::unexpected(text.error());
+            }
+            const detail::BarcodeLayout layout = detail::barcodeLayout(moved, *text ? std::optional<Box2d>((*text)->boundingBox()) : std::nullopt);
+            std::vector<BRep2d> out{placed(layout.symbol.brep(), moved.position().matrix())};
+            if (*text && layout.text) {
+                out.push_back(placed(layout.text->brep(), moved.position().matrix()));
+            }
+            if (layer.scaled()) {
+                for (auto& hull : out) {
+                    hull = backFromBoard(std::move(hull), layer);
+                }
+            }
+            return out;
+        }
+
         Result<BRep2d> copperOf(const board::BarcodeItem& barcode, const CopperLayer& layer) {
             if (barcode.layer() != layer.name) {
                 return BRep2d{};
@@ -2795,6 +2827,148 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         return std::optional<BRep2d>{std::move(drawn)};
     }
 
+    geo::BRep2d detail::placedShape(geo::BRep2d shape, const Matrix3x3d& matrix) {
+        return placed(std::move(shape), matrix);
+    }
+
+    geo::BRep2d detail::joinedShapes(std::vector<geo::BRep2d> parts) {
+        return joined(std::move(parts));
+    }
+
+    std::vector<std::string> detail::copperStack(const Board& board) {
+        return copperLayers(board.layers());
+    }
+
+    Matrix3x3d detail::footprintFrame(const board::FootprintInstanceItem& footprint) {
+        const Environment environment;
+        const CopperLayer on{"", {}, environment, {}, Matrix3x3d::identity(), 1.0, std::nullopt, nullptr, nullptr};
+        return inFootprint(on, footprint).frame;
+    }
+
+    geo::BRep2d detail::zoneOutline(const board::ZoneItem& zone) {
+        if (zone.polygons.empty()) {
+            return {};
+        }
+        const auto region = [](const board::ZonePolygon& polygon) { return withoutJogs(closedLoops(polygon.shape), fillTolerance).simplified(fillTolerance); };
+        std::vector<BRep2d> cutouts;
+        for (std::size_t i = 1; i < zone.polygons.size(); ++i) {
+            cutouts.push_back(region(zone.polygons[i]));
+        }
+        return region(zone.polygons.front()).subtracted(joined(std::move(cutouts)), fillTolerance);
+    }
+
+    std::vector<detail::EdgeCut> detail::edgeCuts(const Board& board) {
+        std::vector<EdgeCut> out;
+        const auto add = [&](const board::ShapeItem& graphic, const Matrix3x3d& frame, std::size_t item, std::optional<std::size_t> child) {
+            if (graphic.layer() == "Edge.Cuts") {
+                const double width = graphic.stroke && graphic.stroke->width ? *graphic.stroke->width : 0.0;
+                out.push_back({placed(graphicEdges(graphic.shape), frame * graphic.position().matrix()), width, item, child});
+            }
+        };
+        const auto& items = board.items();
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            if (const auto* graphic = kicad::getIf<board::ShapeItem>(&items[i])) {
+                add(*graphic, Matrix3x3d::identity(), i, std::nullopt);
+            } else if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&items[i])) {
+                const Matrix3x3d frame = footprintFrame(*footprint);
+                for (std::size_t c = 0; c < footprint->footprint.items.size(); ++c) {
+                    if (const auto* drawn = kicad::getIf<board::ShapeItem>(&footprint->footprint.items[c])) {
+                        add(*drawn, frame, i, c);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    geo::BRep2d detail::boardRegion(const Board& board) {
+        // Closed shapes give loops; the rest give edges to be joined.
+        std::vector<BRep2d::Loop> loops;
+        std::vector<BRep2d::Edge> open;
+        for (const auto& cut : edgeCuts(board)) {
+            for (const auto& loop : cut.edges.loops) {
+                if (loop.edges.size() == 1 && !loop.closed(joinTolerance)) {
+                    open.push_back(loop.edges.front());
+                } else if (!loop.edges.empty()) {
+                    loops.push_back(loop);
+                }
+            }
+        }
+        // Open edges are joined end to end where they meet within 0.01 mm,
+        // either way round; a run that never closes leaves no outline.
+        constexpr double joinGap = 0.01;
+        while (!open.empty()) {
+            BRep2d::Loop loop;
+            loop.edges.push_back(open.back());
+            open.pop_back();
+            bool grew = true;
+            while (grew && (BRep2d::endPoint(loop.edges.back()) - BRep2d::startPoint(loop.edges.front())).magnitude() > joinGap) {
+                grew = false;
+                const Point2d end = BRep2d::endPoint(loop.edges.back());
+                for (std::size_t i = 0; i < open.size(); ++i) {
+                    BRep2d::Edge next = open[i];
+                    if ((BRep2d::startPoint(open[i]) - end).magnitude() > joinGap) {
+                        if ((BRep2d::endPoint(open[i]) - end).magnitude() > joinGap) {
+                            continue;
+                        }
+                        next = BRep2d::reversed(open[i]);
+                    }
+                    // A gap the join spans is bridged by a line.
+                    if ((BRep2d::startPoint(next) - end).magnitude() > joinTolerance) {
+                        loop.edges.emplace_back(geo::Line2d{end, BRep2d::startPoint(next)});
+                    }
+                    loop.edges.push_back(std::move(next));
+                    open.erase(open.begin() + static_cast<std::ptrdiff_t>(i));
+                    grew = true;
+                    break;
+                }
+            }
+            if (!BRep2d{{loop}}.closed(joinGap)) {
+                return {};
+            }
+            if (!loop.closed(joinTolerance)) {
+                loop.edges.emplace_back(geo::Line2d{BRep2d::endPoint(loop.edges.back()), BRep2d::startPoint(loop.edges.front())});
+            }
+            loops.push_back(std::move(loop));
+        }
+        // Each loop must enclose one region without crossing itself...
+        constexpr double areaTolerance = 1e-9;
+        std::vector<BRep2d> regions;
+        for (auto& loop : loops) {
+            const double area = std::abs(loop.signedArea());
+            BRep2d region = BRep2d{{std::move(loop)}}.simplified(fillTolerance);
+            if (region.loops.size() != 1 || std::abs(region.signedArea() - area) > areaTolerance * std::max(area, 1.0)) {
+                return {};
+            }
+            regions.push_back(std::move(region));
+        }
+        // ...and lie wholly inside or outside each of the others.
+        for (std::size_t i = 0; i < regions.size(); ++i) {
+            for (std::size_t j = i + 1; j < regions.size(); ++j) {
+                if (!meet(regions[i].boundingBox(), regions[j].boundingBox())) {
+                    continue;
+                }
+                const double shared = regions[i].intersected(regions[j], fillTolerance).signedArea();
+                const double smaller = std::min(regions[i].signedArea(), regions[j].signedArea());
+                const double slack = areaTolerance * std::max(smaller, 1.0);
+                if (shared > slack && std::abs(shared - smaller) > slack) {
+                    return {};
+                }
+            }
+        }
+        // Largest first, each loop inside the region so far cuts it out and
+        // each outside it adds to it: inside an even number of loops is
+        // board, inside an odd number is not.
+        std::ranges::sort(regions, [](const BRep2d& a, const BRep2d& b) { return std::abs(a.signedArea()) > std::abs(b.signedArea()); });
+        BRep2d out;
+        for (const auto& region : regions) {
+            const Point2d inside = BRep2d::startPoint(region.loops.front().edges.front());
+            const bool cut = !out.loops.empty() && out.windingAt(inside) != 0;
+            out = cut ? out.subtracted(region, fillTolerance) : out.united(region, fillTolerance);
+        }
+        return out;
+    }
+
     Result<std::vector<board::CopperShape>> Board::copperShapes(const board::Item& item, const std::string& layer, const Environment& environment) const {
         const std::vector<std::string> stack = copperLayers(layers());
         if (std::ranges::find(stack, layer) == stack.end()) {
@@ -2857,32 +3031,71 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         return out;
     }
 
+    Result<std::vector<geo::BRep2d>> detail::barcodeHulls(const Board& board, const board::Item& item, std::optional<std::size_t> child,
+                                                         const std::string& layer, const Environment& environment) {
+        const std::vector<std::string> stack = copperLayers(board.layers());
+        std::optional<Environment> unshown;
+        if (environment.board) {
+            unshown = environment;
+            unshown->board = nullptr;
+        }
+        const CopperLayer on{layer, stack, unshown ? *unshown : environment, {dashRatios(board.setup()), maxError(environment)}, Matrix3x3d::identity(),
+                             1.0, std::nullopt, &board, nullptr};
+        const board::BarcodeItem* barcode = nullptr;
+        std::optional<CopperLayer> within;
+        if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item); footprint && child && *child < footprint->footprint.items.size()) {
+            barcode = kicad::getIf<board::BarcodeItem>(&footprint->footprint.items[*child]);
+            within.emplace(inFootprint(on, *footprint));
+        } else if (!child) {
+            barcode = kicad::getIf<board::BarcodeItem>(&item);
+        }
+        if (barcode == nullptr || barcode->layer() != layer) {
+            return std::vector<BRep2d>{};
+        }
+        auto hulls = barcodeHullsOf(*barcode, within ? *within : on);
+        if (hulls && within) {
+            for (auto& hull : *hulls) {
+                hull = placed(std::move(hull), within->frame);
+            }
+        }
+        return hulls;
+    }
+
+    std::vector<std::pair<std::optional<std::size_t>, geo::BRep2d>> detail::drilledHoles(const board::Item& item, const std::string& layer,
+                                                                                       const std::vector<std::string>& stack) {
+        const Environment environment;
+        const CopperLayer on{layer, stack, environment, {}, Matrix3x3d::identity(), 1.0, std::nullopt, nullptr, nullptr};
+        std::vector<std::pair<std::optional<std::size_t>, BRep2d>> out;
+        kicad::visit(
+            [&](const auto& value) {
+                if constexpr (std::is_same_v<std::decay_t<decltype(value)>, board::FootprintInstanceItem>) {
+                    const CopperLayer within = inFootprint(on, value);
+                    for (std::size_t i = 0; i < value.footprint.items.size(); ++i) {
+                        kicad::visit(
+                            [&](const auto& part) {
+                                if (BRep2d hole = drilled(part, within); !hole.loops.empty()) {
+                                    out.emplace_back(i, placed(std::move(hole), within.frame));
+                                }
+                            },
+                            value.footprint.items[i]);
+                    }
+                } else if (BRep2d hole = drilled(value, on); !hole.loops.empty()) {
+                    out.emplace_back(std::nullopt, std::move(hole));
+                }
+            },
+            item);
+        return out;
+    }
+
     Result<geo::BRep2d> Board::holeShape(const board::Item& item, const std::string& layer) const {
         const std::vector<std::string> stack = copperLayers(layers());
         if (std::ranges::find(stack, layer) == stack.end()) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "\"" + layer + "\" is not a copper layer of the board"});
         }
-        const Environment environment;
-        const CopperLayer on{layer, stack, environment, {dashRatios(setup()), 0.005}, Matrix3x3d::identity(), 1.0, std::nullopt, this, nullptr};
         std::vector<BRep2d> holes;
-        kicad::visit(
-            [&](const auto& value) {
-                if constexpr (std::is_same_v<std::decay_t<decltype(value)>, board::FootprintInstanceItem>) {
-                    const CopperLayer within = inFootprint(on, value);
-                    for (const auto& child : value.footprint.items) {
-                        kicad::visit(
-                            [&](const auto& part) {
-                                if (BRep2d hole = drilled(part, within); !hole.loops.empty()) {
-                                    holes.push_back(placed(std::move(hole), within.frame));
-                                }
-                            },
-                            child);
-                    }
-                } else if (BRep2d hole = drilled(value, on); !hole.loops.empty()) {
-                    holes.push_back(std::move(hole));
-                }
-            },
-            item);
+        for (auto& [child, hole] : detail::drilledHoles(item, layer, stack)) {
+            holes.push_back(std::move(hole));
+        }
         return joined(std::move(holes));
     }
 

@@ -917,3 +917,190 @@ TEST_CASE("geometry: expanded shapes") {
     const Bezier2d curve{{0, 0}, {1, 1}, {3, 1}, {4, 0}};
     CHECK((curve.expandedBrep(0.25) == curve.strokeBrep(0.5)));
 }
+
+namespace {
+
+    double distanceToLine(const Vector2d& point, const kicad::geo::Line2d& line) {
+        const Vector2d along = line.end - line.start;
+        const double length2 = along.x() * along.x() + along.y() * along.y();
+        const double t = length2 > 0 ? std::clamp(((point - line.start).x() * along.x() + (point - line.start).y() * along.y()) / length2, 0.0, 1.0) : 0.0;
+        return (point - (line.start + along * t)).magnitude();
+    }
+
+    // How far the farthest of many points along `edge` lies from the lines
+    // of `flat`, which must all be lines.
+    double straying(const BRep2d::Edge& edge, const BRep2d& flat) {
+        double out = 0;
+        for (int i = 0; i <= 2000; ++i) {
+            const double s = i / 2000.0;
+            const Vector2d point = std::visit(
+                [&](const auto& e) -> Vector2d {
+                    using E = std::decay_t<decltype(e)>;
+                    if constexpr (std::is_same_v<E, kicad::geo::Line2d>) {
+                        return e.start + (e.end - e.start) * s;
+                    } else if constexpr (std::is_same_v<E, Bezier2d>) {
+                        return e.pointAt(s);
+                    } else {
+                        return e.pointAt(e.start + e.sweep * s);
+                    }
+                },
+                edge);
+            double nearest = std::numeric_limits<double>::max();
+            for (const auto& loop : flat.loops) {
+                for (const auto& line : loop.edges) {
+                    nearest = std::min(nearest, distanceToLine(point, std::get<kicad::geo::Line2d>(line)));
+                }
+            }
+            out = std::max(out, nearest);
+        }
+        return out;
+    }
+
+    bool allLines(const BRep2d& shape) {
+        return std::ranges::all_of(shape.loops, [](const BRep2d::Loop& loop) {
+            return std::ranges::all_of(loop.edges, [](const BRep2d::Edge& edge) { return std::holds_alternative<kicad::geo::Line2d>(edge); });
+        });
+    }
+
+}  // namespace
+
+TEST_CASE("geometry: flattened boundary representations") {
+    // Every curve within the tolerance of its lines, which meet end to end.
+    const std::vector<BRep2d::Edge> curves = {
+        Arc2d{{1, 2}, 10, Angled::degrees(15), Angled::degrees(300)},
+        Arc2d{{0, 0}, 3, Angled::degrees(90), Angled::degrees(-120)},
+        EllipseArc2d{{0, 0}, {4, 3}, Angled::degrees(30), Angled::degrees(0), Angled::degrees(180)},
+        Bezier2d{{0, 0}, {1, 5}, {3, -5}, {4, 0}},
+    };
+    for (const double tolerance : {0.005, 0.05}) {
+        for (const auto& curve : curves) {
+            const BRep2d flat = BRep2d{{{{curve}}}}.flattened(tolerance);
+            REQUIRE(flat.loops.size() == 1);
+            CHECK(allLines(flat));
+            CHECK(flat.loops[0].edges.size() > 1);
+            CHECK(straying(curve, flat) <= tolerance * (1 + 1e-9));
+            CHECK(near(BRep2d::startPoint(flat.loops[0].edges.front()), BRep2d::startPoint(curve)));
+            CHECK(near(BRep2d::endPoint(flat.loops[0].edges.back()), BRep2d::endPoint(curve)));
+            for (std::size_t i = 1; i < flat.loops[0].edges.size(); ++i) {
+                CHECK(near(BRep2d::endPoint(flat.loops[0].edges[i - 1]), BRep2d::startPoint(flat.loops[0].edges[i])));
+            }
+        }
+    }
+    // A looser tolerance needs fewer lines.
+    const BRep2d circle = Circle2d{{0, 0}, 10}.brep();
+    CHECK(circle.flattened(0.05).loops[0].edges.size() < circle.flattened(0.005).loops[0].edges.size());
+    // Lines are kept, and no tolerance flattens nothing.
+    const BRep2d square = Box2d{{0, 0}, {2, 2}}.brep();
+    CHECK((square.flattened(0.005) == square));
+    CHECK((circle.flattened(0) == circle));
+    // A circle smaller than the tolerance keeps some area.
+    const BRep2d tiny = Circle2d{{0, 0}, 0.001}.brep().flattened(0.005);
+    CHECK(tiny.loops[0].edges.size() >= 3);
+    CHECK(tiny.signedArea() > 0);
+}
+
+TEST_CASE("geometry: windings, components and fractured shapes") {
+    const BRep2d plate = Box2d{{0, 0}, {10, 10}}.brep().subtracted(Box2d{{2, 2}, {4, 4}}.brep()).subtracted(Circle2d{{7, 7}, 1}.brep());
+    const BRep2d shape = plate.united(Box2d{{20, 0}, {22, 2}}.brep());
+    CHECK(shape.windingAt({1, 1}) != 0);
+    CHECK(shape.windingAt({3, 3}) == 0);
+    CHECK(shape.windingAt({7, 7}) == 0);
+    CHECK(shape.windingAt({21, 1}) != 0);
+    CHECK(shape.windingAt({15, 5}) == 0);
+
+    // Each outer loop with the holes inside it.
+    const auto parts = shape.components();
+    REQUIRE(parts.size() == 2);
+    const auto& holed = parts[0].loops.size() == 3 ? parts[0] : parts[1];
+    const auto& plain = parts[0].loops.size() == 3 ? parts[1] : parts[0];
+    CHECK(holed.loops.size() == 3);
+    CHECK(plain.loops.size() == 1);
+    CHECK(near(holed.signedArea(), 100 - 4 - pi));
+    CHECK(near(plain.signedArea(), 4));
+
+    // One loop for each part, the holes bridged in, with the same area and
+    // the circle still made of arcs.
+    const BRep2d fractured = shape.fractured();
+    REQUIRE(fractured.loops.size() == 2);
+    CHECK(fractured.closed(1e-9));
+    CHECK(std::abs(fractured.signedArea() - shape.signedArea()) < 1e-9);
+    CHECK(std::ranges::any_of(fractured.loops, [](const BRep2d::Loop& loop) {
+        return std::ranges::any_of(loop.edges, [](const BRep2d::Edge& edge) { return std::holds_alternative<Arc2d>(edge); });
+    }));
+    const BRep2d resolved = fractured.simplified();
+    CHECK(std::abs(resolved.signedArea() - shape.signedArea()) < 1e-9);
+    CHECK(resolved.windingAt({3, 3}) == 0);
+    CHECK(resolved.windingAt({7, 7}) == 0);
+    CHECK(resolved.windingAt({1, 1}) != 0);
+    // A shape without holes is unchanged.
+    CHECK((Box2d{{0, 0}, {2, 2}}.brep().fractured().loops.size() == 1));
+}
+
+TEST_CASE("geometry: simplifying keeps loops whole round pieces shorter than the tolerance") {
+    // A rounded square whose first edge is a sliver of a corner arc, and
+    // whose line before the rest of that arc stops short of it.
+    const BRep2d rounded = Box2d{{0, 0}, {2, 2}}.brep().expanded(0.5);
+    REQUIRE(rounded.loops.size() == 1);
+    auto edges = rounded.loops[0].edges;
+    const auto arc = std::ranges::find_if(edges, [](const BRep2d::Edge& edge) { return std::holds_alternative<Arc2d>(edge); });
+    REQUIRE(arc != edges.end());
+    const Arc2d whole = std::get<Arc2d>(*arc);
+    const Angled sliver = whole.sweep * (1e-7 / std::abs(whole.sweep.radians()));
+    const Arc2d head{whole.center, whole.radius, whole.start, sliver};
+    const Arc2d rest{whole.center, whole.radius, whole.start + sliver, whole.sweep - sliver};
+    const std::size_t at = static_cast<std::size_t>(arc - edges.begin());
+    std::vector<BRep2d::Edge> loop{head, rest};
+    for (std::size_t i = 1; i < edges.size(); ++i) {
+        loop.push_back(edges[(at + i) % edges.size()]);
+    }
+    std::get<kicad::geo::Line2d>(loop.back()).end -= Vector2d{1e-7, 1e-7};
+    const BRep2d split{{{loop}}};
+
+    const BRep2d simplified = split.simplified(5e-6);
+    REQUIRE(simplified.loops.size() == 1);
+    CHECK(simplified.closed(1e-12));
+    CHECK(std::abs(simplified.signedArea() - rounded.signedArea()) < 1e-6);
+    // So it combines at a finer tolerance with nothing left open.
+    const BRep2d corner = simplified.intersected(Box2d{{1, 1}, {5, 5}}.brep());
+    REQUIRE(corner.loops.size() == 1);
+    CHECK(corner.closed(1e-12));
+    CHECK(std::abs(corner.signedArea() - (2.25 - 0.25 * (1 - pi / 4))) < 1e-6);
+}
+
+TEST_CASE("geometry: shapes meet by area, along an edge or at a point, with no gap") {
+    const BRep2d square = Box2d{{0, 0}, {2, 2}}.brep();
+    CHECK(square.meets(Box2d{{1, 1}, {3, 3}}.brep()));                   // sharing area
+    CHECK(square.meets(Box2d{{2, 0}, {4, 2}}.brep()));                   // along an edge
+    CHECK(square.meets(Box2d{{2, 0.5}, {4, 1.5}}.brep()));               // along part of one
+    CHECK(square.meets(Box2d{{2, 2}, {4, 4}}.brep()));                   // at a corner
+    CHECK(square.meets(Circle2d{{3, 1}, 1}.brep()));                     // a curve touching a side
+    CHECK(square.meets(Box2d{{0.5, 0.5}, {1.5, 1.5}}.brep()));           // wholly inside
+    CHECK((Box2d{{0.5, 0.5}, {1.5, 1.5}}.brep().meets(square)));
+    CHECK(!square.meets(Box2d{{2 + 1e-6, 0}, {4, 2}}.brep()));           // a nanometre apart
+    CHECK(!square.meets(Circle2d{{3 + 1e-6, 1}, 1}.brep()));
+    CHECK(!square.meets(BRep2d{}));
+}
+
+TEST_CASE("geometry: square joins cut corners square to their bisector") {
+    // An L: 10 by 5 and 5 by 10 overlapping, with its concave corner at (5, 5).
+    BRep2d::Loop loop;
+    const std::vector<Vector2d> corners = {{0, 0}, {10, 0}, {10, 5}, {5, 5}, {5, 10}, {0, 10}};
+    for (std::size_t i = 0; i < corners.size(); ++i) {
+        loop.edges.emplace_back(kicad::geo::Line2d{corners[i], corners[(i + 1) % corners.size()]});
+    }
+    const BRep2d ell{{loop}};
+    const double d = 0.5;
+    // Shrunk, the arms and, at the concave corner, what lies past the cut
+    // through (5, 5) less d along the bisector: a triangle with legs of
+    // (2 - sqrt 2) d, where a round join keeps a square less a quarter disc.
+    const double arms = 2 * (10 - 2 * d) * (5 - 2 * d) - (5 - 2 * d) * (5 - 2 * d);
+    const double leg = (2 - std::numbers::sqrt2) * d;
+    CHECK(std::abs(ell.expanded(-d).signedArea() - (arms + d * d * (1 - pi / 4))) < 1e-9);
+    CHECK(std::abs(ell.expanded(-d, BRep2d::Join::square).signedArea() - (arms + leg * leg / 2)) < 1e-9);
+    // Grown, a convex corner is squared off instead of rounded: of the d by
+    // d box at each corner, all but the triangle beyond the cut.
+    const BRep2d square = Box2d{{0, 0}, {2, 2}}.brep();
+    const double squared = 4 + 4 * 2 * d + 4 * d * d * 2 * (std::numbers::sqrt2 - 1);
+    CHECK(std::abs(square.expanded(d, BRep2d::Join::square).signedArea() - squared) < 1e-9);
+    CHECK((square.expanded(d, BRep2d::Join::round) == square.expanded(d)));
+}

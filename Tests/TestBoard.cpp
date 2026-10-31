@@ -1,9 +1,11 @@
 // Reading, writing and validating .kicad_pcb boards.
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <numbers>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -36,6 +38,8 @@
 #include "KiCad/Drawing.hpp"
 #include "KiCad/EmbeddedFiles.hpp"
 #include "KiCad/Environment.hpp"
+#include "KiCad/Geometry/Box.hpp"
+#include "KiCad/Geometry/Circle.hpp"
 #include "KiCad/Geometry/RigidTransform.hpp"
 #include "KiCad/Indirect.hpp"
 #include "KiCad/Nets.hpp"
@@ -1635,6 +1639,59 @@ TEST_CASE("board: building a board from code") {
     const auto reread = kicad::Board::parse(*text);
     REQUIRE_OK(reread);
     CHECK(*reread == b);
+}
+
+TEST_CASE("board: zone fills are held exactly and written flattened") {
+    using kicad::geo::BRep2d;
+    // A fill in memory with a hole, and a circle for both.
+    const BRep2d plate = kicad::geo::Box2d{{0, 0}, {10, 10}}.brep().subtracted(kicad::geo::Circle2d{{5, 5}, 2}.brep());
+    const BRep2d disc = kicad::geo::Circle2d{{20, 5}, 3}.brep();
+    kicad::board::ZoneItem zone;
+    zone.layers = {"F.Cu"};
+    zone.net = kicad::NetName{"GND"};
+    zone.polygons.push_back({kicad::geo::Box2d{{0, 0}, {30, 10}}.brep(), {}});
+    zone.filledPolygons.push_back({"F.Cu", false, plate.united(disc), {}});
+    kicad::Board b = kicad::Board();
+    REQUIRE_OK(b.transaction("Fill", [&](auto& m) {
+        m.setLayers({{0, "F.Cu", kicad::board::LayerType::Signal, false, std::nullopt}, {2, "B.Cu", kicad::board::LayerType::Signal, false, std::nullopt}});
+        m.addItem(zone);
+    }));
+
+    // A record for each part, of straight lines only, the hole bridged in.
+    const auto points = [&](double maxError) {
+        kicad::WriteOptions options;
+        options.maxError = maxError;
+        const auto text = b.serialize(options);
+        REQUIRE_OK(text);
+        const std::string flat = test::flat(*text);
+        const auto first = flat.find("(filled_polygon");
+        CHECK(flat.find("(arc", first) == std::string::npos);
+        const auto reread = kicad::Board::parse(*text);
+        REQUIRE_OK(reread);
+        const auto zones = all_of<kicad::board::ZoneItem>(reread->items());
+        REQUIRE(zones.at(0).filledPolygons.size() == 2U);
+        std::size_t count = 0;
+        double area = 0;
+        for (const auto& fill : zones.at(0).filledPolygons) {
+            REQUIRE(fill.shape.loops.size() == 1U);
+            count += fill.shape.loops[0].edges.size();
+            area += fill.shape.loops[0].signedArea();
+        }
+        // Chords cut inside each circle by no more than the tolerance (as
+        // the writer keeps it).
+        const double exact = 100 - 4 * std::numbers::pi + 9 * std::numbers::pi;
+        CHECK(std::abs(area - exact) <= 2 * std::numbers::pi * (2 + 3) * std::clamp(maxError, 0.001, 1.0));
+        return count;
+    };
+    CHECK(points(0.001) > points(0.01));
+    // Out of range, the tolerance is kept within 0.001 to 1 mm.
+    CHECK(points(1e-6) == points(0.001));
+    kicad::WriteOptions bad;
+    bad.maxError = std::numeric_limits<double>::quiet_NaN();
+    CHECK(!b.serialize(bad));
+    // In memory the fill is still exact.
+    const auto held = all_of<kicad::board::ZoneItem>(b.items());
+    CHECK((held.at(0).filledPolygons.at(0).shape == plate.united(disc)));
 }
 
 TEST_CASE("board: writer rejects invalid models") {

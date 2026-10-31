@@ -78,6 +78,8 @@ namespace kicad {
                 return "FontNotFound";
             case ErrorCode::RenderingFailed:
                 return "RenderingFailed";
+            case ErrorCode::DocumentChanged:
+                return "DocumentChanged";
         }
         return "Unknown";
     }
@@ -521,7 +523,7 @@ namespace kicad {
         if (!version) {
             return std::unexpected(version.error());
         }
-        auto root = detail::pcb::encodeBoard(board, *version);
+        auto root = detail::pcb::encodeBoard(board, *version, options.maxError);
         if (!root) {
             return std::unexpected(root.error());
         }
@@ -574,7 +576,7 @@ namespace kicad {
         if (auto version = boardWriteVersion(board, false); !version) {
             problems.push_back(version.error());
         }
-        auto root = detail::pcb::encodeBoard(board, board::versions::current);
+        auto root = detail::pcb::encodeBoard(board, board::versions::current, WriteOptions{}.maxError);
         if (!root) {
             problems.push_back(root.error());
             return problems;
@@ -685,7 +687,7 @@ namespace kicad {
         if (!version) {
             return std::unexpected(version.error());
         }
-        auto root = detail::pcb::encodeFootprintFile(file.content(), *version, options.keepBoardInstanceData);
+        auto root = detail::pcb::encodeFootprintFile(file.content(), *version, options.keepBoardInstanceData, options.maxError);
         if (!root) {
             return std::unexpected(root.error());
         }
@@ -739,7 +741,7 @@ namespace kicad {
         if (auto version = footprintWriteVersion(file, false); !version) {
             problems.push_back(version.error());
         }
-        auto root = detail::pcb::encodeFootprintFile(file.content(), board::footprintVersions::current, options.keepBoardInstanceData);
+        auto root = detail::pcb::encodeFootprintFile(file.content(), board::footprintVersions::current, options.keepBoardInstanceData, options.maxError);
         if (!root) {
             problems.push_back(root.error());
             return problems;

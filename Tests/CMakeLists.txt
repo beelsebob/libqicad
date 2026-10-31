@@ -45,8 +45,10 @@ add_executable(kicad_rw_tests
     TestRevert.cpp
     TestBoardEditing.cpp
     TestCopper.cpp
+    TestClearances.cpp
     TestQrCode.cpp
-    TestDataMatrix.cpp)
+    TestDataMatrix.cpp
+    TestZoneFilling.cpp)
 
 # A font test draws on several threads at once.
 find_package(Threads REQUIRED)
@@ -67,7 +69,8 @@ add_test(NAME kicad_rw_tests COMMAND kicad_rw_tests)
 add_executable(kicad_rw_performance
     TestMain.cpp
     TestBRepPerformance.cpp
-    TestCopperPerformance.cpp)
+    TestCopperPerformance.cpp
+    TestClearancePerformance.cpp)
 
 target_link_libraries(kicad_rw_performance PRIVATE kicad_rw::kicad_rw)
 # The time limits are for an optimised library, and relaxed for one built

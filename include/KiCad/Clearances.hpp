@@ -1,0 +1,174 @@
+// The electrical clearance between copper items of a board, under its
+// project's net classes and its custom design rules.
+#pragma once
+
+#include <compare>
+#include <cstddef>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "KiCad/Common.hpp"
+#include "KiCad/CustomRules/Constraint.hpp"
+
+namespace kicad {
+
+    class Board;
+    class CustomRules;
+    struct Environment;
+
+    namespace detail {
+        struct ClearanceData;
+    }  // namespace detail
+
+    namespace board {
+
+        /// An item of a board: a top-level item (an index into its `items`),
+        /// or a child of a footprint there (an index into the footprint's
+        /// `items`).
+        struct ItemReference {
+            std::size_t item = 0;
+            std::optional<std::size_t> child;
+
+            friend bool operator==(const ItemReference&, const ItemReference&) = default;
+            friend auto operator<=>(const ItemReference&, const ItemReference&) = default;
+        };
+
+        /// What a clearance was taken from.
+        enum class ClearanceSource {
+            Zone,       ///< A zone's `connect_pads` clearance, or the project's zone default.
+            NetClass,   ///< The net class of one of the items.
+            Pad,        ///< A pad's own clearance (on the layer, for a padstack).
+            Footprint,  ///< The clearance of the footprint a pad is in.
+            Rule,       ///< A custom rule's `clearance` constraint.
+            Board,      ///< The project's board minimum clearance.
+            NetTie,     ///< Two items of one net-tie footprint: the clearance is 0.
+            None,       ///< Nothing set one: the clearance is 0.
+        };
+
+        struct Clearance {
+            double value = 0.0;  ///< mm; a rule may make it negative.
+            ClearanceSource source = ClearanceSource::None;
+            /// The rule's name, for ClearanceSource::Rule.
+            std::string rule;
+
+            friend bool operator==(const Clearance&, const Clearance&) = default;
+        };
+
+        /// The clearance a zone keeps from one item on one of its layers.
+        struct ZoneClearance {
+            ItemReference item;
+            std::string layer;
+            Clearance clearance;
+
+            friend bool operator==(const ZoneClearance&, const ZoneClearance&) = default;
+        };
+
+    }  // namespace board
+
+    /// The clearances between the copper items of a board: tracks, track
+    /// arcs, vias, pads, zones other than rule areas, and shapes and text
+    /// on copper layers (board shapes and text, and footprints' shapes).
+    /// Built once for a board, it holds what every lookup needs (each item's
+    /// net, net class and layers, compiled rules, a spatial index), so that
+    /// lookups do not repeat that work.  The board, the environment's
+    /// project and the rules must outlive it, unchanged.
+    ///
+    /// The clearance of two items on a copper layer both are on is the first
+    /// of these that applies (the specification's order; conventions of this
+    /// library where it is silent are marked *):
+    ///  1. *Two items of one footprint with `net_tie_pad_groups`, each a pad
+    ///     listed in the same group or a copper shape of that footprint
+    ///     (groups list pad numbers separated by commas or spaces): 0.
+    ///  2. A pad's override: *its padstack layer's clearance on that layer,
+    ///     else its own `clearance`, else its footprint's; the larger of the
+    ///     two items' overrides, raised to the board minimum.
+    ///  3. The `clearance` constraint of the last custom rule whose layer
+    ///     selector takes the layer and whose condition holds with the items
+    ///     as A and B in either order.  A rule without `min` sets nothing.
+    ///  4. The larger of the two items' net class clearances (a net class
+    ///     without one falls back on "Default"'s), raised to a zone's
+    ///     `connect_pads` clearance (else the project's
+    ///     `defaults.zones.min_clearance`, else the built-in 0.5 mm) and then
+    ///     to the board minimum (the project's `rules.min_clearance`, 0
+    ///     without it).
+    ///
+    /// *In conditions, `Net` is a net's position among the board's nets()
+    /// counting from 1, the unconnected net "" being 0.
+    ///
+    /// Items on the same net (other than the unconnected net "") need no
+    /// clearance.  Conditions call functions this library cannot evaluate
+    /// (areas, courtyards, differential pairs, net chains, `fromTo`,
+    /// `isStackedVia`) as undefined, so false: warnings() lists the rules
+    /// that do, and rules left unexpanded or with a value that is not a
+    /// fixed length, which are skipped.
+    class ClearanceResolver {
+    public:
+        /// The clearances of `board` under `environment.project` (none: no
+        /// net classes or zone defaults) and `rules` (none: no custom rules).
+        ClearanceResolver(const Board& board, const Environment& environment, const CustomRules* rules = nullptr);
+
+        ClearanceResolver(ClearanceResolver&&) noexcept;
+        ClearanceResolver& operator=(ClearanceResolver&&) noexcept;
+        ~ClearanceResolver();
+
+        /// The copper items, in board order (a footprint's children after it).
+        [[nodiscard]] const std::vector<board::ItemReference>& copperItems() const noexcept;
+
+        /// The clearance between `a` and `b` on `layer`; none when either is
+        /// not a copper item on that layer, when they are the same item, or
+        /// when they are on the same net.
+        [[nodiscard]] std::optional<board::Clearance> clearance(const board::ItemReference& a, const board::ItemReference& b, const std::string& layer) const;
+
+        /// The clearance `item` keeps on `layer` from copper that brings no
+        /// clearance of its own: as for a pair with no override or rule
+        /// (step 4), its net class's raised to a zone's own clearance and the
+        /// board minimum.  None when `item` is not a copper item on that
+        /// layer.
+        [[nodiscard]] std::optional<board::Clearance> ownClearance(const board::ItemReference& item, const std::string& layer) const;
+
+        // The other constraints of the custom rules: `physical_clearance`,
+        // `hole_clearance`, `physical_hole_clearance`, `edge_clearance`,
+        // `thermal_relief_gap` and `thermal_spoke_width` (lengths, a rule's
+        // `min`, or `opt` for spoke widths), and `zone_connection`.  A pair
+        // takes the value of the last rule giving the constraint whose layer
+        // selector takes the layer and whose condition holds with the items
+        // as A and B in either order, as `clearance` rules are found; the
+        // items need not be on the layer.  Besides the copper items,
+        // Edge.Cuts shapes are known, for `edge_clearance`.
+
+        /// The value the rules give the length constraint `type` for `a` and
+        /// `b` on `layer`; none when no rule matches, or either is no item
+        /// the resolver knows.
+        [[nodiscard]] std::optional<double> ruleValue(customRules::ConstraintType type, const board::ItemReference& a, const board::ItemReference& b,
+                                                      const std::string& layer) const;
+        /// The connection the rules' `zone_connection` gives `a` and `b` on
+        /// `layer`, as ruleValue() finds it.
+        [[nodiscard]] std::optional<customRules::ZoneConnection> ruleConnection(const board::ItemReference& a, const board::ItemReference& b,
+                                                                                const std::string& layer) const;
+        /// The largest value the rules give any length constraint.
+        [[nodiscard]] double largestRuleValue() const noexcept;
+
+        /// The clearance `zone` keeps from each copper item on another net
+        /// that is near enough on one of its layers for any clearance to
+        /// matter (its bounding box within the largest clearance of the
+        /// zone's outline's), by layer in stack order then by item.  Empty
+        /// when `zone` is no copper zone.
+        [[nodiscard]] std::vector<board::ZoneClearance> zoneClearances(const board::ItemReference& zone) const;
+
+        /// zoneClearances() of every copper zone, in board order.
+        [[nodiscard]] std::vector<std::pair<board::ItemReference, std::vector<board::ZoneClearance>>> zoneClearances() const;
+
+        /// The largest clearance any pair of items can have.
+        [[nodiscard]] double largestClearance() const noexcept;
+
+        /// What could not be taken into account, each naming its rule.
+        [[nodiscard]] const std::vector<Error>& warnings() const noexcept;
+
+    private:
+        std::unique_ptr<detail::ClearanceData> _data;
+    };
+
+}  // namespace kicad

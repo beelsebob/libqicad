@@ -461,10 +461,24 @@ TEST_CASE("footprint: cached fills map arc records too") {
     CHECK(((arc.startPoint() - kicad::Point2d{0, 1}).magnitude() < 1e-9));
     CHECK(((arc.midPoint() - kicad::Point2d{-1, 0}).magnitude() < 1e-9));
     CHECK(((arc.endPoint() - kicad::Point2d{0, -1}).magnitude() < 1e-9));
-    // Written in the footprint's own frame: a footprint file has no placement.
+    // Written in the footprint's own frame (a footprint file has no
+    // placement), the arc flattened to points on it.
     const auto text = file->serialize(keepInstance);
     REQUIRE_OK(text);
-    CHECK(test::flat(*text).find("(arc (start 0 1) (mid -1 0) (end 0 -1))") != std::string::npos);
+    const std::string flat = test::flat(*text);
+    const auto filled = flat.find("(filled_polygon");
+    REQUIRE(filled != std::string::npos);
+    CHECK(flat.find("(arc", filled) == std::string::npos);
+    const auto reread = kicad::Footprint::parse(*text);
+    REQUIRE_OK(reread);
+    const auto loop = all_of<kicad::board::ZoneItem>(reread->items()).at(0).filledPolygons.at(0).shape.loops.at(0);
+    REQUIRE(loop.edges.size() > 3);
+    for (const auto& edge : loop.edges) {
+        const kicad::Point2d start = kicad::geo::BRep2d::startPoint(edge);
+        CHECK(std::abs(start.magnitude() - 1.0) < 1e-5);  // to the nanometre
+        CHECK(start.x() < 1e-6);
+    }
+    CHECK(((kicad::geo::BRep2d::startPoint(loop.edges.front()) - kicad::Point2d{0, 1}).magnitude() < 1e-6));
 }
 
 TEST_CASE("footprint: typed 3D bodies are read and refused on output") {
