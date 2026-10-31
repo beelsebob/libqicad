@@ -325,6 +325,11 @@ Core pad members are:
 | Identity | `(uuid UUID)` |
 | Generic pad property | `(property pad_prop_bga|pad_prop_fiducial_glob|pad_prop_fiducial_loc|pad_prop_testpoint|pad_prop_heatsink|pad_prop_castellated|pad_prop_mechanical|pad_prop_pressfit)` |
 
+Despite its historical placement inside `drill`, the optional `offset` is the
+front copper shape's offset from the pad/drill centre.  It does **not** move
+the centre of either a round hole or an oblong slot.  Per-layer padstack
+offsets likewise belong to their corresponding copper lands.
+
 Further common members are `rect_delta`, `die_length`, `die_delay`,
 `solder_mask_margin`, `solder_paste_margin`, `solder_paste_margin_ratio`,
 `clearance`, `zone_connect`, `thermal_bridge_width`, `thermal_bridge_angle`,
