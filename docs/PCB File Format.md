@@ -417,7 +417,24 @@ assume they are portable ODB++ copper.
 
 `effects` contains one `font` list and optional `justify` and hyperlink lists. `font` contains `size` followed by height and width in millimetres, and may contain `face` followed by a quoted face name, `line_spacing`, `thickness`, `bold`, `italic`, and `color` (red, green, blue, alpha). `justify` contains zero or more of `left` or `right`, `top` or `bottom`, and `mirror`; omitting an axis means centered on that axis. `hide` is not an `effects` member: it is a sibling of `at`, `layer`, and `effects` in a footprint field or text record.
 
-An `fp_text` record begins with role atom `reference`, `value`, or `user`, then its quoted text, followed by members including `at`, `layer`, `effects`, `uuid`, optional `hide`, `locked`, and `unlocked`. `unlocked` controls the footprint text's keep-upright behavior; it is not the inverse of object lock.
+An `fp_text` record begins with role atom `reference`, `value`, or `user`, then its quoted text, followed by members including `at`, `layer`, `effects`, `uuid`, optional `hide`, `locked`, and `unlocked`. `unlocked` is an unfortunately named keep-upright control, not the inverse of object lock: for ordinary footprint `fp_text` and footprint `property` fields, an absent member means keep-upright is on, `(unlocked no)` also leaves it on, and `(unlocked yes)` turns it off. It does not apply to `fp_text_box` or table cells.
+
+For ordinary footprint `fp_text` and `property` fields, the coordinates in
+`(at X Y ANGLE)` are footprint-relative but the written angle is the effective
+board-frame angle: the text's library-relative angle plus the footprint
+rotation. A reader must derive the library-relative angle accordingly. At draw
+time, keep-upright maps that effective angle into `(-90°, 90°]`: 90° remains
+90°, and every angle strictly above 90° through 270° inclusive is shifted by
+180° (so 270° draws as 90°). This draw-time operation neither changes the
+stored angle nor swaps justification; mirror state is handled independently.
+
+KiCad also has a mutating keep-upright operation used while changing footprint
+orientation. When it corrects a stored angle in `[180°, 360°)`, it changes the
+stored angle and reverses both horizontal and vertical justification. A later
+write serializes that changed state. This is distinct from the non-mutating
+draw-time normalization above. `fp_text_box` and table-cell text do not have
+this feature: their text angle is footprint-relative and their rendering does
+not perform this upright normalization.
 
 For plain copper-layer text with `knockout yes`, KiCad does not use a
 zero-margin text bounding box. It constructs the actual glyph outlines,

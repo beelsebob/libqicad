@@ -223,8 +223,26 @@ locations. If both occur, normal compatibility parsing applies them in physical
 file order, so the later occurrence wins; there is no universal sibling
 precedence. A strict reader may accept duplicates only when their decoded
 Boolean values agree; it must reject a conflict and write one canonical sibling
-member. `unlocked` controls the text's
-automatic upright behaviour; it is not the inverse of `locked`.
+member. `unlocked` is not the inverse of `locked`; it controls automatic
+upright behaviour for ordinary `fp_text` and `property` fields only. Its sense
+is inverted: omission and `(unlocked no)` mean keep-upright is enabled, while
+`(unlocked yes)` disables it. It does not apply to `fp_text_box` or table cells.
+
+For ordinary `fp_text` and `property` records, `X` and `Y` in `at` are
+footprint-relative but the written `ANGLE` is the effective board-frame angle,
+including footprint orientation. On input, obtain the library-relative text
+angle by removing that orientation. With keep-upright enabled, drawing maps
+the effective angle into `(-90°, 90°]`: 90° stays 90°, while angles strictly
+above 90° through 270° inclusive are shifted by 180°. This drawing choice does
+not alter justification, and mirror state is independent.
+
+When an operation changes the footprint orientation, KiCad may instead apply a
+mutating upright correction. For a stored angle in `[180°, 360°)`, it changes
+the stored angle and reverses both horizontal and vertical justification; a
+subsequent writer serializes that changed state. This must not be confused with
+the non-mutating draw-time choice. Text boxes and table cells have
+footprint-relative text angles and do not perform either `(unlocked)` handling
+or this automatic upright normalization.
 
 Text boxes use `fp_text_box`; tables use `table`; and a footprint can also
 contain `barcode` and `image`.  Their geometry and text formatting use the
