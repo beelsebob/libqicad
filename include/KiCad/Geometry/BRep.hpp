@@ -397,7 +397,19 @@ namespace kicad::geo {
                     const Vector<2, T> point = pointAt(edge, mid);
                     const Vector<2, T> derivative = derivativeAt(edge, mid);
                     const T length = static_cast<T>(derivative.magnitude()) * (at[i + 1] - at[i]);
-                    const Vector<2, T> side = leftOf(derivative) * std::min(reach, length / 4);
+                    // Nor further than halfway to another edge passing
+                    // clear of it, so that a sliver narrower than the reach
+                    // (where a stroke folds back on itself at a sharp inner
+                    // corner, say) is judged from inside it.
+                    T room = std::min(reach, length / 4);
+                    visitNear(shape, grown({point, point}, reach), [&](std::size_t j) {
+                        if (j != k) {
+                            if (const T distance = nearest(shape.edges[j], point).second; distance > tolerance) {
+                                room = std::min(room, distance / 2);
+                            }
+                        }
+                    });
+                    const Vector<2, T> side = leftOf(derivative) * room;
                     middles.push_back(point);
                     sides.push_back(point + side);
                     sides.push_back(point - side);
@@ -629,12 +641,46 @@ namespace kicad::geo {
                 const Vector<2, T> to = tangents(next).first;
                 return from.dot(to) < T{-0.9} * from.magnitude() * to.magnitude();
             };
+            // On the inside of a turn between lines, the sides are cut where
+            // they cross instead, when they do, so the outline doesn't fold
+            // there: a fold barely turning is a sliver narrower than
+            // simplified() can tell from a line.  `pending` says the last of
+            // `out` waits to be cut against the side that follows it, here
+            // its first (`at`) or the last.
+            const auto cut = [&](std::vector<Edge>& out, std::size_t first, std::size_t second, const Line<2, T>& chord) {
+                auto& a = std::get<Line<2, T>>(out[first]);
+                auto& b = std::get<Line<2, T>>(out[second]);
+                const Vector<2, T> r = a.direction();
+                const Vector<2, T> d = b.direction();
+                const T denominator = cross(r, d);
+                if (denominator != T{}) {
+                    const T u = cross(b.start - a.start, d) / denominator;
+                    const T v = cross(b.start - a.start, r) / denominator;
+                    if (u > T{} && u < T{1} && v > T{} && v < T{1}) {
+                        const Vector<2, T> point = a.start + r * u;
+                        a.end = point;
+                        b.start = point;
+                        return;
+                    }
+                }
+                out.insert(out.begin() + static_cast<std::ptrdiff_t>(second), Edge{chord});
+            };
             const auto outline = [&](std::span<const Edge> run, bool closed) {
                 Loop right;
                 std::vector<Edge> left;
+                std::optional<Line<2, T>> pendingRight;
+                std::optional<Line<2, T>> pendingLeft;
                 for (std::size_t k = 0; k < run.size(); ++k) {
                     side(run[k], -h, right.edges);
                     side(run[k], h, left);
+                    if (pendingRight) {
+                        cut(right.edges, right.edges.size() - 2, right.edges.size() - 1, *pendingRight);
+                        pendingRight.reset();
+                    }
+                    if (pendingLeft) {
+                        cut(left, left.size() - 2, left.size() - 1, *pendingLeft);
+                        pendingLeft.reset();
+                    }
                     if (k + 1 < run.size() || closed) {
                         const Edge& next = run[(k + 1) % run.size()];
                         const Vector<2, T> from = tangents(run[k]).second;
@@ -645,18 +691,33 @@ namespace kicad::geo {
                         // h turn^2 / 8.
                         const Vector<2, T> at = endPoint(run[k]);
                         const bool round = std::abs(turn) > T{1} / 1024;
-                        const auto join = [&](T offset, bool outside, std::vector<Edge>& out) {
+                        const bool lines = std::holds_alternative<Line<2, T>>(run[k]) && std::holds_alternative<Line<2, T>>(next);
+                        const auto join = [&](T offset, bool outside, std::vector<Edge>& out, std::optional<Line<2, T>>& pending) {
+                            const Line<2, T> chord{at + leftOf(from) * (offset * h), at + leftOf(to) * (offset * h)};
                             if (outside && round) {
                                 out.emplace_back(Arc<T>{at, h, direction(leftOf(from) * offset), Angle<T>::radians(turn)});
+                            } else if (!outside && lines) {
+                                pending = chord;
                             } else {
-                                out.emplace_back(Line<2, T>{at + leftOf(from) * (offset * h), at + leftOf(to) * (offset * h)});
+                                out.emplace_back(chord);
                             }
                         };
                         if (turn != T{}) {
-                            join(T{-1}, turn > T{}, right.edges);
-                            join(T{1}, turn < T{}, left);
+                            join(T{-1}, turn > T{}, right.edges, pendingRight);
+                            join(T{1}, turn < T{}, left, pendingLeft);
                         }
                     }
+                }
+                // A closed run's last joint, cut against its first sides.
+                if (pendingRight) {
+                    right.edges.insert(right.edges.begin(), right.edges.back());
+                    right.edges.pop_back();
+                    cut(right.edges, 0, 1, *pendingRight);
+                }
+                if (pendingLeft) {
+                    left.insert(left.begin(), left.back());
+                    left.pop_back();
+                    cut(left, 0, 1, *pendingLeft);
                 }
                 // The left side runs back.
                 Loop back;
@@ -1106,12 +1167,33 @@ namespace kicad::geo {
                     const auto& at = splits[k];
                     for (std::size_t i = 0; i + 1 < at.size(); ++i) {
                         const T mid = (at[i] + at[i + 1]) / 2;
-                        const Vector<2, T> point = pointAt(edge, mid);
+                        Vector<2, T> point = pointAt(edge, mid);
                         // A piece running along the other's boundary is kept
                         // once, from the first shape, when both run the same
                         // way, and dropped when they run apart since the
-                        // shapes then lie either side of it.
-                        if (const auto direction = boundaryDirection(against, point, tolerance)) {
+                        // shapes then lie either side of it.  It runs along
+                        // it only if its ends and quarter points do too: a
+                        // piece meeting the other's boundary at a shallow
+                        // angle has its middle within `tolerance` of it when
+                        // it's short, but the other's piece there may be long
+                        // and found inside or outside, and the two must
+                        // agree.  Such a piece is tested where it has left
+                        // the boundary, or, if it never gets further than
+                        // `tolerance` from it but for an end, at its middle,
+                        // which is off the boundary however near.
+                        auto direction = boundaryDirection(against, point, tolerance);
+                        if (direction) {
+                            for (const T s : {(3 * at[i] + at[i + 1]) / 4, (at[i] + 3 * at[i + 1]) / 4, at[i], at[i + 1]}) {
+                                if (const Vector<2, T> sample = pointAt(edge, s); !boundaryDirection(against, sample, tolerance)) {
+                                    direction.reset();
+                                    if (s != at[i] && s != at[i + 1]) {
+                                        point = sample;
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                        if (direction) {
                             keepPiece.push_back(first && derivativeAt(edge, mid).dot(*direction) * sign > T{});
                         } else {
                             waiting.push_back(keepPiece.size());
@@ -1138,7 +1220,10 @@ namespace kicad::geo {
             };
             keep(edgesA, splitsA, edgesB, true);
             keep(edgesB, splitsB, edgesA, false);
-            return stitch(std::move(kept), tolerance);
+            // Each split is within `tolerance` of the other shape, and a
+            // shape's own loops may jog by as much, so pieces that meet can
+            // end a few times that apart.
+            return stitch(std::move(kept), tolerance, 4 * tolerance);
         }
 
         // A curve's point and its first, second and third derivatives at a
@@ -2090,8 +2175,99 @@ namespace kicad::geo {
             return {best, static_cast<T>((pointAt(edge, best) - point).magnitude())};
         }
 
+        // The parameter on the line or circular arc `edge` nearest to
+        // `point`, which lies on its line or circle: beyond an end when the
+        // point is off the edge, past whichever end is nearer.
+        [[nodiscard]] static T parameterOf(const Edge& edge, const Vector<2, T>& point) noexcept {
+            if (const auto* line = std::get_if<Line<2, T>>(&edge)) {
+                const Vector<2, T> d = line->direction();
+                return (point - line->start).dot(d) / d.dot(d);
+            }
+            const auto& arc = std::get<Arc<T>>(edge);
+            const T turn = 2 * std::numbers::pi_v<T>;
+            const T sweep = arc.sweep.radians();
+            T from = std::fmod(std::atan2(point.y() - arc.center.y(), point.x() - arc.center.x()) - arc.start.radians(), turn);
+            if (sweep > T{} && from < T{}) {
+                from += turn;
+            } else if (sweep < T{} && from > T{}) {
+                from -= turn;
+            }
+            const T s = from / sweep;
+            const T before = s - turn / std::abs(sweep);
+            return s - 1 <= -before ? s : before;
+        }
+
+        // Where the edges `a` and `b` cross, as pairs of parameters, found
+        // exactly when both are lines or circular arcs: where their lines
+        // and circles meet, or where they pass within `tolerance` of
+        // meeting; none if either is another kind of curve.
+        [[nodiscard]] static std::optional<std::vector<std::pair<T, T>>> exactCrossings(const Edge& a, const Edge& b, T tolerance) {
+            const auto simple = [](const Edge& e) { return std::holds_alternative<Line<2, T>>(e) || std::holds_alternative<Arc<T>>(e); };
+            if (!simple(a) || !simple(b)) {
+                return std::nullopt;
+            }
+            std::vector<Vector<2, T>> points;
+            // Where the line through `start` along `d` meets the circle of
+            // `radius` about `center`.
+            const auto lineCircle = [&](const Vector<2, T>& start, const Vector<2, T>& d, const Vector<2, T>& center, T radius) {
+                const Vector<2, T> along = unit(d);
+                const Vector<2, T> foot = start + along * (center - start).dot(along);
+                const T off = static_cast<T>((center - foot).magnitude());
+                if (off > radius + tolerance) {
+                    return;
+                }
+                const T half = off < radius ? std::sqrt(radius * radius - off * off) : T{};
+                points.push_back(foot - along * half);
+                if (half > T{}) {
+                    points.push_back(foot + along * half);
+                }
+            };
+            const auto* lineA = std::get_if<Line<2, T>>(&a);
+            const auto* lineB = std::get_if<Line<2, T>>(&b);
+            if (lineA && lineB) {
+                const Vector<2, T> r = lineA->direction();
+                const Vector<2, T> d = lineB->direction();
+                if (const T denominator = cross(r, d); denominator != T{}) {
+                    points.push_back(lineA->start + r * (cross(lineB->start - lineA->start, d) / denominator));
+                }
+            } else if (lineA || lineB) {
+                const Line<2, T>& line = lineA ? *lineA : *lineB;
+                const Arc<T>& arc = std::get<Arc<T>>(lineA ? b : a);
+                lineCircle(line.start, line.direction(), arc.center, arc.radius);
+            } else {
+                const Arc<T>& first = std::get<Arc<T>>(a);
+                const Arc<T>& second = std::get<Arc<T>>(b);
+                const Vector<2, T> between = second.center - first.center;
+                const T d = static_cast<T>(between.magnitude());
+                // Circles about the same centre meet everywhere or nowhere;
+                // where their edges' ends touch is found apart.
+                if (d > tolerance && d <= first.radius + second.radius + tolerance && d >= std::abs(first.radius - second.radius) - tolerance) {
+                    const Vector<2, T> e = between * (T{1} / d);
+                    const T along = (d * d + first.radius * first.radius - second.radius * second.radius) / (2 * d);
+                    const T across = std::sqrt(std::max(T{}, first.radius * first.radius - along * along));
+                    const Vector<2, T> foot = first.center + e * along;
+                    points.push_back(foot + leftOf(e) * across);
+                    if (across > T{}) {
+                        points.push_back(foot - leftOf(e) * across);
+                    }
+                }
+            }
+            std::vector<std::pair<T, T>> out;
+            for (const auto& point : points) {
+                const T s = std::clamp(parameterOf(a, point), T{}, T{1});
+                const T t = std::clamp(parameterOf(b, point), T{}, T{1});
+                if ((pointAt(a, s) - pointAt(b, t)).magnitude() <= tolerance) {
+                    out.emplace_back(s, t);
+                }
+            }
+            return out;
+        }
+
         // Where the edges `a` and `b` cross, as pairs of parameters.
         [[nodiscard]] static std::vector<std::pair<T, T>> crossings(const Prepared& a, const Prepared& b, T tolerance) {
+            if (auto exact = exactCrossings(a.edge, b.edge, tolerance)) {
+                return std::move(*exact);
+            }
             std::vector<std::pair<T, T>> out;
             const auto& atA = a.at;
             const auto& atB = b.at;
@@ -2519,8 +2695,10 @@ namespace kicad::geo {
             return out;
         }
 
-        // Join `edges` end to start into loops.
-        [[nodiscard]] static BRep stitch(std::vector<Edge> edges, T tolerance) {
+        // Join `edges` end to start into loops, an end meeting a start no
+        // more than `gap` away (by default `tolerance`).
+        [[nodiscard]] static BRep stitch(std::vector<Edge> edges, T tolerance, std::optional<T> gap = std::nullopt) {
+            const T reachable = gap.value_or(tolerance);
             BRep out;
             std::vector<bool> used(edges.size());
             std::vector<Vector<2, T>> starts;
@@ -2529,7 +2707,7 @@ namespace kicad::geo {
                 starts.push_back(startPoint(edge));
             }
             // The edges in order of where they start in x, so those starting
-            // within `tolerance` of a point are found without looking at the
+            // within `reachable` of a point are found without looking at the
             // rest.
             std::vector<std::size_t> byX(edges.size());
             for (std::size_t i = 0; i < byX.size(); ++i) {
@@ -2544,22 +2722,22 @@ namespace kicad::geo {
                 Loop loop{{edges[first]}};
                 const Vector<2, T> origin = starts[first];
                 // How far the loop has got from where it starts.  An edge
-                // shorter than `tolerance` ends where it starts, as far as
-                // the tolerance can tell, but closes no loop: the walk goes
+                // shorter than `reachable` ends where it starts, as far as
+                // the gap can tell, but closes no loop: the walk goes
                 // on until it has got further, and a run that never does is
                 // a point, and is dropped.
                 const auto reachOf = [&](const Edge& edge) {
                     return std::max((endPoint(edge) - origin).magnitude(), (pointAt(edge, T{1} / 2) - origin).magnitude());
                 };
                 T reach = reachOf(edges[first]);
-                while (reach <= tolerance || (endPoint(loop.edges.back()) - origin).magnitude() > tolerance) {
+                while (reach <= reachable || (endPoint(loop.edges.back()) - origin).magnitude() > reachable) {
                     const Vector<2, T> end = endPoint(loop.edges.back());
                     // The nearest unused start, the first of those equally
                     // near.
                     std::size_t next = edges.size();
                     T best = std::numeric_limits<T>::max();
-                    const auto from = std::ranges::lower_bound(byX, end.x() - tolerance, {}, [&](std::size_t i) { return starts[i].x(); });
-                    for (auto at = from; at != byX.end() && starts[*at].x() <= end.x() + tolerance; ++at) {
+                    const auto from = std::ranges::lower_bound(byX, end.x() - reachable, {}, [&](std::size_t i) { return starts[i].x(); });
+                    for (auto at = from; at != byX.end() && starts[*at].x() <= end.x() + reachable; ++at) {
                         const std::size_t i = *at;
                         if (used[i]) {
                             continue;
@@ -2570,17 +2748,17 @@ namespace kicad::geo {
                             next = i;
                         }
                     }
-                    if (next == edges.size() || best > tolerance) {
+                    if (next == edges.size() || best > reachable) {
                         break;
                     }
                     used[next] = true;
                     loop.edges.push_back(edges[next]);
                     reach = std::max(reach, reachOf(edges[next]));
                 }
-                if (reach <= tolerance) {
+                if (reach <= reachable) {
                     continue;
                 }
-                const bool closed = (endPoint(loop.edges.back()) - origin).magnitude() <= tolerance;
+                const bool closed = (endPoint(loop.edges.back()) - origin).magnitude() <= reachable;
                 rejoin(loop, closed, tolerance);
                 // Close the small gaps left where pieces meet, so that lines
                 // and curves start exactly where the edge before them ends;

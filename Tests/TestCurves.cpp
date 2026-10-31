@@ -1067,6 +1067,93 @@ TEST_CASE("geometry: simplifying keeps loops whole round pieces shorter than the
     CHECK(std::abs(corner.signedArea() - (2.25 - 0.25 * (1 - pi / 4))) < 1e-6);
 }
 
+TEST_CASE("geometry: shapes meeting at shallow angles combine into closed loops") {
+    const auto arc = [](double x, double y, double r, double start, double sweep) {
+        return BRep2d::Edge{Arc2d{{x, y}, r, Angled::radians(start), Angled::radians(sweep)}};
+    };
+    const auto shape = [](std::vector<std::vector<BRep2d::Edge>> loops) {
+        BRep2d out;
+        for (auto& edges : loops) {
+            out.loops.push_back(BRep2d::Loop{std::move(edges)});
+        }
+        return out;
+    };
+    // Arcs' ends are left where they fall, a fraction of the tolerance from
+    // the next edge's start, so far from the origin the area summed about it
+    // is out by that gap times the distance.
+    const auto check = [](const BRep2d& combined, double area) {
+        CHECK(combined.closed(1e-6));
+        CHECK(std::abs(combined.signedArea() - area) < 1e-4);
+    };
+
+    // Round caps of two strokes of a zero-length track, a micrometre apart,
+    // crossing where one has a vertex: a piece leaving the crossing lies
+    // within the tolerance of the other circle at its middle, but not all
+    // along.
+    const double r = 0.124;
+    const double tolerance = 4.25e-7;
+    const BRep2d cap = shape({{arc(456.14027212652059, 101.75258647825767, 0.248, 5.4977786287545314, 8.5150273650347892e-06),
+                               arc(456.22795262077636, 101.66490449078553, r, 5.4977956588089931, 6.283168277125152)}});
+    const BRep2d disk = shape({{arc(456.22795336738767, 101.66490523739051, r, 0, 2 * pi)}});
+    check(cap.united(disk, tolerance), pi * r * r);
+    // The same with the crossing a micrometre from where the circle's last
+    // piece leaves the other's boundary.
+    const BRep2d cap2 = shape({{arc(454.19572851896658, 100.37372783277058, 0.248, 3.9269847701845029, 6.0468022558397143e-06),
+                                arc(454.1080467479099, 100.28604712209622, r, 3.9269968637888204, 6.2831732069116288)}});
+    const BRep2d disk2 = shape({{arc(454.10804727809938, 100.2860465919035, r, 0, 2 * pi)}});
+    check(cap2.united(disk2, 4.2303655974389929e-07), pi * r * r);
+
+    // A stroke's cap crossing another's side 0.1 mm from an end, at 2
+    // degrees, where the chords sampling them cross off the end.
+    const BRep2d bent = shape({{arc(208.18993399999999, 125.382381, 0.524, 5.4870998218836142, 0.010686743784065658),
+                                arc(208.4727765489591, 125.09953812400997, r, 5.4977865656676803, pi),
+                                arc(208.18993399999999, 125.382381, 0.276, 5.4977865656676803, -0.010686743784065658),
+                                arc(208.46973778607261, 125.09653166678507, r, 8.6286924754734073, pi)}});
+    const BRep2d swept = shape({{arc(208.12218899999999, 125.382381, 0.574, 3.6653402636526677, 1.9295507462201495),
+                                 arc(208.46973778607264, 125.09653166678507, r, 5.5948910098728177, pi),
+                                 arc(208.12218899999999, 125.382381, 0.326, 5.5948910098728177, -1.9295507462201495),
+                                 arc(207.73251106036778, 125.15732300000001, r, 6.8069329172424613, pi)}});
+    const BRep2d both = bent.united(swept, 1.9427088699206626e-07);
+    CHECK(both.closed(1e-6));
+    CHECK(both.signedArea() > swept.signedArea());
+    CHECK(both.signedArea() < swept.signedArea() + bent.signedArea());
+
+    // A stroke's cap running 2 degrees across the end of another's side,
+    // and the ends where two strokes meet half a micrometre apart.
+    const BRep2d track = shape({{BRep2d::Edge{kicad::geo::Line2d{{361.52630900000003, 88.577010000000001}, {361.78992298576753, 88.577010000000001}}},
+                                 arc(361.78992298576753, 88.701009999999997, r, -pi / 2, pi),
+                                 BRep2d::Edge{kicad::geo::Line2d{{361.78992298576753, 88.825009999999992}, {361.52630900000003, 88.825009999999992}}},
+                                 arc(361.52630900000003, 88.701009999999997, r, pi / 2, pi)}});
+    const BRep2d turn = shape({{arc(361.90395799999999, 88.478532999999999, 0.374, 2.0439519676989777, 0.00049724850488916178),
+                                arc(361.78992298576753, 88.701009999999997, r, 2.044449216203867, pi),
+                                arc(361.90395799999999, 88.478532999999999, 0.126, 2.044449216203867, -0.00049724850488916178),
+                                arc(361.79003362621648, 88.701066676233594, r, 5.1855446212887708, pi)}});
+    CHECK(track.united(turn, 3.3705870958624082e-07).closed(1e-6));
+    const BRep2d crossA = shape({{BRep2d::Edge{kicad::geo::Line2d{{365.48926152209771, 94.373259087690926}, {365.51077552209779, 94.351747087690924}}},
+                                  arc(365.687544, 94.528531999999998, 0.25, -2.3561480066702436, pi),
+                                  arc(365.75825139116091, 94.599245964923625, 0.15, 0.78544617462219146, 2.1598974377355522),
+                                  arc(365.59532260883907, 94.479330035076373, 0.15, 1.4652132664145179, 2.4618240340948248)}});
+    const BRep2d crossB = shape({{BRep2d::Edge{kicad::geo::Line2d{{365.86431247790227, 94.705316912309073}, {365.84279847790219, 94.726828912309074}}},
+                                  arc(365.66602999999998, 94.550044, 0.25, 0.78544464691954963, pi),
+                                  arc(365.59532260883907, 94.479330035076373, 0.15, 3.9270357642530973, 2.1599005016944379),
+                                  arc(365.75825139116091, 94.599245964923625, 0.15, -1.6763793871751926, 2.4618240340947422)}});
+    CHECK(crossA.united(crossB, 3.4080589562654495e-07).closed(1e-6));
+
+    // A stroke along a run barely turning, far from the origin, so its
+    // inside folds back by less than the tolerance across: one closed loop
+    // whose inside side meets at the turn, not a fold.
+    BRep2d run;
+    run.loops.push_back(BRep2d::Loop{{kicad::geo::Line2d{{22.800318446753188, 125.3847851997302}, {22.790259890147038, 133.71909690336594}},
+                                      kicad::geo::Line2d{{22.790259890147038, 133.71909690336594}, {22.803853935349593, 139.75942899938588}}}});
+    const BRep2d stroke = run.stroked(0.248, 1.3e-7);
+    REQUIRE(stroke.loops.size() == 1);
+    CHECK(stroke.closed(1e-9));
+    for (const auto& edge : stroke.loops[0].edges) {
+        const auto* line = std::get_if<kicad::geo::Line2d>(&edge);
+        CHECK((line == nullptr || (line->end - line->start).magnitude() > 1e-3));
+    }
+}
+
 TEST_CASE("geometry: shapes meet by area, along an edge or at a point, with no gap") {
     const BRep2d square = Box2d{{0, 0}, {2, 2}}.brep();
     CHECK(square.meets(Box2d{{1, 1}, {3, 3}}.brep()));                   // sharing area
