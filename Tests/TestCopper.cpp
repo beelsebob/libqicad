@@ -93,8 +93,12 @@ TEST_CASE("copper: a drill offset moves a pad's land, not its hole") {
                          "  (pad \"1\" thru_hole rect (at 1 0) (size 2 1) (drill 0.4 (offset 0.5 0)) (layers \"*.Cu\")))");
     const BRep2d land = copper(b, "F.Cu");
     CHECK(near(land.boundingBox(), 10.5, -0.5, 12.5, 0.5));
-    CHECK(near(land.signedArea(), 2.0));
+    CHECK(near(land.signedArea(), 2.0 - pi * 0.04));
     CHECK(near(copper(b, "B.Cu").boundingBox(), 10.5, -0.5, 12.5, 0.5));
+    // The hole stays on the pad's position.
+    const auto hole = b.holeShape(b.items().front(), "F.Cu");
+    REQUIRE_OK(hole);
+    CHECK(near(hole->boundingBox(), 10.8, -0.2, 11.2, 0.2));
 }
 
 TEST_CASE("copper: tracks are their round-ended stroke on their layer") {
@@ -117,38 +121,40 @@ TEST_CASE("copper: tracks are their round-ended stroke on their layer") {
     CHECK(linesAndArcs(swept));
 }
 
-TEST_CASE("copper: vias are discs on the layers they span") {
+TEST_CASE("copper: vias are rings on the layers they span") {
     const auto through = board("(via (at 1 2) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))");
     for (const char* layer : {"F.Cu", "In1.Cu", "B.Cu"}) {
-        CHECK(near(copper(through, layer).signedArea(), pi * 0.09));
+        CHECK(near(copper(through, layer).signedArea(), pi * 0.0675));
+        CHECK(near(through.holeShape(through.items().front(), layer).value().signedArea(), pi * 0.0225));
     }
     CHECK(near(copper(through, "F.Cu").boundingBox(), 0.7, 1.7, 1.3, 2.3));
 
     const auto blind = board("(via blind (at 0 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"In1.Cu\") (net \"GND\"))");
-    CHECK(near(copper(blind, "In1.Cu").signedArea(), pi * 0.09));
+    CHECK(near(copper(blind, "In1.Cu").signedArea(), pi * 0.0675));
     CHECK(copper(blind, "B.Cu").loops.empty());
+    CHECK(blind.holeShape(blind.items().front(), "B.Cu").value().loops.empty());
 }
 
 TEST_CASE("copper: via padstacks size each layer") {
     // The top-level size is the front diameter.
     const auto fib = board("(via (at 0 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\")"
                            " (padstack (mode front_inner_back) (layer \"Inner\" (size 0.4)) (layer \"B.Cu\" (size 0.8))))");
-    CHECK(near(copper(fib, "F.Cu").signedArea(), pi * 0.09));
-    CHECK(near(copper(fib, "In1.Cu").signedArea(), pi * 0.04));
-    CHECK(near(copper(fib, "B.Cu").signedArea(), pi * 0.16));
+    CHECK(near(copper(fib, "F.Cu").signedArea(), pi * 0.0675));
+    CHECK(near(copper(fib, "In1.Cu").signedArea(), pi * 0.0175));
+    CHECK(near(copper(fib, "B.Cu").signedArea(), pi * 0.1375));
     CHECK(near(kicad::get<kicad::board::ViaItem>(fib.items().front()).boundingBox(environment).value(), -0.4, -0.4, 0.4, 0.4));
 
     // A custom layer with no record takes the front diameter, which an F.Cu
     // record overrides.
     const auto custom = board("(via (at 0 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\")"
                               " (padstack (mode custom) (layer \"F.Cu\" (size 0.5)) (layer \"In1.Cu\" (size 0.4))))");
-    CHECK(near(copper(custom, "F.Cu").signedArea(), pi * 0.0625));
-    CHECK(near(copper(custom, "In1.Cu").signedArea(), pi * 0.04));
-    CHECK(near(copper(custom, "B.Cu").signedArea(), pi * 0.0625));
+    CHECK(near(copper(custom, "F.Cu").signedArea(), pi * 0.04));
+    CHECK(near(copper(custom, "In1.Cu").signedArea(), pi * 0.0175));
+    CHECK(near(copper(custom, "B.Cu").signedArea(), pi * 0.04));
 
     // start_end_only keeps only the end lands.
     const auto ends = board("(via (at 0 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (start_end_only yes))");
-    CHECK(near(copper(ends, "B.Cu").signedArea(), pi * 0.09));
+    CHECK(near(copper(ends, "B.Cu").signedArea(), pi * 0.0675));
     CHECK(ends.copperShape(ends.items().front(), "In1.Cu", environment).value().loops.empty());
 }
 
@@ -166,7 +172,7 @@ TEST_CASE("copper: remove_unused_layers drops lands nothing connects to") {
 
     // A track on its net keeps the land on its own layer only.
     const auto routed = board(via + ")\n(segment (start 0 0) (end 5 0) (width 0.2) (layer \"In1.Cu\") (net \"GND\"))");
-    CHECK(near(copper(routed, "In1.Cu").signedArea(), pi * 0.09));
+    CHECK(near(copper(routed, "In1.Cu").signedArea(), pi * 0.0675));
     CHECK(empty(routed, "F.Cu"));
     CHECK(empty(routed, "B.Cu"));
 
@@ -314,7 +320,7 @@ TEST_CASE("copper: pads on the layers they list, shaped by their padstack") {
     const auto b = board(
         "(footprint \"L:F\" (layer \"F.Cu\") (at 10 10 90)\n"
         "  (pad \"1\" thru_hole rect (at 3 0 90) (size 2 1) (drill 0.5) (layers \"*.Cu\") (net \"GND\")\n"
-        "    (padstack (mode front_inner_back) (layer \"Inner\" (shape circle) (size 0.5 0.5))))\n"
+        "    (padstack (mode front_inner_back) (layer \"Inner\" (shape circle) (size 0.7 0.7))))\n"
         "  (pad \"2\" smd circle (at -3 0) (size 1 1) (layers \"F&B.Cu\")))");
     const auto front = b.copperShapes(b.items().front(), "F.Cu", environment);
     REQUIRE_OK(front);
@@ -331,8 +337,13 @@ TEST_CASE("copper: pads on the layers they list, shaped by their padstack") {
     const auto inner = b.copperShapes(b.items().front(), "In1.Cu", environment);
     REQUIRE_OK(inner);
     REQUIRE(inner->size() == 1u);
-    CHECK(near((*inner)[0].shape.signedArea(), pi / 16));
-    CHECK(near(copper(b, "B.Cu").signedArea(), 2.0 + pi / 4));
+    CHECK(near((*inner)[0].shape.signedArea(), pi * 0.06));
+    CHECK(near(copper(b, "B.Cu").signedArea(), 2.0 - pi / 16 + pi / 4));
+    // The footprint's holes are its pads' drills, placed on the board.
+    const auto holes = b.holeShape(b.items().front(), "B.Cu");
+    REQUIRE_OK(holes);
+    CHECK(near(holes->boundingBox(), 9.75, 6.75, 10.25, 7.25));
+    CHECK(!b.holeShape(b.items().front(), "Dwgs.User"));
 }
 
 TEST_CASE("copper: graphics are their stroke, and what they enclose when filled") {
@@ -646,9 +657,11 @@ TEST_CASE("copper: a non-plated hole as wide as its round or oval land has no co
     CHECK(!pad("circle (at 0 0) (size 1 1) (drill 0.9)").loops.empty());
     CHECK(pad("oval (at 0 0) (size 2 1) (drill oval 2 1)").loops.empty());
     CHECK(!pad("oval (at 0 0) (size 2 1) (drill oval 2 0.9)").loops.empty());
-    // A round drill never covers an oval land, nor any drill a rectangle.
-    CHECK(!pad("oval (at 0 0) (size 1 1) (drill 2)").loops.empty());
-    CHECK(!pad("rect (at 0 0) (size 1 1) (drill 2)").loops.empty());
+    // A drill wider than any land cuts it all away.
+    CHECK(pad("oval (at 0 0) (size 1 1) (drill 2)").loops.empty());
+    CHECK(pad("rect (at 0 0) (size 1 1) (drill 2)").loops.empty());
+    // A narrower one leaves a ring.
+    CHECK(near(pad("rect (at 0 0) (size 1 1) (drill 0.5)").signedArea(), 1.0 - pi / 16));
     // An offset land is never covered.
     CHECK(!pad("circle (at 0 0) (size 1 1) (drill 1 (offset 0.1 0))").loops.empty());
 }

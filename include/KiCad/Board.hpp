@@ -255,8 +255,10 @@ namespace kicad {
         // themselves nor each other, outer loops turning from the x axis
         // toward the y axis and holes the other way, ready for
         // geo::BRep::united() and the rest.  Curves stay curves: arcs stay
-        // circular unless a footprint's uneven scale stretches them.  Holes
-        // are not cut out: a pad or via is copper across its drill.
+        // circular unless a footprint's uneven scale stretches them.  A pad's
+        // or via's own drilled hole (see holeShape()) is cut out of its land,
+        // after layer removal has tested the land whole; other items' copper
+        // is not cut by holes they cross.
         //
         //  * Segments and arcs are their stroke, round-ended, at their width.
         //  * Vias are the disc of their size on each layer they span (see
@@ -449,6 +451,14 @@ namespace kicad {
                                                                            const Environment& environment) const;
         /// The copper of `item` on `layer`, its parts joined into one shape.
         [[nodiscard]] Result<geo::BRep2d> copperShape(const board::Item& item, const std::string& layer, const Environment& environment) const;
+        /// The holes drilled through `item` on the copper layer `layer`, in
+        /// board coordinates: a via's drill on each layer it spans, and each
+        /// pad's drill, plated or not, on every layer, a disc or a slot
+        /// turned with the pad and centred on it whatever the drill's offset
+        /// (scaled as copperShapes() scales it).  Backdrills do not widen
+        /// them.  Fails with ErrorCode::InvalidArgument when `layer` is no
+        /// copper layer of the board.
+        [[nodiscard]] Result<geo::BRep2d> holeShape(const board::Item& item, const std::string& layer) const;
 
         // A drill map draws a mark on each hole it selects, and the board's
         // outline (its own and its footprints' Edge.Cuts shapes), all moved by

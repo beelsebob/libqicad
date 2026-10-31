@@ -26,7 +26,8 @@
 // `pcb_color`; a fully transparent colour counts as none (again this tool's
 // convention).  The project is FILE.kicad_pro, or the board's namesake
 // beside it.  A net colour wins over a layer colour; a part with neither is
-// filled in the plain copper colour.
+// filled in the plain copper colour.  Each page then fills the holes drilled
+// through the layer (Board::holeShape()) in dark grey over the copper.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -522,6 +523,9 @@ namespace {
     /// The plain copper colour.
     constexpr Rgb copperColour{0.72, 0.45, 0.2};
 
+    /// The colour holes are filled in.
+    constexpr Rgb holeColour{0.25, 0.25, 0.25};
+
     /// Fills for copper layers the stackup gives no colour, front to back
     /// and round again.  This tool's own choice.
     constexpr std::array<Rgb, 8> layerPalette{{
@@ -618,6 +622,7 @@ namespace {
             std::string name;
             std::map<Rgb, std::vector<kicad::geo::BRep2d>> shapes;  ///< By fill.
             std::size_t parts = 0;
+            std::vector<kicad::geo::BRep2d> holes;
         };
         std::vector<Layer> layers;
         bool ok = true;
@@ -626,7 +631,7 @@ namespace {
             if (!definition.name.ends_with(".Cu")) {
                 continue;
             }
-            Layer& layer = layers.emplace_back(Layer{definition.name, {}, 0});
+            Layer& layer = layers.emplace_back(Layer{definition.name, {}, 0, {}});
             Rgb layerFill = copperColour;
             if (colours.layers) {
                 layerFill = stackupColour(board, definition.name).value_or(layerPalette[(layers.size() - 1) % layerPalette.size()]);
@@ -649,6 +654,13 @@ namespace {
                     }
                     layer.shapes[fill.value_or(layerFill)].push_back(std::move(part.shape));
                     ++layer.parts;
+                }
+                auto holes = board.holeShape(item, layer.name);
+                if (!holes) {
+                    printError(input, holes.error());
+                    ok = false;
+                } else if (!holes->loops.empty()) {
+                    layer.holes.push_back(std::move(*holes));
                 }
             }
         }
@@ -674,6 +686,13 @@ namespace {
                 path.out += pdfNumber(fill[0]) + ' ' + pdfNumber(fill[1]) + ' ' + pdfNumber(fill[2]) + " rg\n";
                 for (const auto& shape : shapes) {
                     path.add(shape);
+                }
+                path.out += "f\n";
+            }
+            if (!layer.holes.empty()) {
+                path.out += pdfNumber(holeColour[0]) + ' ' + pdfNumber(holeColour[1]) + ' ' + pdfNumber(holeColour[2]) + " rg\n";
+                for (const auto& hole : layer.holes) {
+                    path.add(hole);
                 }
                 path.out += "f\n";
             }

@@ -2413,6 +2413,22 @@ namespace kicad {
             return layer.scaled() ? backFromBoard(std::move(hole), layer) : hole;
         }
 
+        /// The hole drilled through `value` on `layer`, in the frame `layer`
+        /// places on the board: a via's on the layers it spans, a pad's on
+        /// every layer; other items have none.
+        BRep2d drilled(const board::ViaItem& via, const CopperLayer& layer) {
+            return spans(via, layer) ? holeOf(via) : BRep2d{};
+        }
+
+        BRep2d drilled(const board::PadItem& pad, const CopperLayer& layer) {
+            return holeOf(pad, layer);
+        }
+
+        template <class T>
+        BRep2d drilled(const T&, const CopperLayer&) {
+            return {};
+        }
+
         /// The box around holeOf(via), if it has a hole.
         std::optional<Box2d> holeBox(const board::ViaItem& via) {
             const double radius = via.drill.value_or(0.0) / 2.0;
@@ -2813,6 +2829,13 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
                     return {};
                 }
             }
+            // The land is tested whole, then drilled.
+            if (BRep2d hole = drilled(value, within); !hole.loops.empty()) {
+                onBoard = onBoard.subtracted(matrix ? placed(std::move(hole), *matrix) : hole);
+                if (onBoard.loops.empty()) {
+                    return {};
+                }
+            }
             out.push_back({child, netOf(value), std::move(onBoard)});
             return {};
         };
@@ -2832,6 +2855,35 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
             return std::unexpected(added.error());
         }
         return out;
+    }
+
+    Result<geo::BRep2d> Board::holeShape(const board::Item& item, const std::string& layer) const {
+        const std::vector<std::string> stack = copperLayers(layers());
+        if (std::ranges::find(stack, layer) == stack.end()) {
+            return std::unexpected(Error{ErrorCode::InvalidArgument, "\"" + layer + "\" is not a copper layer of the board"});
+        }
+        const Environment environment;
+        const CopperLayer on{layer, stack, environment, {dashRatios(setup()), 0.005}, Matrix3x3d::identity(), 1.0, std::nullopt, this, nullptr};
+        std::vector<BRep2d> holes;
+        kicad::visit(
+            [&](const auto& value) {
+                if constexpr (std::is_same_v<std::decay_t<decltype(value)>, board::FootprintInstanceItem>) {
+                    const CopperLayer within = inFootprint(on, value);
+                    for (const auto& child : value.footprint.items) {
+                        kicad::visit(
+                            [&](const auto& part) {
+                                if (BRep2d hole = drilled(part, within); !hole.loops.empty()) {
+                                    holes.push_back(placed(std::move(hole), within.frame));
+                                }
+                            },
+                            child);
+                    }
+                } else if (BRep2d hole = drilled(value, on); !hole.loops.empty()) {
+                    holes.push_back(std::move(hole));
+                }
+            },
+            item);
+        return joined(std::move(holes));
     }
 
     Result<geo::BRep2d> Board::copperShape(const board::Item& item, const std::string& layer, const Environment& environment) const {
