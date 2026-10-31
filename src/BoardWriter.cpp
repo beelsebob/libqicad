@@ -1329,6 +1329,7 @@ namespace kicad::detail::pcb {
                 optBool(l, "dnp", v.dnp);
                 optBool(l, "exclude_from_bom", v.excludeFromBom);
                 optBool(l, "exclude_from_pos_files", v.excludeFromPositionFiles);
+                optBool(l, "exclude_from_sim", v.excludeFromSimulation);
                 for (const auto& f : v.fields) {
                     List field("field");
                     field.add(stringForm("name", f.name));

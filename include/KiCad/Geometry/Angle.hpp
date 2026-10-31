@@ -99,6 +99,13 @@ namespace kicad::geo {
             return Angle(value == turn ? T{} : value + T{}, _unit);
         }
 
+        /// The same direction as an angle from minus a half turn up to (not
+        /// including) a half turn, in the same unit.
+        [[nodiscard]] Angle normalisedSigned() const noexcept {
+            const T half = fromDegrees(T{180}, _unit);
+            return Angle(Angle(_value + half, _unit).normalised().value() - half, _unit);
+        }
+
         /// Whether the angle is a whole number of quarter turns, as 0, 90, 180
         /// and 270 degrees (and their multiples) are.  Compared in degrees, so
         /// an angle held in radians is cardinal only when it converts exactly.

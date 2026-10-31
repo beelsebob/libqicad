@@ -423,8 +423,21 @@ namespace kicad {
         // first needed and kept until the content next changes.
         // Approximations: with no application
         // context, dimension values use a full stop as the decimal separator
-        // and millimetres for automatic units, as the format advises.  Text
-        // variables in table cells are not expanded before wrapping.  Both
+        // and millimetres for automatic units, as the format advises.
+        // Text variables: text, text boxes, table cells (before wrapping),
+        // footprint text and fields, barcodes (before encoding) and
+        // dimension text are drawn with their variables expanded as the PCB
+        // format resolves them: local values first (`LAYER`, the layer drawn
+        // on, and in table cells `ROW`, `COL` and `ADDR`), then a
+        // footprint's (its fields, with the overrides of
+        // Environment::variant, `REFERENCE`, `VALUE`, `LAYER`,
+        // `FOOTPRINT_LIBRARY`, `FOOTPRINT_NAME`, the `EXCLUDE_FROM_*` and
+        // `DNP` strings, the pad lookups `NET_NAME`, `SHORT_NET_NAME`,
+        // `NET_CLASS` (with a project) and `PIN_NAME`, and its display
+        // properties as `PROPERTY.NAME`), then as expandTextVariables() does.
+        // The stored text keeps its variables, so the copper follows them
+        // when they change.  `PROPERTY.Component_Class` is componentClasses()
+        // joined by commas, unresolved when those are undecided.  Both
         // fail with ErrorCode::InvalidArgument when
         // `layer` is no copper layer of the board, and with text's errors (see
         // kicad::Text::brep).
@@ -462,12 +475,49 @@ namespace kicad {
         /// `text` with its text variables (`${NAME}`) expanded, and then, when
         /// `environment.expandEnvironmentVariables` is set, its environment
         /// variables (`${NAME}`, `$(NAME)`, `$NAME`, and `%NAME%` on Windows).
-        /// Text variables are looked up in
-        /// `environment.textVariables`, the title block, the `text_variables`
-        /// of `environment.project`, then the legacy board properties.  Unresolved references are kept verbatim; `\${` and `\@{`
-        /// give a literal `${` and `@{`; `@{...}` arithmetic is not evaluated,
-        /// though references inside it are expanded.
+        /// Text variables are looked up in `environment.textResolvers` and
+        /// `environment.textVariables`, the title block, footprint
+        /// cross-references, the board's built-in names, the `text_variables`
+        /// of `environment.project`, then the legacy board properties.
+        ///
+        /// A cross-reference `${TARGET:MEMBER}` is MEMBER of the footprint
+        /// whose UUID is TARGET, else of the first in board order whose
+        /// reference is TARGET without regard to case; MEMBER is any token or
+        /// `PROPERTY.NAME` of that footprint, its fields shown in its own
+        /// context.  The built-in names are `FILENAME` and `FILEPATH` (of
+        /// `environment.boardPath`), `PROJECTNAME` (the stem of
+        /// `environment.projectPath`), `VARIANT`, `VARIANT_DESC` (empty with
+        /// no variant), `CURRENT_DATE`, `CURRENT_TIME_HH_MM_SS`,
+        /// `CURRENT_TIME_LOCALE` (local time), and `VCSHASH` and
+        /// `VCSSHORTHASH` (the head commit of the Git working tree holding
+        /// the project, else the board; `no hash` without one).
+        ///
+        /// `VARIANT_DESC` is read from the board's `variants`, the variant
+        /// matched without regard to case; `DRILL_OPERATIONS`,
+        /// `DRILL_SITES` and `DRILL_GROUPS` count the holes a drill map can
+        /// mark, their distinct locations and their drill-symbol groups.  A cross-reference naming no footprint, or no member of
+        /// it, shows `<Unresolved: TARGET:MEMBER>`.
+        ///
+        /// `@{...}` is calculated after the references in it are expanded;
+        /// one that fails is kept, its references expanded.  Unresolved
+        /// references are kept verbatim; `\${` and `\@{` give a literal `${`
+        /// and `@{`.  `upper` and `lower` use ICU's full root-locale case
+        /// mapping.  The version-control functions read, with libgit2, the
+        /// Git repository holding the project (else the board, else the
+        /// working directory), and give `<unknown>` without one; a
+        /// `vcsfile...` file is relative to that directory unless
+        /// absolute.
         [[nodiscard]] std::string expandTextVariables(std::string_view text, const Environment& environment) const;
+
+        /// The effective component classes of `footprint`, one of this
+        /// board's, in lexical order: its stored `component_classes`, those of
+        /// the assignments of `environment.project` it matches (its fields
+        /// with the overrides of `environment.variant`), and, when the project
+        /// enables sheet classes, the sheet path of each footprint of the
+        /// board whose path matches its own.  None when an assignment's match
+        /// turns on a valid `CUSTOM` expression, which is not evaluated.  A
+        /// `ROTATION` condition compares the footprint's stored angle.
+        [[nodiscard]] std::optional<StringList> componentClasses(const board::FootprintInstanceItem& footprint, const Environment& environment) const;
 
         /// The identifier of each element of `layers`, by index.
         [[nodiscard]] const std::vector<ItemId>& layerIds() const { return idsOf(&board::Content::layers); }

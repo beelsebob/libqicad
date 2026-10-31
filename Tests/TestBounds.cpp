@@ -5,6 +5,8 @@
 #include "Detail/ImageResolution.hpp"
 #include "Detail/Shapes.hpp"
 
+#include "KiCad/Board.hpp"
+#include "KiCad/Board/DimensionItem.hpp"
 #include "KiCad/Board/BarcodeItem.hpp"
 #include "KiCad/Board/DrillItems.hpp"
 #include "KiCad/Board/Footprint.hpp"
@@ -707,4 +709,66 @@ TEST_CASE("bounds: barcodes and grid items") {
     CHECK(polar.hitTest(environment, {-1, 1, 1.0}));
     CHECK(!polar.hitTest(environment, {1, 1, 1.0}));
     CHECK(!polar.hitTest(environment, {-2, 2, 1.0}));
+}
+
+TEST_CASE("bounds and hit tests measure text as the environment's board shows it") {
+    const std::string effects = "(effects (font (size 1 1)) (justify left top))";
+    const auto parse = [&](const std::string& text, const std::string& field) {
+        auto board = kicad::Board::parse(
+            "(kicad_pcb (version 20260206) (layers (0 \"F.Cu\" signal) (5 \"F.SilkS\" user)) (title_block (rev \"LONGREVISIONLONGREVISION\"))\n"
+            "  (gr_text \"" + text + "\" (at 0 0) (layer \"F.SilkS\") " + effects + ")\n"
+            "  (footprint \"L:F\" (layer \"F.Cu\") (at 50 0)\n"
+            "    (property \"Reference\" \"" + field + "\" (at 0 0) (layer \"F.SilkS\") " + effects + ")\n"
+            "    (property \"Value\" \"ABCDEFGHIJKLMNOPQRST\" (at 0 0) (layer \"F.SilkS\") (hide yes) " + effects + ")))");
+        REQUIRE_OK(board);
+        return std::move(*board);
+    };
+    const auto expanded = parse("${REVISION}", "${VALUE}");
+    const auto literal = parse("LONGREVISIONLONGREVISION", "ABCDEFGHIJKLMNOPQRST");
+    kicad::Environment shown;
+    shown.board = &expanded;
+    const auto box = [](const kicad::Board& b, std::size_t i, const kicad::Environment& env) {
+        const auto measured = i == 0 ? kicad::get<kicad::board::TextItemPtr>(b.items()[0])->boundingBox(env)
+                                     : kicad::get<kicad::board::FootprintInstanceItemPtr>(b.items()[1])->boundingBox(env);
+        REQUIRE_OK(measured);
+        return *measured;
+    };
+    for (std::size_t i : {0U, 1U}) {
+        const Box2d wanted = box(literal, i, kicad::Environment{});
+        const Box2d got = box(expanded, i, shown);
+        CHECK(near(got.start.x(), wanted.start.x()));
+        CHECK(near(got.end.x(), wanted.end.x()));
+        // Without a board the stored, shorter text is measured.
+        CHECK(box(expanded, i, kicad::Environment{}).end.x() < wanted.end.x());
+    }
+    // Hit tests follow the shown text's extent.
+    const auto& text = kicad::get<kicad::board::TextItemPtr>(expanded.items()[0]);
+    const Box2d full = box(literal, 0, kicad::Environment{});
+    const kicad::Point3d point{full.end.x() - 0.3, (full.start.y() + full.end.y()) / 2.0, 1.0};
+    CHECK(text->hitTest(shown, point));
+    CHECK(!text->hitTest(kicad::Environment{}, point));
+}
+
+TEST_CASE("a dimension's bounds hold its text as drawn") {
+    const auto board = kicad::Board::parse(
+        "(kicad_pcb (version 20260206) (layers (0 \"F.Cu\" signal) (40 \"Dwgs.User\" user)) (title_block (rev \"LONGREVISIONLONGREVISION\"))\n"
+        "  (dimension (type aligned) (layer \"Dwgs.User\") (uuid \"d\") (pts (xy 0 0) (xy 10 0)) (height 2)\n"
+        "    (gr_text \"1\" (at 5 -2) (layer \"Dwgs.User\") (effects (font (size 1 1))))\n"
+        "    (format (prefix \"${REVISION} \") (suffix \" SUFFIXSUFFIX\") (units 3) (units_format 1) (precision 4) (suppress_zeroes yes))\n"
+        "    (style (thickness 0.1) (arrow_length 1.27) (text_position_mode 0) (arrow_direction outward) (extension_height 0.58642)\n"
+        "      (extension_offset 0.5) (keep_text_aligned yes))))");
+    REQUIRE_OK(board);
+    const auto& measuredDimension = kicad::get<kicad::board::DimensionItemPtr>(board->items()[0]);
+    const auto width = [&](const kicad::Environment& env) {
+        const auto measured = measuredDimension->boundingBox(env);
+        REQUIRE_OK(measured);
+        return measured->end.x() - measured->start.x();
+    };
+    kicad::Environment shown;
+    shown.board = &*board;
+    // Prefix, value and suffix, far wider than the stored "1" or the
+    // measured span.
+    CHECK(width(kicad::Environment{}) > 12.0);
+    // With the board, the prefix's variable is expanded, and longer.
+    CHECK(width(shown) > width(kicad::Environment{}) + 5.0);
 }

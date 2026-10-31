@@ -1,6 +1,7 @@
 // Internal: the measured value a dimension's text shows.
 #pragma once
 
+#include <optional>
 #include <string>
 
 #include "KiCad/Board/DimensionItem.hpp"
@@ -20,5 +21,11 @@ namespace kicad::detail {
     /// 1.6), else an eighth of its width, or a fifth when bold, to the
     /// nanometre; at most a quarter of its smaller size.
     [[nodiscard]] double textPen(const kicad::Text& text);
+
+    /// The text `dimension` draws, in its own coordinates and with its
+    /// variables unexpanded: its value regenerated with prefix and suffix,
+    /// and placed by its construction.  None for a centre mark, a dimension
+    /// without text, or one with fewer than two points.
+    [[nodiscard]] std::optional<board::TextItem> drawnDimensionText(const board::DimensionItem& dimension);
 
 }  // namespace kicad::detail

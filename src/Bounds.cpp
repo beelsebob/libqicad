@@ -19,6 +19,9 @@
 #include <variant>
 #include <vector>
 
+#include "Detail/DimensionText.hpp"
+#include "Detail/DrillTotals.hpp"
+#include "Detail/FootprintVariables.hpp"
 #include "Detail/Barcodes.hpp"
 #include "Detail/FramedText.hpp"
 #include "Detail/ImageResolution.hpp"
@@ -814,16 +817,27 @@ namespace kicad {
         return PlacedItem::boundingBox(environment);
     }
 
+    namespace {
+
+        /// `text` as shown on `layer` (see detail::shownText()), `LAYER`
+        /// that layer.
+        kicad::Text shownOn(kicad::Text text, const std::string& layer, const Environment& environment) {
+            text.text = detail::shownText(text.text, environment, {{"LAYER", layer}});
+            return text;
+        }
+
+    }  // namespace
+
     Result<Box2d> board::TextItem::_localBoundingBox(const Environment& environment) const {
-        return aligned(text.measure(environment.fontPaths, environment.useSystemFonts));
+        return aligned(shownOn(text, layer(), environment).measure(environment.fontPaths, environment.useSystemFonts));
     }
 
     Result<std::vector<geo::Polygon2d>> board::TextItem::polygons(const Environment& environment) const {
-        return PlacedText{text, position()}.polygons(environment.fontPaths, environment.useSystemFonts);
+        return PlacedText{shownOn(text, layer(), environment), position()}.polygons(environment.fontPaths, environment.useSystemFonts);
     }
 
     Result<geo::BRep2d> board::TextItem::brep(const Environment& environment) const {
-        return PlacedText{text, position()}.brep(environment.fontPaths, environment.useSystemFonts);
+        return PlacedText{shownOn(text, layer(), environment), position()}.brep(environment.fontPaths, environment.useSystemFonts);
     }
 
     Result<Box2d> board::TextBoxItem::_localBoundingBox(const Environment&) const {
@@ -831,11 +845,11 @@ namespace kicad {
     }
 
     Result<std::vector<geo::Polygon2d>> board::TextBoxItem::polygons(const Environment& environment) const {
-        return framedText(text, localFrameBox(*this), position(), margins).polygons(environment.fontPaths, environment.useSystemFonts);
+        return framedText(shownOn(text, layer(), environment), localFrameBox(*this), position(), margins).polygons(environment.fontPaths, environment.useSystemFonts);
     }
 
     Result<geo::BRep2d> board::TextBoxItem::brep(const Environment& environment) const {
-        return framedText(text, localFrameBox(*this), position(), margins).brep(environment.fontPaths, environment.useSystemFonts);
+        return framedText(shownOn(text, layer(), environment), localFrameBox(*this), position(), margins).brep(environment.fontPaths, environment.useSystemFonts);
     }
 
     Result<Box2d> board::TableCell::_localBoundingBox(const Environment&) const {
@@ -864,7 +878,11 @@ namespace kicad {
         /// BarcodeItem::_localBoundingBox()): its symbol and its text's box,
         /// or, knocked out, the one box around both, widened.  Text that
         /// cannot be laid out is estimated by a band.
-        std::vector<Box2d> barcodeFrame(const board::BarcodeItem& b, const Environment& environment) {
+        std::vector<Box2d> barcodeFrame(const board::BarcodeItem& stored, const Environment& environment) {
+            board::BarcodeItem b = stored;
+            if (b.text) {
+                b.text = detail::shownText(*b.text, environment, {{"LAYER", b.layer()}});
+            }
             const auto text = detail::barcodeText(b, environment);
             std::optional<Box2d> textBox;
             if (text && *text) {
@@ -996,10 +1014,12 @@ namespace kicad {
         return local.box();
     }
 
-    Result<Box2d> board::FootprintInstanceItem::_localBoundingBox(const Environment& environment) const {
+    Result<Box2d> board::FootprintInstanceItem::_localBoundingBox(const Environment& stored) const {
+        const std::optional<Environment> scoped = detail::footprintScope(*this, stored);
+        const Environment& environment = scoped ? *scoped : stored;
         Bounds local;
         const auto addText = [&](const TextAttributes& attributes, const geo::RigidTransform& position) -> Result<void> {
-            const kicad::Text& text = attributes.text;
+            const kicad::Text text = shownOn(attributes.text, attributes.layer.value_or(layer()), environment);
             if (text.hidden.value_or(false)) {
                 return {};
             }
@@ -1034,8 +1054,10 @@ namespace kicad {
     Result<Box2d> board::DimensionItem::boundingBox(const Environment& environment) const {
         Bounds bounds;
         addPath(bounds, points);
-        if (text) {
-            if (auto added = bounds.add(text->boundingBox(environment)); !added) {
+        // The text as drawn: its value, prefix and suffix, where its
+        // construction puts it.
+        if (const auto drawn = detail::drawnDimensionText(*this)) {
+            if (auto added = bounds.add(drawn->boundingBox(environment)); !added) {
                 return std::unexpected(added.error());
             }
         }
@@ -1171,7 +1193,7 @@ namespace kicad {
     }
 
     bool board::TextItem::_localHitTest(const Environment& environment, const Point3d& point) const {
-        const auto box = text.measure(environment.fontPaths, environment.useSystemFonts);
+        const auto box = shownOn(text, layer(), environment).measure(environment.fontPaths, environment.useSystemFonts);
         return box && box->contains(planar(point));
     }
 
@@ -1278,15 +1300,17 @@ namespace kicad {
                std::ranges::any_of(padstack->layers, [&](const PadstackLayer& layer) { return onPad(local, layerOutline(layer, own), environment); });
     }
 
-    bool board::FootprintInstanceItem::_localHitTest(const Environment& environment, const Point3d& point) const {
+    bool board::FootprintInstanceItem::_localHitTest(const Environment& stored, const Point3d& point) const {
         const auto unscale = geo::scaleMatrix(scale).inverse();
         if (!unscale) {
             return false;
         }
         const Point3d local = *unscale * point;
         const Point2d unscaled = planar(local);
+        const std::optional<Environment> scoped = detail::footprintScope(*this, stored);
+        const Environment& environment = scoped ? *scoped : stored;
         const auto textHit = [&](const TextAttributes& attributes, const geo::RigidTransform& position) {
-            const kicad::Text& text = attributes.text;
+            const kicad::Text text = shownOn(attributes.text, attributes.layer.value_or(layer()), environment);
             if (text.hidden.value_or(false)) {
                 return false;
             }
@@ -1857,6 +1881,18 @@ namespace kicad {
         }
 
     }  // namespace
+
+    detail::DrillTotals detail::drillTotals(const board::Content& board) {
+        const SymbolProfile profile = symbolProfile(board);
+        const std::vector<DrillHole> holes = drillHoles(board);
+        std::set<std::string> keys;
+        std::set<std::pair<double, double>> sites;
+        for (const auto& hole : holes) {
+            keys.insert(symbolKey(hole, profile));
+            sites.emplace(hole.at.x(), hole.at.y());
+        }
+        return {holes.size(), sites.size(), keys.size()};
+    }
 
     Result<Box2d> Board::drillMapBoundingBox(ItemId id, const Environment& environment) const {
         const auto map = drillMapOf(*this, id);

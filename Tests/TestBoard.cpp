@@ -1786,3 +1786,64 @@ TEST_CASE("board: pads() iterates the pads of every footprint") {
     }
     CHECK(numbers == (std::vector<std::string>{"1", "2"}));
 }
+
+TEST_CASE("Board::componentClasses merges stored and assigned classes") {
+    auto board = kicad::Board::parse(
+        "(kicad_pcb (version 20260206) (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal))\n"
+        "  (footprint \"Lib:R\" (layer \"F.Cu\") (at 0 0 90) (sheetname \"/Power/\") (component_classes (class \"Zeta\"))\n"
+        "    (property \"Reference\" \"R1\" (at 0 0) (layer \"F.Cu\")) (property \"Kind\" \"chip\" (at 0 0) (layer \"F.Cu\"))\n"
+        "    (variant (name \"V\") (field (name \"Kind\") (value \"lead\"))))\n"
+        "  (footprint \"Lib:C\" (layer \"B.Cu\") (at 0 0) (sheetname \"/Audio/\")\n"
+        "    (property \"Reference\" \"C2\" (at 0 0) (layer \"B.Cu\"))))");
+    REQUIRE_OK(board);
+    const auto& resistor = *kicad::get<kicad::board::FootprintInstanceItemPtr>(board->items()[0]);
+    const auto& capacitor = *kicad::get<kicad::board::FootprintInstanceItemPtr>(board->items()[1]);
+    const auto classes = [&](const std::string& assignments, const kicad::board::FootprintInstanceItem& footprint, bool sheets = false,
+                             std::optional<std::string> variant = std::nullopt) {
+        auto project = kicad::Project::parse(R"({"component_class_settings": {"sheet_component_classes": {"enabled": )" +
+                                             std::string(sheets ? "true" : "false") + R"(}, "assignments": [)" + assignments + "]}}");
+        REQUIRE_OK(project);
+        kicad::Environment environment;
+        environment.project = &*project;
+        environment.variant = variant;
+        return board->componentClasses(footprint, environment);
+    };
+    const auto assignment = [](const std::string& name, const std::string& op, const std::string& conditions) {
+        return R"({"component_class": ")" + name + R"(", "conditions_operator": ")" + op + R"(", "conditions": {)" + conditions + "}}";
+    };
+    using List = std::optional<kicad::StringList>;
+
+    // Stored classes, with every matching assignment's, deduplicated and sorted.
+    CHECK(classes(assignment("Alpha", "ALL", R"("REFERENCE": {"primary": " C9 , R1 "}, "SIDE": {"primary": "Front"})") + "," +
+                      assignment("Zeta", "ANY", "") + "," + assignment("Beta", "ALL", R"("SIDE": {"primary": "Back"})"),
+                  resistor) == List(kicad::StringList{"Alpha", "Zeta"}));
+    // ANY with one true predicate; an Any side and empty rotation add none.
+    CHECK(classes(assignment("A", "ANY", R"("FOOTPRINT": {"primary": "Lib:X"}, "ROTATION": {"primary": "90"})") + "," +
+                      assignment("B", "ALL", R"("SIDE": {"primary": "Any"}, "ROTATION": {"primary": ""})") + "," +
+                      assignment("C", "ALL", R"("ROTATION": {"primary": "0"})"),
+                  resistor) == List(kicad::StringList{"A", "B", "Zeta"}));
+    // Field values take the variant's overrides.
+    const std::string kind = assignment("Lead", "ALL", R"("FOOTPRINT_FIELD": {"primary": "Kind", "secondary": " lead "})");
+    CHECK(classes(kind, resistor) == List(kicad::StringList{"Zeta"}));
+    CHECK(classes(kind, resistor, false, "V") == List(kicad::StringList{"Lead", "Zeta"}));
+    // Sheet paths match by wildcard, a final slash ignored.
+    CHECK(classes(assignment("S", "ALL", R"("SHEET_NAME": {"primary": "/Pow*"})"), resistor) == List(kicad::StringList{"S", "Zeta"}));
+    CHECK(classes(assignment("S", "ALL", R"("SHEET_NAME": {"primary": "/Pow?"})"), resistor) == List(kicad::StringList{"Zeta"}));
+    // Sheet classes name each footprint's own sheet.
+    CHECK(classes("", capacitor, true) == List(kicad::StringList{"/Audio/"}));
+    // A valid custom expression is not evaluated, so the classes are undecided
+    // unless another predicate decides; an invalid one voids its assignment.
+    CHECK(!classes(assignment("X", "ALL", R"("CUSTOM": {"primary": "A.Type == 'Footprint'"})"), resistor));
+    CHECK(classes(assignment("X", "ALL", R"("CUSTOM": {"primary": "A.Type == 'Footprint'"}, "SIDE": {"primary": "Back"})"), resistor) ==
+          List(kicad::StringList{"Zeta"}));
+    CHECK(classes(assignment("X", "ALL", R"("CUSTOM": {"primary": "A.Type == ("})"), resistor) == List(kicad::StringList{"Zeta"}));
+    // Rotations compare as angles from -180 up to 180 degrees.
+    CHECK(classes(assignment("Turned", "ALL", R"("ROTATION": {"primary": "-270"})"), resistor) == List(kicad::StringList{"Turned", "Zeta"}));
+}
+
+TEST_CASE("a footprint variant's exclude_from_sim may be a bare flag") {
+    auto board = kicad::Board::parse("(kicad_pcb (version 20260828) (footprint \"L:F\" (variant (name \"v\") (exclude_from_sim))))");
+    REQUIRE_OK(board);
+    const auto& items = kicad::get<kicad::board::FootprintInstanceItemPtr>(board->items().front())->footprint.items;
+    CHECK(kicad::get<kicad::board::FootprintVariant>(items.front()).excludeFromSimulation == std::optional<bool>(true));
+}

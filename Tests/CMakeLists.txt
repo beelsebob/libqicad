@@ -48,7 +48,7 @@ add_executable(kicad_rw_tests
     TestQrCode.cpp
     TestDataMatrix.cpp)
 
-target_link_libraries(kicad_rw_tests PRIVATE kicad_rw::kicad_rw)
+target_link_libraries(kicad_rw_tests PRIVATE kicad_rw::kicad_rw PkgConfig::libgit2)
 # The S-expression layer is internal; its unit tests reach it directly.
 target_include_directories(kicad_rw_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_compile_definitions(kicad_rw_tests PRIVATE

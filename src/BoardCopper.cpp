@@ -26,6 +26,7 @@
 #include "Detail/Barcodes.hpp"
 #include "Detail/DataMatrix.hpp"
 #include "Detail/DimensionText.hpp"
+#include "Detail/FootprintVariables.hpp"
 #include "Detail/FramedText.hpp"
 #include "Detail/Pads.hpp"
 #include "Detail/QrCode.hpp"
@@ -167,6 +168,12 @@ namespace kicad {
             double widthScale = 1.0;
             /// The placement of the footprint the item is in, if any.
             std::optional<geo::SimilarityTransform> footprint;
+            /// The board whose text variables text is drawn with; null draws
+            /// text as stored.
+            const Board* board = nullptr;
+            /// What the footprint the item is in supplies to its text, if
+            /// it is in one (see footprintValues()).
+            std::shared_ptr<const detail::FootprintValues> values;
 
             /// Whether the item is in a footprint scaled other than evenly by 1.
             [[nodiscard]] bool scaled() const { return footprint && footprint->scale != Vector2d{1.0, 1.0}; }
@@ -187,6 +194,44 @@ namespace kicad {
             out.frame = placement.matrix();
             out.widthScale = (placement.scale.x() + placement.scale.y()) / 2.0;
             out.footprint = placement;
+            if (layer.board) {
+                out.values = std::make_shared<const detail::FootprintValues>(detail::footprintValues(footprint, *layer.board, layer.environment));
+            }
+            return out;
+        }
+
+        /// `text` as drawn on `layer`: its text variables expanded with
+        /// `local` first, then the footprint's (see footprintValues(), its
+        /// properties as `PROPERTY.NAME`, `NAME` matched without regard to
+        /// case and with spaces for its underscores), then as
+        /// Board::expandTextVariables does.  The stored text is not changed.
+        std::string shownText(const std::string& text, const CopperLayer& layer, const StringMap& local) {
+            if (!layer.board || text.find('{') == std::string::npos) {
+                return text;
+            }
+            if (!layer.values) {
+                Environment environment = layer.environment;
+                environment.textVariables.insert(environment.textVariables.begin(), local);
+                return layer.board->expandTextVariables(text, environment);
+            }
+            return layer.board->expandTextVariables(text, detail::inFootprintScope(layer.environment, layer.values, local));
+        }
+
+        /// `text` as shownText() shows it, `LAYER` the layer's name: the
+        /// local value of text, fields, text boxes, barcodes and dimensions,
+        /// which are drawn only on their own layers.
+        std::string shownText(const std::string& text, const CopperLayer& layer) { return shownText(text, layer, StringMap{{"LAYER", layer.name}}); }
+
+        /// `text` with shownText() in place of its string.
+        kicad::Text shown(kicad::Text text, const CopperLayer& layer) {
+            text.text = shownText(text.text, layer);
+            return text;
+        }
+
+        /// `layer` drawing text as stored, for text already shown.
+        CopperLayer shownLayer(const CopperLayer& layer) {
+            CopperLayer out = layer;
+            out.board = nullptr;
             return out;
         }
 
@@ -1212,7 +1257,8 @@ namespace kicad {
         /// The copper of text placed at `position` in `layer`'s frame.  In a
         /// scaled footprint it is set on the board by scaledText(), its pen
         /// for a knockout's margin the scaled text's.
-        Result<BRep2d> placedTextCopper(const kicad::Text& text, const geo::RigidTransform& position, bool knockout, const CopperLayer& layer) {
+        Result<BRep2d> placedTextCopper(const kicad::Text& stored, const geo::RigidTransform& position, bool knockout, const CopperLayer& layer) {
+            const kicad::Text text = shown(stored, layer);
             if (!layer.scaled()) {
                 return textCopper(text, position, knockout, detail::textPen(text), layer.environment);
             }
@@ -1244,6 +1290,11 @@ namespace kicad {
         Result<BRep2d> copperOf(const board::TextBoxItem& box, const CopperLayer& layer) {
             if (box.layer() != layer.name) {
                 return BRep2d{};
+            }
+            if (layer.board) {
+                board::TextBoxItem expanded = box;
+                expanded.text = shown(box.text, layer);
+                return copperOf(expanded, shownLayer(layer));
             }
             if (layer.scaled()) {
                 // Drawn on the board, its border the mean scale times as wide.
@@ -1465,6 +1516,11 @@ namespace kicad {
             if (barcode.layer() != layer.name) {
                 return BRep2d{};
             }
+            if (layer.board && barcode.text) {
+                board::BarcodeItem expanded = barcode;
+                expanded.text = shownText(*barcode.text, layer);
+                return copperOf(expanded, shownLayer(layer));
+            }
             if (layer.scaled()) {
                 // A scaled footprint moves and turns the symbol but keeps its
                 // sizes; only its text is scaled, as other text is.
@@ -1577,6 +1633,22 @@ namespace kicad {
             // The table's layer is every cell's.
             if (table.layer != layer.name || table.cells.empty()) {
                 return BRep2d{};
+            }
+            if (layer.board) {
+                // Each cell's `ROW` and `COL` count from 1, in row-major
+                // order; its `ADDR` is a letter for its column, from A, again
+                // from A after Z, and its row; its `LAYER` the table's.
+                const std::size_t across = static_cast<std::size_t>(std::max<std::int64_t>(table.columnCount.value_or(1), 1));
+                board::TableItem expanded = table;
+                for (std::size_t i = 0; i < expanded.cells.size(); ++i) {
+                    const std::string row = std::to_string(i / across + 1);
+                    const StringMap local{{"ROW", row},
+                                          {"COL", std::to_string(i % across + 1)},
+                                          {"ADDR", std::string(1, static_cast<char>('A' + i % across % 26)) + row},
+                                          {"LAYER", layer.name}};
+                    expanded.cells[i].text.text = shownText(table.cells[i].text.text, layer, local);
+                }
+                return copperOf(expanded, shownLayer(layer));
             }
             if (layer.scaled()) {
                 // Drawn on the board: its cells as text boxes are, its column
@@ -2053,6 +2125,7 @@ namespace kicad {
             std::optional<board::TextItem> text;
             if (dimension.type != board::DimensionType::Center && dimension.text) {
                 text = drawnText(dimension, style, p, q);
+                text->text = shown(text->text, layer);
             }
             std::optional<PlacedBox> textArea;
             if (text) {
@@ -2459,6 +2532,19 @@ namespace kicad {
 
     }  // namespace
 
+    std::optional<board::TextItem> detail::drawnDimensionText(const board::DimensionItem& dimension) {
+        std::vector<Point2d> points;
+        for (const auto& element : dimension.points) {
+            if (const auto* point = kicad::getIf<Point2d>(&element)) {
+                points.push_back(*point);
+            }
+        }
+        if (points.size() < 2 || dimension.type == board::DimensionType::Center || !dimension.text) {
+            return std::nullopt;
+        }
+        return drawnText(dimension, dimension.style.value_or(board::DimensionStyle{}), points[0], points[1]);
+    }
+
     /// The board's tracks, routed arcs, vias and footprint pads, by net, each
     /// with a box around the copper it offers a connection on any copper
     /// layer, so that layer removal tests a land only against the copper
@@ -2658,7 +2744,13 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         if (std::ranges::find(stack, layer) == stack.end()) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "\"" + layer + "\" is not a copper layer of the board"});
         }
-        const CopperLayer on{layer, stack, environment, {dashRatios(setup()), maxError(environment)}, Matrix3x3d::identity(), 1.0, std::nullopt};
+        // Copper shows text itself, so items must not show it again.
+        std::optional<Environment> unshown;
+        if (environment.board) {
+            unshown = environment;
+            unshown->board = nullptr;
+        }
+        const CopperLayer on{layer, stack, unshown ? *unshown : environment, {dashRatios(setup()), maxError(environment)}, Matrix3x3d::identity(), 1.0, std::nullopt, this, nullptr};
         std::vector<board::CopperShape> out;
         // Adds `value`'s copper, moved by `matrix`, as the part `child`; its
         // graphics' strokes are `widthScale` times as wide.

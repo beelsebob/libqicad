@@ -22,6 +22,7 @@
 #include "KiCad/Geometry/BRep.hpp"
 #include "KiCad/Geometry/Box.hpp"
 #include "KiCad/Indirect.hpp"
+#include "KiCad/Project.hpp"
 #include "TestFramework.hpp"
 
 using kicad::geo::BRep2d;
@@ -840,6 +841,138 @@ TEST_CASE("copper: footprint text keeps upright unless unlocked") {
     const auto ninety = copper(quarter("90"), "F.Cu", fonts).boundingBox();
     const auto twoSeventy = copper(quarter("270"), "F.Cu", fonts).boundingBox();
     CHECK(near(twoSeventy, ninety.start.x(), ninety.start.y(), ninety.end.x(), ninety.end.y()));
+}
+
+TEST_CASE("copper: text is drawn with its text variables expanded, and stored with them") {
+    const std::string effects = "(effects (font (size 1 1)) (justify left top))";
+    const auto area = [&](const kicad::Board& b) { return copper(b, "F.Cu").signedArea(); };
+    const auto footprint = [&](const std::string& text) {
+        return board("(footprint \"L:F\" (layer \"F.Cu\") (at 5 5)\n"
+                     "  (property \"Reference\" \"R7\" (at 0 0) (layer \"F.SilkS\") " + effects + ")\n"
+                     "  (property \"Value\" \"10k\" (at 0 0) (layer \"F.SilkS\") " + effects + ")\n"
+                     "  (property \"Tol\" \"1%\" (at 0 0) (layer \"F.SilkS\") " + effects + ")\n"
+                     "  (fp_text user \"" + text + "\" (at 1 2) (layer \"F.Cu\") " + effects + "))");
+    };
+
+    // A footprint's text takes its fields, REFERENCE and VALUE among them.
+    const auto expanded = footprint("${REFERENCE} ${VALUE} ${Tol}");
+    CHECK(near(area(expanded), area(footprint("R7 10k 1%"))));
+    // The stored text keeps the variables, so it follows later changes.
+    const auto written = expanded.serialize();
+    REQUIRE_OK(written);
+    CHECK(written->find("${REFERENCE} ${VALUE} ${Tol}") != std::string::npos);
+
+    // Board text takes the title block; an unknown variable stays as written,
+    // and an escaped one is drawn without its backslash.
+    const auto text = [&](const std::string& value) {
+        return board("(title_block (rev \"B2\"))\n"
+                     "(gr_text \"" + value + "\" (at 1 2) (layer \"F.Cu\") " + effects + ")");
+    };
+    CHECK(near(area(text("Rev ${REVISION}")), area(text("Rev B2"))));
+    CHECK(near(area(text("${NOPE}")), area(board("(gr_text \"${NOPE}\" (at 1 2) (layer \"F.Cu\") " + effects + ")"))));
+    CHECK(near(area(text("\\\\${REVISION}")), area(board("(gr_text \"${REVISION}\" (at 1 2) (layer \"F.Cu\") " + effects + ")"))));
+
+    // The environment's variables come first.
+    kicad::Environment withVariables;
+    withVariables.textVariables.push_back({{"REVISION", "C3"}});
+    CHECK(near(copper(text("Rev ${REVISION}"), "F.Cu", withVariables).signedArea(), area(text("Rev C3"))));
+
+    // Text boxes and table cells are expanded too.
+    const auto box = [&](const std::string& value) {
+        return board("(title_block (rev \"B2\"))\n"
+                     "(gr_text_box \"" + value + "\" (start 0 0) (end 20 5) (layer \"F.Cu\") (border no) " + effects + ")");
+    };
+    CHECK(near(area(box("Rev ${REVISION}")), area(box("Rev B2"))));
+    CHECK(near(area(box("${LAYER}")), area(box("F.Cu"))));
+}
+
+TEST_CASE("copper: footprint text variables name the footprint, its pads and its variant") {
+    const std::string effects = "(effects (font (size 1 1)) (justify left top))";
+    const auto area = [&](const kicad::Board& b, const kicad::Environment& env = environment) { return copper(b, "F.Cu", env).signedArea(); };
+    const auto footprint = [&](const std::string& text, const std::string& id = "Lib:Part") {
+        return board("(footprint \"" + id + "\" (layer \"F.Cu\") (at 5 5 90) (attr smd dnp) (clearance 0.25)\n"
+                     "  (component_classes (class \"Power\") (class \"Analog\"))\n"
+                     "  (property \"Reference\" \"R7\" (at 0 0) (layer \"F.SilkS\") " + effects + ")\n"
+                     "  (property \"Value\" \"10k\" (at 0 0) (layer \"F.SilkS\") " + effects + ")\n"
+                     "  (property \"Part Code\" \"PC-${VALUE}\" (at 0 0) (layer \"F.SilkS\") " + effects + ")\n"
+                     "  (variant (name \"Lite\") (dnp no) (exclude_from_bom yes) (exclude_from_sim yes) (field (name \"Value\") (value \"22k\")))\n"
+                     "  (pad \"1\" smd rect (at 0 0) (size 0.1 0.1) (layers \"B.Cu\") (net \"GND\") (pinfunction \"K\"))\n"
+                     "  (pad \"2\" smd rect (at 0 0) (size 0.1 0.1) (layers \"B.Cu\"))\n"
+                     "  (pad \"3\" smd rect (at 0 0) (size 0.1 0.1) (layers \"B.Cu\") (net \"/sub/SIG\"))\n"
+                     "  (fp_text user \"" + text + "\" (at 1 2) (layer \"F.Cu\") " + effects + "))");
+    };
+    const auto same = [&](const std::string& variables, const std::string& literal, const kicad::Environment& env = environment) {
+        return near(area(footprint(variables), env), area(footprint(literal), env));
+    };
+    CHECK(same("${FOOTPRINT_LIBRARY} ${FOOTPRINT_NAME} ${LAYER}", "Lib Part F.Cu"));
+    CHECK(near(area(footprint("${FOOTPRINT_LIBRARY}x${FOOTPRINT_NAME}", "Part")), area(footprint("xPart"))));
+    CHECK(same("${NET_NAME(1)} ${PIN_NAME(1)} ${NET_NAME(9)} ${PIN_NAME(9)}", "GND K ${NET_NAME(9)} ${PIN_NAME(9)}"));
+    // A pad with no net or pin function gives empty values; a short net name
+    // is what follows the last slash.
+    CHECK(same("x${NET_NAME(2)}${SHORT_NET_NAME(2)}${PIN_NAME(2)}x", "xx"));
+    CHECK(same("${SHORT_NET_NAME(3)} ${SHORT_NET_NAME(1)}", "SIG GND"));
+    CHECK(same("${DNP}x${EXCLUDE_FROM_BOM}x${EXCLUDE_FROM_BOARD}", "DNPxx"));
+
+    // A variant overrides fields and attributes.
+    kicad::Environment lite;
+    lite.variant = "Lite";
+    CHECK(same("${VALUE} ${Value}x${DNP}x${EXCLUDE_FROM_BOM}", "22k 22kxxExcluded from BOM", lite));
+    CHECK(same("${EXCLUDE_FROM_SIM}", "Excluded from simulation", lite));
+    CHECK(same("x${EXCLUDE_FROM_SIM}", "x"));
+    const auto read = footprint("");
+    const auto& items = kicad::get<kicad::board::FootprintInstanceItemPtr>(read.items().front())->footprint.items;
+    const auto variant = std::ranges::find_if(items, [](const auto& item) { return kicad::getIf<kicad::board::FootprintVariant>(&item) != nullptr; });
+    REQUIRE(variant != items.end());
+    CHECK(kicad::get<kicad::board::FootprintVariant>(*variant).excludeFromSimulation == std::optional<bool>(true));
+
+    // Display properties, by name without regard to case, underscores for
+    // spaces; fields give their stored text, field tokens their shown text.
+    CHECK(same("${PROPERTY.Position_X} ${PROPERTY.SCALE_X} ${PROPERTY.locked}", "5 mm 1 false"));
+    CHECK(same("${PROPERTY.Clearance_Override} ${PROPERTY.Footprint_Type} ${PROPERTY.Do_not_Populate}", "0.25 mm SMD true"));
+    CHECK(same("${PROPERTY.Zone_Connection_Style} ${PROPERTY.Library_Link}", "Inherited Lib:Part"));
+    CHECK(same("${PROPERTY.Part_Code} ${Part Code}", "PC-${VALUE} PC-10k"));
+    CHECK(same("${PROPERTY.Height} ${PROPERTY.Nope}", "${PROPERTY.Height} ${PROPERTY.Nope}"));
+    CHECK(same("${PROPERTY.Component_Class}", "Analog,Power"));
+    CHECK(same("${PROPERTY.Do_not_Populate}", "false", lite));
+    CHECK(same("${VALUE}", "10k"));
+
+    // A net class needs the project.
+    auto project = kicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default"}, {"name": "Power"}],
+                                              "netclass_assignments": {"GND": ["Power"]}}})");
+    REQUIRE_OK(project);
+    kicad::Environment withProject;
+    withProject.project = &*project;
+    CHECK(same("${NET_CLASS(1)}", "Power", withProject));
+    CHECK(same("${NET_CLASS(1)}", "${NET_CLASS(1)}"));
+}
+
+TEST_CASE("copper: table cells, barcodes and dimensions are drawn with their text variables expanded") {
+    const std::string effects = "(effects (font (size 1 1)))";
+    const auto area = [&](const kicad::Board& b) { return copper(b, "F.Cu").signedArea(); };
+    const auto table = [&](const std::string& first, const std::string& second) {
+        return board("(table (column_count 2) (layer \"F.Cu\") (border (external no) (header no)) (separators (rows no) (cols no))"
+                     " (column_widths 10 10) (row_heights 5) (cells"
+                     " (table_cell \"" + first + "\" (start 0 0) (end 10 5) (span 1 1) (layer \"F.Cu\") " + effects + ")"
+                     " (table_cell \"" + second + "\" (start 10 0) (end 20 5) (span 1 1) (layer \"F.Cu\") " + effects + ")))");
+    };
+    CHECK(near(area(table("${ROW}.${COL}", "${ROW}.${COL}")), area(table("1.1", "1.2"))));
+    CHECK(near(area(table("${ADDR} ${LAYER}", "${ADDR}")), area(table("A1 F.Cu", "B1"))));
+
+    const auto barcode = [&](const std::string& text) {
+        return board("(title_block (rev \"B2\"))\n(barcode (at 1 1) (layer \"F.Cu\") (size 10.1 5) (text \"" + text +
+                     "\") (text_height 1) (type code128) (hide no) (knockout no))");
+    };
+    CHECK(near(area(barcode("REV ${REVISION}")), area(barcode("REV B2"))));
+    CHECK(!near(area(barcode("REV ${REVISION}")), area(board("(barcode (at 1 1) (layer \"F.Cu\") (size 10.1 5) (text \"REV ${REVISION}\")"
+                                                            " (text_height 1) (type code128) (hide no) (knockout no))"))));
+
+    const auto dimension = [&](const std::string& prefix) {
+        return board("(dimension (type aligned) (layer \"F.Cu\") (pts (xy 0 0) (xy 10 0)) (height 2)"
+                     " (format (prefix \"" + prefix + "\") (units 2) (units_format 0) (precision 2))"
+                     " (style (thickness 0.1) (arrow_length 1) (text_position_mode 0))"
+                     " (gr_text \"\" (at 5 2) (layer \"F.Cu\") " + effects + "))");
+    };
+    CHECK(near(area(dimension("${LAYER} ")), area(dimension("F.Cu "))));
 }
 
 #endif

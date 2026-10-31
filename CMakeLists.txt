@@ -72,6 +72,22 @@ if(KICAD_RW_WITH_FONTS)
     endif()
 endif()
 
+# Unicode case mapping in rendered-text arithmetic.  Homebrew keeps its ICU
+# out of the default search paths.
+if(APPLE AND NOT ICU_ROOT AND NOT DEFINED ENV{ICU_ROOT})
+    foreach(prefix /opt/homebrew/opt/icu4c /usr/local/opt/icu4c)
+        if(EXISTS ${prefix}/include/unicode/ustring.h)
+            set(ICU_ROOT ${prefix})
+            break()
+        endif()
+    endforeach()
+endif()
+find_package(ICU REQUIRED COMPONENTS uc)
+
+# Repository information for rendered-text version-control functions.
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(libgit2 REQUIRED IMPORTED_TARGET libgit2>=1.5)
+
 # --- library ------------------------------------------------------------------
 
 add_library(kicad_rw
@@ -81,6 +97,9 @@ add_library(kicad_rw
     src/BoardReader.cpp
     src/BoardWriter.cpp
     src/Bounds.cpp
+    src/Calculator.cpp
+    src/Repository.cpp
+    src/ComponentClasses.cpp
     src/CustomRulesDiagnostics.cpp
     src/CustomRulesReader.cpp
     src/CustomRulesWriter.cpp
@@ -94,6 +113,7 @@ add_library(kicad_rw
     src/Stylesheet.cpp
     src/SvgGlyphs.cpp
     src/FootprintLibrary.cpp
+    src/FootprintTextVariables.cpp
     src/FootprintPadIterator.cpp
     src/LibraryTable.cpp
     src/Detail/Files.cpp
@@ -146,7 +166,7 @@ target_include_directories(kicad_rw
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
-target_link_libraries(kicad_rw PUBLIC nlohmann_json::nlohmann_json PRIVATE PNG::PNG)
+target_link_libraries(kicad_rw PUBLIC nlohmann_json::nlohmann_json PRIVATE PNG::PNG ICU::uc PkgConfig::libgit2)
 target_compile_definitions(kicad_rw PRIVATE KICAD_RW_VERSION="${PROJECT_VERSION}")
 if(KICAD_RW_WITH_JPEG)
     target_link_libraries(kicad_rw PRIVATE JPEG::JPEG)

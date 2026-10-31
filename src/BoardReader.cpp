@@ -2556,6 +2556,7 @@ namespace kicad::detail::pcb {
             m.boolean("dnp", v.dnp, /*legacy=*/false);
             m.boolean("exclude_from_bom", v.excludeFromBom, /*legacy=*/false);
             m.boolean("exclude_from_pos_files", v.excludeFromPositionFiles, /*legacy=*/false);
+            m.boolean("exclude_from_sim", v.excludeFromSimulation, /*legacy=*/true);
             m.on(
                 "field",
                 [&](const List& f, const std::string& at) {

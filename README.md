@@ -42,8 +42,10 @@ comment line is kept the same way, as a `kicad::Comment`.
 Requires CMake ≥ 3.25, a C++23 compiler with `<expected>`, nlohmann_json ≥ 3.11
 (found with `find_package`, or downloaded when `KICAD_RW_FETCH_JSON=ON`), libpng
 and libjpeg (used only to read image resolution when old schematics are
-upgraded), and FreeType, HarfBuzz and Fontconfig (used only by
-`Font::measureText`).
+upgraded), FreeType, HarfBuzz and Fontconfig (used only by
+`Font::measureText`), ICU's common library (Unicode case mapping in
+rendered-text arithmetic) and libgit2 ≥ 1.5 (repository information in rendered
+text, found with pkg-config).
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release

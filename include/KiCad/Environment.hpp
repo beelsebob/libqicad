@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -56,6 +57,9 @@ namespace kicad {
         std::map<std::filesystem::path, Result<std::shared_ptr<const Schematic>>> _schematics;
     };
 
+    /// A source of text variables: the value of a name, or none.
+    using TextResolver = std::function<std::optional<std::string>(const std::string& name)>;
+
     /// Where resources are looked up.
     struct Environment {
         /// Font files, or directories searched with their subdirectories,
@@ -67,6 +71,9 @@ namespace kicad {
         /// The prototype graphics of items whose drawing the file leaves out.
         Stylesheet stylesheet{};
 
+        /// Text-variable sources searched first, in order: each gives a
+        /// name's value, or none to pass it on.
+        std::vector<TextResolver> textResolvers{};
         /// Text-variable sources searched, in order, before a document's own:
         /// an item's values, an enclosing sheet's, built-in names, and so on.
         std::vector<StringMap> textVariables{};
@@ -81,6 +88,17 @@ namespace kicad {
         /// Where documents read on the way are kept; copies of an Environment
         /// share it.  Null reads every file afresh.
         std::shared_ptr<SchematicCache> schematicCache = std::make_shared<SchematicCache>();
+        /// The board whose text variables items show their text with when
+        /// measured, hit-tested or drawn (Board::expandTextVariables, with
+        /// the item's own and its footprint's values first); none shows text
+        /// as stored.  The board must outlive the environment's use.
+        const Board* board = nullptr;
+        /// The board file (`.kicad_pcb`), for its `FILENAME` and `FILEPATH`
+        /// text variables.
+        std::optional<std::filesystem::path> boardPath{};
+        /// The board variant text is shown for, by name; none (or a name a
+        /// footprint has no variant of) shows the footprint's own values.
+        std::optional<std::string> variant{};
         /// How many levels deep a text variable's value is itself expanded.
         int textVariableDepth = 6;
         /// Whether, after text variables, environment-variable references are
@@ -106,6 +124,10 @@ namespace kicad {
         // `projectPath` as its ReadOptions::projectName.
 
         [[nodiscard]] Result<Board> loadBoard(std::string_view path) const;
+        /// This environment for showing `shown`, read from `path`: its
+        /// `board`, and its `boardPath` resolvePath(path), as loadBoard
+        /// reads it.  `shown` must outlive the result's use.
+        [[nodiscard]] Environment forBoard(const Board& shown, std::string_view path) const;
         [[nodiscard]] Result<Schematic> loadSchematic(std::string_view path) const;
         [[nodiscard]] Result<Footprint> loadFootprint(std::string_view path) const;
         [[nodiscard]] Result<FootprintLibrary> loadFootprintLibrary(std::string_view path) const;
