@@ -923,7 +923,7 @@ namespace kicad {
         const Vector2d reach = extent.value_or(Vector2d{});
         const Angled turn = angle.value_or(Angled{});
         if (kind == GridKind::Cartesian) {
-            return Box2d{Point2d{-reach.x(), -reach.y()}, Point2d{reach.x(), reach.y()}}.transformed(geo::rotationMatrix(turn)).boundingBox();
+            return Box2d{Point2d{-reach.x(), -reach.y()}, Point2d{reach.x(), reach.y()}}.transformed(geo::placementRotationMatrix(turn)).boundingBox();
         }
         // The apex, both ends of the sweep, and each axis direction it crosses.
         const double radius = std::max(reach.x(), 0.0);
@@ -932,7 +932,7 @@ namespace kicad {
         Bounds bounds;
         bounds.add(Point2d{});
         const auto toward = [&](double degrees) {
-            bounds.add(geo::transformPoint(geo::rotationMatrix(Angled::degrees(degrees)), Point2d{radius, 0.0}));
+            bounds.add(geo::transformPoint(geo::placementRotationMatrix(Angled::degrees(degrees)), Point2d{radius, 0.0}));
         };
         toward(start);
         toward(start + sweep);
@@ -1253,7 +1253,7 @@ namespace kicad {
     }
 
     bool board::GridItem::_localHitTest(const Environment&, const Point3d& point) const {
-        const Point2d local = geo::transformPoint(geo::rotationMatrix(-angle.value_or(Angled{})), planar(point));
+        const Point2d local = geo::transformPoint(geo::placementRotationMatrix(-angle.value_or(Angled{})), planar(point));
         const Vector2d reach = extent.value_or(Vector2d{});
         if (kind == GridKind::Cartesian) {
             return std::abs(local.x()) <= reach.x() && std::abs(local.y()) <= reach.y();
@@ -1261,8 +1261,8 @@ namespace kicad {
         if (local.magnitude() > reach.x()) {
             return false;
         }
-        // Positive angles turn x toward y.
-        double degrees = std::atan2(local.y(), local.x()) * 180.0 / std::numbers::pi;
+        // Positive angles turn x away from y.
+        double degrees = std::atan2(-local.y(), local.x()) * 180.0 / std::numbers::pi;
         if (degrees < 0.0) {
             degrees += 360.0;
         }

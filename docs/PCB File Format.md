@@ -37,11 +37,14 @@ board coordinate system: X grows to the right and Y grows downward.  UUIDs are
 quoted canonical UUID strings.  They identify objects and are used by groups,
 constraints, net-chain terminals, linked zones, and other cross-references.
 
-Positive rotation follows the stored-coordinate rotation: for a point relative
-to its centre, the transformed coordinates are X times cosine minus Y times
-sine, and X times sine plus Y times cosine. Because Y grows downward, a
-positive angle is clockwise as seen on screen. This convention applies equally
-to `at` angles, footprint `transform` rotations, and arc sweeps.
+Ordinary positive rotation is counter-clockwise on screen.  For a point
+relative to its centre, the transformed coordinates are X times cosine plus Y
+times sine, and negative X times sine plus Y times cosine.  Thus positive 90°
+maps `(X,Y)` to `(Y,-X)`.  This convention applies to ordinary `at` angles,
+footprint `transform` rotations, text, dimensions, barcodes, tables, reference
+images, targets, grid items, and similar board placement/orientation fields.
+It does not define ellipse parametric angles or an explicitly stated shape
+traversal; see below and [KiCad File-Format Conventions](KiCad%20File-Format%20Conventions.md#coordinates-and-ordinary-rotation).
 
 `yes` and `no` are the normalized boolean symbols.  Readers should also accept
 the older presence-only form for legacy boolean fields when supporting older
@@ -120,11 +123,13 @@ using the major radius multiplied by cosine of the angle and the minor radius
 multiplied by sine of the angle; then rotate that point by `rotation_angle` and
 translate it by `center`.
 
-Angles use KiCad's stored coordinate convention, with X rightward and Y
-downward.  Therefore a positive angle advances clockwise as seen on the board
-canvas.  The arc runs from `start_angle` to `end_angle` in increasing parametric
-angle, wrapping through 360° when necessary.  A full ellipse is conventionally
-represented by 0° through 360°.
+These ellipse fields are an exception to ordinary board rotation.  They use the
+display-coordinate parametric construction stated above: a positive
+`rotation_angle` turns the local major axis clockwise on the board canvas, and
+increasing `start_angle` or `end_angle` advances clockwise.  The arc runs from
+`start_angle` to `end_angle` in increasing parametric angle, wrapping through
+360° when necessary.  A full ellipse is conventionally represented by 0°
+through 360°.
 
 `stroke` contains a `width` list with one decimal millimetre, a `type` list, and optionally a `color` list with integer red, green, blue values and decimal alpha. The exact line-type atoms are `solid`, `dash`, `dot`, `dash_dot`, `dash_dot_dot`, and `default`: they use underscores, never hyphens. `fill` is either a compatibility boolean (`yes` or `no`) or one of `hatch`, `reverse_hatch`, or `cross_hatch`. A current writer uses `yes` for solid and `no` for no fill.
 
@@ -1492,7 +1497,8 @@ form.  They let an implementation reproduce the visible placement and
 selection geometry of these otherwise unusual item kinds.
 
 - A barcode's `(at X Y ANGLE)` is the centre of its requested `(size WIDTH
-  HEIGHT)` symbol rectangle before the specified screen-clockwise rotation.
+  HEIGHT)` symbol rectangle before the specified screen-counter-clockwise
+  rotation.
   `(hide yes)` hides only the human-readable text; it does not hide the encoded
   symbol.  When visible, that text uses the ordinary KiCad stroke-text default:
   both nominal dimensions equal `text_height` and its nominal pen width is
@@ -1517,7 +1523,7 @@ selection geometry of these otherwise unusual item kinds.
 - A Cartesian grid item's `at` is the centre/origin of its rotated rectangle:
   its local bounds are `[-extent.x,+extent.x] × [-extent.y,+extent.y]`.
   `(angle A)` rotates that local geometry by the normal KiCad positive
-  screen-clockwise angle about `at`.  Its visible grid dots, crosses, or lines
+  screen-counter-clockwise angle about `at`.  Its visible grid dots, crosses, or lines
   are generated at the stated spacing inside that region.  A polar grid item's
   `at` is the apex/centre of its radial sector; `extent` supplies maximum radius
   and angular sweep, while `spacing` supplies radial and angular pitch.  Its
@@ -2111,10 +2117,11 @@ For a board whose declared version is through `20210925`, a graphic or
 footprint arc has the legacy layout `(start CX CY) (end SX SY) (angle A)`.
 `start` is the centre C, `end` is the start point S, and A is the signed sweep
 in degrees. Convert it to the current representation by keeping S as the
-current start point, rotating S around C by positive A divided by two to obtain
-the current midpoint, and rotating S around C by positive A to obtain the
-current end point. Positive is clockwise on screen; retain the sign and do not
-take an absolute value of A.
+current start point, rotating S around C by the legacy clockwise sweep A
+divided by two to obtain the current midpoint, and rotating S around C by the
+legacy clockwise sweep A to obtain the current end point. This historical
+`angle` is a sweep parameter, not an ordinary placement rotation: positive A
+is clockwise on screen. Retain its sign and do not take an absolute value of A.
 
 Before `20260616`, the footprint placement is `(at TX TY [R])` and normally has
 unit scale. Its common child geometry and pads are footprint-relative: retain

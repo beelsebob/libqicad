@@ -25,8 +25,8 @@ namespace kicad::detail::pcb {
     }
 
     /// Rotate `p` about `centre` by `angle` with the format's convention:
-    /// x' = x cos a - y sin a, y' = x sin a + y cos a on the stored coordinates,
-    /// so with Y growing downward a positive angle is clockwise on screen.
+    /// x' = x cos a + y sin a, y' = -x sin a + y cos a on the stored coordinates,
+    /// so with Y growing downward a positive angle is anticlockwise on screen.
     /// Results are rounded to 1e-6 mm to drop floating-point noise.
     inline Point2d rotate(const Point2d& p, const Point2d& centre, const Angled& angle) {
         const double cos = angle.cos();
@@ -37,7 +37,7 @@ namespace kicad::detail::pcb {
             const double r = std::round(v * 1e6) / 1e6;
             return r == 0.0 ? 0.0 : r;
         };
-        return Point2d{snap(centre.x() + dx * cos - dy * sin), snap(centre.y() + dx * sin + dy * cos)};
+        return Point2d{snap(centre.x() + dx * cos + dy * sin), snap(centre.y() - dx * sin + dy * cos)};
     }
 
     /// State shared while binding one board.

@@ -42,8 +42,9 @@ structurally valid group outside its historical range and must treat either
 
 All coordinates, sizes, widths, clearances, offsets, and distances are decimal
 millimetres.  Angles are decimal degrees.  Local footprint X increases right
-and local Y increases down.  A positive rotation is clockwise when viewed on
-screen.  UUIDs are canonical UUID strings and identify local objects for
+and local Y increases down.  An ordinary positive rotation is
+counter-clockwise when viewed on screen: positive 90° maps a local `(x,y)` to
+`(y,-x)`.  UUIDs are canonical UUID strings and identify local objects for
 groups and other references.
 
 ## Lexical form
@@ -125,8 +126,8 @@ coordinates:
 All three child lists are written by that format. `SX` and `SY` must be finite
 and greater than zero. Before `20260616`, a board footprint uses `at`; its
 translation and rotation correspond to `translate` and `rotate` with unit
-scale. The transform rotation follows the same clockwise-on-screen convention
-as an `at` angle. Readers accept both placement forms for recovery, but must
+scale. The transform rotation follows the same counter-clockwise-on-screen
+convention as an `at` angle. Readers accept both placement forms for recovery, but must
 use the declared version to choose the child-coordinate interpretation and any
 legacy conversion. A `transform` with a non-unit scale cannot be represented
 by an old `at` form. A strict conversion to a pre-`20260616` file must therefore
@@ -272,10 +273,11 @@ Footprint graphics use `fp_line`, `fp_rect`, `fp_circle`, `fp_arc`, `fp_poly`,
 | Ellipse | centre, major radius, minor radius, and rotation-angle members |
 | Elliptical arc | ellipse members plus start and end angle members |
 
-The ellipse and elliptical-arc angle convention is the same as the board
-convention: the two radii are semi-axis lengths; start and end are parametric
-degrees in the rotated ellipse's local frame, measured from its positive major
-axis; and positive angles run clockwise on the Y-down canvas.  See [PCB File
+The ellipse and elliptical-arc angle convention is the board's *ellipse*
+exception, rather than its ordinary placement-angle convention: the two radii
+are semi-axis lengths; start and end are parametric degrees in the rotated
+ellipse's local frame, measured from its positive major axis; and positive
+angles run clockwise on the Y-down canvas.  See [PCB File
 Format — Points, graphics, stroke, and fill](PCB%20File%20Format.md#points-graphics-stroke-and-fill) for the complete endpoint
 construction and sweep rule.
 

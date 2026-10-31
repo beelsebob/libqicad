@@ -11,7 +11,14 @@ and text markup is defined in [KiCad File-Format Conventions](KiCad%20File-Forma
 
 The current file version is `20261015`. A file is a UTF-8 S-expression. In the layouts below, upper-case words are values, square brackets are optional, and an ellipsis means repetition. These layouts are grammar, not program source.
 
-Coordinates, sizes, line widths, and text sizes are decimal millimetres. Angles are decimal degrees. X grows right and Y grows down. Positive angles are clockwise on screen: rotating stored point `(x,y)` by positive `a` uses `x cos(a) - y sin(a), x sin(a) + y cos(a)`.
+Coordinates, sizes, line widths, and text sizes are decimal millimetres.
+Angles are decimal degrees. X grows right and Y grows down. Ordinary positive
+angles are counter-clockwise on screen: rotating stored point `(x,y)` by
+positive `a` uses `x cos(a) + y sin(a), -x sin(a) + y cos(a)`. Thus positive
+90° maps `(x,y)` to `(y,-x)`. This applies to placed-symbol rotation, labels,
+text, fields, sheet pins, and other schematic `at` angles. Cached library
+symbols use their symbol-library coordinate frame as specified by the symbol
+format.
 
 The root is `(kicad_sch (version INTEGER) (generator STRING) (generator_version STRING) MEMBER...)`. `generator` and `generator_version` identify the producer only. Root members may occur in any order, but a writer should put document metadata and `lib_symbols` before placed symbols.
 

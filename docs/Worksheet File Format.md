@@ -229,8 +229,9 @@ The text value is positional:
 
 The defaults are left horizontal justification, vertically centred text, zero
 rotation, no bounding constraint, no local size or width override, and
-incrlabel 1. A missing pos is (0 0 rbcorner). Positive rotation is clockwise
-on the displayed page.
+incrlabel 1. A missing pos is (0 0 rbcorner). The displayed page uses X
+rightward and Y downward, so positive rotation is counter-clockwise on screen:
+positive 90° maps `(x,y)` to `(y,-x)`.
 
 The font list is:
 

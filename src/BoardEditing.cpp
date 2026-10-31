@@ -68,7 +68,7 @@ namespace kicad {
             std::int64_t innerLayers = 0;
 
             Flip(const Axis& axis, std::int64_t innerLayers)
-            : axis(axis), matrix(axis.reflection()), axisDegrees(axis.angle().degrees()), innerLayers(innerLayers) {
+            : axis(axis), matrix(axis.reflection()), axisDegrees(-axis.angle().degrees()), innerLayers(innerLayers) {
                 oblique = axis.direction.x() != 0.0 && axis.direction.y() != 0.0;
             }
 
@@ -79,14 +79,14 @@ namespace kicad {
             /// a frame's contents by it reflects them on the board by this one,
             /// with the frame left where it is.
             [[nodiscard]] Flip inFrame(const geo::RigidTransform& frame) const {
-                const Vector2d direction = transformPoint(geo::rotationMatrix(-frame.angle), axis.direction);
+                const Vector2d direction = transformPoint(geo::placementRotationMatrix(-frame.angle), axis.direction);
                 return across(Axis{transformPoint(frame.inverseMatrix(), axis.point), direction});
             }
 
             /// As inFrame(), for a frame whose origin moves to its reflection
             /// (with its angle kept): the reflection of directions alone.
             [[nodiscard]] Flip directionsInFrame(const geo::RigidTransform& frame) const {
-                return across(Axis{Point2d{}, transformPoint(geo::rotationMatrix(-frame.angle), axis.direction)});
+                return across(Axis{Point2d{}, transformPoint(geo::placementRotationMatrix(-frame.angle), axis.direction)});
             }
 
             [[nodiscard]] Point2d point(const Point2d& p) const { return transformPoint(matrix, p); }
@@ -245,7 +245,7 @@ namespace kicad {
                         const Matrix3x3d placement = g.position().matrix();
                         const Point2d center = geo::transformPoint(placement, flip.point(shape.center));
                         const Vector2d radius = geo::transformPoint(placement, flip.point(shape.center + Vector2d{shape.radius, 0.0})) - center;
-                        g.setPosition(geo::RigidTransform(center, geo::Angled::degrees(std::atan2(radius.y(), radius.x()) * 180.0 / std::numbers::pi)));
+                        g.setPosition(geo::RigidTransform(center, geo::Angled::degrees(std::atan2(-radius.y(), radius.x()) * 180.0 / std::numbers::pi)));
                         shape.center = {};
                     } else if constexpr (std::is_same_v<T, geo::Arc2d> || std::is_same_v<T, geo::EllipseArc2d>) {
                         shape = flipped(shape, flip);

@@ -64,6 +64,15 @@ namespace kicad::geo {
         return affineMatrix(Matrix<2, 2, T>{{c, s}, {-s, c}});
     }
 
+    /// The two-dimensional transform that turns by a KiCad angle about the
+    /// origin: anticlockwise as KiCad displays it, where y grows downward, so
+    /// the x axis turns away from the y axis.  The files' ordinary rotations
+    /// (`at` angles and the like) turn this way.
+    template <std::floating_point T>
+    [[nodiscard]] Matrix<3, 3, T> placementRotationMatrix(const Angle<T>& angle) noexcept {
+        return rotationMatrix(-angle);
+    }
+
     /// The three-dimensional transform that rotates by `angle` about `axis`
     /// through the origin, anticlockwise when looking back along `axis` (the
     /// right-hand rule): about z, x turns toward y.  `axis` need not be of
@@ -134,6 +143,7 @@ namespace kicad {
     using geo::affineMatrix;
     using geo::reflectionMatrix;
     using geo::rotationMatrix;
+    using geo::placementRotationMatrix;
     using geo::scaleMatrix;
     using geo::transformDirection;
     using geo::transformPoint;

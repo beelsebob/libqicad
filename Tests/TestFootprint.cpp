@@ -458,13 +458,13 @@ TEST_CASE("footprint: cached fills map arc records too") {
     REQUIRE_OK(file);
     const auto zone = all_of<kicad::board::ZoneItem>(file->items()).at(0);
     const auto& arc = kicad::get<kicad::geo::Arc2d>(zone.filledPolygons.at(0).shape.loops.at(0).edges.at(0));
-    CHECK(((arc.startPoint() - kicad::Point2d{0, -1}).magnitude() < 1e-9));
-    CHECK(((arc.midPoint() - kicad::Point2d{1, 0}).magnitude() < 1e-9));
-    CHECK(((arc.endPoint() - kicad::Point2d{0, 1}).magnitude() < 1e-9));
+    CHECK(((arc.startPoint() - kicad::Point2d{0, 1}).magnitude() < 1e-9));
+    CHECK(((arc.midPoint() - kicad::Point2d{-1, 0}).magnitude() < 1e-9));
+    CHECK(((arc.endPoint() - kicad::Point2d{0, -1}).magnitude() < 1e-9));
     // Written in the footprint's own frame: a footprint file has no placement.
     const auto text = file->serialize(keepInstance);
     REQUIRE_OK(text);
-    CHECK(test::flat(*text).find("(arc (start 0 -1) (mid 1 0) (end 0 1))") != std::string::npos);
+    CHECK(test::flat(*text).find("(arc (start 0 1) (mid -1 0) (end 0 -1))") != std::string::npos);
 }
 
 TEST_CASE("footprint: typed 3D bodies are read and refused on output") {

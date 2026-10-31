@@ -252,8 +252,8 @@ TEST_CASE("Text::measure turns the text about its position") {
     text.placement.angle = kicad::Angled::degrees(90.0);
     const auto box = text.measure({fontDirectory}, false);
     REQUIRE_OK(box);
-    // The text's x axis turns toward y: it runs 2.6 mm down from the position, its top to the right.
-    CHECK(near(box->boundingBox(), {8.0, 20.0}, {10.0, 22.6}));
+    // The text's x axis turns away from y: it runs 2.6 mm up from the position, its top to the left.
+    CHECK(near(box->boundingBox(), {10.0, 17.4}, {12.0, 20.0}));
 }
 
 TEST_CASE("Text::measure mirrors the text across its local y axis") {
@@ -262,8 +262,8 @@ TEST_CASE("Text::measure mirrors the text across its local y axis") {
     text.placement.angle = kicad::Angled::degrees(90.0);
     const auto box = text.measure({fontDirectory}, false);
     REQUIRE_OK(box);
-    // Mirrored, the text runs along its negative x axis, which the turn points up the page.
-    CHECK(near(box->boundingBox(), {8.0, 17.4}, {10.0, 20.0}));
+    // Mirrored, the text runs along its negative x axis, which the turn points down the page.
+    CHECK(near(box->boundingBox(), {10.0, 20.0}, {12.0, 22.6}));
 }
 
 TEST_CASE("Text::polygons outlines each glyph as placed") {

@@ -34,14 +34,14 @@ namespace kicad::geo {
         /// The transform as a homogeneous matrix (see Transform.hpp).
         [[nodiscard]] Matrix3x3d matrix() const noexcept {
             const Matrix3x3d translate = translationMatrix(position);
-            const Matrix3x3d translateRotate = translate * rotationMatrix(angle);
+            const Matrix3x3d translateRotate = translate * placementRotationMatrix(angle);
             return translateRotate * scaleMatrix(scale);
         }
         
         /// The inverse of matrix().
         [[nodiscard]] Matrix3x3d inverseMatrix() const noexcept {
             const Matrix3x3d translate = translationMatrix(-position);
-            const Matrix3x3d translateRotate = rotationMatrix(-angle) * translate;
+            const Matrix3x3d translateRotate = placementRotationMatrix(-angle) * translate;
             return scaleMatrix(1.0 / scale) * translateRotate;
         }
         

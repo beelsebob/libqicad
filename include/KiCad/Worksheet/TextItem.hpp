@@ -18,7 +18,7 @@ namespace kicad::worksheet {
     /// document expands; they are kept as written.
     ///
     /// `placement` is `(pos X Y [ANCHOR])`, measured from the page corner
-    /// `anchor` names (see Coordinate), and `(rotate ANGLE)`, clockwise on the
+    /// `anchor` names (see Coordinate), and `(rotate ANGLE)`, anticlockwise on the
     /// displayed page, written when not zero.  An omitted position is (0 0
     /// rbcorner).
     ///

@@ -681,7 +681,7 @@ TEST_CASE("board: footprints are written with at placement in its frame") {
     CHECK(text->find("(at 10 20 90)") != std::string::npos);
     CHECK(text->find("(at 1 0 120)") != std::string::npos);  // text angles become absolute
     CHECK(text->find("(at 0 0 90)") != std::string::npos);
-    CHECK(test::flat(*text).find("(xy 10 21) (xy 9 21) (xy 9 20)") != std::string::npos);  // zone in board coordinates
+    CHECK(test::flat(*text).find("(xy 10 19) (xy 11 19) (xy 11 20)") != std::string::npos);  // zone in board coordinates
     CHECK(text->find("(version 20260616)") == std::string::npos);                          // the board version governs
     // Reading it back gives the same footprint (its own version aside).
     const auto reread = kicad::Board::parse(*text);
@@ -1037,7 +1037,7 @@ TEST_CASE("board: legacy text boxes stay in their frame") {
     REQUIRE(footprint.unresolvedFrame.has_value());
     CHECK(*footprint.unresolvedFrame == footprint.transform());
     CHECK_EQ(all_of<kicad::board::FootprintText>(footprint.footprint.items).at(0).position.angle, kicad::Angled::degrees(0.0));
-    CHECK((all_of<kicad::board::ReferencePointItem>(footprint.footprint.items).at(0).position().position == kicad::Point2d{0, -1}));  // full inverse transform
+    CHECK((all_of<kicad::board::ReferencePointItem>(footprint.footprint.items).at(0).position().position == kicad::Point2d{0, 1}));  // full inverse transform
     // Written with the same placement, the text box is unchanged and the
     // other children are mapped back.
     const auto out = b->serialize();
@@ -1074,8 +1074,8 @@ TEST_CASE("board: legacy zone outlines with arcs, and unknown outline records") 
     REQUIRE(zones.size() == 2U);
     // Every point of an arc record gets the full inverse transform...
     const auto& arc = kicad::get<kicad::geo::Arc2d>(zones[0].polygons[0].shape.loops.at(0).edges.at(0));
-    CHECK(((arc.startPoint() - kicad::Point2d{0, -1}).magnitude() < 1e-9));
-    CHECK(((arc.endPoint() - kicad::Point2d{2, 0}).magnitude() < 1e-9));
+    CHECK(((arc.startPoint() - kicad::Point2d{0, 1}).magnitude() < 1e-9));
+    CHECK(((arc.endPoint() - kicad::Point2d{-2, 0}).magnitude() < 1e-9));
     // ...and an unknown record is dropped, so it holds nothing in the legacy frame.
     CHECK(zones[1].polygons[0].shape.loops.at(0).edges.empty());
     CHECK(!footprint.unresolvedFrame.has_value());
@@ -1366,7 +1366,7 @@ TEST_CASE("board: legacy footprint zone hatch positions") {
     const auto zone = all_of<kicad::board::ZoneItem>(footprint.footprint.items).at(0);
     // Board coordinates: unlike the outline, not mapped into the footprint's frame...
     CHECK((zone.layerProperties.at(0).hatchPosition == kicad::Point2d{6, 5}));
-    CHECK(((kicad::get<kicad::geo::Line2d>(zone.polygons.at(0).shape.loops.at(0).edges.at(0)).start - kicad::Point2d{0, -1}).magnitude() < 1e-9));
+    CHECK(((kicad::get<kicad::geo::Line2d>(zone.polygons.at(0).shape.loops.at(0).edges.at(0)).start - kicad::Point2d{0, 1}).magnitude() < 1e-9));
     // ...nor out of it when written with that placement.
     const auto out = b->serialize();
     REQUIRE_OK(out);

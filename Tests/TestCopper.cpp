@@ -322,9 +322,9 @@ TEST_CASE("copper: pads on the layers they list, shaped by their padstack") {
     CHECK((*front)[0].child == 0u && (*front)[1].child == 1u);
     CHECK((*front)[0].net && (*front)[0].net->name == "GND");
     CHECK(!(*front)[1].net);
-    // A pad's angle is absolute: the pad at (3, 0) lands at (10, 13),
+    // A pad's angle is absolute: the pad at (3, 0) lands at (10, 7),
     // turned 90° by its own angle and not again by the footprint's.
-    CHECK(near((*front)[0].shape.boundingBox(), 9.5, 12.0, 10.5, 14.0));
+    CHECK(near((*front)[0].shape.boundingBox(), 9.5, 6.0, 10.5, 8.0));
     CHECK(linesAndArcs((*front)[1].shape));
 
     // The inner layer has the padstack's circle, and no outer-only pad.
@@ -667,7 +667,7 @@ TEST_CASE("copper: a footprint zone's cached fill is read from board coordinates
     // In the footprint's frame, turned back 90° about (5, 0).
     const auto& footprint = kicad::get<kicad::board::FootprintInstanceItem>(parsed->items().front());
     const auto& zone = kicad::get<kicad::board::ZoneItem>(footprint.footprint.items.front());
-    CHECK(near(zone.filledPolygons.front().shape.boundingBox(), 0, -1, 1, 0));
+    CHECK(near(zone.filledPolygons.front().shape.boundingBox(), -1, 0, 0, 1));
 }
 
 TEST_CASE("copper: zones are their cached fill") {

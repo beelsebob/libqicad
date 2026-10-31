@@ -123,9 +123,9 @@ TEST_CASE("transform: composition and transforming about a point") {
 
 TEST_CASE("transform: rigid transforms rotate by degrees and then move") {
     const RigidTransform placed{{10, 20}, Angled::degrees(90.0)};
-    CHECK(near(transformPoint(placed.matrix(), Vector2d(1, 0)), Vector2d(10, 21)));  // x turns toward y
+    CHECK(near(transformPoint(placed.matrix(), Vector2d(1, 0)), Vector2d(10, 19)));  // x turns away from y
     CHECK(near(transformPoint(placed.matrix(), Vector2d()), Vector2d(10, 20)));
-    CHECK(near(placed.matrix(), translationMatrix(Vector2d(10, 20)) * rotationMatrix(Angled::radians(pi / 2))));
+    CHECK(near(placed.matrix(), translationMatrix(Vector2d(10, 20)) * kicad::geo::placementRotationMatrix(Angled::radians(pi / 2))));
 
     // An angle left out is no rotation.
     const RigidTransform unrotated{{1, 2}};

@@ -109,6 +109,35 @@ version-gated line-ending policy. Paths, strings, embedded base64 chunks, and
 opaque extension data must not be normalized merely because a host platform
 uses different line endings.
 
+## Coordinates and ordinary rotation
+
+The S-expression drawing formats use one of two coordinate frames.  Board,
+footprint, schematic-sheet, and worksheet coordinates have X rightward and Y
+downward.  An ordinary positive rotation in that frame is counter-clockwise as
+seen on screen.  For a point relative to its rotation centre, it is:
+
+`x' = x cos(a) + y sin(a)`
+
+`y' = -x sin(a) + y cos(a)`
+
+Thus a positive 90° turn maps `(x, y)` to `(y, -x)`: screen-right becomes
+screen-up.  This is the convention for ordinary placement and text angles,
+including `at` and `rotate` fields, unless the owning format explicitly
+identifies a field as an exception.
+
+Symbol-library source coordinates instead have Y upward.  Their ordinary
+positive rotations use the usual mathematical formula and are likewise
+counter-clockwise in that Y-up plane.  When a library symbol is rendered in a
+schematic, this still produces the corresponding counter-clockwise visual
+turn.
+
+An angle that parameterizes a particular shape is not automatically an
+ordinary rotation.  In particular, PCB/footprint ellipse
+`rotation_angle`, `start_angle`, and `end_angle` have the separately documented
+clockwise parametric convention.  Shape traversal rules, such as an explicit
+rounded-rectangle outline order or dash starting point, are also independent
+of the ordinary-rotation rule.
+
 ## JSON profile
 
 Several settings and descriptor formats are JSON documents. Their common rules

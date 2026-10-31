@@ -15,7 +15,7 @@ The root expression is:
 
 The current writer version is `20261015`. `generator` and `generator_version` identify the producer; they do not alter semantics. A reader must reject a declared version newer than the highest version it implements, or retain the file as opaque source without claiming to understand it. The initial modern format version is `20200126`.
 
-All coordinates, text sizes, pin lengths, line widths, radii, margins, and offsets are decimal millimetres. The library coordinate system has X increasing rightward and Y increasing upward. Geometry is therefore not in the same Y orientation as a schematic sheet. Angles are decimal degrees unless a layout explicitly says tenths of a degree. Positive geometric angles follow the library coordinate system.
+All coordinates, text sizes, pin lengths, line widths, radii, margins, and offsets are decimal millimetres. The library coordinate system has X increasing rightward and Y increasing upward. Geometry is therefore not in the same Y orientation as a schematic sheet. Angles are decimal degrees unless a layout explicitly says tenths of a degree. Positive geometric angles are counter-clockwise in this Y-up coordinate system. A tenth-of-a-degree text angle has the same direction; only its numeric unit differs. This matches the counter-clockwise visual orientation of the resulting library-symbol text and pins on a schematic.
 
 The root may contain `generator`, historical `host`, `generator_version`, and `symbol` records. Historical host syntax is `(host eeschema [HOST-VERSION])`; the optional second value is producer metadata. A current writer emits `generator` and `generator_version`, then symbols. Symbol order matters for inheritance: write each parent before every symbol which extends it.
 

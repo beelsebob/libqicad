@@ -237,7 +237,7 @@ TEST_CASE("Footprint instances bound their contents moved by the transform") {
     instance.setTransform(kicad::geo::SimilarityTransform{{100.0, 50.0}, Angled::degrees(90.0)});
     const auto box = instance.boundingBox(kicad::Environment{.useSystemFonts = false});
     REQUIRE_OK(box);
-    CHECK(near(*box, 99.5, 52.0, 100.5, 54.0));
+    CHECK(near(*box, 99.5, 46.0, 100.5, 48.0));
 
     kicad::board::FootprintInstanceItem empty;
     empty.setTransform(kicad::geo::SimilarityTransform{{1.0, 2.0}});
@@ -276,9 +276,9 @@ TEST_CASE("Schematic boxes, sheets and connectivity") {
     kicad::schematic::TextBoxItem box;
     box.setPosition(RigidTransform{{10.0, 10.0}, Angled::degrees(90.0)});
     box.size = {4.0, 2.0};
-    CHECK(near(box.boundingBox(environment), 8.0, 10.0, 10.0, 14.0));
+    CHECK(near(box.boundingBox(environment), 10.0, 6.0, 12.0, 10.0));
     box.stroke = strokeOf(0.2);
-    CHECK(near(box.boundingBox(environment), 7.9, 9.9, 10.1, 14.1));
+    CHECK(near(box.boundingBox(environment), 9.9, 5.9, 12.1, 10.1));
 
     kicad::schematic::SheetItem sheet;
     sheet.setPosition(RigidTransform{{1.0, 1.0}});
@@ -562,7 +562,7 @@ TEST_CASE("Footprint instances are hit on their children") {
     kicad::board::FootprintInstanceItem instance;
     instance.footprint.items = {pad};
     instance.setTransform(kicad::geo::SimilarityTransform{{100.0, 50.0}, Angled::degrees(90.0)});
-    CHECK(instance.hitTest(environment, {100.0, 53.0, 1.0}));
+    CHECK(instance.hitTest(environment, {100.0, 47.0, 1.0}));
     CHECK(!instance.hitTest(environment, {100.0, 50.0, 1.0}));
 }
 
@@ -591,7 +591,7 @@ TEST_CASE("Turned images and text boxes are hit in their turned box") {
     kicad::schematic::TextBoxItem textBox;
     textBox.setPosition(RigidTransform{{0.0, 0.0}, Angled::degrees(45.0)});
     textBox.size = {4.0, 1.0};
-    CHECK(textBox.hitTest(environment, {2.0, 2.0, 1.0}));
+    CHECK(textBox.hitTest(environment, {2.2, -1.8, 1.0}));
     CHECK(!textBox.hitTest(environment, {2.0, 0.0, 1.0}));
 
     kicad::board::TextBoxItem boardBox;
@@ -623,19 +623,19 @@ TEST_CASE("Areas are hit inside, and other items in their bounding box") {
     sheet.size = {2.0, 2.0};
     const auto turned = sheet.boundingBox(environment);
     REQUIRE_OK(turned);
-    CHECK(turned->contains({1.4, 0.0}));
-    CHECK(sheet.hitTest(environment, {0.0, 1.4, 1.0}));
-    CHECK(!sheet.hitTest(environment, {1.4, 0.0, 1.0}));
+    CHECK(turned->contains({0.0, 1.4}));
+    CHECK(sheet.hitTest(environment, {1.4, 0.0, 1.0}));
+    CHECK(!sheet.hitTest(environment, {0.0, 1.4, 1.0}));
 
     kicad::schematic::TableItem table;
     kicad::schematic::TableCell cell;
     cell.setPosition(RigidTransform{{0.0, 0.0}, Angled::degrees(45.0)});
     cell.size = {2.0, 2.0};
     table.cells = {cell};
-    CHECK(cell.hitTest(environment, {0.0, 1.4, 1.0}));
-    CHECK(!cell.hitTest(environment, {1.4, 0.0, 1.0}));
-    CHECK(table.hitTest(environment, {0.0, 1.4, 1.0}));
-    CHECK(!table.hitTest(environment, {1.4, 0.0, 1.0}));
+    CHECK(cell.hitTest(environment, {1.4, 0.0, 1.0}));
+    CHECK(!cell.hitTest(environment, {0.0, 1.4, 1.0}));
+    CHECK(table.hitTest(environment, {1.4, 0.0, 1.0}));
+    CHECK(!table.hitTest(environment, {0.0, 1.4, 1.0}));
 
     // Through the base class.
     const kicad::Item& item = via;
@@ -697,7 +697,7 @@ TEST_CASE("bounds: barcodes and grid items") {
     CHECK(grid.hitTest(environment, {5, 7.5, 1.0}));
     CHECK(!grid.hitTest(environment, {7.5, 5, 1.0}));
 
-    // A quarter sector from angle zero, turned so it sweeps from +y to -x.
+    // A quarter sector from angle zero, turned so it sweeps from -y to -x.
     kicad::board::GridItem polar;
     polar.kind = kicad::board::GridKind::Polar;
     polar.setPosition(RigidTransform{{0, 0}});
@@ -705,9 +705,9 @@ TEST_CASE("bounds: barcodes and grid items") {
     polar.angle = kicad::Angled::degrees(90);
     box = polar.boundingBox(environment);
     REQUIRE_OK(box);
-    CHECK(near(box, -2, 0, 0, 2));
-    CHECK(polar.hitTest(environment, {-1, 1, 1.0}));
-    CHECK(!polar.hitTest(environment, {1, 1, 1.0}));
+    CHECK(near(box, -2, -2, 0, 0));
+    CHECK(polar.hitTest(environment, {-1, -1, 1.0}));
+    CHECK(!polar.hitTest(environment, {1, -1, 1.0}));
     CHECK(!polar.hitTest(environment, {-2, 2, 1.0}));
 }
 

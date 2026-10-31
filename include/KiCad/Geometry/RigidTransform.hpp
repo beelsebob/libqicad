@@ -15,7 +15,8 @@ namespace kicad::geo {
     /// to `position`.  The angle is held in the unit the file stores it in
     /// (degrees, or tenths of a degree for symbol-library text); a file that
     /// leaves it out gives zero degrees.  A positive angle turns the x axis
-    /// toward the y axis, which is clockwise on screen since y grows downward.
+    /// away from the y axis, which is anticlockwise on screen since y grows
+    /// downward (see placementRotationMatrix()).
     struct RigidTransform {
         RigidTransform()
         : position()
@@ -38,13 +39,13 @@ namespace kicad::geo {
         /// The transform as a homogeneous matrix (see Transform.hpp).
         [[nodiscard]] Matrix3x3d matrix() const noexcept {
             const Matrix3x3d move = translationMatrix(position);
-            return move * rotationMatrix(angle);
+            return move * placementRotationMatrix(angle);
         }
         
         /// The inverse of matrix(): the move back, then the turn back.
         [[nodiscard]] Matrix3x3d inverseMatrix() const noexcept {
             const Matrix3x3d move = translationMatrix(-position);
-            return rotationMatrix(-angle) * move;
+            return placementRotationMatrix(-angle) * move;
         }
         
         friend bool operator==(const RigidTransform&, const RigidTransform&) = default;

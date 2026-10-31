@@ -373,7 +373,7 @@ namespace kicad::detail::pcb {
                     // Placed at its centre and turned toward its end, so that
                     // the end is where its outline starts, on the local x axis.
                     const Vector2d toEnd = *end - *center;
-                    g.setPosition(geo::RigidTransform(*center, geo::Angled::degrees(std::atan2(toEnd.y(), toEnd.x()) * 180.0 / std::numbers::pi)));
+                    g.setPosition(geo::RigidTransform(*center, geo::Angled::degrees(std::atan2(-toEnd.y(), toEnd.x()) * 180.0 / std::numbers::pi)));
                     g.shape = geo::Circle2d{{}, toEnd.magnitude()};
                 }
                     break;
@@ -3071,7 +3071,9 @@ namespace kicad::detail::pcb {
             if (!centre || !start || !sweep) {
                 return;
             }
-            const Angled sweepAngle = Angled::degrees(*sweep);
+            // The sweep is not an ordinary rotation: positive runs clockwise on
+            // screen, the opposite way to rotate().
+            const Angled sweepAngle = Angled::degrees(-*sweep);
             const Point2d mid = rotate(*start, *centre, sweepAngle / 2.0);
             const Point2d end = rotate(*start, *centre, sweepAngle);
             const auto startPosition = arc.args[*si].position();
