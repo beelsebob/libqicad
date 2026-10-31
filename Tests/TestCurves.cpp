@@ -1,8 +1,10 @@
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "KiCad/Geometry/Arc.hpp"
@@ -66,62 +68,71 @@ namespace {
     }
 
     // The area of the points within `h` of the polyline through `points`,
-    // counted on a grid of spacing `step` over `box`.
+    // summed over columns of spacing `step` across `box`.
     double reachArea(const std::vector<Vector2d>& points, double h, const Box2d& box, double step) {
-        // Each segment is listed in every cell, h / 2 wide, that its box
-        // grown by h touches, with a cell to spare each way, so each point
-        // need only be tried against the segments listed in its cell.
-        const Vector2d origin = box.min() - Vector2d{h, h};
-        const double cell = h / 2;
-        const auto index = [&](double v, double from) {
-            return static_cast<long>(std::floor((v - from) / cell));
-        };
-        const long columns = index(box.max().x() + h, origin.x()) + 1;
-        const long rows = index(box.max().y() + h, origin.y()) + 1;
-        const auto clampedIndex = [&](double v, double from, long count) {
-            return std::clamp(index(v, from), 0L, count - 1);
-        };
-        std::vector<std::vector<std::size_t>> cells(static_cast<std::size_t>(columns * rows));
+        // Each segment's reach is a capsule, which is convex, so it meets
+        // each column in one span.  The spans of every segment in a column
+        // are joined, and their length summed.
+        const double left = box.min().x() - h;
+        const long columns = static_cast<long>(std::ceil((box.max().x() + h - left) / step));
+        std::vector<std::vector<std::pair<double, double>>> spans(static_cast<std::size_t>(columns));
         for (std::size_t i = 0; i + 1 < points.size(); ++i) {
             const Vector2d& a = points[i];
             const Vector2d& b = points[i + 1];
-            const long x0 = std::max(index(std::min(a.x(), b.x()) - h, origin.x()) - 1, 0L);
-            const long x1 = std::min(index(std::max(a.x(), b.x()) + h, origin.x()) + 1, columns - 1);
-            const long y0 = std::max(index(std::min(a.y(), b.y()) - h, origin.y()) - 1, 0L);
-            const long y1 = std::min(index(std::max(a.y(), b.y()) + h, origin.y()) + 1, rows - 1);
-            for (long cx = x0; cx <= x1; ++cx) {
-                for (long cy = y0; cy <= y1; ++cy) {
-                    cells[static_cast<std::size_t>(cx * rows + cy)].push_back(i);
-                }
-            }
-        }
-
-        const auto reaches = [&](std::size_t i, const Vector2d& p) {
-            const Vector2d d = points[i + 1] - points[i];
-            const double t = std::clamp((p - points[i]).dot(d) / d.dot(d), 0.0, 1.0);
-            return (points[i] + d * t - p).magnitude() <= h;
-        };
-        long inside = 0;
-        // The segment that reached the last point likely reaches the next.
-        std::size_t last = 0;
-        for (double x = box.min().x() - h; x <= box.max().x() + h; x += step) {
-            for (double y = box.min().y() - h; y <= box.max().y() + h; y += step) {
-                const Vector2d p{x, y};
-                if (points.size() > 1 && reaches(last, p)) {
-                    ++inside;
-                    continue;
-                }
-                const auto& candidates = cells[static_cast<std::size_t>(clampedIndex(x, origin.x(), columns) * rows + clampedIndex(y, origin.y(), rows))];
-                for (const std::size_t i : candidates) {
-                    if (reaches(i, p)) {
-                        ++inside;
-                        last = i;
-                        break;
+            const Vector2d d = b - a;
+            const double length = d.magnitude();
+            const Vector2d n = length > 0 ? Vector2d{-d.y(), d.x()} * (h / length) : Vector2d{0, 0};
+            // The band swept by the segment, a convex quadrilateral.
+            const Vector2d corners[] = {a + n, b + n, b - n, a - n};
+            const long c0 = std::max(static_cast<long>(std::ceil((std::min(a.x(), b.x()) - h - left) / step - 0.5)), 0L);
+            const long c1 = std::min(static_cast<long>(std::floor((std::max(a.x(), b.x()) + h - left) / step - 0.5)), columns - 1);
+            for (long c = c0; c <= c1; ++c) {
+                const double x = left + (static_cast<double>(c) + 0.5) * step;
+                double low = std::numeric_limits<double>::max();
+                double high = -low;
+                for (const Vector2d& end : {a, b}) {
+                    const double dx = x - end.x();
+                    if (std::abs(dx) <= h) {
+                        const double dy = std::sqrt(h * h - dx * dx);
+                        low = std::min(low, end.y() - dy);
+                        high = std::max(high, end.y() + dy);
                     }
                 }
+                for (int k = 0; k < 4; ++k) {
+                    const Vector2d& p = corners[k];
+                    const Vector2d& q = corners[(k + 1) % 4];
+                    if ((p.x() <= x && x <= q.x()) || (q.x() <= x && x <= p.x())) {
+                        // An edge along the column meets it at both ends.
+                        const double y0 = p.x() == q.x() ? p.y() : p.y() + (q.y() - p.y()) * (x - p.x()) / (q.x() - p.x());
+                        const double y1 = p.x() == q.x() ? q.y() : y0;
+                        low = std::min({low, y0, y1});
+                        high = std::max({high, y0, y1});
+                    }
+                }
+                if (low <= high) {
+                    spans[static_cast<std::size_t>(c)].emplace_back(low, high);
+                }
             }
         }
-        return static_cast<double>(inside) * step * step;
+        double total = 0;
+        for (auto& column : spans) {
+            if (column.empty()) {
+                continue;
+            }
+            std::sort(column.begin(), column.end());
+            auto [from, to] = column.front();
+            for (const auto& [low, high] : column) {
+                if (low > to) {
+                    total += to - from;
+                    from = low;
+                    to = high;
+                } else {
+                    to = std::max(to, high);
+                }
+            }
+            total += to - from;
+        }
+        return total * step;
     }
 
     // A curve from (1.28, 12.29) bulging out to x = 2.4965... and back to
