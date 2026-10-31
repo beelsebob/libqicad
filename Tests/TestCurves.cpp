@@ -2,6 +2,7 @@
 #include <cmath>
 #include <numbers>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "KiCad/Geometry/Arc.hpp"
@@ -528,6 +529,40 @@ TEST_CASE("geometry: strokes trim where their sides fold") {
     for (const auto& loop : resolved.loops) {
         CHECK(loop.signedArea() > 0);
     }
+}
+
+TEST_CASE("geometry: strokes of Béziers bending tighter than the pen") {
+    // Each bends tighter than half the pen's width somewhere, so that one
+    // side's offset folds, or stops and turns back.  The stroke is one
+    // closed loop, the region within half the width of the curve.
+    struct Case {
+        const char* what;
+        Bezier2d curve;
+    };
+    const Case cases[] = {
+        {"a hook closing at the start, as the default font closes a brace", {{0, 0}, {1.5, 0}, {0, 10.75}, {0, 16}}},
+        {"the same hook at the end", {{0, 16}, {0, 10.75}, {1.5, 0}, {0, 0}}},
+        {"a fold reaching right up to the end", {{0, 0}, {0, -1.5}, {-1.5, -2}, {-2, -2}}},
+        {"a tight turn partway along", {{0, 0}, {4, 0}, {4, 0.5}, {0, 0.5}}},
+        {"a hook bending back on a long leg, as in the default font's R", {{7, 7.5}, {7, 10}, {2.33, 2.5}, {0, 0}}},
+        {"a curve whose last control point is its end", {{0, 0}, {4, 4}, {8, 0}, {8, 0}}},
+        {"a line drawn there, back and on again, as the default font draws a dot", {{0, 0}, {0, 1}, {0, 0}, {0, 1}}},
+    };
+    for (const auto& [what, curve] : cases) {
+        const BRep2d stroke = curve.strokeBrep(2);
+        std::vector<Vector2d> along;
+        for (int i = 0; i <= 2000; ++i) {
+            along.push_back(curve.pointAt(i / 2000.0));
+        }
+        const double expected = reachArea(along, 1, curve.boundingBox(), 0.01);
+        if (!stroke.closed(1e-9) || stroke.loops.size() != 1 || std::abs(stroke.signedArea() - expected) > 0.001 * expected) {
+            test::fail(__FILE__, __LINE__, std::string("the stroke of ") + what + " is not one closed loop round the points within reach");
+        }
+        // It can be joined with other shapes.
+        CHECK(near(stroke.united(stroke).signedArea(), stroke.signedArea()));
+    }
+    // The line drawn back and forth is exactly the capsule round it.
+    CHECK(near(cases[6].curve.strokeBrep(2).signedArea(), 2 + pi));
 }
 
 TEST_CASE("geometry: boundary representation intersections and differences") {

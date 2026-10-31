@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <concepts>
 #include <cstddef>
@@ -374,12 +375,15 @@ namespace kicad::geo {
         /// The region within `thickness / 2` of `edge`: the shape a pen of
         /// that width draws along it, with round ends.  Its loops turn from
         /// the x axis toward the y axis, holes the other way.  Lines and
-        /// circular arcs give exact outlines of lines and arcs.  Elliptical
-        /// arcs and Béziers have offsets no edge here can follow exactly, so
-        /// their sides are Béziers close to the true offset.  Where the edge
-        /// bends tighter than `thickness / 2` the offset folds over itself,
-        /// and simplified() trims the folds away.  A
-        /// thickness of zero or less gives an empty shape.
+        /// circular arcs give exact outlines of lines and arcs, as does a
+        /// Bézier whose points all lie along a line, the capsule round the
+        /// stretch of it the curve covers.  Elliptical arcs and other Béziers
+        /// have offsets no edge here can follow exactly, so their sides are
+        /// Béziers close to the true offset, more of them where it turns
+        /// sharply.  Where the edge bends tighter than `thickness / 2` the
+        /// offset folds over itself, and the outline leaves the fold to its
+        /// inside and trims what's left of it.  A thickness of zero or less
+        /// gives an empty shape.
         [[nodiscard]] static BRep stroke(const Edge& edge, T thickness) {
             const T h = thickness / 2;
             if (!(h > T{})) {
@@ -403,6 +407,9 @@ namespace kicad::geo {
                         }
                         return strokeOpenCurve(jet, pieces, h).simplified();
                     } else {
+                        if (const auto line = straightened(e)) {
+                            return strokeLine(*line, h);
+                        }
                         return strokeOpenCurve([&](T t) { return bezierJet(e, t); }, 16, h).simplified();
                     }
                 },
@@ -539,12 +546,13 @@ namespace kicad::geo {
             return stitch(std::move(kept), tolerance);
         }
 
-        // A curve's point and its first and second derivatives at a
+        // A curve's point and its first, second and third derivatives at a
         // parameter.
         struct Jet {
             Vector<2, T> point;
             Vector<2, T> first;
             Vector<2, T> second;
+            Vector<2, T> third;
         };
 
         [[nodiscard]] static Jet ellipseJet(const EllipseArc<T>& arc, T s) noexcept {
@@ -554,13 +562,30 @@ namespace kicad::geo {
             const Vector<2, T> v = axisV(arc);
             const T c = std::cos(angle);
             const T n = std::sin(angle);
-            return {arc.center + u * c + v * n, (v * c - u * n) * w, (u * c + v * n) * (-w * w)};
+            const Vector<2, T> first = (v * c - u * n) * w;
+            return {arc.center + u * c + v * n, first, (u * c + v * n) * (-w * w), first * (-w * w)};
         }
 
         [[nodiscard]] static Jet bezierJet(const Bezier<2, T>& curve, T t) noexcept {
             const Vector<2, T> second =
                 ((curve.control2 - curve.control1 * T{2} + curve.start) * (1 - t) + (curve.end - curve.control2 * T{2} + curve.control1) * t) * T{6};
-            return {curve.pointAt(t), derivativeAt(curve, t), second};
+            const Vector<2, T> third = (curve.end - curve.control2 * T{3} + curve.control1 * T{3} - curve.start) * T{6};
+            return {curve.pointAt(t), derivativeAt(curve, t), second, third};
+        }
+
+        // Which way the curve a jet describes is heading: along its first
+        // derivative, or where that vanishes, along the first that doesn't.
+        // Where the curve stops with its second derivative not vanishing,
+        // that's the way it sets off again, so a curve `arriving` at its end
+        // there is heading the other way.
+        [[nodiscard]] static Vector<2, T> heading(const Jet& j, bool arriving) noexcept {
+            if (j.first != Vector<2, T>{}) {
+                return j.first;
+            }
+            if (j.second != Vector<2, T>{}) {
+                return arriving ? j.second * T{-1} : j.second;
+            }
+            return j.third;
         }
 
         [[nodiscard]] static Vector<2, T> unit(const Vector<2, T>& v) noexcept {
@@ -585,6 +610,43 @@ namespace kicad::geo {
 
         [[nodiscard]] static BRep disk(const Vector<2, T>& center, T radius) {
             return {{Loop{{Arc<T>{center, radius, Angle<T>::degrees(T{}), Angle<T>::degrees(T{360})}}}}};
+        }
+
+        // The stretch of line a Bézier whose points all lie along one covers,
+        // if they do to within rounding: from as far as the curve goes one
+        // way along it to as far as it goes the other.  Such a curve can stop
+        // and turn back, which way its offsets turn there lost to rounding,
+        // as where the default font draws a dot back and forth.
+        [[nodiscard]] static std::optional<Line<2, T>> straightened(const Bezier<2, T>& curve) noexcept {
+            const std::array points{curve.start, curve.control1, curve.control2, curve.end};
+            // The line through the two points furthest apart.
+            Vector<2, T> from = curve.start;
+            Vector<2, T> along;
+            T longest{};
+            T scale{};
+            for (std::size_t i = 0; i < points.size(); ++i) {
+                scale = std::max({scale, std::abs(points[i].x()), std::abs(points[i].y())});
+                for (std::size_t j = i + 1; j < points.size(); ++j) {
+                    if (const T length = static_cast<T>((points[j] - points[i]).magnitude()); length > longest) {
+                        longest = length;
+                        from = points[i];
+                        along = (points[j] - points[i]) * (T{1} / length);
+                    }
+                }
+            }
+            if (!(longest > T{})) {
+                return Line<2, T>{from, from};
+            }
+            for (const auto& point : points) {
+                if (std::abs(cross(along, point - from)) > scale * 64 * std::numeric_limits<T>::epsilon()) {
+                    return std::nullopt;
+                }
+            }
+            const auto onto = [&](const Vector<2, T>& point) {
+                return Vector<2, T>{(point - from).dot(along), T{}};
+            };
+            const Box<2, T> reach = Bezier<2, T>{onto(curve.start), onto(curve.control1), onto(curve.control2), onto(curve.end)}.boundingBox();
+            return Line<2, T>{from + along * reach.start.x(), from + along * reach.end.x()};
         }
 
         // A capsule: the right side forward, round the end, the left side
@@ -675,47 +737,398 @@ namespace kicad::geo {
             return {{std::move(loop)}};
         }
 
-        // The curve `jet` describes over [0, 1], moved `h` to its left, as
-        // `pieces` Béziers matching the offset's points and directions at
-        // their ends.  Moving a point along the left normal by h scales the
-        // derivative by 1 - hκ, κ the curvature.
+        // The runs of parameters over which the curve `jet` describes over
+        // [0, 1] bends tighter than h toward its left, or toward its right
+        // when h is negative: where hκ > 1, κ the curvature, so that moving
+        // it h to its left folds it (see offsetCurve()).  They're found among
+        // `samples` steps and narrowed by bisection, and runs ending within
+        // `near` of an end of the curve are taken to reach it, those shorter
+        // than that dropped and those that close to each other joined, so
+        // that none leaves a sliver of the offset too short to follow.
         template <class F>
-        [[nodiscard]] static std::vector<Edge> offsetCurve(const F& jet, std::size_t pieces, T h) {
-            const auto at = [&](T s) {
+        [[nodiscard]] static std::vector<std::pair<T, T>> folds(const F& jet, std::size_t samples, T h, T near) {
+            // hκ > 1 is h (x' × x'') > |x'|³.  Where the curve stops, which
+            // way it bends is taken from beside it.
+            const auto folded = [&](T s) -> std::optional<bool> {
                 const Jet j = jet(s);
                 const T speed = static_cast<T>(j.first.magnitude());
-                const Vector<2, T> normal = leftOf(speed > T{} ? j.first : j.second);
-                const T scale = speed > T{} ? 1 - h * cross(j.first, j.second) / (speed * speed * speed) : T{};
-                return std::pair{j.point + normal * h, j.first * scale};
+                if (!(speed > T{})) {
+                    return std::nullopt;
+                }
+                return h * cross(j.first, j.second) > speed * speed * speed;
             };
+            std::vector<std::optional<bool>> state(samples + 1);
+            for (std::size_t i = 0; i <= samples; ++i) {
+                state[i] = folded(static_cast<T>(i) / static_cast<T>(samples));
+            }
+            for (std::size_t i = 1; i <= samples; ++i) {
+                state[i] = state[i] ? state[i] : state[i - 1];
+            }
+            for (std::size_t i = samples; i-- > 0;) {
+                state[i] = state[i] ? state[i] : state[i + 1];
+            }
+            std::vector<std::pair<T, T>> out;
+            T from{};
+            for (std::size_t i = 0; i < samples; ++i) {
+                const bool before = state[i].value_or(false);
+                if (before == state[i + 1].value_or(false)) {
+                    continue;
+                }
+                T lo = static_cast<T>(i) / static_cast<T>(samples);
+                T hi = static_cast<T>(i + 1) / static_cast<T>(samples);
+                for (T mid = (lo + hi) / 2; mid > lo && mid < hi; mid = (lo + hi) / 2) {
+                    (folded(mid).value_or(!before) == before ? lo : hi) = mid;
+                }
+                const T at = (lo + hi) / 2;
+                if (!before) {
+                    from = at;
+                } else {
+                    out.emplace_back(from, at);
+                }
+            }
+            if (state[samples].value_or(false)) {
+                out.emplace_back(from, T{1});
+            }
+            std::vector<std::pair<T, T>> kept;
+            for (auto [start, end] : out) {
+                start = start < near ? T{} : start;
+                end = end > 1 - near ? T{1} : end;
+                if (!kept.empty() && start - kept.back().second < near) {
+                    kept.back().second = end;
+                } else if (end - start >= near) {
+                    kept.emplace_back(start, end);
+                }
+            }
+            return kept;
+        }
+
+        // How near an end of the curve, or each other, folds and steps can be
+        // before they're taken as one (see folds()).
+        static constexpr T foldMargin = T{1} / T{1 << 20};
+
+        // The curve `jet` describes over [0, 1], moved `h` to its left, as
+        // Béziers matching the offset's points and directions at their ends
+        // (see the overload below), over the whole curve.
+        template <class F>
+        [[nodiscard]] static std::vector<Edge> offsetCurve(const F& jet, std::size_t pieces, T h) {
+            return offsetCurve(jet, pieces, h, folds(jet, 32 * pieces, h, foldMargin), T{}, T{1}, {});
+        }
+
+        // The curve `jet` describes, from `from` to `to`, moved `h` to its
+        // left, as Béziers matching the offset's points and directions at
+        // their ends: one for each of `pieces` steps over [0, 1], split again
+        // at `also` and where the curve starts and stops bending tighter
+        // than h, as `bends` gives those runs (see folds()).  Moving a point
+        // along the left normal by h scales the derivative by 1 - hκ, κ the
+        // curvature, so where hκ > 1 the offset runs backward, folding over
+        // itself between two cusps.  Its points there are inside the stroke,
+        // each nearer than h to the curve just beside the one it was moved
+        // from, but the cusps are tangent contacts, which crossings() cannot
+        // find to full precision.  So across each fold the offset gives way
+        // to the points midway between it and the centre of curvature, 1/κ
+        // along the normal.  These run backward too, but without cusps,
+        // setting off at a right angle from where the offset stops at each
+        // end of the fold.  An outline following the offset all the way
+        // winds round each point once for every point of the curve within h
+        // that's nearer it than the curve either side, and the other way
+        // once for every one that's further, coming to once for each run of
+        // the curve within h of it.  The further ones lie beyond the centres
+        // of curvature, so stopping short of the offset across a fold, though
+        // no nearer the curve than those centres, only drops turns the other
+        // way: the outline still winds round every point of the stroke, and
+        // nothing else.
+        template <class F>
+        [[nodiscard]] static std::vector<Edge> offsetCurve(const F& jet, std::size_t pieces, T h, const std::vector<std::pair<T, T>>& bends, T from,
+                                                           T to, const std::vector<T>& also) {
+            // The offset's point and derivative at s, or within a fold the
+            // midway point's, which is held to the offset at the fold's ends
+            // where they're taken to reach an end of the curve.
+            const auto at = [&](T s, bool folded) {
+                const Jet j = jet(s);
+                const T speed = static_cast<T>(j.first.magnitude());
+                const Vector<2, T> normal = leftOf(heading(j, s == T{1}));
+                if (!(speed > T{})) {
+                    return std::pair{j.point + normal * h, Vector<2, T>{}};
+                }
+                const T cubed = speed * speed * speed;
+                const T bend = cross(j.first, j.second);
+                if (!folded) {
+                    return std::pair{j.point + normal * h, j.first * (1 - h * bend / cubed)};
+                }
+                // The radius of curvature |x'|³ / (x' × x''), and how fast it
+                // changes.
+                const T radius = cubed / bend;
+                const T change = (3 * speed * j.first.dot(j.second) * bend - cubed * cross(j.first, j.third)) / (bend * bend);
+                const T d = (h + radius) / 2;
+                const T held = h > T{} ? std::min(d, h) : std::max(d, h);
+                return std::pair{j.point + normal * held, j.first * (1 - d * bend / cubed) + normal * (change / 2)};
+            };
+            // Pieces end at the ends and where folds start and stop, then at
+            // `also` and the steps, each but those too near one before.
+            std::vector<T> cuts{from, to};
+            for (const auto& [start, end] : bends) {
+                cuts.push_back(start);
+                cuts.push_back(end);
+            }
+            const auto cut = [&](T s) {
+                if (s - from >= foldMargin && to - s >= foldMargin && std::ranges::none_of(cuts, [&](T c) { return std::abs(s - c) < foldMargin; })) {
+                    cuts.push_back(s);
+                }
+            };
+            for (const T s : also) {
+                cut(s);
+            }
+            for (std::size_t i = 1; i < pieces; ++i) {
+                cut(static_cast<T>(i) / static_cast<T>(pieces));
+            }
+            std::ranges::sort(cuts);
+            cuts.erase(std::ranges::unique(cuts).begin(), cuts.end());
+            // Each piece is halved until it passes within `close` of what it
+            // follows at its quarters, as far as a 4096th of the curve, so
+            // that where the offset turns sharply, round the outside of a
+            // tight bend, it's followed as closely as elsewhere.
+            const T close = std::abs(h) / 4096;
+            const T shortest = T{1} / 4096;
             std::vector<Edge> out;
-            const T step = T{1} / static_cast<T>(pieces);
-            auto [p0, d0] = at(T{});
-            for (std::size_t i = 1; i <= pieces; ++i) {
-                const auto [p1, d1] = at(i == pieces ? T{1} : static_cast<T>(i) * step);
-                out.emplace_back(Bezier<2, T>{p0, p0 + d0 * (step / 3), p1 - d1 * (step / 3), p1});
-                p0 = p1;
-                d0 = d1;
+            Vector<2, T> p0;
+            for (std::size_t i = 0; i + 1 < cuts.size(); ++i) {
+                const T mid = (cuts[i] + cuts[i + 1]) / 2;
+                const bool folded = std::ranges::any_of(bends, [&](const auto& b) { return b.first < mid && mid < b.second; });
+                // Each piece starts where the one before it ends, as do the
+                // offset and its midway points where a fold starts.
+                if (i == 0) {
+                    p0 = at(cuts[i], folded).first;
+                }
+                // The parts still to follow, the next one last.
+                std::vector<std::pair<T, T>> parts{{cuts[i], cuts[i + 1]}};
+                while (!parts.empty()) {
+                    const auto [s0, s1] = parts.back();
+                    parts.pop_back();
+                    const Vector<2, T> d0 = at(s0, folded).second;
+                    const auto [p1, d1] = at(s1, folded);
+                    const T step = s1 - s0;
+                    const Bezier<2, T> piece{p0, p0 + d0 * (step / 3), p1 - d1 * (step / 3), p1};
+                    const bool near = h == T{} || step <= shortest || std::ranges::all_of(std::array{T{1} / 4, T{1} / 2, T{3} / 4}, [&](T u) {
+                                          return (piece.pointAt(u) - at(s0 + step * u, folded).first).magnitude() <= close;
+                                      });
+                    if (!near) {
+                        parts.emplace_back((s0 + s1) / 2, s1);
+                        parts.emplace_back(s0, (s0 + s1) / 2);
+                        continue;
+                    }
+                    out.emplace_back(piece);
+                    p0 = p1;
+                }
             }
             return out;
         }
 
+        // Where the curve `jet` describes, moved `h` to its left, first
+        // leaves the circle of radius |h| about `center`, going from `from`
+        // toward `toward`, if it starts inside it: found among `samples`
+        // steps over [0, 1] and narrowed by bisection.
+        template <class F>
+        [[nodiscard]] static std::optional<T> leaving(const F& jet, T h, T from, T toward, const Vector<2, T>& center, std::size_t samples) {
+            const auto outside = [&](T s) {
+                const Jet j = jet(s);
+                const Vector<2, T> normal = leftOf(heading(j, s == T{1}));
+                return (j.point + normal * h - center).magnitude() > std::abs(h);
+            };
+            if (outside(from)) {
+                return std::nullopt;
+            }
+            const auto count = static_cast<std::size_t>(std::ceil(std::abs(toward - from) * static_cast<T>(samples)));
+            T inside = from;
+            for (std::size_t i = 1; i <= count; ++i) {
+                const T s = i == count ? toward : from + (toward - from) * static_cast<T>(i) / static_cast<T>(count);
+                if (outside(s)) {
+                    T out = s;
+                    for (T mid = (inside + out) / 2; mid != inside && mid != out; mid = (inside + out) / 2) {
+                        (outside(mid) ? out : inside) = mid;
+                    }
+                    return (inside + out) / 2;
+                }
+                inside = s;
+            }
+            return std::nullopt;
+        }
+
+        // The stroke of the curve `jet` describes: its right side forward, a
+        // cap round its end, its left side back and a cap round its start.
+        // Where a side folds right up to an end of the curve (see
+        // offsetCurve()), the offset coming up to the fold meets the cap's
+        // circle on its way to the cusp, and is the stroke's edge only up to
+        // there.  Near the end of the curve it meets the circle almost along
+        // it, which crossings() can miss, so the side stops where it leaves
+        // the circle, found from the exact offset, and the cap turns on from
+        // there instead of from the side's end, sweeping that much less.
+        // Where it doesn't, the side follows the midway points to the end,
+        // stopping short of the cap, and is joined to it along the cap's
+        // straight side.  Wherever else a side crosses a cap's circle, both
+        // are split there, found the same way, since crossings() can miss
+        // where a short piece of the side ends just past it, within the
+        // sag of the arc between the points it's followed through.
         template <class F>
         [[nodiscard]] static BRep strokeOpenCurve(const F& jet, std::size_t pieces, T h) {
             const Jet first = jet(T{});
             const Jet last = jet(T{1});
-            const auto tangent = [](const Jet& j) {
-                return j.first == Vector<2, T>{} ? j.second : j.first;
+            const Vector<2, T> setOff = leftOf(heading(first, false));
+            const Vector<2, T> arrive = leftOf(heading(last, true));
+            const std::size_t samples = 32 * pieces;
+            // A side `offset` to the left, where it meets the caps' circles
+            // if it stops short of the curve's ends, and where else it
+            // crosses the circles about the start and end.
+            struct Side {
+                std::vector<Edge> edges;
+                std::optional<Vector<2, T>> start;
+                std::optional<Vector<2, T>> end;
+                std::vector<Vector<2, T>> atStart;
+                std::vector<Vector<2, T>> atEnd;
             };
+            const auto side = [&](T offset) {
+                std::vector<std::pair<T, T>> bends = folds(jet, samples, offset, foldMargin);
+                T from{};
+                T to{1};
+                if (!bends.empty() && bends.back().second == T{1} && bends.back().first > T{}) {
+                    const T lowest = bends.size() > 1 ? bends[bends.size() - 2].second : T{};
+                    if (const auto s = leaving(jet, offset, bends.back().first, lowest, last.point, samples)) {
+                        to = *s;
+                        bends.pop_back();
+                    }
+                }
+                if (!bends.empty() && bends.front().first == T{} && bends.front().second < to) {
+                    const T highest = bends.size() > 1 ? bends[1].first : to;
+                    if (const auto s = leaving(jet, offset, bends.front().second, highest, first.point, samples)) {
+                        from = *s;
+                        bends.erase(bends.begin());
+                    }
+                }
+                const auto point = [&](T s) {
+                    const Jet j = jet(s);
+                    return j.point + leftOf(heading(j, s == T{1})) * offset;
+                };
+                // Where the side, away from the folds, crosses each circle
+                // more than a hair from where it meets it at the curve's
+                // ends.
+                const T hair = std::abs(offset) / 1024;
+                std::vector<T> crossing;
+                std::vector<Vector<2, T>> atStart;
+                std::vector<Vector<2, T>> atEnd;
+                for (const bool end : {false, true}) {
+                    const Vector<2, T> center = end ? last.point : first.point;
+                    const Vector<2, T> usual = end ? last.point + arrive * offset : first.point + setOff * offset;
+                    const auto outside = [&](T s) {
+                        return (point(s) - center).magnitude() > std::abs(offset);
+                    };
+                    const auto count = static_cast<std::size_t>(std::ceil((to - from) * static_cast<T>(samples)));
+                    T lo = from;
+                    bool wasOutside = outside(lo);
+                    for (std::size_t i = 1; i <= count; ++i) {
+                        const T next = i == count ? to : from + (to - from) * static_cast<T>(i) / static_cast<T>(count);
+                        const bool isOutside = outside(next);
+                        if (isOutside != wasOutside) {
+                            T hi = next;
+                            for (T mid = (lo + hi) / 2; mid != lo && mid != hi; mid = (lo + hi) / 2) {
+                                (outside(mid) == wasOutside ? lo : hi) = mid;
+                            }
+                            const T s = (lo + hi) / 2;
+                            const Vector<2, T> at = point(s);
+                            if (s - from >= foldMargin && to - s >= foldMargin && (at - usual).magnitude() >= hair &&
+                                std::ranges::none_of(bends, [&](const auto& b) { return b.first - foldMargin < s && s < b.second + foldMargin; })) {
+                                crossing.push_back(s);
+                                (end ? atEnd : atStart).push_back(at);
+                            }
+                        }
+                        lo = next;
+                        wasOutside = isOutside;
+                    }
+                }
+                // A side leaving the circle within a hair of where it would
+                // meet the cap anyway is moved to meet it there, so that the
+                // stroke of an edge turning back along this one meets it at
+                // the same point.
+                Side out{offsetCurve(jet, pieces, offset, bends, from, to, crossing), std::nullopt, std::nullopt, std::move(atStart), std::move(atEnd)};
+                if (from > T{}) {
+                    auto& piece = std::get<Bezier<2, T>>(out.edges.front());
+                    if (const Vector<2, T> usual = first.point + setOff * offset; (piece.start - usual).magnitude() < hair) {
+                        piece.start = usual;
+                    } else {
+                        out.start = piece.start;
+                    }
+                }
+                if (to < T{1}) {
+                    auto& piece = std::get<Bezier<2, T>>(out.edges.back());
+                    if (const Vector<2, T> usual = last.point + arrive * offset; (piece.end - usual).magnitude() < hair) {
+                        piece.end = usual;
+                    } else {
+                        out.end = piece.end;
+                    }
+                }
+                return out;
+            };
+            // The half turn about `center` from the side `from` points to,
+            // starting instead at `start` and ending at `end` where a side
+            // stops short.
+            const auto capFrom = [&](const Vector<2, T>& center, const Vector<2, T>& from, const std::optional<Vector<2, T>>& start,
+                                     const std::optional<Vector<2, T>>& end) {
+                if (!start && !end) {
+                    return cap(center, from, h);
+                }
+                const auto turn = [](const Vector<2, T>& a, const Vector<2, T>& b) {
+                    return std::atan2(cross(a, b), a.dot(b));
+                };
+                const T early = start ? turn(from, *start - center) : T{};
+                const T late = end ? turn(from * T{-1}, *end - center) : T{};
+                return Arc<T>{center, h, direction(from) + Angle<T>::radians(early), Angle<T>::radians(std::numbers::pi_v<T> - early + late)};
+            };
+            // `arc` in pieces split where the sides cross its circle, `one`
+            // and `other` giving where.
+            const auto split = [&](const Arc<T>& arc, const std::vector<Vector<2, T>>& one, const std::vector<Vector<2, T>>& other) {
+                const T pi = std::numbers::pi_v<T>;
+                const T sweep = arc.sweep.radians();
+                std::vector<T> turns{T{}, sweep};
+                for (const auto* at : {&one, &other}) {
+                    for (const Vector<2, T>& point : *at) {
+                        T turn = direction(point - arc.center).radians() - arc.start.radians();
+                        turn -= 2 * pi * std::floor(turn / (2 * pi));
+                        if (turn > T{1} / 1024 && turn < sweep - T{1} / 1024) {
+                            turns.push_back(turn);
+                        }
+                    }
+                }
+                std::ranges::sort(turns);
+                std::vector<Edge> out;
+                for (std::size_t i = 0; i + 1 < turns.size(); ++i) {
+                    out.emplace_back(Arc<T>{arc.center, h, arc.start + Angle<T>::radians(turns[i]), Angle<T>::radians(turns[i + 1] - turns[i])});
+                }
+                return out;
+            };
+            const Side right = side(-h);
+            const Side left = side(h);
+            const std::vector<Edge> endCap = split(capFrom(last.point, arrive * T{-1}, right.end, left.end), right.atEnd, left.atEnd);
+            const std::vector<Edge> startCap = split(capFrom(first.point, setOff, left.start, right.start), right.atStart, left.atStart);
             Loop loop;
-            loop.edges = offsetCurve(jet, pieces, -h);
-            loop.edges.emplace_back(cap(last.point, leftOf(tangent(last)) * T{-1}, h));
-            const Loop left{offsetCurve(jet, pieces, h)};
-            for (const auto& edge : left.reversed().edges) {
-                loop.edges.push_back(edge);
-            }
-            loop.edges.emplace_back(cap(first.point, leftOf(tangent(first)), h));
-            // Close the small gaps between the offsets and the caps.
+            // Run on from the last edge to `point`, along the cap's straight
+            // side where a side stops short of it within a fold, or else
+            // moving the side to meet the cap.
+            const auto reach = [&](const Vector<2, T>& point) {
+                const Vector<2, T> from = endPoint(loop.edges.back());
+                if ((point - from).magnitude() > h * foldMargin) {
+                    loop.edges.emplace_back(Line<2, T>{from, point});
+                } else if (auto* curve = std::get_if<Bezier<2, T>>(&loop.edges.back())) {
+                    curve->end = point;
+                }
+            };
+            loop.edges = right.edges;
+            reach(startPoint(endCap.front()));
+            loop.edges.insert(loop.edges.end(), endCap.begin(), endCap.end());
+            const Loop back = Loop{left.edges}.reversed();
+            reach(startPoint(back.edges.front()));
+            loop.edges.insert(loop.edges.end(), back.edges.begin(), back.edges.end());
+            reach(startPoint(startCap.front()));
+            loop.edges.insert(loop.edges.end(), startCap.begin(), startCap.end());
+            reach(startPoint(loop.edges.front()));
+            // Close the small gaps left after the caps.
             for (std::size_t i = 0; i < loop.edges.size(); ++i) {
                 if (auto* curve = std::get_if<Bezier<2, T>>(&loop.edges[i])) {
                     curve->start = endPoint(loop.edges[(i + loop.edges.size() - 1) % loop.edges.size()]);
