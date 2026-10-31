@@ -247,6 +247,8 @@ if(KICAD_RW_BUILD_TESTS)
         set_tests_properties(kicad_show_board_normalized PROPERTIES PASS_REGULAR_EXPRESSION "\\(kicad_pcb")
         add_test(NAME kicad_rw_tool_board COMMAND kicad_rw_tool validate ${board_fixture}
                  ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/legacy.kicad_pcb)
+        add_test(NAME kicad_rw_tool_copper COMMAND kicad_rw_tool copper ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/copper.pdf)
+        set_tests_properties(kicad_rw_tool_copper PROPERTIES PASS_REGULAR_EXPRESSION "\\(2 layer\\(s\\)\\)")
         set(footprint_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_mod)
         add_test(NAME kicad_show_footprint COMMAND kicad_show ${footprint_fixture})
         set_tests_properties(kicad_show_footprint PROPERTIES PASS_REGULAR_EXPRESSION "Pad \"9\" \\(thru_hole circle\\)")
