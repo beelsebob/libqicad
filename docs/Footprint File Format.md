@@ -325,10 +325,21 @@ Core pad members are:
 | Identity | `(uuid UUID)` |
 | Generic pad property | `(property pad_prop_bga|pad_prop_fiducial_glob|pad_prop_fiducial_loc|pad_prop_testpoint|pad_prop_heatsink|pad_prop_castellated|pad_prop_mechanical|pad_prop_pressfit)` |
 
+The position in `at` is footprint-local.  Its optional angle, however, is
+the pad's absolute board angle—not a footprint-relative angle.  It is the
+library-relative pad rotation plus the placed footprint's rotation; a missing
+angle means absolute zero.  This rule has no version split.  A standalone
+`.kicad_mod` has an identity footprint placement, so absolute and local angles
+coincide numerically.
+
 Despite its historical placement inside `drill`, the optional `offset` is the
 front copper shape's offset from the pad/drill centre.  It does **not** move
 the centre of either a round hole or an oblong slot.  Per-layer padstack
-offsets likewise belong to their corresponding copper lands.
+offsets likewise belong to their corresponding copper lands.  Their X/Y
+components are expressed in the pad's own axes: footprint scaling is applied
+in that frame, then the effective pad angle rotates the resulting vector.
+Custom-pad primitive coordinates use the same pad-local frame and rotate with
+the effective pad angle, rather than independently with just the footprint.
 
 Further common members are `rect_delta`, `die_length`, `die_delay`,
 `solder_mask_margin`, `solder_paste_margin`, `solder_paste_margin_ratio`,

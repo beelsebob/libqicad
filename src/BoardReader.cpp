@@ -3515,6 +3515,28 @@ namespace kicad::detail::pcb {
             } else {
                 return;
             }
+            // At every version a pad keeps its footprint-relative position, but
+            // its angle (absolute zero when omitted) is absolute: express it
+            // relative to the footprint's rotation.
+            if (t->angle != Angled::degrees(0.0)) {
+                for (auto& child : f.args) {
+                    if (!child.isList() || child.list().head != "pad") {
+                        continue;
+                    }
+                    List& l = kicad::get<List>(child.value);
+                    if (const auto pi = childIndex(l, "at")) {
+                        List& padAt = kicad::get<List>(l.args[*pi].value);
+                        const auto p = sx::placement(c, padAt, path + "/pad/at");
+                        if (!p) {
+                            return;
+                        }
+                        const auto position = padAt.position;
+                        padAt = List("at");
+                        padAt.position = position;
+                        padAt.number(p->position.x()).number(p->position.y()).number((p->angle - t->angle).degrees());
+                    }
+                }
+            }
             if (c.version >= board::versions::footprintTransform) {
                 // Children are already in the footprint frame: an `at` only spells
                 // the same placement.  Zones' cached fills alone are in board

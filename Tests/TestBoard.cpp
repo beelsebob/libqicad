@@ -173,7 +173,8 @@ TEST_CASE("board: full fixture parses with typed values") {
     CHECK_EQ(*pads[1].drill->height, 0.8);
     CHECK_EQ(pads[1].drill->offset->x(), 0.1);
     CHECK(pads[1].chamfer->topLeft && pads[1].chamfer->bottomRight && !pads[1].chamfer->topRight);
-    CHECK_EQ(pads[1].position().angle, kicad::Angled::degrees(90.0));
+    // Its stored 90° is absolute: upright in the footprint turned 90°.
+    CHECK_EQ(pads[1].position().angle, kicad::Angled::degrees(0.0));
     const auto models = all_of<kicad::board::Model3D>(footprint.footprint.items);
     REQUIRE(models.size() == 1U);
     CHECK_EQ(models[0].path, std::string("${KICAD_3DMODEL_DIR}/R_0603.wrl"));
@@ -702,6 +703,31 @@ TEST_CASE("board: footprints are written with at placement in its frame") {
     REQUIRE(!unmapped);
     CHECK(unmapped.error().code == ErrorCode::ConversionRefused);
     CHECK(unmapped.error().message.find("fp_text_box") != std::string::npos);
+}
+
+TEST_CASE("board: a pad's angle is absolute at every version") {
+    for (const std::string placement : {"(at 10 20 90)", "(version 20260616) (transform (translate 10 20) (rotate 90) (scale 1 1))"}) {
+        const auto b = kicad::Board::parse(board("(footprint \"L:F\" " + placement + R"(
+            (pad "1" smd rect (at 1 0 90) (size 2 1) (layers "F.Cu"))
+            (pad "2" smd rect (at 2 0) (size 2 1) (layers "F.Cu"))))"));
+        REQUIRE_OK(b);
+        const auto pads = all_of<kicad::board::PadItem>(all_of<kicad::board::FootprintInstanceItem>(b->items()).at(0).footprint.items);
+        REQUIRE(pads.size() == 2U);
+        // Positions stay footprint-relative; angles become relative to the footprint.
+        CHECK((pads[0].position().position == kicad::Point2d{1, 0}));
+        CHECK_EQ(pads[0].position().angle, kicad::Angled::degrees(0.0));
+        // An omitted angle is absolute zero, not the footprint's.
+        CHECK_EQ(pads[1].position().angle, kicad::Angled::degrees(-90.0));
+
+        // Written back absolute, and read back the same.
+        const auto text = b->serialize(kicad::WriteOptions{.allowVersionDowngrade = true});
+        REQUIRE_OK(text);
+        CHECK(text->find("(at 1 0 90)") != std::string::npos);
+        const auto reread = kicad::Board::parse(*text);
+        REQUIRE_OK(reread);
+        const auto again = all_of<kicad::board::PadItem>(all_of<kicad::board::FootprintInstanceItem>(reread->items()).at(0).footprint.items);
+        CHECK(again == pads);
+    }
 }
 
 TEST_CASE("board: later milestones are read but not written") {

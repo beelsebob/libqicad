@@ -667,7 +667,30 @@ A footprint starts with a quoted library identifier, normally in the `library:it
 
 A pad begins with a pad number, one type atom, and one shape atom. The number may be quoted or an unquoted numeric token. The type atoms are `thru_hole`, `smd`, `connect`, and `np_thru_hole`. The shape atoms are `circle`, `rect`, `oval`, `trapezoid`, `roundrect`, and `custom`. Chamfered rectangles are encoded as `roundrect` plus `chamfer_ratio` and a `chamfer` list containing any of `top_left`, `top_right`, `bottom_left`, and `bottom_right`; `round-rect` and `chamfered-rect` are not format atoms.
 
-Pad `at` is X, Y, and optional degrees; `size` is width then height. `drill` contains one diameter for a round hole, or begins with `oval` followed by width and height for an oblong hole; it can also contain an `offset` X/Y child list. Despite its historical placement in `drill`, that `offset` belongs to the front copper shape, not to the hole: it never moves the drill centre. The pad's `layers` list follows its layer names. Other standard siblings are `net`, `pinfunction`, `pintype`, `property`, `roundrect_rratio`, `solder_mask_margin`, `solder_paste_margin`, `clearance`, `zone_connect`, `thermal_gap`, `primitives`, `padstack`, and `uuid`.
+Pad `at` is X, Y, and optional degrees; `size` is width then height.  X/Y use
+the footprint-local frame, but the optional pad angle is the **absolute board
+angle**, not an angle relative to its footprint.  Equivalently, it is the
+pad's library-relative rotation plus the footprint's board rotation.  When the
+angle is omitted, it is absolute zero, so it does not inherit a rotated
+footprint's orientation.  This is the historical pad rule and has no
+format-version gate; it is distinct from the legacy/current changes to
+footprint text placement.
+
+`drill` contains one diameter for a round hole, or begins with `oval` followed
+by width and height for an oblong hole; it can also contain an `offset` X/Y
+child list. Despite its historical placement in `drill`, that `offset` belongs
+to the front copper shape, not to the hole: it never moves the drill centre.
+Every padstack layer offset is likewise a vector in the pad's local axes.  It
+is transformed with the footprint scale and then rotated with the pad's
+effective board angle to position that layer's copper land.
+
+Custom-pad primitive coordinates are also pad-local.  Their completed copper
+geometry rotates with that same effective pad angle, then translates to the
+corresponding copper-land position; it does not use a separate footprint-only
+rotation.  The pad's `layers` list follows its layer names. Other standard
+siblings are `net`, `pinfunction`, `pintype`, `property`, `roundrect_rratio`,
+`solder_mask_margin`, `solder_paste_margin`, `clearance`, `zone_connect`,
+`thermal_gap`, `primitives`, `padstack`, and `uuid`.
 
 ### Nets, tracks, and vias
 

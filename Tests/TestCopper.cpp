@@ -313,7 +313,7 @@ TEST_CASE("copper: pad shapes") {
 TEST_CASE("copper: pads on the layers they list, shaped by their padstack") {
     const auto b = board(
         "(footprint \"L:F\" (layer \"F.Cu\") (at 10 10 90)\n"
-        "  (pad \"1\" thru_hole rect (at 3 0) (size 2 1) (drill 0.5) (layers \"*.Cu\") (net \"GND\")\n"
+        "  (pad \"1\" thru_hole rect (at 3 0 90) (size 2 1) (drill 0.5) (layers \"*.Cu\") (net \"GND\")\n"
         "    (padstack (mode front_inner_back) (layer \"Inner\" (shape circle) (size 0.5 0.5))))\n"
         "  (pad \"2\" smd circle (at -3 0) (size 1 1) (layers \"F&B.Cu\")))");
     const auto front = b.copperShapes(b.items().front(), "F.Cu", environment);
@@ -322,7 +322,8 @@ TEST_CASE("copper: pads on the layers they list, shaped by their padstack") {
     CHECK((*front)[0].child == 0u && (*front)[1].child == 1u);
     CHECK((*front)[0].net && (*front)[0].net->name == "GND");
     CHECK(!(*front)[1].net);
-    // Turned with the footprint: the pad at (3, 0) lands at (10, 13), upright.
+    // A pad's angle is absolute: the pad at (3, 0) lands at (10, 13),
+    // turned 90° by its own angle and not again by the footprint's.
     CHECK(near((*front)[0].shape.boundingBox(), 9.5, 12.0, 10.5, 14.0));
     CHECK(linesAndArcs((*front)[1].shape));
 

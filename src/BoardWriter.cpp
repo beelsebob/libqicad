@@ -643,7 +643,7 @@ namespace kicad::detail::pcb {
             }
 
             /// A footprint's children mapped from its own frame to the frame of the
-            /// written format's `at` placement: text angles become absolute and zone
+            /// written format's `at` placement: text and pad angles become absolute and zone
             /// outlines board coordinates.  Records a failure when that is not
             /// possible.
             board::FootprintInstanceItem legacyFrame(board::FootprintInstanceItem instance) {
@@ -694,6 +694,10 @@ namespace kicad::detail::pcb {
                         absolute(text->position);
                     } else if (auto* property = kicad::getIf<board::FootprintProperty>(&item)) {
                         absolute(property->position);
+                    } else if (auto* pad = kicad::getIf<board::PadItem>(&item)) {
+                        geo::RigidTransform position = pad->position();
+                        absolute(position);
+                        pad->setPosition(position);
                     } else if (auto* zone = kicad::getIf<board::ZoneItem>(&item)) {
                         for (auto& polygon : zone->polygons) {
                             toBoard(polygon.shape);
