@@ -25,6 +25,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -34,6 +35,10 @@ namespace kicad {
 
         /// How many cross-references deep the current expansion is.
         thread_local int crossReferenceDepth = 0;
+
+        /// The cross-references being resolved further up the stack, by
+        /// footprint and member.
+        thread_local std::set<std::pair<const board::FootprintInstanceItem*, std::string>> resolvingCrossReferences;
 
         bool equalIgnoringCase(std::string_view a, std::string_view b) {
             const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
@@ -429,9 +434,16 @@ namespace kicad {
             }
             // A field shown in its footprint may refer across again; past
             // the depth limit the reference is left as it is.
+            // One that refers back to itself, directly or through others, is
+            // left as it is.
+            const auto key = std::pair(footprint, member);
+            if (!resolvingCrossReferences.insert(key).second) {
+                return std::nullopt;
+            }
             ++crossReferenceDepth;
             const detail::FootprintValues values = detail::footprintValues(*footprint, *this, environment);
             --crossReferenceDepth;
+            resolvingCrossReferences.erase(key);
             if (auto value = detail::footprintValue(values, member)) {
                 return value;
             }
