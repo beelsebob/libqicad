@@ -155,6 +155,45 @@ a `conditions` object.  Each condition member name is one of `REFERENCE`,
 duplicate condition kinds may add a dash and decimal suffix.  Its value has
 optional string members `primary` and `secondary`.
 
+An assignment adds, rather than replaces, its `component_class` when it
+matches. The effective class set is the union of the footprint's stored
+`component_classes` and the classes from every matching project assignment.
+Duplicate class names occur only once. The display form used by
+`PROPERTY.Component_Class` is the effective names in ascending lexical order,
+joined by commas without spaces. A project reader that does not implement
+assignment evaluation must still preserve these settings and may report that
+the displayed effective class is incomplete.
+
+The condition forms are fixed convenience predicates, except for `CUSTOM`:
+
+| Condition kind | `primary` | `secondary` | Match rule |
+| --- | --- | --- | --- |
+| `REFERENCE` | Comma-separated reference strings | Ignored | Match if the footprint reference exactly equals any trimmed entry. The entries are alternatives. |
+| `FOOTPRINT` | Library identifier | Ignored | Exact match to the footprint library link, normally `library:item`. |
+| `SIDE` | `Front`, `Back`, or `Any` | Ignored | `Front` matches `F.Cu`; `Back` matches `B.Cu`; `Any` contributes no condition. For compatibility, any other non-`Any` spelling is treated as `Back`. |
+| `ROTATION` | Integral decimal degrees, or `Any` | Ignored | Exact match to the footprint orientation in degrees after KiCad normalizes the stored footprint transform to `[-180°, 180°)`. Thus a stored or requested `270` is represented as `-90`, and a `-90` condition matches it. Empty, `Any`, or a non-integral/non-numeric value contributes no condition. |
+| `FOOTPRINT_FIELD` | Field name | Field value | Both strings are trimmed. Match when the named field's selected variant value exactly equals the value. A missing field is empty and therefore cannot match a non-empty value. |
+| `CUSTOM` | A complete board design-rule condition expression | Ignored | Evaluate the expression with `A` bound to the footprint. It uses the design-rule expression language, not a wildcard or regular-expression syntax. Invalid expressions invalidate the assignment. See [Design Rules File Format — Conditions and assertions](Design%20Rules%20File%20Format.md#conditions-and-assertions) for property, function, matching, and undefined-value rules. |
+| `SHEET_NAME` | Schematic sheet path or wildcard | Ignored | Match the footprint's `sheetname` path with case-sensitive KiCad wildcard matching. A final `/` is ignored on both sides. `*` matches any sequence, including `/`, and `?` matches one character, including `/`; this is not a regular expression. Empty or `/` denotes the root sheet and matches an empty footprint sheet name. |
+
+Whitespace at both ends of an input used by every condition other than `SIDE`
+is removed before forming its predicate. `REFERENCE`, `FOOTPRINT`,
+`FOOTPRINT_FIELD`, and `ROTATION` use equality rather than wildcard matching.
+For an assignment, the usable predicates are joined by `&&` for `ALL` and `||`
+for `ANY`. An empty `conditions` object matches every footprint for **both**
+operators. The same is true when every listed condition contributes no
+predicate, for example a `SIDE` condition with `Any` or a `ROTATION` condition
+with an empty primary value.
+
+When `sheet_component_classes.enabled` is true, KiCad additionally synthesizes
+one dynamic assignment for every non-root, non-empty schematic sheet path known
+from the board footprints or the current board-update operation. That assignment
+uses the path as both class name and `SHEET_NAME` selector; quote characters in
+the generated class/selector name are removed. It therefore assigns each
+footprint to its own direct sheet-path class, in addition to—not instead of—its
+stored and ordinary rule-assigned classes. It does not generate a class for an
+empty `sheetname` or `/`.
+
 `tuning_profiles.tuning_profiles_impedance_geometric` is an array of profiles.
 Each profile has `profile_name` (string), `type` (0 for single-ended, 1 for
 differential), `target_impedance` (real), `frequency` (real, Hz),

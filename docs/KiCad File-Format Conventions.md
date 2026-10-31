@@ -275,6 +275,234 @@ expression language are features of the consuming text context, not a general
 file-parser transformation.  Do not evaluate it in strings that a format has
 not declared as text-bearing.
 
+In rendered board text, `@{...}` **is** evaluated. Its expression grammar is
+parentheses; unary `+` and `-`; binary `+`, `-`, `*`, `/`, `%`, and `^`; and
+the comparisons `<`, `>`, `<=`, `>=`, `==`, and `!=`. It has no `!`, `&&`, or
+`||` operators. `+` concatenates when either operand is text; other arithmetic
+coerces text to a number and fails if that is impossible. Comparisons yield
+`1` or `0`. String literals may use either quotation mark and support the
+calculator's backslash escapes. The text context supplies no arithmetic
+variables beyond values introduced by nested text-variable substitution.
+From lowest to highest precedence, comparisons bind first, then `+`/`-`, then
+`*`/`/`/`%`, unary sign, and finally right-associative `^`; operators at each
+other level are left-associative.
+
+Numeric unit suffixes are `mm`, `cm`, `um`, `in`, `"`, `mil`, `mils`, `thou`,
+`deg`, `°`, `ps`, `fs`, `ps/mm`, `ps/cm`, and `ps/in`. Board text uses a
+millimetre-default evaluator. Length units convert to millimetres (`1in` is
+`25.4`, for example). The evaluator does not retain a physical dimension. In
+that millimetre-default context, `ps`, `fs`, `ps/mm`, `ps/cm`, and `ps/in` all
+leave the written numeric value unchanged: `1ps`, `1fs`, `1ps/mm`, `1ps/cm`,
+and `1ps/in` each evaluate to numeric `1`. The same is true of `deg` and `°`.
+These suffixes are accepted syntax, not a time/angle/delay unit system for
+rendered text. A writer must not rely on cross-dimension arithmetic to convey
+a physical-unit meaning.
+
+The complete function vocabulary is below. Argument counts shown as `…` accept
+one or more arguments. Names are lower-case.
+
+| Function | Result |
+| --- | --- |
+| `abs(x)`, `sqrt(x)`, `pow(x,y)`, `floor(x)`, `ceil(x)` | Ordinary numeric absolute value, non-negative square root, power, floor, and ceiling. |
+| `round(x[,p])` | Round to `p` decimal places, default zero. |
+| `min(x,…)`, `max(x,…)`, `sum(x,…)`, `avg(x,…)` | Numeric aggregate. |
+| `shunt(a,b)` | Parallel value `a*b/(a+b)`; returns zero when `a+b` is not positive. |
+| `db(x)`, `dbv(x)`, `fromdb(x)`, `fromdbv(x)` | Respectively `10 log10(x)`, `20 log10(x)`, `10^(x/10)`, and `10^(x/20)`; the first two require a positive argument. |
+| `enearest(x[,series])`, `eup(x[,series])`, `edown(x[,series])` | Nearest, next-higher, and next-lower E-series value; default `E24`, with `E3`, `E6`, `E12`, `E24`, `E48`, `E96`, and `E192` accepted. |
+| `upper(s)`, `lower(s)` | Unicode upper/lower case conversion. |
+| `concat(a,b,…)` | Concatenate values after display conversion. |
+| `beforefirst(s,c)`, `beforelast(s,c)`, `afterfirst(s,c)`, `afterlast(s,c)` | Portion of `s` before/after first/last occurrence of the first character of `c`. |
+| `replace(s,old,new)` | Replace every non-empty `old` substring in `s` with `new`. |
+| `format(x[,p])`, `fixed(x[,p])` | Fixed-point numeric text with `p` fractional digits, default two. |
+| `currency(x[,symbol])` | Fixed two-decimal text prefixed by `symbol`, default `$`. |
+| `if(condition,yes,no)` | `yes` when numeric `condition` is nonzero; otherwise `no`. |
+| `today()`, `now()` | Current local date as days since 1970-01-01, and current Unix timestamp seconds. |
+| `dateformat(days[,style])`, `timeformat(seconds[,style])` | Date/time text; default `ISO`. Date styles are `ISO`, `US`, `EU`/`european`, `long`, `short`, `Chinese`/`CN`, `Japanese`/`JP`, and `Korean`/`KR`, case-insensitively. |
+| `datestring(text)`, `weekdayname(days)` | Parse a supported date string to epoch days, and English weekday name. |
+| `random()` | A new pseudo-random real in `[0,1]`. |
+| `vcsidentifier([n])`, `vcsbranch()`, `vcsauthor()`, `vcsauthoremail()`, `vcscommitter()`, `vcscommitteremail()`, `vcscommitdate([style])` | Current repository HEAD information; default identifier length is 40. |
+| `vcsnearestlabel([pattern[,any_tags]])`, `vcslabeldistance([pattern[,any_tags]])`, `vcsdirty([include_untracked])`, `vcsdirtysuffix([suffix[,include_untracked]])` | Nearest tag/distance and working-tree status. `any_tags` and `include_untracked` are nonzero/zero flags. |
+| `vcsfileidentifier(file[,n])`, `vcsfileauthor(file)`, `vcsfileauthoremail(file)`, `vcsfilecommitter(file)`, `vcsfilecommitteremail(file)`, `vcsfilecommitdate(file[,style])` | Corresponding information for the last commit affecting `file`. |
+
+#### VCS evaluation context
+
+VCS evaluation is relative to the **context path** supplied by the embedding
+application.  It is not intrinsically tied to a project directory.  Board and
+project renderers should normally supply their board or project context; absent
+an explicit context, KiCad uses the process working directory.  A repository
+is discovered from that context.
+
+For every `vcsfile...` function, an absolute `file` argument identifies that
+path directly.  A relative argument is resolved relative to the context
+directory (or, when the context is itself a file, its parent directory).  The
+resolved path must lie inside the discovered working tree.  Thus saying that a
+file is “relative to the project folder” is correct only when the host chose
+the project folder as its evaluation context.
+
+The optional length of `vcsidentifier` and `vcsfileidentifier` is converted to
+an integer by truncation toward zero, then clamped to **4 through 40**
+characters.  Omission requests 40 characters.  Thus zero, a negative value,
+and a value between zero and four all request four characters; a value above
+40 requests 40.  Current KiCad's VCS evaluator has a fixed 40-hex-character
+object-ID interface; it does not dynamically widen this result for a
+SHA-256-format repository.
+
+`vcscommitdate` and `vcsfilecommitdate` first reduce the selected commit
+timestamp to whole epoch days, then apply the same date-style vocabulary as
+`dateformat`.  They do **not** apply the timezone stored in the commit and are
+not a commit-local-calendar-date operation.  A writer or clean-room renderer
+that needs stable matching should use the timestamp divided by 86,400 seconds
+(toward zero) before formatting that day.
+
+`vcsnearestlabel` and `vcslabeldistance` search tags reachable from `HEAD`.
+Their optional pattern uses Git's tag-name glob matching.  By default only
+annotated tags participate; a nonzero `any_tags` also permits lightweight tags.
+The matcher is the Git library's case-sensitive `fnmatch` matcher: `*` can
+match a slash in a tag name, `?` matches one character, and bracket ranges
+(including POSIX character classes such as `[[:digit:]]`) are accepted.
+
+When several eligible tags name the same selected commit, KiCad does not apply
+a semantic preference such as “first name” or “shortest name”.  It builds a
+commit-to-tag map while iterating the matching tag-name array, so the **last**
+name returned by the Git library for that commit replaces earlier names.  A
+clean-room implementation that needs KiCad compatibility must reproduce that
+library-result order; a canonical implementation should avoid relying on this
+ambiguous case.
+
+The search walks reachable commits in topological/time order and the reported
+distance is the number of commits visited before the selected tag.  This is
+similar to, but is not specified as, an exact reproduction of every
+`git describe` option or first-parent mode.
+
+`vcsdirty` returns decimal `1` when repository status has an index or working
+tree entry and `0` otherwise.  Ignored paths do not count.  A nonzero
+`include_untracked` makes untracked paths count; with its default zero they do
+not.  `vcsdirtysuffix` returns its first argument when dirty and the empty
+string when clean; its default suffix is `-dirty`.
+
+The “last commit affecting file” used by the `vcsfile...` functions is not
+defined by comparing each commit with its first parent.  KiCad walks history
+from `HEAD` in time order and compares the file's blob identity with the
+preceding encountered revision.  It retains the oldest consecutive revision
+that has the current blob, stopping when an older encountered revision differs
+or lacks the file.  On a simple linear history this normally identifies the
+commit that introduced the current contents.  Merge and timestamp ordering can
+make it differ from a first-parent or a command-line Git history query.
+
+The lookup is against committed tree entries, not the working-tree object.  A
+path absent from `HEAD` can therefore still return an older historical result
+if it occurs in reachable history; an untracked-only path produces
+`<unknown>`.  The evaluator does not require the path to name a regular file:
+a directory can be treated as its tree entry and return history for changes to
+that entry.  If the history walk encounters an unavailable object, including
+at a shallow-history boundary, it retains the most recent result already found
+rather than discarding it.  `vcsbranch()` has no detached-HEAD spelling:
+detached, unborn, missing, or unresolvable branch state yields `<unknown>` in
+rendered text.
+
+Bare numeric output is decimal text: a value within `1e-10` of an integer is
+shown without a decimal point; otherwise it uses the evaluator's shortest
+general decimal formatting. Thus Boolean comparison output is `1` or `0`, not
+`true` or `false`. Formatting functions are the portable way to request a
+fixed number of decimal places. VCS functions without data yield `<unknown>`.
+An invalid expression, unknown calculator variable/function, or calculation
+error leaves the containing displayed text unchanged rather than substituting a
+guessed number. This applies only to `@{...}`: a bare `{...}` has no special
+meaning.
+
+Equality and inequality compare two text operands as exact UTF-8 byte strings;
+they do not case-fold or apply locale collation. When either comparison operand
+is numeric, including a quoted string which parses as a number, both operands
+are converted to numbers. Ordering comparisons always attempt numeric
+conversion, so ordering arbitrary text is an evaluation error rather than a
+lexical comparison.
+
+Text-to-number conversion accepts only a complete decimal floating literal in
+the calculator parser's numeric grammar: no surrounding whitespace, no unit
+suffix, and no hexadecimal notation. Decimal exponent notation is accepted.
+Do not rely on a leading `+` in converted text; portable input uses an optional
+leading `-` only. Thus `"1e3"` is numeric, while `" 1"`, `"1mm"`, and
+`"0x10"` are not. Non-numeric text used as an `if` condition is an evaluation
+error, not false.
+
+Inside calculator string literals, the recognised escapes are `\\`, `\"`,
+`\'`, `\n`, `\t`, `\r`, `\0`, and `\xH` or `\xHH` for one or two hexadecimal
+digits. `\x` with no hexadecimal digit remains literal `\x`. Any other
+backslash sequence remains the two literal characters; there are no octal,
+`\uXXXX`, or `\UXXXXXXXX` escapes. A raw newline terminates the string as an
+error.
+
+`round(x,p)` accepts an integral conversion of any numeric `p`, including a
+negative value for tens/hundreds rounding; halves follow the host numeric
+rounding operation, away from zero. `format` and `fixed` likewise convert
+their precision argument to an integer without an application-defined clamp.
+A negative or otherwise unsupported dynamic precision is a formatter error,
+which leaves the containing rendered text unchanged; writers should use a
+non-negative, modest precision. `currency` has fixed two decimal places and
+places its symbol before the formatted signed amount, so a default negative
+amount is `$-3.50`. Remainder uses floating `fmod` semantics: its sign follows
+the dividend.
+
+The E-series functions accept only positive values. They normalize a value
+into its base-10 decade `[1,10)`, multiply by 100, and select from that
+series' tabulated 100–999 values. `enearest` minimizes the **linear absolute
+difference** in that normalized range, not logarithmic error; it does not
+consider the adjacent decade's `1000` value. Ties retain the earlier table
+entry. `eup` returns the first strictly greater series value and `edown` the
+first strictly smaller one: an exact series value is skipped, not returned.
+When no such value exists in the normalized decade, the result wraps to the
+first entry of the next decade or the last entry of the preceding decade.
+Series names are exactly `E3`, `E6`, `E12`, `E24`, `E48`, `E96`, or `E192`,
+with only their lower-case `e` equivalents also accepted. The series argument
+is converted to text, so numeric `24` becomes `"24"` and is invalid. An
+invalid series or a non-positive value is an evaluation error.
+
+`upper` and `lower` delegate Unicode case conversion to KiCad's host string
+library. They are Unicode-aware but are not a format-level, locale-independent
+case-mapping specification: platform/library versions may differ, including on
+expanding mappings such as German sharp S. A clean-room implementation seeking
+stable cross-platform output should select and document one Unicode case-mapping
+library rather than promise byte-for-byte equivalence for every Unicode string.
+
+`dateformat` produces these exact forms: `ISO` `YYYY-MM-DD`; `US`
+`MM/DD/YYYY`; `EU`/`european` `DD/MM/YYYY`; `long` `Month D, YYYY`; `short`
+`Mon D, YYYY`; Chinese and Japanese `YYYY年MM月DD日`; Korean
+`YYYY년 MM월 DD일`. `timeformat` produces `HH:MM:SS` for `ISO`/`24h` and an
+unknown style, `H:MM:SS AM` or `PM` for `12h`, `HHhMMmSSs` for
+`HH_MM_SS`/`filename`, and `HH:MM` for `short`. These use local time.
+`datestring` accepts a valid CJK `YYYY年MM月DD日` or `YYYY년MM월DD일` form
+(Chinese/Korean markers may be mixed), eight digits `YYYYMMDD`, or integers
+separated by `-`, `/`, or `.`. One part means year/January/1; two parts mean
+year/month/1. With three slash-separated parts, `MM/DD/YYYY` wins when the
+first part is at most 12 and the second at most 31; otherwise `DD/MM/YYYY`
+wins when the second part is at most 12; all other three-part forms are
+`YYYY/MM/DD`. Month/day ranges, including leap years, are validated.
+
+An unknown `dateformat` style also falls back to ISO. The case variants
+recognized by `dateformat` are only those named above (for example `ISO`/`iso`,
+`US`/`us`, and `Chinese`/`chinese`/`CN`/`cn`); it does not generally
+case-fold arbitrary style names. `timeformat` is narrower: only `ISO`/`iso`
+have the documented case pair; `24h`, `12h`, `HH_MM_SS`, `filename`, and
+`short` are otherwise exact spellings. A fractional `timeformat` timestamp is
+converted to the host integral time type by truncation toward zero before its
+local-time fields are extracted.
+
+`datestring` uses integer parsing rather than a fixed-width grammar. Leading
+and trailing whitespace accepted by integer parsing is accepted, and year,
+month, and day parts need not be zero-padded; a CJK year likewise need not
+have four digits. The parser first chooses one separator kind (`-` before `/`
+before `.`) and parses each resulting part as an integer prefix. Consequently
+mixed separators are not a portable input: a form such as `2000-01/01` can be
+accepted as a two-part date because the integer parser stops at the unexpected
+`/`. Writers must emit the zero-padded, single-separator forms documented
+above and must not rely on this permissive behavior.
+
+For `beforefirst`, `beforelast`, `afterfirst`, and `afterlast`, `c` is reduced
+to its first display character; an empty `c` is therefore a single space. If
+that character does not occur, a `before...` function returns all of `s` and
+an `after...` function returns the empty string. Only that one character is a
+delimiter; the remainder of `c` is ignored.
+
 KiCad's rendered-text resolver may make several passes so that a resolved
 value containing another text reference can itself be resolved.  The maximum
 depth is a user-configurable bounded setting (six by default, with a maximum
@@ -292,7 +520,9 @@ in its applicable chain wins over a later source with the same name.
 
 1. The item's own contextual values: for example, a footprint's fields,
    `REFERENCE`, `VALUE`, layer, pad/net functions, or a placed schematic
-   symbol's fields and instance-dependent values.
+   symbol's fields and instance-dependent values.  The complete board-footprint
+   vocabulary and its item-specific precedence are specified in the PCB format
+   document's **Footprint-context text variables** subsection.
 2. The enclosing contextual object: in a schematic, the current sheet's
    fields, title block, page and hierarchy values, then ancestor sheets; in a
    board, the board's document values and title block.  Cross-reference forms
@@ -313,6 +543,14 @@ before project-defined text variables.  Reserved built-in names likewise win
 over a same-named entry in `text_variables`.  A clean-room implementation
 should expose the resolver context explicitly rather than claiming that a
 project map alone reproduces the displayed text of a schematic or board.
+
+When a token resolves to a footprint field, that field first resolves its own
+text in the field's normal context (its layer, parent footprint, board, and
+project). If it leaves an inner `${...}` unresolved, the outer multi-pass
+rendering can subsequently resolve that remaining token in the context of the
+item that referenced the field. Thus the field's own values win where defined;
+the requesting text's values are a fallback for residual notation. This is a
+consequence of bounded repeated expansion, not file-read-time substitution.
 
 ### Environment-variable lookup order
 

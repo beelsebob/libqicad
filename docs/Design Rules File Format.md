@@ -151,7 +151,63 @@ The expression grammar supports parentheses; unary `!`, unary `+`, and unary `-`
 
 Common item properties include `Type`, `Layer`, `Net`, `Net_Name`, `Net_Class`, `Reference`, `Value`, `Pad_Number`, `Pad_Type`, `Pad_Shape`, `Via_Type`, `Hole_Size_X`, `Hole_Size_Y`, `Line_Width`, `Soldermask_Margin_Override`, and footprint-related properties.  A property not applicable to an item evaluates as undefined, not as a fabricated value.  For a child of a footprint, a footprint property such as `Reference` may be resolved from the parent footprint.  `A.Parent` and `B.Parent` explicitly select that parent; no other navigation segment is valid.
 
+For a project component-class `CUSTOM` condition, `A` is specifically a
+footprint. Consequently the usable footprint-property vocabulary is the
+footprint display-property vocabulary in [PCB File Format — Footprint-context
+text variables](PCB%20File%20Format.md#footprint-context-text-variables):
+`Layer`, `Orientation`, `Scale X`, `Scale Y`, `Reference`, `Library Link`,
+`Library Description`, `Keywords`, `Height`, `Component Class`, `Footprint
+Type`, `Not in Schematic`, `Exclude From Position Files`, `Exclude From Bill
+of Materials`, `Exclude From Simulation`, `Do not Populate`, `Exempt From
+Courtyard Requirement`, `Clearance Override`, `Solderpaste Margin Override`,
+`Solderpaste Margin Ratio Override`, and `Zone Connection Style`, together
+with each footprint field. Write spaces as underscores in an expression, so
+`A.Library_Link`, `A.Component_Class`, and `A.My_Custom_Field` are examples.
+Property and function names are case-insensitive; field/property lookup uses
+the property system's case-insensitive display-name match after underscores
+become spaces. `Orientation` is a numeric degree value normalized to
+`[-180°, 180°)`, sizes and coordinate-like values are numeric board internal
+lengths, Boolean values are numeric zero/nonzero, and strings/enumerations
+compare as their stored display strings. A field whose text happens to look
+numeric is treated as numeric by the evaluator; otherwise it is text.
+
+Equality of strings is exact and case-sensitive. Only arguments to a
+documented pattern-taking function use wildcard matching; `*` and `?` are not
+special in an ordinary string comparison. Missing, inapplicable, or absent
+optional properties are undefined (or `null` for an absent optional numeric
+property). They do not become zero, the empty string, or a default enum. A
+comparison or arithmetic operation that cannot obtain a usable value evaluates
+false for rule-selection purposes. This makes `CUSTOM` deliberately unsuitable
+for inventing a value for a missing field.
+
 Built-in member functions include `enclosedByArea`, `existsOnLayer`, `fromTo`, `getField`, `customProperty`, `hasCustomProperty`, `hasComponentClass`, `hasExactNetclass`, `hasNetclass`, `inDiffPair`, `inNetChain`, `hasNetChain`, `inNetChainClass`, `insideArea`, `insideCourtyard`, `insideFrontCourtyard`, `insideBackCourtyard`, `intersectsArea`, `intersectsKeepout`, `intersectsCourtyard`, `intersectsFrontCourtyard`, `intersectsBackCourtyard`, `isBlindBuriedVia`, `isBlindVia`, `isBuriedVia`, `isCoupledDiffPair`, `isMicroVia`, `isPlated`, `isStackedVia`, `memberOfGroup`, `memberOfFootprint`, `memberOfSheet`, and `memberOfSheetOrChildren`.  They are invoked as members of `A`, `B`, or `AB` as appropriate.  Most are predicates; `getField` and `customProperty` return a value for comparison.  `insideArea(name)` is a deprecated compatibility spelling for `intersectsKeepout(name)`, not for `intersectsArea(name)`.  `insideCourtyard(footprint)`, `insideFrontCourtyard(footprint)`, and `insideBackCourtyard(footprint)` are respectively deprecated spellings for the corresponding `intersects...Courtyard` functions.
+
+For a `CUSTOM` footprint expression, the functional contract is as follows.
+Each name-taking argument accepts a single-quoted string; matching is
+case-sensitive KiCad wildcard matching (`*` any sequence, `?` one character)
+where the table says *pattern*. A missing item, board service, or required
+argument makes a predicate false and a value function undefined/empty; it is
+not a load error.
+
+| Function | Result |
+| --- | --- |
+| `existsOnLayer(pattern)` | Whether the item exists on any board layer whose name matches `pattern`. |
+| `isPlated()` | Whether the item is a plated through-hole pad or a via. |
+| `memberOfFootprint(selector)` | For an item inside a footprint, whether its parent matches a reference pattern, or a library-link pattern containing `:`. A `${Class:name}` selector is valid here. |
+| `memberOfSheet(pattern)` | Whether the parent footprint's sheet path matches `pattern`, after ignoring one trailing `/`. Root is empty or `/`. |
+| `memberOfSheetOrChildren(pattern)` | Whether each slash-separated component of `pattern` matches the corresponding leading component of the parent footprint's sheet path. |
+| `memberOfGroup(pattern)` | Whether the item or any ancestor group has a matching name. `memberOf` is its legacy alias. |
+| `getField(name)` | The selected-variant value of named footprint field for a footprint; otherwise the empty value. |
+| `customProperty(name)` / `hasCustomProperty(name)` | Respectively the custom-property value and whether the item or its parent footprint has that property. |
+| `hasComponentClass(pattern)` | Whether the item/parent footprint's effective component class matches `pattern`. |
+| `hasNetclass(pattern)` / `hasExactNetclass(name)` | Whether the connected item's net class matches by wildcard / exact name. |
+| `inDiffPair(pattern)` / `isCoupledDiffPair()` | Whether a connected item belongs to a recognized differential pair with matching base name / whether the tested pair is the two coupled nets. |
+| `inNetChain(pattern)`, `hasNetChain()`, `inNetChainClass(pattern)` | Whether its connected net has a matching chain, any chain, or a chain in a matching class. |
+| `fromTo(from, to)` | Whether a connected item belongs to the cached path between two `REFERENCE-PAD` endpoints. |
+| `isMicroVia()`, `isBlindVia()`, `isBuriedVia()`, `isBlindBuriedVia()`, `isStackedVia()` | The corresponding via classification; false for a non-via. |
+| `intersectsArea(pattern)` / `enclosedByArea(pattern)` | Whether the item intersects / is enclosed by a named rule area. |
+| `intersectsKeepout(pattern)` | Whether it intersects a named keepout area. `insideArea` is the legacy alias. |
+| `intersectsCourtyard(selector)`, `intersectsFrontCourtyard(selector)`, `intersectsBackCourtyard(selector)` | Whether the item's effective shape intersects a selected footprint's all/front/back courtyard. Selector `A` or `B` means the matching tested footprint; otherwise use the `memberOfFootprint` selector rules. The `inside...Courtyard` names are legacy aliases. |
 
 For compatibility, a reader should recognise the older `memberOf` spelling as an alias of `memberOfGroup`.  The selector `${Class:name}` is a special component-class footprint selector, not an ordinary unresolved text variable.  Other unresolved `${...}` text-variable substitutions are invalid after board/project variable expansion.
 

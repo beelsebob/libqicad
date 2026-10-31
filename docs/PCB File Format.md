@@ -436,6 +436,211 @@ draw-time normalization above. `fp_text_box` and table-cell text do not have
 this feature: their text angle is footprint-relative and their rendering does
 not perform this upright normalization.
 
+#### Footprint-context text variables
+
+The following table defines the text-variable vocabulary supplied by a
+footprint.  Names are case-sensitive.  These are rendered-text substitutions:
+they do not alter the string stored in the file, and an unknown token remains
+visible as `${TOKEN}`.
+
+| Token | Expansion |
+| --- | --- |
+| `REFERENCE` | The shown value of the footprint's reference field. |
+| `VALUE` | The shown value of the footprint's value field. |
+| `LAYER` | The footprint layer name when resolved directly in footprint scope. |
+| `FOOTPRINT_LIBRARY` | The library nickname portion of the footprint identifier. |
+| `FOOTPRINT_NAME` | The item-name portion of the footprint identifier. |
+| `SHORT_NET_NAME(PAD-NUMBER)` | The named pad's short net name: the portion of its full net name after its final `/`, or the full name when it contains no `/`. |
+| `NET_NAME(PAD-NUMBER)` | The named pad's full net name. |
+| `NET_CLASS(PAD-NUMBER)` | The named pad's net-class name. |
+| `PIN_NAME(PAD-NUMBER)` | The named pad's pin-function string. |
+| `EXCLUDE_FROM_BOM` | `Excluded from BOM` when the footprint is excluded for the selected variant; otherwise an empty string. |
+| `EXCLUDE_FROM_POS_FILES` | `Excluded from position files` when selected; otherwise an empty string. |
+| `EXCLUDE_FROM_SIM` | `Excluded from simulation` when selected; otherwise an empty string. |
+| `EXCLUDE_FROM_BOARD` | Always an empty string: a board footprint is never excluded from its own board. |
+| `DNP` | `DNP` when the footprint is not fitted for the selected variant; otherwise an empty string. |
+
+`PAD-NUMBER` is the exact stored pad-number string.  An absent pad or unknown
+one of these function forms is unresolved, not an empty value.  A matched pad
+with no net expands both `NET_NAME` and `SHORT_NET_NAME` to an empty string. A
+matched pad with no pin-function also expands `PIN_NAME` to an empty string.
+The selected variant supplies any field and attribute override before the
+associated token is expanded.  Any footprint field name is also a token and
+expands to that field's shown, variant-aware value; field-name matching is
+exact.  `REFERENCE` and `VALUE` are the corresponding special fields, not
+separate stored copies.
+
+For a footprint identifier without `:`, `FOOTPRINT_LIBRARY` is empty and
+`FOOTPRINT_NAME` is the complete identifier. For example, identifier
+`LegacyName` yields the empty string and `LegacyName`; it is not an error.
+
+`PROPERTY.NAME` is a separate dynamic form. The `PROPERTY.` prefix is
+uppercase. Replace underscores in `NAME` with spaces and match the resulting
+property display name without regard to case. It may address the following
+built-in English display names, subject to their normal availability on the
+footprint: `Position X`, `Position Y`, `Layer`, `Locked`, `Orientation`,
+`Scale X`, `Scale Y`, `Reference`, `Library Link`, `Library Description`,
+`Keywords`, `Height`, `Component Class`, `Footprint Type`, `Not in Schematic`,
+`Exclude From Position Files`, `Exclude From Bill of Materials`, `Exclude From
+Simulation`, `Do not Populate`, `Exempt From Courtyard Requirement`,
+`Clearance Override`, `Solderpaste Margin Override`, `Solderpaste Margin Ratio
+Override`, and `Zone Connection Style`. Thus `PROPERTY.Zone_Connection_Style`
+is valid, for example. Every non-private footprint field, including an ordinary
+`property` record, and every custom property is also exposed under its field
+name unless a built-in property with that name takes precedence.
+
+`Position X` and `Position Y` are the footprint's raw stored board-coordinate
+position, measured from the board file coordinate origin. They do not apply a
+user auxiliary origin, display-origin preference, or coordinate transform.
+`Component Class` is the effective class set: it combines the footprint's
+stored `component_classes` membership with any project assignment-rule classes;
+see [Project File Format — Component classes and tuning
+profiles](Project%20File%20Format.md#component-classes-and-tuning-profiles).
+No class expands to the empty string; one class expands to its name; and several
+classes expand to their constituent names in ascending lexical order, joined by
+commas with no spaces (for example, `Analog,Power`).
+
+The footprint file format has no private-field marker. A field read from a
+footprint file is therefore non-private. Private fields are transient
+application data and must not be invented from any file member; all file-backed
+fields remain eligible for `PROPERTY.NAME` and direct field-name lookup.
+
+This is a display-property interface. For a field it returns the stored string
+or selected variant override, whereas the direct field-name token returns the
+field's fully shown value. Strings are otherwise returned unchanged; Booleans
+are `true` or `false`; and bare numeric values use general decimal formatting
+with six significant digits. `Orientation` uses exactly one fractional decimal
+digit followed by `°`, after the footprint transform has been normalized to
+`[-180°, 180°)`. Coordinate and size values use millimetres, up to ten
+fractional decimal places with redundant trailing zeroes removed, followed by
+` mm`. `Footprint Type` displays `Through hole`, `SMD`, or `Unspecified`; `Zone
+Connection Style` displays `Inherited`, `None`, `Thermal reliefs`, `Solid`, or
+`Thermal reliefs for PTH`; and `Layer` displays the standard layer name. An
+unset optional property, a hidden property, or one unavailable for the current
+footprint is unresolved. Implementations should regard this display formatting
+as native-UI compatibility behavior, not use it for machine-readable output.
+
+Text-bearing board items resolve local values before footprint scope.  For
+ordinary text, fields, text boxes, and barcode text, local `LAYER` is the
+item's own layer, so it shadows the footprint-level `LAYER`. This includes a
+board-level table cell: its `LAYER` is its inherited table layer. Table cells
+also provide `ROW` and `COL` as one-based decimal indices and `ADDR` before all
+footprint values. `ADDR` is **not** a spreadsheet rollover name: its column is
+one uppercase ASCII letter, `A` through `Z`, calculated modulo 26, followed by
+the one-based decimal row. Consequently columns 1–26 are `A`–`Z`, column 27 is
+`A` again, and the first cell is `A1`. Barcode text and
+dimension text are substitution-aware: barcode data is generated from the
+shown text, and dimensions inherit the ordinary board-text resolver.  This is
+also true of text-box and table-cell text; it is not limited to `fp_text` or
+fields.
+
+After local and footprint scope fail, continue with the board resolver and the
+project/title-block lookup order in the shared conventions document.  In the
+native standalone-footprint-editor holder context, the footprint resolver is
+disabled; a host must not silently substitute a project or board scope that is
+not present there.
+
+#### Board-context text variables and cross-references
+
+The board supplies the following names after item-local and footprint-local
+lookup. They are case-sensitive. There are no implicit board-page or
+schematic-sheet title variables in this resolver: use the title-block names or
+a footprint's sheet functions where applicable.
+
+| Token | Expansion |
+| --- | --- |
+| `FILENAME` | Board file's final filename, including its extension. |
+| `FILEPATH` | Board file's full path. |
+| `PROJECTNAME` | Active project's name; unresolved when the board has no project. |
+| `VARIANT` | Selected board variant name, or empty when none is selected. |
+| `VARIANT_DESC` | Description of the selected variant, or empty when it has none. |
+| `DRILL_OPERATIONS` | Decimal count of distinct drill operations in the current drill-symbol calculation. |
+| `DRILL_SITES` | Decimal count of drilled locations in that calculation. |
+| `DRILL_GROUPS` | Decimal count of drill-symbol groups in that calculation. |
+| `ISSUE_DATE`, `REVISION`, `TITLE`, `COMPANY`, `COMMENT1` … `COMMENT9` | Corresponding title-block value. |
+| `CURRENT_DATE` | Current local date in ISO `YYYY-MM-DD` form. |
+| `CURRENT_TIME_HH_MM_SS` | Current local time in `HHhMMmSSs` form. |
+| `CURRENT_TIME_LOCALE` | Current local time in the host locale's ordinary time format. |
+| `VCSHASH` | Current Git commit hash for the project file; `no hash` when that project path has no usable repository head. It is not resolved from the process working directory when no active project/file path exists. |
+| `VCSSHORTHASH` | First eight characters of `VCSHASH` (and therefore also `no hash` when no hash exists). |
+
+The active project `text_variables` map follows those built-ins. A board's
+cached legacy properties are only a final fallback. `LAYER` is normally an
+item-local value: it is the item's layer for board text and the inherited table
+layer for a table cell. It is not a board-wide default-layer token. In
+particular, the native name is `VARIANT`, not `VARIANTNAME`.
+
+The board-root variant descriptions use this layout:
+
+```text
+(variants
+  (variant (name "VARIANT-NAME") [(description "DESCRIPTION")])
+  ...)
+```
+
+`name` is required and non-empty; `description` is optional and defaults to
+the empty string. A board stores and finds names without regard to case, while
+preserving the existing spelling. The default or empty variant has no
+description, so `VARIANT_DESC` is empty for it. This board-level list is
+separate from each footprint's `(variant ...)` override records.
+
+`DRILL_OPERATIONS`, `DRILL_SITES`, and `DRILL_GROUPS` are board-wide: every
+rendered board text context that reaches the board resolver may use them, not
+only text contained by a `drill_chart` or `drill_map`. They read the board's
+current drill-symbol cache, using the active drill-symbol profile and current
+board holes. They respectively display the count of distinct drill operations,
+hole sites, and resulting symbol groups as decimal integers. Outside a chart
+or map they retain exactly the same values; they are not empty or contextually
+suppressed. A renderer must rebuild or invalidate the cache when the board,
+profile, or grouping assignments change.
+
+More precisely, an **operation** is one enumerated drilling action after the
+chart's span/filter selection; `DRILL_OPERATIONS` is the count of those raw
+actions and does **not** deduplicate equal drill keys. `DRILL_GROUPS` is the
+number of distinct keys after the active drill-symbol profile's `group_by`
+selection has combined operations. `DRILL_SITES` is the number of distinct
+board-coordinate hole locations across all selected groups, so coincident
+operations count as one site. Thus operations, sites, and groups answer three
+different questions; operations is not the count of distinct full pre-profile
+keys.
+
+A board cross-reference has the form `${TARGET:MEMBER}`. `TARGET` is either a
+footprint UUID or a reference designator. The split is at the first colon, so
+the remaining text is passed unchanged as `MEMBER` to that footprint's normal
+resolver; it may be any direct field name, `REFERENCE`, `VALUE`,
+`PROPERTY.NAME`, a pad/net function, or another supported footprint token.
+UUID lookup is attempted first. If it finds no board item, KiCad searches
+footprints in board order for the first reference whose spelling matches
+`TARGET` without regard to case. Duplicate references are consequently
+ambiguous but deterministic: the first board footprint wins. A UUID naming a
+non-footprint is not a reference alias. A missing target or unavailable member
+displays a visible `<Unresolved: …>` marker, rather than an empty string. This
+syntax resolves only board footprints; it does not address schematic symbols,
+arbitrary board objects, or a pad as a top-level target.
+
+For cross-references specifically, that marker replaces the entire original
+`${TARGET:MEMBER}` occurrence. Its exact text is `<Unresolved: TARGET:MEMBER>`.
+When UUID lookup found a footprint, `TARGET` in the marker is that footprint's
+current reference designator; when lookup fell back to a reference designator,
+or found no target, it is the target spelling from the original token. `MEMBER`
+is the unmodified text after the first colon. This marker is deliberately
+visible display output, not a new file syntax; a raw/lossless writer preserves
+the original `${...}` string.
+
+Dimensions use the same rendered-text expansion after their displayed string
+has been assembled. KiCad selects the measured or override numeric value,
+applies the units suffix, then prepends `format.prefix` and appends
+`format.suffix`; only then does it resolve `${...}` and `@{...}`. A reference
+may therefore span the stored prefix/value/suffix boundary, and values
+introduced by expansion follow the normal bounded-recursion rule.
+
+Bounding boxes, hit tests, and rendered copper for text use the **shown**
+(expanded) string, not the raw file string. This applies to ordinary text and
+to a dimension's embedded text. An implementation must therefore resolve the
+same context before calculating glyph extents or text hit geometry; caching
+must be invalidated when a relevant variable, variant, board property, or
+time-dependent built-in changes.
+
 For plain copper-layer text with `knockout yes`, KiCad does not use a
 zero-margin text bounding box. It constructs the actual glyph outlines,
 temporarily unrotates them into the text's local frame, takes their axis-aligned

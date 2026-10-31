@@ -244,6 +244,13 @@ the non-mutating draw-time choice. Text boxes and table cells have
 footprint-relative text angles and do not perform either `(unlocked)` handling
 or this automatic upright normalization.
 
+Footprint text variables—including the complete footprint/pad/net vocabulary,
+variant-aware field values, `PROPERTY.NAME`, and the local variables available
+to barcode, dimension, text-box, and table-cell text—are defined in the
+[PCB file-format text-variable section](PCB%20File%20Format.md#footprint-context-text-variables).
+They are rendered substitutions only and must not be expanded during ordinary
+footprint-file parsing or lossless writing.
+
 Text boxes use `fp_text_box`; tables use `table`; and a footprint can also
 contain `barcode` and `image`.  Their geometry and text formatting use the
 same coordinate, stroke, fill, and effects conventions.  Preserve unknown
@@ -456,8 +463,12 @@ visibility, and UUID.  A reader without a 3D implementation must preserve
 them losslessly.
 
 `variant` has `(name STRING)` followed by optional boolean overrides `dnp`,
-`exclude_from_bom`, and `exclude_from_pos_files`, plus zero or more fields of
-the form `(field (name STRING) (value STRING))`.
+`exclude_from_bom`, `exclude_from_sim`, and `exclude_from_pos_files`, plus zero
+or more fields of the form `(field (name STRING) (value STRING))`. The precise
+form of the simulation override is `(exclude_from_sim yes)` or
+`(exclude_from_sim no)`; omitted means inherit the footprint's base attribute.
+Readers also accept the historical value-less presence form as `yes`. Preserve
+the override as semantic variant data, not extension material.
 
 ## Reader and writer requirements
 
