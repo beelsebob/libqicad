@@ -2,7 +2,8 @@
 //
 //   kicad_rw_tool validate [--lenient] FILE|DIRECTORY...
 //   kicad_rw_tool roundtrip [--lenient] INPUT OUTPUT
-//   kicad_rw_tool copper [--lenient] BOARD.kicad_pcb OUTPUT.pdf
+//   kicad_rw_tool copper [--lenient] [--layer-colours] [--net-colours] [--project FILE.kicad_pro]
+//                        BOARD.kicad_pcb OUTPUT.pdf
 //
 // FILE / INPUT / OUTPUT must end in .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_mod, .kicad_sch,
 // .kicad_sym, .kicad_dru, .kicad_wks, .kicad_jobset or .kicad_dbl, be named fp-lib-table or sym-lib-table, or be a
@@ -18,7 +19,16 @@
 // `copper` writes a PDF with a page for each copper layer, in stack order,
 // showing every item's copper there (Board::copperShapes()) at one scale
 // across the pages, each part filled by the non-zero winding rule.
+// `--layer-colours` fills each layer in its stackup colour, or, when the
+// stackup gives none, in one of this tool's own palette (a convention of
+// this tool, not KiCad's).  `--net-colours` fills each part on a net in that
+// net's colour from the project's `net_colors`, else in its net class's
+// `pcb_color`; a fully transparent colour counts as none (again this tool's
+// convention).  The project is FILE.kicad_pro, or the board's namesake
+// beside it.  A net colour wins over a layer colour; a part with neither is
+// filled in the plain copper colour.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -26,7 +36,9 @@
 #include <fstream>
 #include <iostream>
 #include <numbers>
+#include <map>
 #include <optional>
+#include <regex>
 #include <span>
 #include <string>
 #include <string_view>
@@ -70,7 +82,8 @@ namespace {
         std::cerr << "usage:\n"
                      "  kicad_rw_tool validate [--lenient] FILE|DIRECTORY...\n"
                      "  kicad_rw_tool roundtrip [--lenient] INPUT OUTPUT\n"
-                     "  kicad_rw_tool copper [--lenient] BOARD.kicad_pcb OUTPUT.pdf\n";
+                     "  kicad_rw_tool copper [--lenient] [--layer-colours] [--net-colours] [--project FILE.kicad_pro]\n"
+                     "                       BOARD.kicad_pcb OUTPUT.pdf\n";
         return 2;
     }
 
@@ -458,7 +471,7 @@ namespace {
         }
     };
 
-    /// Writes `pages` (each a title and its loops) as a PDF of pages
+    /// Writes `pages` (each a title and its filled loops) as a PDF of pages
     /// `width` by `height` points.
     bool writePdf(const fs::path& output, const std::vector<std::pair<std::string, std::string>>& pages, double width, double height) {
         std::vector<std::string> objects;  // object n + 1, without its header
@@ -467,7 +480,7 @@ namespace {
         objects.emplace_back("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
         std::string kids;
         for (const auto& [title, path] : pages) {
-            const std::string content = "0.72 0.45 0.2 rg\n" + path + "f\nBT /F1 12 Tf 0 0 0 rg 18 " + pdfNumber(height - 24) + " Td (" + pdfString(title) + ") Tj ET\n";
+            const std::string content = path + "BT /F1 12 Tf 0 0 0 rg 18 " + pdfNumber(height - 24) + " Td (" + pdfString(title) + ") Tj ET\n";
             objects.push_back("<< /Length " + std::to_string(content.size()) + " >>\nstream\n" + content + "endstream");
             const std::size_t contents = objects.size();
             objects.push_back("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + pdfNumber(width) + ' ' + pdfNumber(height) +
@@ -496,9 +509,88 @@ namespace {
         return static_cast<bool>(stream);
     }
 
+    /// How `copper` colours the parts.
+    struct CopperColours {
+        bool layers = false;
+        bool nets = false;
+        std::optional<fs::path> project;  ///< Else the board's namesake.
+    };
+
+    /// An RGB fill, each component 0..1.
+    using Rgb = std::array<double, 3>;
+
+    /// The plain copper colour.
+    constexpr Rgb copperColour{0.72, 0.45, 0.2};
+
+    /// Fills for copper layers the stackup gives no colour, front to back
+    /// and round again.  This tool's own choice.
+    constexpr std::array<Rgb, 8> layerPalette{{
+        {0.80, 0.15, 0.15},
+        {0.85, 0.65, 0.10},
+        {0.20, 0.60, 0.25},
+        {0.55, 0.30, 0.75},
+        {0.15, 0.65, 0.70},
+        {0.85, 0.40, 0.60},
+        {0.50, 0.50, 0.20},
+        {0.15, 0.30, 0.80},
+    }};
+
+    /// A colour string as `rgba(R, G, B, A)`, `rgb(R, G, B)`, `#RRGGBB` or
+    /// `#RRGGBBAA`; none for another form or a fully transparent colour.
+    std::optional<Rgb> parseColour(const std::string& text) {
+        static const std::regex functional(R"(\s*rgba?\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)\s*(?:,\s*([0-9.]+)\s*)?\)\s*)");
+        static const std::regex hex(R"(\s*#([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})?\s*)");
+        std::smatch m;
+        try {
+            if (std::regex_match(text, m, functional)) {
+                if (m[4].matched && std::stod(m[4].str()) <= 0.0) {
+                    return std::nullopt;
+                }
+                return Rgb{std::stod(m[1].str()) / 255.0, std::stod(m[2].str()) / 255.0, std::stod(m[3].str()) / 255.0};
+            }
+            if (std::regex_match(text, m, hex)) {
+                if (m[4].matched && std::stoi(m[4].str(), nullptr, 16) == 0) {
+                    return std::nullopt;
+                }
+                return Rgb{std::stoi(m[1].str(), nullptr, 16) / 255.0, std::stoi(m[2].str(), nullptr, 16) / 255.0, std::stoi(m[3].str(), nullptr, 16) / 255.0};
+            }
+        } catch (const std::exception&) {}
+        return std::nullopt;
+    }
+
+    /// The stackup colour of the copper layer `name`, if it gives one we can read.
+    std::optional<Rgb> stackupColour(const kicad::Board& board, const std::string& name) {
+        if (!board.setup() || !board.setup()->stackup) {
+            return std::nullopt;
+        }
+        for (const auto& layer : board.setup()->stackup->layers) {
+            if (layer.name == name && layer.properties.color) {
+                return parseColour(*layer.properties.color);
+            }
+        }
+        return std::nullopt;
+    }
+
+    /// The colour of `net` under the project's net settings: its own, else
+    /// its net class's.
+    std::optional<Rgb> netColour(const kicad::Project& project, const kicad::NetName& net) {
+        if (const auto& settings = project.netSettings()) {
+            if (const auto found = settings->netColors.find(net.name); found != settings->netColors.end() && found->second.a() > 0.0f) {
+                return Rgb{found->second.r() / 255.0, found->second.g() / 255.0, found->second.b() / 255.0};
+            }
+        }
+        const std::string className = project.netclass(net).name;
+        for (const auto& netClass : project.netClasses()) {
+            if (netClass.name == className && netClass.pcbColor) {
+                return parseColour(*netClass.pcbColor);
+            }
+        }
+        return std::nullopt;
+    }
+
     /// Reads the board at `input` and writes its copper, a layer a page, to
-    /// `output`.  Returns success.
-    bool plotCopper(const fs::path& input, const fs::path& output, const kicad::ReadOptions& options) {
+    /// `output`, coloured as `colours` asks.  Returns success.
+    bool plotCopper(const fs::path& input, const fs::path& output, const kicad::ReadOptions& options, const CopperColours& colours) {
         auto result = kicad::Board::read(input, options);
         if (!result) {
             printError(input, result.error());
@@ -510,9 +602,22 @@ namespace {
         environment.board = &board;
         environment.boardPath = input;
 
+        std::optional<kicad::Project> project;
+        if (colours.nets) {
+            const fs::path projectPath = colours.project.value_or(fs::path(input).replace_extension(".kicad_pro"));
+            auto read = kicad::Project::read(projectPath, options);
+            if (!read) {
+                printError(projectPath, read.error());
+                return false;
+            }
+            printDiagnostics(projectPath, *read);
+            project = std::move(read->value);
+        }
+
         struct Layer {
             std::string name;
-            std::vector<kicad::geo::BRep2d> shapes;
+            std::map<Rgb, std::vector<kicad::geo::BRep2d>> shapes;  ///< By fill.
+            std::size_t parts = 0;
         };
         std::vector<Layer> layers;
         bool ok = true;
@@ -521,7 +626,11 @@ namespace {
             if (!definition.name.ends_with(".Cu")) {
                 continue;
             }
-            Layer& layer = layers.emplace_back(Layer{definition.name, {}});
+            Layer& layer = layers.emplace_back(Layer{definition.name, {}, 0});
+            Rgb layerFill = copperColour;
+            if (colours.layers) {
+                layerFill = stackupColour(board, definition.name).value_or(layerPalette[(layers.size() - 1) % layerPalette.size()]);
+            }
             for (const auto& item : board.items()) {
                 auto parts = board.copperShapes(item, layer.name, environment);
                 if (!parts) {
@@ -534,7 +643,12 @@ namespace {
                     extent = extent ? kicad::geo::Box2d{kicad::Vector2d(std::min(extent->min().x(), box.min().x()), std::min(extent->min().y(), box.min().y())),
                                                    kicad::Vector2d(std::max(extent->max().x(), box.max().x()), std::max(extent->max().y(), box.max().y()))}
                                     : box;
-                    layer.shapes.push_back(std::move(part.shape));
+                    std::optional<Rgb> fill;
+                    if (project && part.net && !part.net->name.empty()) {
+                        fill = netColour(*project, *part.net);
+                    }
+                    layer.shapes[fill.value_or(layerFill)].push_back(std::move(part.shape));
+                    ++layer.parts;
                 }
             }
         }
@@ -556,11 +670,15 @@ namespace {
         std::vector<std::pair<std::string, std::string>> pages;
         for (const auto& layer : layers) {
             PagePath path{scale, origin, height, {}};
-            for (const auto& shape : layer.shapes) {
-                path.add(shape);
+            for (const auto& [fill, shapes] : layer.shapes) {
+                path.out += pdfNumber(fill[0]) + ' ' + pdfNumber(fill[1]) + ' ' + pdfNumber(fill[2]) + " rg\n";
+                for (const auto& shape : shapes) {
+                    path.add(shape);
+                }
+                path.out += "f\n";
             }
             char ruler[64];
-            std::snprintf(ruler, sizeof ruler, " (%zu parts, 1 mm = %.2f pt)", layer.shapes.size(), scale);
+            std::snprintf(ruler, sizeof ruler, " (%zu parts, 1 mm = %.2f pt)", layer.parts, scale);
             pages.emplace_back(layer.name + ruler, std::move(path.out));
         }
         if (!writePdf(output, pages, width, height)) {
@@ -606,8 +724,23 @@ int main(int argc, char* argv[]) {
         }
         return handle(input, output, options) ? EXIT_SUCCESS : EXIT_FAILURE;
     }
-    if (command == "copper" && args.size() == 2) {
-        return plotCopper(fs::path(args[0]), fs::path(args[1]), options) ? EXIT_SUCCESS : EXIT_FAILURE;
+    if (command == "copper") {
+        CopperColours colours;
+        std::vector<std::string_view> files;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            if (args[i] == "--layer-colours") {
+                colours.layers = true;
+            } else if (args[i] == "--net-colours") {
+                colours.nets = true;
+            } else if (args[i] == "--project" && i + 1 < args.size()) {
+                colours.project = fs::path(args[++i]);
+            } else {
+                files.push_back(args[i]);
+            }
+        }
+        if (files.size() == 2) {
+            return plotCopper(fs::path(files[0]), fs::path(files[1]), options, colours) ? EXIT_SUCCESS : EXIT_FAILURE;
+        }
     }
     return usage();
 }
