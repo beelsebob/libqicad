@@ -782,6 +782,17 @@ TEST_CASE("copper: text is its glyphs, or its box less them when knocked out") {
     REQUIRE(parts->size() == 1u);
     CHECK((*parts)[0].child == 1u);
     CHECK(near((*parts)[0].shape.signedArea(), glyphs.signedArea()));
+
+    // Knocked-out footprint text is the same box less its glyphs.
+    const auto knockedFootprint = board(
+        "(footprint \"L:F\" (layer \"F.Cu\") (at 0 0)\n"
+        "  (fp_text user \"A\" (at 10 20) (layer \"F.Cu\" knockout) " + effects + "))");
+    const BRep2d fpKnocked = copper(knockedFootprint, "F.Cu", fonts);
+    CHECK(near(fpKnocked.boundingBox(), 10.1 - margin, 20.2 - margin, 11.1 + margin, 21.6 + margin));
+    CHECK(near(fpKnocked.signedArea(), knocked.signedArea()));
+    const auto written = knockedFootprint.serialize();
+    REQUIRE_OK(written);
+    CHECK(test::flat(*written).find("(layer \"F.Cu\" knockout)") != std::string::npos);
 }
 
 TEST_CASE("copper: footprint text keeps upright unless unlocked") {

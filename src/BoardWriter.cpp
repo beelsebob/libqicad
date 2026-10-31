@@ -78,7 +78,14 @@ namespace kicad::detail::pcb {
 
             void textAttributes(List& l, const geo::RigidTransform& position, const board::TextAttributes& t) {
                 l.add(placement(position));
-                optString(l, "layer", t.layer);
+                if (t.layer) {
+                    List ll("layer");
+                    ll.string(*t.layer);
+                    if (t.knockout) {
+                        ll.symbol("knockout");
+                    }
+                    l.add(std::move(ll));
+                }
                 optBool(l, "hide", t.text.hidden);
                 optBool(l, "locked", t.locked);
                 optBool(l, "unlocked", t.unlocked);

@@ -21,6 +21,8 @@ namespace kicad::board {
         /// Members of `(effects ...)` other than the typed ones.
         Extra effectsExtra;
         std::optional<std::string> layer;
+        /// `knockout` after the layer name: the text is cut out of a filled area.
+        bool knockout = false;
         std::optional<Uuid> uuid;
         std::optional<bool> locked;
         std::optional<bool> unlocked;  ///< Keep-upright control; not the inverse of `locked`.

@@ -103,7 +103,19 @@ namespace kicad::detail::pcb {
 
         /// Register the members shared by footprint text and properties.
         void textMembers(Ctx& c, Members& m, board::TextAttributes& t) {
-            m.string("layer", t.layer);
+            m.on("layer", [&c, &t](const List& v, const std::string& at) {
+                std::optional<std::string> name;
+                if (v.args.size() == 2 && v.args[1].isAtom() && !v.args[1].atom().quoted && v.args[1].atom().value == "knockout") {
+                    name = string(c, v.args[0], at);
+                    t.knockout = true;
+                } else {
+                    name = singleString(c, v, at);
+                }
+                if (name) {
+                    t.layer = std::move(*name);
+                }
+                return name.has_value();
+            });
             m.on("effects", [&c, &t](const List& l, const std::string& p) { return effects(c, l, p, t.text, t.effectsExtra); });
             m.uuid(t.uuid);
             m.boolean("hide", t.text.hidden, /*legacy=*/true);
