@@ -102,11 +102,14 @@ endif()
 add_library(kicad_rw
     src/BoardClearances.cpp
     src/BoardCopper.cpp
+    src/BoardDrawing.cpp
     src/BoardEditing.cpp
     src/BoardPdf.cpp
     src/BoardPng.cpp
+    src/BoardPostScript.cpp
     src/BoardQueries.cpp
     src/BoardReader.cpp
+    src/BoardSvg.cpp
     src/BoardWriter.cpp
     src/Bounds.cpp
     src/Calculator.cpp

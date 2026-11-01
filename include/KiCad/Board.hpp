@@ -579,6 +579,31 @@ namespace kicad {
         [[nodiscard]] Result<void> exportPdf(const std::filesystem::path& outPath, const Environment& environment,
                                              FootprintPopupStyle footprintPopups = FootprintPopupStyleNone) const;
 
+        // The pages of pdfData() as a DSC-conforming PostScript (Level 2)
+        // document, drawn the same but for these differences: circular arcs
+        // are drawn exactly with `arc` and `arcn`; PostScript has no opacity,
+        // so see-through shapes (zone fills) are drawn opaque; and there are
+        // no footprint popups.
+        //
+        // Fails with pdfData()'s errors.
+        [[nodiscard]] Result<std::vector<std::uint8_t>> postScriptData(const Environment& environment) const;
+        /// Write postScriptData() atomically to `outPath`.
+        [[nodiscard]] Result<void> exportPostScript(const std::filesystem::path& outPath, const Environment& environment) const;
+
+        // Page `page` (from 0) of pdfData() as an SVG of the page's size in
+        // points, drawn the same but for these differences: arcs, circular
+        // and elliptical, are drawn exactly; each label glyph is a path in
+        // <defs> placed by <use>; and each footprint popup is a <title> of a
+        // transparent box over the footprint, shown on hover.
+        //
+        // Fails with pdfData()'s errors, and with ErrorCode::InvalidArgument
+        // when `page` is past the last page.
+        [[nodiscard]] Result<std::vector<std::uint8_t>> svgData(const Environment& environment, std::size_t page = 0,
+                                                                FootprintPopupStyle footprintPopups = FootprintPopupStyleNone) const;
+        /// Write svgData() atomically to `outPath`.
+        [[nodiscard]] Result<void> exportSvg(const std::filesystem::path& outPath, const Environment& environment, std::size_t page = 0,
+                                             FootprintPopupStyle footprintPopups = FootprintPopupStyleNone) const;
+
         // Page `page` (from 0) of pdfData() rendered by Poppler at
         // `dotsPerInch`, antialiased, as an 8-bit RGBA PNG; the page is
         // transparent where nothing is drawn.

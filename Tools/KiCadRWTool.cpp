@@ -1,9 +1,15 @@
-// kicad_rw_tool: validate or round-trip KiCad files, or draw a board to PDF or PNG.
+// kicad_rw_tool: validate or round-trip KiCad files, or draw a board to PDF,
+// PostScript, SVG or PNG.
 //
 //   kicad_rw_tool validate [--lenient] [--timing] FILE|DIRECTORY...
 //   kicad_rw_tool roundtrip [--lenient] [--timing] INPUT OUTPUT
 //   kicad_rw_tool exportPdf [--lenient] [--timing] [--refill-zones] [--net-colours]
 //                           [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.pdf
+//   kicad_rw_tool exportPs [--lenient] [--timing] [--refill-zones] [--net-colours]
+//                          [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.ps
+//   kicad_rw_tool exportSvg [--lenient] [--timing] [--refill-zones] [--net-colours]
+//                           [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N]
+//                           BOARD.kicad_pcb OUTPUT.svg
 //   kicad_rw_tool exportPng [--lenient] [--timing] [--refill-zones] [--net-colours]
 //                           [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N] [--dpi DPI]
 //                           BOARD.kicad_pcb OUTPUT.png
@@ -13,7 +19,7 @@
 // timing) and the message.
 //
 // `--timing` logs the wall-clock time each stage took as it ends (reading
-// each file, filling zones, drawing and writing the PDF or PNG,
+// each file, filling zones, drawing and writing the drawing,
 // writing each output), then the whole run's.
 //
 // FILE / INPUT / OUTPUT must end in .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_mod, .kicad_sch,
@@ -39,6 +45,9 @@
 // one scale across the pages, each layer filled in the plain copper colour,
 // vias in it too, and non-plated holes in dark grey (plated holes show the
 // page).
+// `exportPs` draws the same as PostScript with Board::exportPostScript.
+// `exportSvg` draws page `--page` (from 0, default 0) of the same as an SVG
+// with Board::exportSvg.
 // `exportPng` draws the same, then renders one page of it with
 // Board::exportPng: page `--page` (from 0, default 0) at `--dpi` dots per
 // inch (default 300).
@@ -158,6 +167,11 @@ namespace {
                      "  kicad_rw_tool roundtrip [--lenient] [--timing] INPUT OUTPUT\n"
                      "  kicad_rw_tool exportPdf [--lenient] [--timing] [--refill-zones] [--net-colours]\n"
                      "                          [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.pdf\n"
+                     "  kicad_rw_tool exportPs [--lenient] [--timing] [--refill-zones] [--net-colours]\n"
+                     "                         [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.ps\n"
+                     "  kicad_rw_tool exportSvg [--lenient] [--timing] [--refill-zones] [--net-colours]\n"
+                     "                          [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N]\n"
+                     "                          BOARD.kicad_pcb OUTPUT.svg\n"
                      "  kicad_rw_tool exportPng [--lenient] [--timing] [--refill-zones] [--net-colours]\n"
                      "                          [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N] [--dpi DPI]\n"
                      "                          BOARD.kicad_pcb OUTPUT.png\n";
@@ -450,18 +464,15 @@ namespace {
         return false;
     }
 
-    /// How `exportPdf` and `exportPng` draw the board.
+    /// How the export commands draw the board.
     struct DrawingOptions {
+        enum class Format { Pdf, PostScript, Svg, Png };
+        Format format = Format::Pdf;
         bool nets = false;
         std::optional<fs::path> project;  ///< Else the board's namesake.
         std::optional<fs::path> stylesheet;  ///< Else this tool's own styles.
-        /// For `exportPng`: the page rendered and its resolution; a PDF is
-        /// written without one.
-        struct Png {
-            std::size_t page = 0;
-            double dotsPerInch = 300;
-        };
-        std::optional<Png> png;
+        std::size_t page = 0;  ///< For SVG and PNG: the page drawn.
+        double dotsPerInch = 300;  ///< For PNG: its resolution.
     };
 
     /// The plain copper colour.
@@ -619,18 +630,29 @@ namespace {
         }
 
         const std::size_t pages = stylesheet.drawing.layers.empty() ? copperLayers : stylesheet.drawing.layers.size();
-        if (colours.png) {
+        using Format = DrawingOptions::Format;
+        if (colours.format == Format::Png) {
             auto written = timed("draw, render and write " + output.string(),
-                                 [&] { return board.exportPng(output, environment, colours.png->page, colours.png->dotsPerInch); });
+                                 [&] { return board.exportPng(output, environment, colours.page, colours.dotsPerInch); });
             if (!written) {
                 logError(writeLogger, output, written.error());
                 return false;
             }
-            writeLogger.info("{} -> {} (page {} of {} at {} dpi)", input.string(), output.string(), colours.png->page, pages,
-                             colours.png->dotsPerInch);
+            writeLogger.info("{} -> {} (page {} of {} at {} dpi)", input.string(), output.string(), colours.page, pages, colours.dotsPerInch);
             return true;
         }
-        auto written = timed("draw and write " + output.string(), [&] { return board.exportPdf(output, environment); });
+        if (colours.format == Format::Svg) {
+            auto written = timed("draw and write " + output.string(), [&] { return board.exportSvg(output, environment, colours.page); });
+            if (!written) {
+                logError(writeLogger, output, written.error());
+                return false;
+            }
+            writeLogger.info("{} -> {} (page {} of {})", input.string(), output.string(), colours.page, pages);
+            return true;
+        }
+        auto written = timed("draw and write " + output.string(), [&] {
+            return colours.format == Format::PostScript ? board.exportPostScript(output, environment) : board.exportPdf(output, environment);
+        });
         if (!written) {
             logError(writeLogger, output, written.error());
             return false;
@@ -680,11 +702,14 @@ int main(int argc, char* argv[]) {
         }
         return handle(input, output, options) ? EXIT_SUCCESS : EXIT_FAILURE;
     }
-    if (command == "exportPdf" || command == "exportPng") {
+    if (command == "exportPdf" || command == "exportPs" || command == "exportSvg" || command == "exportPng") {
+        using Format = DrawingOptions::Format;
         DrawingOptions colours;
-        if (command == "exportPng") {
-            colours.png.emplace();
-        }
+        colours.format = command == "exportPs"    ? Format::PostScript
+                         : command == "exportSvg" ? Format::Svg
+                         : command == "exportPng" ? Format::Png
+                                                  : Format::Pdf;
+        const bool paged = colours.format == Format::Svg || colours.format == Format::Png;
         bool refill = false;
         std::vector<std::string_view> files;
         for (std::size_t i = 0; i < args.size(); ++i) {
@@ -696,18 +721,18 @@ int main(int argc, char* argv[]) {
                 colours.project = fs::path(args[++i]);
             } else if (args[i] == "--stylesheet" && i + 1 < args.size()) {
                 colours.stylesheet = fs::path(args[++i]);
-            } else if (colours.png && args[i] == "--page" && i + 1 < args.size()) {
+            } else if (paged && args[i] == "--page" && i + 1 < args.size()) {
                 const std::string value(args[++i]);
                 char* end = nullptr;
                 const unsigned long long page = std::strtoull(value.c_str(), &end, 10);
                 if (value.empty() || *end != '\0' || value.front() == '-') {
                     return usage();
                 }
-                colours.png->page = static_cast<std::size_t>(page);
-            } else if (colours.png && args[i] == "--dpi" && i + 1 < args.size()) {
+                colours.page = static_cast<std::size_t>(page);
+            } else if (colours.format == Format::Png && args[i] == "--dpi" && i + 1 < args.size()) {
                 const std::string value(args[++i]);
                 char* end = nullptr;
-                colours.png->dotsPerInch = std::strtod(value.c_str(), &end);
+                colours.dotsPerInch = std::strtod(value.c_str(), &end);
                 if (value.empty() || *end != '\0') {
                     return usage();
                 }
