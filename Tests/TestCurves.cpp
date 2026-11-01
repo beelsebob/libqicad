@@ -1202,6 +1202,23 @@ TEST_CASE("geometry: simplifying keeps loops whole round pieces shorter than the
     CHECK(std::abs(corner.signedArea() - (2.25 - 0.25 * (1 - pi / 4))) < 1e-6);
 }
 
+TEST_CASE("geometry: simplifying keeps loops whole round jogs turning back a little more than the tolerance") {
+    const auto line = [](double x0, double y0, double x1, double y1) { return BRep2d::Edge{kicad::geo::Line2d{{x0, y0}, {x1, y1}}}; };
+    // A cached fill's square whose bottom side jogs 15 nm on, then 5.4 nm
+    // back steeply, every point of that within 5 nm of the step on: so the
+    // step back is dropped as running along it, and the sides either side
+    // of it end further apart than the tolerance.
+    const double tolerance = 5e-6;
+    BRep2d jogged;
+    jogged.loops.push_back(BRep2d::Loop{{line(60, 52, 61, 52), line(61, 52, 61 + 1.5e-5, 52), line(61 + 1.5e-5, 52, 61 + 1.2e-5, 52 - 4.5e-6),
+                                         line(61 + 1.2e-5, 52 - 4.5e-6, 62, 52 - 4.5e-6), line(62, 52 - 4.5e-6, 62, 53), line(62, 53, 60, 53),
+                                         line(60, 53, 60, 52)}});
+    const BRep2d simplified = jogged.simplified(tolerance);
+    REQUIRE(simplified.loops.size() == 1);
+    CHECK(simplified.closed(1e-12));
+    CHECK(std::abs(simplified.signedArea() - jogged.signedArea()) < 1e-9);
+}
+
 TEST_CASE("geometry: shapes meeting at shallow angles combine into closed loops") {
     const auto arc = [](double x, double y, double r, double start, double sweep) {
         return BRep2d::Edge{Arc2d{{x, y}, r, Angled::radians(start), Angled::radians(sweep)}};

@@ -466,7 +466,12 @@ namespace kicad::geo {
                     kept.push_back(pieces.edges[c].edge);
                 }
             }
-            return stitch(std::move(kept), tolerance);
+            // A piece dropped for lying within the tolerance of one kept
+            // may be longer than the tolerance, as where a jog a little
+            // longer turns back steeply on the piece before it, so the pieces
+            // either side of it can end a few times that apart, as
+            // combined() finds them.
+            return stitch(std::move(kept), tolerance, 4 * tolerance);
         }
 
         /// `edge` run from its end to its start.

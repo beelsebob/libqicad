@@ -695,6 +695,38 @@ TEST_CASE("copper: zones are their cached fill") {
     CHECK(copper(filled, "B.Cu").loops.empty());
 }
 
+TEST_CASE("copper: a zone's exact fill is joined where its arcs meet a few nanometres apart") {
+    // A refilled zone's parts, held exactly: one whose rounded end is two
+    // arcs meeting 3 nm apart, as simplifying a fill at its tolerance may
+    // leave arcs (neither can move to meet the other), and a square apart.
+    const auto rounded = [](double gap) {
+        BRep2d shape;
+        shape.loops.push_back(BRep2d::Loop{{kicad::geo::Line2d{{100, 50}, {110, 50}},
+                                            kicad::geo::Arc2d{{110, 51}, 1, kicad::geo::Angled::degrees(-90), kicad::geo::Angled::degrees(90)},
+                                            kicad::geo::Arc2d{{109 + gap, 51}, 2, kicad::geo::Angled::degrees(0), kicad::geo::Angled::degrees(90)},
+                                            kicad::geo::Line2d{{109 + gap, 53}, {100, 53}}, kicad::geo::Line2d{{100, 53}, {100, 50}}}});
+        return shape;
+    };
+    const BRep2d square = Box2d{{120, 50}, {123, 53}}.brep();
+    kicad::board::ZoneItem zone;
+    zone.layers = {"F.Cu"};
+    zone.net = kicad::NetName{"GND"};
+    zone.polygons.push_back({Box2d{{90, 40}, {130, 60}}.brep(), {}});
+    zone.filledPolygons.push_back({"F.Cu", false, rounded(3e-6), {}});
+    zone.filledPolygons.push_back({"F.Cu", false, square, {}});
+    kicad::Board b;
+    REQUIRE_OK(b.transaction("Fill", [&](auto& m) {
+        m.setLayers({{0, "F.Cu", kicad::board::LayerType::Signal, false, std::nullopt}, {2, "B.Cu", kicad::board::LayerType::Signal, false, std::nullopt}});
+        m.addItem(zone);
+    }));
+    // Joined at the tolerance the parts were simplified at, the loop is
+    // closed to within it, not left open from the arcs back to the start.
+    const BRep2d shape = copper(b, "F.Cu");
+    REQUIRE(shape.loops.size() == 2u);
+    CHECK(shape.closed(5e-6));
+    CHECK(near(shape.signedArea(), rounded(0).signedArea() + 9.0, 1e-4));
+}
+
 TEST_CASE("copper: items with no copper, and layers and items that have none modelled") {
     const auto target = board("(target plus (at 0 0) (size 5) (width 0.1) (layer \"F.Cu\"))");
     CHECK(copper(target, "F.Cu").loops.empty());

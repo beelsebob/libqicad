@@ -364,8 +364,11 @@ namespace kicad {
         }
 
         /// The union of `parts`, joined in pairs, then pairs of those, and so
-        /// on, as BRep::stroked() joins strokes.
-        BRep2d joined(std::vector<BRep2d> parts) {
+        /// on, as BRep::stroked() joins strokes.  Points closer than
+        /// `tolerance` count as the same, as BRep::united() takes it: parts
+        /// simplified at a tolerance must be joined at it too, as their loops
+        /// may be left open by as much where two arcs meet.
+        BRep2d joined(std::vector<BRep2d> parts, double tolerance = 0.0) {
             std::erase_if(parts, [](const BRep2d& part) { return part.loops.empty(); });
             if (parts.empty()) {
                 return {};
@@ -374,7 +377,7 @@ namespace kicad {
                 std::vector<BRep2d> next;
                 next.reserve((parts.size() + 1) / 2);
                 for (std::size_t i = 0; i + 1 < parts.size(); i += 2) {
-                    next.push_back(parts[i].united(parts[i + 1]));
+                    next.push_back(parts[i].united(parts[i + 1], tolerance));
                 }
                 if (parts.size() % 2 == 1) {
                     next.push_back(std::move(parts.back()));
@@ -1403,7 +1406,7 @@ namespace kicad {
                     parts.push_back(withoutJogs(closedLoops(fill.shape), fillTolerance).simplified(fillTolerance));
                 }
             }
-            return placed(joined(std::move(parts)), zone.position().matrix());
+            return placed(joined(std::move(parts), fillTolerance), zone.position().matrix());
         }
 
         /// The outline of the dark modules of a `rows` by `columns` matrix
@@ -2872,7 +2875,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         for (std::size_t i = 1; i < zone.polygons.size(); ++i) {
             cutouts.push_back(region(zone.polygons[i]));
         }
-        return region(zone.polygons.front()).subtracted(joined(std::move(cutouts)), fillTolerance);
+        return region(zone.polygons.front()).subtracted(joined(std::move(cutouts), fillTolerance), fillTolerance);
     }
 
     std::vector<detail::EdgeCut> detail::edgeCuts(const Board& board) {
