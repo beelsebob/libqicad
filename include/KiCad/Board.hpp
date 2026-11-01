@@ -32,6 +32,8 @@
 #pragma once
 
 #include <algorithm>
+#include <bitset>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -141,6 +143,20 @@ namespace kicad {
     class CustomRules;
     class Project;
     struct Environment;
+
+    /// A side of the board.
+    enum class BoardSide {
+        Front = 0,
+        Back = 1,
+    };
+
+    /// A set of board sides, each BoardSide's bit set for that side.
+    using FootprintPopupStyle = std::bitset<2>;
+
+    inline constexpr FootprintPopupStyle FootprintPopupStyleNone;
+    inline constexpr FootprintPopupStyle FootprintPopupStyleFront(1ULL << static_cast<unsigned>(BoardSide::Front));
+    inline constexpr FootprintPopupStyle FootprintPopupStyleBack(1ULL << static_cast<unsigned>(BoardSide::Back));
+    inline constexpr FootprintPopupStyle FootprintPopupStyleFrontAndBack = FootprintPopupStyleFront | FootprintPopupStyleBack;
 
     /// A `.kicad_pcb` document.
     class Board : public Document<Board, board::Content> {
@@ -478,6 +494,19 @@ namespace kicad {
         /// An item with none there gives none.
         [[nodiscard]] Result<std::vector<board::CopperShape>> copperShapes(const board::Item& item, const std::string& layer,
                                                                            const Environment& environment) const;
+        /// What `item` draws on any layer of the board, `layer`, a part at a
+        /// time as copperShapes() gives them: on a copper layer exactly
+        /// copperShapes().  On another layer, each item drawn there as the
+        /// rules above draw it on copper (graphics, text, zones' fills,
+        /// barcodes, tables and dimensions on that layer), with no layer
+        /// removal and no holes drilled; pads listing the layer by name, or
+        /// a mask layer as `*.Mask`, at their land on their side's outer
+        /// copper (`F.Cu` for a layer named `F.*`, `B.Cu` otherwise), not
+        /// grown by any mask or paste margin; and no vias.  Fails with
+        /// ErrorCode::InvalidArgument when `layer` is no layer of the board,
+        /// and with text's errors.
+        [[nodiscard]] Result<std::vector<board::CopperShape>> layerShapes(const board::Item& item, const std::string& layer,
+                                                                          const Environment& environment) const;
         /// The copper of `item` on `layer`, its parts joined into one shape.
         [[nodiscard]] Result<geo::BRep2d> copperShape(const board::Item& item, const std::string& layer, const Environment& environment) const;
         /// The holes drilled through `item` on the copper layer `layer`, in
@@ -488,6 +517,67 @@ namespace kicad {
         /// them.  Fails with ErrorCode::InvalidArgument when `layer` is no
         /// copper layer of the board.
         [[nodiscard]] Result<geo::BRep2d> holeShape(const board::Item& item, const std::string& layer) const;
+
+        // --- drawing ----------------------------------------------------------------
+        //
+        // A PDF of A4 landscape pages, drawn in the styles of
+        // `environment.stylesheet` (`stylesheet` below): one for each of
+        // `stylesheet.drawing`'s layer groups in order (each copper layer
+        // alone, in board order, when it has none), titled with the group's
+        // primary layer in its colour.  The primary layer only annotates the
+        // page: it is drawn in its place among the others.  Each page is
+        // filled with the background style's colour, then the board area (the
+        // Edge.Cuts region, see refillZone(), when the board has a valid one)
+        // in the board area style's colour, then the group's layers are drawn
+        // in reverse, its last layer first, so its first is on top; a layer
+        // the board lacks is left out.  Each copper layer's copper
+        // (copperShapes()) is filled in the layer's style colour, vias in the
+        // via style (either in its net's colour when the drawing settings
+        // colour by net), then its holes (holeShape()) in the non-plated hole
+        // style for footprints whose drilled pads are all non-plated and in
+        // the background style otherwise.  Each other layer's shapes
+        // (layerShapes()) are filled in the layer's style colour, a
+        // footprint's reference and value on F.SilkS or B.SilkS in the
+        // stylesheet's silkscreen override when it has one; when the drawing
+        // settings trim silkscreen, each silkscreen layer's shapes are first
+        // cut by its side's mask shapes.  A style with any fill is filled
+        // (hatches are filled solid), and one without is stroked at its
+        // width; only vias follow this, other shapes being areas already.
+        // Over each layer's shapes, every zone listing the layer (by name,
+        // `*.` suffix or `F&B.` pair) has its outline (its polygons as drawn,
+        // not its fill) stroked 0.05 mm wide in the layer's style colour
+        // (in its net's colour when the drawing settings colour by net).
+        // A band 0.75 mm wide just inside the outline is hatched in the same
+        // strokes along slope -1, with 0.4 mm clear between neighbours,
+        // clipped to the band.
+        // Everything is mapped by the drawing transform, then scaled to fit
+        // everything drawn on every page, and the board area, inside a
+        // half-inch margin at one scale.
+        // Zones are first refilled, on a copy of the board, when the drawing
+        // settings ask, under `environment` (its board replaced by the copy)
+        // with no custom rules.  `environment` gives the fonts, text variables
+        // and project; its board is replaced by this one (or the copy), and
+        // its variant by the drawing settings' when they name one.
+        //
+        // Each footprint on a side `footprintPopups` sets gets, on every
+        // page, a borderless annotation over its bounding box showing its
+        // reference and value as stored.
+        //
+        // Not drawn yet: mask and paste margins (pads are drawn on those
+        // layers at their land); the worksheet, page border and grid;
+        // courtyard overlaps, DRC markers, locked-item boxes, DNP markers, pad
+        // names and track net names.
+        //
+        // Fails with ErrorCode::InvalidArgument when a layer group's primary
+        // layer is outside the group, or there are no pages to draw; with the
+        // errors of refilling, copperShapes() and layerShapes(); and, writing,
+        // ErrorCode::IoError.
+
+        [[nodiscard]] Result<std::vector<std::uint8_t>> pdfData(const Environment& environment,
+                                                                FootprintPopupStyle footprintPopups = FootprintPopupStyleNone) const;
+        /// Write pdfData() atomically to `outPath`.
+        [[nodiscard]] Result<void> exportPdf(const std::filesystem::path& outPath, const Environment& environment,
+                                             FootprintPopupStyle footprintPopups = FootprintPopupStyleNone) const;
 
         // A drill map draws a mark on each hole it selects, and the board's
         // outline (its own and its footprints' Edge.Cuts shapes), all moved by

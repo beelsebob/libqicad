@@ -97,6 +97,7 @@ add_library(kicad_rw
     src/BoardClearances.cpp
     src/BoardCopper.cpp
     src/BoardEditing.cpp
+    src/BoardPdf.cpp
     src/BoardQueries.cpp
     src/BoardReader.cpp
     src/BoardWriter.cpp
@@ -115,11 +116,13 @@ add_library(kicad_rw
     src/TextVariables.cpp
     src/Font.cpp
     src/Stylesheet.cpp
+    src/StylesheetIO.cpp
     src/SvgGlyphs.cpp
     src/FootprintLibrary.cpp
     src/FootprintTextVariables.cpp
     src/FootprintPadIterator.cpp
     src/LibraryTable.cpp
+    src/Detail/Colours.cpp
     src/Detail/Files.cpp
     src/Detail/ImageResolution.cpp
     src/Detail/Layout.cpp
@@ -259,10 +262,10 @@ if(KICAD_RW_BUILD_TESTS)
         add_test(NAME kicad_rw_tool_board COMMAND kicad_rw_tool validate ${board_fixture}
                  ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/legacy.kicad_pcb)
         add_test(NAME kicad_rw_tool_copper COMMAND kicad_rw_tool copper ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/copper.pdf)
-        set_tests_properties(kicad_rw_tool_copper PROPERTIES PASS_REGULAR_EXPRESSION "\\(2 layer\\(s\\)\\)")
-        add_test(NAME kicad_rw_tool_copper_colours COMMAND kicad_rw_tool copper --layer-colours --net-colours ${board_fixture}
+        set_tests_properties(kicad_rw_tool_copper PROPERTIES PASS_REGULAR_EXPRESSION "\\(2 page\\(s\\)\\)")
+        add_test(NAME kicad_rw_tool_copper_colours COMMAND kicad_rw_tool copper --net-colours ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/copper_colours.pdf)
-        set_tests_properties(kicad_rw_tool_copper_colours PROPERTIES PASS_REGULAR_EXPRESSION "\\(2 layer\\(s\\)\\)")
+        set_tests_properties(kicad_rw_tool_copper_colours PROPERTIES PASS_REGULAR_EXPRESSION "\\(2 page\\(s\\)\\)")
         add_test(NAME kicad_rw_tool_copper_timing COMMAND kicad_rw_tool copper --timing --refill-zones ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/copper_timing.pdf)
         set_tests_properties(kicad_rw_tool_copper_timing PROPERTIES PASS_REGULAR_EXPRESSION

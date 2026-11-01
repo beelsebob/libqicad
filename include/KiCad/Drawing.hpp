@@ -119,12 +119,16 @@ namespace kicad {
         /// the widest line, and the height runs from the face's ascender above
         /// the first line's baseline to its descender below the last line's.
         ///
+        /// Characters the face has no glyph for are taken from the default
+        /// font, else (when `useSystemFonts`) from the installed face
+        /// Fontconfig picks for them, scaled to the face's em; those none of
+        /// these has are drawn as the face's missing-glyph glyph.
+        ///
         /// Fails with ErrorCode::FontNotFound when no face of that name is
         /// found; ErrorCode::InvalidArgument for a font with no positive size;
         /// ErrorCode::InvalidEncoding when `text` is not valid UTF-8; and
         /// ErrorCode::RenderingFailed when the face found cannot be read or is
-        /// not an outline font, when it has no glyph for a character of `text`,
-        /// or when this library was built without font support.
+        /// not an outline font, or when this library was built without font support.
         [[nodiscard]] Result<Vector2d> measureText(const std::string& text, const std::vector<std::filesystem::path>& fontPaths = {},
                                                    bool useSystemFonts = true) const;
 

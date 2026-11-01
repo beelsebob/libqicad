@@ -205,7 +205,10 @@ namespace kicad {
             /// Whether the item is in a footprint scaled other than evenly by 1.
             [[nodiscard]] bool scaled() const { return footprint && footprint->scale != Vector2d{1.0, 1.0}; }
 
-            [[nodiscard]] bool outer() const { return name == stack.front() || name == stack.back(); }
+            [[nodiscard]] bool outer() const { return copper() && (name == stack.front() || name == stack.back()); }
+
+            /// Whether this is one of the board's copper layers.
+            [[nodiscard]] bool copper() const { return std::ranges::find(stack, name) != stack.end(); }
         };
 
         /// `layer` for the items of `footprint`, a scale of it that is not
@@ -1068,9 +1071,14 @@ namespace kicad {
             return placed(std::move(out), geo::translationMatrix(Vector2d{pad.offset}));
         }
 
-        /// Whether `layers` names the copper layer `layer`.
+        /// Whether `layers` names `layer`: by name, or a copper layer as
+        /// `*.Cu` or (an outer one) `F&B.Cu`, or a mask layer as `*.Mask`.
         bool listsLayer(const StringList& layers, const CopperLayer& layer) {
-            return std::ranges::any_of(layers, [&](const std::string& name) { return name == layer.name || name == "*.Cu" || (layer.outer() && name == "F&B.Cu"); });
+            const bool copper = layer.copper();
+            const bool mask = layer.name == "F.Mask" || layer.name == "B.Mask";
+            return std::ranges::any_of(layers, [&](const std::string& name) {
+                return name == layer.name || (copper && name == "*.Cu") || (layer.outer() && name == "F&B.Cu") || (mask && name == "*.Mask");
+            });
         }
 
         /// The padstack record that shapes `pad` on `layer`, if any.
@@ -1078,7 +1086,8 @@ namespace kicad {
             if (!pad.padstack || !pad.padstack->mode || *pad.padstack->mode == board::PadstackMode::Normal) {
                 return nullptr;
             }
-            std::string name = layer.name;
+            // A technical layer takes the record of its side's outer copper.
+            std::string name = layer.copper() ? layer.name : layer.name.starts_with("B.") ? "B.Cu" : "F.Cu";
             if (*pad.padstack->mode == board::PadstackMode::FrontInnerBack && name != "F.Cu" && name != "B.Cu") {
                 name = "Inner";
             }
@@ -1136,7 +1145,7 @@ namespace kicad {
         }
 
         Result<BRep2d> copperOf(const board::ViaItem& via, const CopperLayer& layer) {
-            if (!spans(via, layer)) {
+            if (!layer.copper() || !spans(via, layer)) {
                 return BRep2d{};
             }
             // `start_end_only` keeps only the lands on the span's ends.
@@ -2989,6 +2998,14 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         if (std::ranges::find(stack, layer) == stack.end()) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "\"" + layer + "\" is not a copper layer of the board"});
         }
+        return layerShapes(item, layer, environment);
+    }
+
+    Result<std::vector<board::CopperShape>> Board::layerShapes(const board::Item& item, const std::string& layer, const Environment& environment) const {
+        const std::vector<std::string> stack = copperLayers(layers());
+        if (std::ranges::find(layers(), layer, &board::LayerDefinition::name) == layers().end()) {
+            return std::unexpected(Error{ErrorCode::InvalidArgument, "\"" + layer + "\" is not a layer of the board"});
+        }
         // Copper shows text itself, so items must not show it again.
         std::optional<Environment> unshown;
         if (environment.board) {
@@ -3009,6 +3026,10 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
                 return {};
             }
             BRep2d onBoard = matrix ? placed(std::move(*shape), *matrix) : std::move(*shape);
+            if (!on.copper()) {
+                out.push_back({child, netOf(value), std::move(onBoard)});
+                return {};
+            }
             if (removable(value, on)) {
                 // No item's box depends on the environment, so the index is
                 // kept until the content changes.

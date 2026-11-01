@@ -1,0 +1,1013 @@
+// Reading and writing stylesheet files: JSON for people to edit, holding
+// only what differs from the default stylesheet (see Stylesheet.hpp).
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <exception>
+#include <filesystem>
+#include <format>
+#include <map>
+#include <optional>
+#include <regex>
+#include <set>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "Detail/Files.hpp"
+#include "Detail/Paths.hpp"
+#include "Detail/Reader.hpp"
+#include "Detail/Shapes.hpp"
+#include "KiCad/Json.hpp"
+#include "KiCad/Stylesheet.hpp"
+#include "KiCad/Worksheet.hpp"
+
+namespace kicad {
+
+    namespace {
+
+        using detail::childPath;
+        using detail::indexPath;
+        using detail::ParseContext;
+        namespace fs = std::filesystem;
+
+        constexpr std::int64_t formatVersion = 1;
+
+        // --- names ---------------------------------------------------------------
+
+        template <class E>
+        struct Named {
+            std::string_view name;
+            E value;
+        };
+
+        constexpr Named<board::FillType> boardFills[] = {
+            {"solid", board::FillType::Solid}, {"none", board::FillType::None}, {"hatch", board::FillType::Hatch},
+            {"reverse_hatch", board::FillType::ReverseHatch}, {"cross_hatch", board::FillType::CrossHatch},
+        };
+
+        constexpr Named<schematic::FillType> schematicFills[] = {
+            {"none", schematic::FillType::None},   {"outline", schematic::FillType::Outline},
+            {"background", schematic::FillType::Background}, {"color", schematic::FillType::Color},
+            {"hatch", schematic::FillType::Hatch}, {"reverse_hatch", schematic::FillType::ReverseHatch},
+            {"cross_hatch", schematic::FillType::CrossHatch},
+        };
+
+        constexpr Named<schematic::LabelShape> labelShapes[] = {
+            {"input", schematic::LabelShape::Input},       {"output", schematic::LabelShape::Output},
+            {"bidirectional", schematic::LabelShape::Bidirectional}, {"tri_state", schematic::LabelShape::TriState},
+            {"passive", schematic::LabelShape::Passive},   {"dot", schematic::LabelShape::Dot},
+            {"round", schematic::LabelShape::Round},       {"diamond", schematic::LabelShape::Diamond},
+            {"rectangle", schematic::LabelShape::Rectangle},
+        };
+
+        template <class E, std::size_t N>
+        std::string_view nameOf(const Named<E> (&names)[N], E value) {
+            for (const auto& named : names) {
+                if (named.value == value) {
+                    return named.name;
+                }
+            }
+            return {};
+        }
+
+        template <class E, std::size_t N>
+        std::optional<E> valueOf(const Named<E> (&names)[N], std::string_view name) {
+            for (const auto& named : names) {
+                if (named.name == name) {
+                    return named.value;
+                }
+            }
+            return std::nullopt;
+        }
+
+        template <class E, std::size_t N>
+        std::string choices(const Named<E> (&names)[N]) {
+            std::string out;
+            for (const auto& named : names) {
+                out += (out.empty() ? "\"" : ", \"") + std::string(named.name) + '"';
+            }
+            return out;
+        }
+
+        /// The style members of Stylesheet, by their names in the file.
+        struct StyleMember {
+            std::string_view name;
+            ItemStyle Stylesheet::* member;
+        };
+
+        constexpr StyleMember styleMembers[] = {
+            {"background", &Stylesheet::background},
+            {"board_area", &Stylesheet::boardArea},
+            {"courtyard_overlap", &Stylesheet::courtyardOverlap},
+            {"drc_error", &Stylesheet::drcError},
+            {"drc_warning", &Stylesheet::drcWarning},
+            {"drc_exclusion", &Stylesheet::drcExclusion},
+            {"worksheet_lines", &Stylesheet::worksheetLines},
+            {"page_border", &Stylesheet::pageBorder},
+            {"grid", &Stylesheet::grid},
+            {"grid_axes", &Stylesheet::gridAxes},
+            {"locked_shadow", &Stylesheet::lockedShadow},
+            {"non_plated_hole", &Stylesheet::nonPlatedHole},
+            {"via", &Stylesheet::via},
+            {"pad_name", &Stylesheet::padName},
+            {"track_net_name", &Stylesheet::trackNetName},
+            {"via_net_name", &Stylesheet::viaNetName},
+            {"dnp", &Stylesheet::dnp},
+        };
+
+        /// The silkscreen overrides, by their names in the file, with the
+        /// layer whose style each applies on top of.
+        struct OverrideMember {
+            std::string_view name;
+            std::optional<ItemStyle> Stylesheet::* member;
+            std::string_view layer;
+        };
+
+        constexpr OverrideMember overrideMembers[] = {
+            {"front_reference", &Stylesheet::frontSilkscreenReference, "F.SilkS"},
+            {"back_reference", &Stylesheet::backSilkscreenReference, "B.SilkS"},
+            {"front_value", &Stylesheet::frontSilkscreenValue, "F.SilkS"},
+            {"back_value", &Stylesheet::backSilkscreenValue, "B.SilkS"},
+        };
+
+        // --- reading -------------------------------------------------------------
+
+        /// The members of one object, each claimed as it is read; finish()
+        /// reports the rest as unknown.
+        class Members {
+        public:
+            Members(ParseContext& ctx, const Json& object, std::string path) : _ctx(ctx), _object(object), _path(std::move(path)) {}
+
+            /// The member `key`, if present.
+            const Json* get(std::string_view key) {
+                const auto found = _object.find(std::string(key));
+                if (found == _object.end()) {
+                    return nullptr;
+                }
+                _claimed.emplace(key);
+                return &*found;
+            }
+
+            [[nodiscard]] const std::string& path() const noexcept { return _path; }
+
+            [[nodiscard]] std::string pathOf(std::string_view key) const { return childPath(_path, key); }
+
+            void finish() {
+                for (const auto& [key, value] : _object.items()) {
+                    if (!_claimed.contains(key)) {
+                        _ctx.report(ErrorCode::InvalidValue, childPath(_path, key), "unknown member");
+                    }
+                }
+            }
+
+        private:
+            ParseContext& _ctx;
+            const Json& _object;
+            std::string _path;
+            std::set<std::string, std::less<>> _claimed;
+        };
+
+        /// `value` as an object's members, or none after reporting it.
+        std::optional<Members> objectAt(ParseContext& ctx, const Json& value, const std::string& path) {
+            if (!value.is_object()) {
+                ctx.typeMismatch(path, "an object", value);
+                return std::nullopt;
+            }
+            return std::optional<Members>(std::in_place, ctx, value, path);
+        }
+
+        std::optional<double> numberAt(ParseContext& ctx, const Json& value, const std::string& path) {
+            return detail::RealParser{}(ctx, value, path);
+        }
+
+        std::optional<bool> boolAt(ParseContext& ctx, const Json& value, const std::string& path) {
+            return detail::BoolParser{}(ctx, value, path);
+        }
+
+        std::optional<std::string> stringAt(ParseContext& ctx, const Json& value, const std::string& path) {
+            return detail::StringParser{}(ctx, value, path);
+        }
+
+        template <class E, std::size_t N>
+        std::optional<E> nameAt(ParseContext& ctx, const Json& value, const std::string& path, const Named<E> (&names)[N]) {
+            const auto name = stringAt(ctx, value, path);
+            if (!name) {
+                return std::nullopt;
+            }
+            const auto found = valueOf(names, *name);
+            if (!found) {
+                ctx.report(ErrorCode::InvalidValue, path, "\"" + *name + "\" is not one of " + choices(names));
+            }
+            return found;
+        }
+
+        /// `"#RRGGBB"`, `"#RRGGBBAA"`, `"rgb(R, G, B)"` or `"rgba(R, G, B, A)"`.
+        std::optional<Color4f> colourAt(ParseContext& ctx, const Json& value, const std::string& path) {
+            const auto text = stringAt(ctx, value, path);
+            if (!text) {
+                return std::nullopt;
+            }
+            static const std::regex functional(R"(\s*rgba?\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)\s*(?:,\s*([0-9.]+)\s*)?\)\s*)");
+            static const std::regex hex(R"(\s*#([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})?\s*)");
+            std::smatch m;
+            try {
+                if (std::regex_match(*text, m, functional)) {
+                    const Color4f colour(std::stof(m[1].str()), std::stof(m[2].str()), std::stof(m[3].str()), m[4].matched ? std::stof(m[4].str()) : 1.0f);
+                    if (colour[0] <= 255.0f && colour[1] <= 255.0f && colour[2] <= 255.0f && colour[3] <= 1.0f) {
+                        return colour;
+                    }
+                } else if (std::regex_match(*text, m, hex)) {
+                    const auto byte = [&](int i) { return static_cast<float>(std::stoi(m[static_cast<std::size_t>(i)].str(), nullptr, 16)); };
+                    return Color4f(byte(1), byte(2), byte(3), m[4].matched ? byte(4) / 255.0f : 1.0f);
+                }
+            } catch (const std::exception&) {}
+            ctx.report(ErrorCode::InvalidValue, path, "\"" + *text + "\" is not a colour (\"#RRGGBB\", \"#RRGGBBAA\" or \"rgba(R, G, B, A)\")");
+            return std::nullopt;
+        }
+
+        /// A style: a colour, or an object of the members to change, applied
+        /// on top of `base`.
+        std::optional<ItemStyle> styleAt(ParseContext& ctx, const Json& value, const std::string& path, ItemStyle base) {
+            if (value.is_string()) {
+                const auto colour = colourAt(ctx, value, path);
+                if (!colour) {
+                    return std::nullopt;
+                }
+                base.color = *colour;
+                return base;
+            }
+            auto members = objectAt(ctx, value, path);
+            if (!members) {
+                return std::nullopt;
+            }
+            if (const Json* v = members->get("color")) {
+                if (const auto colour = colourAt(ctx, *v, members->pathOf("color"))) {
+                    base.color = *colour;
+                }
+            }
+            if (const Json* v = members->get("stroke_width")) {
+                if (const auto width = detail::RealParser{.min = 0.0}(ctx, *v, members->pathOf("stroke_width"))) {
+                    base.strokeWidth = *width;
+                }
+            }
+            if (const Json* v = members->get("fill")) {
+                if (const auto fill = nameAt(ctx, *v, members->pathOf("fill"), boardFills)) {
+                    base.fill = *fill;
+                }
+            }
+            members->finish();
+            return base;
+        }
+
+        std::optional<Point2d> pointAt(ParseContext& ctx, const Json& value, const std::string& path) {
+            if (!value.is_array() || value.size() != 2) {
+                ctx.typeMismatch(path, "a point [x, y]", value);
+                return std::nullopt;
+            }
+            const auto x = numberAt(ctx, value[0], indexPath(path, 0));
+            const auto y = numberAt(ctx, value[1], indexPath(path, 1));
+            if (!x || !y) {
+                return std::nullopt;
+            }
+            return Point2d(*x, *y);
+        }
+
+        /// A path: a point, then points and `{"arc": [mid, end]}`s.
+        std::optional<geo::BRep2d::Loop> pathAt(ParseContext& ctx, const Json& value, const std::string& path) {
+            if (!value.is_array() || value.empty()) {
+                ctx.typeMismatch(path, "a path (a list of points and arcs)", value);
+                return std::nullopt;
+            }
+            auto at = pointAt(ctx, value[0], indexPath(path, 0));
+            if (!at) {
+                return std::nullopt;
+            }
+            geo::BRep2d::Loop loop;
+            for (std::size_t i = 1; i < value.size(); ++i) {
+                const std::string elementPath = indexPath(path, i);
+                if (value[i].is_object()) {
+                    Members members(ctx, value[i], elementPath);
+                    const Json* arc = members.get("arc");
+                    members.finish();
+                    if (!arc || !arc->is_array() || arc->size() != 2) {
+                        ctx.report(ErrorCode::InvalidValue, elementPath, "an arc is {\"arc\": [[mid x, mid y], [end x, end y]]}");
+                        return std::nullopt;
+                    }
+                    const std::string arcPath = childPath(elementPath, "arc");
+                    const auto mid = pointAt(ctx, (*arc)[0], indexPath(arcPath, 0));
+                    const auto end = pointAt(ctx, (*arc)[1], indexPath(arcPath, 1));
+                    if (!mid || !end) {
+                        return std::nullopt;
+                    }
+                    const auto edge = detail::arcThrough(*at, *mid, *end);
+                    if (!edge) {
+                        ctx.report(ErrorCode::InvalidValue, elementPath, "an arc's three points are on a line");
+                        return std::nullopt;
+                    }
+                    loop.edges.emplace_back(*edge);
+                    at = end;
+                } else {
+                    const auto next = pointAt(ctx, value[i], elementPath);
+                    if (!next) {
+                        return std::nullopt;
+                    }
+                    loop.edges.emplace_back(geo::Line2d{*at, *next});
+                    at = next;
+                }
+            }
+            return loop;
+        }
+
+        /// A shape's `paths`, from the shape's members.
+        std::optional<geo::BRep2d> pathsAt(ParseContext& ctx, Members& members) {
+            const Json* paths = members.get("paths");
+            if (!paths) {
+                ctx.report(ErrorCode::MissingRequiredField, members.path(), "required member \"paths\" is missing");
+                return std::nullopt;
+            }
+            const std::string path = members.pathOf("paths");
+            if (!paths->is_array()) {
+                ctx.typeMismatch(path, "a list of paths", *paths);
+                return std::nullopt;
+            }
+            geo::BRep2d shape;
+            for (std::size_t i = 0; i < paths->size(); ++i) {
+                auto loop = pathAt(ctx, (*paths)[i], indexPath(path, i));
+                if (!loop) {
+                    return std::nullopt;
+                }
+                shape.loops.push_back(std::move(*loop));
+            }
+            return shape;
+        }
+
+        /// A list of shapes, read by `shapeAt`.
+        template <class ShapeAt>
+        auto shapesAt(ParseContext& ctx, const Json& value, const std::string& path, ShapeAt shapeAt)
+            -> std::optional<std::vector<typename std::invoke_result_t<ShapeAt, ParseContext&, const Json&, const std::string&>::value_type>> {
+            using Shape = typename std::invoke_result_t<ShapeAt, ParseContext&, const Json&, const std::string&>::value_type;
+            if (!value.is_array()) {
+                ctx.typeMismatch(path, "a list of shapes", value);
+                return std::nullopt;
+            }
+            std::vector<Shape> out;
+            for (std::size_t i = 0; i < value.size(); ++i) {
+                auto shape = shapeAt(ctx, value[i], indexPath(path, i));
+                if (!shape) {
+                    return std::nullopt;
+                }
+                out.push_back(std::move(*shape));
+            }
+            return out;
+        }
+
+        std::optional<schematic::ShapeItem> schematicShapeAt(ParseContext& ctx, const Json& value, const std::string& path) {
+            auto members = objectAt(ctx, value, path);
+            if (!members) {
+                return std::nullopt;
+            }
+            schematic::ShapeItem item;
+            auto shape = pathsAt(ctx, *members);
+            if (!shape) {
+                return std::nullopt;
+            }
+            item.shape = std::move(*shape);
+            if (const Json* v = members->get("stroke_width")) {
+                const auto width = detail::RealParser{.min = 0.0}(ctx, *v, members->pathOf("stroke_width"));
+                if (!width) {
+                    return std::nullopt;
+                }
+                item.stroke.emplace();
+                item.stroke->width = *width;
+            }
+            if (const Json* v = members->get("fill")) {
+                const auto fill = nameAt(ctx, *v, members->pathOf("fill"), schematicFills);
+                if (!fill) {
+                    return std::nullopt;
+                }
+                item.fill.emplace();
+                item.fill->type = *fill;
+            }
+            members->finish();
+            return item;
+        }
+
+        std::optional<geo::BRep2d> markerShapeAt(ParseContext& ctx, const Json& value, const std::string& path) {
+            auto members = objectAt(ctx, value, path);
+            if (!members) {
+                return std::nullopt;
+            }
+            auto shape = pathsAt(ctx, *members);
+            members->finish();
+            return shape;
+        }
+
+        std::optional<LayerSpecifier> layerAt(ParseContext& ctx, const Json& value, const std::string& path) {
+            if (value.is_string()) {
+                return LayerSpecifier(value.get<std::string>());
+            }
+            if (value.is_number_integer() && value.get<std::int64_t>() >= 0) {
+                return LayerSpecifier(static_cast<std::size_t>(value.get<std::int64_t>()));
+            }
+            ctx.typeMismatch(path, "a layer name or a layer ID", value);
+            return std::nullopt;
+        }
+
+        std::optional<LayerStyle> layerGroupAt(ParseContext& ctx, const Json& value, const std::string& path) {
+            auto members = objectAt(ctx, value, path);
+            if (!members) {
+                return std::nullopt;
+            }
+            LayerStyle group;
+            const Json* layers = members->get("layers");
+            if (!layers || !layers->is_array() || layers->empty()) {
+                ctx.report(ErrorCode::MissingRequiredField, path, "a layer group needs a non-empty list of \"layers\"");
+                return std::nullopt;
+            }
+            for (std::size_t i = 0; i < layers->size(); ++i) {
+                auto layer = layerAt(ctx, (*layers)[i], indexPath(members->pathOf("layers"), i));
+                if (!layer) {
+                    return std::nullopt;
+                }
+                group.layers.push_back(std::move(*layer));
+            }
+            if (const Json* v = members->get("primary")) {
+                const auto primary = layerAt(ctx, *v, members->pathOf("primary"));
+                if (!primary) {
+                    return std::nullopt;
+                }
+                const auto found = std::find(group.layers.begin(), group.layers.end(), *primary);
+                if (found == group.layers.end()) {
+                    ctx.report(ErrorCode::InvalidValue, members->pathOf("primary"), "the primary layer is not one of the group's layers");
+                    return std::nullopt;
+                }
+                group.primaryLayer = static_cast<std::size_t>(found - group.layers.begin());
+            }
+            members->finish();
+            return group;
+        }
+
+        std::optional<geo::Matrix3x3d> transformAt(ParseContext& ctx, const Json& value, const std::string& path) {
+            if (!value.is_array() || value.size() != 3) {
+                ctx.typeMismatch(path, "three rows of three numbers", value);
+                return std::nullopt;
+            }
+            geo::Matrix3x3d matrix;
+            for (std::size_t y = 0; y < 3; ++y) {
+                const std::string rowPath = indexPath(path, y);
+                if (!value[y].is_array() || value[y].size() != 3) {
+                    ctx.typeMismatch(rowPath, "a row of three numbers", value[y]);
+                    return std::nullopt;
+                }
+                for (std::size_t x = 0; x < 3; ++x) {
+                    const auto element = numberAt(ctx, value[y][x], indexPath(rowPath, x));
+                    if (!element) {
+                        return std::nullopt;
+                    }
+                    matrix[x, y] = *element;
+                }
+            }
+            return matrix;
+        }
+
+        void readDrawing(ParseContext& ctx, const Json& value, const std::string& path, DrawingSettings& drawing) {
+            auto members = objectAt(ctx, value, path);
+            if (!members) {
+                return;
+            }
+            const auto flag = [&](std::string_view key, bool& out) {
+                if (const Json* v = members->get(key)) {
+                    if (const auto b = boolAt(ctx, *v, members->pathOf(key))) {
+                        out = *b;
+                    }
+                }
+            };
+            flag("refill_zones", drawing.refillZones);
+            if (const Json* v = members->get("layer_groups")) {
+                if (auto groups = shapesAt(ctx, *v, members->pathOf("layer_groups"), layerGroupAt)) {
+                    drawing.layers = std::move(*groups);
+                }
+            }
+            if (const Json* v = members->get("transform")) {
+                if (const auto matrix = transformAt(ctx, *v, members->pathOf("transform"))) {
+                    drawing.transform = *matrix;
+                }
+            }
+            if (const Json* v = members->get("variant")) {
+                if (v->is_null()) {
+                    drawing.variant.reset();
+                } else if (auto name = stringAt(ctx, *v, members->pathOf("variant"))) {
+                    drawing.variant = std::move(*name);
+                }
+            }
+            flag("trim_silkscreen_to_solder_mask", drawing.trimSilkscreenToSolderMask);
+            flag("net_colours", drawing.netColours);
+            members->finish();
+        }
+
+        void readPrototypes(ParseContext& ctx, const Json& value, const std::string& path, Stylesheet& sheet) {
+            auto members = objectAt(ctx, value, path);
+            if (!members) {
+                return;
+            }
+            if (const Json* v = members->get("no_connect")) {
+                if (auto shapes = shapesAt(ctx, *v, members->pathOf("no_connect"), schematicShapeAt)) {
+                    sheet.noConnect = std::move(*shapes);
+                }
+            }
+            if (const Json* v = members->get("sheet_pins")) {
+                if (auto pins = objectAt(ctx, *v, members->pathOf("sheet_pins"))) {
+                    for (const auto& named : labelShapes) {
+                        if (const Json* shapes = pins->get(named.name)) {
+                            if (auto read = shapesAt(ctx, *shapes, pins->pathOf(named.name), schematicShapeAt)) {
+                                sheet.sheetPins[named.value] = std::move(*read);
+                            }
+                        }
+                    }
+                    pins->finish();
+                }
+            }
+            if (const Json* v = members->get("dnp_marker")) {
+                if (auto shapes = shapesAt(ctx, *v, members->pathOf("dnp_marker"), markerShapeAt)) {
+                    sheet.dnpMarker = std::move(*shapes);
+                }
+            }
+            members->finish();
+        }
+
+        void readWorksheet(ParseContext& ctx, const Json& value, const std::string& path, const fs::path& base, const ReadOptions& options,
+                           Stylesheet& sheet) {
+            auto members = objectAt(ctx, value, path);
+            if (!members) {
+                return;
+            }
+            const Json* file = members->get("file");
+            const Json* text = members->get("kicad_wks");
+            members->finish();
+            if ((file == nullptr) == (text == nullptr)) {
+                ctx.report(ErrorCode::InvalidValue, path, "a worksheet is either {\"file\": PATH} or {\"kicad_wks\": TEXT}");
+                return;
+            }
+            Result<ReadResult<Worksheet>> worksheet = std::unexpected(Error{});
+            if (file) {
+                const auto name = stringAt(ctx, *file, members->pathOf("file"));
+                if (!name) {
+                    return;
+                }
+                const fs::path filePath(*name);
+                worksheet = Worksheet::read(filePath.is_absolute() ? filePath : base / filePath, options);
+            } else {
+                const auto contents = stringAt(ctx, *text, members->pathOf("kicad_wks"));
+                if (!contents) {
+                    return;
+                }
+                worksheet = Worksheet::parse(*contents, options);
+            }
+            if (!worksheet) {
+                ctx.report(worksheet.error().code, path, worksheet.error().message);
+                return;
+            }
+            for (const auto& diagnostic : worksheet->diagnostics) {
+                ctx.report(diagnostic.code, path, diagnostic.message);
+            }
+            sheet.worksheet = worksheet->value.content();
+        }
+
+        Result<ReadResult<Stylesheet>> parseStylesheet(std::string_view text, const ReadOptions& options, const fs::path& base) {
+            ParseContext ctx(options.validation);
+            auto document = detail::parseJsonText(text, ctx);
+            if (!document) {
+                return std::unexpected(document.error());
+            }
+            Stylesheet sheet;
+            if (auto members = objectAt(ctx, *document, "")) {
+                if (const Json* v = members->get("version")) {
+                    const auto version = detail::IntegerParser{.min = 1}(ctx, *v, members->pathOf("version"));
+                    if (version && *version > formatVersion) {
+                        ctx.refuse(ErrorCode::UnsupportedVersion, members->pathOf("version"),
+                                   std::format("version {} is newer than this library reads ({})", *version, formatVersion));
+                    }
+                }
+                if (const Json* v = members->get("layers")) {
+                    if (auto layers = objectAt(ctx, *v, members->pathOf("layers"))) {
+                        for (const auto& [name, style] : v->items()) {
+                            const Json* entry = layers->get(name);
+                            if (entry->is_null()) {
+                                sheet.layers.erase(name);
+                            } else if (auto read = styleAt(ctx, *entry, layers->pathOf(name), sheet.layerStyle(name))) {
+                                sheet.layers[name] = *read;
+                            }
+                        }
+                    }
+                }
+                if (const Json* v = members->get("other_layer")) {
+                    if (auto read = styleAt(ctx, *v, members->pathOf("other_layer"), sheet.otherLayer)) {
+                        sheet.otherLayer = *read;
+                    }
+                }
+                if (const Json* v = members->get("styles")) {
+                    if (auto styles = objectAt(ctx, *v, members->pathOf("styles"))) {
+                        for (const auto& [name, member] : styleMembers) {
+                            if (const Json* style = styles->get(name)) {
+                                if (auto read = styleAt(ctx, *style, styles->pathOf(name), sheet.*member)) {
+                                    sheet.*member = *read;
+                                }
+                            }
+                        }
+                        styles->finish();
+                    }
+                }
+                if (const Json* v = members->get("silkscreen")) {
+                    if (auto overrides = objectAt(ctx, *v, members->pathOf("silkscreen"))) {
+                        for (const auto& [name, member, layer] : overrideMembers) {
+                            if (const Json* style = overrides->get(name)) {
+                                if (style->is_null()) {
+                                    (sheet.*member).reset();
+                                } else if (auto read = styleAt(ctx, *style, overrides->pathOf(name), sheet.layerStyle(std::string(layer)))) {
+                                    sheet.*member = *read;
+                                }
+                            }
+                        }
+                        overrides->finish();
+                    }
+                }
+                if (const Json* v = members->get("drawing")) {
+                    readDrawing(ctx, *v, members->pathOf("drawing"), sheet.drawing);
+                }
+                if (const Json* v = members->get("prototypes")) {
+                    readPrototypes(ctx, *v, members->pathOf("prototypes"), sheet);
+                }
+                if (const Json* v = members->get("worksheet")) {
+                    readWorksheet(ctx, *v, members->pathOf("worksheet"), base, options, sheet);
+                }
+                members->finish();
+            }
+            if (ctx.failed()) {
+                return std::unexpected(*ctx.fatal());
+            }
+            return ReadResult<Stylesheet>{std::move(sheet), ctx.takeDiagnostics()};
+        }
+
+        // --- writing -------------------------------------------------------------
+
+        /// A number as JSON, without the noise of binary fractions where a
+        /// shorter decimal reads back the same.
+        OrderedJson number(double value) {
+            if (value == std::trunc(value) && std::abs(value) < 1e15) {
+                return static_cast<std::int64_t>(value);
+            }
+            return value;
+        }
+
+        std::string colourText(const Color4f& colour) {
+            const auto whole = [](float v) { return v == std::trunc(v); };
+            if (colour[3] == 1.0f && whole(colour[0]) && whole(colour[1]) && whole(colour[2])) {
+                return std::format("#{:02x}{:02x}{:02x}", static_cast<int>(colour[0]), static_cast<int>(colour[1]), static_cast<int>(colour[2]));
+            }
+            return std::format("rgba({}, {}, {}, {})", colour[0], colour[1], colour[2], colour[3]);
+        }
+
+        /// `style` as it differs from `base`: a colour alone when only that
+        /// does, else an object of the members that do.
+        OrderedJson styleJson(const ItemStyle& style, const ItemStyle& base) {
+            if (style.strokeWidth == base.strokeWidth && style.fill == base.fill) {
+                return colourText(style.color);
+            }
+            OrderedJson out = OrderedJson::object();
+            if (style.color != base.color) {
+                out["color"] = colourText(style.color);
+            }
+            if (style.strokeWidth != base.strokeWidth) {
+                out["stroke_width"] = number(style.strokeWidth);
+            }
+            if (style.fill != base.fill) {
+                out["fill"] = nameOf(boardFills, style.fill);
+            }
+            return out;
+        }
+
+        OrderedJson pointJson(const Point2d& p) {
+            return OrderedJson::array({number(p.x()), number(p.y())});
+        }
+
+        /// `shape`'s loops as paths; an error for an edge that is no line or
+        /// circular arc.
+        Result<OrderedJson> pathsJson(const geo::BRep2d& shape, std::string_view what) {
+            OrderedJson paths = OrderedJson::array();
+            for (const auto& loop : shape.loops) {
+                OrderedJson path = OrderedJson::array();
+                if (!loop.edges.empty()) {
+                    path.push_back(pointJson(geo::BRep2d::startPoint(loop.edges.front())));
+                }
+                for (const auto& edge : loop.edges) {
+                    if (const auto* line = std::get_if<geo::Line2d>(&edge)) {
+                        path.push_back(pointJson(line->end));
+                    } else if (const auto* arc = std::get_if<geo::Arc2d>(&edge)) {
+                        path.push_back(OrderedJson{{"arc", OrderedJson::array({pointJson(arc->midPoint()), pointJson(arc->endPoint())})}});
+                    } else {
+                        return std::unexpected(Error{ErrorCode::InvalidArgument, std::string(what) + ": only lines and circular arcs can be written"});
+                    }
+                }
+                paths.push_back(std::move(path));
+            }
+            return paths;
+        }
+
+        Result<OrderedJson> schematicShapesJson(const std::vector<schematic::ShapeItem>& items, std::string_view what) {
+            OrderedJson out = OrderedJson::array();
+            for (const auto& item : items) {
+                const auto* shape = std::get_if<geo::BRep2d>(&item.shape);
+                // What the file can say about a shape, to check nothing else is set.
+                schematic::ShapeItem expressible;
+                if (shape) {
+                    expressible.shape = *shape;
+                }
+                if (item.stroke) {
+                    expressible.stroke.emplace();
+                    expressible.stroke->width = item.stroke->width;
+                }
+                if (item.fill) {
+                    expressible.fill.emplace();
+                    expressible.fill->type = item.fill->type;
+                }
+                if (!shape || !(expressible == item) || (item.stroke && !item.stroke->width) || (item.fill && !item.fill->type)) {
+                    return std::unexpected(Error{ErrorCode::InvalidArgument,
+                                                 std::string(what) + ": only paths with a stroke width and a fill type can be written"});
+                }
+                auto paths = pathsJson(*shape, what);
+                if (!paths) {
+                    return std::unexpected(paths.error());
+                }
+                OrderedJson entry{{"paths", std::move(*paths)}};
+                if (item.stroke) {
+                    entry["stroke_width"] = number(*item.stroke->width);
+                }
+                if (item.fill) {
+                    entry["fill"] = nameOf(schematicFills, *item.fill->type);
+                }
+                out.push_back(std::move(entry));
+            }
+            return out;
+        }
+
+        OrderedJson layerJson(const LayerSpecifier& layer) {
+            return std::visit([](const auto& l) { return OrderedJson(l); }, layer);
+        }
+
+        Result<OrderedJson> stylesheetJson(const Stylesheet& sheet) {
+            const Stylesheet defaults;
+            OrderedJson out = OrderedJson::object();
+            out["version"] = formatVersion;
+
+            OrderedJson layers = OrderedJson::object();
+            for (const auto& [name, style] : sheet.layers) {
+                const auto found = defaults.layers.find(name);
+                if (found == defaults.layers.end()) {
+                    layers[name] = styleJson(style, defaults.otherLayer);
+                } else if (!(found->second == style)) {
+                    layers[name] = styleJson(style, found->second);
+                }
+            }
+            for (const auto& [name, style] : defaults.layers) {
+                if (!sheet.layers.contains(name)) {
+                    layers[name] = nullptr;
+                }
+            }
+            if (!layers.empty()) {
+                out["layers"] = std::move(layers);
+            }
+            if (!(sheet.otherLayer == defaults.otherLayer)) {
+                out["other_layer"] = styleJson(sheet.otherLayer, defaults.otherLayer);
+            }
+
+            OrderedJson styles = OrderedJson::object();
+            for (const auto& [name, member] : styleMembers) {
+                if (!(sheet.*member == defaults.*member)) {
+                    styles[std::string(name)] = styleJson(sheet.*member, defaults.*member);
+                }
+            }
+            if (!styles.empty()) {
+                out["styles"] = std::move(styles);
+            }
+
+            OrderedJson overrides = OrderedJson::object();
+            for (const auto& [name, member, layer] : overrideMembers) {
+                if (sheet.*member != defaults.*member) {
+                    overrides[std::string(name)] = sheet.*member ? styleJson(*(sheet.*member), sheet.layerStyle(std::string(layer))) : OrderedJson(nullptr);
+                }
+            }
+            if (!overrides.empty()) {
+                out["silkscreen"] = std::move(overrides);
+            }
+
+            const DrawingSettings& drawing = sheet.drawing;
+            const DrawingSettings& defaultDrawing = defaults.drawing;
+            OrderedJson settings = OrderedJson::object();
+            if (drawing.refillZones != defaultDrawing.refillZones) {
+                settings["refill_zones"] = drawing.refillZones;
+            }
+            if (drawing.layers != defaultDrawing.layers) {
+                OrderedJson groups = OrderedJson::array();
+                for (const auto& group : drawing.layers) {
+                    if (group.layers.empty() || group.primaryLayer >= group.layers.size()) {
+                        return std::unexpected(Error{ErrorCode::InvalidArgument, "a layer group's primary layer is not one of its layers"});
+                    }
+                    OrderedJson layerList = OrderedJson::array();
+                    for (const auto& layer : group.layers) {
+                        layerList.push_back(layerJson(layer));
+                    }
+                    OrderedJson entry{{"layers", std::move(layerList)}};
+                    // The primary as written: the first of its equals in the list.
+                    const auto first = std::find(group.layers.begin(), group.layers.end(), group.layers[group.primaryLayer]);
+                    if (static_cast<std::size_t>(first - group.layers.begin()) != group.primaryLayer) {
+                        return std::unexpected(Error{ErrorCode::InvalidArgument, "a layer group's primary layer is listed earlier in the group too"});
+                    }
+                    if (group.primaryLayer != 0) {
+                        entry["primary"] = layerJson(group.layers[group.primaryLayer]);
+                    }
+                    groups.push_back(std::move(entry));
+                }
+                settings["layer_groups"] = std::move(groups);
+            }
+            if (drawing.transform != defaultDrawing.transform) {
+                OrderedJson rows = OrderedJson::array();
+                for (std::size_t y = 0; y < 3; ++y) {
+                    OrderedJson row = OrderedJson::array();
+                    for (std::size_t x = 0; x < 3; ++x) {
+                        row.push_back(number(drawing.transform[x, y]));
+                    }
+                    rows.push_back(std::move(row));
+                }
+                settings["transform"] = std::move(rows);
+            }
+            if (drawing.variant != defaultDrawing.variant) {
+                settings["variant"] = drawing.variant ? OrderedJson(*drawing.variant) : OrderedJson(nullptr);
+            }
+            if (drawing.trimSilkscreenToSolderMask != defaultDrawing.trimSilkscreenToSolderMask) {
+                settings["trim_silkscreen_to_solder_mask"] = drawing.trimSilkscreenToSolderMask;
+            }
+            if (drawing.netColours != defaultDrawing.netColours) {
+                settings["net_colours"] = drawing.netColours;
+            }
+            if (!settings.empty()) {
+                out["drawing"] = std::move(settings);
+            }
+
+            OrderedJson prototypes = OrderedJson::object();
+            if (sheet.noConnect != defaults.noConnect) {
+                auto shapes = schematicShapesJson(sheet.noConnect, "the no-connect prototype");
+                if (!shapes) {
+                    return std::unexpected(shapes.error());
+                }
+                prototypes["no_connect"] = std::move(*shapes);
+            }
+            if (sheet.sheetPins != defaults.sheetPins) {
+                OrderedJson pins = OrderedJson::object();
+                for (const auto& [shape, items] : sheet.sheetPins) {
+                    auto shapes = schematicShapesJson(items, "a sheet pin prototype");
+                    if (!shapes) {
+                        return std::unexpected(shapes.error());
+                    }
+                    pins[std::string(nameOf(labelShapes, shape))] = std::move(*shapes);
+                }
+                prototypes["sheet_pins"] = std::move(pins);
+            }
+            if (sheet.dnpMarker != defaults.dnpMarker) {
+                OrderedJson shapes = OrderedJson::array();
+                for (const auto& shape : sheet.dnpMarker) {
+                    auto paths = pathsJson(shape, "the DNP marker");
+                    if (!paths) {
+                        return std::unexpected(paths.error());
+                    }
+                    shapes.push_back(OrderedJson{{"paths", std::move(*paths)}});
+                }
+                prototypes["dnp_marker"] = std::move(shapes);
+            }
+            if (!prototypes.empty()) {
+                out["prototypes"] = std::move(prototypes);
+            }
+
+            if (!(sheet.worksheet == defaults.worksheet)) {
+                auto text = Worksheet(sheet.worksheet).serialize();
+                if (!text) {
+                    return std::unexpected(text.error());
+                }
+                out["worksheet"] = OrderedJson{{"kicad_wks", std::move(*text)}};
+            }
+            return out;
+        }
+
+        /// `value` on one line, with a space after each comma and colon.
+        std::string oneLine(const OrderedJson& value) {
+            if (value.is_array()) {
+                std::string out = "[";
+                for (const auto& element : value) {
+                    out += (out.size() == 1 ? "" : ", ") + oneLine(element);
+                }
+                return out + "]";
+            }
+            if (value.is_object()) {
+                std::string out = "{";
+                for (const auto& [key, member] : value.items()) {
+                    out += (out.size() == 1 ? "" : ", ") + OrderedJson(key).dump(-1, ' ', false, OrderedJson::error_handler_t::strict) + ": " + oneLine(member);
+                }
+                return out + "}";
+            }
+            return value.dump(-1, ' ', /*ensure_ascii=*/false, OrderedJson::error_handler_t::strict);
+        }
+
+        /// `value` laid out for reading, its lines indented by `column` and its
+        /// first line starting `lead` columns in: an array or object that fits
+        /// on that line within `width` columns stays there, unless it is an
+        /// object holding another object; the rest have a line for each
+        /// element.
+        std::string laidOut(const OrderedJson& value, int indent, int column, std::size_t lead, std::size_t width) {
+            const std::string flat = oneLine(value);
+            const bool nested = value.is_object() && std::any_of(value.begin(), value.end(), [](const OrderedJson& v) { return v.is_object(); });
+            if (!value.is_structured() || value.empty() || (!nested && lead + flat.size() <= width)) {
+                return flat;
+            }
+            const std::string inner(static_cast<std::size_t>(column + indent), ' ');
+            std::string out = value.is_array() ? "[\n" : "{\n";
+            bool first = true;
+            for (const auto& [key, member] : value.items()) {
+                out += (first ? "" : ",\n") + inner;
+                first = false;
+                if (value.is_object()) {
+                    const std::string name = OrderedJson(key).dump(-1, ' ', false, OrderedJson::error_handler_t::strict) + ": ";
+                    out += name + laidOut(member, indent, column + indent, inner.size() + name.size(), width);
+                } else {
+                    out += laidOut(member, indent, column + indent, inner.size(), width);
+                }
+            }
+            return out + '\n' + std::string(static_cast<std::size_t>(column), ' ') + (value.is_array() ? "]" : "}");
+        }
+
+    }  // namespace
+
+    Result<ReadResult<Stylesheet>> Stylesheet::parse(std::string_view text, const ReadOptions& options) {
+        return parseStylesheet(text, options, fs::current_path());
+    }
+
+    Result<Stylesheet> Stylesheet::parse(std::string_view text) {
+        auto result = parse(text, ReadOptions{});
+        if (!result) {
+            return std::unexpected(std::move(result.error()));
+        }
+        return std::move(result->value);
+    }
+
+    Result<ReadResult<Stylesheet>> Stylesheet::read(const std::filesystem::path& path, const ReadOptions& options) {
+        auto text = detail::readFile(path);
+        if (!text) {
+            return std::unexpected(text.error());
+        }
+        auto result = parseStylesheet(*text, options, path.parent_path());
+        if (!result) {
+            return std::unexpected(Error{result.error().code, detail::quoted(path) + ": " + result.error().message});
+        }
+        return result;
+    }
+
+    Result<Stylesheet> Stylesheet::read(const std::filesystem::path& path) {
+        auto result = read(path, ReadOptions{});
+        if (!result) {
+            return std::unexpected(std::move(result.error()));
+        }
+        return std::move(result->value);
+    }
+
+    Result<std::string> Stylesheet::serialize(const WriteOptions& options) const {
+        if (options.indent < -1 || options.indent > 16) {
+            return std::unexpected(Error{ErrorCode::InvalidArgument, "WriteOptions::indent must be -1 (compact) or in the range 0..16"});
+        }
+        auto document = stylesheetJson(*this);
+        if (!document) {
+            return std::unexpected(document.error());
+        }
+        // Lines of at most 100 columns; the root always has a line for each
+        // member, ready for more.
+        constexpr std::size_t width = 100;
+        try {
+            std::string text = options.indent < 0 ? oneLine(*document) : laidOut(*document, options.indent, 0, width + 1, width);
+            text.push_back('\n');
+            return text;
+        } catch (const OrderedJson::exception& e) {
+            return std::unexpected(Error{ErrorCode::InvalidEncoding, e.what()});
+        }
+    }
+
+    Result<void> Stylesheet::write(const std::filesystem::path& path, const WriteOptions& options) const {
+        auto text = serialize(options);
+        if (!text) {
+            return std::unexpected(text.error());
+        }
+        return detail::writeFileAtomically(path, *text);
+    }
+
+}  // namespace kicad

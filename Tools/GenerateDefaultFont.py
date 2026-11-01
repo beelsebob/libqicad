@@ -18,7 +18,8 @@ The design is BirdFont XML.  Each <collection> (by `unicode="U+xx"`, or the
 with the paths of its visible layers.  A path's data is a start point (B or S),
 then lines (M or L, one point) and cubic curves (C, three points), with T
 marking a smooth point and a final O marking an open path; a path without it
-is closed.  Points are "x,y" in design units, 100 to the em, y up, with x
+is closed.  Every path ends with the segment back to its start, which an open
+path doesn't draw.  Points are "x,y" in design units, 100 to the em, y up, with x
 from the glyph's `left` edge, which becomes the glyph's origin; its advance is
 `right` less `left`.  A path with no stroke width is a filled outline (as in
 BirdFont's own .notdef box), and a glyph with one has no centre lines.  A stroke that runs out and back along itself keeps only
@@ -75,6 +76,10 @@ def parse_points(data):
             raise ValueError(f"unknown BirdFont path command {command!r} in {data!r}")
     if start is None:
         raise ValueError(f"BirdFont path {data!r} has no start point")
+    # BirdFont writes the segment back to the start for every path; an open
+    # path's isn't drawn.
+    if not closed and segments:
+        segments.pop()
     return start, segments, closed
 
 

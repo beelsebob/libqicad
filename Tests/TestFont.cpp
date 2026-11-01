@@ -210,15 +210,32 @@ TEST_CASE("measureText reports a face that cannot be found") {
     CHECK_EQ(nowhere.error().code, ErrorCode::FontNotFound);
 }
 
-TEST_CASE("measureText reports a character the face has no glyph for") {
-    const auto size = testFont(1.0).measureText("AZ", {fontDirectory}, false);
-    REQUIRE(!size);
-    CHECK_EQ(size.error().code, ErrorCode::RenderingFailed);
-    CHECK(size.error().message.find("U+005A") != std::string::npos);
+TEST_CASE("measureText takes a character the face has no glyph for from the default font") {
+    const auto a = testFont(1.0).measureText("A", {fontDirectory}, false);
+    const auto az = testFont(1.0).measureText("AZ", {fontDirectory}, false);
+    REQUIRE_OK(a);
+    REQUIRE_OK(az);
+    CHECK(az->x() > a->x());
+    CHECK_EQ(az->y(), a->y());
 
-    const auto nonAscii = testFont(1.0).measureText("A\xC3\xA9", {fontDirectory}, false);
-    REQUIRE(!nonAscii);
-    CHECK(nonAscii.error().message.find("U+00E9") != std::string::npos);
+    const auto withPolygons = testText("AZ", 1.0).polygons({fontDirectory}, false);
+    REQUIRE_OK(withPolygons);
+    CHECK(withPolygons->size() > 1);
+}
+
+TEST_CASE("measureText draws a character no font has a glyph for as the missing glyph") {
+    // U+E000 is for private use, so neither face has a glyph for it.
+    const auto a = testFont(1.0).measureText("A", {fontDirectory}, false);
+    const auto missing = testFont(1.0).measureText("A\xEE\x80\x80", {fontDirectory}, false);
+    REQUIRE_OK(a);
+    REQUIRE_OK(missing);
+    CHECK(missing->x() >= a->x());
+
+    REQUIRE_OK(testText("A\xEE\x80\x80", 1.0).polygons({fontDirectory}, false));
+    REQUIRE_OK(testText("A\xEE\x80\x80", 1.0).brep({fontDirectory}, false));
+    Font stroke;
+    stroke.height = 1.0;
+    REQUIRE_OK(stroke.measureText("\xEE\x80\x80", {}, false));
 }
 
 TEST_CASE("Text::measure centres the text on its position by default") {
@@ -341,9 +358,11 @@ TEST_CASE("Text::polygons gives nothing for spaces and empty text") {
 }
 
 TEST_CASE("Text::polygons reports what measureText reports") {
-    const auto missing = testText("AZ", 1.0).polygons({fontDirectory}, false);
+    auto unknown = testText("AB", 1.0);
+    unknown.font.face = "No Such Font";
+    const auto missing = unknown.polygons({fontDirectory}, false);
     REQUIRE(!missing);
-    CHECK_EQ(missing.error().code, ErrorCode::RenderingFailed);
+    CHECK_EQ(missing.error().code, ErrorCode::FontNotFound);
 }
 
 TEST_CASE("Text::brep outlines every glyph as one shape") {
@@ -416,9 +435,11 @@ TEST_CASE("Text::brep gives nothing for spaces and fails as polygons fails") {
     const auto spaces = testText("  ", 1.0).brep({fontDirectory}, false);
     REQUIRE_OK(spaces);
     CHECK(spaces->loops.empty());
-    const auto missing = testText("AZ", 1.0).brep({fontDirectory}, false);
+    auto unknown = testText("AB", 1.0);
+    unknown.font.face = "No Such Font";
+    const auto missing = unknown.brep({fontDirectory}, false);
     REQUIRE(!missing);
-    CHECK_EQ(missing.error().code, ErrorCode::RenderingFailed);
+    CHECK_EQ(missing.error().code, ErrorCode::FontNotFound);
 }
 
 #else
@@ -626,6 +647,19 @@ TEST_CASE("Text::measure reports what measuring the font reports") {
     const auto box = text.measure({fontDirectory}, false);
     REQUIRE(!box);
     CHECK_EQ(box.error().code, ErrorCode::InvalidArgument);
+}
+
+TEST_CASE("Text::brep leaves the default font's open strokes open") {
+    // Closing them would join each stroke's ends, leaving a hole inside.
+    for (const char* string : {"1", "N", "G"}) {
+        Text text{.text = string};
+        text.font.height = 1.0;
+        text.font.width = 1.0;
+        const auto shape = text.brep({}, false);
+        REQUIRE_OK(shape);
+        REQUIRE(shape->loops.size() == 1);
+        CHECK(shape->loops.front().signedArea() > 0.0);
+    }
 }
 
 namespace {

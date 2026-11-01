@@ -4,7 +4,9 @@
 // kept as curves.  KiCad's stroke font names are set in the default font
 // compiled into the library (Inductance), or an installed KiCadFont, whose
 // glyphs are stroked along the centre lines in their SVG tables, when they
-// have them, at the text's thickness.
+// have them, at the text's thickness.  Characters a face lacks are taken from
+// the default font, else from the installed face Fontconfig picks for them,
+// else drawn as the face's missing-glyph glyph.
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -405,12 +407,6 @@ namespace kicad {
             return cp;
         }
 
-        std::string describeCodePoint(char32_t cp) {
-            char buffer[16];
-            std::snprintf(buffer, sizeof buffer, "U+%04X", static_cast<unsigned>(cp));
-            return buffer;
-        }
-
         /// The points of a glyph outline's contours as FT_Outline_Decompose
         /// walks them, with each curve replaced by straight segments that
         /// stray from it by at most `tolerance` (all in font units).
@@ -419,11 +415,12 @@ namespace kicad {
             geo::Vector<2, double> offset;
             std::vector<geo::Polygon2d>* contours = nullptr;
             geo::Vector<2, double> current;
+            double scale = 1.0;  ///< From the face's units to the ones wanted.
 
             static Flattener& from(void* user) { return *static_cast<Flattener*>(user); }
 
             geo::Vector<2, double> point(const FT_Vector* v) const {
-                return {static_cast<double>(v->x) + offset.x(), static_cast<double>(v->y) + offset.y()};
+                return {static_cast<double>(v->x) * scale + offset.x(), static_cast<double>(v->y) * scale + offset.y()};
             }
 
             void add(const geo::Vector<2, double>& p) {
@@ -524,18 +521,18 @@ namespace kicad {
         };
 
         /// Appends the outline of glyph `glyph` of `face`, its origin at
-        /// `origin`, to `contours`, in font units with y up.  Each contour's
+        /// `origin`, to `contours`, in font units (scaled by `scale`) with y up.  Each contour's
         /// points turn as TrueType's outer contours do (clockwise with y up)
         /// when it is filled, and the other way when it is a hole.
         Result<void> appendOutline(FT_Face face, FT_UInt glyph, const geo::Vector<2, double>& origin, double tolerance,
-                                   std::vector<geo::Polygon2d>& contours) {
+                                   std::vector<geo::Polygon2d>& contours, double scale = 1.0) {
             if (FT_Load_Glyph(face, glyph, FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) != 0 || face->glyph->format != FT_GLYPH_FORMAT_OUTLINE) {
                 return failure(ErrorCode::RenderingFailed, "glyph " + std::to_string(glyph) + " has no outline");
             }
             FT_Outline& outline = face->glyph->outline;
             static const FT_Outline_Funcs funcs = {&Flattener::moveTo, &Flattener::lineTo, &Flattener::conicTo, &Flattener::cubicTo, 0, 0};
             const std::size_t first = contours.size();
-            Flattener flattener{tolerance, origin, &contours, {}};
+            Flattener flattener{tolerance, origin, &contours, {}, scale};
             if (FT_Outline_Decompose(&outline, &funcs, &flattener) != 0) {
                 return failure(ErrorCode::RenderingFailed, "glyph " + std::to_string(glyph) + " has a malformed outline");
             }
@@ -561,11 +558,12 @@ namespace kicad {
             geo::Vector<2, double> offset;
             std::vector<geo::BRep2d::Loop>* loops = nullptr;
             geo::Vector<2, double> current;
+            double scale = 1.0;  ///< From the face's units to the ones wanted.
 
             static Tracer& from(void* user) { return *static_cast<Tracer*>(user); }
 
             geo::Vector<2, double> point(const FT_Vector* v) const {
-                return {static_cast<double>(v->x) + offset.x(), static_cast<double>(v->y) + offset.y()};
+                return {static_cast<double>(v->x) * scale + offset.x(), static_cast<double>(v->y) * scale + offset.y()};
             }
 
             static int moveTo(const FT_Vector* to, void* user) {
@@ -609,14 +607,15 @@ namespace kicad {
         /// Appends the outline of glyph `glyph` of `face`, its origin at
         /// `origin`, to `loops`, as appendOutline appends it to contours but
         /// with its curves kept.
-        Result<void> appendLoops(FT_Face face, FT_UInt glyph, const geo::Vector<2, double>& origin, std::vector<geo::BRep2d::Loop>& loops) {
+        Result<void> appendLoops(FT_Face face, FT_UInt glyph, const geo::Vector<2, double>& origin, std::vector<geo::BRep2d::Loop>& loops,
+                                 double scale = 1.0) {
             if (FT_Load_Glyph(face, glyph, FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) != 0 || face->glyph->format != FT_GLYPH_FORMAT_OUTLINE) {
                 return failure(ErrorCode::RenderingFailed, "glyph " + std::to_string(glyph) + " has no outline");
             }
             FT_Outline& outline = face->glyph->outline;
             static const FT_Outline_Funcs funcs = {&Tracer::moveTo, &Tracer::lineTo, &Tracer::conicTo, &Tracer::cubicTo, 0, 0};
             const std::size_t first = loops.size();
-            Tracer tracer{origin, &loops, {}};
+            Tracer tracer{origin, &loops, {}, scale};
             if (FT_Outline_Decompose(&outline, &funcs, &tracer) != 0) {
                 return failure(ErrorCode::RenderingFailed, "glyph " + std::to_string(glyph) + " has a malformed outline");
             }
@@ -651,36 +650,114 @@ namespace kicad {
             return out;
         }
 
-        Result<Layout> layOut(FT_Library library, const FaceLocation& location, std::string_view faceName, std::string_view text, Outlines outlines = {}) {
-            const auto face = openFace(library, location);
-            if (!face) {
+        /// The installed face Fontconfig picks, in the style asked for, for
+        /// code point `cp`, if it has a glyph for it.
+        std::optional<FaceLocation> findCoveringOnSystem(char32_t cp, bool bold, bool italic) {
+            static const bool initialized = FcInit() == FcTrue;
+            if (!initialized) {
+                return std::nullopt;
+            }
+            const PatternPtr pattern(FcPatternCreate());
+            FcCharSet* charSet = FcCharSetCreate();
+            if (!pattern || !charSet) {
+                if (charSet) {
+                    FcCharSetDestroy(charSet);
+                }
+                return std::nullopt;
+            }
+            FcCharSetAddChar(charSet, static_cast<FcChar32>(cp));
+            FcPatternAddCharSet(pattern.get(), FC_CHARSET, charSet);
+            FcCharSetDestroy(charSet);
+            FcPatternAddBool(pattern.get(), FC_SCALABLE, FcTrue);
+            FcPatternAddInteger(pattern.get(), FC_WEIGHT, bold ? FC_WEIGHT_BOLD : FC_WEIGHT_REGULAR);
+            FcPatternAddInteger(pattern.get(), FC_SLANT, italic ? FC_SLANT_ITALIC : FC_SLANT_ROMAN);
+            FcConfigSubstitute(nullptr, pattern.get(), FcMatchPattern);
+            FcDefaultSubstitute(pattern.get());
+            FcResult result = FcResultNoMatch;
+            const PatternPtr match(FcFontMatch(nullptr, pattern.get(), &result));
+            FcChar8* file = nullptr;
+            if (!match || result != FcResultMatch || FcPatternGetString(match.get(), FC_FILE, 0, &file) != FcResultMatch) {
+                return std::nullopt;
+            }
+            int index = 0;
+            FcPatternGetInteger(match.get(), FC_INDEX, 0, &index);
+            return FaceLocation{detail::fromUtf8(reinterpret_cast<const char*>(file)), index, {}};
+        }
+
+        /// Where layOut looks for glyphs the face it lays text out in lacks:
+        /// the default font, unless that is the face, then (when system fonts
+        /// may be used) the installed face Fontconfig picks for the character.
+        /// What none of them has is drawn as the face's missing-glyph glyph.
+        struct Fallbacks {
+            bool useSystemFonts = false;
+            bool bold = false;
+            bool italic = false;
+        };
+
+        /// A face opened for shaping, with the scale from its units to those
+        /// of the face text is laid out in, and its SVG table when centre
+        /// lines are wanted from it.
+        struct ShapingFace {
+            FacePtr face;
+            HarfBuzzFontPtr font;
+            std::vector<unsigned char> svgTable;
+            double scale = 1.0;
+        };
+
+        Result<ShapingFace> openShapingFace(FT_Library library, const FaceLocation& location, bool loadSvg) {
+            ShapingFace out;
+            out.face = openFace(library, location);
+            if (!out.face) {
                 return failure(ErrorCode::RenderingFailed,
                                detail::quoted(location.file) + ": cannot be read as a font (face " + std::to_string(location.index) + ")");
             }
-            if (!FT_IS_SCALABLE(face.get()) || face->units_per_EM == 0) {
+            FT_Face face = out.face.get();
+            if (!FT_IS_SCALABLE(face) || face->units_per_EM == 0) {
                 return failure(ErrorCode::RenderingFailed, detail::quoted(location.file) + ": not an outline font");
             }
             // One pixel per font unit, so HarfBuzz positions are font units in 26.6.
-            if (FT_Set_Char_Size(face.get(), 0, static_cast<FT_F26Dot6>(face->units_per_EM) * 64, 72, 72) != 0) {
+            if (FT_Set_Char_Size(face, 0, static_cast<FT_F26Dot6>(face->units_per_EM) * 64, 72, 72) != 0) {
                 return failure(ErrorCode::RenderingFailed, detail::quoted(location.file) + ": cannot be scaled");
             }
-            const HarfBuzzFontPtr font(hb_ft_font_create_referenced(face.get()));
-            hb_ft_font_set_load_flags(font.get(), FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP);
-            const BufferPtr buffer(hb_buffer_create());
-            if (!hb_buffer_allocation_successful(buffer.get())) {
-                return failure(ErrorCode::RenderingFailed, "cannot allocate a text buffer");
-            }
-
-            std::vector<unsigned char> svgTable;
-            if (outlines.centreLines && outlines.kind != Outlines::Kind::None) {
+            out.font.reset(hb_ft_font_create_referenced(face));
+            hb_ft_font_set_load_flags(out.font.get(), FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP);
+            if (loadSvg) {
                 const FT_ULong tag = FT_MAKE_TAG('S', 'V', 'G', ' ');
                 FT_ULong length = 0;
-                if (FT_Load_Sfnt_Table(face.get(), tag, 0, nullptr, &length) == 0 && length > 0) {
-                    svgTable.resize(length);
-                    if (FT_Load_Sfnt_Table(face.get(), tag, 0, svgTable.data(), &length) != 0) {
-                        svgTable.clear();
+                if (FT_Load_Sfnt_Table(face, tag, 0, nullptr, &length) == 0 && length > 0) {
+                    out.svgTable.resize(length);
+                    if (FT_Load_Sfnt_Table(face, tag, 0, out.svgTable.data(), &length) != 0) {
+                        out.svgTable.clear();
                     }
                 }
+            }
+            return out;
+        }
+
+        /// `line` from byte `start` for `length` bytes shaped in `face`, the
+        /// rest of the line given as context; false when a buffer cannot be
+        /// had.
+        bool shape(hb_buffer_t* buffer, hb_font_t* font, std::string_view line, std::size_t start, std::size_t length) {
+            hb_buffer_clear_contents(buffer);
+            hb_buffer_add_utf8(buffer, line.data(), static_cast<int>(line.size()), static_cast<unsigned>(start), static_cast<int>(length));
+            hb_buffer_guess_segment_properties(buffer);
+            hb_shape(font, buffer, nullptr, 0);
+            return hb_buffer_allocation_successful(buffer);
+        }
+
+        Result<Layout> layOut(FT_Library library, const FaceLocation& location, std::string_view faceName, std::string_view text, Outlines outlines = {},
+                              Fallbacks fallbacks = {}) {
+            const bool wantSvg = outlines.centreLines && outlines.kind != Outlines::Kind::None;
+            auto opened = openShapingFace(library, location, wantSvg);
+            if (!opened) {
+                return std::unexpected(opened.error());
+            }
+            ShapingFace primary = std::move(*opened);
+            FT_Face face = primary.face.get();
+            const BufferPtr buffer(hb_buffer_create());
+            const BufferPtr fallbackBuffer(hb_buffer_create());
+            if (!hb_buffer_allocation_successful(buffer.get()) || !hb_buffer_allocation_successful(fallbackBuffer.get())) {
+                return failure(ErrorCode::RenderingFailed, "cannot allocate a text buffer");
             }
 
             Layout layout;
@@ -688,6 +765,26 @@ namespace kicad {
             layout.descender = static_cast<double>(face->descender);
             layout.lineHeight = static_cast<double>(face->height);
             layout.unitsPerEm = static_cast<double>(face->units_per_EM);
+
+            // Fallback faces, opened when first needed and kept by file and
+            // index; a face that cannot be opened is kept as null.
+            std::vector<std::pair<FaceLocation, std::unique_ptr<ShapingFace>>> fallbackFaces;
+            const auto fallbackFace = [&](const FaceLocation& at) -> ShapingFace* {
+                for (auto& [known, kept] : fallbackFaces) {
+                    if (known.file == at.file && known.index == at.index && known.memory.data() == at.memory.data()) {
+                        return kept.get();
+                    }
+                }
+                auto shaping = openShapingFace(library, at, wantSvg);
+                std::unique_ptr<ShapingFace> kept;
+                if (shaping) {
+                    kept = std::make_unique<ShapingFace>(std::move(*shaping));
+                    kept->scale = layout.unitsPerEm / static_cast<double>(kept->face->units_per_EM);
+                }
+                return fallbackFaces.emplace_back(at, std::move(kept)).second.get();
+            };
+            const bool primaryIsDefault = location.memory.data() == detail::defaultFont;
+
             std::size_t start = 0;
             while (true) {
                 const std::size_t newline = text.find('\n', start);
@@ -697,44 +794,113 @@ namespace kicad {
                 }
                 LaidOutLine& laidOut = layout.lines.emplace_back();
 
-                hb_buffer_clear_contents(buffer.get());
-                hb_buffer_add_utf8(buffer.get(), line.data(), static_cast<int>(line.size()), 0, static_cast<int>(line.size()));
-                hb_buffer_guess_segment_properties(buffer.get());
-                hb_shape(font.get(), buffer.get(), nullptr, 0);
-                if (!hb_buffer_allocation_successful(buffer.get())) {
+                if (!shape(buffer.get(), primary.font.get(), line, 0, line.size())) {
                     return failure(ErrorCode::RenderingFailed, "cannot allocate a text buffer");
                 }
                 unsigned int count = 0;
                 const hb_glyph_info_t* glyphs = hb_buffer_get_glyph_infos(buffer.get(), &count);
                 const hb_glyph_position_t* positions = hb_buffer_get_glyph_positions(buffer.get(), &count);
-                std::int64_t advance = 0;
-                for (unsigned int i = 0; i < count; ++i) {
-                    if (glyphs[i].codepoint == 0) {
-                        return failure(ErrorCode::RenderingFailed,
-                                       detail::quotedName(faceName) + " has no glyph for " + describeCodePoint(codePointAt(line, glyphs[i].cluster)));
-                    }
+                double advance = 0.0;  // In the face's units, 26.6.
+
+                // Adds glyph `glyph` of `from` at the pen, offset by `position`.
+                const auto place = [&](const ShapingFace& from, hb_codepoint_t glyph, const hb_glyph_position_t& position) -> Result<void> {
+                    const geo::Vector<2, double> origin{(advance + position.x_offset * from.scale) / 64.0, position.y_offset * from.scale / 64.0};
+                    advance += position.x_advance * from.scale;
                     std::optional<detail::svg::CentreLines> strokes;
-                    if (!svgTable.empty()) {
-                        strokes = detail::svg::centreLines(svgTable, glyphs[i].codepoint);
+                    if (!from.svgTable.empty()) {
+                        strokes = detail::svg::centreLines(from.svgTable, glyph);
                     }
                     if (strokes) {
-                        const geo::Vector<2, double> origin{
-                            static_cast<double>(advance + positions[i].x_offset) / 64.0, static_cast<double>(positions[i].y_offset) / 64.0};
+                        if (from.scale != 1.0) {
+                            const auto matrix = geo::scaleMatrix(Vector2d{from.scale, from.scale});
+                            for (auto& path : strokes->paths) {
+                                for (auto& edge : path.edges) {
+                                    edge = std::visit([&](const auto& e) -> geo::BRep2d::Edge { return e.transformed(matrix); }, edge);
+                                }
+                            }
+                        }
                         laidOut.strokedGlyphs.push_back({origin, drawnCentreLines(*strokes)});
-                        layout.strokeWidth = strokes->width;
+                        if (&from == &primary || layout.strokeWidth == 0.0) {
+                            layout.strokeWidth = strokes->width * from.scale;
+                        }
                     } else if (outlines.kind != Outlines::Kind::None) {
-                        const geo::Vector<2, double> origin{
-                            static_cast<double>(advance + positions[i].x_offset) / 64.0, static_cast<double>(positions[i].y_offset) / 64.0};
-                        const auto added = outlines.kind == Outlines::Kind::Curves ? appendLoops(face.get(), glyphs[i].codepoint, origin, laidOut.loops)
-                                                                                   : appendOutline(face.get(), glyphs[i].codepoint, origin,
-                                                                                                   outlines.tolerance * layout.unitsPerEm, laidOut.contours);
-                        if (!added) {
+                        FT_Face ftFace = from.face.get();
+                        const auto added = outlines.kind == Outlines::Kind::Curves
+                                               ? appendLoops(ftFace, glyph, origin, laidOut.loops, from.scale)
+                                               : appendOutline(ftFace, glyph, origin, outlines.tolerance * layout.unitsPerEm, laidOut.contours, from.scale);
+                        // The missing-glyph glyph may well be blank.
+                        if (!added && glyph != 0) {
                             return failure(added.error().code, detail::quotedName(faceName) + ": " + added.error().message);
                         }
                     }
-                    advance += positions[i].x_advance;
+                    return {};
+                };
+
+                for (unsigned int i = 0; i < count;) {
+                    if (glyphs[i].codepoint != 0) {
+                        if (auto placed = place(primary, glyphs[i].codepoint, positions[i]); !placed) {
+                            return std::unexpected(placed.error());
+                        }
+                        ++i;
+                        continue;
+                    }
+                    // A run of glyphs the face lacks, and the bytes of the
+                    // line its clusters cover (whichever way the text runs).
+                    unsigned int end = i;
+                    std::uint32_t first = glyphs[i].cluster;
+                    std::uint32_t last = glyphs[i].cluster;
+                    while (end < count && glyphs[end].codepoint == 0) {
+                        first = std::min(first, glyphs[end].cluster);
+                        last = std::max(last, glyphs[end].cluster);
+                        ++end;
+                    }
+                    std::size_t runEnd = line.size();
+                    for (unsigned int j = 0; j < count; ++j) {
+                        if (glyphs[j].cluster > last) {
+                            runEnd = std::min<std::size_t>(runEnd, glyphs[j].cluster);
+                        }
+                    }
+
+                    std::vector<FaceLocation> candidates;
+                    if (!primaryIsDefault) {
+                        candidates.push_back({{}, 0, {detail::defaultFont, detail::defaultFontSize}});
+                    }
+                    if (fallbacks.useSystemFonts) {
+                        if (auto covering = findCoveringOnSystem(codePointAt(line, first), fallbacks.bold, fallbacks.italic)) {
+                            candidates.push_back(std::move(*covering));
+                        }
+                    }
+                    bool placedRun = false;
+                    for (const FaceLocation& candidate : candidates) {
+                        ShapingFace* fallback = fallbackFace(candidate);
+                        if (!fallback || !shape(fallbackBuffer.get(), fallback->font.get(), line, first, runEnd - first)) {
+                            continue;
+                        }
+                        unsigned int fallbackCount = 0;
+                        const hb_glyph_info_t* fallbackGlyphs = hb_buffer_get_glyph_infos(fallbackBuffer.get(), &fallbackCount);
+                        const hb_glyph_position_t* fallbackPositions = hb_buffer_get_glyph_positions(fallbackBuffer.get(), &fallbackCount);
+                        if (fallbackCount == 0 ||
+                            std::any_of(fallbackGlyphs, fallbackGlyphs + fallbackCount, [](const hb_glyph_info_t& glyph) { return glyph.codepoint == 0; })) {
+                            continue;
+                        }
+                        for (unsigned int j = 0; j < fallbackCount; ++j) {
+                            if (auto placed = place(*fallback, fallbackGlyphs[j].codepoint, fallbackPositions[j]); !placed) {
+                                return std::unexpected(placed.error());
+                            }
+                        }
+                        placedRun = true;
+                        break;
+                    }
+                    if (!placedRun) {
+                        for (unsigned int j = i; j < end; ++j) {
+                            if (auto placed = place(primary, 0, positions[j]); !placed) {
+                                return std::unexpected(placed.error());
+                            }
+                        }
+                    }
+                    i = end;
                 }
-                laidOut.width = std::abs(static_cast<double>(advance)) / 64.0;
+                laidOut.width = std::abs(advance) / 64.0;
                 layout.width = std::max(layout.width, laidOut.width);
 
                 if (newline == std::string_view::npos) {
@@ -808,7 +974,7 @@ namespace kicad {
 
             const double emHeight = font.height.value_or(font.width.value_or(0.0));
             const double emWidth = font.width.value_or(emHeight);
-            auto layout = layOut(library.get(), *location, name, text, outlines);
+            auto layout = layOut(library.get(), *location, name, text, outlines, {useSystemFonts, wantBold, wantItalic});
             if (!layout) {
                 return std::unexpected(layout.error());
             }
