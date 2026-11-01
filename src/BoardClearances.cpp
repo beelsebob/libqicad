@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <limits>
 #include <map>
+#include <mutex>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -263,6 +264,9 @@ namespace kicad {
 
         struct ClearanceData {
             const Board* board = nullptr;
+            /// Held while a footprint's component classes are found, as
+            /// several threads may ask for them at once.
+            mutable std::mutex classesMutex;
             const Environment* environment = nullptr;
             const Project* project = nullptr;
             /// The copper layers, in stack order.
@@ -343,6 +347,7 @@ namespace kicad {
             }
 
             [[nodiscard]] const std::optional<StringList>& componentClasses(const FootprintEntry& footprint) const {
+                const std::scoped_lock lock(classesMutex);
                 if (!footprint.classes) {
                     footprint.classes = board->componentClasses(*footprint.item, *environment);
                 }

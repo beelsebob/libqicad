@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -50,12 +51,49 @@ namespace kicad {
 
         /// A value derived from a document's content, computed when first asked
         /// for and again once the content has changed (see Document::revision).
-        /// It is not content: caches always compare equal.
+        /// It is not content: caches always compare equal.  Several threads
+        /// may ask for it at once, as they may call a document's const
+        /// members: one computes it while the others wait.
         template <class T>
         class Cache {
         public:
+            Cache() = default;
+
+            Cache(const Cache& other) {
+                const std::scoped_lock lock(other._mutex);
+                _value = other._value;
+                _revision = other._revision;
+            }
+
+            Cache(Cache&& other) noexcept {
+                const std::scoped_lock lock(other._mutex);
+                _value = std::move(other._value);
+                _revision = other._revision;
+            }
+
+            Cache& operator=(const Cache& other) {
+                if (this != &other) {
+                    const std::scoped_lock lock(_mutex, other._mutex);
+                    _value = other._value;
+                    _revision = other._revision;
+                }
+                return *this;
+            }
+
+            Cache& operator=(Cache&& other) noexcept {
+                if (this != &other) {
+                    const std::scoped_lock lock(_mutex, other._mutex);
+                    _value = std::move(other._value);
+                    _revision = other._revision;
+                }
+                return *this;
+            }
+
+            ~Cache() = default;
+
             template <class F>
             [[nodiscard]] const T& get(std::uint64_t revision, F&& compute) const {
+                const std::scoped_lock lock(_mutex);
                 if (!_value || _revision != revision) {
                     _value = std::invoke(std::forward<F>(compute));
                     _revision = revision;
@@ -66,6 +104,7 @@ namespace kicad {
             friend bool operator==(const Cache&, const Cache&) noexcept { return true; }
 
         private:
+            mutable std::mutex _mutex;
             mutable std::optional<T> _value;
             mutable std::uint64_t _revision = 0;
         };

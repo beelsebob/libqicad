@@ -70,10 +70,14 @@ namespace kicad::geo {
             include(endPoint());
             const T from = start.radians();
             const T through = sweep.radians();
+            // The circle's extremes, at each quarter turn the arc sweeps
+            // through, lie a radius from the centre along an axis.
+            constexpr T along[4][2] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
             for (int quarter = 0; quarter < 4; ++quarter) {
                 const T angle = static_cast<T>(quarter) * std::numbers::pi_v<T> / 2;
                 if (detail::withinSweep(angle, from, through)) {
-                    include(pointAt(Angle<T>::radians(angle)));
+                    const auto& direction = along[quarter];
+                    include(center + Vector<2, T>(direction[0], direction[1]) * radius);
                 }
             }
             return out;

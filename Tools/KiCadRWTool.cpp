@@ -2,8 +2,8 @@
 //
 //   kicad_rw_tool validate [--lenient] FILE|DIRECTORY...
 //   kicad_rw_tool roundtrip [--lenient] INPUT OUTPUT
-//   kicad_rw_tool copper [--lenient] [--layer-colours] [--net-colours] [--project FILE.kicad_pro]
-//                        BOARD.kicad_pcb OUTPUT.pdf
+//   kicad_rw_tool copper [--lenient] [--refill-zones] [--layer-colours] [--net-colours]
+//                        [--project FILE.kicad_pro] BOARD.kicad_pcb OUTPUT.pdf
 //
 // FILE / INPUT / OUTPUT must end in .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_mod, .kicad_sch,
 // .kicad_sym, .kicad_dru, .kicad_wks, .kicad_jobset or .kicad_dbl, be named fp-lib-table or sym-lib-table, or be a
@@ -16,12 +16,14 @@
 // are written into OUTPUT (created if missing), leaving other entries there alone.  A block with
 // problems (lenient mode) is reported and not written.
 //
-// `copper` first refills every zone (Board::refillZones()), so the plot shows
-// the fills this library makes rather than those cached in the file (hatched
+// `copper` plots the zone fills cached in the file.  With `--refill-zones` it
+// first refills every zone (Board::refillZones()), so the plot shows the
+// fills this library makes rather than those cached in the file (hatched
 // and thieving zones, which it does not fill yet, keep theirs), under
 // the project (FILE.kicad_pro, else the board's namesake beside it, if there
 // is one) and the custom rules beside the board (its namesake .kicad_dru, if
-// there is one).  It then writes a PDF with a page for each copper layer, in
+// there is one).  Plotting a board with and without it compares KiCad's
+// fills with this library's.  It then writes a PDF with a page for each copper layer, in
 // stack order, showing every item's copper there (Board::copperShapes()) at one scale
 // across the pages, each part filled by the non-zero winding rule.
 // `--layer-colours` fills each layer in its stackup colour, or, when the
@@ -91,8 +93,8 @@ namespace {
         std::cerr << "usage:\n"
                      "  kicad_rw_tool validate [--lenient] FILE|DIRECTORY...\n"
                      "  kicad_rw_tool roundtrip [--lenient] INPUT OUTPUT\n"
-                     "  kicad_rw_tool copper [--lenient] [--layer-colours] [--net-colours] [--project FILE.kicad_pro]\n"
-                     "                       BOARD.kicad_pcb OUTPUT.pdf\n";
+                     "  kicad_rw_tool copper [--lenient] [--refill-zones] [--layer-colours] [--net-colours]\n"
+                     "                       [--project FILE.kicad_pro] BOARD.kicad_pcb OUTPUT.pdf\n";
         return 2;
     }
 
@@ -657,10 +659,11 @@ namespace {
         return true;
     }
 
-    /// Reads the board at `input`, refills its zones, and writes its copper,
-    /// a layer a page, to `output`, coloured as `colours` asks.  Returns
-    /// success.
-    bool plotCopper(const fs::path& input, const fs::path& output, const kicad::ReadOptions& options, const CopperColours& colours) {
+    /// Reads the board at `input`, refills its zones if `refill`, and writes
+    /// its copper, a layer a page, to `output`, coloured as `colours` asks.
+    /// Returns success.
+    bool plotCopper(const fs::path& input, const fs::path& output, const kicad::ReadOptions& options, bool refill,
+                    const CopperColours& colours) {
         auto result = kicad::Board::read(input, options);
         if (!result) {
             printError(input, result.error());
@@ -701,7 +704,7 @@ namespace {
             environment.project = &*project;
             environment.projectPath = projectPath;
         }
-        if (!refillZones(board, environment, rules ? &*rules : nullptr, input)) {
+        if (refill && !refillZones(board, environment, rules ? &*rules : nullptr, input)) {
             return false;
         }
 
@@ -832,9 +835,12 @@ int main(int argc, char* argv[]) {
     }
     if (command == "copper") {
         CopperColours colours;
+        bool refill = false;
         std::vector<std::string_view> files;
         for (std::size_t i = 0; i < args.size(); ++i) {
-            if (args[i] == "--layer-colours") {
+            if (args[i] == "--refill-zones") {
+                refill = true;
+            } else if (args[i] == "--layer-colours") {
                 colours.layers = true;
             } else if (args[i] == "--net-colours") {
                 colours.nets = true;
@@ -845,7 +851,7 @@ int main(int argc, char* argv[]) {
             }
         }
         if (files.size() == 2) {
-            return plotCopper(fs::path(files[0]), fs::path(files[1]), options, colours) ? EXIT_SUCCESS : EXIT_FAILURE;
+            return plotCopper(fs::path(files[0]), fs::path(files[1]), options, refill, colours) ? EXIT_SUCCESS : EXIT_FAILURE;
         }
     }
     return usage();

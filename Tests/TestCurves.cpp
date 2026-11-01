@@ -999,6 +999,129 @@ TEST_CASE("geometry: flattened boundary representations") {
     CHECK(tiny.signedArea() > 0);
 }
 
+TEST_CASE("geometry: distances to lines and circular arcs") {
+    // The right half of the unit circle, from the bottom up, and the same
+    // run the other way: a point toward it from the centre is its radius
+    // less away, and one beyond an end, round either way, is that far from
+    // the nearer end.  It crosses the direction 0, where angles wrap.
+    for (const Arc2d& arc : {Arc2d{{0, 0}, 1, Angled::degrees(270), Angled::degrees(180)}, Arc2d{{0, 0}, 1, Angled::degrees(90), Angled::degrees(-180)}}) {
+        const BRep2d shape{{BRep2d::Loop{{arc}}}};
+        CHECK(near(shape.distanceTo({2, 0.1}), std::hypot(2, 0.1) - 1));
+        CHECK(near(shape.distanceTo({0.3, -0.4}), 0.5));
+        CHECK(near(shape.distanceTo({-1, 2}), std::sqrt(2.0)));
+        CHECK(near(shape.distanceTo({-1, -2}), std::sqrt(2.0)));
+        // Halfway round from the middle, as far from either end.
+        CHECK(near(shape.distanceTo({-2, 0}), std::sqrt(5.0)));
+        CHECK(near(shape.distanceTo({0, 0}), 1));
+    }
+    // A line: across from it, or beyond an end, from that end.
+    const BRep2d line{{BRep2d::Loop{{kicad::geo::Line2d{{0, 0}, {4, 0}}}}}};
+    CHECK(near(line.distanceTo({1, 3}), 3));
+    CHECK(near(line.distanceTo({7, -4}), 5));
+    CHECK(near(line.distanceTo({-3, 4}), 5));
+}
+
+TEST_CASE("geometry: shapes of circular arcs meet when they touch, and not a hair apart") {
+    // Within the tolerance their size gives them (a few nanometres at most
+    // here), and a tenth of a micrometre apart.
+    const auto disk = [](double x, double y, double r) { return Circle2d{{x, y}, r}.brep(); };
+    // Disks touching outside, overlapping, and apart.
+    CHECK(disk(0, 0, 1).meets(disk(2, 0, 1)));
+    CHECK(disk(0, 0, 1).meets(disk(2 + 1e-10, 0, 1)));
+    CHECK(!disk(0, 0, 1).meets(disk(2 + 1e-7, 0, 1)));
+    CHECK(disk(0, 0, 1).meets(disk(1.5, 0.5, 1)));
+    CHECK(!disk(0, 0, 1).meets(disk(1.5, 1.5, 0.5)));
+    // A disk in a ring's hole, touching it from inside or not; and one
+    // about the same centre, its edge along the hole's or inside it.
+    const BRep2d ring = disk(0, 0, 3).subtracted(disk(0, 0, 2));
+    CHECK(ring.meets(disk(1, 0, 1)));
+    CHECK(!ring.meets(disk(1 - 1e-7, 0, 1)));
+    CHECK(ring.meets(disk(0, 0, 2)));
+    CHECK(!ring.meets(disk(0, 0, 2 - 1e-7)));
+    CHECK(!disk(0, 0, 2 - 1e-7).meets(ring));
+    // A square's side against a disk, and a corner of a rounded box.
+    const BRep2d square = Box2d{{1, -0.5}, {2, 0.5}}.brep();
+    CHECK(square.meets(disk(0, 0, 1)));
+    CHECK(!square.meets(disk(0, 0, 1 - 1e-7)));
+    const BRep2d rounded = RoundBox2d{{{0, 0}, {2, 2}}, 0.5}.brep();
+    const double corner = 1.5 + 0.5 / std::sqrt(2.0);  // the corner arc's point toward (3, 3)
+    CHECK(rounded.meets(disk(corner + 1 / std::sqrt(2.0), corner + 1 / std::sqrt(2.0), 1)));
+    CHECK(!rounded.meets(disk(corner + 1 / std::sqrt(2.0) + 1e-7, corner + 1 / std::sqrt(2.0) + 1e-7, 1)));
+}
+
+TEST_CASE("geometry: windings round circles and rounded corners") {
+    // Inside or out by distance, the ray from each point crossing the arcs
+    // at one height or another, level with a circle's top or bottom among
+    // them, but for points within a hair of an edge.
+    const Vector2d center{0.3, -0.2};
+    const BRep2d circle = Circle2d{center, 1}.brep();
+    const BRep2d rounded = RoundBox2d{{{-1, -1}, {1, 1}}, 0.4}.brep().subtracted(Circle2d{{0, 0}, 0.3}.brep());
+    const auto inRounded = [](const Vector2d& p) {
+        const double x = std::max(std::abs(p.x()) - 0.6, 0.0);
+        const double y = std::max(std::abs(p.y()) - 0.6, 0.0);
+        return std::abs(p.x()) < 1 && std::abs(p.y()) < 1 && std::hypot(x, y) < 0.4 && p.magnitude() > 0.3;
+    };
+    const auto edgeOfRounded = [](const Vector2d& p) {
+        const double x = std::max(std::abs(p.x()) - 0.6, 0.0);
+        const double y = std::max(std::abs(p.y()) - 0.6, 0.0);
+        const double box = std::abs(p.x()) <= 0.6 || std::abs(p.y()) <= 0.6 ? std::min(std::abs(1 - std::abs(p.x())), std::abs(1 - std::abs(p.y())))
+                                                                                    : std::abs(std::hypot(x, y) - 0.4);
+        return std::min(box, std::abs(p.magnitude() - 0.3)) < 1e-9;
+    };
+    int checked = 0;
+    for (int i = -60; i <= 60; ++i) {
+        for (int j = -60; j <= 60; ++j) {
+            const Vector2d p{i / 40.0, j / 40.0};
+            if (std::abs((p - center).magnitude() - 1) > 1e-9) {
+                CHECK((circle.windingAt(p) != 0) == ((p - center).magnitude() < 1));
+                ++checked;
+            }
+            if (!edgeOfRounded(p)) {
+                CHECK((rounded.windingAt(p) != 0) == inRounded(p));
+            }
+        }
+    }
+    CHECK(checked > 14000);
+    // Level with the circle's top and bottom: outside, beside them, but
+    // inside just below the top and above the bottom.
+    for (const double side : {-1.0, 1.0}) {
+        CHECK(circle.windingAt({center.x() - 2, center.y() + side}) == 0);
+        CHECK(circle.windingAt({center.x() + 2, center.y() + side}) == 0);
+        CHECK(circle.windingAt({center.x(), center.y() + side * (1 - 1e-6)}) != 0);
+        CHECK(circle.windingAt({center.x() - 2, center.y() + side * (1 - 1e-6)}) == 0);
+    }
+}
+
+TEST_CASE("geometry: windings and distances found together are those found alone") {
+    // A rounded box with a hole and an island in it, and a grid of points
+    // in and round it, some on its edges: what windingsAt() and beyond()
+    // give each is what windingAt() and distanceTo() give it.
+    const BRep2d shape = RoundBox2d{{{-1, -1}, {1, 1}}, 0.4}
+                             .brep()
+                             .subtracted(Circle2d{{0, 0}, 0.5}.brep())
+                             .united(Circle2d{{0, 0}, 0.2}.brep())
+                             .united(Box2d{{1.5, -0.25}, {2, 0.25}}.brep());
+    std::vector<Vector2d> points;
+    for (int i = -50; i <= 50; ++i) {
+        for (int j = -30; j <= 30; ++j) {
+            points.emplace_back(i / 20.0, j / 20.0);
+        }
+    }
+    const std::vector<int> windings = shape.windingsAt(points);
+    REQUIRE(windings.size() == points.size());
+    for (const double distance : {0.0, 1e-12, 0.05, 0.3}) {
+        const std::vector<bool> clear = shape.beyond(points, distance);
+        REQUIRE(clear.size() == points.size());
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            CHECK(clear[i] == (shape.distanceTo(points[i]) > distance));
+        }
+    }
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        CHECK(windings[i] == shape.windingAt(points[i]));
+    }
+    CHECK(BRep2d{}.windingsAt(points) == std::vector<int>(points.size(), 0));
+}
+
 TEST_CASE("geometry: windings, components and fractured shapes") {
     const BRep2d plate = Box2d{{0, 0}, {10, 10}}.brep().subtracted(Box2d{{2, 2}, {4, 4}}.brep()).subtracted(Circle2d{{7, 7}, 1}.brep());
     const BRep2d shape = plate.united(Box2d{{20, 0}, {22, 2}}.brep());
@@ -1017,6 +1140,18 @@ TEST_CASE("geometry: windings, components and fractured shapes") {
     CHECK(plain.loops.size() == 1);
     CHECK(near(holed.signedArea(), 100 - 4 - pi));
     CHECK(near(plain.signedArea(), 4));
+    // A hole goes in the smallest outer loop round it: an island in a hole,
+    // holding a hole of its own, keeps that one, and the outer loop the
+    // hole the island sits in.
+    const BRep2d nested = Box2d{{0, 0}, {10, 10}}.brep().subtracted(Box2d{{2, 2}, {8, 8}}.brep()).united(
+        Box2d{{3, 3}, {7, 7}}.brep().subtracted(Box2d{{4, 4}, {6, 6}}.brep()));
+    const auto rings = nested.components();
+    REQUIRE(rings.size() == 2);
+    CHECK((rings[0].loops.size() == 2 && rings[1].loops.size() == 2));
+    const auto& outer = rings[0].signedArea() > rings[1].signedArea() ? rings[0] : rings[1];
+    const auto& island = rings[0].signedArea() > rings[1].signedArea() ? rings[1] : rings[0];
+    CHECK(near(outer.signedArea(), 100 - 36));
+    CHECK(near(island.signedArea(), 16 - 4));
 
     // One loop for each part, the holes bridged in, with the same area and
     // the circle still made of arcs.

@@ -14,6 +14,7 @@
 #include <set>
 #include <span>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <type_traits>
 #include <utility>
@@ -423,11 +424,25 @@ namespace kicad {
                 value);
         }
 
-        /// Whether `point`, put on the one-nanometre grid, lies inside
-        /// `shape` and not on its boundary.
-        bool strictlyInside(const BRep2d& shape, const Point2d& point) {
-            const Point2d onGrid{std::round(point.x() * 1e6) / 1e6, std::round(point.y() * 1e6) / 1e6};
-            return !shape.loops.empty() && shape.windingAt(onGrid) != 0 && shape.distanceTo(onGrid) > 1e-12;
+        /// Whether each of `points`, put on the one-nanometre grid, lies
+        /// inside `shape` and not on its boundary, found for them all
+        /// together.
+        std::vector<bool> strictlyInside(const BRep2d& shape, const std::vector<Point2d>& points) {
+            std::vector<bool> out(points.size(), false);
+            if (shape.loops.empty()) {
+                return out;
+            }
+            std::vector<Point2d> onGrid;
+            onGrid.reserve(points.size());
+            for (const Point2d& point : points) {
+                onGrid.emplace_back(std::round(point.x() * 1e6) / 1e6, std::round(point.y() * 1e6) / 1e6);
+            }
+            const std::vector<int> windings = shape.windingsAt(onGrid);
+            const std::vector<bool> clear = shape.beyond(onGrid, 1e-12);
+            for (std::size_t i = 0; i < points.size(); ++i) {
+                out[i] = windings[i] != 0 && clear[i];
+            }
+            return out;
         }
 
         /// The convex hull of `shape`, its curves flattened within
@@ -589,13 +604,16 @@ namespace kicad {
             bool regenerated = true;
         };
 
-        /// Fills a board's zones, one at a time, each against the fills made
-        /// before it.
+        /// Fills a board's zones, each against the fills made before it, the
+        /// layers at once.
         class ZoneFiller {
         public:
             ZoneFiller(const Board& board, const Environment& environment, const CustomRules* rules)
                 : _board(board), _environment(environment), _clearances(board, environment, rules), _stack(detail::copperStack(board)),
-                  _zones(copperZones(board)) {
+                  _zones(copperZones(board)), _edge(detail::boardRegion(board)), _edgeCuts(detail::edgeCuts(board)) {
+                for (const auto& layer : _stack) {
+                    _layers[layer];
+                }
                 if (const Project* project = environment.project; project && project->boardSettings() && project->boardSettings()->designSettings &&
                                                                    project->boardSettings()->designSettings->rules) {
                     const auto& limits = project->boardSettings()->designSettings->rules->minLimits;
@@ -610,6 +628,20 @@ namespace kicad {
                     }
                 }
                 const auto& items = board.items();
+                for (const auto& item : items) {
+                    if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item)) {
+                        for (const auto& child : footprint->footprint.items) {
+                            if (const auto* pad = kicad::getIf<board::PadItem>(&child)) {
+                                _largestThermalGap = std::max(_largestThermalGap, pad->thermalGap.value_or(0.0));
+                                if (pad->padstack) {
+                                    for (const auto& entry : pad->padstack->layers) {
+                                        _largestThermalGap = std::max(_largestThermalGap, entry.thermalGap.value_or(0.0));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 _boxes.reserve(items.size());
                 for (const auto& item : items) {
                     _boxes.push_back(kicad::visit(
@@ -625,14 +657,16 @@ namespace kicad {
                 }
             }
 
-            /// The new fill of the zone `slot`, a part at a time, in the
-            /// zone's frame.
-            Result<Filled> fill(const ZoneSlot& slot) {
+            /// Gets the zone `slot` ready to be filled (see fillLayers()): its
+            /// settings, its outline on the board and the items near it.  A
+            /// zone whose fill mode is not filled yet is left alone, keeping
+            /// its cached fill.
+            void prepare(const ZoneSlot& slot) {
                 const board::Item& item = _board.items()[slot.item];
                 const board::ZoneItem& zone = *zoneIn(item, slot.child);
                 const board::ZoneFillMode mode = zone.fill ? zone.fill->mode : board::ZoneFillMode::Polygon;
                 if (mode != board::ZoneFillMode::Polygon) {
-                    return Filled{zone.filledPolygons, false};
+                    return;
                 }
                 const bool teardrop = zone.attributes && zone.attributes->teardrop;
                 const ZoneSettings settings = settingsOf(zone, _environment);
@@ -648,32 +682,68 @@ namespace kicad {
                 outline = upright(detail::placedShape(std::move(outline), toBoard));
                 Made& made = _made[slot.reference()];
                 made.settings = settings;
-                Filled out;
                 if (outline.loops.empty() || !fromBoard) {
-                    return out;
+                    return;
                 }
                 made.fromBoard = *fromBoard;
-                const geo::Box2d box = grown(outline.boundingBox(), std::max({_clearances.largestClearance(), _clearances.largestRuleValue(), _holeClearance,
-                                                                              settings.clearance}) +
-                                                                        settings.thermalGap + settings.minThickness);
-                std::vector<std::size_t> near;
+                made.reach = std::max({_clearances.largestClearance(), _clearances.largestRuleValue(), _holeClearance, settings.clearance, barcodeSeparation,
+                                       _largestThermalGap}) +
+                             settings.thermalGap + settings.minThickness;
+                const geo::Box2d box = grown(outline.boundingBox(), made.reach);
                 for (std::size_t i = 0; i < _boxes.size(); ++i) {
                     if (!_boxes[i] || meet(*_boxes[i], box)) {
-                        near.push_back(i);
+                        made.near.push_back(i);
                     }
                 }
-                for (const auto& layer : _stack) {
-                    if (!onLayer(zone, layer)) {
-                        continue;
+                made.outline = std::move(outline);
+                made.filled = true;
+            }
+
+            /// Fills the zones `slots`, highest ranked first and each made
+            /// ready (see prepare()), on every layer, then finds which parts
+            /// of each layer's fills reach their nets.  A zone's fill on a
+            /// layer depends only on the fills of those ranked above it there,
+            /// so the layers are filled at once, on as many threads as there
+            /// are layers to fill and cores to fill them on, until `cancelled`.
+            /// The error is the one filling the zones in turn, layer by layer
+            /// in stack order, would meet first.
+            Result<void> fillLayers(std::span<const ZoneSlot> slots, const std::atomic<bool>& cancelled) {
+                std::vector<std::size_t> layers;  // into the stack
+                for (std::size_t k = 0; k < _stack.size(); ++k) {
+                    if (std::ranges::any_of(slots, [&](const ZoneSlot& slot) { return filledOn(slot, _stack[k]); })) {
+                        layers.push_back(k);
                     }
-                    auto parts = fillLayer(slot, zone, settings, outline, near, layer);
-                    if (!parts) {
-                        return std::unexpected(parts.error());
-                    }
-                    _fills[slot.reference()][layer] = detail::joinedShapes(*parts);
-                    made.parts.emplace_back(layer, std::move(*parts));
                 }
-                return out;
+                std::vector<std::optional<Failure>> failures(layers.size());
+                std::atomic<std::size_t> next = 0;
+                const auto work = [&] {
+                    for (std::size_t k = next++; k < layers.size(); k = next++) {
+                        failures[k] = fillOn(layers[k], slots, cancelled);
+                    }
+                };
+                const std::size_t threads = std::min<std::size_t>(layers.size(), std::max(1U, std::thread::hardware_concurrency()));
+                std::vector<std::thread> helpers;
+                try {
+                    for (std::size_t i = 1; i < threads; ++i) {
+                        helpers.emplace_back(work);
+                    }
+                } catch (const std::system_error&) {
+                    // Fewer threads share the layers.
+                }
+                work();
+                for (auto& helper : helpers) {
+                    helper.join();
+                }
+                const Failure* first = nullptr;
+                for (const auto& failure : failures) {
+                    if (failure && (!first || std::pair(failure->slot, failure->layer) < std::pair(first->slot, first->layer))) {
+                        first = &*failure;
+                    }
+                }
+                if (first) {
+                    return std::unexpected(first->error);
+                }
+                return {};
             }
 
             /// The new fill of the zone `slot`, after every zone has been
@@ -688,8 +758,14 @@ namespace kicad {
                 const Made& made = found->second;
                 const ZoneSettings& settings = made.settings;
                 Filled out;
-                for (const auto& [layer, parts] : made.parts) {
-                    auto connected = connectedParts(slot, layer);
+                for (const auto& layer : _stack) {
+                    const LayerWork& work = _layers.at(layer);
+                    const auto at = work.parts.find(slot.reference());
+                    if (at == work.parts.end()) {
+                        continue;
+                    }
+                    const std::vector<BRep2d>& parts = at->second;
+                    auto connected = connectedParts(work, slot);
                     if (!connected) {
                         return std::unexpected(connected.error());
                     }
@@ -710,34 +786,178 @@ namespace kicad {
             }
 
         private:
-            /// Whether the zone lists `layer`, by name or as `*.Cu` (or
+            /// Every zone's fill on a layer, a part at a time, joined where
+            /// parts of a net touch.
+            struct IslandGraph {
+                /// Each part's zone, its parts in order.
+                std::vector<board::ItemReference> zones;
+                std::vector<std::size_t> parents;
+                /// By root: whether its group connects to its net.
+                std::vector<bool> connected;
+
+                [[nodiscard]] std::size_t root(std::size_t i) const {
+                    while (parents[i] != i) {
+                        i = parents[i];
+                    }
+                    return i;
+                }
+            };
+
+            /// What filling the zones on one layer finds and keeps, touched
+            /// only by the thread filling that layer.
+            struct LayerWork {
+                /// The copper there, by item, and each part's box.
+                std::map<std::size_t, std::vector<board::CopperShape>> copper;
+                std::map<std::size_t, std::vector<geo::Box2d>> copperBoxes;
+                /// The holes drilled there, by item, and their boxes.
+                std::map<std::size_t, std::vector<std::pair<std::optional<std::size_t>, BRep2d>>> holes;
+                std::map<std::size_t, std::vector<geo::Box2d>> holeBoxes;
+                /// The zones' new fills there, in board coordinates, and the
+                /// boxes of those not empty.
+                std::map<board::ItemReference, BRep2d> fills;
+                std::map<board::ItemReference, geo::Box2d> fillBoxes;
+                /// The same a part at a time, before their islands are found.
+                std::map<board::ItemReference, std::vector<BRep2d>> parts;
+                /// Once every zone there is filled.
+                std::optional<Result<IslandGraph>> graph;
+            };
+
+            /// A zone made ready to fill (see prepare()).
+            struct Made {
+                ZoneSettings settings;
+                Matrix3x3d fromBoard = Matrix3x3d::identity();
+                /// Whether it has an outline, so is filled on its layers.
+                bool filled = false;
+                /// Its outline on the board, and the items near it: those
+                /// whose boxes come within `reach` of its outline's, the
+                /// furthest any copper can take from its fill (by the largest
+                /// clearance, rule or hole clearance, a barcode's separation,
+                /// or a thermal relief's gap and spokes).
+                BRep2d outline;
+                std::vector<std::size_t> near;
+                double reach = 0.0;
+            };
+
+            /// The first zone, by its place among those filled, whose fill on
+            /// a layer, by its place in the stack, failed, and why.
+            struct Failure {
+                std::size_t slot = 0;
+                std::size_t layer = 0;
+                Error error;
+            };
+
+            /// Whether `zone` lists `layer`, by name or as `*.Cu` (or
             /// `F&B.Cu`, an outer layer).
             [[nodiscard]] bool onLayer(const board::ZoneItem& zone, const std::string& layer) const {
                 const bool outer = layer == _stack.front() || layer == _stack.back();
                 return std::ranges::any_of(zone.layers, [&](const std::string& name) { return name == layer || name == "*.Cu" || (outer && name == "F&B.Cu"); });
             }
 
-            /// The copper of the item at `index` on `layer`, a part at a time.
-            Result<const std::vector<board::CopperShape>*> copper(std::size_t index, const std::string& layer) {
-                const auto key = std::make_pair(index, layer);
-                if (const auto found = _copper.find(key); found != _copper.end()) {
+            /// Whether the zone `slot` is to be filled on `layer`: made ready
+            /// with an outline, and on the layer.
+            [[nodiscard]] bool filledOn(const ZoneSlot& slot, const std::string& layer) const {
+                const auto made = _made.find(slot.reference());
+                return made != _made.end() && made->second.filled && onLayer(*zoneIn(_board.items()[slot.item], slot.child), layer);
+            }
+
+            /// Fills each of the zones `slots` on the layer at `index` in the
+            /// stack, in turn, unless `cancelled`, then finds which of the
+            /// layer's fills reach their nets: the first failure, if any.
+            std::optional<Failure> fillOn(std::size_t index, std::span<const ZoneSlot> slots, const std::atomic<bool>& cancelled) {
+                const std::string& layer = _stack[index];
+                LayerWork& work = _layers.at(layer);
+                for (std::size_t i = 0; i < slots.size(); ++i) {
+                    if (cancelled) {
+                        return std::nullopt;
+                    }
+                    if (!filledOn(slots[i], layer)) {
+                        continue;
+                    }
+                    const ZoneSlot& slot = slots[i];
+                    const Made& made = _made.at(slot.reference());
+                    try {
+                        auto parts = fillLayer(work, slot, *zoneIn(_board.items()[slot.item], slot.child), made, layer);
+                        if (!parts) {
+                            return Failure{i, index, std::move(parts.error())};
+                        }
+                        const BRep2d& fill = work.fills[slot.reference()] = detail::joinedShapes(*parts);
+                        if (!fill.loops.empty()) {
+                            work.fillBoxes[slot.reference()] = fill.boundingBox();
+                        }
+                        work.parts[slot.reference()] = std::move(*parts);
+                    } catch (const std::exception& e) {
+                        return Failure{i, index, Error{ErrorCode::InvalidValue, e.what()}};
+                    }
+                }
+                try {
+                    work.graph = islandGraph(work, layer);
+                } catch (const std::exception& e) {
+                    work.graph = std::unexpected(Error{ErrorCode::InvalidValue, e.what()});
+                }
+                return std::nullopt;
+            }
+
+            /// The copper of the item at `index` on the layer `work` is for,
+            /// `layer`, a part at a time.
+            Result<const std::vector<board::CopperShape>*> copper(LayerWork& work, std::size_t index, const std::string& layer) {
+                if (const auto found = work.copper.find(index); found != work.copper.end()) {
                     return &found->second;
                 }
                 auto parts = _board.copperShapes(_board.items()[index], layer, _environment);
                 if (!parts) {
                     return std::unexpected(parts.error());
                 }
-                return &_copper.emplace(key, std::move(*parts)).first->second;
+                const auto& shapes = work.copper.emplace(index, std::move(*parts)).first->second;
+                auto& boxes = work.copperBoxes[index];
+                for (const auto& part : shapes) {
+                    boxes.push_back(part.shape.boundingBox());
+                }
+                return &shapes;
             }
 
-            /// The fill of the zone `slot` on `layer` in board coordinates:
-            /// its new one, if it has been filled, else its cached one.
-            Result<BRep2d> fillOf(const ZoneSlot& slot, const std::string& layer) {
-                if (const auto found = _fills.find(slot.reference()); found != _fills.end()) {
-                    const auto at = found->second.find(layer);
-                    return at == found->second.end() ? BRep2d{} : at->second;
+            /// The holes drilled through the item at `index` on the layer
+            /// `work` is for, `layer`, found once.
+            const std::vector<std::pair<std::optional<std::size_t>, BRep2d>>& holesOf(LayerWork& work, std::size_t index, const std::string& layer) {
+                if (const auto found = work.holes.find(index); found != work.holes.end()) {
+                    return found->second;
                 }
-                auto parts = copper(slot.item, layer);
+                const auto& holes = work.holes.emplace(index, detail::drilledHoles(_board.items()[index], layer, _stack)).first->second;
+                auto& boxes = work.holeBoxes[index];
+                for (const auto& [child, hole] : holes) {
+                    boxes.push_back(hole.boundingBox());
+                }
+                return holes;
+            }
+
+            /// The box of the fill of the zone `slot` on the layer `work` is
+            /// for, `layer`, as fillOf() gives it; none if it is empty.
+            Result<std::optional<geo::Box2d>> fillBoxOf(LayerWork& work, const ZoneSlot& slot, const std::string& layer) {
+                if (const auto found = work.fillBoxes.find(slot.reference()); found != work.fillBoxes.end()) {
+                    return found->second;
+                }
+                if (work.fills.contains(slot.reference())) {
+                    return std::nullopt;
+                }
+                auto parts = copper(work, slot.item, layer);
+                if (!parts) {
+                    return std::unexpected(parts.error());
+                }
+                for (std::size_t i = 0; i < (*parts)->size(); ++i) {
+                    if ((**parts)[i].child == slot.child) {
+                        return work.copperBoxes.at(slot.item)[i];
+                    }
+                }
+                return std::nullopt;
+            }
+
+            /// The fill of the zone `slot` on the layer `work` is for,
+            /// `layer`, in board coordinates: its new one, if it has been
+            /// filled, else its cached one.
+            Result<BRep2d> fillOf(LayerWork& work, const ZoneSlot& slot, const std::string& layer) {
+                if (const auto found = work.fills.find(slot.reference()); found != work.fills.end()) {
+                    return found->second;
+                }
+                auto parts = copper(work, slot.item, layer);
                 if (!parts) {
                     return std::unexpected(parts.error());
                 }
@@ -761,14 +981,6 @@ namespace kicad {
             [[nodiscard]] double own(const board::ItemReference& zone, const std::string& layer) const {
                 const auto found = _clearances.ownClearance(zone, layer);
                 return found ? found->value : 0.0;
-            }
-
-            /// The board's Edge.Cuts region, made once.
-            const BRep2d& edge() {
-                if (!_edge) {
-                    _edge = detail::boardRegion(_board);
-                }
-                return *_edge;
             }
 
             /// How the pad `pad` of `footprint` meets the zone on `layer`.
@@ -928,15 +1140,22 @@ namespace kicad {
                 return out;
             }
 
-            /// The zone's fill on `layer`, a part at a time in board
-            /// coordinates, before its islands are found.
-            Result<std::vector<BRep2d>> fillLayer(const ZoneSlot& slot, const board::ZoneItem& zone, const ZoneSettings& settings,
-                                                                   const BRep2d& outline, const std::vector<std::size_t>& near, const std::string& layer) {
+            /// The zone's fill on the layer `work` is for, `layer`, a part at
+            /// a time in board coordinates, before its islands are found.
+            /// Copper, holes and zones whose boxes, grown by the furthest any
+            /// copper can take from the fill (`made.reach`, or a zone's
+            /// clearance), miss the outline's take nothing from it, so are
+            /// passed over.
+            Result<std::vector<BRep2d>> fillLayer(LayerWork& work, const ZoneSlot& slot, const board::ZoneItem& zone, const Made& made,
+                                                  const std::string& layer) {
+                const ZoneSettings& settings = made.settings;
+                const BRep2d& outline = made.outline;
                 const board::ItemReference self = slot.reference();
                 const geo::Box2d box = outline.boundingBox();
+                const auto reaches = [&](const geo::Box2d& of, double gap) { return meet(grown(of, gap), box); };
                 BRep2d region = outline;
-                if (const BRep2d& board = edge(); !board.loops.empty()) {
-                    region = region.intersected(board);
+                if (!_edge.loops.empty()) {
+                    region = region.intersected(_edge);
                 }
                 std::vector<BRep2d> obstacles;
                 // Edge.Cuts shapes' centre lines, grown by the edge clearance:
@@ -945,11 +1164,11 @@ namespace kicad {
                 double fallback = _edgeClearance;
                 if (std::abs(_edgeClearance + 0.01) < 1e-9) {
                     fallback = 0.0;
-                    for (const auto& cut : edgeCuts()) {
+                    for (const auto& cut : _edgeCuts) {
                         fallback = std::max(fallback, cut.width / 2.0);
                     }
                 }
-                for (const auto& cut : edgeCuts()) {
+                for (const auto& cut : _edgeCuts) {
                     const double gap = rule(customRules::ConstraintType::EdgeClearance, self, {cut.item, cut.child}, layer).value_or(fallback);
                     if (gap > 0.0 && !cut.edges.loops.empty() && meet(grown(cut.edges.boundingBox(), gap), box)) {
                         obstacles.push_back(cut.edges.stroked(2.0 * gap));
@@ -957,21 +1176,27 @@ namespace kicad {
                 }
                 std::vector<BRep2d> gaps;
                 std::vector<Thermal> thermals;
-                for (const std::size_t index : near) {
+                for (const std::size_t index : made.near) {
                     const board::Item& item = _board.items()[index];
                     const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
-                    auto parts = copper(index, layer);
+                    auto parts = copper(work, index, layer);
                     if (!parts) {
                         return std::unexpected(parts.error());
                     }
+                    const std::vector<geo::Box2d>& partBoxes = work.copperBoxes.at(index);
                     // The parts of the zone's net that connect to it, whose
                     // drills leave the fill whole.
                     std::set<std::optional<std::size_t>> connected;
-                    for (const auto& part : **parts) {
+                    for (std::size_t p = 0; p < (*parts)->size(); ++p) {
+                        const board::CopperShape& part = (**parts)[p];
                         const PartKind kind = part.child && footprint ? kindOf(footprint->footprint.items[*part.child]) : kindOf(item);
                         const board::ItemReference reference{index, part.child};
                         if (kind.zone) {
                             continue;  // zones by rank, below
+                        }
+                        // A barcode's text boxes may reach beyond its copper.
+                        if (!kind.barcode && !reaches(partBoxes[p], made.reach)) {
+                            continue;
                         }
                         const auto physical = rule(customRules::ConstraintType::PhysicalClearance, self, reference, layer);
                         if (!sameNet(zone.net, part.net)) {
@@ -1046,7 +1271,12 @@ namespace kicad {
                     // board's drilling removes that copper), and a connected
                     // via's too unless a physical hole clearance asks
                     // otherwise; the rest keep the hole clearance.
-                    for (auto& [child, hole] : detail::drilledHoles(item, layer, _stack)) {
+                    const auto& holes = holesOf(work, index, layer);
+                    for (std::size_t h = 0; h < holes.size(); ++h) {
+                        const auto& [child, hole] = holes[h];
+                        if (!reaches(work.holeBoxes.at(index)[h], made.reach)) {
+                            continue;
+                        }
                         const PartKind kind = child && footprint ? kindOf(footprint->footprint.items[*child]) : kindOf(item);
                         const board::ItemReference reference{index, child};
                         const auto physical = rule(customRules::ConstraintType::PhysicalHoleClearance, self, reference, layer);
@@ -1069,7 +1299,9 @@ namespace kicad {
                     if (it.childIndex()) {
                         frame = detail::footprintFrame(kicad::get<board::FootprintInstanceItem>(_board.items()[it.itemIndex()])) * frame;
                     }
-                    obstacles.push_back(upright(detail::placedShape(detail::zoneOutline(*it), frame)));
+                    if (BRep2d keepout = upright(detail::placedShape(detail::zoneOutline(*it), frame)); !keepout.loops.empty() && reaches(keepout.boundingBox(), 0.0)) {
+                        obstacles.push_back(std::move(keepout));
+                    }
                 }
                 // Zones ranked above: their own net's take what they cover,
                 // other nets' that and their clearance.
@@ -1078,15 +1310,24 @@ namespace kicad {
                     if (!above(other, slot) || !onLayer(zoneAbove, layer)) {
                         continue;
                     }
-                    auto fill = fillOf(other, layer);
+                    auto reached = fillBoxOf(work, other, layer);
+                    if (!reached) {
+                        return std::unexpected(reached.error());
+                    }
+                    const bool same = sameNet(zone.net, zoneAbove.net);
+                    const double gap = same ? 0.0 : clearance(self, other.reference(), layer);
+                    if (!*reached || !reaches(**reached, std::max(gap, 0.0))) {
+                        continue;
+                    }
+                    auto fill = fillOf(work, other, layer);
                     if (!fill) {
                         return std::unexpected(fill.error());
                     }
                     if (!fill->loops.empty()) {
-                        if (sameNet(zone.net, zoneAbove.net)) {
+                        if (same) {
                             obstacles.push_back(std::move(*fill));
                         } else {
-                            knockOut(obstacles, *fill, clearance(self, other.reference(), layer));
+                            knockOut(obstacles, *fill, gap);
                         }
                     }
                 }
@@ -1096,16 +1337,33 @@ namespace kicad {
                 // it, kept out of the clearances and other pads' gaps; then
                 // the filter takes them with the rest.
                 const BRep2d filtered = webFiltered(cleared, settings.minThickness);
+                std::vector<geo::Box2d> gapBoxes;
+                gapBoxes.reserve(gaps.size());
+                for (const auto& gap : gaps) {
+                    gapBoxes.push_back(gap.boundingBox());
+                }
+                std::vector<std::vector<Spoke>> pieces;
+                std::vector<Point2d> ends;
+                pieces.reserve(thermals.size());
+                for (const Thermal& thermal : thermals) {
+                    pieces.push_back(spokes(thermal, settings.minThickness));
+                    for (const Spoke& piece : pieces.back()) {
+                        ends.push_back(piece.end);
+                    }
+                }
+                const std::vector<bool> reached = strictlyInside(filtered, ends);
                 std::vector<BRep2d> joined{cleared};
-                for (std::size_t k = 0; k < thermals.size(); ++k) {
-                    for (auto& piece : spokes(thermals[k], settings.minThickness)) {
-                        if (!strictlyInside(filtered, piece.end)) {
+                for (std::size_t k = 0, e = 0; k < thermals.size(); ++k) {
+                    for (auto& piece : pieces[k]) {
+                        if (!reached[e++]) {
                             continue;
                         }
                         BRep2d clipped = piece.shape.intersected(available);
+                        geo::Box2d clippedBox = clipped.boundingBox();
                         for (std::size_t j = 0; j < gaps.size() && !clipped.loops.empty(); ++j) {
-                            if (j != k && meet(gaps[j].boundingBox(), clipped.boundingBox())) {
+                            if (j != k && meet(gapBoxes[j], clippedBox)) {
                                 clipped = clipped.subtracted(gaps[j]);
+                                clippedBox = clipped.boundingBox();
                             }
                         }
                         joined.push_back(std::move(clipped));
@@ -1119,41 +1377,23 @@ namespace kicad {
             /// connects to its net: through copper of the net (pads, vias,
             /// tracks, routed arcs) it meets, or through other parts of fills
             /// of the net, new or kept, it meets (see geo::BRep::meets()).
-            Result<std::vector<bool>> connectedParts(const ZoneSlot& slot, const std::string& layer) {
-                auto graph = islandGraph(layer);
-                if (!graph) {
-                    return std::unexpected(graph.error());
+            Result<std::vector<bool>> connectedParts(const LayerWork& work, const ZoneSlot& slot) const {
+                if (!*work.graph) {
+                    return std::unexpected(work.graph->error());
                 }
+                const IslandGraph& graph = **work.graph;
                 std::vector<bool> out;
-                for (std::size_t i = 0; i < (*graph)->zones.size(); ++i) {
-                    if ((*graph)->zones[i] == slot.reference()) {
-                        out.push_back((*graph)->connected[(*graph)->root(i)]);
+                for (std::size_t i = 0; i < graph.zones.size(); ++i) {
+                    if (graph.zones[i] == slot.reference()) {
+                        out.push_back(graph.connected[graph.root(i)]);
                     }
                 }
                 return out;
             }
 
-            /// Every zone's fill on a layer, a part at a time, joined where
-            /// parts of a net touch.
-            struct IslandGraph {
-                /// Each part's zone, its parts in order.
-                std::vector<board::ItemReference> zones;
-                std::vector<std::size_t> parents;
-                /// By root: whether its group connects to its net.
-                std::vector<bool> connected;
-
-                [[nodiscard]] std::size_t root(std::size_t i) const {
-                    while (parents[i] != i) {
-                        i = parents[i];
-                    }
-                    return i;
-                }
-            };
-
-            Result<const IslandGraph*> islandGraph(const std::string& layer) {
-                if (const auto found = _graphs.find(layer); found != _graphs.end()) {
-                    return &found->second;
-                }
+            /// The island graph of the layer `work` is for, `layer`, once
+            /// every zone there is filled.
+            Result<IslandGraph> islandGraph(LayerWork& work, const std::string& layer) {
                 IslandGraph graph;
                 std::vector<BRep2d> shapes;
                 std::vector<std::string> nets;
@@ -1165,13 +1405,12 @@ namespace kicad {
                         continue;
                     }
                     std::vector<BRep2d> parts;
-                    if (const auto made = _made.find(zone.reference()); made != _made.end()) {
-                        const auto& layers = made->second.parts;
-                        if (const auto at = std::ranges::find(layers, layer, &std::pair<std::string, std::vector<BRep2d>>::first); at != layers.end()) {
+                    if (_made.contains(zone.reference())) {
+                        if (const auto at = work.parts.find(zone.reference()); at != work.parts.end()) {
                             parts = at->second;
                         }
                     } else {
-                        auto kept = fillOf(zone, layer);
+                        auto kept = fillOf(work, zone, layer);
                         if (!kept) {
                             return std::unexpected(kept.error());
                         }
@@ -1216,7 +1455,7 @@ namespace kicad {
                     }
                     const board::Item& item = _board.items()[index];
                     const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
-                    auto parts = copper(index, layer);
+                    auto parts = copper(work, index, layer);
                     if (!parts) {
                         return std::unexpected(parts.error());
                     }
@@ -1238,15 +1477,7 @@ namespace kicad {
                         graph.connected[graph.root(i)] = true;
                     }
                 }
-                return &_graphs.emplace(layer, std::move(graph)).first->second;
-            }
-
-            /// The board's Edge.Cuts shapes, found once.
-            const std::vector<detail::EdgeCut>& edgeCuts() {
-                if (!_edgeCuts) {
-                    _edgeCuts = detail::edgeCuts(_board);
-                }
-                return *_edgeCuts;
+                return graph;
             }
 
             const Board& _board;
@@ -1254,29 +1485,22 @@ namespace kicad {
             ClearanceResolver _clearances;
             std::vector<std::string> _stack;
             std::vector<ZoneSlot> _zones;
+            /// The board's Edge.Cuts region and shapes.
+            BRep2d _edge;
+            std::vector<detail::EdgeCut> _edgeCuts;
             /// Each top-level item's box, if it has one.
             std::vector<std::optional<geo::Box2d>> _boxes;
-            std::map<std::pair<std::size_t, std::string>, std::vector<board::CopperShape>> _copper;
-            /// The new fills, by zone and layer, in board coordinates.
-            std::map<board::ItemReference, std::map<std::string, BRep2d>> _fills;
-            std::optional<BRep2d> _edge;
-            std::optional<std::vector<detail::EdgeCut>> _edgeCuts;
-            /// A zone's new fill, before its islands are found.
-            struct Made {
-                ZoneSettings settings;
-                Matrix3x3d fromBoard = Matrix3x3d::identity();
-                /// By layer, in stack order.
-                std::vector<std::pair<std::string, std::vector<BRep2d>>> parts;
-            };
             std::map<board::ItemReference, Made> _made;
-            /// By layer, once every zone is filled.
-            std::map<std::string, IslandGraph> _graphs;
+            /// By layer, each for one thread to fill.
+            std::map<std::string, LayerWork> _layers;
             /// The project's `rules.min_hole_clearance` and
             /// `rules.min_copper_edge_clearance`, else their built-in values.
             double _holeClearance = 0.25;
             double _edgeClearance = 0.5;
             /// The project's `rules.max_error`, else its built-in value.
             double _maxError = 0.005;
+            /// The largest thermal relief gap any pad of the board gives itself.
+            double _largestThermalGap = 0.0;
         };
 
         void startRefill(const Board& board, std::uint64_t revision, std::vector<ZoneSlot> slots, const Environment& environment, const CustomRules* rules,
@@ -1312,22 +1536,35 @@ namespace kicad {
                     }
                     return job->cancelled.load();
                 };
-                // Every zone is filled, then each one's islands are found
-                // among all the fills.
-                for (const auto& slot : slots) {
+                // Every zone is made ready, then filled, the layers at once,
+                // then each one's islands are found among all the fills.  A
+                // zone that cannot be made ready fails the refill once those
+                // ranked above it are filled, as filling them in turn would.
+                std::size_t ready = 0;
+                std::optional<Error> unready;
+                for (; ready < slots.size(); ++ready) {
                     if (abandoned()) {
                         return;
                     }
-                    Result<Filled> fill = Filled{};
                     try {
-                        fill = filler->fill(slot);
+                        filler->prepare(slots[ready]);
                     } catch (const std::exception& e) {
-                        fill = std::unexpected(Error{ErrorCode::InvalidValue, e.what()});
+                        unready = Error{ErrorCode::InvalidValue, e.what()};
+                        break;
                     }
-                    if (!fill) {
-                        completion(std::unexpected(std::move(fill.error())));
-                        return;
-                    }
+                }
+                Result<void> filled;
+                try {
+                    filled = filler->fillLayers(std::span<const ZoneSlot>(slots).first(ready), job->cancelled);
+                } catch (const std::exception& e) {
+                    filled = std::unexpected(Error{ErrorCode::InvalidValue, e.what()});
+                }
+                if (abandoned()) {
+                    return;
+                }
+                if (!filled || unready) {
+                    completion(std::unexpected(filled ? std::move(*unready) : std::move(filled.error())));
+                    return;
                 }
                 for (std::size_t i = 0; i < slots.size(); ++i) {
                     if (abandoned()) {

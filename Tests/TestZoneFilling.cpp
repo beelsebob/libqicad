@@ -426,6 +426,38 @@ TEST_CASE("zone filling: higher zones and keepouts take their area") {
     CHECK(near(fillOf(same, "low").signedArea(), 100));
 }
 
+TEST_CASE("zone filling: each layer's fill gives way only to the zones above it there") {
+    // The layers are filled at once, each zone after those above it on the
+    // layer: a zone on both layers is cut on each by the zone above it there
+    // alone, the same however often it is refilled.  A rule on a
+    // footprint's component class clears its pad on both layers, both
+    // asking for the class at once.
+    const std::string zones =
+        "(zone (net \"GND\") (layers \"F.Cu\" \"B.Cu\") (name \"low\") (min_thickness 0) (polygon (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10))))\n" +
+        zone("VCC", "front", 15, 0, 20, 10, "(priority 2) (min_thickness 0)") +
+        "(zone (net \"VCC\") (layer \"B.Cu\") (name \"back\") (priority 1) (min_thickness 0) (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10) (xy 0 10))))\n"
+        "(footprint \"P\" (layer \"F.Cu\") (at 12.5 5) (component_classes (class \"HV\"))\n"
+        "  (pad \"1\" thru_hole circle (at 0 0) (size 1 1) (drill 0.5) (layers \"*.Cu\") (net \"VCC\")))\n";
+    const kicad::CustomRules r = rules("(rule \"hv\" (constraint clearance (min 1mm)) (condition \"A.hasComponentClass('HV')\"))");
+    auto b = board(zones);
+    refill(b, environment, &r);
+    CHECK(near(fillOf(b, "front").signedArea(), 50));
+    CHECK(near(fillOf(b, "back", "B.Cu").signedArea(), 100));
+    CHECK(fillOf(b, "back").loops.empty());
+    // Each higher zone's fill grown by 0.5 is taken away on its own layer,
+    // and the pad grown by the rule's 1 on both.
+    const double pad = std::numbers::pi * 1.5 * 1.5;
+    CHECK(near(fillOf(b, "low").signedArea(), 200 - 5.5 * 10 - pad));
+    CHECK(near(fillOf(b, "low", "B.Cu").signedArea(), 200 - 10.5 * 10 - pad));
+    for (int again = 0; again < 3; ++again) {
+        auto refilled = board(zones);
+        refill(refilled, environment, &r);
+        for (const char* name : {"low", "front", "back"}) {
+            CHECK(zoneNamed(refilled, name).filledPolygons == zoneNamed(b, name).filledPolygons);
+        }
+    }
+}
+
 TEST_CASE("zone filling: copper narrower than the minimum thickness goes") {
     // Two squares joined by a neck 0.2 wide: the neck goes, the squares'
     // corners are rounded by half the minimum, and a little is kept where

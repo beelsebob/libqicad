@@ -16,6 +16,7 @@
 
 #include "KiCad/Drawing.hpp"
 #include "KiCad/Geometry/BRep.hpp"
+#include "KiCad/Geometry/Circle.hpp"
 #include "KiCad/Geometry/Ellipse.hpp"
 #include "KiCad/Geometry/Line.hpp"
 #include "KiCad/Geometry/Polygon.hpp"
@@ -100,17 +101,35 @@ namespace {
 
     constexpr double clearanceArea = 6 - (4 - pi) * 0.64;
 
-    // `pads` pad clearances in a square grid across a 100 x 100 zone.
-    std::vector<BRep2d> clearances(int pads) {
+    // The pad whose clearance clearance() gives.
+    BRep2d land(double x, double y) {
+        return RoundBox2d{{{x, y}, {x + 2, y + 1}}, 0.3}.brep();
+    }
+
+    // `pads` of `shape` (clearance() or land()) in a square grid across a
+    // 100 x 100 zone.
+    std::vector<BRep2d> grid(int pads, BRep2d (*shape)(double, double)) {
         const int across = static_cast<int>(std::lround(std::sqrt(pads)));
         const double pitch = 90.0 / across;
         std::vector<BRep2d> out;
         for (int i = 0; i < across; ++i) {
             for (int j = 0; j < across; ++j) {
-                out.push_back(clearance(5 + pitch * i, 5 + pitch * j));
+                out.push_back(shape(5 + pitch * i, 5 + pitch * j));
             }
         }
         return out;
+    }
+
+    // `pads` pad clearances in a square grid across a 100 x 100 zone.
+    std::vector<BRep2d> clearances(int pads) {
+        return grid(pads, clearance);
+    }
+
+    // A zone's fill round a grid of `pads` pad clearances, each a hole, its
+    // outline jagged with 2 * `pads` edges, as clearances along a fill's
+    // edge leave it.
+    BRep2d holedZone(int pads) {
+        return star(pads, {50, 50}, 70, 69).subtracted(clearances(pads));
     }
 
 }  // namespace
@@ -299,4 +318,128 @@ TEST_CASE("performance: stroking text") {
     const Timing kept = timing("stroking text again", "characters", [&](int characters) { (void)stroked(line, characters, false); }, 16, 4);
     CHECK(kept.seconds <= 0.001 * slowdown);
     CHECK(kept.exponent <= 1.25);
+}
+
+TEST_CASE("performance: finding a zone fill's parts") {
+    // A fill as a zone's is left: a jagged outline round a grid of pad
+    // clearances, each a hole, and in each the pad's land, an island of its
+    // own.  Each outer loop is looked through once for all the holes it
+    // might hold, rather than once for each, and only for those its box
+    // reaches.
+    const auto fill = [](int pads) {
+        std::vector<BRep2d> parts = grid(pads, land);
+        parts.push_back(holedZone(pads));
+        return BRep2d::united(parts);
+    };
+    const int size = 144;
+    const int factor = 4;
+    const BRep2d small = fill(size);
+    const BRep2d large = fill(size * factor);
+    const auto parts = large.components();
+    REQUIRE(parts.size() == static_cast<std::size_t>(size * factor + 1));
+    CHECK(std::ranges::count_if(parts, [&](const BRep2d& part) { return part.loops.size() == static_cast<std::size_t>(size * factor + 1); }) == 1);
+    CHECK(std::ranges::count_if(parts, [](const BRep2d& part) { return part.loops.size() == 1; }) == size * factor);
+
+    const Timing timed = timing("finding a fill's parts", "pads", [&](int pads) { (void)(pads == size ? small : large).components(); }, size, factor);
+    CHECK(timed.seconds <= 0.004 * slowdown);
+    CHECK(timed.exponent <= 1.3);
+}
+
+TEST_CASE("performance: winding round points of a zone fill") {
+    // How often a fill winds round a point, as placing a pad's spokes asks
+    // of it: only the edges whose boxes reach the point's ray toward +x are
+    // followed, the rest passed over by their boxes.
+    const int size = 144;
+    const int factor = 4;
+    const BRep2d small = holedZone(size);
+    const BRep2d large = holedZone(size * factor);
+    CHECK(large.windingAt({2, 2}) != 0);
+    CHECK(large.windingAt({5.1, 5.1}) == 0);
+    CHECK(large.windingAt({-30, 50}) == 0);
+
+    // 64 points along the zone's diagonal.
+    const auto across = [&](const BRep2d& zone) {
+        int inside = 0;
+        for (int i = 0; i < 64; ++i) {
+            inside += zone.windingAt({1.5 * i + 1, 1.5 * i + 0.7}) != 0 ? 1 : 0;
+        }
+        return inside;
+    };
+    CHECK(across(large) > 0);
+    const Timing timed = timing("winding round 64 points", "pads", [&](int pads) { (void)across(pads == size ? small : large); }, size, factor);
+    CHECK(timed.seconds <= 0.015 * slowdown);
+    CHECK(timed.exponent <= 1.25);
+}
+
+TEST_CASE("performance: whether vias meet a zone fill") {
+    // As finding a fill's islands asks of each via of its net: a via joined
+    // solidly lies wholly inside the fill, crossing none of its edges, so
+    // each is looked through for a point of the other inside it.  Only the
+    // fill's edges whose boxes reach the via's are prepared, and its winding
+    // round the via found from its edges' boxes.
+    const int size = 144;
+    const int factor = 4;
+    // Vias between the pads' clearances, left and right.
+    const auto vias = [](int pads) {
+        const int across = static_cast<int>(std::lround(std::sqrt(pads)));
+        const double pitch = 90.0 / across;
+        std::vector<BRep2d> out;
+        for (int i = 0; i + 1 < across; ++i) {
+            for (int j = 0; j < across; ++j) {
+                out.push_back(kicad::geo::Circle2d{{5 + pitch * i + (pitch + 2) / 2, 5 + pitch * j + 0.5}, 0.2}.brep());
+            }
+        }
+        return out;
+    };
+    const BRep2d small = holedZone(size);
+    const BRep2d large = holedZone(size * factor);
+    const std::vector<BRep2d> smallVias = vias(size);
+    const std::vector<BRep2d> largeVias = vias(size * factor);
+    CHECK(std::ranges::all_of(largeVias, [&](const BRep2d& via) { return large.meets(via) && via.meets(large); }));
+    // A land within its clearance meets nothing, but grown past it, it does.
+    const std::vector<BRep2d> lands = grid(size * factor, land);
+    CHECK(!large.meets(lands.front()));
+    CHECK(large.meets(lands.front().expanded(0.6)));
+
+    // The first 64 vias.
+    const auto meeting = [&](const BRep2d& zone, const std::vector<BRep2d>& near) {
+        int met = 0;
+        for (std::size_t i = 0; i < 64; ++i) {
+            met += zone.meets(near[i]) ? 1 : 0;
+        }
+        return met;
+    };
+    const Timing timed = timing(
+        "64 vias meeting a fill", "pads", [&](int pads) { (void)(pads == size ? meeting(small, smallVias) : meeting(large, largeVias)); }, size, factor);
+    CHECK(timed.seconds <= 0.04 * slowdown);
+    CHECK(timed.exponent <= 1.25);
+}
+
+TEST_CASE("performance: whether lands in their clearances meet a zone fill") {
+    // As finding a fill's islands asks of a land of its net left in its
+    // clearance hole: the land's edges and the hole's corner arcs have boxes
+    // that overlap, so each such pair is asked how close it comes, which
+    // for lines and circular arcs is found directly rather than searched
+    // for along them.
+    const int size = 144;
+    const int factor = 4;
+    const BRep2d small = holedZone(size);
+    const BRep2d large = holedZone(size * factor);
+    const std::vector<BRep2d> smallLands = grid(size, land);
+    const std::vector<BRep2d> largeLands = grid(size * factor, land);
+    CHECK(std::ranges::none_of(largeLands, [&](const BRep2d& pad) { return large.meets(pad) || pad.meets(large); }));
+
+    // The first 64 lands.
+    const auto meeting = [&](const BRep2d& zone, const std::vector<BRep2d>& lands) {
+        int met = 0;
+        for (std::size_t i = 0; i < 64; ++i) {
+            met += zone.meets(lands[i]) ? 1 : 0;
+        }
+        return met;
+    };
+    const Timing timed = timing(
+        "64 lands in their clearances", "pads", [&](int pads) { (void)(pads == size ? meeting(small, smallLands) : meeting(large, largeLands)); }, size,
+        factor);
+    CHECK(timed.seconds <= 0.04 * slowdown);
+    CHECK(timed.exponent <= 1.25);
 }

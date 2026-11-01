@@ -164,6 +164,24 @@ namespace kicad {
             return value;
         }
 
+        /// What a footprint supplies to text in it (see footprintValues()),
+        /// worked out the first time text in it is shown: most footprints
+        /// show none on copper, and working it out looks up every pad's net
+        /// class.
+        struct LazyFootprintValues {
+            const board::FootprintInstanceItem& footprint;
+            const Board& board;
+            const Environment& environment;
+            std::shared_ptr<const detail::FootprintValues> values;
+
+            const std::shared_ptr<const detail::FootprintValues>& get() {
+                if (!values) {
+                    values = std::make_shared<const detail::FootprintValues>(detail::footprintValues(footprint, board, environment));
+                }
+                return values;
+            }
+        };
+
         /// The copper layer copper is asked for, and the board's copper layers
         /// in stack order.  `frame` places the item asked about on the board
         /// (a footprint's placement for its items), and `widthScale` scales
@@ -181,8 +199,8 @@ namespace kicad {
             /// text as stored.
             const Board* board = nullptr;
             /// What the footprint the item is in supplies to its text, if
-            /// it is in one (see footprintValues()).
-            std::shared_ptr<const detail::FootprintValues> values;
+            /// it is in one, shared by the footprint's items.
+            std::shared_ptr<LazyFootprintValues> values;
 
             /// Whether the item is in a footprint scaled other than evenly by 1.
             [[nodiscard]] bool scaled() const { return footprint && footprint->scale != Vector2d{1.0, 1.0}; }
@@ -204,7 +222,7 @@ namespace kicad {
             out.widthScale = (placement.scale.x() + placement.scale.y()) / 2.0;
             out.footprint = placement;
             if (layer.board) {
-                out.values = std::make_shared<const detail::FootprintValues>(detail::footprintValues(footprint, *layer.board, layer.environment));
+                out.values = std::make_shared<LazyFootprintValues>(LazyFootprintValues{footprint, *layer.board, layer.environment, nullptr});
             }
             return out;
         }
@@ -223,7 +241,7 @@ namespace kicad {
                 environment.textVariables.insert(environment.textVariables.begin(), local);
                 return layer.board->expandTextVariables(text, environment);
             }
-            return layer.board->expandTextVariables(text, detail::inFootprintScope(layer.environment, layer.values, local));
+            return layer.board->expandTextVariables(text, detail::inFootprintScope(layer.environment, layer.values->get(), local));
         }
 
         /// `text` as shownText() shows it, `LAYER` the layer's name: the
@@ -2982,11 +3000,10 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         }
         const CopperLayer on{layer, stack, unshown ? *unshown : environment, {dashRatios(setup()), maxError(environment)}, Matrix3x3d::identity(), 1.0, std::nullopt, this, nullptr};
         std::vector<board::CopperShape> out;
-        // Adds `value`'s copper, moved by `matrix`, as the part `child`; its
-        // graphics' strokes are `widthScale` times as wide.
-        const auto add = [&](const auto& value, std::optional<std::size_t> child, const board::FootprintInstanceItem* footprint) -> Result<void> {
-            const CopperLayer within = footprint ? inFootprint(on, *footprint) : on;
-            const std::optional<Matrix3x3d> matrix = footprint ? std::optional{within.frame} : std::nullopt;
+        // Adds `value`'s copper, drawn `within` its footprint (if it is in
+        // one, moved by `matrix`, its frame), as the part `child`.
+        const auto add = [&](const auto& value, std::optional<std::size_t> child, const CopperLayer& within,
+                             const std::optional<Matrix3x3d>& matrix) -> Result<void> {
             auto shape = copperOf(value, within);
             if (!shape) {
                 return std::unexpected(shape.error());
@@ -3017,11 +3034,13 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         kicad::visit(
             [&](const auto& value) {
                 if constexpr (std::is_same_v<std::decay_t<decltype(value)>, board::FootprintInstanceItem>) {
+                    const CopperLayer within = inFootprint(on, value);
+                    const std::optional<Matrix3x3d> matrix = within.frame;
                     for (std::size_t i = 0; i < value.footprint.items.size() && added; ++i) {
-                        kicad::visit([&](const auto& child) { added = add(child, i, &value); }, value.footprint.items[i]);
+                        kicad::visit([&](const auto& child) { added = add(child, i, within, matrix); }, value.footprint.items[i]);
                     }
                 } else {
-                    added = add(value, std::nullopt, nullptr);
+                    added = add(value, std::nullopt, on, std::nullopt);
                 }
             },
             item);

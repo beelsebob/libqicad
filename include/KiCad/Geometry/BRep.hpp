@@ -786,7 +786,37 @@ namespace kicad::geo {
         /// way minus one: nonzero inside a shape whose loops turn as
         /// simplified() leaves them, zero outside.  A point on the boundary
         /// may count either way.
-        [[nodiscard]] int windingAt(const Vector<2, T>& point) const { return winding(indexed(*this, 0, defaultTolerance()), point); }
+        [[nodiscard]] int windingAt(const Vector<2, T>& point) const {
+            // As winding() counts it over every edge prepared, but preparing
+            // only the edges whose boxes reach the ray from the point: an
+            // edge whose box, taking in the height its start is counted at
+            // (see countedBox()), ends left of the point, or lies wholly
+            // above or below it, cannot cross the ray.  That height is within
+            // the tolerance of the edge's start, so the box alone, grown by
+            // twice that, turns most edges away first.
+            const T tolerance = defaultTolerance();
+            int out = 0;
+            for (const auto& loop : loops) {
+                for (std::size_t k = 0; k < loop.edges.size(); ++k) {
+                    const Edge& edge = loop.edges[k];
+                    const Box<2, T> box = edgeBox(edge);
+                    if (box.end.x() < point.x() || box.start.y() - 2 * tolerance > point.y() || box.end.y() + 2 * tolerance < point.y()) {
+                        continue;
+                    }
+                    // The height its start is counted at, as prepare() finds it.
+                    const Vector<2, T> first = startPoint(edge);
+                    const Vector<2, T> before = endPoint(loop.edges[k == 0 ? loop.edges.size() - 1 : k - 1]);
+                    const T height = (first - before).magnitude() <= tolerance ? before.y() : first.y();
+                    if (std::min(box.start.y(), height) > point.y() || std::max(box.end.y(), height) < point.y()) {
+                        continue;
+                    }
+                    Prepared prepared = prepare(edge);
+                    prepared.startHeight = height;
+                    out += rayCrossings(prepared, point);
+                }
+            }
+            return out;
+        }
 
         /// How far `point` is from the nearest edge.
         [[nodiscard]] T distanceTo(const Vector<2, T>& point) const {
@@ -806,6 +836,33 @@ namespace kicad::geo {
             return best;
         }
 
+        /// How many times the loops wind round each of `points`, as
+        /// windingAt() counts it, found for them all together: the edges
+        /// prepared once, with a tree of their boxes, and those wholly to the
+        /// right of the points counted in one sweep (see windings()).
+        [[nodiscard]] std::vector<int> windingsAt(std::span<const Vector<2, T>> points) const {
+            const std::vector<Vector<2, T>> all(points.begin(), points.end());
+            return windings(indexed(*this, all.size(), defaultTolerance()), all);
+        }
+
+        /// Whether each of `points` is further than `distance` from every
+        /// edge, as distanceTo() measures it, found for them all together:
+        /// only the edges whose boxes come within `distance` of a point,
+        /// found through a tree of them, are measured from it.
+        [[nodiscard]] std::vector<bool> beyond(std::span<const Vector<2, T>> points, T distance) const {
+            const Indexed shape = indexed(*this, points.size(), defaultTolerance());
+            std::vector<bool> out(points.size(), true);
+            for (std::size_t i = 0; i < points.size(); ++i) {
+                const Vector<2, T>& point = points[i];
+                visitNear(shape, grown({point, point}, distance), [&](std::size_t k) {
+                    if (out[i] && nearest(shape.edges[k], point).second <= distance) {
+                        out[i] = false;
+                    }
+                });
+            }
+            return out;
+        }
+
         /// Whether this shape and `other` meet: share some area, or touch
         /// along an edge or at a point, with no gap between them.  Points
         /// closer than `tolerance` count as the same, as united() takes
@@ -817,7 +874,9 @@ namespace kicad::geo {
             if (tolerance <= T{}) {
                 tolerance = std::max(defaultTolerance(), other.defaultTolerance());
             }
-            if (!overlap(boundingBox(), other.boundingBox(), tolerance)) {
+            const Box<2, T> box = boundingBox();
+            const Box<2, T> otherBox = other.boundingBox();
+            if (!overlap(box, otherBox, tolerance)) {
                 return false;
             }
             // Boundaries that meet: a pair of edges near each other that
@@ -825,9 +884,22 @@ namespace kicad::geo {
             // found along the first edge, from evenly spaced points, by
             // closing in on each nearest of them: near a touch the distance
             // falls toward it one way and rises the other, even where the
-            // edges only graze.
-            const std::vector<Prepared> mine = prepare(*this, tolerance);
-            const std::vector<Prepared> theirs = prepare(other, tolerance);
+            // edges only graze.  Only an edge whose box reaches the other
+            // shape's can be near one of its edges, so only those are
+            // prepared.
+            const auto near = [&](const BRep& shape, const Box<2, T>& reach) {
+                std::vector<Prepared> out;
+                for (const auto& loop : shape.loops) {
+                    for (const auto& edge : loop.edges) {
+                        if (overlap(edgeBox(edge), reach, tolerance)) {
+                            out.push_back(prepare(edge));
+                        }
+                    }
+                }
+                return out;
+            };
+            const std::vector<Prepared> mine = near(*this, otherBox);
+            const std::vector<Prepared> theirs = near(other, box);
             for (const Prepared& a : mine) {
                 for (const Prepared& b : theirs) {
                     if (!overlap(a.box, b.box, tolerance)) {
@@ -835,6 +907,12 @@ namespace kicad::geo {
                     }
                     if (!crossings(a, b, tolerance).empty()) {
                         return true;
+                    }
+                    if (const auto least = closestApproach(a, b)) {
+                        if (*least <= tolerance) {
+                            return true;
+                        }
+                        continue;
                     }
                     const auto apart = [&](T s) { return nearest(b, pointAt(a.edge, s)).second; };
                     const std::size_t pieces = std::max<std::size_t>(a.at.size() - 1, 8);
@@ -891,16 +969,55 @@ namespace kicad::geo {
                     holes.push_back(&loop);
                 }
             }
+            // Each hole goes in the outer loop of least area (the first of
+            // those) that winds round the middle of its first edge.  The
+            // outer loops are tried smallest first, each prepared once and
+            // asked about every hole not yet placed that its box reaches,
+            // all together (see windings()): no edge's ray crosses a loop
+            // from a point beyond its box's right or above or below it.
+            std::vector<Vector<2, T>> points;
+            points.reserve(holes.size());
             for (const Loop* hole : holes) {
-                const Vector<2, T> point = pointAt(hole->edges.front(), T{1} / 2);
-                std::optional<std::size_t> best;
-                for (std::size_t i = 0; i < out.size(); ++i) {
-                    if ((!best || areas[i] < areas[*best]) && BRep{{out[i].loops.front()}}.windingAt(point) != 0) {
-                        best = i;
+                points.push_back(pointAt(hole->edges.front(), T{1} / 2));
+            }
+            std::vector<std::size_t> order(out.size());
+            for (std::size_t i = 0; i < order.size(); ++i) {
+                order[i] = i;
+            }
+            std::ranges::stable_sort(order, {}, [&](std::size_t i) { return areas[i]; });
+            std::vector<std::optional<std::size_t>> owners(holes.size());
+            std::vector<std::size_t> waiting(holes.size());
+            for (std::size_t j = 0; j < waiting.size(); ++j) {
+                waiting[j] = j;
+            }
+            for (const std::size_t i : order) {
+                if (waiting.empty()) {
+                    break;
+                }
+                const Box<2, T> box = out[i].boundingBox();
+                std::vector<std::size_t> reached;
+                std::vector<Vector<2, T>> at;
+                for (const std::size_t j : waiting) {
+                    const Vector<2, T>& point = points[j];
+                    if (!(point.x() > box.end.x() || point.y() < box.start.y() || point.y() > box.end.y())) {
+                        reached.push_back(j);
+                        at.push_back(point);
                     }
                 }
-                if (best) {
-                    out[*best].loops.push_back(*hole);
+                if (reached.empty()) {
+                    continue;
+                }
+                const std::vector<int> counts = windings(indexed(out[i], at.size(), out[i].defaultTolerance()), at);
+                for (std::size_t r = 0; r < reached.size(); ++r) {
+                    if (counts[r] != 0) {
+                        owners[reached[r]] = i;
+                    }
+                }
+                std::erase_if(waiting, [&](std::size_t j) { return owners[j].has_value(); });
+            }
+            for (std::size_t j = 0; j < holes.size(); ++j) {
+                if (owners[j]) {
+                    out[*owners[j]].loops.push_back(*holes[j]);
                 }
             }
             return out;
@@ -1882,8 +1999,24 @@ namespace kicad::geo {
             Prepared out{edge, startPoint(edge), endPoint(edge), edgeBox(edge), samples(edge), {}, {}, {}, yTurns(edge), xSpeed(edge), {}};
             out.startHeight = out.first.y();
             out.points.reserve(out.at.size());
-            for (const T s : out.at) {
-                out.points.push_back(pointAt(edge, s));
+            if (const auto* arc = std::get_if<Arc<T>>(&edge); arc != nullptr && out.at.size() > 2) {
+                // A circular arc's samples are evenly spaced round it, so
+                // each is the one before turned by the same step, from its
+                // start to its end.
+                const T step = arc->sweep.radians() / static_cast<T>(out.at.size() - 1);
+                const T c = std::cos(step);
+                const T s = std::sin(step);
+                Vector<2, T> offset = out.first - arc->center;
+                out.points.push_back(out.first);
+                for (std::size_t i = 1; i + 1 < out.at.size(); ++i) {
+                    offset = Vector<2, T>{offset.x() * c - offset.y() * s, offset.x() * s + offset.y() * c};
+                    out.points.push_back(arc->center + offset);
+                }
+                out.points.push_back(out.last);
+            } else {
+                for (const T s : out.at) {
+                    out.points.push_back(pointAt(edge, s));
+                }
             }
             // Polylines crossing within 1/64 of a segment's length past its
             // ends count; twice that keeps rounding from losing any.
@@ -2142,9 +2275,31 @@ namespace kicad::geo {
         }
 
         // The parameter on the edge `prepared` nearest `point`, and its
-        // distance.
+        // distance: found directly on a line or circular arc, and on other
+        // curves by Newton's method from the nearest point of the polyline
+        // samples() divides them into.
         [[nodiscard]] static std::pair<T, T> nearest(const Prepared& prepared, const Vector<2, T>& point) {
             const Edge& edge = prepared.edge;
+            if (const auto* line = std::get_if<Line<2, T>>(&edge)) {
+                const Vector<2, T> d = line->direction();
+                const T length = d.dot(d);
+                const T s = length > T{} ? std::clamp((point - line->start).dot(d) / length, T{}, T{1}) : T{};
+                return {s, static_cast<T>((line->start + d * s - point).magnitude())};
+            }
+            // The point of a circle nearest `point` is the one toward it from
+            // the centre, and the further round the circle from there, the
+            // further away, so off the arc the end it is nearer round to is
+            // nearest.
+            if (const auto* arc = std::get_if<Arc<T>>(&edge); arc != nullptr && arc->radius > T{} && arc->sweep.radians() != T{}) {
+                const T s = parameterOf(edge, point);
+                if (s < T{}) {
+                    return {T{}, static_cast<T>((prepared.first - point).magnitude())};
+                }
+                if (s > T{1}) {
+                    return {T{1}, static_cast<T>((prepared.last - point).magnitude())};
+                }
+                return {s, std::abs(static_cast<T>((point - arc->center).magnitude()) - arc->radius)};
+            }
             const auto& at = prepared.at;
             T best{};
             T bestDistance = std::numeric_limits<T>::max();
@@ -2264,6 +2419,79 @@ namespace kicad::geo {
         }
 
         // Where the edges `a` and `b` cross, as pairs of parameters.
+        // How close the edges `a` and `b` come, when each is a line or a
+        // circular arc; none if either is another kind of curve.  Where two
+        // such edges don't cross, they come closest at an end of one, or
+        // between points on both where the line joining them is square to
+        // both: along the line through two arcs' centres, or for a line and
+        // an arc, from the foot of the centre on the line out along the
+        // radius through it.  (Concentric arcs keep the difference of their
+        // radii apart wherever both run.)
+        [[nodiscard]] static std::optional<T> closestApproach(const Prepared& a, const Prepared& b) {
+            const auto simple = [](const Edge& e) {
+                const auto* arc = std::get_if<Arc<T>>(&e);
+                return std::holds_alternative<Line<2, T>>(e) || (arc != nullptr && arc->radius > T{} && arc->sweep.radians() != T{});
+            };
+            if (!simple(a.edge) || !simple(b.edge)) {
+                return std::nullopt;
+            }
+            T best = std::min({nearest(b, a.first).second, nearest(b, a.last).second, nearest(a, b.first).second, nearest(a, b.last).second});
+            // The point of `arc` the unit `direction` from its centre, if it
+            // runs through it.
+            const auto onArc = [](const Arc<T>& arc, const Vector<2, T>& direction) -> std::optional<Vector<2, T>> {
+                const Vector<2, T> point = arc.center + direction * arc.radius;
+                const T s = parameterOf(Edge{arc}, point);
+                return s >= T{} && s <= T{1} ? std::optional(point) : std::nullopt;
+            };
+            const auto lineAndArc = [&](const Line<2, T>& line, const Arc<T>& arc) {
+                const Vector<2, T> d = line.direction();
+                const T length = d.dot(d);
+                if (!(length > T{})) {
+                    return;
+                }
+                const T t = (arc.center - line.start).dot(d) / length;
+                if (t < T{} || t > T{1}) {
+                    return;
+                }
+                const Vector<2, T> foot = line.start + d * t;
+                const Vector<2, T> out = foot - arc.center;
+                const T reach = static_cast<T>(out.magnitude());
+                const Vector<2, T> direction = reach > T{} ? out * (1 / reach) : unit(leftOf(d));
+                for (const T side : {T{1}, T{-1}}) {
+                    if (const auto point = onArc(arc, direction * side)) {
+                        best = std::min(best, static_cast<T>((*point - foot).magnitude()));
+                    }
+                }
+            };
+            const auto* lineA = std::get_if<Line<2, T>>(&a.edge);
+            const auto* lineB = std::get_if<Line<2, T>>(&b.edge);
+            const auto* arcA = std::get_if<Arc<T>>(&a.edge);
+            const auto* arcB = std::get_if<Arc<T>>(&b.edge);
+            if (lineA && arcB) {
+                lineAndArc(*lineA, *arcB);
+            } else if (arcA && lineB) {
+                lineAndArc(*lineB, *arcA);
+            } else if (arcA && arcB) {
+                const Vector<2, T> between = arcB->center - arcA->center;
+                const T apart = static_cast<T>(between.magnitude());
+                if (apart > T{}) {
+                    const Vector<2, T> direction = between * (1 / apart);
+                    for (const T sideA : {T{1}, T{-1}}) {
+                        if (const auto pointA = onArc(*arcA, direction * sideA)) {
+                            for (const T sideB : {T{1}, T{-1}}) {
+                                if (const auto pointB = onArc(*arcB, direction * sideB)) {
+                                    best = std::min(best, static_cast<T>((*pointA - *pointB).magnitude()));
+                                }
+                            }
+                        }
+                    }
+                } else if (onArc(*arcA, unit(b.first - arcB->center)) || onArc(*arcB, unit(a.first - arcA->center))) {
+                    best = std::min(best, std::abs(arcA->radius - arcB->radius));
+                }
+            }
+            return best;
+        }
+
         [[nodiscard]] static std::vector<std::pair<T, T>> crossings(const Prepared& a, const Prepared& b, T tolerance) {
             if (auto exact = exactCrossings(a.edge, b.edge, tolerance)) {
                 return std::move(*exact);
@@ -2619,6 +2847,23 @@ namespace kicad::geo {
                         decided = true;
                     }
                 }
+                // A piece of a circular arc runs through one half of its
+                // circle, left or right of the centre, so it meets the ray's
+                // line a half-chord to that side, when the point's height is
+                // within the piece's own (rather than only the one its start
+                // is counted at).
+                if (const auto* arc = std::get_if<Arc<T>>(&edge); arc != nullptr && !decided && arc->radius > T{}) {
+                    const auto height = [&](T s) { return s == T{} ? prepared.first.y() : (s == T{1} ? prepared.last : pointAt(edge, s)).y(); };
+                    const T from = height(lo);
+                    const T to = height(hi);
+                    if (point.y() >= std::min(from, to) && point.y() <= std::max(from, to)) {
+                        const T dy = std::abs(point.y() - arc->center.y());
+                        const T half = std::sqrt(std::max(T{}, (arc->radius - dy) * (arc->radius + dy)));
+                        const T middle = arc->start.radians() + arc->sweep.radians() * (lo + hi) / 2;
+                        right = arc->center.x() + (std::cos(middle) >= T{} ? half : -half) > point.x();
+                        decided = true;
+                    }
+                }
                 for (int k = 0; !decided && k < 64; ++k) {
                     const T mid = (lo + hi) / 2;
                     const Vector<2, T> here = pointAt(edge, mid);
@@ -2672,13 +2917,17 @@ namespace kicad::geo {
                         } else {
                             arc = e;
                         }
-                        // y turns where -u.y sin θ + v.y cos θ is zero.
+                        // y turns where -u.y sin θ + v.y cos θ is zero: on a
+                        // circle, where cos θ is.
                         const T sweep = arc.sweep.radians();
                         if (sweep == T{}) {
                             return;
                         }
                         const T pi = std::numbers::pi_v<T>;
-                        const T first = std::atan2(axisV(arc).y(), axisU(arc).y());
+                        T first = pi / 2;
+                        if constexpr (!std::same_as<E, Arc<T>>) {
+                            first = std::atan2(axisV(arc).y(), axisU(arc).y());
+                        }
                         const T from = arc.start.radians();
                         // Every θ = first + kπ within the sweep.
                         const T lo = std::min(from, from + sweep);

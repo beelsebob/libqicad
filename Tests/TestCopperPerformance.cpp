@@ -1,5 +1,6 @@
-// How long layer removal takes to decide whether lands are connected, and how
-// that grows with the number of items on the board.  Each case checks its
+// How long finding an item's copper takes: layer removal deciding whether
+// lands are connected, and a footprint's pads, and how that grows with the
+// number of items on the board.  Each case checks its
 // results, a time limit at its largest size and how fast the time grows, and
 // prints what it measured.  The limits are for an optimised library on a
 // desktop machine; an unoptimised one gets `slowdown` times as long.
@@ -14,6 +15,7 @@
 
 #include "KiCad/Board.hpp"
 #include "KiCad/Environment.hpp"
+#include "KiCad/Project.hpp"
 #include "TestFramework.hpp"
 
 namespace {
@@ -107,6 +109,32 @@ namespace {
         return std::move(*parsed);
     }
 
+    /// A board with two copper layers holding a footprint of `count`
+    /// through-hole pads in rows of 16, each on a net of its own, and its
+    /// reference on the silkscreen.
+    kicad::Board padBoard(int count) {
+        std::string nets = "(net 0 \"\")";
+        std::string pads;
+        for (int i = 0; i < count; ++i) {
+            const std::string name = (i % 2 ? "COL" : "ROW") + std::to_string(i);
+            nets += " (net " + std::to_string(i + 1) + " \"" + name + "\")";
+            pads += "  (pad \"" + std::to_string(i + 1) + "\" thru_hole circle (at " + std::to_string(2 * (i % 16)) + " " + std::to_string(2 * (i / 16)) +
+                    ") (size 1.7 1.7) (drill 1) (layers \"*.Cu\") (net \"" + name + "\"))\n";
+        }
+        auto parsed = kicad::Board::parse(
+            "(kicad_pcb (version 20260206)\n"
+            "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (37 \"F.SilkS\" user))\n  " +
+            nets +
+            "\n(footprint \"L:Matrix\" (layer \"F.Cu\") (at 0 0)\n"
+            "  (property \"Reference\" \"U1\" (at 0 -2) (layer \"F.SilkS\") (effects (font (size 1 1))))\n" +
+            pads + "))");
+        if (!parsed) {
+            test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
+            return kicad::Board{};
+        }
+        return std::move(*parsed);
+    }
+
     /// The number of lands the first `count` items of `b` keep across its
     /// layers.
     std::size_t keptLands(const kicad::Board& b, int count) {
@@ -174,5 +202,34 @@ TEST_CASE("performance: removing unused lands across a dense board") {
               << " vias, growing as n^" << exponent << '\n'
               << std::defaultfloat;
     CHECK(largeTime <= 0.025 * slowdown);
+    CHECK(exponent <= 1.25);
+}
+
+TEST_CASE("performance: a footprint's pads under net classes by pattern") {
+    // What the footprint gives text in it, its pads' net classes among them,
+    // is worked out only for text that asks, and once for the footprint.
+    auto parsed = kicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default"}, {"name": "Matrix"}],
+                                            "netclass_patterns": [{"pattern": "COL*", "netclass": "Matrix"}, {"pattern": "ROW*", "netclass": "Matrix"}]}})");
+    REQUIRE_OK(parsed);
+    kicad::Environment classed;
+    classed.project = &*parsed;
+    const int size = 64;
+    const int factor = 4;
+    const kicad::Board small = padBoard(size);
+    const kicad::Board large = padBoard(size * factor);
+    const auto shapes = large.copperShapes(large.items().front(), "F.Cu", classed);
+    REQUIRE_OK(shapes);
+    CHECK(shapes->size() == static_cast<std::size_t>(size * factor));
+
+    const auto padTime = [&](const kicad::Board& b) {
+        return seconds([&] { (void)b.copperShapes(b.items().front(), "F.Cu", classed); });
+    };
+    const double smallTime = padTime(small);
+    const double largeTime = padTime(large);
+    const double exponent = std::log(largeTime / smallTime) / std::log(static_cast<double>(factor));
+    std::cout << "    a footprint's pads: " << std::fixed << std::setprecision(2) << largeTime * 1000 << " ms for " << size * factor
+              << " pads, growing as n^" << exponent << '\n'
+              << std::defaultfloat;
+    CHECK(largeTime <= 0.004 * slowdown);
     CHECK(exponent <= 1.25);
 }

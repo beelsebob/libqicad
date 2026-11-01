@@ -70,7 +70,8 @@ add_executable(kicad_rw_performance
     TestMain.cpp
     TestBRepPerformance.cpp
     TestCopperPerformance.cpp
-    TestClearancePerformance.cpp)
+    TestClearancePerformance.cpp
+    TestZoneFillPerformance.cpp)
 
 target_link_libraries(kicad_rw_performance PRIVATE kicad_rw::kicad_rw)
 # The time limits are for an optimised library, and relaxed for one built

@@ -1095,12 +1095,24 @@ thermal-bridge-width children for such an area.  It was introduced in version
 `attr` or its `teardrop` child as opaque material in a lossless reader.  A
 canonical writer emits only the documented `teardrop/type` form.
 
-A teardrop is filled from its outline and participates in board clipping,
-different-net clearance, and the minimum-width filter. It differs from an
-ordinary pour in three respects: its pad/via connection is solid, it does not
-receive ordinary corner smoothing, and it is not subject to ordinary island
-removal. It affects no pad outside the area it overlaps; those pads follow
-their ordinary zone-connection rules.
+A teardrop is not merely pre-drawn copper. After its generator has made the
+teardrop outline, the normal zone-fill pipeline fills that outline. It
+therefore participates in board clipping, different-net clearance, and the
+minimum-width filter. It differs from an ordinary pour in these respects:
+
+- It outranks ordinary zones, regardless of numeric priority.
+- Its connection to an overlapping pad or via is always solid; thermal and
+  no-connect settings do not apply to that connection.
+- It receives no ordinary corner smoothing and no ordinary island-removal
+  pass.
+- A rule-area copper-pour keepout does not carve it. Other applicable
+  different-net copper clearances still do.
+
+It affects no pad outside the area it overlaps; those pads follow their
+ordinary zone-connection rules. A clean-room implementation must therefore
+run the shared fill stages after generation, with these teardrop-specific
+exceptions, rather than either treating the raw generator outline as finished
+copper or applying every ordinary-zone policy unchanged.
 
 #### `fill` layout
 
