@@ -1290,8 +1290,10 @@ namespace kicad {
                         knockOut(obstacles, hole, physical ? std::max(gap, *physical) : gap);
                     }
                 }
-                // Keepouts forbidding copper pours on the layer.
-                for (auto it = _board.zones(); it != ZoneIterator(); ++it) {
+                // Keepouts forbidding copper pours on the layer, which leave
+                // a teardrop alone.
+                const bool teardrop = zone.attributes && zone.attributes->teardrop;
+                for (auto it = _board.zones(); !teardrop && it != ZoneIterator(); ++it) {
                     if (!it->keepout || it->keepout->copperpour != board::KeepoutRule::NotAllowed || !onLayer(*it, layer)) {
                         continue;
                     }

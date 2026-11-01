@@ -610,6 +610,20 @@ TEST_CASE("zone filling: chamfers by each side, and corners next to arcs") {
     CHECK(lost < lineCorners + 0.05);
 }
 
+TEST_CASE("zone filling: a copper-pour keepout carves ordinary zones, not teardrops") {
+    // The keepout covers the right half of both zones.
+    const std::string keepout =
+        "(zone (layer \"F.Cu\") (name \"keepout\") (keepout (tracks allowed) (vias allowed) (pads allowed) (copperpour not_allowed) (footprints allowed)) "
+        "(polygon (pts (xy 5 -1) (xy 11 -1) (xy 11 31) (xy 5 31))))\n";
+    auto b = board(keepout +
+                   "(zone (net \"GND\") (layer \"F.Cu\") (name \"teardrop\") (attr (teardrop (type padvia))) (min_thickness 0) "
+                   "(polygon (pts (xy 0 0) (xy 10 0) (xy 10 10) (xy 0 10))))\n" +
+                   zone("VCC", "ordinary", 0, 20, 10, 30, "(min_thickness 0)"));
+    refill(b);
+    CHECK(near(fillOf(b, "teardrop").signedArea(), 100));
+    CHECK(near(fillOf(b, "ordinary").signedArea(), 50));
+}
+
 TEST_CASE("zone filling: teardrops are not smoothed, nor their islands removed") {
     auto b = board("(segment (start 10 -1) (end 10 11) (width 0.5) (layer \"F.Cu\") (net \"VCC\"))\n"
                    "(via (at 5 5) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))\n"
