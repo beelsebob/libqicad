@@ -284,6 +284,7 @@ TEST_CASE("board: setup and stackup") {
         "  (pad_to_mask_clearance 0.05) (solder_mask_min_width 0.1) (pad_to_paste_clearance -0.01) (pad_to_paste_clearance_ratio -0.1)\n"
         "  (allow_soldermask_bridges_in_footprints yes)\n"
         "  (tenting front) (covering (front no) (back yes)) (capping no) (filling yes)\n"
+        "  (zone_defaults (property (layer \"F.Cu\") (hatch_position (xy 0.5 0.25))) (property (layer \"F.Cu\") (hatch_position (xy 9 9))))\n"
         "  (aux_axis_origin 10 20) (grid_origin 1 2)\n"
         "  (pcbplotparams (outputdirectory \"gerbers/\")))";
     const auto b = kicad::Board::parse(board(body));
@@ -312,6 +313,10 @@ TEST_CASE("board: setup and stackup") {
     CHECK(!*setup.capping);
     CHECK(*setup.filling);
     CHECK((*setup.auxiliaryAxisOrigin == kicad::Point2d{10, 20}));
+    // The first hatch phase for a layer applies; a later one is kept.
+    REQUIRE(setup.zoneDefaults && setup.zoneDefaults->layerProperties.size() == 1U);
+    CHECK((setup.zoneDefaults->layerProperties[0].hatchPosition == kicad::Point2d{0.5, 0.25}));
+    CHECK_EQ(setup.zoneDefaults->extra.size(), 1U);
     CHECK_EQ(setup.extra.size(), 1U);
 
     const auto out = b->serialize();
@@ -320,6 +325,7 @@ TEST_CASE("board: setup and stackup") {
     CHECK(flat.find("(thickness 0.1 locked) (material \"FR4\") (epsilon_r 4.5) (loss_tangent 0.02) addsublayer (thickness 0.2)") != std::string::npos);
     CHECK(flat.find("(tenting (front yes) (back no))") != std::string::npos);
     CHECK(flat.find("(edge_connector bevelled)") != std::string::npos);
+    CHECK(flat.find("(filling yes) (zone_defaults (property (layer \"F.Cu\") (hatch_position (xy 0.5 0.25)))") != std::string::npos);
     const auto again = kicad::Board::parse(*out);
     REQUIRE_OK(again);
     CHECK((again->setup() == b->setup()));

@@ -490,12 +490,15 @@ namespace kicad {
         /// visual-separation rule.
         constexpr double barcodeSeparation = 1.0;
 
-        /// `fill` without its parts narrower than `minThickness`: shrunk by
-        /// half of it less a micrometre with square joins, blobs left smaller
-        /// than it across dropped, the rest grown back with round joins, and
-        /// clipped to `fill`.
-        BRep2d webFiltered(const BRep2d& fill, double minThickness) {
-            const double inset = minThickness / 2.0 - 0.001;
+        /// How far the width filter for `minThickness` shrinks a fill and
+        /// grows it back (see webFiltered()).
+        double webInset(double minThickness) { return minThickness / 2.0 - 0.001; }
+
+        /// The first half of webFiltered(): `fill` shrunk by its inset with
+        /// square joins, without the blobs left smaller than `minThickness`
+        /// across.
+        BRep2d webCore(const BRep2d& fill, double minThickness) {
+            const double inset = webInset(minThickness);
             if (!(inset > 0.0) || fill.loops.empty()) {
                 return fill;
             }
@@ -506,7 +509,25 @@ namespace kicad {
                     kept.push_back(std::move(part));
                 }
             }
-            return detail::joinedShapes(std::move(kept)).expanded(inset).intersected(fill);
+            return detail::joinedShapes(std::move(kept));
+        }
+
+        /// The second half of webFiltered(): `core` grown back by its inset
+        /// with round joins, and clipped to the `fill` it came from.
+        BRep2d webRegrown(const BRep2d& core, const BRep2d& fill, double minThickness) {
+            const double inset = webInset(minThickness);
+            if (!(inset > 0.0) || fill.loops.empty()) {
+                return fill;
+            }
+            return core.expanded(inset).intersected(fill);
+        }
+
+        /// `fill` without its parts narrower than `minThickness`: shrunk by
+        /// half of it less a micrometre with square joins, blobs left smaller
+        /// than it across dropped, the rest grown back with round joins, and
+        /// clipped to `fill`.
+        BRep2d webFiltered(const BRep2d& fill, double minThickness) {
+            return webRegrown(webCore(fill, minThickness), fill, minThickness);
         }
 
         /// How a pad meets a zone of its net.
@@ -549,6 +570,14 @@ namespace kicad {
             double islandAreaMin = 10.0;
             std::optional<board::ZoneSmoothing> smoothing;
             double radius = 0.0;
+            board::ZoneFillMode mode = board::ZoneFillMode::Polygon;
+            /// A hatched fill's grid (see hatched()).
+            double hatchThickness = 1.0;
+            double hatchGap = 1.5;
+            geo::Angled hatchOrientation;
+            std::int64_t hatchSmoothingLevel = 0;
+            double hatchSmoothingValue = 0.1;
+            double hatchMinHoleArea = 0.15;
         };
 
         ZoneSettings settingsOf(const board::ZoneItem& zone, const Environment& environment) {
@@ -583,7 +612,127 @@ namespace kicad {
             }
             out.smoothing = fill.smoothing;
             out.radius = fill.radius.value_or(0.0);
+            out.mode = fill.mode;
+            out.hatchThickness = fallback(fill.hatchThickness, &project::ZoneDefaults::hatchThickness, out.hatchThickness);
+            out.hatchGap = fallback(fill.hatchGap, &project::ZoneDefaults::hatchGap, out.hatchGap);
+            out.hatchSmoothingValue = fallback(fill.hatchSmoothingValue, &project::ZoneDefaults::hatchSmoothingValue, out.hatchSmoothingValue);
+            if (fill.hatchOrientation) {
+                out.hatchOrientation = *fill.hatchOrientation;
+            } else if (defaults && defaults->hatchOrientation) {
+                out.hatchOrientation = *defaults->hatchOrientation;
+            }
+            if (fill.hatchSmoothingLevel) {
+                out.hatchSmoothingLevel = *fill.hatchSmoothingLevel;
+            } else if (defaults && defaults->hatchSmoothingLevel) {
+                out.hatchSmoothingLevel = *defaults->hatchSmoothingLevel;
+            }
+            out.hatchMinHoleArea = fill.hatchMinHoleArea.value_or(out.hatchMinHoleArea);
             return out;
+        }
+
+        /// `fill`, the width-filtered fill grown back from `core` (see
+        /// webCore()), hatched as `settings` ask, the grid's phase
+        /// `position`: bars `hatchThickness` wide (no thinner than
+        /// `minThickness` and a micrometre) between square holes `hatchGap`
+        /// across.  Each hole is built `minThickness` wider than the gap,
+        /// with its corner of least x and y on a multiple of the pitch from
+        /// the board's origin.  It is smoothed by the smoothing settings,
+        /// turned about the origin by `hatchOrientation`, moved by `position`
+        /// modulo the pitch, then clipped to `core` shrunk further by the bar
+        /// width less `minThickness` (at least twice `maxError`) and to
+        /// `outline` (the stored one, flattened) shrunk by `minThickness`,
+        /// both with square joins.  A clipped hole smaller than
+        /// `hatchMinHoleArea` of its full square is dropped, as is one whose
+        /// interior wholly holds any of `guarded` (solid vias' discs).  A
+        /// thermal relief's ring, which begins at the fill's edge, is never
+        /// inside a clipped hole, so spares none.  The holes are taken from
+        /// `core` before the width filter grows it back, which takes back the
+        /// edge of every hole: as each lies inside `core`, apart from the
+        /// others, that is `fill` less each hole shrunk by the filter's
+        /// inset, round where it is concave.
+        BRep2d hatched(const BRep2d& fill, const BRep2d& core, const BRep2d& outline, const ZoneSettings& settings, const Point2d& position,
+                       std::span<const BRep2d> guarded, double maxError) {
+            const double width = std::max(settings.hatchThickness, settings.minThickness + 0.001);
+            const double gap = settings.hatchGap;
+            const double pitch = width + gap;
+            const double side = gap + settings.minThickness;
+            const double inset = webInset(settings.minThickness);
+            // Holes of no area take nothing.
+            if (!(side > 0.0) || fill.loops.empty()) {
+                return fill;
+            }
+            const BRep2d inFill = core.expanded(-std::max(width - settings.minThickness, 2.0 * maxError), BRep2d::Join::square);
+            const BRep2d inOutline =
+                settings.minThickness > 0.0 ? outline.expanded(-settings.minThickness, BRep2d::Join::square) : outline;
+            if (inFill.loops.empty() || inOutline.loops.empty()) {
+                return fill;
+            }
+            // The holes' corners: none, chamfered, or filleted (any level
+            // above two as two, the arcs being exact).
+            std::optional<board::ZoneSmoothing> smoothing;
+            double radius = std::round(gap * settings.hatchSmoothingValue / 2.0 * 1e6) / 1e6;
+            if (settings.hatchSmoothingLevel > 0 && radius > 0.02) {
+                smoothing = settings.hatchSmoothingLevel == 1 || radius < 0.04 ? board::ZoneSmoothing::Chamfer : board::ZoneSmoothing::Fillet;
+                radius = std::min(radius + settings.minThickness / 2.0, gap / 2.0);
+            }
+            BRep2d hole = spoke(Point2d{0.0, side / 2.0}, Vector2d{1.0, 0.0}, side, side);
+            if (smoothing) {
+                hole = smoothed(hole, *smoothing, radius, maxError);
+            }
+            const Vector2d phase{std::fmod(position.x(), pitch), std::fmod(position.y(), pitch)};
+            const Matrix3x3d toBoard = geo::translationMatrix(phase) * geo::placementRotationMatrix(settings.hatchOrientation);
+            const Matrix3x3d fromBoard = toBoard.inverse().value_or(Matrix3x3d::identity());
+            // The cells the clipped region's box covers, in the grid's frame.
+            const geo::Box2d box = inFill.boundingBox();
+            double low[2] = {std::numeric_limits<double>::max(), std::numeric_limits<double>::max()};
+            double high[2] = {std::numeric_limits<double>::lowest(), std::numeric_limits<double>::lowest()};
+            for (const Point2d& corner : {box.min(), box.max(), Point2d{box.min().x(), box.max().y()}, Point2d{box.max().x(), box.min().y()}}) {
+                const Point2d at = geo::transformPoint(fromBoard, corner);
+                for (std::size_t axis = 0; axis < 2; ++axis) {
+                    low[axis] = std::min(low[axis], at[axis]);
+                    high[axis] = std::max(high[axis], at[axis]);
+                }
+            }
+            // Grown a nanometre, so that a hole touching one does not enclose it.
+            std::vector<BRep2d> margins;
+            std::vector<geo::Box2d> marginBoxes;
+            for (const auto& shape : guarded) {
+                if (!shape.loops.empty()) {
+                    margins.push_back(shape.expanded(1e-6));
+                    marginBoxes.push_back(margins.back().boundingBox());
+                }
+            }
+            const double minArea = settings.hatchMinHoleArea * side * side;
+            std::vector<BRep2d> holes;
+            for (auto i = static_cast<std::int64_t>(std::floor(low[0] / pitch)); i * pitch <= high[0]; ++i) {
+                for (auto j = static_cast<std::int64_t>(std::floor(low[1] / pitch)); j * pitch <= high[1]; ++j) {
+                    const Matrix3x3d at = toBoard * geo::translationMatrix(Vector2d{static_cast<double>(i) * pitch, static_cast<double>(j) * pitch});
+                    BRep2d placed = upright(detail::placedShape(hole, at));
+                    if (!meet(placed.boundingBox(), box)) {
+                        continue;
+                    }
+                    for (auto& part : placed.intersected(inFill).intersected(inOutline).components()) {
+                        if (part.signedArea() < minArea) {
+                            continue;
+                        }
+                        const geo::Box2d partBox = part.boundingBox();
+                        bool encloses = false;
+                        for (std::size_t g = 0; g < margins.size() && !encloses; ++g) {
+                            encloses = partBox.contains(marginBoxes[g].min()) && partBox.contains(marginBoxes[g].max()) && margins[g].subtracted(part).loops.empty();
+                        }
+                        if (encloses) {
+                            continue;
+                        }
+                        if (inset > 0.0) {
+                            part = part.expanded(-inset);
+                        }
+                        if (!part.loops.empty()) {
+                            holes.push_back(std::move(part));
+                        }
+                    }
+                }
+            }
+            return fill.subtracted(std::span<const BRep2d>(holes));
         }
 
         /// A pad's thermal relief, waiting for the fill its spokes join.
@@ -665,7 +814,7 @@ namespace kicad {
                 const board::Item& item = _board.items()[slot.item];
                 const board::ZoneItem& zone = *zoneIn(item, slot.child);
                 const board::ZoneFillMode mode = zone.fill ? zone.fill->mode : board::ZoneFillMode::Polygon;
-                if (mode != board::ZoneFillMode::Polygon) {
+                if (mode == board::ZoneFillMode::Thieving) {
                     return;
                 }
                 const bool teardrop = zone.attributes && zone.attributes->teardrop;
@@ -676,11 +825,14 @@ namespace kicad {
                 }
                 const auto fromBoard = toBoard.inverse();
                 BRep2d outline = detail::zoneOutline(zone);
+                Made& made = _made[slot.reference()];
+                if (settings.mode == board::ZoneFillMode::Hatch) {
+                    made.stored = upright(detail::placedShape(outline, toBoard)).flattened(_maxError);
+                }
                 if (settings.smoothing && !teardrop) {
                     outline = smoothed(outline, *settings.smoothing, settings.radius, _maxError);
                 }
                 outline = upright(detail::placedShape(std::move(outline), toBoard));
-                Made& made = _made[slot.reference()];
                 made.settings = settings;
                 if (outline.loops.empty() || !fromBoard) {
                     return;
@@ -834,6 +986,9 @@ namespace kicad {
                 /// clearance, rule or hole clearance, a barcode's separation,
                 /// or a thermal relief's gap and spokes).
                 BRep2d outline;
+                /// A hatched zone's stored outline on the board, unsmoothed
+                /// and flattened, which its holes keep from.
+                BRep2d stored;
                 std::vector<std::size_t> near;
                 double reach = 0.0;
             };
@@ -1007,15 +1162,39 @@ namespace kicad {
                 return connectionOf(settings.connection, pad).value_or(Connection::Thermal);
             }
 
-            /// How a via meets a zone of its net: solid, unless a rule says
-            /// none (a solid fill makes no spokes for vias).
-            [[nodiscard]] Connection viaConnection(const board::ZoneItem& zone, const board::ItemReference& self, const board::ItemReference& at,
-                                                   const std::string& layer) const {
+            /// How a via meets a zone of its net.  In a solid fill, solidly
+            /// unless a rule says none (a solid fill makes no spokes for
+            /// vias).  In a hatched one, by a `zone_connection` rule, else the
+            /// zone's connection (thermal reliefs for through-hole pads only
+            /// counting as solid); thermal reliefs with no positive gap
+            /// connect solidly.
+            [[nodiscard]] Connection viaConnection(const board::ZoneItem& zone, const ZoneSettings& settings, const board::ItemReference& self,
+                                                   const board::ItemReference& at, const std::string& layer) const {
                 if (zone.attributes && zone.attributes->teardrop) {
                     return Connection::Solid;
                 }
                 const auto rule = _clearances.ruleConnection(at, self, layer);
-                return rule && *rule == customRules::ZoneConnection::None ? Connection::None : Connection::Solid;
+                if (settings.mode != board::ZoneFillMode::Hatch) {
+                    return rule && *rule == customRules::ZoneConnection::None ? Connection::None : Connection::Solid;
+                }
+                Connection how = Connection::Thermal;
+                if (rule) {
+                    how = ruled(*rule);
+                } else if (settings.connection == 0) {
+                    how = Connection::None;
+                } else if (settings.connection == 2 || settings.connection == 3) {
+                    how = Connection::Solid;
+                }
+                if (how == Connection::Thermal && !(viaThermalGap(settings, self, at, layer) > 0.0)) {
+                    return Connection::Solid;
+                }
+                return how;
+            }
+
+            /// A via's thermal gap in a hatched zone: a rule's, else the zone's.
+            [[nodiscard]] double viaThermalGap(const ZoneSettings& settings, const board::ItemReference& self, const board::ItemReference& at,
+                                               const std::string& layer) const {
+                return rule(customRules::ConstraintType::ThermalReliefGap, self, at, layer).value_or(settings.thermalGap);
             }
 
             static Connection ruled(customRules::ZoneConnection connection) {
@@ -1109,6 +1288,38 @@ namespace kicad {
                 return out;
             }
 
+            /// The thermal relief of a via in a hatched zone, whose land on
+            /// the board is `land`: a rule's gap and spoke width, else the
+            /// zone's, its spokes on the board's axes.
+            [[nodiscard]] Thermal viaThermalOf(const BRep2d& land, const ZoneSettings& settings, const board::ItemReference& self,
+                                               const board::ItemReference& at, const std::string& layer) const {
+                Thermal out;
+                out.frame = Matrix3x3d::identity();
+                out.land = land;
+                out.gap = viaThermalGap(settings, self, at, layer);
+                out.width = rule(customRules::ConstraintType::ThermalSpokeWidth, self, at, layer).value_or(settings.spokeWidth);
+                out.angle = geo::Angled::degrees(0.0);
+                return out;
+            }
+
+            /// The hatch phase of `zone` on `layer`: its own, else the
+            /// board's `zone_defaults`, else none.
+            [[nodiscard]] Point2d hatchPosition(const board::ZoneItem& zone, const std::string& layer) const {
+                for (const auto& property : zone.layerProperties) {
+                    if (property.layer == layer) {
+                        return property.hatchPosition;
+                    }
+                }
+                if (const auto& setup = _board.setup(); setup && setup->zoneDefaults) {
+                    for (const auto& property : setup->zoneDefaults->layerProperties) {
+                        if (property.layer == layer) {
+                            return property.hatchPosition;
+                        }
+                    }
+                }
+                return Point2d{0.0, 0.0};
+            }
+
             /// One spoke of a thermal relief on the board, and where it ends
             /// away from the land.
             struct Spoke {
@@ -1176,6 +1387,7 @@ namespace kicad {
                 }
                 std::vector<BRep2d> gaps;
                 std::vector<Thermal> thermals;
+                std::vector<BRep2d> guarded;  // what a hatch hole may not remove
                 for (const std::size_t index : made.near) {
                     const board::Item& item = _board.items()[index];
                     const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
@@ -1239,7 +1451,7 @@ namespace kicad {
                         if (pad != nullptr && footprint != nullptr) {
                             how = connection(*pad, *footprint, zone, settings, self, reference, layer);
                         } else if (kind.drilled) {
-                            how = viaConnection(zone, self, reference, layer);
+                            how = viaConnection(zone, settings, self, reference, layer);
                         }
                         // A physical clearance knocks the fill back from a via,
                         // track or routed arc of its own net, breaking that
@@ -1250,6 +1462,9 @@ namespace kicad {
                         switch (how) {
                             case Connection::Solid:
                                 connected.insert(part.child);
+                                if (pad == nullptr && kind.drilled) {
+                                    guarded.push_back(solid(part.shape).intersected(region));
+                                }
                                 break;
                             case Connection::None:
                                 if (const double gap = physical ? std::max(settings.clearance, *physical) : settings.clearance; gap >= 0.0) {
@@ -1258,7 +1473,8 @@ namespace kicad {
                                 break;
                             case Connection::Thermal: {
                                 connected.insert(part.child);
-                                Thermal thermal = thermalOf(*pad, *footprint, solid(part.shape), settings, self, reference, layer);
+                                Thermal thermal = pad != nullptr ? thermalOf(*pad, *footprint, solid(part.shape), settings, self, reference, layer)
+                                                                 : viaThermalOf(solid(part.shape), settings, self, reference, layer);
                                 if (thermal.gap >= 0.0) {
                                     gaps.push_back(grownLand(kind, part.shape, thermal.gap, layer));
                                 }
@@ -1371,7 +1587,12 @@ namespace kicad {
                         joined.push_back(std::move(clipped));
                     }
                 }
-                const BRep2d fill = webFiltered(detail::joinedShapes(std::move(joined)), settings.minThickness);
+                const BRep2d whole = detail::joinedShapes(std::move(joined));
+                const BRep2d core = webCore(whole, settings.minThickness);
+                BRep2d fill = webRegrown(core, whole, settings.minThickness);
+                if (settings.mode == board::ZoneFillMode::Hatch) {
+                    fill = hatched(fill, core, made.stored, settings, hatchPosition(zone, layer), guarded, _maxError);
+                }
                 return fill.components();
             }
 

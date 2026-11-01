@@ -505,18 +505,7 @@ namespace kicad::detail::pcb {
                 if (z.fill) {
                     l.add(zoneFill(*z.fill));
                 }
-                for (const auto& p : z.layerProperties) {
-                    if (std::ranges::count(z.layerProperties, p.layer, &board::ZoneLayerProperties::layer) > 1) {
-                        fail(ErrorCode::InvalidValue, "a zone holds more than one hatch position for layer \"" + p.layer + "\"");
-                    }
-                    List pl("property");
-                    pl.add(stringForm("layer", p.layer));
-                    List position("hatch_position");
-                    position.add(pointForm("xy", p.hatchPosition));
-                    pl.add(std::move(position));
-                    extra(pl, p.extra);
-                    l.add(std::move(pl));
-                }
+                layerProperties(l, z.layerProperties, "a zone");
                 for (const auto& polygon : z.polygons) {
                     List pl("polygon");
                     pl.add(points(shapePath(polygon.shape)));
@@ -958,6 +947,23 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
+            /// `properties`, each `(property (layer L) (hatch_position (xy X
+            /// Y)))`, added to `l`; `owner` names what holds them.
+            void layerProperties(List& l, const std::vector<board::ZoneLayerProperties>& properties, const std::string& owner) {
+                for (const auto& p : properties) {
+                    if (std::ranges::count(properties, p.layer, &board::ZoneLayerProperties::layer) > 1) {
+                        fail(ErrorCode::InvalidValue, owner + " holds more than one hatch position for layer \"" + p.layer + "\"");
+                    }
+                    List pl("property");
+                    pl.add(stringForm("layer", p.layer));
+                    List position("hatch_position");
+                    position.add(pointForm("xy", p.hatchPosition));
+                    pl.add(std::move(position));
+                    extra(pl, p.extra);
+                    l.add(std::move(pl));
+                }
+            }
+
             List setup(const board::Setup& s) {
                 List l("setup");
                 if (s.stackup) {
@@ -979,6 +985,12 @@ namespace kicad::detail::pcb {
                 }
                 optBool(l, "capping", s.capping);
                 optBool(l, "filling", s.filling);
+                if (s.zoneDefaults) {
+                    List d("zone_defaults");
+                    layerProperties(d, s.zoneDefaults->layerProperties, "the zone defaults");
+                    extra(d, s.zoneDefaults->extra);
+                    l.add(std::move(d));
+                }
                 if (s.auxiliaryAxisOrigin) {
                     l.add(pointForm("aux_axis_origin", *s.auxiliaryAxisOrigin));
                 }

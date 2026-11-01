@@ -2969,6 +2969,33 @@ namespace kicad::detail::pcb {
             protection("plugging", s.plugging);
             m.boolean("capping", s.capping, /*legacy=*/false);
             m.boolean("filling", s.filling, /*legacy=*/false);
+            m.on("zone_defaults", [&](const List& v, const std::string& at) {
+                board::ZoneDefaults d;
+                Members zm(c, v, at);
+                zm.on(
+                    "property",
+                    [&](const List& pv, const std::string& pat) {
+                        auto p = zoneLayerProperties(c, pv, pat);
+                        if (!p) {
+                            return false;
+                        }
+                        // The first record for a layer is the one that
+                        // applies; a later one is kept as it is.
+                        if (std::ranges::any_of(d.layerProperties, [&](const auto& q) { return q.layer == p->layer; })) {
+                            d.extra.push_back(keep(Node(pv)));
+                        } else {
+                            d.layerProperties.push_back(std::move(*p));
+                        }
+                        return true;
+                    },
+                    /*repeatable=*/true);
+                zm.run(0, d.extra);
+                if (!zm.valid()) {
+                    return false;
+                }
+                s.zoneDefaults = std::move(d);
+                return true;
+            });
             m.on("aux_axis_origin", [&](const List& v, const std::string& at) {
                 s.auxiliaryAxisOrigin = point(c, v, at);
                 return s.auxiliaryAxisOrigin.has_value();

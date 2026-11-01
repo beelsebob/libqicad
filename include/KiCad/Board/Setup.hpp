@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "KiCad/Board/ZoneItem.hpp"
 #include "KiCad/Drawing.hpp"
 
 namespace kicad::board {
@@ -83,6 +84,17 @@ namespace kicad::board {
         friend bool operator==(const ViaProtection&, const ViaProtection&) = default;
     };
 
+    /// `(zone_defaults (property (layer L) (hatch_position (xy X Y)))...)`: the
+    /// board-wide hatch phase of each copper layer, for a zone without its
+    /// own (see ZoneLayerProperties).  A record for a layer that already has
+    /// one is kept in `extra`.
+    struct ZoneDefaults {
+        std::vector<ZoneLayerProperties> layerProperties;
+        Extra extra;
+
+        friend bool operator==(const ZoneDefaults&, const ZoneDefaults&) = default;
+    };
+
     /// `setup`: board fabrication preferences.  The plot settings
     /// (`pcbplotparams`, output-dialog state) and any member not listed here are
     /// kept in `extra`.
@@ -98,6 +110,7 @@ namespace kicad::board {
         std::optional<ViaProtection> plugging;
         std::optional<bool> capping;
         std::optional<bool> filling;
+        std::optional<ZoneDefaults> zoneDefaults;
         std::optional<Point2d> auxiliaryAxisOrigin;
         std::optional<Point2d> gridOrigin;
         Extra extra;

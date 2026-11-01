@@ -604,12 +604,48 @@ namespace kicad {
         //     `island_removal_mode`; when none of the zone's parts on the
         //     layer connects, or the zone is a teardrop area, every part is
         //     kept, none marked.  A zone with no net shares it with nothing.
+        //     A hatched zone's fill is hatched in step 5, after it is shrunk
+        //     and before it is grown back, between bars `hatch_thickness`
+        //     wide (at least `min_thickness` and 1 µm).  Each hole is built
+        //     square, `hatch_gap` and `min_thickness` across, with its corner
+        //     of least x and y on a multiple of the pitch (bar and gap) from
+        //     the board's origin.  It is smoothed by `hatch_smoothing_level`
+        //     and `hatch_smoothing_value` (S rounded to the nanometre; levels
+        //     above two as two, the arcs being exact), turned about the
+        //     origin by `hatch_orientation`, moved by the layer's
+        //     `hatch_position` (the zone's, else the board's `setup`
+        //     `zone_defaults`, else none) modulo the pitch, then clipped to
+        //     the shrunk fill shrunk further by the bar width less
+        //     `min_thickness` (at least twice `rules.max_error`) and to its
+        //     stored outline on the board (unsmoothed, unclipped, flattened
+        //     within `rules.max_error`) shrunk by `min_thickness`, both with
+        //     square joins.  `hatch_border_algorithm` changes nothing.
+        //     A clipped hole under `hatch_min_hole_area` × (gap +
+        //     `min_thickness`)², or whose interior wholly holds a solidly
+        //     connected via's land on the layer, within the outline clipped
+        //     to the board edge, is dropped; a hole may cut other pads and
+        //     spokes.  (A thermal relief's ring, beyond its gap, would spare
+        //     a hole that wholly held it, but none can: holes are clipped
+        //     inside the fill, whose edge the ring begins at.)  Growing the
+        //     fill back narrows each hole by half `min_thickness` less a
+        //     micrometre, round where it is concave, so that an unclipped
+        //     one is about `hatch_gap` across; no blobs are dropped after the
+        //     holes are cut.
+        //     Its vias connect by a `zone_connection` rule, else
+        //     by the zone's connection (thermal reliefs for through-hole pads
+        //     only counting as solid): thermal reliefs (a
+        //     `thermal_relief_gap` rule's gap, else the zone's, and a
+        //     `thermal_spoke_width` rule's width, else the zone's, spokes on
+        //     the board's axes) when the gap is positive, else solidly; or
+        //     none.
         //
         // Settings a zone or pad leaves out come from the project's
         // `defaults.zones`, else the built-in ones: 0.5 mm clearance, 0.25 mm
         // minimum thickness, thermal reliefs with a 0.5 mm gap and 0.5 mm
         // spokes, and removing every island (or, by area, those under
-        // 10 mm²).  A pad's connection is its padstack layer's, else its
+        // 10 mm²); and for hatching, 1 mm bars, 1.5 mm gaps, 0°, no
+        // smoothing (a smoothing value of 0.1) and a minimum hole ratio of
+        // 0.15 (which has no project default).  A pad's connection is its padstack layer's, else its
         // own, else a `zone_connection` rule's, else its footprint's, else
         // the zone's; its thermal gap and spoke width are its padstack
         // layer's, else its own (a width no narrower than `min_thickness`),
@@ -617,8 +653,8 @@ namespace kicad {
         // the zone's; its spoke angle is its padstack layer's, else its own,
         // else 45° for a circle or a custom pad on a circular anchor and 90°
         // otherwise.  A teardrop area connects pads solidly.  Not yet taken
-        // into account: custom pads' thermal templates.  *Hatched and
-        // thieving zones keep their cached fill; every other zone's new fill
+        // into account: custom pads' thermal templates.  *Thieving
+        // zones keep their cached fill; every other zone's new fill
         // marks it filled (`fill yes`).
         //
         // The board's Edge.Cuts region: its own and its footprints'

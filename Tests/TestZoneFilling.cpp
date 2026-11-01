@@ -643,11 +643,200 @@ TEST_CASE("zone filling: a refill marks a new fill as filled") {
     refill(b);
     REQUIRE(zoneNamed(b, "z").fill);
     CHECK(zoneNamed(b, "z").fill->filled);
-    // A hatched zone keeps its cached fill, and its state.
-    auto hatched = board(zone("GND", "z", 0, 0, 10, 10, "(fill (mode hatch) (hatch_thickness 1) (hatch_gap 1) (hatch_orientation 0) (hatch_border_algorithm hatch_thickness) (hatch_min_hole_area 0.3))"));
-    refill(hatched);
-    CHECK(!zoneNamed(hatched, "z").fill->filled);
-    CHECK(zoneNamed(hatched, "z").filledPolygons.empty());
+}
+
+namespace {
+
+    /// A hatched GND zone over (0, 0)-(10, 10) with 1 mm bars and gaps,
+    /// `fill` more fill settings and `more` more zone children.
+    std::string hatchedZone(const std::string& fill = "", const std::string& more = "(min_thickness 0)") {
+        return zone("GND", "z", 0, 0, 10, 10,
+                    more + " (fill yes (mode hatch) (hatch_thickness 1) (hatch_gap 1) " + fill + ")");
+    }
+
+}  // namespace
+
+TEST_CASE("zone filling: a hatched zone's holes lie on a grid from the origin, inside a solid border") {
+    // Holes at [2i, 2i + 1]: the border, a bar wide, leaves the 4 × 4 inside.
+    auto b = board(hatchedZone());
+    refill(b);
+    CHECK(zoneNamed(b, "z").fill->filled);
+    const BRep2d fill = fillOf(b, "z");
+    CHECK(near(fill.signedArea(), 100 - 16));
+    CHECK(fill.windingAt({2.5, 2.5}) == 0);
+    CHECK(fill.windingAt({8.5, 8.5}) == 0);
+    CHECK(fill.windingAt({1.5, 2.5}) != 0);
+    CHECK(fill.windingAt({0.5, 0.5}) != 0);
+    CHECK(fill.windingAt({9.5, 9.5}) != 0);
+}
+
+TEST_CASE("zone filling: a hatch hole is built a minimum wider from a grid corner, then loses about half of it at each edge") {
+    // 1 mm bars, 1.5 mm gaps and a 0.25 minimum: a 2.5 pitch, each hole
+    // built 1.75 across from (2.5i, 2.5j), then narrowed by 0.124 at each
+    // edge, so the one in the cell from (5, 5) spans [5.124, 6.626].  The
+    // zone's own corner, off the grid, moves nothing.
+    auto b = board(zone("GND", "z", 1.1, 0.6, 21.1, 20.6, "(min_thickness 0.25) (fill yes (mode hatch) (hatch_thickness 1) (hatch_gap 1.5))"));
+    refill(b);
+    const BRep2d hole = kicad::geo::Box2d{{5, 5}, {7.5, 7.5}}.brep().subtracted(fillOf(b, "z"));
+    const kicad::geo::Box2d box = hole.boundingBox();
+    CHECK(near(box.min().x(), 5.124));
+    CHECK(near(box.min().y(), 5.124));
+    CHECK(near(box.max().x(), 6.626));
+    CHECK(near(box.max().y(), 6.626));
+    CHECK(near(hole.signedArea(), 1.502 * 1.502));
+}
+
+TEST_CASE("zone filling: a hatch's layer position moves its phase, and small clipped holes go") {
+    // Moved 0.5 right, half holes are clipped at each side of each row.
+    const std::string moved = "(property (layer \"F.Cu\") (hatch_position (xy 0.5 0)))";
+    auto b = board(hatchedZone("(hatch_min_hole_area 0.3)", "(min_thickness 0) " + moved));
+    refill(b);
+    BRep2d fill = fillOf(b, "z");
+    CHECK(near(fill.signedArea(), 100 - 16));
+    CHECK(fill.windingAt({1.25, 2.5}) == 0);
+    CHECK(fill.windingAt({3.0, 2.5}) == 0);
+    CHECK(fill.windingAt({2.25, 2.5}) != 0);
+    // Under 0.6 of a square gap, the halves are dropped.
+    auto dropped = board(hatchedZone("(hatch_min_hole_area 0.6)", "(min_thickness 0) " + moved));
+    refill(dropped);
+    fill = fillOf(dropped, "z");
+    CHECK(near(fill.signedArea(), 100 - 12));
+    CHECK(fill.windingAt({1.25, 2.5}) != 0);
+}
+
+TEST_CASE("zone filling: a hatch's phase is the zone's, else the board's, and small holes go by 0.15 of a square gap") {
+    const std::string boardWide = "(setup (zone_defaults (property (layer \"F.Cu\") (hatch_position (xy 0.5 0)))))\n";
+    auto b = board(boardWide + hatchedZone());
+    refill(b);
+    CHECK(fillOf(b, "z").windingAt({1.25, 2.5}) == 0);
+    auto own = board(boardWide + hatchedZone("", "(min_thickness 0) (property (layer \"F.Cu\") (hatch_position (xy 0 0)))"));
+    refill(own);
+    CHECK(fillOf(own, "z").windingAt({1.25, 2.5}) != 0);
+    // Moved 0.8 right, the last column of holes is clipped to 0.2 wide.
+    const std::string moved = "(min_thickness 0) (property (layer \"F.Cu\") (hatch_position (xy 0.8 0)))";
+    auto kept = board(hatchedZone("", moved));
+    refill(kept);
+    CHECK(fillOf(kept, "z").windingAt({8.9, 2.5}) == 0);
+    auto dropped = board(hatchedZone("(hatch_min_hole_area 0.3)", moved));
+    refill(dropped);
+    CHECK(fillOf(dropped, "z").windingAt({8.9, 2.5}) != 0);
+}
+
+TEST_CASE("zone filling: a hatched zone's vias connect by thermal reliefs, solidly, or not at all") {
+    // A via in the middle of the hole at [2, 3] × [2, 3].
+    const std::string via = "(via (at 2.5 2.5) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))\n";
+    const auto withVia = [&](const std::string& connection) {
+        // A spoke ends half the minimum thickness past the gap, so needs one.
+        auto b = board(via + hatchedZone("", "(min_thickness 0.1) " + connection));
+        refill(b);
+        return fillOf(b, "z");
+    };
+    // Thermal reliefs by default: the gap clears the bars about the via,
+    // and spokes on the board's axes cross it.
+    const double diagonal = 0.7 / std::numbers::sqrt2;
+    const BRep2d thermal = withVia("");
+    CHECK(thermal.windingAt({3.2, 2.5}) != 0);
+    CHECK(thermal.windingAt({2.5, 3.2}) != 0);
+    CHECK(thermal.windingAt({2.5 + diagonal, 2.5 + diagonal}) == 0);
+    // Solid: the hole about the via is not cut.
+    const BRep2d solid = withVia("(connect_pads yes)");
+    CHECK(solid.windingAt({2.1, 2.1}) != 0);
+    CHECK(solid.windingAt({2.5 + diagonal, 2.5 + diagonal}) != 0);
+    // Thermal reliefs for through-hole pads only join a via solidly.
+    const BRep2d throughHole = withVia("(connect_pads thru_hole_only)");
+    CHECK(throughHole.windingAt({2.1, 2.1}) != 0);
+    // None: cleared, no spokes.
+    const BRep2d none = withVia("(connect_pads no)");
+    CHECK(none.windingAt({3.2, 2.5}) == 0);
+    CHECK(none.windingAt({2.5 + diagonal, 2.5 + diagonal}) == 0);
+    // A solid fill still joins its vias solidly.
+    auto plain = board(via + zone("GND", "z", 0, 0, 10, 10, "(min_thickness 0)"));
+    refill(plain);
+    CHECK(fillOf(plain, "z").windingAt({3.2, 2.5}) != 0);
+}
+
+TEST_CASE("zone filling: a hatch turns about the origin") {
+    auto b = board(hatchedZone("(hatch_orientation 45)"));
+    refill(b);
+    const BRep2d fill = fillOf(b, "z");
+    CHECK(fill.signedArea() < 100 - 8);
+    CHECK(fill.signedArea() > 50);
+    // The hole at [4, 5] × [0, 1], or at [0, 1] × [4, 5], turned an eighth
+    // about the origin, whichever way a positive angle turns.
+    const double r = std::numbers::sqrt2;
+    CHECK((fill.windingAt({4.0 / r, 5.0 / r}) == 0 || fill.windingAt({5.0 / r, 4.0 / r}) == 0));
+}
+
+TEST_CASE("zone filling: a hatch's holes are chamfered or filleted") {
+    // S = 1 × 0.5 / 2 = 0.25 at each corner.
+    auto chamfered = board(hatchedZone("(hatch_smoothing_level 1) (hatch_smoothing_value 0.5)"));
+    refill(chamfered);
+    CHECK(near(fillOf(chamfered, "z").signedArea(), 100 - 16 * (1 - 4 * 0.25 * 0.25 / 2)));
+    auto filleted = board(hatchedZone("(hatch_smoothing_level 2) (hatch_smoothing_value 0.5)"));
+    refill(filleted);
+    const BRep2d fill = fillOf(filleted, "z");
+    CHECK(hasArc(fill));
+    CHECK(near(fill.signedArea(), 100 - 16 * (1 - 4 * 0.25 * 0.25 * (1 - std::numbers::pi / 4))));
+    // Too small a radius smooths nothing; a middling one only chamfers.
+    auto none = board(hatchedZone("(hatch_smoothing_level 2) (hatch_smoothing_value 0.04)"));
+    refill(none);
+    CHECK(near(fillOf(none, "z").signedArea(), 100 - 16));
+    auto middling = board(hatchedZone("(hatch_smoothing_level 2) (hatch_smoothing_value 0.06)"));
+    refill(middling);
+    CHECK(!hasArc(fillOf(middling, "z")));
+    CHECK(near(fillOf(middling, "z").signedArea(), 100 - 16 * (1 - 4 * 0.03 * 0.03 / 2)));
+}
+
+TEST_CASE("zone filling: a hatch's border follows the outline and the clearances, whatever its algorithm") {
+    // With a 0.5 minimum the width filter first shrinks the fill by 0.249,
+    // and the holes keep a bar's width less the minimum, 0.5, inside that
+    // (the outline's 0.5 being shallower).  So the column of holes built at
+    // [0, 1.5] is clipped to [0.749, 1.5], then narrowed to [0.998, 1.251],
+    // leaving a border about a bar wide, under either algorithm.
+    BRep2d fills[2];
+    const char* algorithms[] = {"hatch_thickness", "min_thickness"};
+    for (int k = 0; k < 2; ++k) {
+        auto b = board(hatchedZone(std::string("(hatch_border_algorithm ") + algorithms[k] + ")", "(min_thickness 0.5)"));
+        refill(b);
+        fills[k] = fillOf(b, "z");
+        CHECK(fills[k].windingAt({1.02, 2.5}) == 0);
+        CHECK(fills[k].windingAt({0.98, 2.5}) != 0);
+    }
+    CHECK(near(fills[0].signedArea(), fills[1].signedArea()));
+    // A track of another net, cleared to x = 5, leaves a bar's width less
+    // the minimum (here 1, the minimum being 0) of solid copper beside it:
+    // the hole at [4, 5] goes, the one at [2, 3] stays.
+    const std::string track = "(segment (start 5.5 -1) (end 5.5 11) (width 0.2) (layer \"F.Cu\") (net \"VCC\"))\n";
+    auto cleared = board(track + hatchedZone("", "(min_thickness 0) (connect_pads (clearance 0.4))"));
+    refill(cleared);
+    const BRep2d fill = fillOf(cleared, "z");
+    CHECK(fill.windingAt({4.5, 2.5}) != 0);
+    CHECK(fill.windingAt({2.5, 2.5}) == 0);
+}
+
+TEST_CASE("zone filling: a hatch keeps its border from the stored outline, not the smoothed one") {
+    // With a 0.8 minimum the fill's own clip is only 0.599 deep (the width
+    // filter's 0.399 and a further 0.2), the outline's 0.8, and the hole
+    // built at [2, 3.8] × [0, 1.8] is narrowed by 0.399 at each edge once
+    // clipped.  (3.2, 1.3) is 0.46 inside the fill's clip at
+    // x + y = 3 + 0.599√2, so in what is left of that hole, but outside the
+    // smoothed outline less 0.8.
+    auto b = board(hatchedZone("(smoothing chamfer) (radius 3) (hatch_min_hole_area 0)", "(min_thickness 0.8)"));
+    refill(b);
+    const BRep2d fill = fillOf(b, "z");
+    CHECK(fill.windingAt({3.2, 1.3}) == 0);
+    CHECK(fill.windingAt({3.2, 1.1}) != 0);
+}
+
+TEST_CASE("zone filling: a hatch hole is kept unless it strictly encloses a solid via, and a zero gap cuts nothing") {
+    // A via straddling the edge of the hole at [2, 3] × [2, 3] is cut.
+    const std::string via = "(via (at 3 2.5) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))\n";
+    auto b = board(via + hatchedZone("", "(min_thickness 0) (connect_pads yes)"));
+    refill(b);
+    CHECK(fillOf(b, "z").windingAt({2.2, 2.2}) == 0);
+    auto none = board(zone("GND", "z", 0, 0, 10, 10, "(min_thickness 0) (fill yes (mode hatch) (hatch_thickness 1) (hatch_gap 0))"));
+    refill(none);
+    CHECK(near(fillOf(none, "z").signedArea(), 100));
 }
 
 TEST_CASE("zone filling: a negative edge clearance clears no Edge.Cuts") {

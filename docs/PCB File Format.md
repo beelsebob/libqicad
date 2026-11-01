@@ -909,8 +909,10 @@ suppresses the displayed hatch).  A current writer emits it before
 The omitted first atom means thermal connection, `yes` means solid connection,
 `no` means no connection, and `thru_hole_only` means thermal connections only
 for plated through-hole pads. A non-plated-hole pad is not a through-hole pad
-for this choice and connects solidly. `clearance` is a non-negative length.
-Missing `connect_pads`, its mode, or its clearance inherits the corresponding zone
+for this choice and connects solidly. A via is likewise not a plated
+through-hole pad for this choice and connects solidly. `clearance` is a
+non-negative length. Missing `connect_pads`, its mode, or its clearance
+inherits the corresponding zone
 defaults (`pad_connection` and `min_clearance`).  A fully resolved canonical
 writer emits `clearance`; a board-only or lossless writer that cannot resolve
 the project default must preserve its absence rather than manufacture a
@@ -1323,10 +1325,19 @@ its footprint; finally the zone's `connect_pads`, `thermal_gap`, or
 `thermal_bridge_width` supplies the fallback. A direct pad spoke-width
 override is nevertheless raised to at least the zone `min_thickness`.
 The footprint-level fallback applies only where that setting is present. A via
-has no pad-local thermal fields. It can receive a thermal connection in a
-hatch zone; the standard solid-zone spoke generator does not make thermal
-spokes for vias. A teardrop area always treats a pad connection as solid,
-regardless of the ordinary zone or pad connection setting.
+has no pad-local or footprint-inherited connection setting. In a hatch zone,
+resolve `zone_connection` for a same-net via on each layer; with no matching
+rule, use the zone's `connect_pads` value. Thus the ordinary omitted-mode
+default, thermal, makes a same-net via thermal in a hatch zone. `thermal` with
+a positive resolved `thermal_relief_gap` makes a thermal knockout and spokes;
+`none` uses the ordinary non-connection clearance; and `full` keeps the via
+solidly connected to the hatch web, suppressing any hatch hole that would
+enclose its copper disc. `thru_hole_only` resolves to `full` for a via,
+not to thermal. A thermal via has the standard four spokes at board-frame
+angles 0°, 90°, 180°, and 270°; it has no via-specific bridge-angle member.
+The standard solid-zone spoke generator does not make thermal spokes for vias.
+A teardrop area always treats a pad connection as solid, regardless of the
+ordinary zone or pad connection setting.
 
 For `(mode hatch)`, append these children after the island settings, in this
 order:
@@ -1341,12 +1352,14 @@ order:
 ```
 
 `hatch_thickness` is the non-negative bar width; `hatch_gap` is the
-non-negative clear spacing; and `hatch_orientation` is the grid angle. The
-hatch bars are never thinner than `min_thickness + 0.001 mm`. The smoothing
+non-negative clear spacing; and `hatch_orientation` is the grid angle. It
+uses the ordinary board-angle convention: a positive angle turns the hole grid
+counter-clockwise as seen on screen. The hatch bars are never thinner than
+`min_thickness + 0.001 mm`. The smoothing
 level is a non-negative integer: zero means no hole smoothing; one chamfers
 grid-hole corners; two makes filleted grid-hole corners; and any value above
 two uses the same fillet geometry with a tighter curve approximation. Let
-`S = round(hatch_gap * hatch_smoothing_value / 2)` in millimetres. If
+`S = round(hatch_gap * hatch_smoothing_value / 2)` to the nearest nanometre. If
 `S <= 0.02 mm`, no smoothing is applied. If `0.02 mm < S < 0.04 mm`, a
 requested level above one falls back to the level-one chamfer; at `S >= 0.04
 mm` it uses the selected fillet form. The construction subsequently adds half
@@ -1354,9 +1367,18 @@ mm` it uses the selected fillet form. The construction subsequently adds half
 `hatch_smoothing_value` is a dimensionless ratio controlling the smoothing
 size relative to the gap.
 
-`hatch_border_algorithm` creates a solid perimeter around the hatch mesh.
-`hatch_thickness` makes that border the hatch-bar width; `min_thickness`
-makes it the zone minimum width. `hatch_min_hole_area` is, despite its name, a
+`hatch_border_algorithm` is a persisted compatibility selector:
+`hatch_thickness` and `min_thickness` are its two values. Current native hatch
+refilling does not consult this selector. Instead, it creates the perimeter by
+clipping each hatch hole to the clearance-processed fill after a square-join
+deflation, and separately to the authoritative stored zone polygon after a
+square-join deflation. For this second clip, the authoritative polygon is in
+board coordinates (including a footprint zone's placement transform), before
+corner smoothing and before clipping to Edge.Cuts. Its curved records are
+tessellated first. The resulting solid web therefore follows both the zone
+boundary and every prior clearance or keepout boundary; it is not a rounded
+inset of only the zone outline. Preserve the selector but do not infer a
+geometry difference from it. `hatch_min_hole_area` is, despite its name, a
 dimensionless hole-size ratio below which holes are discarded: a clipped hole
 is discarded when its area is less than
 `hatch_min_hole_area * (hatch_gap + min_thickness)^2`. The two ratios
@@ -1367,6 +1389,84 @@ retain an explicitly stored zero and its accompanying value, because that
 spelling records an explicit local value rather than inheritance.  The other
 hatch children are written for every hatch fill.  Hatch-grid settings were
 introduced with the advanced hatch-zone settings in version `20200807`.
+
+For a new board with no saved defaults, KiCad starts a hatch zone with a
+1 mm bar, 1.5 mm gap, 0° orientation, smoothing level 0, smoothing value 0.1,
+the `hatch_thickness` border algorithm, and a minimum-hole ratio of 0.15.
+The project zone defaults may replace the first five values when creating a
+new zone. An omitted `hatch_border_algorithm` or `hatch_min_hole_area` uses
+the latter two built-in values.
+
+For the native construction, the clearance-processed fill first undergoes its
+ordinary minimum-width deflation of `min_thickness / 2 - 0.001 mm`. Hatch
+construction operates on that already-deflated intermediate fill, not on the
+pre-filter fill. Make the square hole, smooth its corners when requested,
+rotate it, and apply its phase offset. Next intersect it with that intermediate
+fill after an additional square-join deflation of
+`max(hatch_thickness - min_thickness, 2 * max_error)`, and with the
+authoritative stored zone polygon (before smoothing and Edge.Cuts clipping)
+deflated by `min_thickness` using square joins. Tessellate curved outline
+records before that second deflation. Only then compare its clipped area with
+`hatch_min_hole_area * (hatch_gap + min_thickness)^2`. This is the required
+order; a small clipped remnant is discarded only after both clips.
+
+After subtracting hatch holes, the existing minimum-width pass reinflates the
+surviving copper by the same `min_thickness / 2 - 0.001 mm` distance. There is
+no second deflate/prune cycle after the hatch holes are subtracted. The earlier
+web filter and the hatch-hole clipping establish the intended bar and
+perimeter widths, but a narrow residual sliver at an interaction with a
+clearance may remain.
+
+Hatch-hole protection is deliberately limited. A candidate hole is discarded
+when its *interior completely contains* a thermal connection ring, or a copper
+disc for a solidly connected via. In other words, the ring or disc lies wholly
+inside the area that the candidate hole would remove; this is not merely a
+hole boundary surrounding the ring while leaving the ring copper intact. A
+partially overlapping or merely touching hole is retained. The protected
+solid-via disc uses the effective copper diameter for the layer currently
+being filled: a per-layer via padstack land therefore supplies that layer's
+radius, while a layer without an override uses the via's ordinary diameter.
+It is clipped to the working smoothed zone outline, after its Edge.Cuts clip;
+it is *not* clipped to the unsmoothed stored polygon used by the second
+hatch-hole clip. It has no additional clearance growth. Solidly connected
+pads and thermal spokes are not separately protected, so a hole may cut them.
+
+For a thermal pad or via, the protected ring is an annulus lying immediately
+outside the thermal gap. Its inner edge is the effective land outline offset
+by the resolved `thermal_relief_gap`; its radial or normal width is the
+resolved thermal spoke width. Thus, for a circular land of radius `R`, it
+occupies radii `R + gap` through `R + gap + spoke_width`. For another land
+shape, it is the region between the corresponding two offsets of that shape.
+No protective ring is made when the resolved spoke width is below the zone
+`min_thickness`.
+
+Build this ring, then clip it to the working smoothed outline (including the
+Edge.Cuts clip), before testing hatch-hole containment. The containment test
+therefore uses the resulting clipped ring, not the unbounded annulus. It tests
+that ring against the final candidate hole: after the hole has been smoothed,
+rotated, phase-shifted, clipped by both deflated regions, and retained by its
+minimum-area test. It does not test the original un-clipped grid square. The
+same final candidate-hole geometry is used for the solid-via disc. A hole that
+completely contains one such resulting ring or disc is discarded; one that
+intersects or touches it is retained. The ring is only a hatch-hole protection
+shape: it does not turn the entire pad or via land into a protected region.
+
+In the native sequence, however, a well-formed thermal ring cannot satisfy
+that containment condition. The ring is added to the working fill and is
+deflated with it before the candidate hole is clipped to that fill; the
+candidate therefore remains inset from the ring's inner, gap-side edge. The
+thermal-ring branch consequently does not cause a candidate hole to be
+discarded. Retain this behaviour rather than moving the test to the un-clipped
+grid square or redefining the ring as its enclosed area. The separately
+constructed solid-via disc is not a gap-side fill boundary and can still
+cause a final candidate hole to be discarded.
+
+Zero is syntactically valid for both hatch lengths. A zero `hatch_thickness`
+still produces the effective minimum bar width
+`min_thickness + 0.001 mm`. A zero `hatch_gap` is not a solid-fill shortcut:
+the normal grid construction still runs, using its zero-gap dimensions.
+Negative hatch lengths are invalid; a strict reader must reject them rather
+than attempt a refill with a non-positive grid pitch.
 
 For `(mode thieving)`, append exactly one `thieving` record after the island
 settings:
@@ -1393,13 +1493,36 @@ were introduced together in `20260513`.
 
 The hatch grid uses the same effective per-layer `hatch_position` lookup as
 thieving (the zone property overrides the board default), but its phase
-calculation differs. It lays out the unrotated periodic hole grid in board
-coordinates, rotates the holes around the board origin by
-`hatch_orientation`, then adds `hatch_position` modulo the grid pitch in the
-board frame. Thus `hatch_position` changes global phase; it is not an
-outline-local point and it does not move when the zone or its footprint moves
-or rotates. Unlike thieving, the hatch offset is not counter-rotated before
-that final translation.
+calculation differs. Define the effective bar width as
+`W = max(hatch_thickness, min_thickness + 0.001 mm)` and the pitch as
+`P = W + hatch_gap`. The construction hole is a square of side
+`H = hatch_gap + min_thickness`. With zero orientation and an effective
+`hatch_position` of `(0,0)`, its minimum-`X`, minimum-`Y` corner lies at each
+board point `(iP,jP)` for integers `i` and `j`. In particular, the construction
+hole at the origin has edges `X = 0`, `X = H`, `Y = 0`, and `Y = H`.
+
+This construction corner—not the centre of a bar or the finally rendered
+opening—is the grid phase anchor. The minimum-width pass subsequently expands
+the surrounding copper into every construction hole. For an ordinary
+unclipped hole, its visible edges are inset by approximately
+`min_thickness / 2 - 0.001 mm` from those construction edges. For example,
+with a 1 mm bar, 1.5 mm gap, and 0.25 mm minimum thickness, `P` is 2.5 mm,
+`H` is 1.75 mm, and the rendered hole begins approximately 0.124 mm after
+each 2.5 mm grid coordinate. This accounts for an observed approximately
+0.13 mm edge offset without any stored phase adjustment. Other fill clipping
+can further alter an individual visible hole.
+
+KiCad lays out that unrotated periodic construction-hole grid in board
+coordinates, rotates every hole about the board origin by
+`hatch_orientation`, then adds `hatch_position` in the board frame. Each
+offset coordinate is reduced by the pitch before that final translation; the
+offset is not counter-rotated. Thus `hatch_position` changes global phase; it
+is not an outline-local point and it does not move when the zone or its
+footprint moves or rotates. The zone outline and its bounding box determine
+only which grid cells need be generated; they do not set phase. Neither the
+editor grid, auxiliary origin, nor a project-file setting participates. Unlike
+thieving, the hatch offset is not counter-rotated before that final
+translation.
 
 The thieving grid is anchored at the board coordinate origin after the pattern
 has been counter-rotated by `orientation`, then shifted by the effective
@@ -1620,6 +1743,18 @@ or mask layers respectively.
 `pcbplotparams`.  `tenting`, `covering`, and `plugging` have `front` and `back`
 booleans.  The plot parameter group is output-dialog state; preserve it even if
 not implemented.
+
+`setup` may also contain a board-wide per-copper-layer hatch phase map:
+
+    (zone_defaults
+      (property (layer "LAYER") (hatch_position (xy X Y)))
+      ...)
+
+This supplies the effective `hatch_position` where the corresponding zone has
+no local per-layer property. `X` and `Y` are millimetres in the board frame.
+Absent board and local properties mean `(0, 0)`. The map is independent of
+the project file's new-zone defaults and must be retained by a board reader
+that refills hatch zones.
 
 `drill_symbol_profile` supplies the symbols used by every drill map and drill
 chart; a map does not store its own marker shape.  Its current form is
