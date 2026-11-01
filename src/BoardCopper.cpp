@@ -1,4 +1,5 @@
 // The copper board items put on each copper layer.
+#include <chrono>
 #include <algorithm>
 #include <cmath>
 #include <concepts>
@@ -104,7 +105,13 @@ namespace kicad {
                 return out;
             }
             for (const auto& kept : setup->extra) {
-                const auto& node = detail::nodeOf(kept);
+                // Only kept forms can be the settings; looked at in place,
+                // since a variant's node is a copy.
+                const auto* form = std::get_if<Unrecognized>(&kept);
+                if (!form || form->name() != "pcbplotparams") {
+                    continue;
+                }
+                const auto& node = detail::nodeOf(*form);
                 if (!node.isList() || node.list().head != "pcbplotparams") {
                     continue;
                 }
@@ -142,15 +149,27 @@ namespace kicad {
             if (!environment.projectPath) {
                 return fallback;
             }
+            // A project looked at in the last second is taken as unchanged:
+            // a drawing asks for every item, and asking the file system each
+            // time costs more than most items' copper.
+            static std::mutex mutex;
+            static std::map<std::filesystem::path, std::pair<std::chrono::steady_clock::time_point, double>> recent;
+            const auto now = std::chrono::steady_clock::now();
+            {
+                const std::scoped_lock lock(mutex);
+                if (const auto found = recent.find(*environment.projectPath); found != recent.end() && now - found->second.first < std::chrono::seconds(1)) {
+                    return found->second.second;
+                }
+            }
             std::error_code ec;
             const auto modified = std::filesystem::last_write_time(*environment.projectPath, ec);
             if (ec) {
                 return fallback;
             }
-            static std::mutex mutex;
             static std::map<std::filesystem::path, std::pair<std::filesystem::file_time_type, double>> read;
             const std::scoped_lock lock(mutex);
             if (const auto found = read.find(*environment.projectPath); found != read.end() && found->second.first == modified) {
+                recent[*environment.projectPath] = {now, found->second.second};
                 return found->second.second;
             }
             double value = fallback;
@@ -161,6 +180,7 @@ namespace kicad {
                 }
             }
             read[*environment.projectPath] = {modified, value};
+            recent[*environment.projectPath] = {now, value};
             return value;
         }
 
@@ -1303,11 +1323,11 @@ namespace kicad {
         /// around them when `knockout` is set, its margin from a pen `pen`
         /// wide.
         Result<BRep2d> textCopper(const kicad::Text& text, const geo::RigidTransform& position, bool knockout, double pen, const Environment& environment) {
-            auto glyphs = text.brep(environment.fontPaths, environment.useSystemFonts);
+            auto glyphs = detail::textBRep(text, environment.fontPaths, environment.useSystemFonts, true);
             if (!glyphs) {
                 return glyphs;
             }
-            const BRep2d letters = placed(glyphs->simplified(), position.matrix());
+            const BRep2d letters = placed(*glyphs, position.matrix());
             if (!knockout || letters.loops.empty()) {
                 return letters;
             }
@@ -2864,7 +2884,9 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
     }
 
     Matrix3x3d detail::footprintFrame(const board::FootprintInstanceItem& footprint) {
-        const Environment environment;
+        // A default environment, built once: building one builds a whole
+        // default stylesheet.
+        static const Environment environment;
         const CopperLayer on{"", {}, environment, {}, Matrix3x3d::identity(), 1.0, std::nullopt, nullptr, nullptr};
         return inFootprint(on, footprint).frame;
     }
@@ -3100,7 +3122,9 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
 
     std::vector<std::pair<std::optional<std::size_t>, geo::BRep2d>> detail::drilledHoles(const board::Item& item, const std::string& layer,
                                                                                        const std::vector<std::string>& stack) {
-        const Environment environment;
+        // A default environment, built once: building one builds a whole
+        // default stylesheet.
+        static const Environment environment;
         const CopperLayer on{layer, stack, environment, {}, Matrix3x3d::identity(), 1.0, std::nullopt, nullptr, nullptr};
         std::vector<std::pair<std::optional<std::size_t>, BRep2d>> out;
         kicad::visit(

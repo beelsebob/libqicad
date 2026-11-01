@@ -856,6 +856,20 @@ TEST_CASE("geometry: expanded boundary representations") {
     CHECK(near(thinner.signedArea(), 3.5 * 3.5 - (2.5 * 2.5 - (4 - pi) * 0.0625)));
 }
 
+TEST_CASE("geometry: shapes shrunk by more than half their width vanish") {
+    // A pen much wider than the shape strokes its boundary into one that
+    // need not cover it, so this does not rest on the stroke.
+    const BRep2d thin = Box2d{{0, 0}, {0.2, 0.5}}.brep();
+    CHECK(thin.expanded(-0.75).loops.empty());
+    CHECK(thin.expanded(-0.1).loops.empty());
+    CHECK(thin.expanded(-0.75, BRep2d::Join::square).loops.empty());
+    // A track's stroke, half a millimetre wide.
+    const BRep2d track = BRep2d::stroke(kicad::geo::Line2d{{0, 0}, {1, 0}}, 0.5);
+    CHECK(track.expanded(-0.75).loops.empty());
+    CHECK(track.expanded(-0.25).loops.empty());
+    CHECK(!track.expanded(-0.2).loops.empty());
+}
+
 TEST_CASE("geometry: expanded shapes") {
     using kicad::geo::Line2d;
     using kicad::geo::Polygon2d;

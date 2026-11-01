@@ -756,6 +756,11 @@ namespace kicad {
         using PadKey = std::pair<const board::Item*, std::size_t>;
         std::map<std::string, std::vector<std::pair<PadKey, PadLabel>>> padLabels;
         Glyphs glyphs(environment);
+        // The board's shapes show their text with the board's variables
+        // whatever the environment's board, so they are given one without
+        // it, which they would otherwise copy the environment to clear.
+        Environment shapesEnvironment = environment;
+        shapesEnvironment.board = nullptr;
         std::optional<geo::Box2d> extent;
         const auto grow = [&](const geo::Box2d& box) {
             extent = extent ? geo::Box2d{Vector2d(std::min(extent->min().x(), box.min().x()), std::min(extent->min().y(), box.min().y())),
@@ -774,7 +779,7 @@ namespace kicad {
             const auto [found, added] = layerParts.try_emplace(name);
             if (added) {
                 for (const auto& item : board.items()) {
-                    auto parts = board.layerShapes(item, name, environment);
+                    auto parts = board.layerShapes(item, name, shapesEnvironment);
                     if (!parts) {
                         return std::unexpected(parts.error());
                     }
@@ -862,7 +867,13 @@ namespace kicad {
                         return std::unexpected(parts.error());
                     }
                     // Silkscreen trimmed away where its side's mask is open.
-                    std::optional<geo::BRep2d> openings;
+                    // Each opening is kept apart, with its bounds, so a part
+                    // is cut only by the openings near it.
+                    struct Opening {
+                        const geo::BRep2d* shape;
+                        geo::Box2d box;
+                    };
+                    std::vector<Opening> openings;
                     if (settings.trimSilkscreenToSolderMask && (name == "F.SilkS" || name == "B.SilkS")) {
                         const std::string mask = name == "F.SilkS" ? "F.Mask" : "B.Mask";
                         if (std::ranges::find(board.layers(), mask, &board::LayerDefinition::name) != board.layers().end()) {
@@ -870,14 +881,28 @@ namespace kicad {
                             if (!maskParts) {
                                 return std::unexpected(maskParts.error());
                             }
-                            openings.emplace();
                             for (const auto& part : **maskParts) {
-                                *openings = openings->united(part.shape);
+                                if (!part.shape.loops.empty()) {
+                                    openings.push_back({&part.shape, part.shape.boundingBox()});
+                                }
                             }
                         }
                     }
+                    const auto overlap = [](const geo::Box2d& a, const geo::Box2d& b) {
+                        return a.min().x() <= b.max().x() && b.min().x() <= a.max().x() && a.min().y() <= b.max().y() && b.min().y() <= a.max().y();
+                    };
+                    std::vector<geo::BRep2d> near;
                     for (const auto& part : **parts) {
-                        geo::BRep2d shape = openings ? part.shape.subtracted(*openings) : part.shape;
+                        near.clear();
+                        if (!openings.empty() && !part.shape.loops.empty()) {
+                            const geo::Box2d box = part.shape.boundingBox();
+                            for (const auto& opening : openings) {
+                                if (overlap(box, opening.box)) {
+                                    near.push_back(*opening.shape);
+                                }
+                            }
+                        }
+                        geo::BRep2d shape = near.empty() ? part.shape : part.shape.subtracted(std::span<const geo::BRep2d>(near));
                         if (shape.loops.empty()) {
                             continue;
                         }
@@ -892,7 +917,7 @@ namespace kicad {
                 std::vector<Drawn> vias;
                 std::vector<Drawn> holes;
                 for (const auto& item : board.items()) {
-                    auto parts = board.copperShapes(item, name, environment);
+                    auto parts = board.copperShapes(item, name, shapesEnvironment);
                     if (!parts) {
                         return std::unexpected(parts.error());
                     }

@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <numbers>
@@ -23,12 +24,14 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "Detail/Paths.hpp"
 #include "Detail/Reader.hpp"
+#include "Detail/Shapes.hpp"
 #include "Detail/SvgGlyphs.hpp"
 #include "KiCad/Drawing.hpp"
 #include "KiCad/Geometry/BRep.hpp"
@@ -352,7 +355,7 @@ namespace kicad {
 
         /// The installed face Fontconfig picks for `name`, unless it would
         /// substitute another family.
-        std::optional<FaceLocation> findOnSystem(std::string_view name, bool bold, bool italic) {
+        std::optional<FaceLocation> matchOnSystem(std::string_view name, bool bold, bool italic) {
             static const bool initialized = FcInit() == FcTrue;
             if (!initialized) {
                 return std::nullopt;
@@ -388,6 +391,19 @@ namespace kicad {
             int index = 0;
             FcPatternGetInteger(match.get(), FC_INDEX, 0, &index);
             return FaceLocation{detail::fromUtf8(reinterpret_cast<const char*>(file)), index, {}};
+        }
+
+        /// matchOnSystem(), each name and style matched once: Fontconfig's
+        /// match costs far more than drawing most text set in it.
+        std::optional<FaceLocation> findOnSystem(std::string_view name, bool bold, bool italic) {
+            static std::mutex mutex;
+            static std::map<std::tuple<std::string, bool, bool>, std::optional<FaceLocation>> found;
+            const std::scoped_lock lock(mutex);
+            auto key = std::tuple(std::string(name), bold, italic);
+            if (const auto at = found.find(key); at != found.end()) {
+                return at->second;
+            }
+            return found.emplace(std::move(key), matchOnSystem(name, bold, italic)).first->second;
         }
 
         /// The code point that starts at byte `offset` of valid UTF-8 `text`.
@@ -1320,13 +1336,18 @@ namespace kicad {
     }
 
     Result<geo::BRep2d> Text::brep(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
-        const auto laidOut = layOutInFont(font, text, fontPaths, useSystemFonts, {Outlines::Kind::Curves, 0.0});
+        return detail::textBRep(*this, fontPaths, useSystemFonts, false);
+    }
+
+    Result<geo::BRep2d> detail::textBRep(const Text& text, const std::vector<fs::path>& fontPaths, bool useSystemFonts, bool simplify) {
+        const auto& font = text.font;
+        const auto laidOut = layOutInFont(font, text.text, fontPaths, useSystemFonts, {Outlines::Kind::Curves, 0.0});
         if (!laidOut) {
             return std::unexpected(laidOut.error());
         }
         geo::BRep2d out;
         for (std::size_t i = 0; i < laidOut->layout.lines.size(); ++i) {
-            const auto [matrix, reverse] = placeLine(*this, *laidOut, i);
+            const auto [matrix, reverse] = placeLine(text, *laidOut, i);
             for (const auto& loop : laidOut->layout.lines[i].loops) {
                 auto& placed = out.loops.emplace_back(loop);
                 for (auto& edge : placed.edges) {
@@ -1337,10 +1358,13 @@ namespace kicad {
                 }
             }
         }
-        for (auto& loop : strokedCentreLines(*this, *laidOut).loops) {
+        // Outline glyphs may overlap one another and the strokes; the strokes
+        // alone are already one union.
+        const bool outlines = !out.loops.empty();
+        for (auto& loop : strokedCentreLines(text, *laidOut).loops) {
             out.loops.push_back(std::move(loop));
         }
-        return out;
+        return simplify && outlines ? out.simplified() : out;
     }
 
 }  // namespace kicad

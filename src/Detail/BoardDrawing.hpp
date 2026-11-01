@@ -3,6 +3,8 @@
 // own format.
 #pragma once
 
+#include <charconv>
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <string>
@@ -86,9 +88,38 @@ namespace kicad::detail {
 
     /// A number for a PDF, PostScript or SVG file.
     inline std::string drawingNumber(double value) {
+        // As "%.4f" prints it.  Tens of thousandths are counted directly
+        // unless the value lies so near halfway between two that rounding
+        // its product could differ from rounding the value itself, or is too
+        // large to count; those are left to std::to_chars, which rounds as
+        // printf does but far more slowly.
+        if (value < 5e-5 && value > -5e-5) {
+            value = 0.0;
+        }
+        const double scaled = value * 1e4;
+        const double rounded = std::nearbyint(scaled);
+        if (std::abs(scaled) >= 1e15 || std::abs(std::abs(scaled - rounded) - 0.5) < 1e-6) {
+            char buffer[400];
+            const auto end = std::to_chars(buffer, buffer + sizeof buffer, value, std::chars_format::fixed, 4).ptr;
+            return std::string(buffer, end);
+        }
+        const bool negative = rounded < 0.0;
+        auto count = static_cast<unsigned long long>(negative ? -rounded : rounded);
         char buffer[32];
-        std::snprintf(buffer, sizeof buffer, "%.4f", value < 5e-5 && value > -5e-5 ? 0.0 : value);
-        return buffer;
+        char* at = buffer + sizeof buffer;
+        for (int i = 0; i < 4; ++i) {
+            *--at = static_cast<char>('0' + count % 10);
+            count /= 10;
+        }
+        *--at = '.';
+        do {
+            *--at = static_cast<char>('0' + count % 10);
+            count /= 10;
+        } while (count != 0);
+        if (negative) {
+            *--at = '-';
+        }
+        return std::string(at, buffer + sizeof buffer);
     }
 
 }  // namespace kicad::detail

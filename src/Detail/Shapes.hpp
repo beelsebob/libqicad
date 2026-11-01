@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cmath>
+#include <filesystem>
 #include <numbers>
 #include <optional>
 #include <variant>
@@ -15,6 +16,12 @@
 #include "KiCad/Indirect.hpp"
 
 namespace kicad::detail {
+
+    /// Text::brep(), simplified when `simplify` as BRep::simplified() would
+    /// leave it: only its outline glyphs are, since its stroked glyphs come
+    /// already united.
+    [[nodiscard]] Result<geo::BRep2d> textBRep(const Text& text, const std::vector<std::filesystem::path>& fontPaths, bool useSystemFonts,
+                                               bool simplify);
 
     /// The circular arc from `start` through `mid` to `end`, or nothing when
     /// the three are on a line (or coincide) and so define no circle.

@@ -278,6 +278,13 @@ namespace kicad::geo {
             if (amount > T{}) {
                 return shape.united(shape.stroked(2 * amount, tolerance), tolerance);
             }
+            // Shrunk by half its box's narrower side or more, nothing is left:
+            // every point is that near the side of its box it is nearer, so
+            // its boundary.  A stroke far wider than the shape need not cover
+            // it, so this is not left to the stroke (and is quicker).
+            if (const Box<2, T> box = shape.boundingBox(); 2 * -amount >= std::min(box.size().x(), box.size().y())) {
+                return {};
+            }
             return shape.subtracted(shape.stroked(-2 * amount, tolerance), tolerance);
         }
 
