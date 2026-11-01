@@ -258,6 +258,9 @@ if(KICAD_RW_BUILD_TESTS)
         add_test(NAME kicad_rw_tool_copper_colours COMMAND kicad_rw_tool copper --layer-colours --net-colours ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/copper_colours.pdf)
         set_tests_properties(kicad_rw_tool_copper_colours PROPERTIES PASS_REGULAR_EXPRESSION "\\(2 layer\\(s\\)\\)")
+        add_test(NAME kicad_rw_tool_copper_timing COMMAND kicad_rw_tool copper --timing --refill-zones ${board_fixture}
+                 ${CMAKE_CURRENT_BINARY_DIR}/copper_timing.pdf)
+        set_tests_properties(kicad_rw_tool_copper_timing PROPERTIES PASS_REGULAR_EXPRESSION "ms  fill zones")
         set(footprint_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_mod)
         add_test(NAME kicad_show_footprint COMMAND kicad_show ${footprint_fixture})
         set_tests_properties(kicad_show_footprint PROPERTIES PASS_REGULAR_EXPRESSION "Pad \"9\" \\(thru_hole circle\\)")

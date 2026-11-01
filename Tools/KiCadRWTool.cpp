@@ -1,9 +1,13 @@
 // kicad_rw_tool: validate or round-trip KiCad files, or plot a board's copper.
 //
-//   kicad_rw_tool validate [--lenient] FILE|DIRECTORY...
-//   kicad_rw_tool roundtrip [--lenient] INPUT OUTPUT
-//   kicad_rw_tool copper [--lenient] [--refill-zones] [--layer-colours] [--net-colours]
+//   kicad_rw_tool validate [--lenient] [--timing] FILE|DIRECTORY...
+//   kicad_rw_tool roundtrip [--lenient] [--timing] INPUT OUTPUT
+//   kicad_rw_tool copper [--lenient] [--timing] [--refill-zones] [--layer-colours] [--net-colours]
 //                        [--project FILE.kicad_pro] BOARD.kicad_pcb OUTPUT.pdf
+//
+// `--timing` reports on standard error the wall-clock time each stage took as
+// it ends (reading each file, filling zones, finding copper, drawing and
+// writing the PDF, writing each output), then the whole run's.
 //
 // FILE / INPUT / OUTPUT must end in .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_mod, .kicad_sch,
 // .kicad_sym, .kicad_dru, .kicad_wks, .kicad_jobset or .kicad_dbl, be named fp-lib-table or sym-lib-table, or be a
@@ -37,6 +41,7 @@
 // through the layer (Board::holeShape()) in dark grey over the copper.
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
@@ -80,6 +85,45 @@ namespace {
 
     namespace fs = std::filesystem;
 
+    /// Whether to report how long each stage takes (`--timing`).
+    bool reportTimings = false;
+
+    /// Times a stage from its construction until it stops, at the latest when
+    /// it is destroyed, and then reports the stage under `--timing`.
+    class StageTimer {
+    public:
+        explicit StageTimer(std::string stage) : _stage(std::move(stage)) {}
+        StageTimer(const StageTimer&) = delete;
+        StageTimer& operator=(const StageTimer&) = delete;
+        ~StageTimer() { stop(); }
+
+        /// Ends the stage, if it has not ended, and reports it.
+        void stop() {
+            if (_stopped) {
+                return;
+            }
+            _stopped = true;
+            if (reportTimings) {
+                const std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now() - _start;
+                char took[32];
+                std::snprintf(took, sizeof took, "timing: %10.1f ms  ", elapsed.count());
+                std::cerr << took << _stage << '\n';
+            }
+        }
+
+    private:
+        std::string _stage;
+        std::chrono::steady_clock::time_point _start = std::chrono::steady_clock::now();
+        bool _stopped = false;
+    };
+
+    /// `run()`'s result, the time it took reported as `stage`.
+    template <class Run>
+    decltype(auto) timed(std::string stage, Run&& run) {
+        const StageTimer timer(std::move(stage));
+        return std::forward<Run>(run)();
+    }
+
     void printError(const fs::path& file, const kicad::Error& error) {
         // File-level errors already name the file in their message.
         const std::string name = file.string();
@@ -91,9 +135,9 @@ namespace {
 
     int usage() {
         std::cerr << "usage:\n"
-                     "  kicad_rw_tool validate [--lenient] FILE|DIRECTORY...\n"
-                     "  kicad_rw_tool roundtrip [--lenient] INPUT OUTPUT\n"
-                     "  kicad_rw_tool copper [--lenient] [--refill-zones] [--layer-colours] [--net-colours]\n"
+                     "  kicad_rw_tool validate [--lenient] [--timing] FILE|DIRECTORY...\n"
+                     "  kicad_rw_tool roundtrip [--lenient] [--timing] INPUT OUTPUT\n"
+                     "  kicad_rw_tool copper [--lenient] [--timing] [--refill-zones] [--layer-colours] [--net-colours]\n"
                      "                       [--project FILE.kicad_pro] BOARD.kicad_pcb OUTPUT.pdf\n";
         return 2;
     }
@@ -108,7 +152,7 @@ namespace {
     /// Reads `input`; writes it to `output` when given.  Returns success.
     template <class Doc, class Reader, class Writer>
     bool processFile(const fs::path& input, const std::optional<fs::path>& output, const kicad::ReadOptions& options, Reader read, Writer write) {
-        auto result = read(input, options);
+        auto result = timed("read " + input.string(), [&] { return read(input, options); });
         if (!result) {
             printError(input, result.error());
             return false;
@@ -123,7 +167,7 @@ namespace {
             return true;
         }
         const kicad::WriteOptions writeOptions{.validation = options.validation};
-        if (auto written = write(*output, result->value, writeOptions); !written) {
+        if (auto written = timed("write " + output->string(), [&] { return write(*output, result->value, writeOptions); }); !written) {
             printError(*output, written.error());
             return false;
         }
@@ -134,7 +178,7 @@ namespace {
     /// Reads the library at `input`; writes its items into `output` when given.
     /// Returns success: members that could not be read (lenient mode) are failures.
     bool processLibrary(const fs::path& input, const std::optional<fs::path>& output, const kicad::ReadOptions& options) {
-        auto result = kicad::FootprintLibrary::read(input, options);
+        auto result = timed("read " + input.string(), [&] { return kicad::FootprintLibrary::read(input, options); });
         if (!result) {
             printError(input, result.error());
             return false;
@@ -155,6 +199,7 @@ namespace {
             }
             return ok;
         }
+        StageTimer writing("write " + output->string());
         std::error_code ec;
         if (!fs::is_directory(*output, ec)) {
             if (auto created = kicad::FootprintLibrary::create(*output); !created) {
@@ -169,6 +214,7 @@ namespace {
                 ok = false;
             }
         }
+        writing.stop();
         if (ok) {
             std::cout << input.string() << " -> " << output->string() << '\n';
         }
@@ -179,7 +225,7 @@ namespace {
     /// given.  Returns success: members that could not be read (lenient mode) are
     /// failures.
     bool processSymbolDirectory(const fs::path& input, const std::optional<fs::path>& output, const kicad::ReadOptions& options) {
-        auto result = kicad::SymbolLibraryDirectory::read(input, options);
+        auto result = timed("read " + input.string(), [&] { return kicad::SymbolLibraryDirectory::read(input, options); });
         if (!result) {
             printError(input, result.error());
             return false;
@@ -201,6 +247,7 @@ namespace {
             }
             return ok;
         }
+        StageTimer writing("write " + output->string());
         std::error_code ec;
         if (!fs::is_directory(*output, ec)) {
             if (auto created = kicad::SymbolLibraryDirectory::create(*output); !created) {
@@ -213,6 +260,7 @@ namespace {
             printError(*output, written.error());
             return false;
         }
+        writing.stop();
         if (ok) {
             std::cout << input.string() << " -> " << output->string() << '\n';
         }
@@ -234,7 +282,7 @@ namespace {
 
     /// Reads the design block at `input`; writes it as `output` when given.
     bool processDesignBlock(const fs::path& input, const std::optional<fs::path>& output, const kicad::ReadOptions& options) {
-        auto result = kicad::DesignBlock::read(input, options);
+        auto result = timed("read " + input.string(), [&] { return kicad::DesignBlock::read(input, options); });
         if (!result) {
             printError(input, result.error());
             return false;
@@ -254,7 +302,9 @@ namespace {
         const std::string name = directoryName(*output).stem().string();
         const fs::path library = output->has_filename() ? output->parent_path() : output->parent_path().parent_path();
         const kicad::WriteOptions writeOptions{.validation = options.validation};
-        if (auto written = kicad::DesignBlock(result->value.block).writeToLibrary(library.empty() ? fs::path(".") : library, name, writeOptions); !written) {
+        if (auto written = timed("write " + output->string(),
+                                 [&] { return kicad::DesignBlock(result->value.block).writeToLibrary(library.empty() ? fs::path(".") : library, name, writeOptions); });
+            !written) {
             printError(*output, written.error());
             return false;
         }
@@ -266,7 +316,7 @@ namespace {
     /// when given.  Returns success: blocks that could not be read, or only in
     /// part (lenient mode), are failures and are not written.
     bool processDesignBlockLibrary(const fs::path& input, const std::optional<fs::path>& output, const kicad::ReadOptions& options) {
-        auto result = kicad::DesignBlockLibrary::read(input, options);
+        auto result = timed("read " + input.string(), [&] { return kicad::DesignBlockLibrary::read(input, options); });
         if (!result) {
             printError(input, result.error());
             return false;
@@ -293,6 +343,7 @@ namespace {
             }
             return ok;
         }
+        StageTimer writing("write " + output->string());
         std::error_code ec;
         if (!fs::is_directory(*output, ec)) {
             if (auto created = kicad::DesignBlockLibrary::create(*output); !created) {
@@ -310,6 +361,7 @@ namespace {
                 ok = false;
             }
         }
+        writing.stop();
         if (ok) {
             std::cout << input.string() << " -> " << output->string() << '\n';
         }
@@ -623,6 +675,7 @@ namespace {
             std::vector<kicad::board::ZoneFillResult> results;
             std::optional<kicad::Error> failure;
         };
+        StageTimer filling("fill zones");
         auto collected = std::make_shared<Collected>();
         board.refillZones(environment, rules, [collected](kicad::Result<kicad::board::ZoneFillResult> result) {
             const std::lock_guard lock(collected->mutex);
@@ -643,6 +696,8 @@ namespace {
             }
             results = std::move(collected->results);
         }
+        filling.stop();
+        StageTimer applying("apply zone fills");
         std::size_t kept = 0;
         for (const auto& result : results) {
             if (auto applied = board.applyZoneFill(result); !applied) {
@@ -651,6 +706,7 @@ namespace {
             }
             kept += result.regenerated ? 0 : 1;
         }
+        applying.stop();
         std::cout << input.string() << ": refilled " << results.size() - kept << " zone(s)";
         if (kept > 0) {
             std::cout << ", kept the cached fill of " << kept << " hatched or thieving zone(s)";
@@ -664,7 +720,7 @@ namespace {
     /// Returns success.
     bool plotCopper(const fs::path& input, const fs::path& output, const kicad::ReadOptions& options, bool refill,
                     const CopperColours& colours) {
-        auto result = kicad::Board::read(input, options);
+        auto result = timed("read " + input.string(), [&] { return kicad::Board::read(input, options); });
         if (!result) {
             printError(input, result.error());
             return false;
@@ -677,7 +733,7 @@ namespace {
         std::optional<kicad::Project> project;
         const fs::path projectPath = colours.project.value_or(fs::path(input).replace_extension(".kicad_pro"));
         if (colours.project || colours.nets || fs::exists(projectPath)) {
-            auto read = kicad::Project::read(projectPath, options);
+            auto read = timed("read " + projectPath.string(), [&] { return kicad::Project::read(projectPath, options); });
             if (!read) {
                 printError(projectPath, read.error());
                 return false;
@@ -688,7 +744,7 @@ namespace {
         // The custom rules beside the board, if there are any.
         std::optional<kicad::CustomRules> rules;
         if (const fs::path rulesPath = fs::path(input).replace_extension(".kicad_dru"); fs::exists(rulesPath)) {
-            auto read = kicad::CustomRules::read(rulesPath, options);
+            auto read = timed("read " + rulesPath.string(), [&] { return kicad::CustomRules::read(rulesPath, options); });
             if (!read) {
                 printError(rulesPath, read.error());
                 return false;
@@ -714,6 +770,7 @@ namespace {
             std::size_t parts = 0;
             std::vector<kicad::geo::BRep2d> holes;
         };
+        StageTimer finding("find copper");
         std::vector<Layer> layers;
         bool ok = true;
         std::optional<kicad::geo::Box2d> extent;
@@ -754,6 +811,7 @@ namespace {
                 }
             }
         }
+        finding.stop();
         if (layers.empty()) {
             std::cerr << input.string() << ": the board has no copper layers\n";
             return false;
@@ -769,6 +827,7 @@ namespace {
         const double scale = std::min((width - 2 * margin) / spanX, (height - 2 * margin - 18.0) / spanY);
         const kicad::Vector2d origin(box.min().x() - (width / scale - spanX) / 2.0, box.min().y() - (height / scale - spanY) / 2.0 + 9.0 / scale);
 
+        StageTimer drawing("draw pages");
         std::vector<std::pair<std::string, std::string>> pages;
         for (const auto& layer : layers) {
             PagePath path{scale, origin, height, {}};
@@ -790,7 +849,8 @@ namespace {
             std::snprintf(ruler, sizeof ruler, " (%zu parts, 1 mm = %.2f pt)", layer.parts, scale);
             pages.emplace_back(layer.name + ruler, std::move(path.out));
         }
-        if (!writePdf(output, pages, width, height)) {
+        drawing.stop();
+        if (!timed("write " + output.string(), [&] { return writePdf(output, pages, width, height); })) {
             std::cerr << output.string() << ": could not be written\n";
             return false;
         }
@@ -801,6 +861,8 @@ namespace {
 }  // namespace
 
 int main(int argc, char* argv[]) {
+    // Reported, under `--timing`, as main returns.
+    const StageTimer total("total");
     // argv is the one place a C pointer array is unavoidable; view it safely.
     const std::span<char*> rawArgs(argv, static_cast<std::size_t>(argc));
     std::vector<std::string_view> args(rawArgs.begin() + 1, rawArgs.end());
@@ -811,8 +873,12 @@ int main(int argc, char* argv[]) {
     args.erase(args.begin());
 
     kicad::ReadOptions options;
-    if (!args.empty() && args.front() == "--lenient") {
-        options.validation = kicad::Validation::Lenient;
+    while (!args.empty() && (args.front() == "--lenient" || args.front() == "--timing")) {
+        if (args.front() == "--lenient") {
+            options.validation = kicad::Validation::Lenient;
+        } else {
+            reportTimings = true;
+        }
         args.erase(args.begin());
     }
 
