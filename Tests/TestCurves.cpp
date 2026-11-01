@@ -1289,6 +1289,106 @@ TEST_CASE("geometry: shapes meeting at shallow angles combine into closed loops"
     }
 }
 
+TEST_CASE("geometry: combined loops close between arcs further apart than the tolerance") {
+    const auto arc = [](double x, double y, double r, double start, double sweep) {
+        return BRep2d::Edge{Arc2d{{x, y}, r, Angled::radians(start), Angled::radians(sweep)}};
+    };
+    // A fill's edge, as a combination can leave it: an arc running into a
+    // piece of another 0.46 nm long, then a track's side.
+    const double h = 0.049;
+    const BRep2d::Edge bend = arc(198.57074270573017, 64.23387410853017, 1.3088031085326124, -0.7854006676514415, -0.7853935289083483);
+    const BRep2d::Edge sliver = arc(198.570745, 63.156871, 0.2318, -1.5707943574589416, -1.9693359549766143e-06);
+    const BRep2d::Edge side = kicad::geo::Line2d{{198.570745, 62.925071}, {179.7116, 62.925071}};
+
+    // Uniting the bend's stroke with the sliver's drops a piece of the
+    // sliver's shorter than the tolerance, leaving two arcs 0.6 nm apart,
+    // further than it: a line joins them, so the loop is closed to within
+    // the tolerance the next combination takes.
+    const double tolerance = 1.86e-7;
+    const BRep2d joined = BRep2d::stroke(bend, 2 * h).united(BRep2d::stroke(sliver, 2 * h), tolerance);
+    REQUIRE(joined.loops.size() == 1);
+    CHECK(joined.closed(tolerance));
+
+    // So the stroke of the run is one closed loop (it was left open by the
+    // 18.9 mm of the track's side), covering the bend's annular sector, the
+    // side's band and their two half-disc caps; the joints barely turn.
+    BRep2d run;
+    run.loops.push_back(BRep2d::Loop{{bend, sliver, side}});
+    const BRep2d stroke = run.stroked(2 * h);
+    REQUIRE(stroke.loops.size() == 1);
+    CHECK(stroke.closed(1e-6));
+    const double expected = 0.7853935289083483 * 1.3088031085326124 * 2 * h + (198.570745 - 179.7116) * 2 * h + pi * h * h;
+    CHECK(std::abs(stroke.signedArea() - expected) < 1e-5);
+}
+
+TEST_CASE("geometry: strokes leave out edges within the reach of uniting them") {
+    const double h = 0.049;
+    // The 0.46 nm piece of an arc above, running into a track's side: the
+    // side's cap covers it, so the stroke is the side's band alone, with no
+    // nanometre pieces of the sliver's own stroke.
+    const BRep2d::Edge sliver = Arc2d{{198.570745, 63.156871}, 0.2318, Angled::radians(-1.5707943574589416), Angled::radians(-1.9693359549766143e-06)};
+    BRep2d run;
+    run.loops.push_back(BRep2d::Loop{{sliver, kicad::geo::Line2d{{198.570745, 62.925071}, {179.7116, 62.925071}}}});
+    const BRep2d stroke = run.stroked(2 * h);
+    REQUIRE(stroke.loops.size() == 1);
+    CHECK(stroke.closed(1e-6));
+    CHECK(stroke.loops[0].edges.size() == 4);
+    for (const auto& edge : stroke.loops[0].edges) {
+        const Box2d box = std::visit([](const auto& e) { return Box2d{e.boundingBox()}; }, edge);
+        CHECK((box.max() - box.min()).magnitude() > 1e-3);
+    }
+    CHECK(std::abs(stroke.signedArea() - ((198.570745 - 179.7116) * 2 * h + pi * h * h)) < 1e-9);
+
+    // A loop with nothing longer is still stroked: its band, barely more
+    // than a disc.
+    BRep2d dot;
+    dot.loops.push_back(BRep2d::Loop{{sliver}});
+    const BRep2d disc = dot.stroked(2 * h);
+    CHECK(disc.closed(1e-6));
+    CHECK(std::abs(disc.signedArea() - (1.9693359549766143e-06 * 0.2318 * 2 * h + pi * h * h)) < 1e-10);
+
+    // A run of lines stops either side of a tiny one, and its caps there
+    // overlap: one band with round ends.
+    BRep2d lines;
+    lines.loops.push_back(BRep2d::Loop{{kicad::geo::Line2d{{100, 50}, {110, 50}}, kicad::geo::Line2d{{110, 50}, {110 + 3e-7, 50}},
+                                        kicad::geo::Line2d{{110 + 3e-7, 50}, {120, 50}}}});
+    const BRep2d band = lines.stroked(2 * h);
+    REQUIRE(band.loops.size() == 1);
+    CHECK(band.closed(1e-6));
+    CHECK(std::abs(band.signedArea() - (20 * 2 * h + pi * h * h)) < 1e-9);
+}
+
+TEST_CASE("geometry: square shrinks leave corners barely turning round") {
+    const auto arc = [](double x, double y, double r, double start, double sweep) {
+        return BRep2d::Edge{Arc2d{{x, y}, r, Angled::radians(start), Angled::radians(sweep)}};
+    };
+    const auto line = [](double x0, double y0, double x1, double y1) { return BRep2d::Edge{kicad::geo::Line2d{{x0, y0}, {x1, y1}}}; };
+    // A fill's edges where fillets meet track sides a few millionths of a
+    // radian off tangent (one by way of a 0.29 nm piece of a pad's arc),
+    // the rest of it cut short by chords.  Their square cuts would be
+    // needles 0.35 nm across, which took away left the loop open.
+    BRep2d shape;
+    shape.loops.push_back(BRep2d::Loop{{line(103.63885688181064, 56.648310742249748, 103.62074532963392, 56.644767492386464),
+                                        line(103.62074532963392, 56.644767492386464, 110.32159811259035, 43.561705721997058),
+                                        arc(110.77090099999999, 43.586744000000003, 0.44999999999999996, 3.1972620208750246, 4.1558278519283505),
+                                        line(110.98699457386621, 43.981463605965715, 110.998, 43.981558999999997),
+                                        arc(110.998, 44.231558999999997, 0.25, -1.5707963267948966, 1.1745201504709257e-06),
+                                        line(110.99800029363004, 43.981559000000168, 130.30199999999999, 43.981558999999649),
+                                        arc(130.30199904848334, 43.519749976102538, 0.46180902389809197, 1.570794266383331, -0.78539292982459197),
+                                        line(130.62854630470278, 43.846299304702775, 134.09166999999999, 43.407253999997899),
+                                        arc(134.09167322013539, 44.326755931026355, 0.91950193103409461, -1.5707998288380014, 0.78540678663030106),
+                                        line(134.74186260060134, 43.676573210012684, 103.63885688181064, 56.648310742249748)}});
+    for (const double distance : {0.1, 0.2}) {
+        const BRep2d square = shape.expanded(-distance, BRep2d::Join::square);
+        const BRep2d round = shape.expanded(-distance);
+        REQUIRE(square.loops.size() == 1);
+        CHECK(square.closed(1e-6));
+        // The real corners' cuts take in a little more than their arcs.
+        CHECK(square.signedArea() < round.signedArea());
+        CHECK(square.signedArea() > round.signedArea() - 0.02);
+    }
+}
+
 TEST_CASE("geometry: shapes meet by area, along an edge or at a point, with no gap") {
     const BRep2d square = Box2d{{0, 0}, {2, 2}}.brep();
     CHECK(square.meets(Box2d{{1, 1}, {3, 3}}.brep()));                   // sharing area

@@ -296,7 +296,10 @@ namespace kicad::geo {
         /// As expanded(amount, tolerance), with the corners where the offset
         /// edges part joined by `join`.  A square join is cut at each corner
         /// from the edges' directions there, offset edges that are curved
-        /// taken as their tangents at the corner.
+        /// taken as their tangents at the corner.  A corner whose cut would
+        /// span no more than four times the tolerance is left round, the
+        /// cut standing beyond the arc there by no more than that span
+        /// times an eighth of the turn.
         [[nodiscard]] BRep expanded(T amount, Join join, T tolerance = T{}) const {
             BRep out = expanded(amount, tolerance);
             if (join == Join::round || amount == T{}) {
@@ -305,6 +308,10 @@ namespace kicad::geo {
             const bool grow = amount > T{};
             const T distance = std::abs(amount);
             const bool upright = signedArea() >= T{};
+            // The narrowest cut kept: a piece no wider is a needle whose
+            // sides uniting it, or taking it away, joins as one (see
+            // combined()), leaving the loops round it open.
+            const T narrowest = 4 * (tolerance > T{} ? tolerance : defaultTolerance());
             std::vector<BRep> corners;
             for (const auto& given : loops) {
                 const Loop loop = upright ? given : given.reversed();
@@ -324,6 +331,9 @@ namespace kicad::geo {
                     const T side = grow ? T{-1} : T{1};
                     const Vector<2, T> first = leftOf(along) * side;
                     const Vector<2, T> second = leftOf(onward) * side;
+                    if (static_cast<T>((second - first).magnitude()) * distance <= narrowest) {
+                        continue;
+                    }
                     Vector<2, T> bisector = first + second;
                     bisector = bisector.magnitude() > std::sqrt(std::numeric_limits<T>::epsilon()) ? unit(bisector) : (grow ? onward * T{-1} : along);
                     const Vector<2, T> tip = vertex + bisector * distance;
@@ -527,6 +537,10 @@ namespace kicad::geo {
         /// of that width draws along every loop, with rounded corners.  A
         /// Bézier's sides may be followed by fewer Béziers than stroke()
         /// gives it, each within `thickness / 32768` of the true offset.
+        /// An edge that stays within four times the tolerance of its start,
+        /// in a loop with one that doesn't, is left out: the strokes either
+        /// side of it end in round caps covering it to within that, where a
+        /// stroke so small could come apart from them as they are united.
         /// Points closer than `tolerance` count as the same, as united()
         /// takes it.
         [[nodiscard]] BRep stroked(T thickness, T tolerance = T{}) const {
@@ -534,6 +548,14 @@ namespace kicad::geo {
             if (!(h > T{})) {
                 return {};
             }
+            // How far apart the ends of pieces may be that uniting the
+            // strokes still joins (see combined()), and whether an edge
+            // stays that close to its start.
+            const T reach = 4 * (tolerance > T{} ? tolerance : defaultTolerance());
+            const auto tiny = [&](const Edge& edge) {
+                const Box<2, T> box = std::visit([](const auto& e) { return Box<2, T>{e.boundingBox()}; }, edge);
+                return (box.max() - box.min()).magnitude() <= reach;
+            };
             // Lines and Béziers joined end to end are outlined in one piece:
             // along the right of the run, round its end, back along its left
             // and round its start, joined at each joint by an arc about it
@@ -742,7 +764,15 @@ namespace kicad::geo {
                         run.clear();
                     }
                 };
+                const bool skipTiny = !std::ranges::all_of(loop.edges, tiny);
                 for (const auto& given : loop.edges) {
+                    // The run stops either side of a tiny edge left out, so
+                    // its strokes end in caps there.
+                    if (skipTiny && tiny(given)) {
+                        wholeLoop = false;
+                        finish(false);
+                        continue;
+                    }
                     const Edge edge = straight(given);
                     if (!chained(edge)) {
                         wholeLoop = false;
@@ -3026,6 +3056,24 @@ namespace kicad::geo {
                         curveBefore->end = startPoint(loop.edges[i]);
                     }
                 }
+                // Between two arcs, neither of which can move, a gap wider
+                // than `tolerance` (the walk crosses up to `reachable`) is
+                // bridged by a line, so that the next combination, taking
+                // points no further apart than its tolerance as the same,
+                // still finds the loop closed.
+                std::vector<Edge> bridged;
+                bridged.reserve(loop.edges.size());
+                for (std::size_t i = 0; i < loop.edges.size(); ++i) {
+                    if (i > 0 || closed) {
+                        const Vector<2, T> end = endPoint(loop.edges[(i + loop.edges.size() - 1) % loop.edges.size()]);
+                        const Vector<2, T> start = startPoint(loop.edges[i]);
+                        if ((start - end).magnitude() > tolerance) {
+                            bridged.emplace_back(Line<2, T>{end, start});
+                        }
+                    }
+                    bridged.push_back(std::move(loop.edges[i]));
+                }
+                loop.edges = std::move(bridged);
                 out.loops.push_back(std::move(loop));
             }
             return out;
