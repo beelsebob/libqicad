@@ -526,6 +526,39 @@ namespace kicad::detail::pcb {
                                              {"custom", board::PadShape::Custom}});
         }
 
+        void pointMember(Ctx& c, Members& m, std::string name, std::optional<Point2d>& out);
+
+        /// `(gr_vector (start X1 Y1) (end X2 Y2))`: a thermal spoke's centre line.
+        /// Graphic decoration on it, repeated or not, changes nothing, so is
+        /// read and dropped.
+        std::optional<board::PadThermalVector> padThermalVector(Ctx& c, const List& l, const std::string& path) {
+            if (c.version < board::versions::padThermalVectors) {
+                c.pc.report(ErrorCode::InvalidValue, where(path, l.position),
+                            "gr_vector begins at format " + std::to_string(board::versions::padThermalVectors) + "; this content is of format " +
+                                std::to_string(c.version));
+                return std::nullopt;
+            }
+            board::PadThermalVector v;
+            Members m(c, l, path);
+            std::optional<Point2d> start;
+            std::optional<Point2d> end;
+            pointMember(c, m, "start", start);
+            pointMember(c, m, "end", end);
+            for (const char* decoration : {"width", "stroke", "layer", "layers", "locked", "uuid", "tstamp", "fill", "net"}) {
+                m.on(decoration, [](const List&, const std::string&) { return true; }, /*repeatable=*/true);
+            }
+            m.onAtom("locked", [] {});
+            m.run(0, v.extra);
+            m.require("start");
+            m.require("end");
+            if (!m.valid()) {
+                return std::nullopt;
+            }
+            v.start = *start;
+            v.end = *end;
+            return v;
+        }
+
         /// `(primitives (gr_SHAPE ...) ...)`: the graphics of a custom pad.
         std::optional<std::vector<board::PadPrimitive>> padPrimitives(Ctx& c, const List& l, const std::string& path) {
             std::vector<board::PadPrimitive> out;
@@ -533,6 +566,11 @@ namespace kicad::detail::pcb {
             for (const auto& n : l.args) {
                 if (c.pc.failed()) {
                     return std::nullopt;
+                }
+                if (n.isList() && n.list().head == "gr_vector") {
+                    const std::string at = path + "/gr_vector[" + std::to_string(index++) + "]";
+                    bindItem<board::PadPrimitive, board::PadThermalVector>(c, out, n, [&] { return padThermalVector(c, n.list(), at); });
+                    continue;
                 }
                 const auto shape = n.isList() ? graphicShape(n.list().head, "gr_") : std::nullopt;
                 if (!shape) {

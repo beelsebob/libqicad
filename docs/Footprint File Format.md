@@ -366,11 +366,31 @@ copper-layer record has its own options/anchor. Complex padstacks and custom-pad
 `primitives` are extensible; preserve any member not implemented by the reader
 rather than flattening it to a simple pad.
 
-`clearance outline` makes a zone use the grown effective copper outline for a
-clearance or thermal-gap knockout. `clearance convexhull` instead takes the
-convex hull after growing that outline by the applicable gap. It therefore
-affects both other-net zone clearance and a same-net thermal relief, not merely
-DRC presentation.
+`clearance outline` makes an ordinary zone-clearance knockout use the grown
+effective copper outline. `clearance convexhull` instead takes the convex hull
+after growing that outline by the applicable gap. Template-vector thermals
+have their own outline-based construction; their envelope is never replaced
+by this convex hull.
+
+A custom pad may put proxy thermal-template vectors in `primitives`:
+`(gr_vector (start X1 Y1) (end X2 Y2))`. This form first appears in version
+`20230913`. The canonical vector has only those two point children. It is not
+pad copper or a graphic; it selects a thermal-spoke centre line on that
+effective padstack layer. Its endpoints use the normal pad-local primitive
+frame, including pad rotation, layer offset, and any footprint-scale rebake.
+
+If an effective layer supplies one or more vectors, it uses template thermals
+and does not generate the standard four spokes. If it supplies none, it uses
+the standard four spokes. Padstack read-through determines the effective
+primitive list; an explicitly empty layer list does not merge with another
+list. The inner endpoint is `start` when it is inside the actual effective
+copper polygon, otherwise `end` when that is inside; a vector with neither
+endpoint inside is ignored. A usable vector is trimmed to that actual outline
+grown by the resolved thermal gap, then made into a square-ended bridge at the
+resolved bridge width. The vector ignores `thermal_bridge_angle`, and any
+graphic-style width or stroke decoration has no effect and is omitted by
+canonical output. See [PCB File Format — Zones and fills](PCB%20File%20Format.md#zones-and-fills)
+for the complete endpoint, clipping, and landing rules.
 
 The layouts omitted from the compact pad table are:
 

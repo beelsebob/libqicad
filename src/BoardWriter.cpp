@@ -203,6 +203,12 @@ namespace kicad::detail::pcb {
                 for (const auto& item : items) {
                     if (const auto* g = kicad::getIf<board::ShapeItem>(&item)) {
                         l.add(graphic(*g, "gr_", /*primitive=*/true));
+                    } else if (const auto* v = kicad::getIf<board::PadThermalVector>(&item)) {
+                        List vector("gr_vector");
+                        vector.add(pointForm("start", v->start));
+                        vector.add(pointForm("end", v->end));
+                        extra(vector, v->extra);
+                        l.add(std::move(vector));
                     } else {
                         l.add(nodeOf(item));
                     }

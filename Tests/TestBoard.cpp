@@ -342,7 +342,8 @@ TEST_CASE("board: custom pad primitives and padstacks") {
         "    (primitives\n"
         "      (gr_poly (pts (xy 0 0) (xy 1 0) (xy 1 1)) (width 0.1) (fill yes))\n"
         "      (gr_circle (end 0.5 0) (center 0 0) (stroke (width 0.2) (type solid)))\n"
-        "      (gr_bbox (start 0 0) (end 1 1)))\n"
+        "      (gr_bbox (start 0 0) (end 1 1))\n"
+        "      (gr_vector locked (start 0 0) (end 2 0) (width 0.3) (width 0.4) (layer \"F.Cu\") (uuid \"00000000-0000-0000-0000-000000000001\")))\n"
         "    (padstack (mode front_inner_back)\n"
         "      (layer \"Inner\" (shape roundrect) (size 0.8 0.8) (offset 0.1 0) (roundrect_rratio 0.25) (chamfer top_left) (zone_connect 2)\n"
         "        (thermal_bridge_width 0.3) (future 1))\n"
@@ -351,13 +352,16 @@ TEST_CASE("board: custom pad primitives and padstacks") {
     REQUIRE_OK(b);
     const auto footprint = all_of<kicad::board::FootprintInstanceItem>(b->items()).at(0);
     const auto pad = all_of<kicad::board::PadItem>(footprint.footprint.items).at(0);
-    REQUIRE(!pad.primitives.empty() && pad.primitives.size() == 3U);
+    REQUIRE(!pad.primitives.empty() && pad.primitives.size() == 4U);
     const auto& polygon = kicad::get<kicad::board::ShapeItem>((pad.primitives)[0]);
     CHECK(kicad::holdsAlternative<kicad::geo::BRep2d>(polygon.shape));
     CHECK_EQ(*polygon.stroke->width, 0.1);  // the direct width
     CHECK(!polygon.stroke->type);
     CHECK(kicad::get<kicad::board::ShapeItem>((pad.primitives)[1]).stroke->type == kicad::StrokeType::Solid);
     CHECK_EQ(kicad::get<kicad::Unrecognized>((pad.primitives)[2]).name(), std::string("gr_bbox"));
+    const auto& vector = kicad::get<kicad::board::PadThermalVector>((pad.primitives)[3]);
+    CHECK((vector.start == kicad::Point2d{0, 0} && vector.end == kicad::Point2d{2, 0}));
+    CHECK(vector.extra.empty());  // its decoration changes nothing, so is dropped
     REQUIRE(pad.padstack && pad.padstack->layers.size() == 2U);
     CHECK(pad.padstack->mode == kicad::board::PadstackMode::FrontInnerBack);
     const auto& inner = pad.padstack->layers[0];
@@ -376,10 +380,14 @@ TEST_CASE("board: custom pad primitives and padstacks") {
     const std::string flat = test::flat(*out);
     CHECK(flat.find("(gr_poly (pts (xy 0 0) (xy 1 0) (xy 1 1)) (width 0.1) (fill yes))") != std::string::npos);
     CHECK(flat.find("(gr_circle (center 0 0) (end 0.5 0) (stroke (width 0.2) (type solid)))") != std::string::npos);
+    CHECK(flat.find("(gr_vector (start 0 0) (end 2 0))") != std::string::npos);
     CHECK(flat.find("(padstack (mode front_inner_back) (layer \"Inner\" (shape roundrect) (size 0.8 0.8) (offset 0.1 0)") != std::string::npos);
     const auto again = kicad::Board::parse(*out);
     REQUIRE_OK(again);
     CHECK((all_of<kicad::board::PadItem>(all_of<kicad::board::FootprintInstanceItem>(again->items()).at(0).footprint.items).at(0) == pad));
+
+    // A thermal vector is refused before the format that brought it.
+    CHECK(!kicad::Board::parse(board("(footprint \"L:F\" (pad \"1\" smd custom (size 1 1) (primitives (gr_vector (start 0 0) (end 1 0)))))", "20230912")));
 
     // The simulation type is typed (and refused by the written format).
     const auto sim = kicad::Board::parse(board("(footprint \"L:F\" (pad \"1\" smd rect (sim_electrical_type sink)))", "20261018"));

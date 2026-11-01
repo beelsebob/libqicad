@@ -839,6 +839,13 @@ namespace kicad {
             double gap = 0.0;
             double width = 0.0;
             geo::Angled angle;
+            /// A custom pad's spoke centre lines, its `gr_vector`s, in the
+            /// pad's frame.
+            std::vector<board::PadThermalVector> vectors;
+            /// Whether the pad's spokes follow `vectors` rather than the
+            /// standard four: so whenever its layer lists any `gr_vector`,
+            /// even one that cannot be used.
+            bool templated = false;
         };
 
         /// A zone's new fill, and whether it was made: a zone not made ready
@@ -1354,7 +1361,16 @@ namespace kicad {
                                             const std::string& layer) const {
                 const auto* own = padstackLayer(pad, layer);
                 Thermal out;
-                out.frame = detail::footprintFrame(footprint) * pad.position().matrix();
+                // The pad's frame unscaled, so its gap and widths are the
+                // board's lengths; a scaled footprint scales only where its
+                // vectors lie.
+                geo::SimilarityTransform placement = footprint.transform();
+                for (double* factor : {&placement.scale.x(), &placement.scale.y()}) {
+                    if (!std::isfinite(*factor) || !(*factor > 0.0)) {
+                        *factor = 1.0;
+                    }
+                }
+                out.frame = geo::RigidTransform(geo::transformPoint(placement.matrix(), pad.position().position), placement.angle + pad.position().angle).matrix();
                 out.land = upright(detail::placedShape(land, out.frame.inverse().value_or(Matrix3x3d::identity())));
                 if (own && own->thermalGap) {
                     out.gap = *own->thermalGap;
@@ -1379,6 +1395,21 @@ namespace kicad {
                     out.angle = *pad.thermalBridgeAngle;
                 } else {
                     out.angle = geo::Angled::degrees(circular ? 45.0 : 90.0);
+                }
+                if (shape == board::PadShape::Custom) {
+                    const detail::PadOutline outline = own ? detail::layerOutline(*own, detail::padOutline(pad)) : detail::padOutline(pad);
+                    const Vector2d factors = detail::padScaleFactors(outline.shape, placement.scale, pad.position().angle);
+                    const auto scaled = [&](const Point2d& p) {
+                        const Point2d moved = p + Vector2d{outline.offset};
+                        return Point2d{moved.x() * factors.x(), moved.y() * factors.y()};
+                    };
+                    for (const auto& primitive : *outline.primitives) {
+                        // A gr_vector read only leniently, kept verbatim, is no vector.
+                        if (const auto* vector = kicad::getIf<board::PadThermalVector>(&primitive)) {
+                            out.vectors.push_back({scaled(vector->start), scaled(vector->end), {}});
+                            out.templated = true;
+                        }
+                    }
                 }
                 return out;
             }
@@ -1422,8 +1453,36 @@ namespace kicad {
                 Point2d end;
             };
 
-            /// The spokes of `thermal` on the board, `minThickness` the zone's.
-            [[nodiscard]] static std::vector<Spoke> spokes(const Thermal& thermal, double minThickness) {
+            /// How far the line from `from` along the unit `direction` runs
+            /// before it first crosses an edge of `shape`, whose edges are
+            /// all lines: none when it does not within `length`.
+            [[nodiscard]] static std::optional<double> exit(const BRep2d& shape, const Point2d& from, const Vector2d& direction, double length) {
+                std::optional<double> out;
+                for (const auto& loop : shape.loops) {
+                    for (const auto& edge : loop.edges) {
+                        const auto* line = kicad::getIf<geo::Line2d>(&edge);
+                        if (!line) {
+                            continue;
+                        }
+                        const Vector2d span = line->end - line->start;
+                        const double across = direction.x() * span.y() - direction.y() * span.x();
+                        if (std::abs(across) < 1e-15) {
+                            continue;
+                        }
+                        const Vector2d gap = line->start - from;
+                        const double t = (gap.x() * span.y() - gap.y() * span.x()) / across;
+                        const double u = (gap.x() * direction.y() - gap.y() * direction.x()) / across;
+                        if (t > 0.0 && t <= length && u >= 0.0 && u <= 1.0 && (!out || t < *out)) {
+                            out = t;
+                        }
+                    }
+                }
+                return out;
+            }
+
+            /// The spokes of `thermal` on the board, `minThickness` the
+            /// zone's, `maxError` how far its curves may stray.
+            [[nodiscard]] static std::vector<Spoke> spokes(const Thermal& thermal, double minThickness, double maxError) {
                 std::vector<Spoke> out;
                 if (!(thermal.width > 0.0) || thermal.land.loops.empty()) {
                     return out;
@@ -1431,6 +1490,62 @@ namespace kicad {
                 const geo::Box2d box = thermal.land.boundingBox();
                 const Point2d middle = (box.min() + box.max()) * 0.5;
                 const Vector2d reach = box.size() * 0.5 + Vector2d{1.0, 1.0} * (thermal.gap + minThickness / 2.0);
+                if (thermal.templated) {
+                    // A custom pad's template.  Each line keeps its end in the
+                    // land (`start` when both are) and is cut where it first
+                    // leaves the raw land grown by the gap and twice the
+                    // board's error, `maxError`, its curves flattened within
+                    // that error; a line too short to get there, with neither
+                    // end in the land, or of no length, makes no spoke.  Each
+                    // long side of the bar, first lengthened half the width
+                    // at both ends, is cut alone where it first leaves that
+                    // outline (no spoke when either never does), so the bar's
+                    // end may slant; its inner end stays square.  Both its tips
+                    // and the centre line's cut go on by `minThickness`, the
+                    // last to the point tested for landing.
+                    const BRep2d envelope = thermal.land.expanded(thermal.gap + 2.0 * maxError).flattened(maxError);
+                    std::vector<Point2d> points;
+                    // Each end is tested where it lies on the nanometre grid.
+                    const auto onGrid = [](const Point2d& p) { return Point2d{std::round(p.x() * 1e6) / 1e6, std::round(p.y() * 1e6) / 1e6}; };
+                    for (const auto& vector : thermal.vectors) {
+                        points.push_back(onGrid(vector.start));
+                        points.push_back(onGrid(vector.end));
+                    }
+                    const std::vector<int> windings = thermal.land.windingsAt(points);
+                    for (std::size_t k = 0; k < thermal.vectors.size(); ++k) {
+                        const bool startIn = windings[2 * k] != 0;
+                        if (!startIn && windings[2 * k + 1] == 0) {
+                            continue;
+                        }
+                        const Point2d from = startIn ? points[2 * k] : points[2 * k + 1];
+                        const Vector2d along = startIn ? points[2 * k + 1] - points[2 * k] : points[2 * k] - points[2 * k + 1];
+                        const double reach = along.magnitude();
+                        if (!(reach > 0.0)) {
+                            continue;
+                        }
+                        const Vector2d direction = along.normalised();
+                        const std::optional<double> centre = exit(envelope, from, direction, reach);
+                        if (!centre) {
+                            continue;
+                        }
+                        const Vector2d side = Vector2d{-direction.y(), direction.x()} * (thermal.width / 2.0);
+                        const Point2d back = from - direction * (thermal.width / 2.0);
+                        const std::optional<double> right = exit(envelope, back - side, direction, reach + thermal.width);
+                        const std::optional<double> left = exit(envelope, back + side, direction, reach + thermal.width);
+                        if (!right || !left) {
+                            continue;
+                        }
+                        const Point2d corners[] = {back - side, back - side + direction * (*right + minThickness),
+                                                   back + side + direction * (*left + minThickness), back + side};
+                        BRep2d::Loop loop;
+                        for (std::size_t i = 0; i < 4; ++i) {
+                            loop.edges.emplace_back(geo::Line2d{corners[i], corners[(i + 1) % 4]});
+                        }
+                        out.push_back({upright(detail::placedShape(BRep2d{{std::move(loop)}}, thermal.frame)),
+                                       geo::transformPoint(thermal.frame, from + direction * (*centre + minThickness))});
+                    }
+                    return out;
+                }
                 for (int k = 0; k < 4; ++k) {
                     const Vector2d direction =
                         geo::transformDirection(geo::placementRotationMatrix(thermal.angle + geo::Angled::degrees(90.0 * k)), Vector2d{1.0, 0.0});
@@ -1662,7 +1777,7 @@ namespace kicad {
                 std::vector<Point2d> ends;
                 pieces.reserve(thermals.size());
                 for (const Thermal& thermal : thermals) {
-                    pieces.push_back(spokes(thermal, settings.minThickness));
+                    pieces.push_back(spokes(thermal, settings.minThickness, _maxError));
                     for (const Spoke& piece : pieces.back()) {
                         ends.push_back(piece.end);
                     }

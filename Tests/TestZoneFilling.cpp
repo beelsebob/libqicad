@@ -886,6 +886,42 @@ TEST_CASE("zone filling: a custom pad on a circular anchor turns its spokes 45 d
     CHECK(!fill.intersected(kicad::geo::Circle2d{{10 + diagonal, 5 + diagonal}, 0.05}.brep()).loops.empty());
 }
 
+TEST_CASE("zone filling: a custom pad's gr_vectors place its spokes") {
+    // One line runs out to the right from the centre; the other starts
+    // outside below the land and ends in it.  Each keeps its end in the land
+    // and is cut off past the gap, so the pad has just those two spokes.
+    auto b = board("(footprint \"C\" (layer \"F.Cu\") (at 10 5) (pad \"1\" smd custom (at 0 0) (size 2 2) (layers \"F.Cu\") (net \"GND\")"
+                   " (options (clearance outline) (anchor rect)) (primitives (gr_vector (start 0 0) (end 3 0)) (gr_vector (start 0 5) (end 0 0.5)))))\n" +
+                   zone("GND", "z", 0, 0, 20, 10, "(min_thickness 0.25) (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5))"));
+    refill(b);
+    const BRep2d fill = fillOf(b, "z");
+    const BRep2d land = kicad::geo::Box2d{{9, 4}, {11, 6}}.brep();
+    const BRep2d ring = land.expanded(0.5).subtracted(land);
+    CHECK(near(fill.intersected(ring).signedArea(), 2 * 0.5 * 0.5, 1e-6));
+    CHECK(fill.windingAt({11.25, 5}) != 0);
+    CHECK(fill.windingAt({10, 6.25}) != 0);
+    CHECK(fill.windingAt({8.75, 5}) == 0);
+    CHECK(fill.windingAt({10, 3.75}) == 0);
+    // A diagonal spoke stops where it leaves the land's own outline grown by
+    // the gap, round the corner, not the corner of the grown box.
+    auto diagonal = board("(footprint \"C\" (layer \"F.Cu\") (at 10 5) (pad \"1\" smd custom (at 0 0) (size 2 2) (layers \"F.Cu\") (net \"GND\")"
+                          " (options (clearance outline) (anchor rect)) (primitives (gr_vector (start 0 0) (end 3 3)))))\n" +
+                          zone("GND", "z", 0, 0, 20, 10, "(min_thickness 0.25) (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5))"));
+    refill(diagonal);
+    const BRep2d corner = fillOf(diagonal, "z");
+    CHECK(corner.windingAt({11.2, 6.2}) != 0);
+    CHECK(corner.windingAt({11.25, 5}) == 0);
+    CHECK(corner.windingAt({10, 6.25}) == 0);
+    CHECK(corner.windingAt({8.8, 3.8}) == 0);
+    // A line too short to cross the gap makes no spoke, and the pad gets no
+    // standard ones either.
+    auto shortLine = board("(footprint \"C\" (layer \"F.Cu\") (at 10 5) (pad \"1\" smd custom (at 0 0) (size 2 2) (layers \"F.Cu\") (net \"GND\")"
+                           " (options (clearance outline) (anchor rect)) (primitives (gr_vector (start 0 0) (end 1.2 0)))))\n" +
+                           zone("GND", "z", 0, 0, 20, 10, "(min_thickness 0.25) (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5))"));
+    refill(shortLine);
+    CHECK(fillOf(shortLine, "z").intersected(ring).loops.empty());
+}
+
 TEST_CASE("zone filling: islands are found among every zone's final fill") {
     // The low zone's left half meets the high zone of its net along an edge,
     // and so its via; its right half, cut off by a track, is an island.

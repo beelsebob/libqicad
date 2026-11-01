@@ -93,10 +93,23 @@ namespace kicad::board {
         friend bool operator==(const ChamferCorners&, const ChamferCorners&) = default;
     };
 
-    /// A primitive of a custom pad's `primitives`: a graphic, or a record kept as
-    /// it is.  A primitive's `(width W)` is held as its stroke's width; a
-    /// primitive is written with `(width W)` unless its stroke says more.
-    using PadPrimitive = std::variant<ShapeItem, Comment, Unrecognized>;
+    /// `(gr_vector (start X1 Y1) (end X2 Y2))` in a custom pad's `primitives`:
+    /// the centre line of one thermal spoke, not copper.  A pad with any of
+    /// these has its thermal relief's spokes along them instead of the
+    /// standard four.  The points are in the pad's frame.
+    struct PadThermalVector {
+        Point2d start;
+        Point2d end;
+        Extra extra;
+
+        friend bool operator==(const PadThermalVector&, const PadThermalVector&) = default;
+    };
+
+    /// A primitive of a custom pad's `primitives`: a graphic, a thermal spoke's
+    /// centre line, or a record kept as it is.  A primitive's `(width W)` is
+    /// held as its stroke's width; a primitive is written with `(width W)`
+    /// unless its stroke says more.
+    using PadPrimitive = std::variant<ShapeItem, PadThermalVector, Comment, Unrecognized>;
 
     enum class PadstackMode {
         Normal,          ///< `normal`: one shape on every copper layer.

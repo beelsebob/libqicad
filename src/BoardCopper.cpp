@@ -1200,13 +1200,7 @@ namespace kicad {
             // footprint's scales as the pad is turned in it, and places it
             // on the board unstretched; a circle by the mean scale.  A
             // trapezoid's deltas keep their stored lengths.
-            const Vector2d scale = layer.footprint->scale;
-            const double turn = pad.position().angle.radians();
-            const double c = std::cos(turn) * std::cos(turn);
-            const double s = std::sin(turn) * std::sin(turn);
-            const Vector2d factors = outline.shape == board::PadShape::Circle
-                                         ? Vector2d{(scale.x() + scale.y()) / 2.0, (scale.x() + scale.y()) / 2.0}
-                                         : Vector2d{scale.x() * c + scale.y() * s, scale.x() * s + scale.y() * c};
+            const Vector2d factors = detail::padScaleFactors(outline.shape, layer.footprint->scale, pad.position().angle);
             // The corner radius keeps its stored length; the chamfer ratio is
             // applied to the scaled pad.
             const double radius = std::clamp(outline.roundrectRratio, 0.0, 0.5) * std::min(outline.size.x(), outline.size.y());

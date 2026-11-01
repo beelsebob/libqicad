@@ -1264,12 +1264,12 @@ higher-priority zone's filled copper is grown to make a different-net zone
 knockout. “Retain their shape-specific outline” identifies the shape being
 offset; it does not request sharp offset corners.
 
-For a custom pad, `(options (clearance convexhull) ...)` changes this operation
-and every zone-clearance knockout: first grow the effective pad outline by the
-applicable gap, then replace that grown shape with its convex hull. `outline`
-uses the grown effective outline itself. Thus `convexhull` applies to both an
-other-net clearance and the gap around a same-net thermal pad; it is not only
-a DRC or display option.
+For a custom pad, `(options (clearance convexhull) ...)` changes an ordinary
+zone-clearance knockout: first grow the effective pad outline by the applicable
+gap, then replace that grown shape with its convex hull. `outline` uses the
+grown effective outline itself. This option does **not** change the
+template-vector thermal construction below: that construction always uses the
+effective copper outline itself, not its bounding box or convex hull.
 
 For an ordinary pad thermal, KiCad constructs four square-ended spokes at base
 directions `ANGLE`, `ANGLE + 90`, `ANGLE + 180`, and `ANGLE + 270` degrees.
@@ -1288,12 +1288,127 @@ vectors in its `primitives` group:
 (gr_vector (start X1 Y1) (end X2 Y2))
 ```
 
-These records are template centre lines, not ordinary copper primitives or
-drawn vector graphics. For each, the endpoint inside the pad is retained, the
-other end is trimmed at the grown thermal envelope, and a square-ended spoke
-of the resolved bridge width is constructed. Other primitive kinds do not
-designate a thermal spoke. Without such vectors, a custom pad uses the
-standard four-spoke construction. Spoke count is not a zone-fill member.
+This form was introduced in format version `20230913`. Its canonical grammar
+is exactly the two listed point children, in that order. A vector is a proxy
+annotation: it contributes no pad copper and is neither an ordinary graphic
+nor a drawn vector. A compatibility reader may accept ordinary shape
+decoration such as `width`, `stroke`, `layer`, or `locked` on the record, but
+none of it changes the template; a canonical writer omits it. In particular,
+a vector width never overrides the resolved thermal-bridge width.
+
+Thermals are resolved separately for each copper layer. The vector list for
+the effective padstack layer supplies that layer's template. Normal,
+front/inner/back, and custom padstacks use their normal read-through rules:
+when a layer has no independent property record, it sees the primitive list of
+the property record from which that layer inherits. It therefore does not
+combine an explicitly empty layer list with an unrelated top-level list. If
+the effective list contains at least one `gr_vector`, it selects template
+mode for that layer and suppresses the standard four-spoke generator. If it
+contains none, the layer uses the standard generator. A malformed or
+unusable vector does not re-enable the four standard spokes.
+
+The vector endpoints are pad-local primitive coordinates. They receive the
+same pad-local scale, pad rotation, and per-layer copper-land translation as
+other custom primitives. `(thermal_bridge_angle ...)` has no effect once
+template mode is selected.
+
+For each vector, KiCad first asks which endpoint lies in the layer's actual
+effective copper polygon (anchor plus non-proxy primitives). If `start` is
+inside, it is the inner end. Otherwise, if `end` is inside, the direction is
+reversed and `end` is the inner end. If neither is inside, that vector is
+ignored. When both are inside, `start` is retained as the inner end; KiCad
+does not select the endpoint nearer a centre. A zero-length vector, or any
+vector that cannot cross both the actual pad outline and the thermal envelope,
+produces no spoke.
+
+All these tests use KiCad's one-nanometre integer coordinate grid. Endpoint
+containment uses a zero-tolerance integer point-in-polygon parity test. It
+does not grant an explicit “on the edge is inside” tolerance: an endpoint
+exactly on an edge follows that parity calculation, so a portable template
+must place its intended inner endpoint strictly inside the land rather than
+relying on edge behaviour.
+
+Let `E` be the board geometric tolerance, `rules.max_error` (default
+0.005 mm). The template's effective land outline is constructed
+conservatively outward by `E`. The thermal outline used for template trimming
+is constructed from the raw custom-pad copper grown by `thermal_gap + 2E`.
+Consequently its separation from the effective-land outline is
+`thermal_gap + E`. The first `E` is deliberately included in the requested
+thermal expansion; the second is the normal outward allowance used while
+tessellating/offsetting that expansion. `E` also bounds the polygonal
+approximation of its curved portions. It is not a separate file member or a
+fixed constant.
+
+The outer centre-line endpoint is the nearest intersection, measured forward
+from the selected inner endpoint along the finite stored vector, with that
+thermal outline. It is therefore the first exit for a vector beginning inside
+the land; it is neither the last crossing nor the crossing nearest the stored
+outer endpoint. A concave outline can have several crossings, but this
+nearest-crossing rule applies. The stored vector must be long enough to cross
+both the actual pad outline and that thermal outline. KiCad does not extend a
+too-short vector to find an edge; it produces no spoke.
+
+The construction is deliberately not a rectangular bar merely extended past a
+single trim point. KiCad forms each long edge from a line initially extended
+by half the resolved bridge width at **both** ends, then independently trims
+each edge at its nearest thermal-outline intersection. The two final edge
+tips can consequently be slanted or uneven against a curved or angled
+boundary. Both edge trims are mandatory: if either lengthened edge has no
+thermal-outline crossing, KiCad drops the entire spoke. It does not leave that
+edge at the end of its lengthened line or level it with the central cut.
+Separately, the central trimmed endpoint and each independently trimmed edge
+tip are advanced in the vector direction by the zone `min_thickness`. The
+central advanced point is the landing-test point; its distance is measured
+from the central thermal intersection, not from an
+edge's half-width extension. Derived coordinates are rounded to the nearest
+nanometre before the strict available-fill test. Thus an endpoint at the gap
+boundary is not itself relied on as a successful landing point.
+
+The inner bar end is not trimmed against the pad outline. It remains the
+square end formed half a bridge width behind the selected inner template
+endpoint. It is normally covered by the pad's own copper; template validation
+does not require a further inner-end clipping operation.
+
+The “scale rebake” above is the runtime application of a placed footprint's
+`(transform ... (scale SX SY))` scale, introduced at version `20260616`, to
+the pad's stored library-frame primitive coordinates. Use the pad-frame
+factors defined in [Footprint-transform metric rules](#footprint-transform-metric-rules);
+it is performed when a primitive is read into a scaled placed footprint and
+again if that footprint's scale changes. A standalone library footprint has
+identity scale. This rebakes vector endpoints only: resolved `thermal_gap`,
+resolved bridge width, and zone `min_thickness` are board-space distances and
+are not scaled.
+
+The same board-space-distance rule applies to standard four-spoke thermals in
+a scaled footprint. First derive the effective land and its board-frame
+bounding box using the pad's scale rule. Then grow that already-scaled box by
+the unscaled resolved thermal gap and half the unscaled zone web width. The
+bridge width and the final `min_thickness` landing extension likewise remain
+unscaled board-space lengths.
+
+A malformed `gr_vector`—one lacking either required point or otherwise
+unparseable—is not a vector for semantic purposes. A strict reader rejects
+it; a lenient lossless reader may retain it as raw material, but it must not
+switch its layer into template mode. This is different from a successfully
+parsed vector which subsequently has no usable crossing: the latter *does*
+select template mode and merely yields no spoke.
+
+A bare `locked` atom immediately after `gr_vector` is accepted and ignored.
+The generic graphic children `(width ...)`, `(stroke ...)`, `(layer ...)` or
+`(layers ...)`, `(locked ...)`, `(uuid ...)` or `(tstamp ...)`, `(fill ...)`,
+and `(net ...)` are also accepted for compatibility but have no vector
+semantics and are omitted by canonical output. Repeating a recognised
+decoration is also accepted; it has no template effect, so a strict reader
+must not reject the vector solely for that repetition. Unknown children are not
+standard vector syntax; strict reading rejects them, while a lossless reader
+may retain them as opaque decoration without giving them thermal meaning.
+Other primitive kinds do not designate a thermal spoke. Spoke count is not a
+zone-fill member.
+
+A writer targeting a version earlier than `20230913` must refuse to write an
+effective vector template. Dropping it or replacing it with the standard four
+spokes changes the intended copper geometry and is not a valid automatic
+downgrade.
 For the standard construction, the spoke centre lines begin at the centre of
 the effective land's bounding box (including its pad offset), not at the
 drill centre. The rectangular spoke body extends on both sides of that

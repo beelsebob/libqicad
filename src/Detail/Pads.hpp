@@ -2,6 +2,7 @@
 // themselves with, shared by hit testing and copper shapes.
 #pragma once
 
+#include <cmath>
 #include <string_view>
 #include <vector>
 
@@ -94,6 +95,16 @@ namespace kicad::detail {
             layer.rectangleDelta.value_or(own.rectangleDelta),
             padAnchor(layer.extra),
             &layer.primitives};
+    }
+
+    /// The factors a footprint scaled by `scale` scales a pad of `shape`
+    /// turned by `turn` in it by, along the pad's own axes: the footprint's
+    /// scales as the pad is turned, or for a circle their mean.
+    inline Vector2d padScaleFactors(board::PadShape shape, const Vector2d& scale, const Angled& turn) {
+        const double c = std::cos(turn.radians()) * std::cos(turn.radians());
+        const double s = std::sin(turn.radians()) * std::sin(turn.radians());
+        return shape == board::PadShape::Circle ? Vector2d{(scale.x() + scale.y()) / 2.0, (scale.x() + scale.y()) / 2.0}
+                                                : Vector2d{scale.x() * c + scale.y() * s, scale.x() * s + scale.y() * c};
     }
 
 }  // namespace kicad::detail

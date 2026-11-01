@@ -380,6 +380,9 @@ namespace kicad {
             for (auto& primitive : primitives) {
                 if (auto* g = kicad::getIf<board::ShapeItem>(&primitive)) {
                     flipItem(*g, flip);
+                } else if (auto* v = kicad::getIf<board::PadThermalVector>(&primitive)) {
+                    v->start = flip.point(v->start);
+                    v->end = flip.point(v->end);
                 }
             }
         }
