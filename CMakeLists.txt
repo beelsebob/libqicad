@@ -36,6 +36,7 @@ option(KICAD_RW_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(KICAD_RW_FETCH_JSON "Download nlohmann_json if it is not installed" ON)
 option(KICAD_RW_WITH_JPEG "Read JPEG image resolution with libjpeg (schematic image-scale upgrades)" ON)
 option(KICAD_RW_WITH_FONTS "Measure outline-font text with FreeType, HarfBuzz and Fontconfig" ON)
+option(KICAD_RW_WITH_POPPLER "Render board drawings to PNG with Poppler" ON)
 
 # --- dependencies -------------------------------------------------------------
 
@@ -91,6 +92,11 @@ find_package(ICU REQUIRED COMPONENTS uc)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(libgit2 REQUIRED IMPORTED_TARGET libgit2>=1.5)
 
+# Rendering board drawings to PNG.
+if(KICAD_RW_WITH_POPPLER)
+    pkg_check_modules(poppler_cpp REQUIRED IMPORTED_TARGET poppler-cpp)
+endif()
+
 # --- library ------------------------------------------------------------------
 
 add_library(kicad_rw
@@ -98,6 +104,7 @@ add_library(kicad_rw
     src/BoardCopper.cpp
     src/BoardEditing.cpp
     src/BoardPdf.cpp
+    src/BoardPng.cpp
     src/BoardQueries.cpp
     src/BoardReader.cpp
     src/BoardWriter.cpp
@@ -182,6 +189,10 @@ if(KICAD_RW_WITH_JPEG)
     target_link_libraries(kicad_rw PRIVATE JPEG::JPEG)
     target_compile_definitions(kicad_rw PRIVATE KICAD_RW_WITH_JPEG=1)
 endif()
+if(KICAD_RW_WITH_POPPLER)
+    target_link_libraries(kicad_rw PRIVATE PkgConfig::poppler_cpp)
+    target_compile_definitions(kicad_rw PRIVATE KICAD_RW_WITH_POPPLER=1)
+endif()
 if(KICAD_RW_WITH_FONTS)
     target_link_libraries(kicad_rw PRIVATE Freetype::Freetype Fontconfig::Fontconfig ${KICAD_RW_HARFBUZZ_TARGET})
     target_compile_definitions(kicad_rw PRIVATE KICAD_RW_WITH_FONTS=1)
@@ -261,15 +272,20 @@ if(KICAD_RW_BUILD_TESTS)
         set_tests_properties(kicad_show_board_normalized PROPERTIES PASS_REGULAR_EXPRESSION "\\(kicad_pcb")
         add_test(NAME kicad_rw_tool_board COMMAND kicad_rw_tool validate ${board_fixture}
                  ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/legacy.kicad_pcb)
-        add_test(NAME kicad_rw_tool_copper COMMAND kicad_rw_tool copper ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/copper.pdf)
-        set_tests_properties(kicad_rw_tool_copper PROPERTIES PASS_REGULAR_EXPRESSION "\\(2 page\\(s\\)\\)")
-        add_test(NAME kicad_rw_tool_copper_colours COMMAND kicad_rw_tool copper --net-colours ${board_fixture}
+        add_test(NAME kicad_rw_tool_export_pdf COMMAND kicad_rw_tool exportPdf ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/copper.pdf)
+        set_tests_properties(kicad_rw_tool_export_pdf PROPERTIES PASS_REGULAR_EXPRESSION "\\(2 page\\(s\\)\\)")
+        add_test(NAME kicad_rw_tool_export_pdf_colours COMMAND kicad_rw_tool exportPdf --net-colours ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/copper_colours.pdf)
-        set_tests_properties(kicad_rw_tool_copper_colours PROPERTIES PASS_REGULAR_EXPRESSION "\\(2 page\\(s\\)\\)")
-        add_test(NAME kicad_rw_tool_copper_timing COMMAND kicad_rw_tool copper --timing --refill-zones ${board_fixture}
+        set_tests_properties(kicad_rw_tool_export_pdf_colours PROPERTIES PASS_REGULAR_EXPRESSION "\\(2 page\\(s\\)\\)")
+        add_test(NAME kicad_rw_tool_export_pdf_timing COMMAND kicad_rw_tool exportPdf --timing --refill-zones ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/copper_timing.pdf)
-        set_tests_properties(kicad_rw_tool_copper_timing PROPERTIES PASS_REGULAR_EXPRESSION
+        set_tests_properties(kicad_rw_tool_export_pdf_timing PROPERTIES PASS_REGULAR_EXPRESSION
                              "Z INFO  \\[timing\\] +[0-9]+\\.[0-9] ms  fill zones")
+        if(KICAD_RW_WITH_POPPLER)
+            add_test(NAME kicad_rw_tool_export_png COMMAND kicad_rw_tool exportPng --page 1 --dpi 50 ${board_fixture}
+                     ${CMAKE_CURRENT_BINARY_DIR}/copper.png)
+            set_tests_properties(kicad_rw_tool_export_png PROPERTIES PASS_REGULAR_EXPRESSION "\\(page 1 of 2 at 50 dpi\\)")
+        endif()
         set(footprint_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_mod)
         add_test(NAME kicad_show_footprint COMMAND kicad_show ${footprint_fixture})
         set_tests_properties(kicad_show_footprint PROPERTIES PASS_REGULAR_EXPRESSION "Pad \"9\" \\(thru_hole circle\\)")

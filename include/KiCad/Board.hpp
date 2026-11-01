@@ -579,6 +579,21 @@ namespace kicad {
         [[nodiscard]] Result<void> exportPdf(const std::filesystem::path& outPath, const Environment& environment,
                                              FootprintPopupStyle footprintPopups = FootprintPopupStyleNone) const;
 
+        // Page `page` (from 0) of pdfData() rendered by Poppler at
+        // `dotsPerInch`, antialiased, as an 8-bit RGBA PNG; the page is
+        // transparent where nothing is drawn.
+        //
+        // Fails with pdfData()'s errors; with ErrorCode::InvalidArgument when
+        // `page` is past the last page or `dotsPerInch` is not above 0 and at
+        // most 10000; with ErrorCode::RenderingFailed when Poppler cannot
+        // read or render the page, or the library was built without Poppler;
+        // and, writing, ErrorCode::IoError.
+        [[nodiscard]] Result<std::vector<std::uint8_t>> pngData(const Environment& environment, std::size_t page = 0,
+                                                                double dotsPerInch = 300) const;
+        /// Write pngData() atomically to `outPath`.
+        [[nodiscard]] Result<void> exportPng(const std::filesystem::path& outPath, const Environment& environment,
+                                             std::size_t page = 0, double dotsPerInch = 300) const;
+
         // A drill map draws a mark on each hole it selects, and the board's
         // outline (its own and its footprints' Edge.Cuts shapes), all moved by
         // its offset and stroked at the width of the setup's

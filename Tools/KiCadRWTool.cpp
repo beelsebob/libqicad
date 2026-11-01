@@ -1,16 +1,19 @@
-// kicad_rw_tool: validate or round-trip KiCad files, or plot a board's copper.
+// kicad_rw_tool: validate or round-trip KiCad files, or draw a board to PDF or PNG.
 //
 //   kicad_rw_tool validate [--lenient] [--timing] FILE|DIRECTORY...
 //   kicad_rw_tool roundtrip [--lenient] [--timing] INPUT OUTPUT
-//   kicad_rw_tool copper [--lenient] [--timing] [--refill-zones] [--net-colours]
-//                        [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.pdf
+//   kicad_rw_tool exportPdf [--lenient] [--timing] [--refill-zones] [--net-colours]
+//                           [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.pdf
+//   kicad_rw_tool exportPng [--lenient] [--timing] [--refill-zones] [--net-colours]
+//                           [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N] [--dpi DPI]
+//                           BOARD.kicad_pcb OUTPUT.png
 //
 // Progress, warnings and errors are logged on standard error, a line each
-// giving the time, the level, the component (read, write, zones, copper or
+// giving the time, the level, the component (read, write, zones, export or
 // timing) and the message.
 //
 // `--timing` logs the wall-clock time each stage took as it ends (reading
-// each file, filling zones, drawing and writing the PDF,
+// each file, filling zones, drawing and writing the PDF or PNG,
 // writing each output), then the whole run's.
 //
 // FILE / INPUT / OUTPUT must end in .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_mod, .kicad_sch,
@@ -24,18 +27,21 @@
 // are written into OUTPUT (created if missing), leaving other entries there alone.  A block with
 // problems (lenient mode) is reported and not written.
 //
-// `copper` plots the zone fills cached in the file.  With `--refill-zones` it
+// `exportPdf` draws the zone fills cached in the file.  With `--refill-zones` it
 // first refills every zone (Board::refillZones()), so the plot shows the
 // fills this library makes rather than those cached in the file (hatched
 // and thieving zones, which it does not fill yet, keep theirs), under
 // the project (FILE.kicad_pro, else the board's namesake beside it, if there
 // is one) and the custom rules beside the board (its namesake .kicad_dru, if
-// there is one).  Plotting a board with and without it compares KiCad's
+// there is one).  Drawing a board with and without it compares KiCad's
 // fills with this library's.  It then writes the board's copper with
 // Board::exportPdf: a white page for each copper layer, in stack order, at
 // one scale across the pages, each layer filled in the plain copper colour,
 // vias in it too, and non-plated holes in dark grey (plated holes show the
 // page).
+// `exportPng` draws the same, then renders one page of it with
+// Board::exportPng: page `--page` (from 0, default 0) at `--dpi` dots per
+// inch (default 300).
 // `--stylesheet` draws in the styles of a stylesheet file (see
 // Stylesheet.hpp) instead: its pages, layer groups, colours and drawing
 // settings.  Zones it asks to be refilled are refilled as `--refill-zones`
@@ -90,7 +96,7 @@ namespace {
     const Logger readLogger("read");
     const Logger writeLogger("write");
     const Logger zonesLogger("zones");
-    const Logger copperLogger("copper");
+    const Logger exportLogger("export");
     const Logger timingLogger("timing");
 
     /// Whether to report how long each stage takes (`--timing`).
@@ -150,8 +156,11 @@ namespace {
         std::cerr << "usage:\n"
                      "  kicad_rw_tool validate [--lenient] [--timing] FILE|DIRECTORY...\n"
                      "  kicad_rw_tool roundtrip [--lenient] [--timing] INPUT OUTPUT\n"
-                     "  kicad_rw_tool copper [--lenient] [--timing] [--refill-zones] [--net-colours]\n"
-                     "                       [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.pdf\n";
+                     "  kicad_rw_tool exportPdf [--lenient] [--timing] [--refill-zones] [--net-colours]\n"
+                     "                          [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.pdf\n"
+                     "  kicad_rw_tool exportPng [--lenient] [--timing] [--refill-zones] [--net-colours]\n"
+                     "                          [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N] [--dpi DPI]\n"
+                     "                          BOARD.kicad_pcb OUTPUT.png\n";
         return 2;
     }
 
@@ -441,11 +450,18 @@ namespace {
         return false;
     }
 
-    /// How `copper` colours the parts.
-    struct CopperColours {
+    /// How `exportPdf` and `exportPng` draw the board.
+    struct DrawingOptions {
         bool nets = false;
         std::optional<fs::path> project;  ///< Else the board's namesake.
         std::optional<fs::path> stylesheet;  ///< Else this tool's own styles.
+        /// For `exportPng`: the page rendered and its resolution; a PDF is
+        /// written without one.
+        struct Png {
+            std::size_t page = 0;
+            double dotsPerInch = 300;
+        };
+        std::optional<Png> png;
     };
 
     /// The plain copper colour.
@@ -516,10 +532,10 @@ namespace {
     }
 
     /// Reads the board at `input`, refills its zones if `refill`, and writes
-    /// its copper, a layer a page, to `output`, coloured as `colours` asks.
-    /// Returns success.
-    bool plotCopper(const fs::path& input, const fs::path& output, const kicad::ReadOptions& options, bool refill,
-                    const CopperColours& colours) {
+    /// it, a layer group a page, to `output` as `colours` asks: as a PDF, or
+    /// one page as a PNG.  Returns success.
+    bool exportBoard(const fs::path& input, const fs::path& output, const kicad::ReadOptions& options, bool refill,
+                     const DrawingOptions& colours) {
         auto result = timed("read " + input.string(), [&] { return kicad::Board::read(input, options); });
         if (!result) {
             logError(readLogger, input, result.error());
@@ -598,16 +614,27 @@ namespace {
             ++copperLayers;
         }
         if (copperLayers == 0) {
-            copperLogger.error("{}: the board has no copper layers", input.string());
+            exportLogger.error("{}: the board has no copper layers", input.string());
             return false;
         }
 
+        const std::size_t pages = stylesheet.drawing.layers.empty() ? copperLayers : stylesheet.drawing.layers.size();
+        if (colours.png) {
+            auto written = timed("draw, render and write " + output.string(),
+                                 [&] { return board.exportPng(output, environment, colours.png->page, colours.png->dotsPerInch); });
+            if (!written) {
+                logError(writeLogger, output, written.error());
+                return false;
+            }
+            writeLogger.info("{} -> {} (page {} of {} at {} dpi)", input.string(), output.string(), colours.png->page, pages,
+                             colours.png->dotsPerInch);
+            return true;
+        }
         auto written = timed("draw and write " + output.string(), [&] { return board.exportPdf(output, environment); });
         if (!written) {
             logError(writeLogger, output, written.error());
             return false;
         }
-        const std::size_t pages = stylesheet.drawing.layers.empty() ? copperLayers : stylesheet.drawing.layers.size();
         writeLogger.info("{} -> {} ({} page(s))", input.string(), output.string(), pages);
         return true;
     }
@@ -653,8 +680,11 @@ int main(int argc, char* argv[]) {
         }
         return handle(input, output, options) ? EXIT_SUCCESS : EXIT_FAILURE;
     }
-    if (command == "copper") {
-        CopperColours colours;
+    if (command == "exportPdf" || command == "exportPng") {
+        DrawingOptions colours;
+        if (command == "exportPng") {
+            colours.png.emplace();
+        }
         bool refill = false;
         std::vector<std::string_view> files;
         for (std::size_t i = 0; i < args.size(); ++i) {
@@ -666,12 +696,27 @@ int main(int argc, char* argv[]) {
                 colours.project = fs::path(args[++i]);
             } else if (args[i] == "--stylesheet" && i + 1 < args.size()) {
                 colours.stylesheet = fs::path(args[++i]);
+            } else if (colours.png && args[i] == "--page" && i + 1 < args.size()) {
+                const std::string value(args[++i]);
+                char* end = nullptr;
+                const unsigned long long page = std::strtoull(value.c_str(), &end, 10);
+                if (value.empty() || *end != '\0' || value.front() == '-') {
+                    return usage();
+                }
+                colours.png->page = static_cast<std::size_t>(page);
+            } else if (colours.png && args[i] == "--dpi" && i + 1 < args.size()) {
+                const std::string value(args[++i]);
+                char* end = nullptr;
+                colours.png->dotsPerInch = std::strtod(value.c_str(), &end);
+                if (value.empty() || *end != '\0') {
+                    return usage();
+                }
             } else {
                 files.push_back(args[i]);
             }
         }
         if (files.size() == 2) {
-            return plotCopper(fs::path(files[0]), fs::path(files[1]), options, refill, colours) ? EXIT_SUCCESS : EXIT_FAILURE;
+            return exportBoard(fs::path(files[0]), fs::path(files[1]), options, refill, colours) ? EXIT_SUCCESS : EXIT_FAILURE;
         }
     }
     return usage();

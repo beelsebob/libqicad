@@ -37,6 +37,7 @@ add_executable(kicad_rw_tests
     TestVector.cpp
     TestStylesheet.cpp
     TestBoardPdf.cpp
+    TestBoardPng.cpp
     TestMatrix.cpp
     TestTransform.cpp
     TestGeometry.cpp
