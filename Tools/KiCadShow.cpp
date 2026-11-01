@@ -13,7 +13,9 @@
 // library does not interpret are listed as "[unknown]" (projects) or shown
 // as compact S-expressions marked "kept verbatim" (boards).  --normalized
 // (or --json for projects) prints the validated document as the library
-// writes it instead.
+// writes it instead.  Warnings and errors are logged on standard error, a
+// line each giving the time, the level, the component (read or write) and
+// the message.
 #include <array>
 #include <cstddef>
 #include <cstdlib>
@@ -123,7 +125,14 @@
 #include "KiCad/Worksheet/TextItem.hpp"
 #include "KiCad/Worksheet/Versions.hpp"
 
+#include "Detail/Logger.hpp"
+
 namespace {
+
+    using kicad::detail::Logger;
+
+    const Logger readLogger("read");
+    const Logger writeLogger("write");
 
     // --- value formatting --------------------------------------------------------
 
@@ -2855,14 +2864,15 @@ namespace {
         return 2;
     }
 
-    void printDiagnostics(const std::vector<kicad::Error>& diagnostics) {
+    void logDiagnostics(const std::vector<kicad::Error>& diagnostics) {
         for (const auto& diagnostic : diagnostics) {
-            std::cerr << "warning: " << kicad::to_string(diagnostic.code) << ": " << diagnostic.message << '\n';
+            readLogger.warning("{}: {}", kicad::to_string(diagnostic.code), diagnostic.message);
         }
     }
 
-    int fail(const kicad::Error& error) {
-        std::cerr << kicad::to_string(error.code) << ": " << error.message << '\n';
+    /// Logs `error` from `logger`, and returns the failing exit status.
+    int fail(const Logger& logger, const kicad::Error& error) {
+        logger.error("{}: {}", kicad::to_string(error.code), error.message);
         return EXIT_FAILURE;
     }
 
@@ -2920,24 +2930,24 @@ namespace {
         if (item.block.schematic) {
             const auto text = kicad::Schematic(*item.block.schematic).serialize(options);
             if (!text) {
-                return fail(text.error());
+                return fail(writeLogger, text.error());
             }
             std::cout << prefix << ".kicad_sch <==\n" << *text;
         }
         if (item.block.board) {
             const auto text = kicad::Board(*item.block.board).serialize(options);
             if (!text) {
-                return fail(text.error());
+                return fail(writeLogger, text.error());
             }
             std::cout << prefix << ".kicad_pcb <==\n" << *text;
         }
         const auto text = item.block.metadata.serialize(options);
         if (!text) {
-            return fail(text.error());
+            return fail(writeLogger, text.error());
         }
         std::cout << prefix << ".json <==\n" << *text;
         for (const auto& problem : item.problems) {
-            std::cerr << "warning: " << kicad::to_string(problem.error.code) << ": " << problem.error.message << '\n';
+            readLogger.warning("{}: {}", kicad::to_string(problem.error.code), problem.error.message);
         }
         return EXIT_SUCCESS;
     }
@@ -2971,9 +2981,9 @@ int main(int argc, char* argv[]) {
     if (std::filesystem::is_directory(*file) && directoryName.extension() == kicad::designBlockSuffix) {
         const auto result = kicad::DesignBlock::read(*file, options);
         if (!result) {
-            return fail(result.error());
+            return fail(readLogger, result.error());
         }
-        printDiagnostics(result->diagnostics);
+        logDiagnostics(result->diagnostics);
         if (normalized) {
             return printNormalizedDesignBlock(result->value, writeOptions);
         }
@@ -2983,10 +2993,10 @@ int main(int argc, char* argv[]) {
     if (std::filesystem::is_directory(*file) && directoryName.extension() == kicad::designBlockLibrarySuffix) {
         const auto result = kicad::DesignBlockLibrary::read(*file, options);
         if (!result) {
-            return fail(result.error());
+            return fail(readLogger, result.error());
         }
-        printDiagnostics(result->diagnostics);
-        printDiagnostics(result->value.portabilityWarnings());
+        logDiagnostics(result->diagnostics);
+        logDiagnostics(result->value.portabilityWarnings());
         if (normalized) {
             for (const auto& item : result->value.items()) {
                 if (const int status = printNormalizedDesignBlock(item, writeOptions); status != EXIT_SUCCESS) {
@@ -2994,7 +3004,7 @@ int main(int argc, char* argv[]) {
                 }
             }
             for (const auto& failure : result->value.failures()) {
-                std::cerr << "warning: " << kicad::to_string(failure.error.code) << ": " << failure.error.message << '\n';
+                readLogger.warning("{}: {}", kicad::to_string(failure.error.code), failure.error.message);
             }
             return EXIT_SUCCESS;
         }
@@ -3004,20 +3014,20 @@ int main(int argc, char* argv[]) {
     if (std::filesystem::is_directory(*file) && directoryName.extension() == kicad::symbolLibraryDirectorySuffix) {
         const auto result = kicad::SymbolLibraryDirectory::read(*file, options);
         if (!result) {
-            return fail(result.error());
+            return fail(readLogger, result.error());
         }
-        printDiagnostics(result->diagnostics);
+        logDiagnostics(result->diagnostics);
         if (normalized) {
             // Each member as the library writes it.
             for (const auto& member : result->value.members()) {
                 const auto text = kicad::SymbolLibrary(member.library).serializeAsMember(writeOptions);
                 if (!text) {
-                    return fail(text.error());
+                    return fail(writeLogger, text.error());
                 }
                 std::cout << "==> " << member.fileName << " <==\n" << *text;
             }
             for (const auto& failure : result->value.failures()) {
-                std::cerr << "warning: " << kicad::to_string(failure.error.code) << ": " << failure.error.message << '\n';
+                readLogger.warning("{}: {}", kicad::to_string(failure.error.code), failure.error.message);
             }
             return EXIT_SUCCESS;
         }
@@ -3028,9 +3038,9 @@ int main(int argc, char* argv[]) {
     if (std::filesystem::is_directory(*file)) {
         const auto result = kicad::FootprintLibrary::read(*file, options);
         if (!result) {
-            return fail(result.error());
+            return fail(readLogger, result.error());
         }
-        printDiagnostics(result->diagnostics);
+        logDiagnostics(result->diagnostics);
         if (normalized) {
             // Each item as the library writes it: named after its file, in
             // library context.
@@ -3039,12 +3049,12 @@ int main(int argc, char* argv[]) {
                 fileCopy.libraryId = item.name;
                 const auto text = kicad::Footprint(std::move(fileCopy)).serialize(writeOptions);
                 if (!text) {
-                    return fail(text.error());
+                    return fail(writeLogger, text.error());
                 }
                 std::cout << "==> " << item.path.filename().string() << " <==\n" << *text;
             }
             for (const auto& failure : result->value.failures()) {
-                std::cerr << "warning: " << kicad::to_string(failure.error.code) << ": " << failure.error.message << '\n';
+                readLogger.warning("{}: {}", kicad::to_string(failure.error.code), failure.error.message);
             }
             return EXIT_SUCCESS;
         }
@@ -3055,13 +3065,13 @@ int main(int argc, char* argv[]) {
     if (const auto kind = kicad::libraryTable::kindOf(*file)) {
         const auto result = kicad::LibraryTable::read(*file, *kind, options);
         if (!result) {
-            return fail(result.error());
+            return fail(readLogger, result.error());
         }
-        printDiagnostics(result->diagnostics);
+        logDiagnostics(result->diagnostics);
         if (normalized) {
             const auto text = result->value.serialize(writeOptions);
             if (!text) {
-                return fail(text.error());
+                return fail(writeLogger, text.error());
             }
             std::cout << *text;
             return EXIT_SUCCESS;
@@ -3073,13 +3083,13 @@ int main(int argc, char* argv[]) {
     if (file->extension() == ".kicad_pcb") {
         const auto result = kicad::Board::read(*file, options);
         if (!result) {
-            return fail(result.error());
+            return fail(readLogger, result.error());
         }
-        printDiagnostics(result->diagnostics);
+        logDiagnostics(result->diagnostics);
         if (normalized) {
             const auto text = result->value.serialize(writeOptions);
             if (!text) {
-                return fail(text.error());
+                return fail(writeLogger, text.error());
             }
             std::cout << *text;
             return EXIT_SUCCESS;
@@ -3091,16 +3101,16 @@ int main(int argc, char* argv[]) {
     if (file->extension() == ".kicad_mod") {
         const auto result = kicad::Footprint::read(*file, options);
         if (!result) {
-            return fail(result.error());
+            return fail(readLogger, result.error());
         }
-        printDiagnostics(result->diagnostics);
+        logDiagnostics(result->diagnostics);
         if (normalized) {
             // Shown as read: board-instance members are kept.
             auto libraryOptions = writeOptions;
             libraryOptions.keepBoardInstanceData = true;
             const auto text = result->value.serialize(libraryOptions);
             if (!text) {
-                return fail(text.error());
+                return fail(writeLogger, text.error());
             }
             std::cout << *text;
             return EXIT_SUCCESS;
@@ -3112,13 +3122,13 @@ int main(int argc, char* argv[]) {
     if (file->extension() == ".kicad_sch") {
         const auto result = kicad::Schematic::read(*file, options);
         if (!result) {
-            return fail(result.error());
+            return fail(readLogger, result.error());
         }
-        printDiagnostics(result->diagnostics);
+        logDiagnostics(result->diagnostics);
         if (normalized) {
             const auto text = result->value.serialize(writeOptions);
             if (!text) {
-                return fail(text.error());
+                return fail(writeLogger, text.error());
             }
             std::cout << *text;
             return EXIT_SUCCESS;
@@ -3130,13 +3140,13 @@ int main(int argc, char* argv[]) {
     if (file->extension() == ".kicad_sym") {
         const auto result = kicad::SymbolLibrary::read(*file, options);
         if (!result) {
-            return fail(result.error());
+            return fail(readLogger, result.error());
         }
-        printDiagnostics(result->diagnostics);
+        logDiagnostics(result->diagnostics);
         if (normalized) {
             const auto text = result->value.serialize(writeOptions);
             if (!text) {
-                return fail(text.error());
+                return fail(writeLogger, text.error());
             }
             std::cout << *text;
             return EXIT_SUCCESS;
@@ -3148,13 +3158,13 @@ int main(int argc, char* argv[]) {
     if (file->extension() == ".kicad_dru") {
         const auto result = kicad::CustomRules::read(*file, options);
         if (!result) {
-            return fail(result.error());
+            return fail(readLogger, result.error());
         }
-        printDiagnostics(result->diagnostics);
+        logDiagnostics(result->diagnostics);
         if (normalized) {
             const auto text = result->value.serialize(writeOptions);
             if (!text) {
-                return fail(text.error());
+                return fail(writeLogger, text.error());
             }
             std::cout << *text;
             return EXIT_SUCCESS;
@@ -3166,13 +3176,13 @@ int main(int argc, char* argv[]) {
     if (file->extension() == ".kicad_wks") {
         const auto result = kicad::Worksheet::read(*file, options);
         if (!result) {
-            return fail(result.error());
+            return fail(readLogger, result.error());
         }
-        printDiagnostics(result->diagnostics);
+        logDiagnostics(result->diagnostics);
         if (normalized) {
             const auto text = result->value.serialize(writeOptions);
             if (!text) {
-                return fail(text.error());
+                return fail(writeLogger, text.error());
             }
             std::cout << *text;
             return EXIT_SUCCESS;
@@ -3184,13 +3194,13 @@ int main(int argc, char* argv[]) {
     if (file->extension() == ".kicad_jobset") {
         const auto result = kicad::Jobset::read(*file, options);
         if (!result) {
-            return fail(result.error());
+            return fail(readLogger, result.error());
         }
-        printDiagnostics(result->diagnostics);
+        logDiagnostics(result->diagnostics);
         if (normalized) {
             const auto text = result->value.serialize(writeOptions);
             if (!text) {
-                return fail(text.error());
+                return fail(writeLogger, text.error());
             }
             std::cout << *text;
             return EXIT_SUCCESS;
@@ -3202,13 +3212,13 @@ int main(int argc, char* argv[]) {
     if (file->extension() == ".kicad_dbl") {
         const auto result = kicad::DatabaseLibrary::read(*file, options);
         if (!result) {
-            return fail(result.error());
+            return fail(readLogger, result.error());
         }
-        printDiagnostics(result->diagnostics);
+        logDiagnostics(result->diagnostics);
         if (normalized) {
             const auto text = result->value.serialize(writeOptions);
             if (!text) {
-                return fail(text.error());
+                return fail(writeLogger, text.error());
             }
             std::cout << *text;
             return EXIT_SUCCESS;
@@ -3219,13 +3229,13 @@ int main(int argc, char* argv[]) {
 
     const auto result = kicad::Project::read(*file, options);
     if (!result) {
-        return fail(result.error());
+        return fail(readLogger, result.error());
     }
-    printDiagnostics(result->diagnostics);
+    logDiagnostics(result->diagnostics);
     if (normalized) {
         const auto text = result->value.serialize(writeOptions);
         if (!text) {
-            return fail(text.error());
+            return fail(writeLogger, text.error());
         }
         std::cout << *text;
         return EXIT_SUCCESS;

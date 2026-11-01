@@ -123,6 +123,7 @@ add_library(kicad_rw
     src/Detail/Files.cpp
     src/Detail/ImageResolution.cpp
     src/Detail/Layout.cpp
+    src/Detail/Logger.cpp
     src/Detail/Reader.cpp
     src/Detail/Unicode.cpp
     src/Detail/Writer.cpp
@@ -234,6 +235,10 @@ if(KICAD_RW_BUILD_TOOLS)
     add_executable(kicad_show Tools/KiCadShow.cpp)
     target_link_libraries(kicad_show PRIVATE kicad_rw::kicad_rw)
     kicad_rw_set_warnings(kicad_show)
+
+    # The logger is internal; the tools reach it directly.
+    target_include_directories(kicad_rw_tool PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_include_directories(kicad_show PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     install(TARGETS kicad_show kicad_rw_tool RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
 
@@ -260,7 +265,8 @@ if(KICAD_RW_BUILD_TESTS)
         set_tests_properties(kicad_rw_tool_copper_colours PROPERTIES PASS_REGULAR_EXPRESSION "\\(2 layer\\(s\\)\\)")
         add_test(NAME kicad_rw_tool_copper_timing COMMAND kicad_rw_tool copper --timing --refill-zones ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/copper_timing.pdf)
-        set_tests_properties(kicad_rw_tool_copper_timing PROPERTIES PASS_REGULAR_EXPRESSION "ms  fill zones")
+        set_tests_properties(kicad_rw_tool_copper_timing PROPERTIES PASS_REGULAR_EXPRESSION
+                             "Z INFO  \\[timing\\] +[0-9]+\\.[0-9] ms  fill zones")
         set(footprint_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_mod)
         add_test(NAME kicad_show_footprint COMMAND kicad_show ${footprint_fixture})
         set_tests_properties(kicad_show_footprint PROPERTIES PASS_REGULAR_EXPRESSION "Pad \"9\" \\(thru_hole circle\\)")

@@ -5,9 +5,13 @@
 //   kicad_rw_tool copper [--lenient] [--timing] [--refill-zones] [--layer-colours] [--net-colours]
 //                        [--project FILE.kicad_pro] BOARD.kicad_pcb OUTPUT.pdf
 //
-// `--timing` reports on standard error the wall-clock time each stage took as
-// it ends (reading each file, filling zones, finding copper, drawing and
-// writing the PDF, writing each output), then the whole run's.
+// Progress, warnings and errors are logged on standard error, a line each
+// giving the time, the level, the component (read, write, zones, copper or
+// timing) and the message.
+//
+// `--timing` logs the wall-clock time each stage took as it ends (reading
+// each file, filling zones, finding copper, drawing and writing the PDF,
+// writing each output), then the whole run's.
 //
 // FILE / INPUT / OUTPUT must end in .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_mod, .kicad_sch,
 // .kicad_sym, .kicad_dru, .kicad_wks, .kicad_jobset or .kicad_dbl, be named fp-lib-table or sym-lib-table, or be a
@@ -47,6 +51,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iostream>
 #include <numbers>
@@ -81,9 +86,18 @@
 #include "KiCad/SymbolLibraryDirectory.hpp"
 #include "KiCad/Worksheet.hpp"
 
+#include "Detail/Logger.hpp"
+
 namespace {
 
     namespace fs = std::filesystem;
+    using kicad::detail::Logger;
+
+    const Logger readLogger("read");
+    const Logger writeLogger("write");
+    const Logger zonesLogger("zones");
+    const Logger copperLogger("copper");
+    const Logger timingLogger("timing");
 
     /// Whether to report how long each stage takes (`--timing`).
     bool reportTimings = false;
@@ -105,9 +119,7 @@ namespace {
             _stopped = true;
             if (reportTimings) {
                 const std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now() - _start;
-                char took[32];
-                std::snprintf(took, sizeof took, "timing: %10.1f ms  ", elapsed.count());
-                std::cerr << took << _stage << '\n';
+                timingLogger.info("{:10.1f} ms  {}", elapsed.count(), _stage);
             }
         }
 
@@ -124,13 +136,20 @@ namespace {
         return std::forward<Run>(run)();
     }
 
-    void printError(const fs::path& file, const kicad::Error& error) {
+    /// Logs `error`, about `file`, from `logger`.
+    void logError(const Logger& logger, const fs::path& file, const kicad::Error& error) {
         // File-level errors already name the file in their message.
         const std::string name = file.string();
         if (error.message.find(name) == std::string::npos) {
-            std::cerr << name << ": ";
+            logger.error("{}: {}: {}", name, kicad::to_string(error.code), error.message);
+        } else {
+            logger.error("{}: {}", kicad::to_string(error.code), error.message);
         }
-        std::cerr << kicad::to_string(error.code) << ": " << error.message << '\n';
+    }
+
+    /// What follows "OK" when `problems` problems were skipped.
+    std::string skipped(std::size_t problems) {
+        return problems == 0 ? std::string() : std::format(" ({} problem(s) skipped)", problems);
     }
 
     int usage() {
@@ -143,9 +162,9 @@ namespace {
     }
 
     template <class T>
-    void printDiagnostics(const fs::path& file, const kicad::ReadResult<T>& result) {
+    void logDiagnostics(const fs::path& file, const kicad::ReadResult<T>& result) {
         for (const auto& diagnostic : result.diagnostics) {
-            std::cerr << file.string() << ": warning: " << kicad::to_string(diagnostic.code) << ": " << diagnostic.message << '\n';
+            readLogger.warning("{}: {}: {}", file.string(), kicad::to_string(diagnostic.code), diagnostic.message);
         }
     }
 
@@ -154,24 +173,20 @@ namespace {
     bool processFile(const fs::path& input, const std::optional<fs::path>& output, const kicad::ReadOptions& options, Reader read, Writer write) {
         auto result = timed("read " + input.string(), [&] { return read(input, options); });
         if (!result) {
-            printError(input, result.error());
+            logError(readLogger, input, result.error());
             return false;
         }
-        printDiagnostics(input, *result);
+        logDiagnostics(input, *result);
         if (!output) {
-            std::cout << input.string() << ": OK";
-            if (!result->diagnostics.empty()) {
-                std::cout << " (" << result->diagnostics.size() << " problem(s) skipped)";
-            }
-            std::cout << '\n';
+            readLogger.info("{}: OK{}", input.string(), skipped(result->diagnostics.size()));
             return true;
         }
         const kicad::WriteOptions writeOptions{.validation = options.validation};
         if (auto written = timed("write " + output->string(), [&] { return write(*output, result->value, writeOptions); }); !written) {
-            printError(*output, written.error());
+            logError(writeLogger, *output, written.error());
             return false;
         }
-        std::cout << input.string() << " -> " << output->string() << '\n';
+        writeLogger.info("{} -> {}", input.string(), output->string());
         return true;
     }
 
@@ -180,22 +195,18 @@ namespace {
     bool processLibrary(const fs::path& input, const std::optional<fs::path>& output, const kicad::ReadOptions& options) {
         auto result = timed("read " + input.string(), [&] { return kicad::FootprintLibrary::read(input, options); });
         if (!result) {
-            printError(input, result.error());
+            logError(readLogger, input, result.error());
             return false;
         }
-        printDiagnostics(input, *result);
+        logDiagnostics(input, *result);
         bool ok = true;
         for (const auto& failure : result->value.failures()) {
-            printError(failure.path, failure.error);
+            logError(readLogger, failure.path, failure.error);
             ok = false;
         }
         if (!output) {
             if (ok) {
-                std::cout << input.string() << ": OK (" << result->value.items().size() << " item(s))";
-                if (!result->diagnostics.empty()) {
-                    std::cout << " (" << result->diagnostics.size() << " problem(s) skipped)";
-                }
-                std::cout << '\n';
+                readLogger.info("{}: OK ({} item(s)){}", input.string(), result->value.items().size(), skipped(result->diagnostics.size()));
             }
             return ok;
         }
@@ -203,20 +214,20 @@ namespace {
         std::error_code ec;
         if (!fs::is_directory(*output, ec)) {
             if (auto created = kicad::FootprintLibrary::create(*output); !created) {
-                printError(*output, created.error());
+                logError(writeLogger, *output, created.error());
                 return false;
             }
         }
         const kicad::WriteOptions writeOptions{.validation = options.validation};
         for (const auto& item : result->value.items()) {
             if (auto written = kicad::Footprint(item.file).writeToLibrary(*output, item.name, writeOptions); !written) {
-                printError(*output, written.error());
+                logError(writeLogger, *output, written.error());
                 ok = false;
             }
         }
         writing.stop();
         if (ok) {
-            std::cout << input.string() << " -> " << output->string() << '\n';
+            writeLogger.info("{} -> {}", input.string(), output->string());
         }
         return ok;
     }
@@ -227,23 +238,19 @@ namespace {
     bool processSymbolDirectory(const fs::path& input, const std::optional<fs::path>& output, const kicad::ReadOptions& options) {
         auto result = timed("read " + input.string(), [&] { return kicad::SymbolLibraryDirectory::read(input, options); });
         if (!result) {
-            printError(input, result.error());
+            logError(readLogger, input, result.error());
             return false;
         }
-        printDiagnostics(input, *result);
+        logDiagnostics(input, *result);
         bool ok = true;
         for (const auto& failure : result->value.failures()) {
-            printError(input / failure.fileName, failure.error);
+            logError(readLogger, input / failure.fileName, failure.error);
             ok = false;
         }
         if (!output) {
             if (ok) {
-                std::cout << input.string() << ": OK (" << result->value.symbolNames().size() << " symbol(s) in " << result->value.members().size()
-                          << " member(s))";
-                if (!result->diagnostics.empty()) {
-                    std::cout << " (" << result->diagnostics.size() << " problem(s) skipped)";
-                }
-                std::cout << '\n';
+                readLogger.info("{}: OK ({} symbol(s) in {} member(s)){}", input.string(), result->value.symbolNames().size(), result->value.members().size(),
+                                skipped(result->diagnostics.size()));
             }
             return ok;
         }
@@ -251,18 +258,18 @@ namespace {
         std::error_code ec;
         if (!fs::is_directory(*output, ec)) {
             if (auto created = kicad::SymbolLibraryDirectory::create(*output); !created) {
-                printError(*output, created.error());
+                logError(writeLogger, *output, created.error());
                 return false;
             }
         }
         const kicad::WriteOptions writeOptions{.validation = options.validation};
         if (auto written = result->value.write(*output, writeOptions); !written) {
-            printError(*output, written.error());
+            logError(writeLogger, *output, written.error());
             return false;
         }
         writing.stop();
         if (ok) {
-            std::cout << input.string() << " -> " << output->string() << '\n';
+            writeLogger.info("{} -> {}", input.string(), output->string());
         }
         return ok;
     }
@@ -275,7 +282,7 @@ namespace {
     /// Prints a block's problems.  Returns whether it had none.
     bool reportBlock(const kicad::designBlockLibrary::Item& item) {
         for (const auto& problem : item.problems) {
-            printError(item.path, problem.error);
+            logError(readLogger, item.path, problem.error);
         }
         return item.problems.empty();
     }
@@ -284,19 +291,15 @@ namespace {
     bool processDesignBlock(const fs::path& input, const std::optional<fs::path>& output, const kicad::ReadOptions& options) {
         auto result = timed("read " + input.string(), [&] { return kicad::DesignBlock::read(input, options); });
         if (!result) {
-            printError(input, result.error());
+            logError(readLogger, input, result.error());
             return false;
         }
-        printDiagnostics(input, *result);
+        logDiagnostics(input, *result);
         if (!reportBlock(result->value)) {
             return false;
         }
         if (!output) {
-            std::cout << input.string() << ": OK";
-            if (!result->diagnostics.empty()) {
-                std::cout << " (" << result->diagnostics.size() << " problem(s) skipped)";
-            }
-            std::cout << '\n';
+            readLogger.info("{}: OK{}", input.string(), skipped(result->diagnostics.size()));
             return true;
         }
         const std::string name = directoryName(*output).stem().string();
@@ -305,10 +308,10 @@ namespace {
         if (auto written = timed("write " + output->string(),
                                  [&] { return kicad::DesignBlock(result->value.block).writeToLibrary(library.empty() ? fs::path(".") : library, name, writeOptions); });
             !written) {
-            printError(*output, written.error());
+            logError(writeLogger, *output, written.error());
             return false;
         }
-        std::cout << input.string() << " -> " << output->string() << '\n';
+        writeLogger.info("{} -> {}", input.string(), output->string());
         return true;
     }
 
@@ -318,16 +321,16 @@ namespace {
     bool processDesignBlockLibrary(const fs::path& input, const std::optional<fs::path>& output, const kicad::ReadOptions& options) {
         auto result = timed("read " + input.string(), [&] { return kicad::DesignBlockLibrary::read(input, options); });
         if (!result) {
-            printError(input, result.error());
+            logError(readLogger, input, result.error());
             return false;
         }
-        printDiagnostics(input, *result);
+        logDiagnostics(input, *result);
         for (const auto& warning : result->value.portabilityWarnings()) {
-            std::cerr << input.string() << ": warning: " << kicad::to_string(warning.code) << ": " << warning.message << '\n';
+            readLogger.warning("{}: {}: {}", input.string(), kicad::to_string(warning.code), warning.message);
         }
         bool ok = true;
         for (const auto& failure : result->value.failures()) {
-            printError(failure.path, failure.error);
+            logError(readLogger, failure.path, failure.error);
             ok = false;
         }
         for (const auto& item : result->value.items()) {
@@ -335,11 +338,7 @@ namespace {
         }
         if (!output) {
             if (ok) {
-                std::cout << input.string() << ": OK (" << result->value.items().size() << " design block(s))";
-                if (!result->diagnostics.empty()) {
-                    std::cout << " (" << result->diagnostics.size() << " problem(s) skipped)";
-                }
-                std::cout << '\n';
+                readLogger.info("{}: OK ({} design block(s)){}", input.string(), result->value.items().size(), skipped(result->diagnostics.size()));
             }
             return ok;
         }
@@ -347,7 +346,7 @@ namespace {
         std::error_code ec;
         if (!fs::is_directory(*output, ec)) {
             if (auto created = kicad::DesignBlockLibrary::create(*output); !created) {
-                printError(*output, created.error());
+                logError(writeLogger, *output, created.error());
                 return false;
             }
         }
@@ -357,13 +356,13 @@ namespace {
                 continue;
             }
             if (auto written = kicad::DesignBlock(item.block).writeToLibrary(*output, item.name, writeOptions); !written) {
-                printError(*output, written.error());
+                logError(writeLogger, *output, written.error());
                 ok = false;
             }
         }
         writing.stop();
         if (ok) {
-            std::cout << input.string() << " -> " << output->string() << '\n';
+            writeLogger.info("{} -> {}", input.string(), output->string());
         }
         return ok;
     }
@@ -441,10 +440,10 @@ namespace {
                 input, output, options, [](const fs::path& p, const kicad::ReadOptions& o) { return kicad::DatabaseLibrary::read(p, o); },
                 [](const fs::path& p, const kicad::DatabaseLibrary& v, const kicad::WriteOptions& o) { return v.write(p, o); });
         }
-        std::cerr << input.string()
-                  << ": not a .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_mod, .kicad_sch, .kicad_sym, .kicad_dru, "
-                     ".kicad_wks, .kicad_jobset or .kicad_dbl file, "
-                     "a library table (fp-lib-table, sym-lib-table) or a library directory\n";
+        readLogger.error(
+            "{}: not a .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_mod, .kicad_sch, .kicad_sym, .kicad_dru, .kicad_wks, .kicad_jobset or .kicad_dbl file, "
+            "a library table (fp-lib-table, sym-lib-table) or a library directory",
+            input.string());
         return false;
     }
 
@@ -691,7 +690,7 @@ namespace {
             std::unique_lock lock(collected->mutex);
             collected->changed.wait(lock, [&] { return collected->results.size() == expected || collected->failure; });
             if (collected->failure) {
-                printError(input, *collected->failure);
+                logError(zonesLogger, input, *collected->failure);
                 return false;
             }
             results = std::move(collected->results);
@@ -701,17 +700,17 @@ namespace {
         std::size_t kept = 0;
         for (const auto& result : results) {
             if (auto applied = board.applyZoneFill(result); !applied) {
-                printError(input, applied.error());
+                logError(zonesLogger, input, applied.error());
                 return false;
             }
             kept += result.regenerated ? 0 : 1;
         }
         applying.stop();
-        std::cout << input.string() << ": refilled " << results.size() - kept << " zone(s)";
         if (kept > 0) {
-            std::cout << ", kept the cached fill of " << kept << " hatched or thieving zone(s)";
+            zonesLogger.info("{}: refilled {} zone(s), kept the cached fill of {} hatched or thieving zone(s)", input.string(), results.size() - kept, kept);
+        } else {
+            zonesLogger.info("{}: refilled {} zone(s)", input.string(), results.size());
         }
-        std::cout << '\n';
         return true;
     }
 
@@ -722,10 +721,10 @@ namespace {
                     const CopperColours& colours) {
         auto result = timed("read " + input.string(), [&] { return kicad::Board::read(input, options); });
         if (!result) {
-            printError(input, result.error());
+            logError(readLogger, input, result.error());
             return false;
         }
-        printDiagnostics(input, *result);
+        logDiagnostics(input, *result);
         kicad::Board board = std::move(result->value);
 
         // The project: the one named, else the board's namesake, which net
@@ -735,10 +734,10 @@ namespace {
         if (colours.project || colours.nets || fs::exists(projectPath)) {
             auto read = timed("read " + projectPath.string(), [&] { return kicad::Project::read(projectPath, options); });
             if (!read) {
-                printError(projectPath, read.error());
+                logError(readLogger, projectPath, read.error());
                 return false;
             }
-            printDiagnostics(projectPath, *read);
+            logDiagnostics(projectPath, *read);
             project = std::move(read->value);
         }
         // The custom rules beside the board, if there are any.
@@ -746,10 +745,10 @@ namespace {
         if (const fs::path rulesPath = fs::path(input).replace_extension(".kicad_dru"); fs::exists(rulesPath)) {
             auto read = timed("read " + rulesPath.string(), [&] { return kicad::CustomRules::read(rulesPath, options); });
             if (!read) {
-                printError(rulesPath, read.error());
+                logError(readLogger, rulesPath, read.error());
                 return false;
             }
-            printDiagnostics(rulesPath, *read);
+            logDiagnostics(rulesPath, *read);
             rules = std::move(read->value);
         }
 
@@ -786,7 +785,7 @@ namespace {
             for (const auto& item : board.items()) {
                 auto parts = board.copperShapes(item, layer.name, environment);
                 if (!parts) {
-                    printError(input, parts.error());
+                    logError(copperLogger, input, parts.error());
                     ok = false;
                     continue;
                 }
@@ -804,7 +803,7 @@ namespace {
                 }
                 auto holes = board.holeShape(item, layer.name);
                 if (!holes) {
-                    printError(input, holes.error());
+                    logError(copperLogger, input, holes.error());
                     ok = false;
                 } else if (!holes->loops.empty()) {
                     layer.holes.push_back(std::move(*holes));
@@ -813,7 +812,7 @@ namespace {
         }
         finding.stop();
         if (layers.empty()) {
-            std::cerr << input.string() << ": the board has no copper layers\n";
+            copperLogger.error("{}: the board has no copper layers", input.string());
             return false;
         }
 
@@ -851,10 +850,10 @@ namespace {
         }
         drawing.stop();
         if (!timed("write " + output.string(), [&] { return writePdf(output, pages, width, height); })) {
-            std::cerr << output.string() << ": could not be written\n";
+            writeLogger.error("{}: could not be written", output.string());
             return false;
         }
-        std::cout << input.string() << " -> " << output.string() << " (" << layers.size() << " layer(s))\n";
+        writeLogger.info("{} -> {} ({} layer(s))", input.string(), output.string(), layers.size());
         return ok;
     }
 
@@ -894,7 +893,7 @@ int main(int argc, char* argv[]) {
         const fs::path output(args[1]);
         if (directoryName(input).extension() != directoryName(output).extension() ||
             kicad::libraryTable::kindOf(input) != kicad::libraryTable::kindOf(output)) {
-            std::cerr << "input and output must be files of the same type\n";
+            Logger("roundtrip").error("input and output must be files of the same type");
             return EXIT_FAILURE;
         }
         return handle(input, output, options) ? EXIT_SUCCESS : EXIT_FAILURE;
