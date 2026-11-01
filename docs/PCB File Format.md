@@ -1491,6 +1491,67 @@ an explicit `yes`/`no` Boolean, never a presence-only atom.  All six children
 are required in canonical thieving output, occur in the displayed order, and
 were introduced together in `20260513`.
 
+A compatibility reader may accept an omitted `thieving` record or omitted
+children and use the native new-zone defaults: `dots`, 0.5 mm `size`, 1 mm
+`gap`, `width = max(min_thickness, 0.3 mm)`, `stagger no`, and 0° orientation.
+Refilling uses those values; it does not retain the old cached fill merely
+because this record is absent. A non-positive required active length gives no
+thieving fill: `gap` is active for every pattern, `size` for dots and squares,
+and `width` for hatch. Canonical output always supplies all six children.
+
+Thieving is a non-electrical, netless, single-layer fill. It has no thermal
+connections. A thieving zone and copper carrying a real net are a different-net
+pair for clearance evaluation: apply the ordinary paired electrical and
+physical-clearance rules, with the thieving zone presented as a netless zone
+item. Its `connect_pads` clearance does not create an electrical connection or
+replace that rule evaluation. Copper-pour keepouts and edge-clearance handling
+likewise apply normally. Corner smoothing is applied to the zone outline in
+the normal pre-pattern outline stage. Island removal does not run for thieving
+zones: disconnected dot and square stamps are intended output, not removable
+islands, and their cached `filled_polygon` records carry no `island yes`
+marker. A canonical thieving zone names one
+copper layer. A strict semantic reader reports one error on a multi-layer
+thieving zone, identifying its complete layer set, and refuses canonical
+output until it has one layer. A compatibility reader reports one warning and
+reduces the set to the first copper layer in KiCad UI layer order, discarding
+the others; it must not fill every listed layer. That order is `F.Cu`, then
+`In1.Cu` through the enabled inner layers, then `B.Cu`. Apply ordinary layer
+wildcard expansion before this check, so a wildcard or `F&B.Cu` likewise
+reduces to `F.Cu`.
+
+The `net` and `net_name` records are semantically inapplicable to a thieving
+zone. A compatibility reader accepts them but normalizes the zone to the
+unconnected net, retaining the original record only as lossless input
+material; it must not let that record create an electrical connection during
+refill. A strict semantic reader reports the contradictory net assignment, but
+the native recovery result is still netless. A canonical writer omits both
+records for thieving.
+
+Zone-to-zone same-net classification compares net codes and is not restricted
+to thieving zones. Thus a thieving zone, an ordinary netless zone, and another
+thieving zone all compare as same-net (unconnected) to one another. Such a
+pair does not receive a different-net clearance; the normal same-net priority
+and outline-ownership rules decide any overlap instead. This differs from a
+thieving zone beside a zone or copper item with a real net, which is a
+different-net pair.
+
+In custom-rule evaluation a thieving zone's net name is the empty string and
+its net code is the unconnected code. Net-class resolution is the normal
+net-name lookup using that empty name: explicit or pattern assignments that
+match the empty string apply, including a broad pattern such as `*`. Only when
+no assignment matches does it fall back to the board's Default net class. This
+same rule applies to every netless copper connected item—an unconnected pad,
+track, via, ordinary zone, or thieving zone—not just thieving. Consequently
+`NetName` is empty, `Net` is `0`, and `NetClass`/`Net_Class` report the
+result of that normal empty-name lookup. It is nevertheless a copper zone item
+for item-type predicates.
+
+The one-layer and netless invariants apply equally to a board zone, a
+footprint zone in a board, and a zone in a standalone footprint file. Flipping
+the footprint moves that one selected copper layer to its normal opposite-side
+layer. The only wildcard layer forms accepted for zone-layer expansion are
+`*.Cu` and `F&B.Cu`; `In*.Cu` is not a wildcard spelling.
+
 The hatch grid uses the same effective per-layer `hatch_position` lookup as
 thieving (the zone property overrides the board default), but its phase
 calculation differs. Define the effective bar width as
@@ -1524,16 +1585,83 @@ editor grid, auxiliary origin, nor a project-file setting participates. Unlike
 thieving, the hatch offset is not counter-rotated before that final
 translation.
 
-The thieving grid is anchored at the board coordinate origin after the pattern
-has been counter-rotated by `orientation`, then shifted by the effective
-per-layer `hatch_position` offset. Board defaults provide that offset unless
-the zone supplies a per-layer override. Dots and squares are stamped only
-where the full stamp fits inside the already clearance-processed fill region;
-they do not touch the zone boundary or an obstacle. Hatch thieving subtracts
-its void grid from an interior inset by `width`, leaving a solid perimeter
-border. There is no extra, independently stored thieving-clearance value:
-ordinary zone clearance processing defines the available region before the
-pattern is applied.
+For dots and squares, let `S = size + gap`. The grid point is the centre of
+the stamp, not a corner. In the unrotated pattern frame, zero phase places
+centres at `(iS,jS)` for integers `i` and `j`. The final pattern is rotated by
+the positive `orientation` about the board origin. For example, at zero phase,
+the local point `(2,0)` with orientation 45° lands at
+`(sqrt(2), -sqrt(2))` mm in board coordinates. Internally KiCad
+counter-rotates the available region and the phase offset before laying out
+the axis-aligned grid, then rotates the stamps forward; the resulting
+board-frame effect is exactly that positive rotation followed by the ordinary
+board-frame phase translation.
+
+The effective per-layer `hatch_position` is that translation. It is not
+reduced modulo `S`: adding a whole stride changes only which candidate cells
+are enumerated, not the repeated result. Board defaults provide the offset
+unless the zone supplies a per-layer override. With `stagger yes`, the first
+generated row has no displacement and the second, fourth, and every other
+even-numbered generated row is displaced by `+S/2` along the pattern frame's
+positive X axis before rotation. The parity is consequently relative to the
+first row generated for that fill region, not to an absolute board-origin row.
+That first row is the smallest pattern-frame Y row (the visually topmost row,
+because board Y increases down). It is selected from the bounding box of the
+rotated, already minimum-width-deflated fill *before* the additional
+stamp-containment inset is applied. That pre-inset, clearance-processed fill
+box—not the original zone-outline box or the later shrunken containment
+region—therefore determines the stagger parity.
+
+Dots and squares are placed only after normal clearance processing and the
+ordinary minimum-width deflation. Before testing a candidate centre, the
+available region is additionally inset by the stamp's half extent plus one
+internal coordinate unit (1 nm), using chamfered joins. A tangent stamp is
+therefore rejected. This is a centre test, not a Boolean test of the full
+square: it uses one half of the square's construction side. A square can
+therefore be clipped by the later final-outline trim near a diagonal boundary;
+the filler does not reject it merely because a corner would extend past that
+boundary. There is no separate stamp-to-stamp clearance or minimum-area
+filter; `gap` controls their nominal separation, subject to those containment
+and minimum-width steps.
+
+The construction diameter of a dot is
+`max(size - min_thickness, 2 nm)` and the construction side of a square is
+`max(size - min_thickness, 1 nm)`. After stamps are made, the ordinary
+minimum-width reinflation grows them by `min_thickness / 2 - 0.001 mm`, then
+the result is clipped to the normal smoothed and board-clipped maximum zone
+extent and all clearance holes are subtracted. Thus a requested stamp below
+`min_thickness` is not simply emitted unchanged: it survives, when it fits,
+as an approximately minimum-thickness feature. The default thieving `width`
+uses this same effective zone `min_thickness`—the zone value after ordinary
+project/default resolution—not an independent board constant.
+That reinflation uses round joins. Thus, in particular, a square stamp's
+construction corners are rounded by approximately the reinflation distance
+before the final trim.
+
+For thieving `hatch`, `size` and `stagger` have no geometric effect. Let
+`S = width + gap`. In the pattern frame, square construction voids have
+centres at `(iS + S/2, jS + S/2)` after the phase translation; equivalently,
+the remaining horizontal and vertical copper bars are centred on multiples of
+`S`. The void construction side is `gap + min_thickness`, so the ordinary
+reinflation leaves the requested gap. All voids are clipped to an interior
+region made by deflating the already minimum-width-deflated fill by `width`.
+That deflation uses chamfered joins. The later ordinary reinflation and final
+outline trim still apply: the trim is to the normal smoothed, board-clipped
+maximum zone extent, not to the raw stored outline deflated by
+`min_thickness`. The visible border is therefore not specified as a single
+independent round, square, or mitred stroke. The ordinary hatched-zone
+`hatch_smoothing_level`, `hatch_smoothing_value`, and
+`hatch_min_hole_area` settings do not affect thieving voids. Clipped void
+remnants have no hatch-hole-area threshold and are retained. There is no
+extra, independently stored thieving-clearance value: ordinary clearance
+processing defines the available region before the pattern is applied.
+
+Thieving participates in ordinary zone priority ordering; it is not forced to
+run after electrical zones. On the normal iterative refill path, a lower
+priority different-net zone clears around the higher-priority thieving zone's
+finished fill geometry, grown by the larger applicable electrical or physical
+clearance. In the compatibility non-iterative path, the initial clearance is
+instead based on the higher zone's full outline; a later iterative refill
+replaces that approximation with the finished geometry.
 
 Flipping a zone mirrors its boundary and cached fill geometry and moves its
 per-layer properties to the corresponding opposite layers.  It does **not**

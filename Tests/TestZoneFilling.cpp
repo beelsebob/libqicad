@@ -16,6 +16,7 @@
 #include "KiCad/Board/Item.hpp"
 #include "KiCad/Board/ZoneItem.hpp"
 #include "KiCad/Common.hpp"
+#include "KiCad/Footprint.hpp"
 #include "KiCad/CustomRules.hpp"
 #include "KiCad/Environment.hpp"
 #include "KiCad/Geometry/Arc.hpp"
@@ -87,9 +88,9 @@ namespace {
 
     /// A board with two copper layers, Edge.Cuts and the nets GND and VCC,
     /// holding `body`.
-    kicad::Board board(const std::string& body) {
+    kicad::Board board(const std::string& body, const std::string& version = "20260206") {
         auto parsed = kicad::Board::parse(
-            "(kicad_pcb (version 20260206)\n"
+            "(kicad_pcb (version " + version + ")\n"
             "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))\n"
             "  (net 0 \"\") (net 1 \"GND\") (net 2 \"VCC\")\n" +
             body + ")");
@@ -967,4 +968,203 @@ TEST_CASE("zone filling: thermal reliefs for through-hole pads only leave a non-
     // Solid: the land is covered, its drill (no flashed land, or flashed) cut
     // as the drill rules say, and no thermal gap around it.
     CHECK(!fillOf(b, "z").intersected(kicad::geo::Circle2d{{11.4, 5}, 0.05}.brep()).loops.empty());
+}
+
+namespace {
+
+    /// A netless thieving zone over (0, 0)-(10, 10) stamped with `pattern`.
+    kicad::Board thievingBoard(const std::string& pattern, const std::string& more = "") {
+        return board(more + "(zone (layer \"F.Cu\") (name \"z\") (min_thickness 0) (fill yes (mode thieving) (thieving " + pattern +
+                         ")) (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10) (xy 0 10))))\n",
+                     "20260513");
+    }
+
+}  // namespace
+
+TEST_CASE("zone filling: thieving dots lie on a grid from the origin, only where they fit") {
+    // 1 mm dots 1 mm apart: centres at every even coordinate, those on the
+    // outline not fitting, so 4 × 4 inside.
+    auto b = thievingBoard("(type dots) (size 1) (gap 1) (width 0.2) (stagger no) (orientation 0)");
+    refill(b);
+    CHECK(zoneNamed(b, "z").fill->filled);
+    const BRep2d fill = fillOf(b, "z");
+    CHECK(near(fill.signedArea(), 16 * std::numbers::pi / 4, 0.01));
+    CHECK(fill.windingAt({2, 2}) != 0);
+    CHECK(fill.windingAt({3, 2}) == 0);
+    CHECK(fill.windingAt({0.2, 0.2}) == 0);
+}
+
+TEST_CASE("zone filling: thieving squares keep clear of other copper, every second row made staggered") {
+    // Rows from the top of the fill's box, at y = 0, 2, 4, 6 and 8, those
+    // at 2 and 6 moved 1 along; the track along y = 5 and its clearance
+    // take the rows at 4 and 6.
+    const std::string track = "(segment (start -1 5) (end 11 5) (width 0.5) (layer \"F.Cu\") (net \"GND\"))\n";
+    auto b = thievingBoard("(type squares) (size 1) (gap 1) (width 0.2) (stagger yes) (orientation 0)", track);
+    refill(b);
+    const BRep2d fill = fillOf(b, "z");
+    CHECK(fill.windingAt({3, 2}) != 0);
+    CHECK(fill.windingAt({2, 2}) == 0);
+    CHECK(fill.windingAt({2, 4}) == 0);
+    CHECK(fill.windingAt({3, 6}) == 0);
+    CHECK(fill.windingAt({2, 8}) != 0);
+    CHECK(fill.windingAt({3, 8}) == 0);
+    CHECK(fill.windingAt({2.45, 8.45}) != 0);
+    CHECK(fill.windingAt({2.55, 8.55}) == 0);
+}
+
+TEST_CASE("zone filling: a thieving pattern's layer position moves its phase") {
+    auto b = thievingBoard("(type dots) (size 1) (gap 1) (width 0.2) (stagger no) (orientation 0)",
+                           "(setup (zone_defaults (property (layer \"F.Cu\") (hatch_position (xy 0.5 0)))))\n");
+    refill(b);
+    const BRep2d fill = fillOf(b, "z");
+    CHECK(fill.windingAt({2.5, 2}) != 0);
+    CHECK(fill.windingAt({1.8, 2}) == 0);
+}
+
+TEST_CASE("zone filling: a thieving pattern turns by its orientation") {
+    // Staggered, so a quarter turn does not map the grid onto itself.  At
+    // 45°, (2, 0) turns to (√2, -√2), so the grid's points meet the zone at
+    // (2√2, 2√2) and not at (1.5√2, 1.5√2), as at -45°.
+    auto b = thievingBoard("(type dots) (size 1) (gap 1) (width 0.2) (stagger yes) (orientation 45)");
+    refill(b);
+    const BRep2d fill = fillOf(b, "z");
+    const double s = std::numbers::sqrt2;
+    CHECK(fill.windingAt({2 * s, 2 * s}) != 0);
+    CHECK(fill.windingAt({1.5 * s, 1.5 * s}) == 0);
+}
+
+TEST_CASE("zone filling: a thieving zone without its pattern is refilled with the new zone's") {
+    // 0.5 mm dots 1 mm apart: centres every 1.5 mm, 6 × 6 of them inside.
+    auto b = board("(zone (layer \"F.Cu\") (name \"z\") (min_thickness 0) (fill yes (mode thieving)) "
+                   "(polygon (pts (xy 0 0) (xy 10 0) (xy 10 10) (xy 0 10))) "
+                   "(filled_polygon (layer \"F.Cu\") (pts (xy 0 0) (xy 10 0) (xy 10 10) (xy 0 10))))\n",
+                   "20260513");
+    refill(b);
+    const BRep2d fill = fillOf(b, "z");
+    CHECK(near(fill.signedArea(), 36 * std::numbers::pi / 16, 0.01));
+    CHECK(fill.windingAt({1.5, 1.5}) != 0);
+}
+
+TEST_CASE("zone filling: thieving stamps are built a minimum smaller, then grown back by the width filter") {
+    // 1 mm dots, a 0.25 minimum: built 0.75 across and grown by 0.124, so
+    // 0.998 across; the dots at the edge, whose centres lie 0.375 and a
+    // nanometre from it, fit.
+    auto b = board("(zone (layer \"F.Cu\") (name \"z\") (min_thickness 0.25) (fill yes (mode thieving) (thieving (type dots) (size 1) (gap 1) "
+                   "(width 0.3) (stagger no) (orientation 0))) (polygon (pts (xy -0.5 -0.5) (xy 10.5 -0.5) (xy 10.5 10.5) (xy -0.5 10.5))))\n",
+                   "20260513");
+    refill(b);
+    const BRep2d fill = fillOf(b, "z");
+    CHECK(near(fill.signedArea(), 36 * std::numbers::pi * 0.499 * 0.499, 0.01));
+    CHECK(fill.windingAt({0.49, 0}) != 0);
+    CHECK(fill.windingAt({0.5, 0}) == 0);
+}
+
+TEST_CASE("zone filling: a thieving zone on several layers is refused, or kept on its first") {
+    const std::string text = "(kicad_pcb (version 20260513)\n"
+                             "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (4 \"In1.Cu\" signal) (25 \"Edge.Cuts\" user))\n"
+                             "  (zone (layers \"*.Cu\") (name \"z\") (min_thickness 0) (fill yes (mode thieving) (thieving (type dots) (size 1) "
+                             "(gap 1) (width 0.2) (stagger no) (orientation 0))) (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10) (xy 0 10)))))";
+    const auto strict = kicad::Board::parse(text);
+    REQUIRE(!strict);
+    CHECK(strict.error().message.find("copper-thieving zones must use exactly one copper layer; found F.Cu, In1.Cu, B.Cu") != std::string::npos);
+    auto lenient = kicad::Board::parse(text, kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    REQUIRE(lenient);
+    CHECK(lenient->diagnostics.size() == 1);
+    kicad::Board b = std::move(lenient->value);
+    CHECK(zoneNamed(b, "z").layers == kicad::StringList{"F.Cu"});
+    refill(b);
+    const auto& fills = zoneNamed(b, "z").filledPolygons;
+    REQUIRE(!fills.empty());
+    CHECK(std::ranges::all_of(fills, [](const auto& polygon) { return polygon.layer == "F.Cu"; }));
+}
+
+TEST_CASE("zone filling: thieving zones share the unconnected net, so clear each other by nothing") {
+    // The dots of the higher zone, at every even point, take only what they
+    // cover from the lower's hatch: its bar along y = 2 reaches within 0.2
+    // of the dot there, where a different net's clearance would clear 0.5.
+    const std::string zones =
+        "(zone (layer \"F.Cu\") (name \"dots\") (priority 1) (min_thickness 0) (fill yes (mode thieving) (thieving (type dots) (size 1) "
+        "(gap 1) (width 0.2) (stagger no) (orientation 0))) (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10) (xy 0 10))))\n"
+        "(zone (layer \"F.Cu\") (name \"hatch\") (min_thickness 0) (fill yes (mode thieving) (thieving (type hatch) (size 1) "
+        "(gap 1) (width 1) (stagger no) (orientation 0))) (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10) (xy 0 10))))\n";
+    auto b = board(zones, "20260513");
+    refill(b);
+    const BRep2d hatch = fillOf(b, "hatch");
+    CHECK(hatch.windingAt({2, 2}) == 0);
+    CHECK(hatch.windingAt({2.7, 2}) != 0);
+    // Islands are not marked, nor removed.
+    const auto& stamps = zoneNamed(b, "dots").filledPolygons;
+    CHECK(stamps.size() == 16);
+    CHECK(std::ranges::none_of(stamps, [](const auto& polygon) { return polygon.island; }));
+}
+
+TEST_CASE("zone filling: a footprint file's thieving zone is of one copper layer too") {
+    const std::string text = "(footprint \"Lib:Thief\" (version 20260513) (layer \"F.Cu\")\n"
+                             "  (zone (layers \"F&B.Cu\") (name \"z\") (min_thickness 0) (fill (mode thieving) (thieving (type dots) (size 1) "
+                             "(gap 1) (width 0.2) (stagger no) (orientation 0))) (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10) (xy 0 10)))))";
+    const auto strict = kicad::Footprint::parse(text);
+    REQUIRE(!strict);
+    CHECK(strict.error().message.find("copper-thieving zones must use exactly one copper layer; found F.Cu, B.Cu") != std::string::npos);
+    const auto lenient = kicad::Footprint::parse(text, kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    REQUIRE(lenient);
+    CHECK(lenient->diagnostics.size() == 1);
+}
+
+TEST_CASE("zone filling: a thieving zone naming a net is read netless, and fills and is written so") {
+    const std::string thief = "(zone (net \"GND\") (layer \"F.Cu\") (name \"z\") (min_thickness 0) (fill yes (mode thieving) (thieving (type dots) "
+                              "(size 1) (gap 1) (width 0.2) (stagger no) (orientation 0))) (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10) (xy 0 10))))";
+    const std::string head = "(kicad_pcb (version 20260513)\n  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal))\n  (net 0 \"\") (net 1 \"GND\")\n";
+    const auto strict = kicad::Board::parse(head + thief + ")");
+    REQUIRE(!strict);
+    CHECK(strict.error().message.find("copper-thieving zones are netless; this one names the net \"GND\"") != std::string::npos);
+    const auto lenient = kicad::Board::parse(head + thief + ")", kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    REQUIRE(lenient);
+    CHECK(lenient->diagnostics.size() == 1);
+    CHECK(!zoneNamed(lenient->value, "z").net);
+
+    // One given a net in code still clears that net's track along y = 5,
+    // so the rows at 4 and 6 go.
+    auto b = board("(segment (start -1 5) (end 11 5) (width 0.5) (layer \"F.Cu\") (net \"GND\"))\n", "20260513");
+    kicad::board::ZoneItem zone = zoneNamed(lenient->value, "z");
+    zone.net = kicad::NetName{"GND"};
+    REQUIRE_OK(b.transaction("Add", [&](auto& m) { m.addItem(zone); }));
+    refill(b);
+    const BRep2d fill = fillOf(b, "z");
+    CHECK(fill.windingAt({2, 2}) != 0);
+    CHECK(fill.windingAt({2, 4}) == 0);
+    CHECK(fill.windingAt({2, 6}) == 0);
+}
+
+TEST_CASE("zone filling: netless zones share the unconnected net, thieving or not") {
+    // An ordinary netless zone above a thieving one clears it by nothing.
+    const std::string zones =
+        "(zone (layer \"F.Cu\") (name \"plain\") (priority 1) (min_thickness 0) (polygon (pts (xy 0 0) (xy 5 0) (xy 5 10) (xy 0 10))))\n"
+        "(zone (layer \"F.Cu\") (name \"hatch\") (min_thickness 0) (fill yes (mode thieving) (thieving (type hatch) (size 1) "
+        "(gap 1) (width 1) (stagger no) (orientation 0))) (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10) (xy 0 10))))\n";
+    auto b = board(zones, "20260513");
+    refill(b);
+    const BRep2d hatch = fillOf(b, "hatch");
+    CHECK(hatch.windingAt({4.9, 5}) == 0);
+    CHECK(hatch.windingAt({5.1, 5}) != 0);
+}
+
+TEST_CASE("zone filling: rules see a thieving zone as netless, its class the empty net name's") {
+    // A pattern matching every name matches the empty one too.
+    const auto clears = [](const std::string& patterns, const std::string& netClass) {
+        const kicad::Project p = project(R"({"net_settings": {"classes": [{"name": "Default"}, {"name": "Power"}], "netclass_patterns": [)" + patterns + "]}}");
+        kicad::Environment under;
+        under.project = &p;
+        const kicad::CustomRules r = rules("(rule \"thief\" (constraint clearance (min 2.6mm)) "
+                                           "(condition \"A.Type == 'Zone' && A.NetName == '' && A.Net == 0 && A.NetClass == '" + netClass + "'\"))");
+        auto b = board("(segment (start -1 5) (end 11 5) (width 0.5) (layer \"F.Cu\") (net \"GND\"))\n"
+                       "(zone (layer \"F.Cu\") (name \"z\") (min_thickness 0) (fill yes (mode thieving) (thieving (type dots) (size 1) "
+                       "(gap 1) (width 0.2) (stagger no) (orientation 0))) (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10) (xy 0 10))))\n",
+                       "20260513");
+        refill(b, under, &r);
+        // Cleared to 2.85 from the track's centre line, the rows at 2 and 8 go.
+        return fillOf(b, "z").windingAt({2, 2}) == 0;
+    };
+    CHECK(clears(R"({"pattern": "*", "netclass": "Power"})", "Power"));
+    CHECK(!clears(R"({"pattern": "*", "netclass": "Power"})", "Default"));
+    CHECK(clears(R"({"pattern": "GND", "netclass": "Power"})", "Default"));
 }

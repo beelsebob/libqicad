@@ -653,9 +653,14 @@ namespace kicad {
         // the zone's; its spoke angle is its padstack layer's, else its own,
         // else 45° for a circle or a custom pad on a circular anchor and 90°
         // otherwise.  A teardrop area connects pads solidly.  Not yet taken
-        // into account: custom pads' thermal templates.  *Thieving
-        // zones keep their cached fill; every other zone's new fill
-        // marks it filled (`fill yes`).
+        // into account: custom pads' thermal templates.  A thieving zone,
+        // having no net, is filled on the first of its copper layers,
+        // cleared from all copper and its islands kept, then stamped with
+        // its pattern (a missing one the new zone's), turned by its
+        // orientation and phased by the layer's hatch_position: dots or
+        // squares wherever one fits strictly inside, or a cross-hatch inside
+        // a border `width` wide.  Every zone's new fill marks it filled
+        // (`fill yes`).
         //
         // The board's Edge.Cuts region: its own and its footprints'
         // Edge.Cuts shapes, closed ones as they are and the rest joined end

@@ -4,6 +4,7 @@
 #include <charconv>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <map>
 #include <numbers>
 #include <optional>
@@ -1264,6 +1265,14 @@ namespace kicad::detail::pcb {
             }
             if (!m.valid()) {
                 return std::nullopt;
+            }
+            // A thieving zone is netless, whatever net it names.
+            if (z.isThieving() && z.net) {
+                if (!z.net->name.empty()) {
+                    c.pc.report(ErrorCode::InvalidValue, where(path, l.position),
+                                "copper-thieving zones are netless; this one names the net \"" + z.net->name + "\"");
+                }
+                z.net.reset();
             }
             z.name = std::move(name).value_or(std::string{});
             return z;
@@ -3669,6 +3678,65 @@ namespace kicad::detail::pcb {
 
     }  // namespace
 
+    StringList zoneCopperLayers(const board::ZoneItem& zone, const std::vector<board::LayerDefinition>& layers) {
+        StringList copper;
+        for (const auto& layer : layers) {
+            if (layer.name.ends_with(".Cu")) {
+                copper.push_back(layer.name);
+            }
+        }
+        // Without a table (a footprint file), the outer layers and the inner
+        // ones the zone names.
+        if (layers.empty()) {
+            copper = {"F.Cu", "B.Cu"};
+            for (const auto& name : zone.layers) {
+                if (name.starts_with("In") && name.ends_with(".Cu") && std::ranges::find(copper, name) == copper.end()) {
+                    copper.push_back(name);
+                }
+            }
+        }
+        const auto rank = [](const std::string& name) -> std::int64_t {
+            if (name == "F.Cu") {
+                return 0;
+            }
+            if (name == "B.Cu") {
+                return std::numeric_limits<std::int64_t>::max();
+            }
+            std::int64_t n = std::numeric_limits<std::int64_t>::max() - 1;
+            if (name.starts_with("In")) {
+                std::from_chars(name.data() + 2, name.data() + name.size(), n);
+            }
+            return n;
+        };
+        std::ranges::stable_sort(copper, {}, rank);
+        StringList out;
+        for (const auto& name : copper) {
+            const bool outer = name == "F.Cu" || name == "B.Cu";
+            if (std::ranges::any_of(zone.layers, [&](const std::string& listed) { return listed == name || listed == "*.Cu" || (outer && listed == "F&B.Cu"); })) {
+                out.push_back(name);
+            }
+        }
+        return out;
+    }
+
+    /// A thieving zone is of one copper layer: one naming more is reported
+    /// once, and in lenient mode kept on the first of them.
+    void checkThievingLayers(Ctx& c, board::ZoneItem& zone, const std::vector<board::LayerDefinition>& layers, const std::string& path) {
+        if (!zone.isThieving()) {
+            return;
+        }
+        const StringList copper = zoneCopperLayers(zone, layers);
+        if (copper.size() <= 1) {
+            return;
+        }
+        std::string found;
+        for (const auto& name : copper) {
+            found += (found.empty() ? "" : ", ") + name;
+        }
+        c.pc.report(ErrorCode::InvalidValue, path, "copper-thieving zones must use exactly one copper layer; found " + found);
+        zone.layers = StringList{copper.front()};
+    }
+
     std::optional<board::Content> bindBoard(Ctx& c, const List& root) {
         const std::string path = "kicad_pcb";
         if (root.head != "kicad_pcb") {
@@ -3942,6 +4010,22 @@ namespace kicad::detail::pcb {
             }
             board.items.push_back(keptAs<board::Item>(n));  // forms this library does not type
         }
+        std::size_t zones = 0;
+        std::size_t footprints = 0;
+        for (auto& item : board.items) {
+            if (auto* zone = kicad::getIf<board::ZoneItem>(&item)) {
+                checkThievingLayers(c, *zone, board.layers, "kicad_pcb/zone[" + std::to_string(zones++) + "]");
+            } else if (auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item)) {
+                std::size_t inner = 0;
+                for (auto& child : footprint->footprint.items) {
+                    if (auto* zone = kicad::getIf<board::ZoneItem>(&child)) {
+                        checkThievingLayers(c, *zone, board.layers,
+                                            "kicad_pcb/footprint[" + std::to_string(footprints) + "]/zone[" + std::to_string(inner++) + "]");
+                    }
+                }
+                ++footprints;
+            }
+        }
         if (c.pc.failed()) {
             return std::nullopt;
         }
@@ -4038,6 +4122,15 @@ namespace kicad::detail::pcb {
                 c.pc.report(ErrorCode::InvalidValue, path,
                             "members that place a footprint on a board (" + names + ") are not part of a footprint file and were dropped");
             }
+        }
+        std::size_t zones = 0;
+        for (auto& child : instance->footprint.items) {
+            if (auto* zone = kicad::getIf<board::ZoneItem>(&child)) {
+                checkThievingLayers(c, *zone, {}, path + "/zone[" + std::to_string(zones++) + "]");
+            }
+        }
+        if (c.pc.failed()) {
+            return std::nullopt;
         }
         return std::move(instance->footprint);
     }

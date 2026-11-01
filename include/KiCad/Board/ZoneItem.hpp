@@ -263,6 +263,13 @@ namespace kicad::board {
         /// file keeps its first spelling and its last value.
         CustomProperties customProperties;
 
+        /// Whether the zone is a copper-thieving fill, `(mode thieving)`.
+        [[nodiscard]] bool isThieving() const { return fill && fill->mode == ZoneFillMode::Thieving; }
+
+        /// The net the zone fills and connects as: none for a thieving zone,
+        /// whatever `net` says, else `net`.
+        [[nodiscard]] std::optional<NetName> effectiveNet() const { return isThieving() ? std::nullopt : net; }
+
         friend bool operator==(const ZoneItem&, const ZoneItem&) = default;
     private:
         /// The smallest axis-aligned box containing every outline polygon (not

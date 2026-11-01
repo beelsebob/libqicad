@@ -436,8 +436,8 @@ namespace kicad::detail::pcb {
 
             List zone(const board::ZoneItem& z) {
                 List l("zone");
-                if (z.net) {
-                    l.add(net(*z.net));
+                if (const auto zoneNet = z.effectiveNet()) {
+                    l.add(net(*zoneNet));
                 }
                 optBool(l, "locked", z.locked());
                 if (!z.layers.empty()) {

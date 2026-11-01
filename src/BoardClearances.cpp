@@ -307,6 +307,8 @@ namespace kicad {
                 if (const auto found = netClasses.find(net); found != netClasses.end()) {
                     return found->second;
                 }
+                // Netless copper's class is the empty name's, so a pattern
+                // matching it applies.
                 NetClassInfo info{project ? project->netclass(NetName{net}).name : "Default", std::nullopt};
                 if (project) {
                     const auto classes = project->netClasses();
@@ -757,7 +759,7 @@ namespace kicad {
                 }
                 entry.kind = Kind::Zone;
                 entry.zone = &item;
-                entry.net = netOf(item.net);
+                entry.net = netOf(item.effectiveNet());
                 entry.layers = data.listed(item.layers);
             }
             if constexpr (std::is_base_of_v<PlacedItem, T>) {

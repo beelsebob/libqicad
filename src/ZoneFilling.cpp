@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "Detail/Board.hpp"
 #include "Detail/Copper.hpp"
 #include "Detail/Pads.hpp"
 #include "KiCad/Board.hpp"
@@ -31,6 +32,7 @@
 #include "KiCad/Board/ZoneItem.hpp"
 #include "KiCad/Clearances.hpp"
 #include "KiCad/CustomRules.hpp"
+#include "KiCad/Geometry/Circle.hpp"
 #include "KiCad/Environment.hpp"
 #include "KiCad/Geometry/Arc.hpp"
 #include "KiCad/Geometry/BRep.hpp"
@@ -578,6 +580,8 @@ namespace kicad {
             std::int64_t hatchSmoothingLevel = 0;
             double hatchSmoothingValue = 0.1;
             double hatchMinHoleArea = 0.15;
+            /// A thieving fill's pattern (see thieved()).
+            std::optional<board::ZoneThieving> thieving;
         };
 
         ZoneSettings settingsOf(const board::ZoneItem& zone, const Environment& environment) {
@@ -627,6 +631,8 @@ namespace kicad {
                 out.hatchSmoothingLevel = *defaults->hatchSmoothingLevel;
             }
             out.hatchMinHoleArea = fill.hatchMinHoleArea.value_or(out.hatchMinHoleArea);
+            // A missing pattern is the new zone's.
+            out.thieving = fill.thieving.value_or(board::ZoneThieving{.size = 0.5, .gap = 1.0, .width = std::max(out.minThickness, 0.3)});
             return out;
         }
 
@@ -735,6 +741,95 @@ namespace kicad {
             return fill.subtracted(std::span<const BRep2d>(holes));
         }
 
+        /// The thieving `pattern` made from `core`, the zone's cleared fill
+        /// `whole` shrunk by the width filter (see webCore()), and grown back
+        /// as the filter grows it, within `whole`: its grid turned about the
+        /// origin by its orientation, then moved by `position`.  Dots and
+        /// squares are centred on a grid `size` and `gap` apart, every second
+        /// row from the first moved half a stride along when staggered, the
+        /// first being the lowest whose centres reach the box of `core`.
+        /// Each is built `minThickness` smaller than `size` (but some
+        /// nanometres across), and kept where its centre lies inside `core`
+        /// shrunk, with square joins, by half that and a nanometre.  Hatch
+        /// takes square voids `gap` and `minThickness` across, centred
+        /// between the grid's lines and clipped to `core` shrunk by `width`
+        /// with square joins, from `core`, so leaving bars `width` wide and a
+        /// border.  A length the pattern uses that is not positive makes no
+        /// fill.
+        BRep2d thieved(const BRep2d& whole, const BRep2d& core, const board::ZoneThieving& pattern, double minThickness, const Point2d& position) {
+            const bool hatch = pattern.pattern == board::ThievingPattern::Hatch;
+            if (!(pattern.gap > 0.0) || !(hatch ? pattern.width > 0.0 : pattern.size > 0.0)) {
+                return {};
+            }
+            const double stride = hatch ? pattern.width + pattern.gap : pattern.size + pattern.gap;
+            const double inset = webInset(minThickness);
+            const BRep2d fill = webRegrown(core, whole, minThickness);
+            const double half = hatch ? (pattern.gap + minThickness) / 2.0
+                                      : std::max(pattern.size - minThickness, pattern.pattern == board::ThievingPattern::Dots ? 2e-6 : 1e-6) / 2.0;
+            // Where a void may cut, or a stamp's centre may lie.
+            const BRep2d region = core.expanded(-(hatch ? pattern.width : half + 1e-6), BRep2d::Join::square);
+            if (fill.loops.empty() || region.loops.empty()) {
+                return hatch ? fill : BRep2d{};
+            }
+            const Matrix3x3d toBoard = geo::translationMatrix(Vector2d{position.x(), position.y()}) * geo::placementRotationMatrix(pattern.orientation);
+            const Matrix3x3d fromBoard = toBoard.inverse().value_or(Matrix3x3d::identity());
+            const geo::Box2d box = (hatch ? region : core).boundingBox();
+            double low[2] = {std::numeric_limits<double>::max(), std::numeric_limits<double>::max()};
+            double high[2] = {std::numeric_limits<double>::lowest(), std::numeric_limits<double>::lowest()};
+            for (const Point2d& corner : {box.min(), box.max(), Point2d{box.min().x(), box.max().y()}, Point2d{box.max().x(), box.min().y()}}) {
+                const Point2d at = geo::transformPoint(fromBoard, corner);
+                for (std::size_t axis = 0; axis < 2; ++axis) {
+                    low[axis] = std::min(low[axis], at[axis]);
+                    high[axis] = std::max(high[axis], at[axis]);
+                }
+            }
+            // Each cell's centre in the pattern's frame, a void's half a
+            // stride off the grid's points; for stamps, from the first row
+            // whose centres reach the box of `core`.
+            const double off = hatch ? stride / 2.0 : 0.0;
+            const double reach = hatch ? half : 0.0;
+            std::vector<Point2d> centres;
+            const auto first = static_cast<std::int64_t>(std::ceil((low[1] - reach - off) / stride));
+            for (std::int64_t j = first; static_cast<double>(j) * stride + off <= high[1] + reach; ++j) {
+                const double shift = off + (!hatch && pattern.stagger && (j - first) % 2 != 0 ? stride / 2.0 : 0.0);
+                for (auto i = static_cast<std::int64_t>(std::ceil((low[0] - reach - shift) / stride)); static_cast<double>(i) * stride + shift <= high[0] + reach;
+                     ++i) {
+                    centres.push_back(Point2d{static_cast<double>(i) * stride + shift, static_cast<double>(j) * stride + off});
+                }
+            }
+            const auto square = [&](const Point2d& centre, double side) {
+                return upright(detail::placedShape(spoke(centre - Vector2d{side / 2.0, 0.0}, Vector2d{1.0, 0.0}, side, side), toBoard));
+            };
+            std::vector<BRep2d> pieces;
+            if (hatch) {
+                for (const Point2d& centre : centres) {
+                    for (auto& part : square(centre, 2.0 * half).intersected(region).components()) {
+                        if (inset > 0.0) {
+                            part = part.expanded(-inset);
+                        }
+                        if (!part.loops.empty()) {
+                            pieces.push_back(std::move(part));
+                        }
+                    }
+                }
+                return fill.subtracted(std::span<const BRep2d>(pieces));
+            }
+            std::vector<Point2d> onBoard;
+            onBoard.reserve(centres.size());
+            for (const Point2d& centre : centres) {
+                onBoard.push_back(geo::transformPoint(toBoard, centre));
+            }
+            const std::vector<bool> inside = strictlyInside(region, onBoard);
+            for (std::size_t k = 0; k < centres.size(); ++k) {
+                if (inside[k]) {
+                    pieces.push_back(pattern.pattern == board::ThievingPattern::Dots ? geo::Circle<double>{onBoard[k], half}.brep()
+                                                                                       : square(centres[k], 2.0 * half));
+                }
+            }
+            const BRep2d stamps = detail::joinedShapes(std::move(pieces));
+            return (inset > 0.0 ? stamps.expanded(inset) : stamps).intersected(whole);
+        }
+
         /// A pad's thermal relief, waiting for the fill its spokes join.
         struct Thermal {
             /// The pad's frame on the board.
@@ -746,8 +841,8 @@ namespace kicad {
             geo::Angled angle;
         };
 
-        /// A zone's new fill, and whether it was made: a zone whose fill mode
-        /// is not filled yet keeps its cached fill.
+        /// A zone's new fill, and whether it was made: a zone not made ready
+        /// to fill keeps its cached fill.
         struct Filled {
             std::vector<board::FilledPolygon> polygons;
             bool regenerated = true;
@@ -807,16 +902,10 @@ namespace kicad {
             }
 
             /// Gets the zone `slot` ready to be filled (see fillLayers()): its
-            /// settings, its outline on the board and the items near it.  A
-            /// zone whose fill mode is not filled yet is left alone, keeping
-            /// its cached fill.
+            /// settings, its outline on the board and the items near it.
             void prepare(const ZoneSlot& slot) {
                 const board::Item& item = _board.items()[slot.item];
                 const board::ZoneItem& zone = *zoneIn(item, slot.child);
-                const board::ZoneFillMode mode = zone.fill ? zone.fill->mode : board::ZoneFillMode::Polygon;
-                if (mode == board::ZoneFillMode::Thieving) {
-                    return;
-                }
                 const bool teardrop = zone.attributes && zone.attributes->teardrop;
                 const ZoneSettings settings = settingsOf(zone, _environment);
                 Matrix3x3d toBoard = zone.position().matrix();
@@ -1003,7 +1092,13 @@ namespace kicad {
 
             /// Whether `zone` lists `layer`, by name or as `*.Cu` (or
             /// `F&B.Cu`, an outer layer).
+            /// A thieving zone, being of one layer, is on only the first of
+            /// its copper layers in the editor's order.
             [[nodiscard]] bool onLayer(const board::ZoneItem& zone, const std::string& layer) const {
+                if (zone.isThieving()) {
+                    const StringList copper = detail::pcb::zoneCopperLayers(zone, _board.layers());
+                    return !copper.empty() && copper.front() == layer;
+                }
                 const bool outer = layer == _stack.front() || layer == _stack.back();
                 return std::ranges::any_of(zone.layers, [&](const std::string& name) { return name == layer || name == "*.Cu" || (outer && name == "F&B.Cu"); });
             }
@@ -1411,7 +1506,7 @@ namespace kicad {
                             continue;
                         }
                         const auto physical = rule(customRules::ConstraintType::PhysicalClearance, self, reference, layer);
-                        if (!sameNet(zone.net, part.net)) {
+                        if (!sameNet(zone.effectiveNet(), part.net)) {
                             if (kind.connects) {
                                 // A physical clearance raises the electrical one.
                                 const double electrical = clearance(self, reference, layer);
@@ -1496,7 +1591,7 @@ namespace kicad {
                         const PartKind kind = child && footprint ? kindOf(footprint->footprint.items[*child]) : kindOf(item);
                         const board::ItemReference reference{index, child};
                         const auto physical = rule(customRules::ConstraintType::PhysicalHoleClearance, self, reference, layer);
-                        if (sameNet(zone.net, kind.net) && connected.contains(child)) {
+                        if (sameNet(zone.effectiveNet(), kind.net) && connected.contains(child)) {
                             if (kind.pad == nullptr && physical) {
                                 knockOut(obstacles, hole, *physical);
                             }
@@ -1532,7 +1627,10 @@ namespace kicad {
                     if (!reached) {
                         return std::unexpected(reached.error());
                     }
-                    const bool same = sameNet(zone.net, zoneAbove.net);
+                    // Netless zones, thieving ones among them, share the
+                    // unconnected net.
+                    const auto netless = [](const board::ZoneItem& z) { return !z.effectiveNet() || z.effectiveNet()->name.empty(); };
+                    const bool same = sameNet(zone.effectiveNet(), zoneAbove.effectiveNet()) || (netless(zone) && netless(zoneAbove));
                     const double gap = same ? 0.0 : clearance(self, other.reference(), layer);
                     if (!*reached || !reaches(**reached, std::max(gap, 0.0))) {
                         continue;
@@ -1592,6 +1690,8 @@ namespace kicad {
                 BRep2d fill = webRegrown(core, whole, settings.minThickness);
                 if (settings.mode == board::ZoneFillMode::Hatch) {
                     fill = hatched(fill, core, made.stored, settings, hatchPosition(zone, layer), guarded, _maxError);
+                } else if (settings.mode == board::ZoneFillMode::Thieving) {
+                    fill = thieved(whole, core, *settings.thieving, settings.minThickness, hatchPosition(zone, layer));
                 }
                 return fill.components();
             }
@@ -1646,7 +1746,7 @@ namespace kicad {
                                     : box;
                         any = true;
                         graph.zones.push_back(zone.reference());
-                        nets.push_back(item.net ? item.net->name : std::string());
+                        nets.push_back(item.effectiveNet() ? item.effectiveNet()->name : std::string());
                         shapes.push_back(std::move(part));
                     }
                 }

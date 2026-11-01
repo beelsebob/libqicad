@@ -56,6 +56,11 @@ namespace kicad::detail::pcb {
     /// Bind a `(kicad_pcb ...)` tree.  Returns std::nullopt only after reporting.
     std::optional<board::Content> bindBoard(Ctx& ctx, const sexpr::List& root);
 
+    /// The copper layers of `layers` (a board's table, or without one F.Cu,
+    /// B.Cu and the inner layers the zone names) that `zone` names, wildcards spelled out, in the editor's
+    /// order: F.Cu, the inner layers by number, B.Cu.
+    StringList zoneCopperLayers(const board::ZoneItem& zone, const std::vector<board::LayerDefinition>& layers);
+
     /// Bind a footprint-library file's `(footprint ...)` (or legacy `module`)
     /// tree.  Returns std::nullopt only after reporting.
     std::optional<board::FootprintContent> bindFootprintFile(Ctx& ctx, const sexpr::List& root);
