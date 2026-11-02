@@ -1,0 +1,15 @@
+{
+  "board": {
+    "design_settings": {
+      "rule_severities": {"tracks_crossing": "warning"},
+      "drc_exclusions": [
+        ["clearance|0|40100000|00000000-0000-4000-8000-00000000000a|00000000-0000-4000-8000-00000000000b", "reviewed"]
+      ]
+    }
+  },
+  "net_settings": {
+    "classes": [{"name": "Default", "clearance": 0.2}, {"name": "Power", "pcb_color": "#C80000"}],
+    "net_colors": {"GND": "rgba(0, 120, 200, 1.0)"},
+    "netclass_assignments": {"VCC": ["Power"]}
+  }
+}

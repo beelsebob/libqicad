@@ -169,6 +169,10 @@ namespace kicad {
         /// "Default".
         [[nodiscard]] NetClass netclass(const NetName& net) const;
 
+        /// The colour of a net: its own in `net_colors`, else its net class's `pcb_color`;
+        /// a fully transparent one counts as none.  Red, green and blue are from 0 to 255.
+        [[nodiscard]] std::optional<Color4f> netColour(const NetName& net) const;
+
         // --- reading and writing --------------------------------------------------
 
         /// Parse JSON text (comments permitted) into a Project, strictly.

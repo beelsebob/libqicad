@@ -52,6 +52,7 @@ add_executable(kicad_rw_tests
     TestBoardEditing.cpp
     TestCopper.cpp
     TestClearances.cpp
+    TestDesignRules.cpp
     TestJobs.cpp
     TestTextJob.cpp
     TestSpatialIndex.cpp
@@ -81,6 +82,7 @@ add_executable(kicad_rw_performance
     TestBRepPerformance.cpp
     TestCopperPerformance.cpp
     TestClearancePerformance.cpp
+    TestDesignRulesPerformance.cpp
     TestSpatialIndexPerformance.cpp
     TestZoneFillPerformance.cpp
     TestDrawingPerformance.cpp)

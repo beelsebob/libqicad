@@ -65,9 +65,10 @@ namespace kicad::detail::pcb {
 
             /// A cached fill as the file holds it: each part of `shape` as one
             /// loop, its holes bridged to it (see geo::BRep::fractured()), and
-            /// its curves flattened to lines within the tolerance.  A single
-            /// loop is only flattened, so a fill read from a file is written
-            /// back as it was.
+            /// its curves flattened to lines within the tolerance, adding nothing
+            /// to it, so that it keeps as clear of other copper as it did (see
+            /// geo::BRep::flattenedWithin()).  A single loop is only flattened, so
+            /// a fill read from a file is written back as it was.
             [[nodiscard]] std::vector<geo::BRep2d::Loop> fillLoops(geo::BRep2d shape) const {
                 if (shape.loops.size() > 1) {
                     if (shape.signedArea() < 0.0) {
@@ -77,7 +78,7 @@ namespace kicad::detail::pcb {
                     }
                     shape = shape.fractured();
                 }
-                return shape.flattened(_maxError).loops;
+                return shape.flattenedWithin(_maxError).loops;
             }
 
             List net(const NetName& n) { return stringForm("net", n.name); }

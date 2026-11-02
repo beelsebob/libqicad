@@ -12,6 +12,13 @@ classification is the same. A required distance passes when measured distance
 is equal to or greater than the resolved requirement. Negative clearances
 deliberately permit overlap.
 
+Native clearance checks additionally use an application DRC epsilon (normally
+0.0005 mm), rather than `rules.max_error`, by testing a positive requirement
+slightly inside its stated distance. This is an implementation tolerance, not
+a project-file setting or a general half-nanometre rule. Zone-width analysis
+has further approximation allowance. A clean-room checker should expose its
+chosen tolerances and must not present them as serialized board settings.
+
 ## Run inputs and results
 
 A board-only run receives the board, resolved project settings, custom rules,
@@ -20,13 +27,15 @@ or generated-fill state that was not supplied. Checks requiring one of those
 inputs are context-dependent and must be reported as unavailable, not guessed.
 
 Use effective geometry: flashed per-layer padstack lands, tracks and routed
-arcs, vias, eligible copper graphics, drilled-hole shapes, and current cached
-zone fills. A zone outline is not its fill. Compatibility behaviour: KiCad's
+arcs, vias, copper graphics, drilled-hole shapes, and current cached zone
+fills. A zone outline is not its fill. Compatibility behaviour: KiCad's
 board DRC does not refill zones as part of the DRC run. It evaluates the stored
 fills, including an empty or stale one, and does not emit one universal
 “out-of-date fill” result. A clean-room implementation may offer a separate
 refill-before-check mode, but must label its results as different from a
-native cached-fill DRC run.
+native cached-fill DRC run. The stored polygons are evaluated even when the
+zone record says `(fill no)`; that flag does not discard already stored fill
+geometry for DRC.
 
 Each result has a stable identifier, severity, one or two implicated items,
 position, optional layer, measured and required values, and rule source.
@@ -95,8 +104,8 @@ selection; it does not alter the custom-rule or board setting.
 | courtyards_overlap, malformed_courtyard, pth_inside_courtyard, npth_inside_courtyard | error | Courtyard geometry |
 | missing_courtyard | ignore | Missing courtyard |
 | item_on_disabled_layer, invalid_outline | error | Board validity |
-| silk_overlap, silk_over_copper, silk_edge_clearance, text_height, text_thickness | warning | Silk/text checks |
-| solder_mask_bridge | error | solder_mask_sliver / mask apertures |
+| silk_overlap, silk_over_copper, silk_mask_clearance, silk_edge_clearance, text_height, text_thickness | warning | Silk/text checks |
+| solder_mask_bridge, solder_mask_sliver | error | Mask apertures; the latter is the persisted-name alias of the former. |
 | length_out_of_range, net_chain_stub_length, net_chain_return_path, net_chain_tuning_profiles, skew_out_of_range, too_many_vias, diff_pair_gap_out_of_range, diff_pair_uncoupled_length_too_long | error | Route length, chain, skew, via-count, or differential-pair constraint |
 | mirrored_text_on_front_layer, nonmirrored_text_on_back_layer | warning | Readability |
 | footprint | error | Footprint validity |
@@ -114,14 +123,23 @@ hole_to_hole wins. Older courtyard booleans map to missing_courtyard and
 courtyards_overlap. zones_intersect is obsolete internal material, not a
 current report identifier.
 
+`rule_severities` names report identifiers, not constraint spellings. Thus
+`physical_clearance` uses the `clearance` setting and persisted
+`DRCET_CLEARANCE`; `physical_hole_clearance` uses `hole_clearance` and
+`DRCET_HOLE_CLEARANCE`. `silk_mask_clearance` is a real setting key and
+defaults to warning. `solder_mask_sliver` is accepted as a setting alias for
+the `solder_mask_bridge` report key and defaults to error. An explicit custom
+rule severity still overrides whichever board setting would otherwise apply.
+
 ### Persisted DRC error identifiers
 
 The following table is the complete mapping between the checking identifiers
 in this document and the `DRCET_...` value used in a marker or exclusion.
-`zones_intersect` and `tuning_profile_implicit_rules` are retained only for
-compatibility and are not normal current results. `via_stitch_overlap` has no
-representable persisted error identifier in the current protocol and must not
-be offered as a durable marker exclusion.
+`zones_intersect` is retained only for compatibility and is not a normal
+current result. `tuning_profile_track_geometries` is the displayed checking
+identifier for `DRCET_TUNING_PROFILE_IMPLICIT_RULES`. `via_stitch_overlap` has
+no representable persisted error identifier in the current protocol and must
+not be offered as a durable marker exclusion.
 
 | Checking identifier | Persisted error identifier |
 | --- | --- |
@@ -192,7 +210,7 @@ be offered as a durable marker exclusion.
 | mirrored_text_on_front_layer | DRCET_MIRRORED_TEXT_ON_FRONT_LAYER |
 | nonmirrored_text_on_back_layer | DRCET_NONMIRRORED_TEXT_ON_BACK_LAYER |
 | missing_tuning_profile | DRCET_MISSING_TUNING_PROFILE |
-| tuning_profile_implicit_rules | DRCET_TUNING_PROFILE_IMPLICIT_RULES |
+| tuning_profile_track_geometries (also known as tuning_profile_implicit_rules) | DRCET_TUNING_PROFILE_IMPLICIT_RULES |
 | track_on_post_machined_layer | DRCET_TRACK_ON_POST_MACHINED_LAYER |
 | track_not_centered_on_via | DRCET_TRACK_NOT_CENTERED_ON_VIA |
 | footprint_scaled_with_pads | DRCET_FOOTPRINT_SCALED_WITH_PADS |
@@ -212,12 +230,25 @@ be offered as a durable marker exclusion.
 Custom rules use the normal later-matching-rule override defined in [Design
 Rules File Format](Design%20Rules%20File%20Format.md#rule-application-and-severity).
 An explicit selected custom constraint replaces the relevant net-class or
-project default unless explicitly stated otherwise. A project min value is
-not an additional floor under an explicit custom rule.
+project default unless explicitly stated otherwise. A project minimum is not
+an additional floor under an explicit custom rule.
+
+Clearance has a special legacy resolution path, which takes precedence over
+the abbreviated table below. First, a declared net tie within one footprint
+requires zero clearance. Next, a tested pad's own legacy `clearance`, or the
+inherited legacy `clearance` of its footprint, wins over custom rules and net
+classes; if both pads supply one, use the larger value. This legacy footprint
+setting applies only to its pads, not to its tracks, graphics, text, or other
+copper. If neither pad has that override, use the last matching explicit
+custom `clearance` rule. Otherwise use the larger relevant net-class
+clearance, raised (never replaced) by a zone-local clearance when larger.
+`rules.min_clearance` is a floor only for the legacy override and this
+no-explicit-rule fallback. It is not applied after an explicit custom rule,
+so a negative custom clearance remains meaningful.
 
 | Constraint family | Resolution, highest precedence first | Fallback |
 | --- | --- | --- |
-| clearance | custom rule; applicable net-class clearance; pad local clearance; zone-local connection clearance | rules.min_clearance, then 0 |
+| clearance | See the preceding legacy-clearance rule. | `rules.min_clearance`, then 0, only where that rule says it applies. |
 | physical_clearance | custom rule | no implicit electrical fallback |
 | hole_clearance | custom rule; local operation | rules.min_hole_clearance, then 0.25 |
 | physical_hole_clearance | custom rule | 0 |
@@ -236,10 +267,55 @@ offset, and flash state.
 ## Geometry and pair rules
 
 Electrical clearance compares different real nets on common copper layers.
-Tracks, arcs, flashed vias, flashed pads, final zone fills, and eligible
-net-bearing copper graphics participate. A custom pad is its anchor plus all
-non-proxy primitives. Same-net pairs do not make clearance violations.
-Declared net ties suppress the short only for their declared tie relationship.
+Tracks, arcs, flashed vias, flashed pads, final zone fills, and board or
+footprint graphic shapes (`gr_*` and `fp_*`) participate. A copper graphic does not need a net assignment:
+it is compared with net-bearing copper as a netless object. Board and
+footprint text, fields, text boxes, dimensions, and tables
+are checked against zone fills on a copper layer, but are not generally
+checked as copper-to-copper clearance participants. Reference images are
+excluded from these checks. Copper barcodes are
+ordinary graphic participants. A custom pad is its anchor plus all non-proxy
+primitives. Same defined-net pairs do not make clearance violations; two
+netless items likewise have no electrical-clearance or short result, whereas
+a netless item and a defined-net item can have an electrical-clearance result.
+For an ordinary copper-layer pair without an explicit clearance rule, that
+result uses the applicable net-class clearance of the defined-net participant.
+This DRC rule is distinct from the zone-fill knockout rule in [PCB File
+Format](PCB%20File%20Format.md#zones-and-fills). In this no-explicit-rule
+case, the zone's local clearance can raise that net-class value and
+`rules.min_clearance` is then a floor. A matching explicit custom clearance
+returns before either fallback is applied. Zone filling uses the same resolved
+clearance when it constructs its electrical copper knockouts.
+
+An exact contact between distinct defined nets is a shorting_items result,
+not an additional clearance result. A track-pair tracks_crossing result is
+reserved for an intersection of their centre lines; any other copper overlap
+uses the shorting path. A check reports the selected pair and layer, rather
+than aggregating all contacts between a pair of nets. A negative clearance
+does not impose an overlap-depth limit: it disables the positive-clearance
+test and permits any overlap. Contact for this purpose includes a
+boundary-only touch; it is not, however, electrical connectivity. The latter
+continues to require overlapping copper area.
+
+There is no cross-provider rule that coalesces every collision between one
+item pair into a single result. In particular, fills are tested through their
+stored collision geometry and may yield more than one report. Result limits,
+collector traversal, and geometry decomposition are therefore part of the
+unstable-marker limitation described below.
+
+Declared net ties suppress only the local tie relationship inside the net-tie
+footprint: pads in the same declared group and copper entering the declared
+tie-pad region. They do not create a board-wide relationship between the tied
+nets.
+
+For a routed track, routed arc, or via, the permitted entry region is the
+copper land of a net-tie pad on that item's own net; entering only the other
+pad of the tied pair is not exempt. This is not a general same-net rule for
+all copper: it does not waive a collision involving an external-footprint pad,
+a board graphic, or a zone fill. For a footprint graphic tested against a
+zone, a separate special case permits overlap with a pad on the zone net or a
+pad declared tied to it, but only where the graphic actually overlaps that pad
+land. A near miss outside those lands is an ordinary violation.
 
 Hole clearance compares a primary drill against other-net copper. Round drills
 are discs; oval drills are true round-ended slots. Drill offset does not move
@@ -316,11 +392,30 @@ members when applicable:
 | `error_type` | The symbolic DRC error identifier, such as `DRCET_CLEARANCE`. |
 | `position` | Object containing decimal-string integer `x_nm` and `y_nm` coordinates in nanometres. |
 | `items` | Ordered array of objects, each containing UUID string `value`. There may be up to four items. |
-| `layer` | Symbolic board-layer identifier. |
+| `layer` | Optional API board-layer enum name, for example `BL_F_Cu`; this is not the `.kicad_pcb` spelling `F.Cu`. |
 
 JSON uses the protocol field spelling above. It omits an absent optional
 member; in particular, 64-bit coordinates remain decimal strings rather than
-JSON numbers. `comment` is not part of matching and may be freely changed.
+JSON numbers. Nil or unavailable item UUIDs are omitted from `items`; they
+are never represented by an empty string. `comment` is not part of matching
+and may be freely changed.
+
+The layer is persisted only for `copper_sliver`, `generic_warning`,
+`generic_error`, `unconnected_items`, `starved_thermal`, and a drawing-sheet
+`unresolved_variable` marker. Omit it for every other result, even if the
+displayed marker happens to sit on a layer. For example, a clearance marker
+has no `layer` member:
+
+```json
+{
+  "marker": {
+    "error_type": "DRCET_CLEARANCE",
+    "position": { "x_nm": "12000000", "y_nm": "34000000" },
+    "items": [ { "value": "01234567-89ab-cdef-0123-456789abcdef" } ]
+  },
+  "comment": "optional note"
+}
+```
 
 To add an exclusion from a `Violation`, create a marker from the violation's
 error identifier, exact marker position, ordered implicated-item UUID list,
@@ -329,8 +424,37 @@ rule name, measured value, required value, or severity as identity. Matching
 is bytewise protocol-marker identity, so item order is significant. The
 compatibility exception is `DRCET_UNCONNECTED_ITEMS`: omit its layer from the
 matching key, so one exclusion applies to equivalent reports on several
-layers. Legacy string and two-string entries remain lossless material until
-their marker identity can be decoded.
+layers.
+
+Legacy material is decodable. A legacy string is a pipe-separated marker:
+`CHECKING-ID|X-NM|Y-NM|ITEM-UUID|AUXILIARY-UUID`, with an optional trailing
+layer in canonical board-file spelling, such as `F.Cu`, where that historical
+checking ID used one. API names such as `BL_F_Cu` are not accepted legacy
+layer spellings. A legacy array's first
+string is that marker and its optional second string is the comment. A reader
+must convert a syntactically valid legacy entry to the object form above,
+preserving the comment. It must retain an invalid legacy string or array
+verbatim and issue a warning rather than manufacture a marker identity.
+
+The current object-form `layer` is an API enum, not a mechanically normalized
+board-layer string. Writers and strict readers must use the named `BoardLayer`
+mapping: for example `F.Cu` maps to `BL_F_Cu`, `In1.Cu` to `BL_In1_Cu`,
+`Edge.Cuts` to `BL_Edge_Cuts`, and `User.1` to `BL_User_1`. Treat this as an
+enumeration mapping rather than accepting an arbitrary `BL_`-prefixed string.
+The complete current vocabulary is:
+
+- `BL_UNKNOWN`, `BL_UNDEFINED`, and `BL_UNSELECTED` for API sentinel states.
+- `BL_F_Cu`, `BL_In1_Cu` through `BL_In30_Cu`, and `BL_B_Cu` for copper.
+- `BL_B_Adhes`, `BL_F_Adhes`, `BL_B_Paste`, `BL_F_Paste`, `BL_B_SilkS`,
+  `BL_F_SilkS`, `BL_B_Mask`, `BL_F_Mask`, `BL_Dwgs_User`, `BL_Cmts_User`,
+  `BL_Eco1_User`, `BL_Eco2_User`, `BL_Edge_Cuts`, `BL_Margin`, `BL_B_CrtYd`,
+  `BL_F_CrtYd`, `BL_B_Fab`, `BL_F_Fab`, and `BL_Rescue` for the named
+  technical layers.
+- `BL_User_1` through `BL_User_45` for the numbered user layers.
+
+Only the selected error types listed above serialize a marker layer. A marker
+writer must not emit a sentinel or a layer outside that set merely because a
+board item happens to have one.
 
 #### Marker positions and item order
 

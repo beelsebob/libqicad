@@ -14,6 +14,7 @@ namespace kicad::board {
         SpatialIndex,      ///< Board::spatialIndex(): where the board's items are.
         Clearances,        ///< The clearances between its copper items.
         ZoneFill,          ///< Board::zoneFills(): every zone filled, in rank order.
+        DesignRules,       ///< Board::designRuleReport(): the board checked, its fills as ZoneFill made them.
         count,
     };
 

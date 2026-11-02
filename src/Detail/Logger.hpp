@@ -10,6 +10,7 @@
 // coloured.
 #pragma once
 
+#include <cstdio>
 #include <chrono>
 #include <format>
 #include <functional>
@@ -75,6 +76,10 @@ namespace kicad::detail {
 
         /// Whether a message of `level` would be logged.
         [[nodiscard]] bool enabled(Level level) noexcept;
+
+        /// Whether `stream` should be coloured, as Colour::Automatic decides it: it is
+        /// a terminal, NO_COLOR is unset or empty, and TERM is not "dumb".
+        [[nodiscard]] bool wantsColour(std::FILE* stream);
 
         /// Colours the standard-error log as `colour` says; Automatic unless set.
         void setColour(Colour colour) noexcept;

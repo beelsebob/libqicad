@@ -229,8 +229,12 @@ or ignore a pin map whose outer or inner dimension is not 12.
 `board.design_settings` controls defaults and rule-checking.  Its common
 members are `track_widths` (millimetre reals), `via_dimensions` (objects with
 millimetre `diameter` and `drill`), and `diff_pair_dimensions` (objects with
-millimetre `width`, `gap`, and `via_gap`).  `drc_exclusions` is legacy
-two-string-array data and should be preserved.  `rule_severities` is the same
+millimetre `width`, `gap`, and `via_gap`). `drc_exclusions` is an array of
+DRC-exclusion objects. Legacy pipe-separated strings and two-string arrays are
+accepted input and converted when their marker is valid; malformed legacy
+entries are preserved verbatim with a warning. See [Design Rule
+Checking](Design%20Rule%20Checking.md#zones-keepouts-exclusions-and-skips)
+for the marker layout. `rule_severities` is the same
 identifier-to-`ignore`/`warning`/`error` pattern as ERC.
 
 `rules` contains millimetre real limits whose names begin with `min_`, plus

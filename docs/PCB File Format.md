@@ -974,9 +974,12 @@ although a matching `physical_hole_clearance` rule can explicitly require a
 via-hole knockout. A same-net pad or via that is explicitly disconnected from
 the zone uses the ordinary non-connection hole knockout.
 
-There is deliberately no universal fallback clearance for arbitrary copper
-graphics. A graphic, copper text, dimension, or similar item receives a
-knockout only from a matching `physical_clearance` or `clearance` rule.
+There is deliberately no universal **zone-fill** fallback clearance for
+arbitrary copper graphics. A graphic, copper text, dimension, or similar item
+receives a fill knockout only from a matching `physical_clearance` or
+`clearance` rule. This does not suppress board DRC: after filling, a
+copper-layer item and a stored zone fill can still be checked using the
+net-class clearance of its net-bearing participant.
 For a track, routed arc, or via, a matching `physical_clearance` is applied
 even when it has the zone's net: the pour is knocked back and a positive value
 therefore deliberately breaks the direct same-net connection. For an

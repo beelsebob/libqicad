@@ -32,23 +32,6 @@ namespace kicad {
 
     namespace {
 
-        /// The colour of `net` under `project`'s net settings: its own, else
-        /// its net class's; a fully transparent one counts as none.
-        std::optional<Color4f> netColour(const Project& project, const NetName& net) {
-            if (const auto& settings = project.netSettings()) {
-                if (const auto found = settings->netColors.find(net.name); found != settings->netColors.end() && found->second[3] > 0.0f) {
-                    return found->second;
-                }
-            }
-            const std::string className = project.netclass(net).name;
-            for (const auto& netClass : project.netClasses()) {
-                if (netClass.name == className && netClass.pcbColor) {
-                    return detail::parseColour(*netClass.pcbColor);
-                }
-            }
-            return std::nullopt;
-        }
-
         /// Refills every zone of `board` (but rule areas) and writes the fills back.
         Result<void> refillAllZones(Board& board, const Environment& environment) {
             std::size_t expected = 0;
@@ -732,7 +715,7 @@ namespace kicad {
             }
             const auto [found, added] = netColours.try_emplace(net.name);
             if (added) {
-                found->second = netColour(*environment.project, net);
+                found->second = environment.project->netColour(net);
             }
             return found->second;
         };

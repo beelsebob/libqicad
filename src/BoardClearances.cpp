@@ -19,12 +19,15 @@
 #include <utility>
 #include <vector>
 
+#include "Detail/DesignRules.hpp"
+#include "Detail/FootprintVariables.hpp"
 #include "KiCad/Board.hpp"
 #include "KiCad/Board/Items.hpp"
 #include "KiCad/Clearances.hpp"
 #include "KiCad/CustomRules.hpp"
 #include "KiCad/CustomRules/Evaluation.hpp"
 #include "KiCad/CustomRules/RuleItem.hpp"
+#include "KiCad/DesignRules.hpp"
 #include "KiCad/Environment.hpp"
 #include "KiCad/Geometry/BoxTree.hpp"
 #include "KiCad/Project.hpp"
@@ -70,6 +73,10 @@ namespace kicad {
             Graphic,
             Text,
             TextBox,
+            Barcode,
+            Dimension,
+            Leader,
+            Table,
         };
 
         std::string_view typeName(Kind kind) {
@@ -90,6 +97,14 @@ namespace kicad {
                     return "Text";
                 case Kind::TextBox:
                     return "Text Box";
+                case Kind::Barcode:
+                    return "Barcode";
+                case Kind::Dimension:
+                    return "Dimension";
+                case Kind::Leader:
+                    return "Leader";
+                case Kind::Table:
+                    return "Table";
             }
             return "";
         }
@@ -181,6 +196,26 @@ namespace kicad {
 
     namespace detail {
 
+        std::vector<std::vector<std::string>> netTieGroups(const board::FootprintInstanceItem& footprint) {
+            std::vector<std::vector<std::string>> out;
+            for (const auto& group : footprint.footprint.netTiePadGroups) {
+                std::vector<std::string> numbers;
+                std::string number;
+                for (const char ch : group + ",") {
+                    if (ch == ',' || std::isspace(static_cast<unsigned char>(ch))) {
+                        if (!number.empty()) {
+                            numbers.push_back(std::move(number));
+                            number.clear();
+                        }
+                    } else {
+                        number += ch;
+                    }
+                }
+                out.push_back(std::move(numbers));
+            }
+            return out;
+        }
+
         struct ClearanceData;
 
         /// A placed footprint, as conditions see it.
@@ -198,7 +233,7 @@ namespace kicad {
         struct CopperEntry {
             board::ItemReference reference;
             Kind kind = Kind::Track;
-            const PositionedItem* positioned = nullptr;
+            const std::optional<Uuid>* uuid = nullptr;
             const board::PadItem* pad = nullptr;
             const board::ZoneItem* zone = nullptr;
             const board::ViaItem* via = nullptr;
@@ -215,8 +250,9 @@ namespace kicad {
             /// Its net's code for conditions: 0 for "", else its position in
             /// the board's nets() from 1.
             std::size_t netCode = 0;
-            /// Its net class's clearance.
+            /// Its net class's clearance, and the name of the class that gave it.
             std::optional<double> netClassClearance;
+            std::string netClassClearanceFrom;
             /// A pad's override, other than on one padstack layer: its own
             /// clearance, else its footprint's.
             board::Clearance padOverride;
@@ -260,6 +296,7 @@ namespace kicad {
             double value = 0.0;
             /// A `zone_connection` constraint's.
             std::optional<customRules::ZoneConnection> connection;
+            std::optional<customRules::Severity> severity;
         };
 
         struct ClearanceData {
@@ -268,7 +305,8 @@ namespace kicad {
             /// several threads may ask for them at once.
             mutable std::mutex classesMutex;
             const Environment* environment = nullptr;
-            const Project* project = nullptr;
+            /// What a project gives: the net classes, and the limits below.
+            drc::Fallbacks fallbacks;
             /// The copper layers, in stack order.
             std::vector<std::string> stack;
             std::unordered_map<std::string, std::size_t> stackIndex;
@@ -295,10 +333,12 @@ namespace kicad {
             geo::BoxTree<2, double> tree;
             std::vector<Error> warnings;
 
-            /// A net's class, and its clearance (else Default's), cached.
+            /// A net's class, its clearance (else Default's), and which of them
+            /// gave it, cached.
             struct NetClassInfo {
                 std::string name;
                 std::optional<double> clearance;
+                std::string clearanceFrom;
             };
 
             std::unordered_map<std::string, NetClassInfo> netClasses;
@@ -309,17 +349,17 @@ namespace kicad {
                 }
                 // Netless copper's class is the empty name's, so a pattern
                 // matching it applies.
-                NetClassInfo info{project ? project->netclass(NetName{net}).name : "Default", std::nullopt};
-                if (project) {
-                    const auto classes = project->netClasses();
-                    const auto clearanceOf = [&](std::string_view name) -> std::optional<double> {
-                        const auto it = std::ranges::find(classes, name, &project::NetClass::name);
-                        return it == classes.end() ? std::nullopt : it->clearance;
-                    };
-                    info.clearance = clearanceOf(info.name);
-                    if (!info.clearance) {
-                        info.clearance = clearanceOf("Default");
-                    }
+                NetClassInfo info{netClassOf(fallbacks.netSettings, NetName{net}).name, std::nullopt, {}};
+                const auto& classes = fallbacks.netSettings.classes;
+                const auto clearanceOf = [&](std::string_view name) -> std::optional<double> {
+                    const auto it = std::ranges::find(classes, name, &project::NetClass::name);
+                    return it == classes.end() ? std::nullopt : it->clearance;
+                };
+                info.clearance = clearanceOf(info.name);
+                info.clearanceFrom = info.name;
+                if (!info.clearance) {
+                    info.clearance = clearanceOf("Default");
+                    info.clearanceFrom = "Default";
                 }
                 return netClasses.emplace(net, std::move(info)).first->second;
             }
@@ -612,7 +652,7 @@ namespace kicad {
             }
             if (name == "memberofgroup") {
                 return Value::of(argument &&
-                                 (_data->inGroup(e.positioned->uuid(), *argument) || (footprint && _data->inGroup(footprint->item->uuid(), *argument))));
+                                 ((e.uuid && _data->inGroup(*e.uuid, *argument)) || (footprint && _data->inGroup(footprint->item->uuid(), *argument))));
             }
             if (name == "getfield") {
                 return Value::of(std::string());
@@ -671,6 +711,7 @@ namespace kicad {
             const auto& info = data.netClass(entry.net);
             entry.netClass = info.name;
             entry.netClassClearance = info.clearance;
+            entry.netClassClearanceFrom = info.clearanceFrom;
             if (const auto code = data.netCodes.find(entry.net); code != data.netCodes.end()) {
                 entry.netCode = code->second;
             }
@@ -729,8 +770,6 @@ namespace kicad {
                 entry.net = netOf(item.net);
             } else if constexpr (std::is_same_v<T, board::TextItem>) {
                 entry.kind = Kind::Text;
-            } else if constexpr (std::is_same_v<T, board::TextBoxItem>) {
-                entry.kind = Kind::TextBox;
             } else if constexpr (std::is_same_v<T, board::ViaItem>) {
                 entry.kind = Kind::Via;
                 entry.via = &item;
@@ -761,15 +800,60 @@ namespace kicad {
                 entry.zone = &item;
                 entry.net = netOf(item.effectiveNet());
                 entry.layers = data.listed(item.layers);
+            } else if constexpr (std::is_same_v<T, board::TextBoxItem>) {
+                entry.kind = Kind::TextBox;
+            } else if constexpr (std::is_same_v<T, board::BarcodeItem>) {
+                entry.kind = Kind::Barcode;
+            } else if constexpr (std::is_same_v<T, board::DimensionItem>) {
+                entry.kind = item.type == board::DimensionType::Leader ? Kind::Leader : Kind::Dimension;
+                entry.layer = &item.layer;
+                entry.layers = data.single(item.layer);
+            } else if constexpr (std::is_same_v<T, board::TableItem>) {
+                entry.kind = Kind::Table;
+                if (item.layer) {
+                    entry.layer = &*item.layer;
+                    entry.layers = data.single(*item.layer);
+                }
+            } else if constexpr (std::is_same_v<T, board::FootprintText> || std::is_same_v<T, board::FootprintProperty>) {
+                entry.kind = Kind::Text;
+                entry.layer = item.attributes.layer ? &*item.attributes.layer : &placement->layer();
+                entry.layers = data.single(*entry.layer);
             }
             if constexpr (std::is_base_of_v<PlacedItem, T>) {
                 entry.layer = &item.layer();
                 entry.layers = data.single(item.layer());
             }
-            entry.positioned = &item;
-            entry.box = boxOf(item, placement, environment);
+            // No other item is known but on a copper layer, and laying out text to
+            // find its box is worth sparing.
+            if (entry.layers.none() && !entry.shape) {
+                return;
+            }
+            if constexpr (requires { item.uuid(); }) {
+                entry.uuid = &item.uuid();
+            } else if constexpr (requires { item.uuid; }) {
+                entry.uuid = &item.uuid;
+            } else if constexpr (requires { item.attributes.uuid; }) {
+                entry.uuid = &item.attributes.uuid;
+            }
+            if constexpr (std::is_same_v<T, board::FootprintText> || std::is_same_v<T, board::FootprintProperty>) {
+                const auto box = detail::footprintTextBox(item.attributes, item.position, *placement, environment);
+                if (!box) {
+                    return;
+                }
+                entry.box = *box ? (*box)->transformed(placement->transform().matrix()).boundingBox() : anywhere();
+            } else {
+                entry.box = boxOf(item, placement, environment);
+            }
             addEntry(data, std::move(entry));
         }
+
+        /// Whether a `T`, a board item or a footprint's child, is a copper item.
+        template <class T>
+        inline constexpr bool isCopperItem =
+            std::is_same_v<T, board::SegmentItem> || std::is_same_v<T, board::TrackArcItem> || std::is_same_v<T, board::ViaItem> || std::is_same_v<T, board::PadItem> ||
+            std::is_same_v<T, board::ZoneItem> || std::is_same_v<T, board::ShapeItem> || std::is_same_v<T, board::TextItem> || std::is_same_v<T, board::TextBoxItem> ||
+            std::is_same_v<T, board::FootprintText> || std::is_same_v<T, board::FootprintProperty> || std::is_same_v<T, board::BarcodeItem> ||
+            std::is_same_v<T, board::DimensionItem> || std::is_same_v<T, board::TableItem>;
 
         void addGroup(ClearanceData& data, const GroupItem& group) {
             for (const auto& member : group.members) {
@@ -872,7 +956,7 @@ namespace kicad {
                     }
                 }
                 for (const auto* constraint : applied) {
-                    detail::ClearanceRule out{rule->name, *condition, layers, constraint->type, 0.0, constraint->zoneConnection};
+                    detail::ClearanceRule out{rule->name, *condition, layers, constraint->type, 0.0, constraint->zoneConnection, rule->severity};
                     if (constraint->type != ConstraintType::ZoneConnection) {
                         const std::string& text = constraint->type == ConstraintType::ThermalSpokeWidth ? *constraint->opt : *constraint->min;
                         const auto value = customRules::checkValue(constraint->type, text);
@@ -914,34 +998,13 @@ namespace kicad {
             return entry.padOverride;
         }
 
-        /// The pad numbers of each of `footprint`'s net-tie groups.
-        std::vector<std::vector<std::string>> netTieGroups(const board::FootprintInstanceItem& footprint) {
-            std::vector<std::vector<std::string>> out;
-            for (const auto& group : footprint.footprint.netTiePadGroups) {
-                std::vector<std::string> numbers;
-                std::string number;
-                for (const char ch : group + ",") {
-                    if (ch == ',' || std::isspace(static_cast<unsigned char>(ch))) {
-                        if (!number.empty()) {
-                            numbers.push_back(std::move(number));
-                            number.clear();
-                        }
-                    } else {
-                        number += ch;
-                    }
-                }
-                out.push_back(std::move(numbers));
-            }
-            return out;
-        }
-
         /// Whether `x` and `y` are tied: of one net-tie footprint, each a pad
         /// in the same group or a copper shape.
         bool netTied(const ClearanceData& data, const CopperEntry& x, const CopperEntry& y) {
             if (x.footprint == none || x.footprint != y.footprint || (!x.pad && !x.shape) || (!y.pad && !y.shape)) {
                 return false;
             }
-            const auto groups = netTieGroups(*data.footprints[x.footprint].item);
+            const auto groups = detail::netTieGroups(*data.footprints[x.footprint].item);
             return std::ranges::any_of(groups, [&](const std::vector<std::string>& group) {
                 const auto in = [&](const CopperEntry& e) {
                     return !e.pad || std::ranges::find(group, e.pad->number) != group.end();
@@ -958,10 +1021,10 @@ namespace kicad {
             return clearance;
         }
 
-        /// The larger of `clearance` and `value` (taken from `source`).
-        void raise(board::Clearance& clearance, const std::optional<double>& value, board::ClearanceSource source) {
+        /// The larger of `clearance` and `value` (taken from `source`, called `name`).
+        void raise(board::Clearance& clearance, const std::optional<double>& value, board::ClearanceSource source, const std::string& name = {}) {
             if (value && (clearance.source == board::ClearanceSource::None || *value > clearance.value)) {
-                clearance = {*value, source, {}};
+                clearance = {*value, source, name};
             }
         }
 
@@ -985,11 +1048,16 @@ namespace kicad {
             for (const auto& rule : data.rules | std::views::reverse) {
                 if (rule.type == customRules::ConstraintType::Clearance && rule.layers[layer] &&
                     (rule.condition.test(data.subjects[a], &data.subjects[b], name) || rule.condition.test(data.subjects[b], &data.subjects[a], name))) {
-                    return board::Clearance{rule.value, board::ClearanceSource::Rule, rule.name};
+                    return board::Clearance{rule.value, board::ClearanceSource::Rule, rule.name, rule.severity};
                 }
             }
-            raise(out, x.netClassClearance, board::ClearanceSource::NetClass);
-            raise(out, y.netClassClearance, board::ClearanceSource::NetClass);
+            // Against an item with a net, a netless one brings no net class of its own.
+            if (!x.net.empty() || y.net.empty()) {
+                raise(out, x.netClassClearance, board::ClearanceSource::NetClass, x.netClassClearanceFrom);
+            }
+            if (!y.net.empty() || x.net.empty()) {
+                raise(out, y.netClassClearance, board::ClearanceSource::NetClass, y.netClassClearanceFrom);
+            }
             raise(out, x.zoneClearance, board::ClearanceSource::Zone);
             raise(out, y.zoneClearance, board::ClearanceSource::Zone);
             return atLeastMinimum(std::move(out), data);
@@ -998,27 +1066,25 @@ namespace kicad {
     }  // namespace
 
     ClearanceResolver::ClearanceResolver(const Board& board, const Environment& environment, const CustomRules* rules)
+        : ClearanceResolver(board, environment, detail::fallbacksOf(environment.project), rules) {}
+
+    ClearanceResolver::ClearanceResolver(const Board& board, const Environment& environment, const drc::Fallbacks& fallbacks, const CustomRules* rules)
         : _data(std::make_unique<ClearanceData>()) {
         ClearanceData& data = *_data;
         data.board = &board;
         data.environment = &environment;
-        data.project = environment.project;
+        data.fallbacks = fallbacks;
         for (const auto& layer : board.layers()) {
             if (layer.name.ends_with(".Cu") && data.stack.size() < maxCopperLayers) {
                 data.stackIndex.emplace(layer.name, data.stack.size());
                 data.stack.push_back(layer.name);
             }
         }
-        if (data.project && data.project->boardSettings() && data.project->boardSettings()->designSettings) {
-            const auto& defaults = data.project->boardSettings()->designSettings->defaults;
-            if (defaults && defaults->zones && defaults->zones->minClearance) {
-                data.zoneDefault = *defaults->zones->minClearance;
-            }
-            if (const auto& limits = data.project->boardSettings()->designSettings->rules) {
-                if (const auto found = limits->minLimits.find("min_clearance"); found != limits->minLimits.end()) {
-                    data.boardMinimum = found->second;
-                }
-            }
+        if (fallbacks.zoneClearance) {
+            data.zoneDefault = *fallbacks.zoneClearance;
+        }
+        if (const auto found = fallbacks.projectLimits.minLimits.find("min_clearance"); found != fallbacks.projectLimits.minLimits.end()) {
+            data.boardMinimum = found->second;
         }
         for (const auto& net : board.nets()) {
             if (!net.name.empty()) {
@@ -1038,8 +1104,7 @@ namespace kicad {
                             kicad::visit(
                                 [&](const auto& child) {
                                     using C = std::decay_t<decltype(child)>;
-                                    if constexpr (std::is_same_v<C, board::PadItem> || std::is_same_v<C, board::ZoneItem> ||
-                                                  std::is_same_v<C, board::ShapeItem>) {
+                                    if constexpr (isCopperItem<C>) {
                                         addItem(data, board::ItemReference{i, c}, footprint, child);
                                     } else if constexpr (std::is_same_v<C, GroupItem>) {
                                         addGroup(data, child);
@@ -1047,9 +1112,7 @@ namespace kicad {
                                 },
                                 children[c]);
                         }
-                    } else if constexpr (std::is_same_v<T, board::SegmentItem> || std::is_same_v<T, board::TrackArcItem> || std::is_same_v<T, board::ViaItem> ||
-                                         std::is_same_v<T, board::ZoneItem> || std::is_same_v<T, board::ShapeItem> || std::is_same_v<T, board::TextItem> ||
-                                         std::is_same_v<T, board::TextBoxItem>) {
+                    } else if constexpr (isCopperItem<T>) {
                         addItem(data, reference, none, item);
                     } else if constexpr (std::is_same_v<T, GroupItem>) {
                         addGroup(data, item);
@@ -1149,7 +1212,7 @@ namespace kicad {
         }
         const CopperEntry& entry = _data->entries[x->second];
         board::Clearance out;
-        raise(out, entry.netClassClearance, board::ClearanceSource::NetClass);
+        raise(out, entry.netClassClearance, board::ClearanceSource::NetClass, entry.netClassClearanceFrom);
         raise(out, entry.zoneClearance, board::ClearanceSource::Zone);
         return atLeastMinimum(std::move(out), *_data);
     }

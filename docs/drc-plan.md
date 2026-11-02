@@ -47,7 +47,7 @@ catalogue itself. Ask the documenter for a DRC section covering:
 Steps below that depend on missing parts must flag any convention they
 invent until the spec arrives.
 
-## 1. Report model and API skeleton
+## 1. Report model and API skeleton (done)
 
 Public `KiCad/DesignRules.hpp`: `drc::Violation` (identifier, severity,
 message, the `board::ItemReference`s involved, location, layer, measured vs.
@@ -57,6 +57,9 @@ refill zones first or not). `Board::checkDesignRules(const Project&,
 const CustomRules*, const Environment&, Options)`. Severity resolution from
 `rule_severities` and exclusions. No checks yet; tests on the plumbing.
 
+As it came out, `drc-api.md` says: a `RuleSet` in place of `Options`, and refilling
+first left to the `DesignRules` job.
+
 ## 2. Constraint resolution for every constraint type
 
 Generalise what clearance resolution does into a resolver returning the
@@ -65,6 +68,9 @@ or an item pair on a layer: custom rules in file order with per-field
 replacement, `layer` selectors, `condition`s, then net class / footprint /
 pad / project fallbacks. Clearance becomes one client of it. Cache per
 (rule set, item, layer) since checks will query it heavily.
+
+Not done yet. `ClearanceResolver` does take a `RuleSet`'s fallbacks and custom rules
+now, and gives a rule's severity and a net class's name, for step 4.
 
 ## 3. Spatial index and candidate-pair generation (done)
 
@@ -85,12 +91,46 @@ padstack's smaller lands reach further than they need to: they are ruled out by
 the exact check. Vias are entered on their copper layers only, so step 10 should
 take a tented via's mask opening from the via itself.
 
-## 4. Copper clearance and shorts
+## 4. Copper clearance and shorts (done)
 
 `clearance` between items of different nets on each copper layer (tracks,
 arcs, vias, pads, zone fills, copper graphics/text), using exact geometry
 and the resolver; overlapping copper of different nets as a short. This is
 the first real check and the template for the rest.
+
+As it came out, in `src/BoardDesignRules.cpp`, its conventions listed under
+"checking design rules" in `Board.hpp`:
+
+- `geo::BRep::Measure` finds how close one shape comes to another, exactly on lines
+  and arcs, looking only at the edges near it, so that a plane of many holes costs
+  little per item. `Tests/TestDesignRulesPerformance.cpp` holds it to that: about
+  9,600 items checked against two planes in under 0.3 s on 18 cores.
+- Candidates come from `SpatialIndex::forEachPair`, and for a zone from where its
+  fill actually is, as the index has only its outline. All are found first, so
+  that `Progress::total` is known; then a layer at a time, its copper kept only
+  while it is checked, the pairs shared among the threads in batches.
+- Copper graphics and barcodes take part with or without a net, on the board or in
+  a footprint. Text, text boxes, dimensions and tables are compared with fills alone,
+  and reference images with nothing. A netless item against an item with a net takes
+  that item's net class. A fill keeps clear of graphics and text only by a rule, so a
+  fresh fill over a copper logo reports a violation unless a rule asks it to keep
+  clear: the specification says so. `ClearanceResolver` now knows all of these, so such
+  a rule also reaches them when filling.
+- A footprint's graphic against a fill, and a track, routed arc or via on a net-tied
+  net, have exceptions that hold only within certain pad lands, so what overlaps
+  outside them is still reported: `CopperCheck::landsAllowing()`.
+- The questions this step raised are answered in `Design Rule Checking.md`.
+- The specification's 0.0005 mm tolerance left no room for a fill flattened by up to
+  `rules.max_error` when written, so `geo::BRep::flattenedWithin()` keeps a written
+  fill from reaching past its exact curves. `TestDesignRules.cpp` holds a fill written
+  and read back to its clearances.
+- Each later check family should be a class like `CopperCheck`, and report a pair of
+  items through the same marker and exclusion handling. That is worth drawing out
+  of it when step 5 needs it.
+- Not yet: `Report::skipped` says `NotImplemented` for every other check, rather
+  than why it could not run (`NeedsSchematic` and so on), which will matter as those
+  checks arrive. The `DesignRules` job checks the whole board after every edit;
+  making it incremental, as the `ZoneFill` job is, is future work.
 
 ## 5. Holes
 
@@ -137,8 +177,21 @@ different nets), paste margins.
 `use_height_for_length_calcs`. Creepage and `return_path` here or as a
 follow-up if they prove large.
 
-## 12. Tool integration and output
+## 12. Tool integration and output (done, but for the overlay)
 
 `kicad_rw_tool drc` with text and JSON reports and a non-zero exit on
 errors; optional overlay of violations in the PNG/PDF/SVG renderers;
 README section and an end-to-end test on a sample board.
+
+As it came out: `drc::encode()` makes the JSON and `drc::totals()` the counts, so that
+other programs report alike. Its exit status tells errors (1) from a board that could
+not be checked (2). `--refill-zones` asks the `DesignRules` job, whose report is
+labelled as having filled first, and a run without it measures the stored fills, as
+KiCad's own check does. Its summary says how many checks ran, so that no errors is not
+mistaken for a board passing everything. Violations of one check between the same
+nets are grouped (`drc::groupViolations()`), even just the one, sorted by layer in the
+board's order and then by x and y, and nets are named in full once, less the path they
+share, and by their last component after that. On a terminal, labels are coloured, and
+net and layer names bold, on their colours where they have them. The fixtures are
+`Tests/Data/drc.kicad_pcb`,
+with its project and rules, and `drc_clean.kicad_pcb`. Violations are not drawn yet.

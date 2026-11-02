@@ -72,24 +72,9 @@ namespace kicad::detail {
             }
         }
 
-        /// Whether standard error is a terminal that should be coloured, as
-        /// Colour::Automatic decides it: worked out once, on first use.
+        /// logging::wantsColour(stderr), worked out once, on first use.
         bool standardErrorWantsColour() {
-            static const bool wantsColour = [] {
-                const char* noColour = std::getenv("NO_COLOR");
-                if (noColour && *noColour) {
-                    return false;
-                }
-                const char* terminal = std::getenv("TERM");
-                if (terminal && std::string_view(terminal) == "dumb") {
-                    return false;
-                }
-#ifdef _WIN32
-                return _isatty(_fileno(stderr)) != 0;
-#else
-                return isatty(fileno(stderr)) != 0;
-#endif
-            }();
+            static const bool wantsColour = logging::wantsColour(stderr);
             return wantsColour;
         }
 
@@ -182,6 +167,22 @@ namespace kicad::detail {
     void logging::setLevel(Level level) noexcept { minimumLevel.store(level, std::memory_order_relaxed); }
 
     bool logging::enabled(Level level) noexcept { return level != Level::Off && level >= logging::level(); }
+
+    bool logging::wantsColour(std::FILE* stream) {
+        const char* noColour = std::getenv("NO_COLOR");
+        if (noColour && *noColour) {
+            return false;
+        }
+        const char* terminal = std::getenv("TERM");
+        if (terminal && std::string_view(terminal) == "dumb") {
+            return false;
+        }
+#ifdef _WIN32
+        return _isatty(_fileno(stream)) != 0;
+#else
+        return isatty(fileno(stream)) != 0;
+#endif
+    }
 
     void logging::setColour(Colour colour) noexcept { colourSetting.store(colour, std::memory_order_relaxed); }
 

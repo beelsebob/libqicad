@@ -11,6 +11,7 @@
 
 #include "Detail/Reader.hpp"
 #include "KiCad/Common.hpp"
+#include "KiCad/DesignRules.hpp"
 #include "KiCad/Indirect.hpp"
 #include "KiCad/Project.hpp"
 #include "KiCad/Project/BoardDefaults.hpp"
@@ -599,7 +600,14 @@ namespace kicad {
             r.optional("track_widths", v.trackWidths, arrayOf(anyReal));
             r.optional("via_dimensions", v.viaDimensions, arrayOf(viaDimension));
             r.optional("diff_pair_dimensions", v.differentialPairDimensions, arrayOf(differentialPairDimension));
-            r.optional("drc_exclusions", v._legacy.drcExclusions, anyJson);
+            r.optional("drc_exclusions", v.drcExclusions, anyJson);
+            if (v.drcExclusions && v.drcExclusions->is_array()) {
+                for (auto& entry : *v.drcExclusions) {
+                    if (const auto decoded = entry.is_object() ? std::nullopt : drc::decodeExclusion(entry)) {
+                        entry = drc::encode(*decoded);
+                    }
+                }
+            }
             r.optional("rule_severities", v.ruleSeverities, severityMap);
             r.optional("rules", v.rules, designRules);
             r.optional("defaults", v.defaults, boardDefaults);

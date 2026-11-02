@@ -1,0 +1,659 @@
+// Design rule checking: what to check and to what limits, and what was found.
+// Board::checkDesignRules() and the DesignRules job (see Board.hpp) do the
+// checking.  Lengths are millimetres.
+//
+// Checked so far: copper clearance and shorts, which are `clearance`,
+// `shorting_items` and `tracks_crossing`.  The others are listed in
+// Report::skipped.
+#pragma once
+
+#include <compare>
+#include <cstddef>
+#include <cstdint>
+#include <flat_set>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+#include "KiCad/Clearances.hpp"
+#include "KiCad/Common.hpp"
+#include "KiCad/CustomRules.hpp"
+#include "KiCad/CustomRules/Constraint.hpp"
+#include "KiCad/Geometry/BRep.hpp"
+#include "KiCad/Json.hpp"
+#include "KiCad/Project/DesignSettings.hpp"
+#include "KiCad/Project/NetSettings.hpp"
+
+namespace kicad {
+
+    class Board;
+
+    namespace detail {
+        struct DrcJob;
+    }  // namespace detail
+
+    namespace drc {
+
+        /// A check, one for each `rule_severities` identifier of the
+        /// specification's table, in its order, and then the checking identifiers
+        /// with no key of their own there.  Aliases (`hole_near_hole`,
+        /// `solder_mask_sliver`, `tuning_profile_implicit_rules`) parse to the check
+        /// they stand for; obsolete identifiers (`zones_intersect`) to none.
+        enum class Check {
+            UnconnectedItems,
+            ShortingItems,
+            TracksCrossing,
+            ItemsNotAllowed,
+            TextOnEdgeCuts,
+            Clearance,
+            HoleClearance,
+            CopperEdgeClearance,
+            Creepage,
+            CopperOutsideBoard,
+            IsolatedCopper,
+            CopperSliver,
+            StarvedThermal,
+            ViaDangling,
+            TrackDangling,
+            HoleToHole,
+            HolesCoLocated,
+            TrackWidth,
+            TrackAngle,
+            TrackSegmentLength,
+            AnnularWidth,
+            DrillOutOfRange,
+            MicroviaDrillOutOfRange,
+            ViaDiameter,
+            HoleAspectRatio,
+            ConnectionWidth,
+            Padstack,
+            PadstackInvalid,
+            ThroughHolePadWithoutHole,
+            MalformedMicroviaStackSpan,
+            MicroviaStackDepth,
+            MicroviaStackNotFilled,
+            MicroviaCrossesCore,
+            CourtyardsOverlap,
+            MalformedCourtyard,
+            PthInsideCourtyard,
+            NpthInsideCourtyard,
+            MissingCourtyard,
+            ItemOnDisabledLayer,
+            InvalidOutline,
+            SilkscreenOverlap,
+            SilkscreenOverCopper,
+            SilkscreenMaskClearance,
+            SilkscreenEdgeClearance,
+            TextHeight,
+            TextThickness,
+            SolderMaskBridge,
+            LengthOutOfRange,
+            NetChainStubLength,
+            NetChainReturnPath,
+            NetChainTuningProfiles,
+            SkewOutOfRange,
+            TooManyVias,
+            DifferentialPairGapOutOfRange,
+            DifferentialPairUncoupledLengthTooLong,
+            MirroredTextOnFrontLayer,
+            NonmirroredTextOnBackLayer,
+            Footprint,
+            FootprintTypeMismatch,
+            FootprintScaledWithPads,
+            DuplicateFootprints,
+            MissingFootprint,
+            ExtraFootprint,
+            NetConflict,
+            FootprintSymbolMismatch,
+            FootprintSymbolFieldMismatch,
+            FootprintFiltersMismatch,
+            TuningProfileTrackGeometries,
+            TrackNotCenteredOnVia,
+            LibraryFootprintIssues,
+            LibraryFootprintMismatch,
+            UnresolvedVariable,
+            AssertionFailure,
+            GenericWarning,
+            GenericError,
+            MissingTuningProfile,
+            TrackOnPostMachinedLayer,
+            ViaStitchOverlap,
+            // Reported apart, but with no `rule_severities` key: `clearance` and
+            // `hole_clearance` set their severities.
+            PhysicalClearance,
+            PhysicalHoleClearance,
+        };
+
+        /// Every check, in the order of Check.
+        [[nodiscard]] std::span<const Check> allChecks() noexcept;
+        [[nodiscard]] std::string_view to_string(Check check) noexcept;
+        [[nodiscard]] std::optional<Check> check(std::string_view identifier) noexcept;
+        [[nodiscard]] Severity defaultSeverity(Check check) noexcept;
+        /// The constraint types `check` enforces; empty for checks with none.
+        [[nodiscard]] std::span<const customRules::ConstraintType> constraintTypes(Check check) noexcept;
+
+        /// A persisted error identifier (`DRCET_CLEARANCE`, ...).  Several checks
+        /// share one (clearance and physical_clearance); the compatibility one
+        /// (zones_intersect) is here so that it decodes.
+        enum class MarkerType {
+            UnconnectedItems,
+            ShortingItems,
+            AllowedItems,
+            TextOnEdgeCuts,
+            Clearance,
+            Creepage,
+            TracksCrossing,
+            EdgeClearance,
+            ZonesIntersect,
+            IsolatedCopper,
+            StarvedThermal,
+            DanglingVia,
+            DanglingTrack,
+            DrilledHolesTooClose,
+            DrilledHolesCoLocated,
+            HoleClearance,
+            ConnectionWidth,
+            TrackWidth,
+            TrackAngle,
+            TrackSegmentLength,
+            AnnularWidth,
+            DrillOutOfRange,
+            ViaDiameter,
+            Padstack,
+            PadstackInvalid,
+            MicroviaDrillOutOfRange,
+            OverlappingFootprints,
+            MissingCourtyard,
+            MalformedCourtyard,
+            PthInCourtyard,
+            NpthInCourtyard,
+            DisabledLayerItem,
+            InvalidOutline,
+            MissingFootprint,
+            DuplicateFootprint,
+            NetConflict,
+            ExtraFootprint,
+            SchematicParity,
+            SchematicFieldsParity,
+            FootprintFilters,
+            LibraryFootprintIssues,
+            LibraryFootprintMismatch,
+            UnresolvedVariable,
+            AssertionFailure,
+            GenericWarning,
+            GenericError,
+            CopperSliver,
+            SilkscreenClearance,
+            SilkscreenMaskClearance,
+            SilkscreenEdgeClearance,
+            SolderMaskBridge,
+            TextHeight,
+            TextThickness,
+            LengthOutOfRange,
+            SkewOutOfRange,
+            ViaCountOutOfRange,
+            DifferentialPairGapOutOfRange,
+            DifferentialPairUncoupledLengthTooLong,
+            Footprint,
+            FootprintTypeMismatch,
+            ThroughHolePadWithNoHole,
+            MirroredTextOnFrontLayer,
+            NonmirroredTextOnBackLayer,
+            MissingTuningProfile,
+            TuningProfileImplicitRules,
+            TrackOnPostMachinedLayer,
+            TrackNotCenteredOnVia,
+            FootprintScaledWithPads,
+            NetChainStubTooLong,
+            NetChainReturnPathBreak,
+            NetChainTuningProfiles,
+            MalformedMicroviaStackSpan,
+            MicroviaStackNotFilled,
+            MicroviaStackDepth,
+            HoleAspectRatio,
+            MicroviaCrossesCore,
+            CopperOutsideBoard,
+        };
+
+        [[nodiscard]] std::string_view to_string(MarkerType type) noexcept;
+        [[nodiscard]] std::optional<MarkerType> markerType(std::string_view identifier) noexcept;
+        /// The marker type `check` persists as; none for via_stitch_overlap.
+        [[nodiscard]] std::optional<MarkerType> markerType(Check check) noexcept;
+
+        /// How far a check's markers can match exclusions KiCad made, per the
+        /// specification's compatibility table.
+        enum class MarkerCompatibility {
+            Stable,       ///< Fixed roles; items and point match.
+            StableItems,  ///< Items match; the point may not (collisions, courtyards).
+            Unstable,     ///< Neither is reproducible; the deterministic fallback is used.
+        };
+
+        /// The name a marker's `layer` has for the canonical board layer `layer`
+        /// (`F.Cu` is `BL_F_Cu`); none for any other name, as this is an enumeration
+        /// and not a rule for spelling them.
+        [[nodiscard]] std::optional<std::string_view> markerLayer(std::string_view layer);
+
+        /// `check`'s compatibility; Unstable for via_stitch_overlap.
+        [[nodiscard]] MarkerCompatibility markerCompatibility(Check check) noexcept;
+
+        /// A violation's marker identity, as the check emits it.  For a check with
+        /// no stable roles, the specification's fallback: UUIDs ascending after any
+        /// fixed roles, the first four kept; an ambiguous point the least (x, y)
+        /// candidate, rounded to the nearest nanometre (halves away from zero).
+        /// Exclusions read from a project keep their markers verbatim and are only
+        /// ever compared, never rebuilt.
+        struct Marker {
+            MarkerType type{};
+            std::int64_t xNanometres = 0;  ///< `position.x_nm`: the exact report point.
+            std::int64_t yNanometres = 0;  ///< `position.y_nm`
+            /// At most four, in the specification's marker order.  An item with no
+            /// UUID is left out.
+            std::vector<Uuid> items;
+            /// The API's name for the layer (`BL_F_Cu`, not `F.Cu`), for the few
+            /// types that persist one (copper_sliver, generic_warning, generic_error,
+            /// unconnected_items, starved_thermal and a drawing sheet's
+            /// unresolved_variable).  So one marker can stand for the same two items
+            /// on several layers.  Not matched for unconnected_items.
+            std::optional<std::string> layer;
+
+            friend auto operator<=>(const Marker&, const Marker&) = default;
+        };
+
+        /// One `drc_exclusions` entry.
+        struct Exclusion {
+            Marker marker;
+            std::optional<std::string> comment;  ///< Not part of matching.
+
+            friend bool operator==(const Exclusion&, const Exclusion&) = default;
+        };
+
+        /// Whether `exclusion` matches `marker`: equal markers, the layer aside
+        /// for DRCET_UNCONNECTED_ITEMS.
+        [[nodiscard]] bool matches(const Exclusion& exclusion, const Marker& marker) noexcept;
+
+        /// Decode and encode `drc_exclusions` entries: objects, and the legacy forms,
+        /// a `CHECKING-ID|X-NM|Y-NM|ITEM-UUID|AUXILIARY-UUID[|LAYER]` string, its layer
+        /// a canonical board layer's name, or an array of that string and an optional
+        /// comment.  An entry that is neither, or an object whose layer is no name of
+        /// the specification's `BoardLayer` vocabulary, decodes to none, and should be
+        /// left in the project as it is.
+        [[nodiscard]] std::optional<Exclusion> decodeExclusion(const Json& entry);
+        [[nodiscard]] Json encode(const Exclusion& exclusion);
+
+        /// The limits that apply where no custom rule does: the fallback column of
+        /// the specification's resolution table, taken from the project.
+        struct Fallbacks {
+            /// The net classes, and which nets are in them.
+            project::NetSettings netSettings;
+            /// `rules.min_*` and friends.
+            project::DesignRules projectLimits;
+            /// `defaults.zones.min_clearance`.
+            std::optional<double> zoneClearance;
+
+            friend bool operator==(const Fallbacks&, const Fallbacks&) = default;
+        };
+
+        /// What to check and to what limits.  A copy holds everything it needs, so
+        /// it can be handed to another thread.
+        struct RuleSet {
+            /// The checks to run and the severity each reports at.  A check not
+            /// listed is not run; one at Ignore is, its violations marked so.
+            std::map<Check, Severity> checks;
+            /// Custom rules, applied in order as the rules file specifies.
+            std::optional<CustomRules> customRules;
+            Fallbacks fallbacks;
+            /// Decoded `drc_exclusions` entries; matching violations are marked.
+            std::vector<Exclusion> exclusions;
+            /// What could not be taken from the files, such as an exclusion that
+            /// does not decode; every report under these rules repeats them.
+            std::vector<Error> warnings;
+            /// How far inside its stated distance a positive clearance is tested, in
+            /// millimetres: a setting of the checker, which no file holds.  The default
+            /// is KiCad's own, so fills it stored pass as they do there.
+            double clearanceEpsilon = 0.0005;
+
+            friend bool operator==(const RuleSet&, const RuleSet&) = default;
+        };
+
+        /// The part of an item a violation concerns, where that is finer than the
+        /// item.
+        struct WholeItem {
+            friend auto operator<=>(const WholeItem&, const WholeItem&) = default;
+        };
+
+        /// One part of a zone's fill, as the report measured it (see
+        /// Report::measured): an index into its `filled_polygon`s (an island, a
+        /// sliver, a starved thermal's land).
+        struct FillPart {
+            std::size_t filledPolygon = 0;
+
+            friend auto operator<=>(const FillPart&, const FillPart&) = default;
+        };
+
+        /// One end of a track or arc (a dangling end).
+        struct TrackEnd {
+            bool end = false;
+
+            friend auto operator<=>(const TrackEnd&, const TrackEnd&) = default;
+        };
+
+        /// One primitive of a custom pad, an index into its `primitives`.
+        struct PadPrimitive {
+            std::size_t primitive = 0;
+
+            friend auto operator<=>(const PadPrimitive&, const PadPrimitive&) = default;
+        };
+
+        /// A pad's or via's hole, rather than its copper.
+        struct Hole {
+            friend auto operator<=>(const Hole&, const Hole&) = default;
+        };
+
+        /// One vertex or segment of an outline (Edge.Cuts, courtyard, zone).
+        struct OutlineSegment {
+            std::size_t index = 0;
+
+            friend auto operator<=>(const OutlineSegment&, const OutlineSegment&) = default;
+        };
+
+        using ItemPart = std::variant<WholeItem, FillPart, TrackEnd, PadPrimitive, Hole, OutlineSegment>;
+
+        struct ViolationItem {
+            board::ItemReference reference;  ///< On the board the report was made from.
+            Uuid uuid;                       ///< Identity across edits; empty for an item with none.
+            ItemPart part;
+            std::string net;  ///< Its net's name, as the board holds it; empty for an item with none.
+
+            friend auto operator<=>(const ViolationItem&, const ViolationItem&) = default;
+        };
+
+        /// Where a violation is.  A pair violation usually has one per item (the
+        /// nearest points of two holes, each on its hole); an item-less one (a gap
+        /// in an outline, an overlap) has one with no item.
+        struct Location {
+            /// Index into the violation's `items` this location is on, if any.
+            std::optional<std::size_t> item;
+            Point2d point;
+            std::optional<std::string> layer;
+            /// The offending area, for highlighting: the overlap, the uncovered
+            /// courtyard.
+            std::optional<geo::BRep2d> region;
+
+            friend bool operator==(const Location&, const Location&) = default;
+        };
+
+        /// What set a requirement.  Generalises board::ClearanceSource.
+        struct RequirementSource {
+            enum class Kind {
+                Rule,
+                NetClass,
+                Pad,
+                Footprint,
+                Zone,
+                Project,
+                BuiltIn,
+                NetTie,
+            };
+
+            Kind kind = Kind::BuiltIn;
+            std::string name;  ///< The rule's or net class's name; empty otherwise.
+
+            friend auto operator<=>(const RequirementSource&, const RequirementSource&) = default;
+        };
+
+        /// The specification's result-value units.
+        enum class Unit {
+            Millimetres,
+            Picoseconds,
+            Degrees,
+            Count,
+            Ratio,
+        };
+
+        /// A measured value and the bound it broke.  Checks with no scalar
+        /// measurement have none, rather than a made-up zero.
+        struct Measurement {
+            double measured = 0.0;
+            double required = 0.0;  ///< The bound that failed, not the optimum.
+            bool maximum = false;   ///< Whether `required` is a max rather than a min.
+            Unit unit = Unit::Millimetres;
+            RequirementSource source;
+
+            friend auto operator<=>(const Measurement&, const Measurement&) = default;
+        };
+
+        /// Facts a few checks need beyond items, locations and a measurement.
+        struct NoDetail {
+            friend bool operator==(const NoDetail&, const NoDetail&) = default;
+        };
+
+        /// items_not_allowed
+        struct DisallowedKind {
+            customRules::ItemKind kind{};
+
+            friend bool operator==(const DisallowedKind&, const DisallowedKind&) = default;
+        };
+
+        /// assertion_failure
+        struct FailedAssertion {
+            std::string expression;
+
+            friend bool operator==(const FailedAssertion&, const FailedAssertion&) = default;
+        };
+
+        /// unresolved_variable
+        struct UnresolvedVariable {
+            std::string name;
+
+            friend bool operator==(const UnresolvedVariable&, const UnresolvedVariable&) = default;
+        };
+
+        /// shorting_items: the nets of the two items, in the order of their
+        /// marker; net_conflict: the net the schematic gives, and the board's.
+        struct NetMismatch {
+            std::string expected;
+            std::string actual;
+
+            friend bool operator==(const NetMismatch&, const NetMismatch&) = default;
+        };
+
+        using Detail = std::variant<NoDetail, DisallowedKind, FailedAssertion, UnresolvedVariable, NetMismatch>;
+
+        struct Violation {
+            Check check{};
+            Severity severity = Severity::Error;
+            /// Every item implicated, in the order most useful to read (route order
+            /// for a length violation, source then target for unconnected items).
+            /// Not the exclusion identity: that is `marker`, whose items may be fewer
+            /// and differently ordered.
+            std::vector<ViolationItem> items;
+            /// At least one.
+            std::vector<Location> locations;
+            /// Its persisted identity; none for via_stitch_overlap, which cannot be
+            /// excluded.
+            std::optional<Marker> marker;
+            /// The `drc_exclusions` entry that matched it, comment and all, or for a
+            /// custom rule of `(severity exclusion)` one with no comment.
+            std::optional<Exclusion> exclusion;
+            std::optional<Measurement> measurement;
+            Detail detail;
+
+            friend bool operator==(const Violation&, const Violation&) = default;
+        };
+
+        /// An exclusion for `violation`; none when it has no marker.
+        [[nodiscard]] std::optional<Exclusion> exclusion(const Violation& violation, std::optional<std::string> comment = {});
+
+        /// Orders violations by identity: check, marker, items, then locations'
+        /// points and layers.  Regions and measurements do not take part, so two
+        /// reports of one root cause are one entry.
+        struct ViolationOrder {
+            [[nodiscard]] bool operator()(const Violation& a, const Violation& b) const noexcept;
+        };
+
+        /// Why a check was not run.
+        enum class Unavailability {
+            NeedsSchematic,
+            NeedsLibraries,
+            NeedsStackup,
+            NeedsGeneratedData,
+            NotImplemented,
+        };
+
+        struct SkippedCheck {
+            Check check{};
+            Unavailability reason{};
+
+            friend auto operator<=>(const SkippedCheck&, const SkippedCheck&) = default;
+        };
+
+        /// Which fills a report measured.  The specification requires a run that
+        /// refills first to be labelled as different from one measuring the fills
+        /// stored in the board, which is what KiCad's own check does.
+        enum class MeasuredFills {
+            Latest,         ///< A request: the board's latest fills, stale or not.
+            Authoritative,  ///< The DesignRules job: the ZoneFill job's, made for this board.
+        };
+
+        struct Report {
+            MeasuredFills measured = MeasuredFills::Latest;
+            std::flat_set<Violation, ViolationOrder> violations;
+            std::flat_set<SkippedCheck> skipped;
+            /// Rules that could not be taken into account, items that could not be
+            /// measured, and the like.
+            std::vector<Error> warnings;
+            /// For Board::isCurrent().
+            std::shared_ptr<const kicad::detail::DrcJob> job;
+        };
+
+        /// Violations of one check between the same nets, whatever their severities,
+        /// which one change may well clear together: two tracks run too close report a
+        /// violation for each pair of their segments.
+        struct ViolationGroup {
+            Check check{};
+            /// The nets of the violations' items, by name as the board holds them, each
+            /// once, in order; "" among them for an item with none.
+            std::vector<std::string> nets;
+            /// In the report's order.
+            std::vector<Violation> violations;
+        };
+
+        /// `report`'s violations, each in one group, by check and then nets.
+        [[nodiscard]] std::vector<ViolationGroup> groupViolations(const Report& report);
+
+        /// How many violations of a report are of each kind, each counted once.
+        struct Totals {
+            std::size_t errors = 0;    ///< At error severity and not excluded: what should fail a board.
+            std::size_t warnings = 0;  ///< At warning severity and not excluded.
+            std::size_t ignored = 0;   ///< At ignore severity and not excluded.
+            std::size_t excluded = 0;  ///< Excluded, whatever their severity.
+
+            friend bool operator==(const Totals&, const Totals&) = default;
+        };
+
+        [[nodiscard]] Totals totals(const Report& report) noexcept;
+
+        [[nodiscard]] std::string_view to_string(Unavailability reason) noexcept;
+
+        /// How far a check has got.  `checked` and `total` count rule/item
+        /// combinations: one check applied to one item, or to one candidate pair.
+        /// `total` is known once candidate pairs have been found and does not change
+        /// after; until then it is 0.
+        struct Progress {
+            std::size_t checked = 0;
+            std::size_t total = 0;
+            /// The violations and skipped checks found so far.  Valid only during
+            /// the call; copy what is needed.
+            const Report& report;
+        };
+
+        /// Called on the checking thread, now and then, while checking.
+        using ProgressCallback = std::function<void(const Progress&)>;
+        /// Called once, on the checking thread, with the report or an error.
+        using Completion = std::function<void(Result<Report>)>;
+
+        /// English text for a violation, naming items as `board` names them
+        /// (references, net names, layers).  For people; not stable.
+        [[nodiscard]] std::string describe(const Violation& violation, const Board& board);
+
+        /// English text for a group, such as `Clearance violations in /USB/{D+, D-}`, its
+        /// nets as describeNets() gives them.  For people; not stable.
+        [[nodiscard]] std::string describe(const ViolationGroup& group);
+
+        /// What a group's violations are called, such as `Clearance violations`, or
+        /// `Clearance violation` for one.
+        [[nodiscard]] std::string groupTitle(const ViolationGroup& group);
+
+        /// Nets as a person best reads them together: each one's name with `{slash}` and
+        /// the like as the characters they stand for, less the path they all share up to
+        /// a slash, if they share more than the first.  A slash inside brackets, as in
+        /// `~{PSU/En}`, is part of a name and not of a path, here and in netLeaves().
+        struct ShortenedNets {
+            std::string shared;              ///< Empty if they share nothing to take out.
+            std::vector<std::string> names;  ///< What is left of each, in order; empty for "".
+        };
+
+        [[nodiscard]] ShortenedNets shortenNets(std::span<const std::string> nets);
+
+        /// Nets as text, shortened: `/USB/{D+, D-}` for what they share and the rest,
+        /// `A, B and C` where they share nothing.  `decorate` is given each net as the
+        /// board holds it, and what is left of its name, and says how to show that; by
+        /// default, in double quotes if it has a space, to be read as one word.  A net ""
+        /// is always `(no net)`.
+        [[nodiscard]] std::string describeNets(std::span<const std::string> nets,
+                                               const std::function<std::string(const std::string& net, const std::string& name)>& decorate = {});
+
+        /// What to call each of `nets` once they have been seen in full: the last
+        /// component of a hierarchical name, one starting with a slash, with `{slash}` and
+        /// the like as the characters they stand for, or as much more of its path as tells
+        /// it from another that would read the same.  In order; empty for "".
+        [[nodiscard]] std::vector<std::string> netLeaves(std::span<const std::string> nets);
+
+        /// An item as a person knows it, without its net: `track`, `pad 1 of U7`.
+        [[nodiscard]] std::string itemName(const ViolationItem& item, const Board& board);
+
+        /// A length measurement as a person best compares its figures.
+        struct MeasurementText {
+            /// Such as `0.145mm` and `0.15mm`: to two places, or as many more as tell them
+            /// apart, to the nanometre, without the zeros after them.
+            std::string measured;
+            std::string required;
+            /// What set the requirement, such as `net class Default` or `rule "wide"`.
+            std::string source;
+        };
+
+        [[nodiscard]] MeasurementText measurementText(const Measurement& measurement);
+
+        /// `report`, made from `board`, as JSON for programs:
+        ///
+        ///     {"fills": "latest" | "authoritative",
+        ///      "totals": {"errors": N, "warnings": N, "ignored": N, "excluded": N},
+        ///      "violations": [{"check": IDENTIFIER, "severity": "error" | "warning" | "ignore",
+        ///                      "description": TEXT (for people; not stable),
+        ///                      "items": [{"item": N, "child": N?, "name": TEXT, "net": NET?, "uuid": UUID?, "fill_part": N?}],
+        ///                      "locations": [{"item": N?, "x": MM, "y": MM, "layer": NAME?,
+        ///                                     "region": {"area": MM2, "min": [X, Y], "max": [X, Y]}?}],
+        ///                      "measurement": {"measured": V, "required": V, "maximum": BOOL, "unit": UNIT,
+        ///                                      "source": {"kind": KIND, "name": NAME?}}?,
+        ///                      "marker": the marker of a `drc_exclusions` entry?,
+        ///                      "exclusion": the `drc_exclusions` entry that excluded it?,
+        ///                      "nets": [NET, NET]?, "disallowed": KIND?, "assertion": TEXT?, "variable": NAME?}],
+        ///      "groups": [{"check": IDENTIFIER, "nets": [NET], "description": TEXT, "violations": [INDEX]}],
+        ///      "skipped": [{"check": IDENTIFIER, "reason": REASON}],
+        ///      "warnings": [TEXT]}
+        ///
+        /// A member marked ? is left out where it has no value.  A violation's `marker`,
+        /// with a `comment` if wanted, is what to add to a project to exclude it.  A
+        /// group's `violations` are positions in `violations` (see groupViolations()),
+        /// and its `nets` the names as the board holds them.
+        [[nodiscard]] Json encode(const Report& report, const Board& board);
+
+    }  // namespace drc
+
+}  // namespace kicad

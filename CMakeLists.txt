@@ -102,6 +102,7 @@ endif()
 add_library(kicad_rw
     src/BoardClearances.cpp
     src/BoardCopper.cpp
+    src/BoardDesignRules.cpp
     src/BoardDrawing.cpp
     src/BoardEditing.cpp
     src/BoardJobs.cpp
@@ -125,6 +126,7 @@ add_library(kicad_rw
     src/DataMatrix.cpp
     src/DesignBlock.cpp
     src/DRCExpression.cpp
+    src/DesignRules.cpp
     src/Environment.cpp
     src/TextVariables.cpp
     src/Font.cpp
@@ -284,10 +286,83 @@ if(KICAD_RW_BUILD_TESTS)
         add_test(NAME kicad_rw_tool_export_pdf_colours COMMAND kicad_rw_tool exportPdf --net-colours ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/copper_colours.pdf)
         set_tests_properties(kicad_rw_tool_export_pdf_colours PROPERTIES PASS_REGULAR_EXPRESSION "\\(2 page\\(s\\)\\)")
-        add_test(NAME kicad_rw_tool_export_pdf_timing COMMAND kicad_rw_tool exportPdf --timing --refill-zones ${board_fixture}
+        add_test(NAME kicad_rw_tool_export_pdf_timing COMMAND kicad_rw_tool --timing exportPdf --refill-zones ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/copper_timing.pdf)
         set_tests_properties(kicad_rw_tool_export_pdf_timing PROPERTIES PASS_REGULAR_EXPRESSION
                              "Z INFO  \\[timing\\] +[0-9]+\\.[0-9] ms  fill zones")
+        add_test(NAME kicad_rw_tool_timing_validate COMMAND kicad_rw_tool --timing validate ${board_fixture})
+        set_tests_properties(kicad_rw_tool_timing_validate PROPERTIES PASS_REGULAR_EXPRESSION
+                             "\\[timing\\] +[0-9]+\\.[0-9] ms  read .*\\[timing\\] +[0-9]+\\.[0-9] ms  total")
+        # Being the tool's option, it is no command's: after one it is not an option.
+        add_test(NAME kicad_rw_tool_timing_after_command COMMAND kicad_rw_tool validate --timing ${board_fixture})
+        set_tests_properties(kicad_rw_tool_timing_after_command PROPERTIES PASS_REGULAR_EXPRESSION "--timing: not a ")
+        add_test(NAME kicad_rw_tool_timing_after_export COMMAND kicad_rw_tool exportPdf --timing ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/copper_timing.pdf)
+        set_tests_properties(kicad_rw_tool_timing_after_export PROPERTIES PASS_REGULAR_EXPRESSION "usage: kicad_rw_tool \\[--timing\\] COMMAND")
+        add_test(NAME kicad_rw_tool_timing_alone COMMAND kicad_rw_tool --timing)
+        set_tests_properties(kicad_rw_tool_timing_alone PROPERTIES PASS_REGULAR_EXPRESSION "usage: kicad_rw_tool \\[--timing\\] COMMAND")
+        set(drc_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc.kicad_pcb)
+        set(drc_clean_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_clean.kicad_pcb)
+        string(ASCII 27 esc)
+        add_test(NAME kicad_rw_tool_drc COMMAND kicad_rw_tool drc ${drc_fixture})
+        set_tests_properties(kicad_rw_tool_drc PROPERTIES
+                             PASS_REGULAR_EXPRESSION "11 error\\(s\\), 2 warning\\(s\\), 0 ignored, 1 excluded; 3 of [0-9]+ checks run; measured the zone fills"
+                             FAIL_REGULAR_EXPRESSION "${esc}")
+        add_test(NAME kicad_rw_tool_drc_groups COMMAND kicad_rw_tool drc ${drc_fixture})
+        set_tests_properties(kicad_rw_tool_drc_groups PROPERTIES PASS_REGULAR_EXPRESSION
+                             "drc\\.kicad_pcb: error: Clearance violations in GND and VCC:\n    \\(  0\\.00,   0\\.10\\) GND track and VCC track on F\\.Cu\n                     \\(clearance: 0\\.1mm, required: 0\\.2mm\\)\n                     Required by net class Default\n    \\(  0\\.00,  80\\.10\\) GND track and VCC track on F\\.Cu\n                     \\(clearance: 0\\.1mm, required: 0\\.2mm\\)\n                     Required by net class Default\n\n")
+        add_test(NAME kicad_rw_tool_drc_group_names COMMAND kicad_rw_tool drc ${drc_fixture})
+        set_tests_properties(kicad_rw_tool_drc_group_names PROPERTIES PASS_REGULAR_EXPRESSION
+                             "error: Clearance violations in /USB/Port 1/\\{D\\+, D-\\}:\n    \\(  0\\.00, 100\\.10\\) D\\+ track and D- track on F\\.Cu")
+        add_test(NAME kicad_rw_tool_drc_single COMMAND kicad_rw_tool drc ${drc_fixture})
+        set_tests_properties(kicad_rw_tool_drc_single PROPERTIES PASS_REGULAR_EXPRESSION
+                             "drc\\.kicad_pcb: error: Short in GND and SIG:\n    \\( 39\\.50,  -0\\.10\\) GND pad 1 of R1 and SIG track on F\\.Cu\n\n")
+        add_test(NAME kicad_rw_tool_drc_tight COMMAND kicad_rw_tool drc ${drc_fixture})
+        set_tests_properties(kicad_rw_tool_drc_tight PROPERTIES PASS_REGULAR_EXPRESSION
+                             "error: Clearance violation in TIGHT1 and TIGHT2:\n    \\(  0\\.00, 140\\.10\\) TIGHT1 track and TIGHT2 track on F\\.Cu\n                     \\(clearance: 0\\.195mm, required: 0\\.2mm\\)\n")
+        add_test(NAME kicad_rw_tool_drc_bracketed_slash COMMAND kicad_rw_tool drc ${drc_fixture})
+        set_tests_properties(kicad_rw_tool_drc_bracketed_slash PROPERTIES PASS_REGULAR_EXPRESSION
+                             "error: Clearance violation in /MCU/~\\{PSU/En\\} and GND:\n    \\(  0\\.00, 124\\.10\\) ~\\{PSU/En\\} track and GND track on F\\.Cu\n")
+        add_test(NAME kicad_rw_tool_drc_line_order COMMAND kicad_rw_tool drc ${drc_fixture})
+        set_tests_properties(kicad_rw_tool_drc_line_order PROPERTIES PASS_REGULAR_EXPRESSION
+                             "Clearance violations in ORDER1 and ORDER2:\n    \\( 20\\.00, 152\\.10\\) [^\n]* on F\\.Cu\n.*\\( 20\\.00, 154\\.10\\) [^\n]* on F\\.Cu\n.*\\( 30\\.00, 150\\.10\\) [^\n]* on F\\.Cu\n.*\\(  5\\.00, 150\\.10\\) [^\n]* on B\\.Cu\n")
+        add_test(NAME kicad_rw_tool_drc_colour_never COMMAND kicad_rw_tool drc --colour never ${drc_fixture})
+        set_tests_properties(kicad_rw_tool_drc_colour_never PROPERTIES PASS_REGULAR_EXPRESSION "11 error" FAIL_REGULAR_EXPRESSION "${esc}")
+        add_test(NAME kicad_rw_tool_drc_colour_unknown COMMAND kicad_rw_tool drc --colour sometimes ${drc_fixture})
+        set_tests_properties(kicad_rw_tool_drc_colour_unknown PROPERTIES PASS_REGULAR_EXPRESSION "usage: kicad_rw_tool")
+        add_test(NAME kicad_rw_tool_drc_colour_full COMMAND kicad_rw_tool drc --colour always ${drc_fixture})
+        set_tests_properties(kicad_rw_tool_drc_colour_full PROPERTIES ENVIRONMENT "COLORTERM=truecolor" PASS_REGULAR_EXPRESSION
+                             "${esc}\\[1;31merror${esc}\\[0m: Clearance violations in ${esc}\\[1;38;2;255;255;255;48;2;0;120;200mGND${esc}\\[0m and ${esc}\\[1;38;2;255;255;255;48;2;200;0;0mVCC${esc}\\[0m:\n")
+        add_test(NAME kicad_rw_tool_drc_colour_layer COMMAND kicad_rw_tool drc --colour always ${drc_fixture})
+        set_tests_properties(kicad_rw_tool_drc_colour_layer PROPERTIES ENVIRONMENT "COLORTERM=truecolor" PASS_REGULAR_EXPRESSION
+                             " on ${esc}\\[1;38;2;0;0;0;48;2;230;70;60mF\\.Cu${esc}\\[0m\n")
+        add_test(NAME kicad_rw_tool_drc_colour_palette COMMAND kicad_rw_tool drc --colour always ${drc_fixture})
+        set_tests_properties(kicad_rw_tool_drc_colour_palette PROPERTIES ENVIRONMENT "TERM=xterm-256color" ENVIRONMENT_MODIFICATION "COLORTERM=unset:" PASS_REGULAR_EXPRESSION
+                             "in ${esc}\\[1;38;5;16;48;5;32mGND${esc}\\[0m and ${esc}\\[1;38;5;231;48;5;160mVCC${esc}\\[0m:\n")
+        add_test(NAME kicad_rw_tool_drc_colour_basic COMMAND kicad_rw_tool drc --colour always ${drc_fixture})
+        set_tests_properties(kicad_rw_tool_drc_colour_basic PROPERTIES ENVIRONMENT "TERM=xterm" ENVIRONMENT_MODIFICATION "COLORTERM=unset:" PASS_REGULAR_EXPRESSION
+                             "in ${esc}\\[1;30;46mGND${esc}\\[0m and ${esc}\\[1;97;41mVCC${esc}\\[0m:\n")
+        add_test(NAME kicad_rw_tool_drc_colour_warning COMMAND kicad_rw_tool drc --colour always ${drc_fixture})
+        set_tests_properties(kicad_rw_tool_drc_colour_warning PROPERTIES PASS_REGULAR_EXPRESSION
+                             "${esc}\\[1;33mwarning${esc}\\[0m: Clearance violation in ${esc}\\[1mWIDE1${esc}\\[0m and ${esc}\\[1mWIDE2${esc}\\[0m:\n")
+        add_test(NAME kicad_rw_tool_drc_all COMMAND kicad_rw_tool drc --all ${drc_fixture})
+        set_tests_properties(kicad_rw_tool_drc_all PROPERTIES PASS_REGULAR_EXPRESSION
+                             "drc\\.kicad_pcb: excluded: Clearance violation in GND and NEAR:\n    \\(  0\\.00,  40\\.10\\) GND track and NEAR track on F\\.Cu \\(excluded: reviewed\\)\n                     \\(clearance: 0\\.1mm, required: 0\\.2mm\\)\n.*not run: hole_clearance \\(not_implemented\\)")
+        add_test(NAME kicad_rw_tool_drc_json COMMAND kicad_rw_tool drc --json ${drc_fixture})
+        set_tests_properties(kicad_rw_tool_drc_json PROPERTIES PASS_REGULAR_EXPRESSION "\"error_type\": \"DRCET_SHORTING_ITEMS\"")
+        add_test(NAME kicad_rw_tool_drc_refill COMMAND kicad_rw_tool drc --refill-zones ${drc_clean_fixture})
+        set_tests_properties(kicad_rw_tool_drc_refill PROPERTIES PASS_REGULAR_EXPRESSION "0 error\\(s\\).*filled the zones first")
+        add_test(NAME kicad_rw_tool_drc_named_files COMMAND kicad_rw_tool drc
+                 --project ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc.kicad_pro
+                 --rules ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc.kicad_dru ${drc_clean_fixture})
+        set_tests_properties(kicad_rw_tool_drc_named_files PROPERTIES PASS_REGULAR_EXPRESSION "0 error\\(s\\)")
+        foreach(case "clean;${drc_clean_fixture};0" "errors;${drc_fixture};1" "unreadable;no_such_board.kicad_pcb;2")
+            list(GET case 0 name)
+            list(GET case 1 board)
+            list(GET case 2 status)
+            add_test(NAME kicad_rw_tool_drc_status_${name}
+                     COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:kicad_rw_tool> -DBOARD=${board} -DEXPECTED=${status}
+                             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/ExpectExitStatus.cmake)
+        endforeach()
         if(KICAD_RW_WITH_POPPLER)
             add_test(NAME kicad_rw_tool_export_png COMMAND kicad_rw_tool exportPng --page 1 --dpi 50 ${board_fixture}
                      ${CMAKE_CURRENT_BINARY_DIR}/copper.png)

@@ -538,7 +538,7 @@ namespace kicad::detail {
         w.optional("track_widths", v.trackWidths);
         w.optional("via_dimensions", v.viaDimensions);
         w.optional("diff_pair_dimensions", v.differentialPairDimensions);
-        w.optional("drc_exclusions", v._legacy.drcExclusions);
+        w.optional("drc_exclusions", v.drcExclusions);
         w.optional("rule_severities", v.ruleSeverities);
         w.optional("rules", v.rules);
         w.optional("defaults", v.defaults);

@@ -657,7 +657,7 @@ namespace {
                 }
             });
         }
-        p.field("drc_exclusions", d._legacy.drcExclusions);
+        p.field("drc_exclusions", d.drcExclusions);
         p.entries("Rule severities", d.ruleSeverities);
         p.group("Rules", d.rules, [&](const kicad::project::DesignRules& r) {
             for (const auto& [key, limit] : r.minLimits) {

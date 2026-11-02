@@ -19,6 +19,7 @@
 #include "KiCad/Board/ZoneFills.hpp"
 #include "KiCad/Clearances.hpp"
 #include "KiCad/CustomRules.hpp"
+#include "KiCad/DesignRules.hpp"
 #include "KiCad/Environment.hpp"
 #include "KiCad/Project.hpp"
 
@@ -112,6 +113,15 @@ namespace kicad::detail {
         static constexpr std::array needs{board::JobKind::Snapshot, board::JobKind::TextSubstitution, board::JobKind::SpatialIndex, board::JobKind::Clearances};
         static Result<Output> run(const JobRun<Output>& job, const BoardSnapshot& snapshot, const ShownText& shown, const board::SpatialIndex& index,
                                   const BoardClearances& clearances);
+    };
+
+    template <>
+    struct JobTraits<board::JobKind::DesignRules> {
+        using Output = drc::Report;
+        static constexpr std::array needs{board::JobKind::Snapshot, board::JobKind::TextSubstitution, board::JobKind::SpatialIndex, board::JobKind::Clearances,
+                                          board::JobKind::ZoneFill};
+        static Result<Output> run(const JobRun<Output>& job, const BoardSnapshot& snapshot, const ShownText& shown, const board::SpatialIndex& index,
+                                  const BoardClearances& clearances, const FilledZones& filled);
     };
 
     /// A Board's jobs, their results, and what they are made under.

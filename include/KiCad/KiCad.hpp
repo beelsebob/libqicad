@@ -10,6 +10,7 @@
 #include "KiCad/DatabaseLibrary.hpp"
 #include "KiCad/DesignBlock.hpp"
 #include "KiCad/DesignBlockLibrary.hpp"
+#include "KiCad/DesignRules.hpp"
 #include "KiCad/Document.hpp"
 #include "KiCad/Drawing.hpp"
 #include "KiCad/EmbeddedFiles.hpp"

@@ -8,6 +8,8 @@
 #include <type_traits>
 #include <variant>
 
+#include "Detail/Colours.hpp"
+#include "Detail/DesignRules.hpp"
 #include "KiCad/Board.hpp"
 #include "KiCad/Board/Footprint.hpp"
 #include "KiCad/Board/FootprintInstanceItem.hpp"
@@ -205,18 +207,39 @@ namespace kicad {
         }));
     }
 
-    NetClass Project::netclass(const NetName& net) const {
-        if (const auto& settings = netSettings()) {
-            if (auto found = settings->netclassAssignments.find(net.name); found != settings->netclassAssignments.end() && !found->second.empty()) {
+    namespace detail {
+
+        NetClass netClassOf(const project::NetSettings& settings, const NetName& net) {
+            if (auto found = settings.netclassAssignments.find(net.name); found != settings.netclassAssignments.end() && !found->second.empty()) {
                 return {found->second.front()};
             }
-            for (const auto& entry : settings->netclassPatterns) {
+            for (const auto& entry : settings.netclassPatterns) {
                 if (std::regex_match(net.name, entry.pattern)) {
                     return {entry.netclass};
                 }
             }
+            return {"Default"};
         }
-        return {"Default"};
+
+    }  // namespace detail
+
+    NetClass Project::netclass(const NetName& net) const {
+        return netSettings() ? detail::netClassOf(*netSettings(), net) : NetClass{"Default"};
+    }
+
+    std::optional<Color4f> Project::netColour(const NetName& net) const {
+        if (const auto& settings = netSettings()) {
+            if (const auto found = settings->netColors.find(net.name); found != settings->netColors.end() && found->second[3] > 0.0f) {
+                return found->second;
+            }
+        }
+        const std::string className = netclass(net).name;
+        for (const auto& netClass : netClasses()) {
+            if (netClass.name == className && netClass.pcbColor) {
+                return detail::parseColour(*netClass.pcbColor);
+            }
+        }
+        return std::nullopt;
     }
 
     std::vector<NetName> Board::nets(const NetClass& netClass, const Project& project) const {

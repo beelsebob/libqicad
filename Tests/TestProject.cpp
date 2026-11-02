@@ -371,3 +371,21 @@ TEST_CASE("project: net colours and net-class patterns") {
 
     CHECK(!kicad::Project::parse(R"({"net_settings": {"net_colors": {"GND": "red"}}})").has_value());
 }
+
+TEST_CASE("project: the colour of a net") {
+    auto project = kicad::Project::parse(R"json({"net_settings": {
+        "classes": [{"name": "Default", "pcb_color": "rgb(1, 2, 3)"}, {"name": "Power", "pcb_color": "#C80000"}, {"name": "Clear", "pcb_color": "rgba(9, 9, 9, 0)"}],
+        "net_colors": {"OWN": "rgba(10, 20, 30, 1)", "CLEAR": "rgba(10, 20, 30, 0)"},
+        "netclass_assignments": {"OWN": ["Power"], "VCC": ["Power"], "CLEAR": ["Power"], "NONE": ["Clear"]}}})json");
+    REQUIRE_OK(project);
+    // Its own, over its class's.
+    CHECK(project->netColour(kicad::NetName{"OWN"}) == kicad::Color4f(10, 20, 30, 1));
+    // Its class's, and the Default class's for any other.
+    CHECK(project->netColour(kicad::NetName{"VCC"}) == kicad::Color4f(200, 0, 0, 1));
+    CHECK(project->netColour(kicad::NetName{"SIG"}) == kicad::Color4f(1, 2, 3, 1));
+    // A fully transparent colour counts as none.
+    CHECK(project->netColour(kicad::NetName{"CLEAR"}) == kicad::Color4f(200, 0, 0, 1));
+    CHECK(!project->netColour(kicad::NetName{"NONE"}));
+    // With nothing to say, none.
+    CHECK(!kicad::Project{}.netColour(kicad::NetName{"GND"}));
+}

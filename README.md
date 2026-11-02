@@ -125,6 +125,38 @@ std::println("Undo {}", board->undoName().value_or(""));  // "Undo Add via"
 board->undo();
 ```
 
+### Checking design rules
+
+A board's design rules are checked under the rules its files specify, or any others
+a program makes (`drc::RuleSet`), with the results as data: each violation's check,
+severity, items, locations, measured and required values, and the marker that a
+project's `drc_exclusions` can exclude it by (see `KiCad/DesignRules.hpp`).
+
+```cpp
+auto project = Project::read("board.kicad_pro");
+Environment environment;
+environment.project = &*project;
+
+// As KiCad's own check does, this measures the zone fills stored in the board.
+auto report = board->checkDesignRulesAndWait(environment, nullptr);
+for (const auto& violation : report->violations) {
+    std::println("{}: {}", to_string(violation.severity), drc::describe(violation, *board));
+}
+std::println("{} errors", drc::totals(*report).errors);
+```
+
+`drc::groupViolations()` gathers a report's violations of one check between the same
+nets, as two tracks run too close report a violation for each pair of their segments,
+and `drc::describeNets()` shows those nets without repeating the path they share.
+
+`Board::checkDesignRules()` is the same without waiting, its report arriving on
+another thread, while the `DesignRules` job fills the zones first and keeps the
+board's authoritative list up to date.
+
+So far only copper clearance and shorts are checked (`clearance`, `shorting_items`
+and `tracks_crossing`). Every other check is listed in `Report::skipped`, so a report
+with no violations does not yet mean a board passes everything KiCad checks.
+
 ### Command-line tools
 
 Two small utility tools are provided, mostly for the purposes of testing the
@@ -157,6 +189,49 @@ could only be read in part are reported and not written):
 ```bash
 ./build/kicad_rw_tool roundtrip --lenient in.kicad_pro out.kicad_pro
 ```
+
+`kicad_rw_tool drc` checks a board's design rules, under the project and custom rules
+beside it (or those named by `--project` and `--rules`), and exits with 0 if it has no
+errors, 1 if it has, and 2 if it could not be checked:
+
+```bash
+./build/kicad_rw_tool drc path/to/board.kicad_pcb
+```
+
+It lists errors, then warnings, and ends with a summary saying how many of the checks
+ran. Violations of one check between the same nets are grouped, as two tracks run too
+close report a violation for each pair of their segments, and sorted by layer, in the
+board's order, then by x and y. Positions are to 0.01 mm, padded so that any on the
+board lines up, and items go by the last component of their nets, in the order of the
+nets above them. Clearances say what they measured
+and what they needed, to two places or as many more as tell them apart, and what
+required it:
+
+```
+board.kicad_pcb: error: Clearance violations in /USB/Port 1/{D+, D-}:
+    (  0.00, 100.10) D+ track and D- track on F.Cu
+                     (clearance: 0.145mm, required: 0.15mm)
+                     Required by net class Default
+    (  0.00, 120.10) D+ track and D- track on F.Cu
+                     (clearance: 0.1mm, required: 0.15mm)
+                     Required by net class Default
+
+board.kicad_pcb: warning: Tracks crossing in GND and VCC:
+    ( 60.00,   0.00) GND track and VCC track on F.Cu
+
+board.kicad_pcb: 2 error(s), 1 warning(s), 0 ignored, 0 excluded; 3 of 80 checks run; measured the zone fills stored in the board
+```
+
+On a terminal, errors are labelled in red and warnings in yellow. Net names are bold,
+on their colour from the project if they have one, and layer names bold, on the colour
+the default stylesheet draws them in, each as near as the terminal can show it.
+`--colour auto|always|never` says when; `auto` follows the terminal and `NO_COLOR`.
+
+`--all` also lists ignored and excluded violations and the checks that did not run,
+and `--json` writes the whole report for programs, each violation with the marker to
+add to `drc_exclusions` to exclude it. `--refill-zones` fills every zone first, and
+says so: its results are not comparable with KiCad's own check, which measures the
+stored fills.
 
 ## Design
 

@@ -1,26 +1,33 @@
-// kicad_rw_tool: validate or round-trip KiCad files, or draw a board to PDF,
-// PostScript, SVG or PNG.
+// kicad_rw_tool: validate or round-trip KiCad files, draw a board to PDF,
+// PostScript, SVG or PNG, or check its design rules.
 //
-//   kicad_rw_tool validate [--lenient] [--timing] FILE|DIRECTORY...
-//   kicad_rw_tool roundtrip [--lenient] [--timing] INPUT OUTPUT
-//   kicad_rw_tool exportPdf [--lenient] [--timing] [--refill-zones] [--net-colours]
-//                           [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.pdf
-//   kicad_rw_tool exportPs [--lenient] [--timing] [--refill-zones] [--net-colours]
-//                          [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.ps
-//   kicad_rw_tool exportSvg [--lenient] [--timing] [--refill-zones] [--net-colours]
-//                           [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N]
-//                           BOARD.kicad_pcb OUTPUT.svg
-//   kicad_rw_tool exportPng [--lenient] [--timing] [--refill-zones] [--net-colours]
-//                           [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N] [--dpi DPI]
-//                           BOARD.kicad_pcb OUTPUT.png
+//   kicad_rw_tool [--timing] COMMAND ...
+//
+// where COMMAND is one of:
+//
+//   validate [--lenient] FILE|DIRECTORY...
+//   roundtrip [--lenient] INPUT OUTPUT
+//   exportPdf [--lenient] [--refill-zones] [--net-colours]
+//             [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.pdf
+//   exportPs [--lenient] [--refill-zones] [--net-colours]
+//            [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.ps
+//   exportSvg [--lenient] [--refill-zones] [--net-colours]
+//             [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N]
+//             BOARD.kicad_pcb OUTPUT.svg
+//   exportPng [--lenient] [--refill-zones] [--net-colours]
+//             [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N] [--dpi DPI]
+//             BOARD.kicad_pcb OUTPUT.png
+//   drc [--lenient] [--refill-zones] [--json] [--all] [--colour auto|always|never]
+//       [--project FILE.kicad_pro] [--rules FILE.kicad_dru] BOARD.kicad_pcb
 //
 // Progress, warnings and errors are logged on standard error, a line each
-// giving the time, the level, the component (read, write, zones, export or
+// giving the time, the level, the component (read, write, zones, export, drc or
 // timing) and the message.
 //
-// `--timing` logs the wall-clock time each stage took as it ends (reading
-// each file, filling zones, drawing and writing the drawing,
-// writing each output), then the whole run's.
+// `--timing`, an option of the tool that comes before the command, logs the
+// wall-clock time each stage took as it ends (reading each file, filling zones,
+// drawing and writing the drawing, checking design rules, writing each output),
+// then the whole run's.
 //
 // FILE / INPUT / OUTPUT must end in .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_mod, .kicad_sch,
 // .kicad_sym, .kicad_dru, .kicad_wks, .kicad_jobset or .kicad_dbl, be named fp-lib-table or sym-lib-table, or be a
@@ -60,18 +67,55 @@
 // `pcb_color`; a fully transparent colour counts as none (this tool's
 // convention).  The project is FILE.kicad_pro, or the board's namesake
 // beside it.  A net colour wins over a layer colour.
+//
+// `drc` checks the board's design rules and writes what it finds to standard
+// output: errors first, then a summary saying how many of each there are and how
+// many checks ran, as not all are implemented yet.  Violations of one check between
+// the same nets are grouped, even just the one: a line with the file's name, the check
+// and the nets, less the path they share, and then an indented line for each, by layer
+// in the board's order and then by x and y, and a blank line after them.  Each gives its
+// position to 0.01 mm, padded for
+// any position on the board to line up, and its items by the last component of their
+// nets, in the order of the nets above, then its layer.  A clearance adds two lines
+// under that, its figures, to two places or as many more as tell them apart, and what
+// required it.  It
+// checks under the project (FILE.kicad_pro, else the board's namesake beside it, if
+// there is one) and the custom rules (FILE.kicad_dru, else the board's namesake).
+// It measures the zone fills stored in the file, as KiCad's own check does, so the
+// results compare with KiCad's; with `--refill-zones` it fills every zone first,
+// and says so, as those results do not.  Violations at ignore severity, excluded
+// ones and checks that did not run are only counted, unless `--all` lists them too.
+// `--json` writes the whole report instead (see drc::encode()), with the board's
+// path as `board`.
+//
+// On a terminal, errors are labelled in red and warnings in yellow.  Net names are bold,
+// on their colour from the project if they have one, and layer names bold, on the colour
+// the default stylesheet draws them in, each as near as the terminal can show it (by
+// COLORTERM and TERM), in black or white as reads better.  `--colour`
+// says when: `auto`, the default, if standard output is a terminal, NO_COLOR is unset
+// or empty and TERM is not "dumb"; `always`, whatever those say; or `never`.
+//
+// Its exit status is 0 if the board has no errors, 1 if it has, and 2 if it could not
+// be checked.  Warnings, ignored and excluded violations do not make it fail.
+#include <algorithm>
+#include <array>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "KiCad/Board.hpp"
@@ -81,6 +125,7 @@
 #include "KiCad/DesignBlock.hpp"
 #include "KiCad/DesignBlockLibrary.hpp"
 #include "KiCad/DesignBlockLibrary/Members.hpp"
+#include "KiCad/DesignRules.hpp"
 #include "KiCad/Environment.hpp"
 #include "KiCad/Footprint.hpp"
 #include "KiCad/FootprintLibrary.hpp"
@@ -95,6 +140,7 @@
 #include "KiCad/SymbolLibraryDirectory.hpp"
 #include "KiCad/Worksheet.hpp"
 
+#include "Detail/Copper.hpp"
 #include "Detail/Logger.hpp"
 
 namespace {
@@ -106,6 +152,7 @@ namespace {
     const Logger writeLogger("write");
     const Logger zonesLogger("zones");
     const Logger exportLogger("export");
+    const Logger drcLogger("drc");
     const Logger timingLogger("timing");
 
     /// Whether to report how long each stage takes (`--timing`).
@@ -162,19 +209,22 @@ namespace {
     }
 
     int usage() {
-        std::cerr << "usage:\n"
-                     "  kicad_rw_tool validate [--lenient] [--timing] FILE|DIRECTORY...\n"
-                     "  kicad_rw_tool roundtrip [--lenient] [--timing] INPUT OUTPUT\n"
-                     "  kicad_rw_tool exportPdf [--lenient] [--timing] [--refill-zones] [--net-colours]\n"
-                     "                          [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.pdf\n"
-                     "  kicad_rw_tool exportPs [--lenient] [--timing] [--refill-zones] [--net-colours]\n"
-                     "                         [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.ps\n"
-                     "  kicad_rw_tool exportSvg [--lenient] [--timing] [--refill-zones] [--net-colours]\n"
-                     "                          [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N]\n"
-                     "                          BOARD.kicad_pcb OUTPUT.svg\n"
-                     "  kicad_rw_tool exportPng [--lenient] [--timing] [--refill-zones] [--net-colours]\n"
-                     "                          [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N] [--dpi DPI]\n"
-                     "                          BOARD.kicad_pcb OUTPUT.png\n";
+        std::cerr << "usage: kicad_rw_tool [--timing] COMMAND ...\n"
+                     "commands:\n"
+                     "  validate [--lenient] FILE|DIRECTORY...\n"
+                     "  roundtrip [--lenient] INPUT OUTPUT\n"
+                     "  exportPdf [--lenient] [--refill-zones] [--net-colours]\n"
+                     "            [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.pdf\n"
+                     "  exportPs [--lenient] [--refill-zones] [--net-colours]\n"
+                     "           [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.ps\n"
+                     "  exportSvg [--lenient] [--refill-zones] [--net-colours]\n"
+                     "            [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N]\n"
+                     "            BOARD.kicad_pcb OUTPUT.svg\n"
+                     "  exportPng [--lenient] [--refill-zones] [--net-colours]\n"
+                     "            [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N] [--dpi DPI]\n"
+                     "            BOARD.kicad_pcb OUTPUT.png\n"
+                     "  drc [--lenient] [--refill-zones] [--json] [--all] [--colour auto|always|never]\n"
+                     "      [--project FILE.kicad_pro] [--rules FILE.kicad_dru] BOARD.kicad_pcb\n";
         return 2;
     }
 
@@ -542,6 +592,42 @@ namespace {
         return true;
     }
 
+    /// What a board is drawn or checked under.
+    struct BoardFiles {
+        std::optional<kicad::Project> project;
+        fs::path projectPath;
+        std::optional<kicad::CustomRules> rules;
+    };
+
+    /// Reads the project and custom rules of the board at `input`: those named, else
+    /// its namesakes beside it, if there are any, or as to the project, if
+    /// `needsProject`, failing without one.  None on failure, which has been logged.
+    std::optional<BoardFiles> readBoardFiles(const fs::path& input, const kicad::ReadOptions& options, const std::optional<fs::path>& namedProject,
+                                             const std::optional<fs::path>& namedRules, bool needsProject) {
+        BoardFiles out;
+        out.projectPath = namedProject.value_or(fs::path(input).replace_extension(".kicad_pro"));
+        if (namedProject || needsProject || fs::exists(out.projectPath)) {
+            auto read = timed("read " + out.projectPath.string(), [&] { return kicad::Project::read(out.projectPath, options); });
+            if (!read) {
+                logError(readLogger, out.projectPath, read.error());
+                return std::nullopt;
+            }
+            logDiagnostics(out.projectPath, *read);
+            out.project = std::move(read->value);
+        }
+        const fs::path rulesPath = namedRules.value_or(fs::path(input).replace_extension(".kicad_dru"));
+        if (namedRules || fs::exists(rulesPath)) {
+            auto read = timed("read " + rulesPath.string(), [&] { return kicad::CustomRules::read(rulesPath, options); });
+            if (!read) {
+                logError(readLogger, rulesPath, read.error());
+                return std::nullopt;
+            }
+            logDiagnostics(rulesPath, *read);
+            out.rules = std::move(read->value);
+        }
+        return out;
+    }
+
     /// Reads the board at `input`, refills its zones if `refill`, and writes
     /// it, a layer group a page, to `output` as `colours` asks: as a PDF, or
     /// one page as a PNG.  Returns success.
@@ -555,30 +641,15 @@ namespace {
         logDiagnostics(input, *result);
         kicad::Board board = std::move(result->value);
 
-        // The project: the one named, else the board's namesake, which net
-        // colours need and zone fills use when there is one.
-        std::optional<kicad::Project> project;
-        const fs::path projectPath = colours.project.value_or(fs::path(input).replace_extension(".kicad_pro"));
-        if (colours.project || colours.nets || fs::exists(projectPath)) {
-            auto read = timed("read " + projectPath.string(), [&] { return kicad::Project::read(projectPath, options); });
-            if (!read) {
-                logError(readLogger, projectPath, read.error());
-                return false;
-            }
-            logDiagnostics(projectPath, *read);
-            project = std::move(read->value);
+        // The project, which net colours need and zone fills use when there is one,
+        // and the custom rules beside the board.
+        auto files = readBoardFiles(input, options, colours.project, std::nullopt, colours.nets);
+        if (!files) {
+            return false;
         }
-        // The custom rules beside the board, if there are any.
-        std::optional<kicad::CustomRules> rules;
-        if (const fs::path rulesPath = fs::path(input).replace_extension(".kicad_dru"); fs::exists(rulesPath)) {
-            auto read = timed("read " + rulesPath.string(), [&] { return kicad::CustomRules::read(rulesPath, options); });
-            if (!read) {
-                logError(readLogger, rulesPath, read.error());
-                return false;
-            }
-            logDiagnostics(rulesPath, *read);
-            rules = std::move(read->value);
-        }
+        std::optional<kicad::Project>& project = files->project;
+        const fs::path& projectPath = files->projectPath;
+        std::optional<kicad::CustomRules>& rules = files->rules;
 
         kicad::Environment environment;
         environment.board = &board;
@@ -661,6 +732,393 @@ namespace {
         return true;
     }
 
+    /// How `drc` checks and reports.
+    struct CheckOptions {
+        bool refill = false;
+        bool json = false;
+        bool all = false;
+        kicad::detail::logging::Colour colour = kicad::detail::logging::Colour::Automatic;
+        std::optional<fs::path> project;  ///< Else the board's namesake.
+        std::optional<fs::path> rules;    ///< Else the board's namesake.
+    };
+
+    /// `drc`'s exit statuses.
+    constexpr int boardClean = 0;
+    constexpr int boardHasErrors = 1;
+    constexpr int couldNotCheck = 2;
+
+    /// A position along one axis, to the 10 µm that matters to someone looking for it.
+    std::string shownCoordinate(double value) {
+        const std::string out = std::format("{:.2f}", value);
+        return out == "-0.00" ? "0.00" : out;
+    }
+
+    /// How wide positions show along each axis, for them all to line up.
+    struct PositionWidths {
+        std::size_t x = 0;
+        std::size_t y = 0;
+    };
+
+    /// Enough for anywhere on `board`, and for anything in `report` off it.
+    PositionWidths positionWidths(const kicad::Board& board, const kicad::drc::Report& report) {
+        PositionWidths out;
+        const auto reach = [&](const kicad::Point2d& point) {
+            out.x = std::max(out.x, shownCoordinate(point.x()).size());
+            out.y = std::max(out.y, shownCoordinate(point.y()).size());
+        };
+        if (const kicad::geo::BRep2d outline = kicad::detail::boardRegion(board); !outline.loops.empty()) {
+            const kicad::geo::Box2d box = outline.boundingBox();
+            reach(box.min());
+            reach(box.max());
+        }
+        for (const auto& violation : report.violations) {
+            for (const auto& location : violation.locations) {
+                reach(location.point);
+            }
+        }
+        return out;
+    }
+
+    /// What a violation is listed as, those listed first being the least.
+    enum class Listing {
+        Error,
+        Warning,
+        Ignored,
+        Excluded
+    };
+
+    Listing listingOf(const kicad::drc::Violation& violation) {
+        if (violation.exclusion) {
+            return Listing::Excluded;
+        }
+        return violation.severity == kicad::Severity::Error     ? Listing::Error
+               : violation.severity == kicad::Severity::Warning ? Listing::Warning
+                                                                : Listing::Ignored;
+    }
+
+    /// How many colours standard output can show.
+    enum class ColourDepth {
+        None,
+        Basic,
+        Palette,
+        Full
+    };
+
+    /// What the terminal says it can show: at the least, the basic colours.
+    ColourDepth terminalDepth() {
+        const char* colourTerm = std::getenv("COLORTERM");
+        const std::string_view colours = colourTerm ? colourTerm : "";
+        if (colours == "truecolor" || colours == "24bit") {
+            return ColourDepth::Full;
+        }
+        const char* term = std::getenv("TERM");
+        return term && std::string_view(term).find("256color") != std::string_view::npos ? ColourDepth::Palette : ColourDepth::Basic;
+    }
+
+    struct Rgb {
+        int red = 0;
+        int green = 0;
+        int blue = 0;
+    };
+
+    /// How far apart two colours look: their distance, weighted by how much red
+    /// there is, as the eye is not equally sensitive to all three.
+    int lookDistance(const Rgb& a, const Rgb& b) {
+        const int mean = (a.red + b.red) / 2;
+        const int red = a.red - b.red;
+        const int green = a.green - b.green;
+        const int blue = a.blue - b.blue;
+        return (((512 + mean) * red * red) >> 8) + 4 * green * green + (((767 - mean) * blue * blue) >> 8);
+    }
+
+    /// The 256-colour palette's nearest to `colour`, and its index: of its colour cube
+    /// and grey ramp, as its first sixteen are whatever the terminal's theme makes them.
+    std::pair<int, Rgb> nearestInPalette(const Rgb& colour) {
+        static constexpr std::array<int, 6> levels = {0, 95, 135, 175, 215, 255};
+        std::pair<int, Rgb> best{16, Rgb{}};
+        const auto consider = [&](int index, const Rgb& candidate) {
+            if (lookDistance(colour, candidate) < lookDistance(colour, best.second)) {
+                best = {index, candidate};
+            }
+        };
+        for (int r = 0; r < 6; ++r) {
+            for (int g = 0; g < 6; ++g) {
+                for (int b = 0; b < 6; ++b) {
+                    consider(16 + 36 * r + 6 * g + b,
+                             Rgb{levels[static_cast<std::size_t>(r)], levels[static_cast<std::size_t>(g)], levels[static_cast<std::size_t>(b)]});
+                }
+            }
+        }
+        for (int step = 0; step < 24; ++step) {
+            consider(232 + step, Rgb{8 + 10 * step, 8 + 10 * step, 8 + 10 * step});
+        }
+        return best;
+    }
+
+    /// The basic colour nearest to `colour`, and the code for it as a background, going by
+    /// the usual values of them, though a terminal's theme may change them.
+    std::pair<int, Rgb> nearestBasic(const Rgb& colour) {
+        static constexpr std::array<std::pair<int, Rgb>, 16> colours = {
+            {{40, {0, 0, 0}},
+             {41, {205, 0, 0}},
+             {42, {0, 205, 0}},
+             {43, {205, 205, 0}},
+             {44, {0, 0, 238}},
+             {45, {205, 0, 205}},
+             {46, {0, 205, 205}},
+             {47, {229, 229, 229}},
+             {100, {127, 127, 127}},
+             {101, {255, 0, 0}},
+             {102, {0, 255, 0}},
+             {103, {255, 255, 0}},
+             {104, {92, 92, 255}},
+             {105, {255, 0, 255}},
+             {106, {0, 255, 255}},
+             {107, {255, 255, 255}}}};
+        return *std::ranges::min_element(colours, {}, [&](const auto& entry) { return lookDistance(colour, entry.second); });
+    }
+
+    /// Whether black text reads better on `colour` than white, by its luminance.
+    bool blackTextOn(const Rgb& colour) {
+        const auto linear = [](int channel) {
+            const double value = channel / 255.0;
+            return value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * linear(colour.red) + 0.7152 * linear(colour.green) + 0.0722 * linear(colour.blue) > 0.179;
+    }
+
+    /// Styles text for standard output: not at all, at ColourDepth::None.
+    class Painter {
+    public:
+        Painter(ColourDepth depth, const kicad::Project* project, const kicad::Stylesheet& stylesheet)
+            : _depth(depth), _project(project), _stylesheet(stylesheet) {}
+
+        /// A listing's label, red for an error and yellow for a warning.
+        [[nodiscard]] std::string label(Listing listing) const {
+            static constexpr std::array<std::string_view, 4> names = {"error", "warning", "ignored", "excluded"};
+            const std::string_view name = names[static_cast<std::size_t>(listing)];
+            if (_depth == ColourDepth::None || listing > Listing::Warning) {
+                return std::string(name);
+            }
+            return std::format("\x1b[1;{}m{}\x1b[0m", listing == Listing::Error ? 31 : 33, name);
+        }
+
+        /// `name`, what is shown of `net`: in bold, on the net's colour if it has one,
+        /// as near as the terminal can show it.  Without styling to mark where it starts
+        /// and ends, in double quotes if it has a space.
+        [[nodiscard]] std::string net(const std::string& net, const std::string& name) const {
+            if (_depth == ColourDepth::None) {
+                return name.find(' ') == std::string::npos ? name : '"' + name + '"';
+            }
+            return std::format("\x1b[{}m{}\x1b[0m", styleOf(net), name);
+        }
+
+        /// A layer's name: in bold, on the colour it is drawn in, as near as the terminal
+        /// can show it.
+        [[nodiscard]] std::string layer(const std::string& name) const {
+            if (_depth == ColourDepth::None) {
+                return name;
+            }
+            const kicad::Color4f& colour = _stylesheet.layerStyle(name).color;
+            return std::format("\x1b[{}m{}\x1b[0m", colour[3] > 0.0f ? boldOn(colour) : "1", name);
+        }
+
+    private:
+        /// The escape's codes for `net`.
+        [[nodiscard]] const std::string& styleOf(const std::string& net) const {
+            const auto [found, added] = _styles.try_emplace(net, "1");
+            if (added && _project) {
+                if (const auto colour = _project->netColour(kicad::NetName{net})) {
+                    found->second = boldOn(*colour);
+                }
+            }
+            return found->second;
+        }
+
+        /// Bold, on `shade`, in whichever of black or white reads better on what is shown.
+        [[nodiscard]] std::string boldOn(const kicad::Color4f& shade) const {
+            const auto channel = [&](std::size_t i) { return std::clamp(static_cast<int>(std::lround(shade[i])), 0, 255); };
+            const Rgb colour{channel(0), channel(1), channel(2)};
+            if (_depth == ColourDepth::Full) {
+                const int text = blackTextOn(colour) ? 0 : 255;
+                return std::format("1;38;2;{0};{0};{0};48;2;{1};{2};{3}", text, colour.red, colour.green, colour.blue);
+            }
+            if (_depth == ColourDepth::Palette) {
+                const auto [index, shown] = nearestInPalette(colour);
+                return std::format("1;38;5;{};48;5;{}", blackTextOn(shown) ? 16 : 231, index);
+            }
+            const auto [code, shown] = nearestBasic(colour);
+            return std::format("1;{};{}", blackTextOn(shown) ? 30 : 97, code);
+        }
+
+        ColourDepth _depth;
+        const kicad::Project* _project;
+        const kicad::Stylesheet& _stylesheet;
+        mutable std::map<std::string, std::string> _styles;
+    };
+
+    /// Writes `group`: its nets in full, on a line that names `file`, then each of its
+    /// violations by where it is, its items in the order of those nets, by their short names.
+    void printGroup(const kicad::drc::ViolationGroup& group, const Painter& paint, const kicad::Board& board, const std::string& file,
+                    const PositionWidths& widths) {
+        namespace drc = kicad::drc;
+        const Listing lead = listingOf(group.violations.front());
+        const std::vector<std::string> leaves = drc::netLeaves(group.nets);
+        const auto itemsOf = [&](const drc::Violation& violation) {
+            std::vector<const drc::ViolationItem*> items;
+            items.reserve(violation.items.size());
+            for (const auto& item : violation.items) {
+                items.push_back(&item);
+            }
+            std::ranges::stable_sort(items, {}, [](const drc::ViolationItem* item) { return std::string_view(item->net); });
+            std::string out;
+            for (std::size_t i = 0; i < items.size(); ++i) {
+                out += i == 0 ? "" : i + 1 == items.size() ? " and " : ", ";
+                if (!items[i]->net.empty()) {
+                    const auto net = std::ranges::find(group.nets, items[i]->net);
+                    out += paint.net(items[i]->net, leaves[static_cast<std::size_t>(net - group.nets.begin())]) + " ";
+                }
+                out += drc::itemName(*items[i], board);
+            }
+            return out;
+        };
+        // What sets a violation apart from the group's label.
+        const auto noteOf = [&](const drc::Violation& violation) {
+            if (violation.exclusion && violation.exclusion->comment) {
+                return " (excluded: " + *violation.exclusion->comment + ")";
+            }
+            return listingOf(violation) == lead ? std::string() : " (" + paint.label(listingOf(violation)) + ")";
+        };
+
+        std::cout << file << ": " << paint.label(lead) << ": " << drc::groupTitle(group);
+        if (!group.nets.empty()) {
+            std::cout << " in " << drc::describeNets(group.nets, [&](const std::string& net, const std::string& name) { return paint.net(net, name); });
+        }
+        std::cout << ":\n";
+        for (const auto& violation : group.violations) {
+            const drc::Location& location = violation.locations.front();
+            const std::string place =
+                std::format("    ({:>{}}, {:>{}}) ", shownCoordinate(location.point.x()), widths.x, shownCoordinate(location.point.y()), widths.y);
+            std::cout << place << itemsOf(violation);
+            if (location.layer) {
+                std::cout << " on " << paint.layer(*location.layer);
+            }
+            std::cout << noteOf(violation) << '\n';
+            if (violation.measurement) {
+                const drc::MeasurementText text = drc::measurementText(*violation.measurement);
+                const std::string margin(place.size(), ' ');
+                std::cout << margin
+                          << std::format("({}: {}, {}: {})\n", violation.check == drc::Check::Clearance ? "clearance" : "measured", text.measured,
+                                         violation.measurement->maximum ? "at most" : "required", text.required)
+                          << margin << "Required by " << text.source << '\n';
+            }
+        }
+        std::cout << '\n';
+    }
+
+    /// Writes `report` for people: errors first, then warnings, and in each group by
+    /// layer, in the board's order, then by x and then y as they are shown.
+    void printReport(const kicad::drc::Report& report, const kicad::Board& board, const fs::path& input, bool all, const Painter& paint) {
+        namespace drc = kicad::drc;
+        const PositionWidths widths = positionWidths(board, report);
+        const std::string file = input.filename().string();
+        std::map<std::string, std::size_t> layerOrder;
+        for (const auto& layer : board.layers()) {
+            layerOrder.try_emplace(layer.name, layerOrder.size());
+        }
+        const auto rank = [&](const drc::Violation& violation) {
+            const drc::Location& location = violation.locations.front();
+            // No layer, or one the board does not list, comes after those it does.
+            const auto found = location.layer ? layerOrder.find(*location.layer) : layerOrder.end();
+            const std::size_t layer = found == layerOrder.end() ? layerOrder.size() : found->second;
+            return std::tuple{listingOf(violation), layer, std::lround(location.point.x() * 100.0), std::lround(location.point.y() * 100.0)};
+        };
+        std::vector<drc::ViolationGroup> groups = drc::groupViolations(report);
+        for (auto& group : groups) {
+            if (!all) {
+                std::erase_if(group.violations, [](const drc::Violation& violation) { return listingOf(violation) > Listing::Warning; });
+            }
+            std::ranges::stable_sort(group.violations, {}, rank);
+        }
+        std::erase_if(groups, [](const drc::ViolationGroup& group) { return group.violations.empty(); });
+        std::ranges::stable_sort(groups, {}, [](const drc::ViolationGroup& group) { return listingOf(group.violations.front()); });
+        for (const auto& group : groups) {
+            printGroup(group, paint, board, file, widths);
+        }
+        if (all) {
+            for (const auto& skipped : report.skipped) {
+                std::cout << "not run: " << drc::to_string(skipped.check) << " (" << drc::to_string(skipped.reason) << ")\n";
+            }
+        }
+        const drc::Totals counted = drc::totals(report);
+        const std::size_t checks = drc::allChecks().size();
+        std::cout << std::format("{}: {} error(s), {} warning(s), {} ignored, {} excluded; {} of {} checks run; {}\n", file, counted.errors,
+                                 counted.warnings, counted.ignored, counted.excluded, checks - report.skipped.size(), checks,
+                                 report.measured == drc::MeasuredFills::Latest ? "measured the zone fills stored in the board" : "filled the zones first");
+    }
+
+    /// Checks the design rules of the board at `input`, and writes what it finds.
+    /// Returns `drc`'s exit status.
+    int checkBoard(const fs::path& input, const kicad::ReadOptions& options, const CheckOptions& asked) {
+        namespace drc = kicad::drc;
+        kicad::detail::logging::setColour(asked.colour);
+        auto result = timed("read " + input.string(), [&] { return kicad::Board::read(input, options); });
+        if (!result) {
+            logError(readLogger, input, result.error());
+            return couldNotCheck;
+        }
+        logDiagnostics(input, *result);
+        kicad::Board board = std::move(result->value);
+        auto files = readBoardFiles(input, options, asked.project, asked.rules, false);
+        if (!files) {
+            return couldNotCheck;
+        }
+        const kicad::CustomRules* rules = files->rules ? &*files->rules : nullptr;
+
+        kicad::Environment environment;
+        environment.boardPath = input;
+        if (files->project) {
+            environment.project = &*files->project;
+            environment.projectPath = files->projectPath;
+        }
+
+        // Filling first is the job's, whose report says that it did.
+        std::optional<drc::Report> own;
+        std::shared_ptr<const drc::Report> report;
+        if (asked.refill) {
+            const StageTimer checking("fill zones and check design rules");
+            board.setStandardInputs(environment, rules);
+            board.ensureJob(kicad::board::JobKind::DesignRules);
+            board.waitForJobs();
+            if (const auto failure = board.jobError(kicad::board::JobKind::DesignRules)) {
+                logError(drcLogger, input, *failure);
+                return couldNotCheck;
+            }
+            report = board.designRuleReport();
+        } else {
+            auto checked = timed("check design rules", [&] { return board.checkDesignRulesAndWait(environment, rules); });
+            if (!checked) {
+                logError(drcLogger, input, checked.error());
+                return couldNotCheck;
+            }
+            report = std::make_shared<const drc::Report>(std::move(*checked));
+        }
+        for (const auto& warning : report->warnings) {
+            drcLogger.warning("{}: {}", input.string(), warning.message);
+        }
+        if (asked.json) {
+            kicad::Json out = kicad::Json::object();
+            out["board"] = input.string();
+            out.update(drc::encode(*report, board));
+            std::cout << out.dump(2) << '\n';
+        } else {
+            namespace logging = kicad::detail::logging;
+            const bool coloured = asked.colour == logging::Colour::Always || (asked.colour == logging::Colour::Automatic && logging::wantsColour(stdout));
+            printReport(*report, board, input, asked.all, Painter(coloured ? terminalDepth() : ColourDepth::None, environment.project, environment.stylesheet));
+        }
+        return drc::totals(*report).errors > 0 ? boardHasErrors : boardClean;
+    }
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -669,6 +1127,10 @@ int main(int argc, char* argv[]) {
     // argv is the one place a C pointer array is unavoidable; view it safely.
     const std::span<char*> rawArgs(argv, static_cast<std::size_t>(argc));
     std::vector<std::string_view> args(rawArgs.begin() + 1, rawArgs.end());
+    while (!args.empty() && args.front() == "--timing") {
+        reportTimings = true;
+        args.erase(args.begin());
+    }
     if (args.empty()) {
         return usage();
     }
@@ -676,12 +1138,8 @@ int main(int argc, char* argv[]) {
     args.erase(args.begin());
 
     kicad::ReadOptions options;
-    while (!args.empty() && (args.front() == "--lenient" || args.front() == "--timing")) {
-        if (args.front() == "--lenient") {
-            options.validation = kicad::Validation::Lenient;
-        } else {
-            reportTimings = true;
-        }
+    while (!args.empty() && args.front() == "--lenient") {
+        options.validation = kicad::Validation::Lenient;
         args.erase(args.begin());
     }
 
@@ -742,6 +1200,35 @@ int main(int argc, char* argv[]) {
         }
         if (files.size() == 2) {
             return exportBoard(fs::path(files[0]), fs::path(files[1]), options, refill, colours) ? EXIT_SUCCESS : EXIT_FAILURE;
+        }
+    }
+    if (command == "drc") {
+        CheckOptions asked;
+        std::vector<std::string_view> files;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            if (args[i] == "--refill-zones") {
+                asked.refill = true;
+            } else if (args[i] == "--json") {
+                asked.json = true;
+            } else if (args[i] == "--all") {
+                asked.all = true;
+            } else if (args[i] == "--project" && i + 1 < args.size()) {
+                asked.project = fs::path(args[++i]);
+            } else if (args[i] == "--rules" && i + 1 < args.size()) {
+                asked.rules = fs::path(args[++i]);
+            } else if (args[i] == "--colour" && i + 1 < args.size()) {
+                namespace logging = kicad::detail::logging;
+                const std::string_view when = args[++i];
+                if (when != "auto" && when != "always" && when != "never") {
+                    return usage();
+                }
+                asked.colour = when == "auto" ? logging::Colour::Automatic : when == "always" ? logging::Colour::Always : logging::Colour::Never;
+            } else {
+                files.push_back(args[i]);
+            }
+        }
+        if (files.size() == 1 && !files.front().starts_with("--")) {
+            return checkBoard(fs::path(files.front()), options, asked);
         }
     }
     return usage();

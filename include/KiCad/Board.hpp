@@ -76,6 +76,16 @@ namespace kicad {
         class SpatialIndex;
     }  // namespace board
 
+    namespace drc {
+        struct Progress;
+        struct Report;
+        struct RuleSet;
+
+        /// See DesignRules.hpp.
+        using ProgressCallback = std::function<void(const Progress&)>;
+        using Completion = std::function<void(Result<Report>)>;
+    }  // namespace drc
+
     namespace detail {
         struct BoardAccess;
         class BoardJobs;
@@ -793,6 +803,102 @@ namespace kicad {
         /// alive however the board changes; null until the job has been asked
         /// for and committed since the board last changed.
         [[nodiscard]] std::shared_ptr<const board::SpatialIndex> spatialIndex() const noexcept;
+
+        // --- checking design rules ---------------------------------------------------
+        //
+        // A check looks at what the board is as it stands, under a drc::RuleSet (see
+        // DesignRules.hpp), and says what breaks it.  There are two ways to ask:
+        //
+        //     // The authoritative list, made for the board's standard inputs, its
+        //     // zones filled first by the ZoneFill job:
+        //     board.setStandardInputs(environment, rules);
+        //     board.ensureJob(board::JobKind::DesignRules);
+        //     board.waitForJobs();  // or commitJobs() from a ready handler
+        //     std::shared_ptr<const drc::Report> report = board.designRuleReport();
+        //
+        //     // Under any rules, comparable with KiCad's own check, its report
+        //     // arriving on another thread:
+        //     board.checkDesignRules(environment, rules, [](Result<drc::Report> report) { ... });
+        //
+        // A request copies the board, `rules` and `environment` (with a copy of its
+        // project), then checks on another thread, so the board may be read, edited
+        // or destroyed meanwhile; the environment's text resolvers are called from
+        // that thread.  Zones are measured by the board's latest fills (zoneFills()),
+        // whatever made them, stale or empty, as KiCad's own check does: to check new
+        // fills, refill first, or ask for the job, whose report says so
+        // (Report::measured).  Checks that need what is not given, or that are not
+        // implemented yet, are listed in Report::skipped, never guessed.  Like
+        // refillZones(), there is no cancel: drop the result that is not wanted.
+        //
+        // Copper clearance and shorts compare the copper of two items on each copper
+        // layer both are on, unless they are on one net or neither has a net.
+        // (Conventions of this library where the specification is silent are marked *.)
+        //
+        //  * Their copper is copperShapes()': tracks, routed arcs, flashed vias, flashed
+        //    pads, zones' stored fills (even under `fill no`), and copper graphics and
+        //    barcodes, on the board or in a footprint, with a net or without.  Text, text
+        //    boxes, dimensions and tables are compared with fills alone, and reference
+        //    images with nothing.
+        //  * The clearance is ClearanceResolver's, for an item with a net and one without
+        //    from the net class of the one with.  That holds of a graphic or text against
+        //    a fill, though a fill keeps clear of those only by a rule (see `filling
+        //    zones`), so a fresh fill over a copper logo can break it.  A negative
+        //    clearance permits any overlap, whatever its size.
+        //  * The measured distance is how close their copper comes, 0 when it meets.  A
+        //    positive clearance passes when that is at least the requirement less
+        //    drc::RuleSet::clearanceEpsilon.
+        //  * Contact, whether touching or overlapping, between two items of defined nets
+        //    is a short (`shorting_items`), or `tracks_crossing` when both are tracks or
+        //    routed arcs whose centre lines meet, and not a clearance violation as well.
+        //    *If neither check is being run, it is a clearance violation at distance 0.
+        //    Between an item with a net and one without, contact is only ever that.
+        //  * A net tie permits two pads of one of its groups to meet, or such a pad and a
+        //    copper shape of its footprint.  A track, routed arc or via on a net of the
+        //    group may reach those only within the land of a pad of the group on its own
+        //    net: entering the other tied pad is not exempt, and no other copper is
+        //    waived.  A footprint's graphic may overlap a fill within the land of a pad of
+        //    its footprint on the fill's net, or of a pad tied to one.  What overlaps
+        //    outside such a land is reported, as is a near miss measured outside one.
+        //
+        // Each pair breaking a rule on a layer is one violation there, its Location
+        // naming the layer.  Its marker holds the two UUIDs ascending, those it has, and
+        // no layer, so one marker and one exclusion can cover the same two items on
+        // several layers.  A clearance violation's point is on the first item, nearest
+        // the second; an overlap's the least point of it on the nanometre grid; and a
+        // crossing's where the centre lines first meet in the order of x then y.
+
+        /// The rule set the files specify: every check at its `rule_severities`
+        /// severity (else its default), `rules` as given, the fallbacks and exclusions
+        /// of `environment.project` (none: built-in values only).  Exclusions that
+        /// cannot be decoded are reported in its warnings.
+        [[nodiscard]] drc::RuleSet designRules(const Environment& environment, const CustomRules* rules = nullptr) const;
+
+        /// Checks the board under `rules`.  Without an environment, a default one
+        /// draws what text needs drawing, and checks needing a schematic or libraries
+        /// are skipped.  `progress` and `completion` are called on the checking thread.
+        void checkDesignRules(drc::RuleSet rules, std::optional<Environment> environment, drc::Completion completion,
+                              drc::ProgressCallback progress = {}) const;
+        /// As checkDesignRules(designRules(environment, rules), environment, ...).
+        void checkDesignRules(const Environment& environment, const CustomRules* rules, drc::Completion completion, drc::ProgressCallback progress = {}) const;
+
+        /// As checkDesignRules(rules, environment, ...), but on this thread, the
+        /// library's other threads helping, returning the report once it is made.
+        /// `progress` is called on this thread.
+        [[nodiscard]] Result<drc::Report> checkDesignRulesAndWait(drc::RuleSet rules, std::optional<Environment> environment,
+                                                                  drc::ProgressCallback progress = {}) const;
+        /// As checkDesignRulesAndWait(designRules(environment, rules), environment, ...).
+        [[nodiscard]] Result<drc::Report> checkDesignRulesAndWait(const Environment& environment, const CustomRules* rules,
+                                                                  drc::ProgressCallback progress = {}) const;
+
+        /// Whether `report` describes this board as it now is: false once an edit, or
+        /// a change to the fills it measured, has come since the check began.  Item
+        /// references in a stale report may name other items.
+        [[nodiscard]] bool isCurrent(const drc::Report& report) const;
+
+        /// The DesignRules job's report on the board as it now stands under the
+        /// standard inputs; null until the job has been asked for and committed since
+        /// the board last changed, or if it failed (see jobError()).
+        [[nodiscard]] std::shared_ptr<const drc::Report> designRuleReport() const noexcept;
 
         // --- filling zones ---------------------------------------------------------
         //

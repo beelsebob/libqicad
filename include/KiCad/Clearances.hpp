@@ -12,6 +12,7 @@
 
 #include "KiCad/Common.hpp"
 #include "KiCad/CustomRules/Constraint.hpp"
+#include "KiCad/CustomRules/RuleItem.hpp"
 
 namespace kicad {
 
@@ -22,6 +23,10 @@ namespace kicad {
     namespace detail {
         struct ClearanceData;
     }  // namespace detail
+
+    namespace drc {
+        struct Fallbacks;
+    }  // namespace drc
 
     namespace board {
 
@@ -51,8 +56,11 @@ namespace kicad {
         struct Clearance {
             double value = 0.0;  ///< mm; a rule may make it negative.
             ClearanceSource source = ClearanceSource::None;
-            /// The rule's name, for ClearanceSource::Rule.
+            /// The rule's name, for ClearanceSource::Rule; for
+            /// ClearanceSource::NetClass, the name of the net class whose clearance it is.
             std::string rule;
+            /// The rule's `severity`, for ClearanceSource::Rule, if it gives one.
+            std::optional<customRules::Severity> severity{};
 
             friend bool operator==(const Clearance&, const Clearance&) = default;
         };
@@ -69,8 +77,9 @@ namespace kicad {
     }  // namespace board
 
     /// The clearances between the copper items of a board: tracks, track
-    /// arcs, vias, pads, zones other than rule areas, and shapes and text
-    /// on copper layers (board shapes and text, and footprints' shapes).
+    /// arcs, vias, pads, zones other than rule areas, and shapes, text, text
+    /// boxes, barcodes, dimensions and tables on copper layers, on the board or
+    /// in a footprint.
     /// Built once for a board, it holds what every lookup needs (each item's
     /// net, net class and layers, compiled rules, a spatial index), so that
     /// lookups do not repeat that work.  The board, the environment's
@@ -89,7 +98,8 @@ namespace kicad {
     ///     selector takes the layer and whose condition holds with the items
     ///     as A and B in either order.  A rule without `min` sets nothing.
     ///  4. The larger of the two items' net class clearances (a net class
-    ///     without one falls back on "Default"'s), raised to a zone's
+    ///     without one falls back on "Default"'s; against an item with a net,
+    ///     an item without one brings no net class), raised to a zone's
     ///     `connect_pads` clearance (else the project's
     ///     `defaults.zones.min_clearance`, else the built-in 0.5 mm) and then
     ///     to the board minimum (the project's `rules.min_clearance`, 0
@@ -109,6 +119,11 @@ namespace kicad {
         /// The clearances of `board` under `environment.project` (none: no
         /// net classes or zone defaults) and `rules` (none: no custom rules).
         ClearanceResolver(const Board& board, const Environment& environment, const CustomRules* rules = nullptr);
+
+        /// The clearances of `board` under `fallbacks` in place of what a project
+        /// gives, and `rules` (none: no custom rules).  `environment` is for what
+        /// else conditions ask, such as a footprint's component classes.
+        ClearanceResolver(const Board& board, const Environment& environment, const drc::Fallbacks& fallbacks, const CustomRules* rules);
 
         ClearanceResolver(ClearanceResolver&&) noexcept;
         ClearanceResolver& operator=(ClearanceResolver&&) noexcept;

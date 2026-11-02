@@ -1,7 +1,49 @@
-# Design rules checking — API proposal (revision 2)
+# Design rules checking — API (revision 3)
 
-A draft of the public surface for `docs/drc-plan.md` steps 1–3, against
-`docs/Design Rule Checking.md`. Nothing here is implemented yet.
+The public surface for `docs/drc-plan.md` steps 1–4, against
+`docs/Design Rule Checking.md`. It is implemented, in `KiCad/DesignRules.hpp` and
+`KiCad/Board.hpp`, but for the public `ConstraintResolver` (plan step 2). Of the
+checks, `clearance`, `shorting_items` and `tracks_crossing` run; the others are
+listed in `Report::skipped` as `NotImplemented`.
+
+## Changes from revision 2, found using it
+
+- **`Fallbacks::netClasses` became `netSettings`.** A list of net classes has no
+  patterns or assignments, so could not say which nets are in them.
+- **`designRules()` returns a plain `RuleSet`.** It cannot fail, so a `Result` only
+  made callers check for nothing. What cannot be used, such as an exclusion that
+  does not decode, is in `RuleSet::warnings`, which each report repeats.
+- **`allChecks()`** lists the checks, for a tool building its own `RuleSet`.
+- **`Check` also has** `PhysicalClearance` and `PhysicalHoleClearance`, which are
+  reported apart but have no `rule_severities` key: `designRules()` gives them the
+  severities of `clearance` and `hole_clearance`.
+- **`RuleSet::clearanceEpsilon`** exposes how far inside its stated distance a
+  positive clearance is tested, as the specification asks of a checker. It is 0.0005 mm
+  by default, as KiCad's own is, and no file holds it.
+- **`decodeExclusion()` also reads the legacy forms**, and reading a project converts
+  those that are valid. `DesignSettings::drcExclusions` is no longer under `_legacy`.
+  Those that are not valid stay in the project, and `RuleSet::warnings` names them.
+- **`checkDesignRulesAndWait()`** is a blocking form of the request, as anything
+  wanting the report at once otherwise needed a promise round the completion.
+- **`totals()`** counts a report's violations, and **`encode(report, board)`** gives
+  it as JSON, so `kicad_rw_tool drc` and any other program report them alike.
+- **`ViolationGroup`**, from **`groupViolations()`**, gathers violations of one check
+  between the same nets, as two tracks run too close report a violation for each pair
+  of their segments. To let it work from a report alone, **`ViolationItem::net`** gives
+  each item's net. **`shortenNets()`**, **`describeNets()`**, **`netLeaves()`**,
+  **`groupTitle()`**, **`itemName()`** and **`measurementText()`** give the pieces of
+  `describe()`'s text, for a program laying a report out for itself, as the tool does.
+- **`Project::netColour()`** gives a net's colour, for drawing and reports alike.
+- **`markerLayer()`** gives a marker's name for a canonical board layer, from a table
+  rather than by any rule of spelling. A marker whose layer is outside the
+  specification's `BoardLayer` vocabulary does not decode. Its three sentinels do, as
+  a stored marker may hold them, but `markerLayer()` never gives one.
+- **`DisallowedKind` holds a `customRules::ItemKind`**, the existing type of a
+  `disallow` constraint's items, and `Report::job` points to a const.
+- **`Location::region` is the overlap only, so far.** Two nearest points say where
+  a clearance violation is well enough to draw; nothing yet needs its gap as a shape.
+- **`(severity exclusion)` on a rule** sets `Violation::exclusion`, with no comment,
+  and leaves `severity` as the check's, as an exclusion from the project does.
 
 ## Shape
 
@@ -11,7 +53,7 @@ Three pieces, in one header `KiCad/DesignRules.hpp`, namespace `kicad::drc`:
    limits: the checks with their severities, the custom rules, and the
    fallback limits (net classes, project `rules.min_*`, built-in values).
    `Board::designRules(environment, customRules)` builds the one the files
-   specify; a tool may build or edit its own.
+   specify; a tool may build or edit its own, and a check runs under it alone.
 2. **`Board::checkDesignRules(ruleSet, environment?, completion, progress)`**
    — copies the board, the rule set and the environment (if any), checks on
    another thread, reports progress, and calls the completion with a
@@ -30,15 +72,23 @@ one into text, so programs and people read the same information.
 namespace kicad::drc {
 
     /// A DRC check, one per `rule_severities` identifier of the
-    /// specification's table.  Deprecated spellings (`hole_near_hole`) parse
-    /// to their current check; obsolete ones (`zones_intersect`) to none.
+    /// specification's table, in its order, and then the checking identifiers
+    /// with no key of their own there.  Aliases (`hole_near_hole`,
+    /// `solder_mask_sliver`, `tuning_profile_implicit_rules`) parse to the check
+    /// they stand for; obsolete identifiers (`zones_intersect`) to none.
     enum class Check {
         UnconnectedItems,
         ShortingItems,
         // ... every identifier of the table, in its order ...
         ViaStitchOverlap,
+        // Reported apart, but with no `rule_severities` key: `clearance` and
+        // `hole_clearance` set their severities.
+        PhysicalClearance,
+        PhysicalHoleClearance,
     };
 
+    /// Every check, in the order of Check.
+    [[nodiscard]] std::span<const Check> allChecks() noexcept;
     [[nodiscard]] std::string_view to_string(Check check) noexcept;
     [[nodiscard]] std::optional<Check> check(std::string_view identifier) noexcept;
     [[nodiscard]] Severity defaultSeverity(Check check) noexcept;
@@ -48,9 +98,9 @@ namespace kicad::drc {
     /// The limits that apply where no custom rule does: the fallback column
     /// of the specification's resolution table, taken from the project.
     struct Fallbacks {
-        std::vector<project::NetClass> netClasses;     ///< With their patterns and assignments.
-        project::DesignRules projectLimits;            ///< `rules.min_*` and friends.
-        std::optional<double> zoneClearance;           ///< `defaults.zones.min_clearance`.
+        project::NetSettings netSettings;     ///< The net classes, and which nets are in them.
+        project::DesignRules projectLimits;   ///< `rules.min_*` and friends.
+        std::optional<double> zoneClearance;  ///< `defaults.zones.min_clearance`.
         friend bool operator==(const Fallbacks&, const Fallbacks&) = default;
     };
 
@@ -65,6 +115,12 @@ namespace kicad::drc {
         Fallbacks fallbacks;
         /// Decoded `drc_exclusions` entries; matching violations are marked.
         std::vector<Exclusion> exclusions;
+        /// What could not be taken from the files, such as an exclusion that
+        /// does not decode; every report under these rules repeats them.
+        std::vector<Error> warnings;
+        /// How far inside its stated distance a positive clearance is tested, in
+        /// millimetres: a setting of the checker, which no file holds.
+        double clearanceEpsilon = 0.0005;
         friend bool operator==(const RuleSet&, const RuleSet&) = default;
     };
 
@@ -77,14 +133,15 @@ On `Board`:
 /// The rule set the files specify: every check at its `rule_severities`
 /// severity (else its default), `rules` as given, the fallbacks and
 /// exclusions of `environment.project` (none: built-in values only).
-/// Exclusions that cannot be decoded are reported in the result's warnings.
-[[nodiscard]] Result<drc::RuleSet> designRules(const Environment& environment, const CustomRules* rules = nullptr) const;
+/// Exclusions that cannot be decoded are reported in its warnings.
+[[nodiscard]] drc::RuleSet designRules(const Environment& environment, const CustomRules* rules = nullptr) const;
 ```
 
 A custom rule's explicit `(severity …)` overrides its check's severity for the
-violations that rule decides, as the specification says. A rule without one
-takes the check's severity from `checks`. `generic_warning` and
-`generic_error` always keep their own severities.
+violations that rule decides, as the specification says, `exclusion` marking them
+excluded rather than changing their severity. A rule without one takes the check's
+severity from `checks`. `generic_warning` and `generic_error` always keep their own
+severities.
 
 ### Exclusions
 
@@ -93,8 +150,7 @@ namespace kicad::drc {
 
     /// A persisted error identifier (`DRCET_CLEARANCE`, ...).  Several
     /// checks share one (clearance and physical_clearance); the compatibility
-    /// ones (zones_intersect, tuning_profile_implicit_rules) are included so
-    /// they decode.
+    /// one (zones_intersect) is included so that it decodes.
     enum class MarkerType {
         UnconnectedItems,  ///< DRCET_UNCONNECTED_ITEMS
         Clearance,         ///< DRCET_CLEARANCE
@@ -114,6 +170,11 @@ namespace kicad::drc {
         Unstable,        ///< Neither is reproducible; the deterministic fallback is used.
     };
 
+    /// The name a marker's `layer` has for the canonical board layer `layer`
+    /// (`F.Cu` is `BL_F_Cu`); none for any other name, as this is an enumeration
+    /// and not a rule for spelling them.
+    [[nodiscard]] std::optional<std::string_view> markerLayer(std::string_view layer);
+
     /// `check`'s compatibility; Unstable for via_stitch_overlap.
     [[nodiscard]] MarkerCompatibility markerCompatibility(Check check) noexcept;
 
@@ -127,8 +188,13 @@ namespace kicad::drc {
         MarkerType type{};
         std::int64_t xNanometres = 0;     ///< `position.x_nm`: the exact report point.
         std::int64_t yNanometres = 0;     ///< `position.y_nm`
-        std::vector<Uuid> items;          ///< At most four, in the specification's marker order.
-        std::optional<std::string> layer; ///< Not matched for unconnected_items.
+        /// At most four, in the specification's marker order.  An item with no
+        /// UUID is left out.
+        std::vector<Uuid> items;
+        /// The API's name for the layer (`BL_F_Cu`, not `F.Cu`), for the few types
+        /// that persist one, so one marker can stand for the same two items on
+        /// several layers.  Not matched for unconnected_items.
+        std::optional<std::string> layer;
         friend auto operator<=>(const Marker&, const Marker&) = default;
     };
 
@@ -145,9 +211,12 @@ namespace kicad::drc {
     /// An exclusion for `violation`; none when it has no marker.
     [[nodiscard]] std::optional<Exclusion> exclusion(const Violation& violation, std::optional<std::string> comment = {});
 
-    /// Decode and encode `drc_exclusions` entries.  Entries that are not
-    /// structured markers (the legacy string forms) decode to none and
-    /// should be left in the project as they are.
+    /// Decode and encode `drc_exclusions` entries: objects, and the legacy forms,
+    /// a `CHECKING-ID|X-NM|Y-NM|ITEM-UUID|AUXILIARY-UUID[|LAYER]` string, its layer
+    /// a canonical board layer's name, or an array of that string and an optional
+    /// comment.  An entry that is neither, or an object whose layer is no name of
+    /// the specification's `BoardLayer` vocabulary, decodes to none, and should be
+    /// left in the project as it is.
     [[nodiscard]] std::optional<Exclusion> decodeExclusion(const Json& entry);
     [[nodiscard]] Json encode(const Exclusion& exclusion);
 
@@ -197,9 +266,16 @@ void checkDesignRules(drc::RuleSet rules, std::optional<Environment> environment
 void checkDesignRules(const Environment& environment, const CustomRules* rules, drc::Completion completion,
                       drc::ProgressCallback progress = {}) const;
 
-/// Whether `report` was made from this board as it now is: false once the
-/// board has changed since the check began, detected as refillZones
-/// detects it.  Item references in a stale report may name other items.
+// As those, but on this thread, the library's other threads helping, returning the
+// report once it is made.
+[[nodiscard]] Result<drc::Report> checkDesignRulesAndWait(drc::RuleSet rules, std::optional<Environment> environment,
+                                                          drc::ProgressCallback progress = {}) const;
+[[nodiscard]] Result<drc::Report> checkDesignRulesAndWait(const Environment& environment, const CustomRules* rules,
+                                                          drc::ProgressCallback progress = {}) const;
+
+/// Whether `report` describes this board as it now is: false once an edit, or
+/// a change to the fills it measured, has come since the check began.  Item
+/// references in a stale report may name other items.
 [[nodiscard]] bool isCurrent(const drc::Report& report) const;
 ```
 
@@ -243,8 +319,9 @@ namespace kicad::drc {
 
     struct ViolationItem {
         board::ItemReference reference;  ///< On the board the report was made from.
-        Uuid uuid;                       ///< Identity across edits; what exclusions match.
+        Uuid uuid;                       ///< Identity across edits; empty for an item with none.
         ItemPart part;
+        std::string net;                 ///< Its net's name, as the board holds it; empty for an item with none.
         friend auto operator<=>(const ViolationItem&, const ViolationItem&) = default;
     };
 
@@ -256,8 +333,8 @@ namespace kicad::drc {
         std::optional<std::size_t> item;
         Point2d point;
         std::optional<std::string> layer;
-        /// The offending area, for highlighting: the overlap, the gap
-        /// narrower than required, the uncovered courtyard.
+        /// The offending area, for highlighting: the overlap, the uncovered
+        /// courtyard.
         std::optional<geo::BRep2d> region;
         friend bool operator==(const Location&, const Location&) = default;
     };
@@ -286,7 +363,7 @@ namespace kicad::drc {
 
     /// Facts a few checks need beyond items, locations and a measurement.
     struct NoDetail {};
-    struct DisallowedKind { customRules::DisallowKind kind{}; };          ///< items_not_allowed
+    struct DisallowedKind { customRules::ItemKind kind{}; };              ///< items_not_allowed
     struct FailedAssertion { std::string expression; };                   ///< assertion_failure
     struct UnresolvedVariable { std::string name; };                      ///< unresolved_variable
     struct NetMismatch { std::string expected, actual; };                 ///< shorting_items, net_conflict
@@ -341,12 +418,58 @@ namespace kicad::drc {
         std::flat_set<SkippedCheck> skipped;
         /// Rules that could not be taken into account, and the like.
         std::vector<Error> warnings;
-        std::shared_ptr<kicad::detail::DrcJob> job;  ///< For Board::isCurrent().
+        std::shared_ptr<const kicad::detail::DrcJob> job;  ///< For Board::isCurrent().
     };
+
+    /// Violations of one check between the same nets, whatever their severities,
+    /// which one change may well clear together.
+    struct ViolationGroup {
+        Check check{};
+        /// The nets of the violations' items, by name as the board holds them, each
+        /// once, in order; "" among them for an item with none.
+        std::vector<std::string> nets;
+        /// In the report's order.
+        std::vector<Violation> violations;
+    };
+
+    /// `report`'s violations, each in one group, by check and then nets.
+    [[nodiscard]] std::vector<ViolationGroup> groupViolations(const Report& report);
+
+    /// How many violations of a report are of each kind, each counted once.
+    struct Totals {
+        std::size_t errors = 0;    ///< At error severity and not excluded: what should fail a board.
+        std::size_t warnings = 0;  ///< At warning severity and not excluded.
+        std::size_t ignored = 0;   ///< At ignore severity and not excluded.
+        std::size_t excluded = 0;  ///< Excluded, whatever their severity.
+    };
+
+    [[nodiscard]] Totals totals(const Report& report) noexcept;
 
     /// English text for a violation, naming items as `board` names them
     /// (references, net names, layers).  For people; not stable.
     [[nodiscard]] std::string describe(const Violation& violation, const Board& board);
+
+    /// English text for a group, such as `Clearance violations in /USB/{D+, D-}`.  For
+    /// people; not stable.
+    [[nodiscard]] std::string describe(const ViolationGroup& group);
+
+    /// The pieces of it, and of describe(violation, board).  See DesignRules.hpp.
+    [[nodiscard]] std::string groupTitle(const ViolationGroup& group);
+    struct ShortenedNets {
+        std::string shared;              ///< Empty if they share nothing to take out.
+        std::vector<std::string> names;  ///< What is left of each, in order; empty for "".
+    };
+    [[nodiscard]] ShortenedNets shortenNets(std::span<const std::string> nets);
+    [[nodiscard]] std::string describeNets(std::span<const std::string> nets,
+                                           const std::function<std::string(const std::string& net, const std::string& name)>& decorate = {});
+    [[nodiscard]] std::vector<std::string> netLeaves(std::span<const std::string> nets);
+    [[nodiscard]] std::string itemName(const ViolationItem& item, const Board& board);
+    struct MeasurementText { std::string measured; std::string required; std::string source; };
+    [[nodiscard]] MeasurementText measurementText(const Measurement& measurement);
+
+    /// `report`, made from `board`, as JSON for programs; see DesignRules.hpp for
+    /// its layout.  A violation's `marker` is what to add to a project to exclude it.
+    [[nodiscard]] Json encode(const Report& report, const Board& board);
 
 }
 ```
@@ -357,11 +480,12 @@ item 0, and In3.Cu at (65, 165) on item 1.
 
 ## Constraint resolution (plan step 2)
 
-Unchanged in intent: a public `ConstraintResolver`, built from a board and a
-`RuleSet`, resolving the min/opt/max and `RequirementSource` of any
-constraint for an item or pair on a layer, with `ClearanceResolver` rebuilt on
-it. Its constructor now takes a `RuleSet` rather than an environment and rules
-file, so a tool's own rules resolve the same way.
+Still to come: a public `ConstraintResolver`, built from a board and a `RuleSet`,
+resolving the min/opt/max and `RequirementSource` of any constraint for an item or
+pair on a layer, with `ClearanceResolver` rebuilt on it. Its constructor will take a
+`RuleSet` rather than an environment and rules file, so a tool's own rules resolve
+the same way. For now `ClearanceResolver` takes the `Fallbacks` and custom rules of
+a `RuleSet`, which is all clearance needs.
 
 ## Choices worth your eye
 
