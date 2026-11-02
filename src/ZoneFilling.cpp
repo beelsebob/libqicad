@@ -8,27 +8,32 @@
 #include <exception>
 #include <limits>
 #include <map>
+#include <iterator>
 #include <memory>
 #include <numbers>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <span>
 #include <string>
-#include <system_error>
-#include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
 #include "Detail/Board.hpp"
+#include "Detail/BoardJobs.hpp"
 #include "Detail/Copper.hpp"
+#include "Detail/FootprintVariables.hpp"
 #include "Detail/Pads.hpp"
+#include "Detail/ThreadPool.hpp"
 #include "KiCad/Board.hpp"
 #include "KiCad/Board/BarcodeItem.hpp"
 #include "KiCad/Board/FootprintInstanceItem.hpp"
 #include "KiCad/Board/Items.hpp"
 #include "KiCad/Board/PadItem.hpp"
+#include "KiCad/Board/SpatialIndex.hpp"
 #include "KiCad/Board/TrackItems.hpp"
+#include "KiCad/Board/ZoneFills.hpp"
 #include "KiCad/Board/ZoneItem.hpp"
 #include "KiCad/Clearances.hpp"
 #include "KiCad/CustomRules.hpp"
@@ -47,11 +52,48 @@ namespace kicad {
 
         /// What a refill's worker and applyZoneFill share.
         struct ZoneFillJob {
-            /// The board's revision the next result must find; only the
-            /// board's own thread, in applyZoneFill, touches it.
+            /// The revision of the board the results are for.
             std::uint64_t revision = 0;
             /// Set when a result is refused, to stop the worker.
             std::atomic<bool> cancelled = false;
+        };
+
+        /// A zone by its top-level item, and its index in that if a footprint.
+        using ZoneKey = std::pair<ItemId, std::optional<std::size_t>>;
+
+        /// One zone's fill on one layer as the ZoneFill job left it, in board
+        /// coordinates, before its islands were found: what a zone below it is
+        /// cut around, and what finding its islands again starts from.
+        struct ZoneLayerFill {
+            std::vector<geo::BRep2d> parts;
+            geo::BRep2d fill;
+            std::optional<geo::Box2d> box;
+        };
+
+        /// What the ZoneFill job needs of a zone it has filled, to tell later which
+        /// fills an edit leaves standing.
+        struct FilledZoneRecord {
+            bool teardrop = false;
+            std::int64_t priority = 0;
+            std::optional<Uuid> uuid;
+            std::string net;
+            /// Around its outline on the board, and all its fills.
+            geo::Box2d outline;
+            /// The furthest any copper could reach its fill from.
+            double reach = 0.0;
+            std::map<std::string, std::shared_ptr<const ZoneLayerFill>> layers;
+        };
+
+        /// What the ZoneFill job made its result from.
+        struct FillState {
+            std::shared_ptr<const BoardSnapshot> snapshot;
+            std::shared_ptr<const ShownText> shown;
+            board::SpatialIndex index;
+            std::map<ZoneKey, FilledZoneRecord> zones;
+            /// The board's Edge.Cuts region, and the clearance kept from its
+            /// shapes where no rule gives one.
+            geo::BRep2d edge;
+            double edgeClearance = 0.0;
         };
 
     }  // namespace detail
@@ -848,8 +890,28 @@ namespace kicad {
             bool templated = false;
         };
 
+        /// What an edit changed, for the ZoneFill job to refill around.
+        struct ChangedParts {
+            struct Part {
+                /// The layer it is on; none for a hole, on any it goes through.
+                std::optional<std::string> layer;
+                geo::Box2d box;
+            };
+
+            /// What a zone may have to keep clear of or connect to, as it was and
+            /// as it is.
+            std::vector<Part> parts;
+            /// The copper zones changed, added or gone.
+            std::set<detail::ZoneKey> zones;
+            /// Around each Edge.Cuts shape changed, as it was and as it is.
+            std::vector<geo::Box2d> edges;
+            /// Whether the board's default hatch positions differ, which the phase
+            /// of a hatched or thieving zone may come from.
+            bool hatchPositions = false;
+        };
+
         /// A zone's new fill, and whether it was made: a zone not made ready
-        /// to fill keeps its cached fill.
+        /// to fill keeps its fill.
         struct Filled {
             std::vector<board::FilledPolygon> polygons;
             bool regenerated = true;
@@ -859,9 +921,25 @@ namespace kicad {
         /// layers at once.
         class ZoneFiller {
         public:
-            ZoneFiller(const Board& board, const Environment& environment, const CustomRules* rules)
-                : _board(board), _environment(environment), _clearances(board, environment, rules), _stack(detail::copperStack(board)),
-                  _zones(copperZones(board)), _edge(detail::boardRegion(board)), _edgeCuts(detail::edgeCuts(board)) {
+            /// A filler working out for itself what it needs of `board` under
+            /// `rules`, as a refill must: its rules and environment are the caller's.
+            ZoneFiller(const Board& board, const Environment& environment, const CustomRules* rules, const board::ZoneFills& fills)
+                : ZoneFiller(board, environment, fills, std::make_optional<ClearanceResolver>(board, environment, rules), nullptr,
+                             std::make_optional<detail::ShownText>(detail::shownText(board, environment, nullptr, nullptr)), nullptr,
+                             std::make_optional<board::SpatialIndex>(board, environment), nullptr) {}
+
+            /// A filler of `board` using what jobs have already worked out of it.
+            ZoneFiller(const Board& board, const Environment& environment, const board::ZoneFills& fills, const ClearanceResolver& clearances,
+                       const detail::ShownText& shown, const board::SpatialIndex& index)
+                : ZoneFiller(board, environment, fills, std::nullopt, &clearances, std::nullopt, &shown, std::nullopt, &index) {}
+
+        private:
+            ZoneFiller(const Board& board, const Environment& environment, const board::ZoneFills& fills, std::optional<ClearanceResolver> ownClearances,
+                       const ClearanceResolver* clearances, std::optional<detail::ShownText> ownShown, const detail::ShownText* shown,
+                       std::optional<board::SpatialIndex> ownIndex, const board::SpatialIndex* index)
+                : _board(board), _environment(environment), _fills(fills), _ownClearances(std::move(ownClearances)),
+                  _clearances(_ownClearances ? *_ownClearances : *clearances), _ownShown(std::move(ownShown)), _shown(_ownShown ? *_ownShown : *shown),
+                  _ownIndex(std::move(ownIndex)), _index(_ownIndex ? *_ownIndex : *index), _stack(detail::copperStack(board)), _zones(copperZones(board)), _edge(detail::boardRegion(board)), _edgeCuts(detail::edgeCuts(board)) {
                 for (const auto& layer : _stack) {
                     _layers[layer];
                 }
@@ -893,19 +971,191 @@ namespace kicad {
                         }
                     }
                 }
-                _boxes.reserve(items.size());
-                for (const auto& item : items) {
-                    _boxes.push_back(kicad::visit(
-                        [&](const auto& value) -> std::optional<geo::Box2d> {
-                            if constexpr (requires { value.boundingBox(environment); }) {
-                                if (auto box = value.boundingBox(environment)) {
-                                    return *box;
-                                }
-                            }
-                            return std::nullopt;
-                        },
-                        item));
+            }
+
+        public:
+            /// Limits filling to what `changes` can have changed since `previous`,
+            /// once every zone is made ready: on each layer, a zone changed, a zone
+            /// near a part changed, and a zone ranked below a zone refilled or gone
+            /// that could have touched it; and on all its layers, a zone that an
+            /// Edge.Cuts shape changed comes within its clearance of, or where the
+            /// board's region differs over it.  A zone's fill depends on nothing else,
+            /// but whether its parts are islands depends on the fills of its net it
+            /// touches, and those they touch, so those are found again for any zone
+            /// joined that way to one refilled or gone, though it is not refilled.
+            void planFrom(const detail::FillState& previous, const ChangedParts& changes) {
+                _previous = &previous;
+                Plan plan;
+                const auto rankOf = [](const detail::FilledZoneRecord& record) { return ZoneSlot{0, std::nullopt, record.teardrop, record.priority, record.uuid}; };
+                /// What was refilled or has gone, and could take from those below.
+                struct Source {
+                    ZoneSlot rank;
+                    geo::Box2d box;
+                };
+                std::map<std::string, std::vector<Source>> sources;
+                /// A zone refilled or gone, whose net others may have connected through.
+                struct Joined {
+                    std::string net;
+                    geo::Box2d box;
+                };
+                std::map<std::string, std::vector<Joined>> joins;
+                for (const auto& key : changes.zones) {
+                    if (const auto record = previous.zones.find(key); record != previous.zones.end()) {
+                        for (const auto& [layer, fill] : record->second.layers) {
+                            sources[layer].push_back({rankOf(record->second), record->second.outline});
+                            joins[layer].push_back({record->second.net, record->second.outline});
+                        }
+                    }
                 }
+                std::vector<ZoneSlot> ranked = _zones;
+                std::ranges::stable_sort(ranked, above);
+                constexpr double rounding = 1e-6;
+                // A zone is cut by the board's region and by Edge.Cuts shapes near
+                // it, each with its clearance.  What the region lost or gained is
+                // what lies between the edges as they were and as they are, which
+                // a zone can be in without touching either.
+                const double edgeClearanceNow = edgeClearance();
+                const double edgeReach = std::max({previous.edgeClearance, edgeClearanceNow, _clearances.largestRuleValue()}) + rounding;
+                std::vector<geo::Box2d> edges = changes.edges;
+                if (previous.edgeClearance != edgeClearanceNow) {
+                    for (const auto& cut : _edgeCuts) {
+                        edges.push_back(cut.edges.boundingBox());
+                    }
+                }
+                std::vector<geo::Box2d> regionChanges;
+                const bool clippingChanged = previous.edge.loops.empty() != _edge.loops.empty();
+                if (!clippingChanged && !changes.edges.empty() && !(previous.edge == _edge)) {
+                    for (const BRep2d& part : previous.edge.subtracted(_edge).components()) {
+                        regionChanges.push_back(part.boundingBox());
+                    }
+                    for (const BRep2d& part : _edge.subtracted(previous.edge).components()) {
+                        regionChanges.push_back(part.boundingBox());
+                    }
+                }
+                const auto edgeChangesIt = [&](const Made& made, const geo::Box2d& box) {
+                    if (std::ranges::any_of(edges, [&](const geo::Box2d& edge) { return meet(grown(edge, edgeReach), box); }) ||
+                        std::ranges::any_of(regionChanges, [&](const geo::Box2d& change) { return meet(grown(change, rounding), box); })) {
+                        return true;
+                    }
+                    // Between a region and none, what differs is all that is outside it.
+                    return clippingChanged && !made.outline.subtracted(_edge.loops.empty() ? previous.edge : _edge).loops.empty();
+                };
+                for (const ZoneSlot& slot : ranked) {
+                    const auto made = _made.find(slot.reference());
+                    if (made == _made.end() || !made->second.filled) {
+                        continue;
+                    }
+                    const detail::ZoneKey key{_board.itemIds()[slot.item], slot.child};
+                    const auto record = previous.zones.find(key);
+                    const geo::Box2d box = made->second.outline.boundingBox();
+                    const bool isNew = record == previous.zones.end() || changes.zones.contains(key) || edgeChangesIt(made->second, box) ||
+                                       (changes.hatchPositions && made->second.settings.mode != board::ZoneFillMode::Polygon);
+                    const double reach = std::max(made->second.reach, record == previous.zones.end() ? 0.0 : record->second.reach) + rounding;
+                    const board::ZoneItem& zone = *zoneIn(_board.items()[slot.item], slot.child);
+                    // A layer it was on that has gone from the board takes its
+                    // polygons there with it.
+                    if (record != previous.zones.end() &&
+                        std::ranges::any_of(record->second.layers, [&](const auto& held) { return std::ranges::find(_stack, held.first) == _stack.end(); })) {
+                        plan.dropping.insert(slot.reference());
+                    }
+                    for (const auto& layer : _stack) {
+                        if (!onLayer(zone, layer)) {
+                            continue;
+                        }
+                        auto& onThisLayer = sources[layer];
+                        const bool refill =
+                            isNew || !record->second.layers.contains(layer) ||
+                            std::ranges::any_of(changes.parts, [&](const ChangedParts::Part& part) { return (!part.layer || *part.layer == layer) && meet(grown(part.box, reach), box); }) ||
+                            std::ranges::any_of(onThisLayer, [&](const Source& source) { return above(source.rank, slot) && meet(grown(source.box, reach), box); });
+                        if (refill) {
+                            plan.filling.emplace(slot.reference(), layer);
+                            plan.islands[layer].insert(slot.reference());
+                            joins[layer].push_back({netOf(zone), box});
+                            onThisLayer.push_back({slot, box});
+                        }
+                    }
+                }
+                // Outward from those through what touches them, which their boxes
+                // must meet to do; a zone with no net shares it with nothing.
+                for (auto& [layer, joined] : joins) {
+                    std::vector<std::size_t> waiting(joined.size());
+                    std::iota(waiting.begin(), waiting.end(), std::size_t{0});
+                    while (!waiting.empty()) {
+                        const Joined from = joined[waiting.back()];
+                        waiting.pop_back();
+                        if (from.net.empty()) {
+                            continue;
+                        }
+                        for (const ZoneSlot& slot : _zones) {
+                            if (!filledOn(slot, layer) || plan.islands[layer].contains(slot.reference())) {
+                                continue;
+                            }
+                            const board::ZoneItem& zone = *zoneIn(_board.items()[slot.item], slot.child);
+                            const geo::Box2d box = _made.at(slot.reference()).outline.boundingBox();
+                            if (netOf(zone) == from.net && meet(grown(from.box, rounding), box)) {
+                                plan.islands[layer].insert(slot.reference());
+                                joined.push_back({from.net, box});
+                                waiting.push_back(joined.size() - 1);
+                            }
+                        }
+                    }
+                }
+                _plan = std::move(plan);
+            }
+
+            /// Whether the zone `slot` keeps its fill as it is on every layer.
+            [[nodiscard]] bool keeps(const ZoneSlot& slot) const {
+                if (!_plan || _plan->dropping.contains(slot.reference())) {
+                    return false;
+                }
+                return std::ranges::none_of(_stack, [&](const std::string& layer) { return filledOn(slot, layer) && findsIslands(slot, layer); });
+            }
+
+            /// The zones and layers filled, in terms of the board's identifiers.
+            [[nodiscard]] std::set<std::tuple<ItemId, std::optional<std::size_t>, std::string>> filled() const {
+                std::set<std::tuple<ItemId, std::optional<std::size_t>, std::string>> out;
+                for (const auto& slot : _zones) {
+                    for (const auto& layer : _stack) {
+                        if (filledOn(slot, layer) && refills(slot, layer)) {
+                            out.emplace(_board.itemIds()[slot.item], slot.child, layer);
+                        }
+                    }
+                }
+                return out;
+            }
+
+            /// What a later run needs: what this one found, and what it left standing.
+            [[nodiscard]] std::shared_ptr<const detail::FillState> stateFor(std::shared_ptr<const detail::BoardSnapshot> snapshot, const board::SpatialIndex& index) {
+                auto state = std::make_shared<detail::FillState>();
+                state->snapshot = std::move(snapshot);
+                state->shown = std::make_shared<const detail::ShownText>(_shown);
+                state->index = index;
+                state->edge = _edge;
+                state->edgeClearance = edgeClearance();
+                for (const auto& slot : _zones) {
+                    const auto made = _made.find(slot.reference());
+                    if (made == _made.end() || !made->second.filled) {
+                        continue;
+                    }
+                    const board::ZoneItem& zone = *zoneIn(_board.items()[slot.item], slot.child);
+                    detail::FilledZoneRecord record{slot.teardrop, slot.priority, slot.uuid, netOf(zone), made->second.outline.boundingBox(), made->second.reach, {}};
+                    for (const auto& layer : _stack) {
+                        if (!onLayer(zone, layer)) {
+                            continue;
+                        }
+                        LayerWork& work = _layers.at(layer);
+                        if (const auto parts = work.parts.find(slot.reference()); parts != work.parts.end()) {
+                            const auto box = work.fillBoxes.find(slot.reference());
+                            record.layers.emplace(layer, std::make_shared<const detail::ZoneLayerFill>(detail::ZoneLayerFill{
+                                                             std::move(parts->second), std::move(work.fills.at(slot.reference())),
+                                                             box == work.fillBoxes.end() ? std::nullopt : std::optional(box->second)}));
+                        } else if (const auto* kept = keptOn(slot, layer)) {
+                            record.layers.emplace(layer, *kept);
+                        }
+                    }
+                    state->zones.emplace(detail::ZoneKey{_board.itemIds()[slot.item], slot.child}, std::move(record));
+                }
+                return state;
             }
 
             /// Gets the zone `slot` ready to be filled (see fillLayers()): its
@@ -937,12 +1187,7 @@ namespace kicad {
                 made.reach = std::max({_clearances.largestClearance(), _clearances.largestRuleValue(), _holeClearance, settings.clearance, barcodeSeparation,
                                        _largestThermalGap}) +
                              settings.thermalGap + settings.minThickness;
-                const geo::Box2d box = grown(outline.boundingBox(), made.reach);
-                for (std::size_t i = 0; i < _boxes.size(); ++i) {
-                    if (!_boxes[i] || meet(*_boxes[i], box)) {
-                        made.near.push_back(i);
-                    }
-                }
+                made.near = _index.overlappingItems(grown(outline.boundingBox(), made.reach));
                 made.outline = std::move(outline);
                 made.filled = true;
             }
@@ -958,30 +1203,12 @@ namespace kicad {
             Result<void> fillLayers(std::span<const ZoneSlot> slots, const std::atomic<bool>& cancelled) {
                 std::vector<std::size_t> layers;  // into the stack
                 for (std::size_t k = 0; k < _stack.size(); ++k) {
-                    if (std::ranges::any_of(slots, [&](const ZoneSlot& slot) { return filledOn(slot, _stack[k]); })) {
+                    if ((!_plan || _plan->islands.contains(_stack[k])) && std::ranges::any_of(slots, [&](const ZoneSlot& slot) { return filledOn(slot, _stack[k]); })) {
                         layers.push_back(k);
                     }
                 }
                 std::vector<std::optional<Failure>> failures(layers.size());
-                std::atomic<std::size_t> next = 0;
-                const auto work = [&] {
-                    for (std::size_t k = next++; k < layers.size(); k = next++) {
-                        failures[k] = fillOn(layers[k], slots, cancelled);
-                    }
-                };
-                const std::size_t threads = std::min<std::size_t>(layers.size(), std::max(1U, std::thread::hardware_concurrency()));
-                std::vector<std::thread> helpers;
-                try {
-                    for (std::size_t i = 1; i < threads; ++i) {
-                        helpers.emplace_back(work);
-                    }
-                } catch (const std::system_error&) {
-                    // Fewer threads share the layers.
-                }
-                work();
-                for (auto& helper : helpers) {
-                    helper.join();
-                }
+                detail::threadPool().forEach(layers.size(), [&](std::size_t k) { failures[k] = fillOn(layers[k], slots, cancelled); });
                 const Failure* first = nullptr;
                 for (const auto& failure : failures) {
                     if (failure && (!first || std::pair(failure->slot, failure->layer) < std::pair(first->slot, first->layer))) {
@@ -1001,18 +1228,31 @@ namespace kicad {
                 const board::ZoneItem& zone = *zoneIn(_board.items()[slot.item], slot.child);
                 const auto found = _made.find(slot.reference());
                 if (found == _made.end()) {
-                    return Filled{zone.filledPolygons, false};
+                    const auto* kept = _fills.find(_board.itemIds()[slot.item], slot.child);
+                    return Filled{kept ? kept->polygons : std::vector<board::FilledPolygon>{}, false};
                 }
                 const Made& made = found->second;
                 const ZoneSettings& settings = made.settings;
                 Filled out;
                 for (const auto& layer : _stack) {
-                    const LayerWork& work = _layers.at(layer);
-                    const auto at = work.parts.find(slot.reference());
-                    if (at == work.parts.end()) {
+                    if (!findsIslands(slot, layer)) {
+                        // It and its islands stand on this layer.
+                        if (const auto* held = _fills.find(_board.itemIds()[slot.item], slot.child)) {
+                            for (const auto& polygon : held->polygons) {
+                                if (polygon.layer == layer) {
+                                    out.polygons.push_back(polygon);
+                                }
+                            }
+                        }
                         continue;
                     }
-                    const std::vector<BRep2d>& parts = at->second;
+                    const LayerWork& work = _layers.at(layer);
+                    const auto at = work.parts.find(slot.reference());
+                    const auto* kept = at == work.parts.end() ? keptOn(slot, layer) : nullptr;
+                    if (at == work.parts.end() && !kept) {
+                        continue;
+                    }
+                    const std::vector<BRep2d>& parts = kept ? (*kept)->parts : at->second;
                     auto connected = connectedParts(work, slot);
                     if (!connected) {
                         return std::unexpected(connected.error());
@@ -1089,6 +1329,16 @@ namespace kicad {
                 double reach = 0.0;
             };
 
+            /// Which fills to make, when not all of them (see planFrom()).
+            struct Plan {
+                /// The zones to fill on each layer.
+                std::set<std::pair<board::ItemReference, std::string>> filling;
+                /// By layer, the zones whose islands are to be found again.
+                std::map<std::string, std::set<board::ItemReference>> islands;
+                /// The zones with polygons on layers that have gone.
+                std::set<board::ItemReference> dropping;
+            };
+
             /// The first zone, by its place among those filled, whose fill on
             /// a layer, by its place in the stack, failed, and why.
             struct Failure {
@@ -1110,6 +1360,34 @@ namespace kicad {
                 return std::ranges::any_of(zone.layers, [&](const std::string& name) { return name == layer || name == "*.Cu" || (outer && name == "F&B.Cu"); });
             }
 
+            /// The name of the net `zone` fills as, "" for none.
+            [[nodiscard]] static std::string netOf(const board::ZoneItem& zone) { return zone.effectiveNet() ? zone.effectiveNet()->name : std::string(); }
+
+            /// Whether the zone `slot` is to be filled anew on `layer`, if it is on it.
+            [[nodiscard]] bool refills(const ZoneSlot& slot, const std::string& layer) const { return !_plan || _plan->filling.contains({slot.reference(), layer}); }
+
+            /// Whether the islands of the zone `slot` on `layer` are to be found.
+            [[nodiscard]] bool findsIslands(const ZoneSlot& slot, const std::string& layer) const {
+                if (!_plan) {
+                    return true;
+                }
+                const auto zones = _plan->islands.find(layer);
+                return zones != _plan->islands.end() && zones->second.contains(slot.reference());
+            }
+
+            /// What an earlier run left of the zone `slot` on `layer`, if it stands.
+            [[nodiscard]] const std::shared_ptr<const detail::ZoneLayerFill>* keptOn(const ZoneSlot& slot, const std::string& layer) const {
+                if (!_previous || refills(slot, layer)) {
+                    return nullptr;
+                }
+                const auto record = _previous->zones.find(detail::ZoneKey{_board.itemIds()[slot.item], slot.child});
+                if (record == _previous->zones.end()) {
+                    return nullptr;
+                }
+                const auto fill = record->second.layers.find(layer);
+                return fill == record->second.layers.end() ? nullptr : &fill->second;
+            }
+
             /// Whether the zone `slot` is to be filled on `layer`: made ready
             /// with an outline, and on the layer.
             [[nodiscard]] bool filledOn(const ZoneSlot& slot, const std::string& layer) const {
@@ -1127,7 +1405,7 @@ namespace kicad {
                     if (cancelled) {
                         return std::nullopt;
                     }
-                    if (!filledOn(slots[i], layer)) {
+                    if (!filledOn(slots[i], layer) || !refills(slots[i], layer)) {
                         continue;
                     }
                     const ZoneSlot& slot = slots[i];
@@ -1154,13 +1432,29 @@ namespace kicad {
                 return std::nullopt;
             }
 
+            /// The item at `index` as it is drawn, its text expanded.
+            [[nodiscard]] const board::Item& shownItem(std::size_t index) const { return _shown.of(_board.itemIds()[index], _board.items()[index]); }
+
+            /// The clearance kept from Edge.Cuts shapes where no rule gives one: the
+            /// project's, or for the legacy -0.01, half the widest Edge.Cuts stroke.
+            [[nodiscard]] double edgeClearance() const {
+                if (std::abs(_edgeClearance + 0.01) >= 1e-9) {
+                    return _edgeClearance;
+                }
+                double widest = 0.0;
+                for (const auto& cut : _edgeCuts) {
+                    widest = std::max(widest, cut.width / 2.0);
+                }
+                return widest;
+            }
+
             /// The copper of the item at `index` on the layer `work` is for,
             /// `layer`, a part at a time.
             Result<const std::vector<board::CopperShape>*> copper(LayerWork& work, std::size_t index, const std::string& layer) {
                 if (const auto found = work.copper.find(index); found != work.copper.end()) {
                     return &found->second;
                 }
-                auto parts = _board.copperShapes(_board.items()[index], layer, _environment);
+                auto parts = _board.copperShapes(shownItem(index), layer, _environment, _fills);
                 if (!parts) {
                     return std::unexpected(parts.error());
                 }
@@ -1195,6 +1489,9 @@ namespace kicad {
                 if (work.fills.contains(slot.reference())) {
                     return std::nullopt;
                 }
+                if (const auto* kept = keptOn(slot, layer)) {
+                    return (*kept)->box;
+                }
                 auto parts = copper(work, slot.item, layer);
                 if (!parts) {
                     return std::unexpected(parts.error());
@@ -1213,6 +1510,9 @@ namespace kicad {
             Result<BRep2d> fillOf(LayerWork& work, const ZoneSlot& slot, const std::string& layer) {
                 if (const auto found = work.fills.find(slot.reference()); found != work.fills.end()) {
                     return found->second;
+                }
+                if (const auto* kept = keptOn(slot, layer)) {
+                    return (*kept)->fill;
                 }
                 auto parts = copper(work, slot.item, layer);
                 if (!parts) {
@@ -1580,15 +1880,8 @@ namespace kicad {
                 }
                 std::vector<BRep2d> obstacles;
                 // Edge.Cuts shapes' centre lines, grown by the edge clearance:
-                // a rule's, else the project's (for the legacy -0.01, half
-                // the widest Edge.Cuts stroke).  A negative one clears none.
-                double fallback = _edgeClearance;
-                if (std::abs(_edgeClearance + 0.01) < 1e-9) {
-                    fallback = 0.0;
-                    for (const auto& cut : _edgeCuts) {
-                        fallback = std::max(fallback, cut.width / 2.0);
-                    }
-                }
+                // a rule's, else the project's.  A negative one clears none.
+                const double fallback = edgeClearance();
                 for (const auto& cut : _edgeCuts) {
                     const double gap = rule(customRules::ConstraintType::EdgeClearance, self, {cut.item, cut.child}, layer).value_or(fallback);
                     if (gap > 0.0 && !cut.edges.loops.empty() && meet(grown(cut.edges.boundingBox(), gap), box)) {
@@ -1637,7 +1930,7 @@ namespace kicad {
                                 const auto gap =
                                     larger(ruled && ruled->source == board::ClearanceSource::Rule ? std::optional(ruled->value) : std::nullopt, physical);
                                 if (kind.barcode) {
-                                    auto hulls = detail::barcodeHulls(_board, item, part.child, layer, _environment);
+                                    auto hulls = detail::barcodeHulls(_board, shownItem(index), part.child, layer, _environment);
                                     if (!hulls) {
                                         return std::unexpected(hulls.error());
                                     }
@@ -1839,13 +2132,15 @@ namespace kicad {
                 bool any = false;
                 for (const auto& zone : _zones) {
                     const board::ZoneItem& item = *zoneIn(_board.items()[zone.item], zone.child);
-                    if (!onLayer(item, layer)) {
+                    if (!onLayer(item, layer) || !findsIslands(zone, layer)) {
                         continue;
                     }
                     std::vector<BRep2d> parts;
                     if (_made.contains(zone.reference())) {
                         if (const auto at = work.parts.find(zone.reference()); at != work.parts.end()) {
                             parts = at->second;
+                        } else if (const auto* kept = keptOn(zone, layer)) {
+                            parts = (*kept)->parts;
                         }
                     } else {
                         auto kept = fillOf(work, zone, layer);
@@ -1887,9 +2182,9 @@ namespace kicad {
                 }
                 // The net's copper each part meets.
                 std::vector<bool> reaches(n, false);
-                for (std::size_t index = 0; index < _boxes.size() && any; ++index) {
-                    if (_boxes[index] && !meet(*_boxes[index], reach)) {
-                        continue;
+                for (const std::size_t index : any ? _index.overlappingItems(reach) : std::vector<std::size_t>{}) {
+                    if (!any) {
+                        break;
                     }
                     const board::Item& item = _board.items()[index];
                     const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
@@ -1920,14 +2215,23 @@ namespace kicad {
 
             const Board& _board;
             const Environment& _environment;
-            ClearanceResolver _clearances;
+            /// The fills of zones not being filled.
+            const board::ZoneFills& _fills;
+            /// What an earlier run of the job left, and which fills to make, when
+            /// not all of them.
+            const detail::FillState* _previous = nullptr;
+            std::optional<Plan> _plan;
+            std::optional<ClearanceResolver> _ownClearances;
+            const ClearanceResolver& _clearances;
+            std::optional<detail::ShownText> _ownShown;
+            const detail::ShownText& _shown;
+            std::optional<board::SpatialIndex> _ownIndex;
+            const board::SpatialIndex& _index;
             std::vector<std::string> _stack;
             std::vector<ZoneSlot> _zones;
             /// The board's Edge.Cuts region and shapes.
             BRep2d _edge;
             std::vector<detail::EdgeCut> _edgeCuts;
-            /// Each top-level item's box, if it has one.
-            std::vector<std::optional<geo::Box2d>> _boxes;
             std::map<board::ItemReference, Made> _made;
             /// By layer, each for one thread to fill.
             std::map<std::string, LayerWork> _layers;
@@ -1941,15 +2245,70 @@ namespace kicad {
             double _largestThermalGap = 0.0;
         };
 
+        /// Fills the zones `slots`, highest ranked first, with `filler`, then gives
+        /// each one's fill to `deliver` in turn, until `cancelled`.  Every zone is
+        /// made ready, then filled, the layers at once, then each one's islands are
+        /// found among all the fills.  A zone that cannot be made ready fails the
+        /// fill once those ranked above it are filled, as filling them in turn would.
+        /// `ready` is called once every zone is made ready.  A zone whose fill
+        /// stands is not delivered.
+        template <class Ready, class Deliver>
+        Result<void> fillZones(ZoneFiller& filler, std::span<const ZoneSlot> slots, const std::atomic<bool>& cancelled, Ready&& ready, Deliver&& deliver) {
+            const Error changed{ErrorCode::DocumentChanged, "the board changed while its zones were being refilled"};
+            std::size_t prepared = 0;
+            std::optional<Error> unready;
+            for (; prepared < slots.size(); ++prepared) {
+                if (cancelled) {
+                    return std::unexpected(changed);
+                }
+                try {
+                    filler.prepare(slots[prepared]);
+                } catch (const std::exception& e) {
+                    unready = Error{ErrorCode::InvalidValue, e.what()};
+                    break;
+                }
+            }
+            if (!unready) {
+                ready();
+            }
+            Result<void> filled;
+            try {
+                filled = filler.fillLayers(slots.first(prepared), cancelled);
+            } catch (const std::exception& e) {
+                filled = std::unexpected(Error{ErrorCode::InvalidValue, e.what()});
+            }
+            if (cancelled) {
+                return std::unexpected(changed);
+            }
+            if (!filled || unready) {
+                return std::unexpected(filled ? std::move(*unready) : std::move(filled.error()));
+            }
+            for (std::size_t i = 0; i < slots.size(); ++i) {
+                if (cancelled) {
+                    return std::unexpected(changed);
+                }
+                if (filler.keeps(slots[i])) {
+                    continue;
+                }
+                Result<Filled> fill = Filled{};
+                try {
+                    fill = filler.finish(slots[i]);
+                } catch (const std::exception& e) {
+                    fill = std::unexpected(Error{ErrorCode::InvalidValue, e.what()});
+                }
+                if (!fill) {
+                    return std::unexpected(std::move(fill.error()));
+                }
+                deliver(i, std::move(*fill));
+            }
+            return {};
+        }
+
         void startRefill(const Board& board, std::uint64_t revision, std::vector<ZoneSlot> slots, const Environment& environment, const CustomRules* rules,
                          board::ZoneFillCompletion completion) {
             std::ranges::stable_sort(slots, above);
             auto job = std::make_shared<detail::ZoneFillJob>();
             job->revision = revision;
-            std::vector<ItemId> ids;
-            for (const auto& slot : slots) {
-                ids.push_back(board.itemIds()[slot.item]);
-            }
             // What the worker reads is its own: the board, the project and the
             // rules copied, and no board or schematic cache shared.
             auto project = environment.project ? std::make_shared<const Project>(*environment.project) : nullptr;
@@ -1958,69 +2317,179 @@ namespace kicad {
             copied.project = project.get();
             copied.board = nullptr;
             copied.schematicCache = std::make_shared<SchematicCache>();
-            std::thread([snapshot = std::make_shared<const Board>(board.content()), project = std::move(project), rules = std::move(copiedRules),
-                         environment = std::move(copied), slots = std::move(slots), ids = std::move(ids), completion = std::move(completion),
-                         job = std::move(job)]() mutable {
+            detail::threadPool().submit([snapshot = detail::BoardAccess::copyForJob(board), fills = detail::BoardAccess::latestFills(board), project = std::move(project),
+                                         rules = std::move(copiedRules), environment = std::move(copied), slots = std::move(slots), completion = std::move(completion),
+                                         job = std::move(job)] {
                 std::optional<ZoneFiller> filler;
                 try {
-                    filler.emplace(*snapshot, environment, rules.get());
+                    filler.emplace(*snapshot, environment, rules.get(), *fills);
                 } catch (const std::exception& e) {
                     completion(std::unexpected(Error{ErrorCode::InvalidValue, e.what()}));
                     return;
                 }
-                const auto abandoned = [&] {
-                    if (job->cancelled) {
-                        completion(std::unexpected(Error{ErrorCode::DocumentChanged, "the board changed while its zones were being refilled"}));
-                    }
-                    return job->cancelled.load();
-                };
-                // Every zone is made ready, then filled, the layers at once,
-                // then each one's islands are found among all the fills.  A
-                // zone that cannot be made ready fails the refill once those
-                // ranked above it are filled, as filling them in turn would.
-                std::size_t ready = 0;
-                std::optional<Error> unready;
-                for (; ready < slots.size(); ++ready) {
-                    if (abandoned()) {
-                        return;
-                    }
-                    try {
-                        filler->prepare(slots[ready]);
-                    } catch (const std::exception& e) {
-                        unready = Error{ErrorCode::InvalidValue, e.what()};
-                        break;
+                const auto filled = fillZones(*filler, slots, job->cancelled, [] {}, [&](std::size_t i, Filled fill) {
+                    completion(board::ZoneFillResult{snapshot->itemIds()[slots[i].item], slots[i].child, std::move(fill.polygons), job, fill.regenerated});
+                });
+                if (!filled) {
+                    completion(std::unexpected(filled.error()));
+                }
+            });
+        }
+
+        /// Whether two copper stacks differ only in layers one has that the other has
+        /// not, which changes nothing about the layers both have.  Their order
+        /// decides what a via spans, and their ends what is outer.
+        bool onlyLayersDiffer(const std::vector<std::string>& a, const std::vector<std::string>& b) {
+            if (a.empty() || b.empty() || a.front() != b.front() || a.back() != b.back()) {
+                return a == b;
+            }
+            const auto sharedWith = [](const std::vector<std::string>& from, const std::vector<std::string>& other) {
+                std::vector<std::string> out;
+                std::ranges::copy_if(from, std::back_inserter(out), [&](const std::string& layer) { return std::ranges::find(other, layer) != other.end(); });
+                return out;
+            };
+            return sharedWith(a, b) == sharedWith(b, a);
+        }
+
+        /// What differs for the zones between the board `previous` was made from and
+        /// `board`, as far as it can be said what is near what; none if it cannot:
+        ///  * A copper stack whose order or ends have changed.
+        ///  * Under rules, which can look at them, a group changed, or nets' order on
+        ///    the board, or a footprint changed when component classes, which can
+        ///    come from the sheets of all the board's footprints, are looked at too.
+        /// All else that is not an item either reads through text, as the title block
+        /// does, or no zone looks at it.
+        std::optional<ChangedParts> changedParts(const detail::FillState& previous, const Board& board, const detail::ShownText& shown, const board::SpatialIndex& index,
+                                                 const detail::JobInputs& inputs) {
+            const Board& before = *previous.snapshot->board;
+            const bool hasRules = inputs.rules != nullptr;
+            if (hasRules && before.nets() != board.nets()) {
+                return std::nullopt;
+            }
+            const std::vector<std::string> stack = detail::copperStack(board);
+            if (!onlyLayersDiffer(detail::copperStack(before), stack)) {
+                return std::nullopt;
+            }
+            const auto& classes = inputs.project ? inputs.project->componentClassSettings() : std::nullopt;
+            const bool classesBySheet = classes && classes->sheetComponentClasses && classes->sheetComponentClasses->enabled.value_or(false);
+            ChangedParts out;
+            const auto zoneDefaultsOf = [](const Board& of) { return of.setup() ? of.setup()->zoneDefaults : std::nullopt; };
+            out.hatchPositions = zoneDefaultsOf(before) != zoneDefaultsOf(board);
+            // Dashed strokes change with the dash ratios, on copper graphics of any kind.
+            if (!detail::sameDashRatios(before.setup(), board.setup())) {
+                for (const auto& layer : stack) {
+                    for (const auto& entry : index.entries(layer)) {
+                        const board::Item& item = board.items()[entry.reference.item];
+                        const PartKind kind = entry.reference.child ? kindOf(kicad::get<board::FootprintInstanceItem>(item).footprint.items[*entry.reference.child]) : kindOf(item);
+                        if (!kind.connects && !kind.zone) {
+                            out.parts.push_back({layer, entry.box});
+                        }
                     }
                 }
-                Result<void> filled;
-                try {
-                    filled = filler->fillLayers(std::span<const ZoneSlot>(slots).first(ready), job->cancelled);
-                } catch (const std::exception& e) {
-                    filled = std::unexpected(Error{ErrorCode::InvalidValue, e.what()});
-                }
-                if (abandoned()) {
-                    return;
-                }
-                if (!filled || unready) {
-                    completion(std::unexpected(filled ? std::move(*unready) : std::move(filled.error())));
-                    return;
-                }
-                for (std::size_t i = 0; i < slots.size(); ++i) {
-                    if (abandoned()) {
-                        return;
+            }
+            bool everywhere = false;
+            bool footprintChanged = false;
+            // A land under layer removal comes and goes with the connecting copper
+            // on it, so what it covers counts as changed with that copper.
+            const auto addNeighbours = [&](const std::string& layer, const geo::Box2d& box) {
+                constexpr double rounding = 1e-6;
+                for (const auto& entry : index.overlapping(layer, grown(box, rounding))) {
+                    const board::Item& item = board.items()[entry.reference.item];
+                    const PartKind kind = entry.reference.child ? kindOf(kicad::get<board::FootprintInstanceItem>(item).footprint.items[*entry.reference.child]) : kindOf(item);
+                    if (kind.drilled) {
+                        out.parts.push_back({layer, entry.box});
                     }
-                    Result<Filled> fill = Filled{};
-                    try {
-                        fill = filler->finish(slots[i]);
-                    } catch (const std::exception& e) {
-                        fill = std::unexpected(Error{ErrorCode::InvalidValue, e.what()});
-                    }
-                    if (!fill) {
-                        completion(std::unexpected(std::move(fill.error())));
-                        return;
-                    }
-                    completion(board::ZoneFillResult{ids[i], slots[i].child, std::move(fill->polygons), job, fill->regenerated});
                 }
-            }).detach();
+            };
+            // Adds `item` as `from` has it, or only its child `only`.
+            const auto add = [&](const board::SpatialIndex& from, const board::Item& item, ItemId id, std::optional<std::size_t> only) {
+                const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
+                if (hasRules && (kicad::holdsAlternative<GroupItem>(item) || (footprint && std::ranges::any_of(footprint->footprint.items, [](const auto& child) {
+                                                                               return kicad::holdsAlternative<GroupItem>(child);
+                                                                           })))) {
+                    everywhere = true;
+                }
+                footprintChanged = footprintChanged || footprint != nullptr;
+                for (const auto& placed : from.placementsOf(id)) {
+                    if (only && placed.child != only) {
+                        continue;
+                    }
+                    if (placed.layer && *placed.layer == "Edge.Cuts") {
+                        out.edges.push_back(placed.box);
+                        continue;
+                    }
+                    const PartKind kind = placed.child && footprint ? kindOf(footprint->footprint.items[*placed.child]) : kindOf(item);
+                    if (kind.zone) {
+                        const auto* zone = placed.child && footprint ? kicad::getIf<board::ZoneItem>(&footprint->footprint.items[*placed.child]) : kicad::getIf<board::ZoneItem>(&item);
+                        if (zone && !ruleArea(*zone)) {
+                            out.zones.emplace(id, placed.child);
+                            continue;
+                        }
+                    }
+                    out.parts.push_back({placed.layer ? std::optional(*placed.layer) : std::nullopt, placed.box});
+                    if (kind.connects && placed.layer) {
+                        addNeighbours(*placed.layer, placed.box);
+                    }
+                }
+            };
+            const auto& beforeIds = before.itemIds();
+            const auto& ids = board.itemIds();
+            for (std::size_t i = 0; i < beforeIds.size(); ++i) {
+                if (!index.positionOf(beforeIds[i])) {
+                    add(previous.index, before.items()[i], beforeIds[i], std::nullopt);
+                }
+            }
+            const auto& changes = detail::BoardAccess::itemChanges(board);
+            const std::uint64_t revision = detail::BoardAccess::revision(before);
+            const auto shownDiffers = [&](ItemId id) { return shown.held(id) != previous.shown->held(id); };
+            for (std::size_t i = 0; i < ids.size(); ++i) {
+                const auto was = previous.index.positionOf(ids[i]);
+                if (!was) {
+                    add(index, board.items()[i], ids[i], std::nullopt);
+                    continue;
+                }
+                if (changes[i] <= revision && !shownDiffers(ids[i])) {
+                    continue;
+                }
+                // Each as it is drawn, as what it shows is what a zone is near.
+                const board::Item& then = previous.shown->of(ids[i], before.items()[*was]);
+                const board::Item& now = shown.of(ids[i], board.items()[i]);
+                if (then == now) {
+                    continue;
+                }
+                const auto* oldFootprint = kicad::getIf<board::FootprintInstanceItem>(&then);
+                const auto* nowFootprint = kicad::getIf<board::FootprintInstanceItem>(&now);
+                bool childByChild = oldFootprint && nowFootprint && oldFootprint->footprint.items.size() == nowFootprint->footprint.items.size();
+                std::vector<std::size_t> differing;
+                if (childByChild) {
+                    for (std::size_t c = 0; c < nowFootprint->footprint.items.size(); ++c) {
+                        if (!(oldFootprint->footprint.items[c] == nowFootprint->footprint.items[c])) {
+                            differing.push_back(c);
+                            // A rule can look at any of a footprint's fields from any part of it.
+                            childByChild = childByChild && !(hasRules && kicad::holdsAlternative<board::FootprintProperty>(nowFootprint->footprint.items[c]));
+                        }
+                    }
+                    // All of it matters if what is not one of its children differs.
+                    board::FootprintInstanceItem oldShell = *oldFootprint;
+                    board::FootprintInstanceItem nowShell = *nowFootprint;
+                    oldShell.footprint.items.clear();
+                    nowShell.footprint.items.clear();
+                    childByChild = childByChild && oldShell == nowShell;
+                }
+                if (childByChild) {
+                    for (const std::size_t c : differing) {
+                        add(previous.index, before.items()[*was], ids[i], c);
+                        add(index, board.items()[i], ids[i], c);
+                    }
+                } else {
+                    add(previous.index, before.items()[*was], ids[i], std::nullopt);
+                    add(index, board.items()[i], ids[i], std::nullopt);
+                }
+            }
+            if (everywhere || (footprintChanged && hasRules && classesBySheet)) {
+                return std::nullopt;
+            }
+            return out;
         }
 
         void failNow(const board::ZoneFillCompletion& completion, std::string message) {
@@ -2104,24 +2573,61 @@ namespace kicad {
         if (!index) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "the zone fill result's item is not on this board"});
         }
-        auto item = items()[*index];
-        auto* zone = zoneIn(item, result.child);
+        const board::ZoneItem* zone = zoneIn(items()[*index], result.child);
         if (!zone) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "the zone fill result's item is not a zone"});
         }
-        zone->filledPolygons = result.filledPolygons;
-        if (result.regenerated) {
-            if (!zone->fill) {
-                zone->fill.emplace();
-            }
-            zone->fill->filled = true;
+        const auto* held = zoneFills().find(result.item, result.child);
+        if (auto set = setZoneFill(*zone, result.filledPolygons, result.regenerated || (held && held->filled)); !set) {
+            return std::unexpected(std::move(set.error()));
         }
-        auto applied = transaction("Refill zone", [&](Mutable<Board>& change) { return change.replaceItem(result.item, std::move(item)); });
-        if (!applied) {
-            return std::unexpected(std::move(applied.error()));
+        return zone;
+    }
+
+    Result<detail::FilledZones> detail::JobTraits<board::JobKind::ZoneFill>::run(const JobRun<FilledZones>& job, const BoardSnapshot& snapshot, const ShownText& shown,
+                                                                                 const board::SpatialIndex& index, const BoardClearances& clearances) {
+        const Board& board = *snapshot.board;
+        // Only what a run of this job made under these inputs can be built on.
+        // What it was given otherwise (read from a file, or a refill's) is only a
+        // start, as nothing says what that was filled against.
+        const FillState* previous = job.previous && job.previousTag && job.previousTag->inputs == job.tag.inputs ? job.previous->state.get() : nullptr;
+        if (previous && !BoardAccess::contentChangedSince(board, BoardAccess::revision(*previous->snapshot->board)) && previous->shown->items == shown.items) {
+            return FilledZones{job.previous->fills, job.previous->state, {}};
         }
-        result.job->revision = revision();
-        return zoneIn(items()[*index], result.child);
+        std::optional<ChangedParts> changes;
+        if (previous) {
+            changes = changedParts(*previous, board, shown, index, *snapshot.inputs);
+        }
+        static const board::ZoneFills none;
+        const board::ZoneFills& latest = job.previous ? job.previous->fills : none;
+        // What it does not fill, such as a rule area's stored fill, it keeps.
+        board::ZoneFills out;
+        for (auto zone = board.zones(); zone != ZoneIterator(); ++zone) {
+            out.takeFrom(latest, board.itemIds()[zone.itemIndex()], zone.childIndex());
+        }
+        std::vector<ZoneSlot> slots = copperZones(board);
+        std::ranges::stable_sort(slots, above);
+        ZoneFiller filler(board, snapshot.inputs->environment, latest, clearances.resolver, shown, index);
+        const auto filled = fillZones(
+            filler, slots, *job.stop,
+            [&] {
+                if (changes) {
+                    filler.planFrom(*previous, *changes);
+                }
+            },
+            [&](std::size_t i, Filled fill) {
+                const ItemId item = board.itemIds()[slots[i].item];
+                // A fill found the same again is the same fill.
+                const auto* held = latest.find(item, slots[i].child);
+                if (fill.regenerated && !(held && held->filled && held->polygons == fill.polygons)) {
+                    out.set(item, slots[i].child, {true, std::move(fill.polygons)});
+                }
+            });
+        if (!filled) {
+            return std::unexpected(filled.error());
+        }
+        auto madeFrom = std::make_shared<const BoardSnapshot>(snapshot);
+        return FilledZones{std::move(out), filler.stateFor(std::move(madeFrom), index), filler.filled()};
     }
 
 }  // namespace kicad

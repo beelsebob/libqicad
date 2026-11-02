@@ -901,11 +901,12 @@ namespace kicad::detail::pcb {
             return t;
         }
 
-        std::optional<board::ZoneFill> zoneFill(Ctx& c, const List& l, const std::string& path) {
+        /// `filled` is set by whether the zone's `fill` says `yes`.
+        std::optional<board::ZoneFill> zoneFill(Ctx& c, const List& l, const std::string& path, bool& filled) {
             board::ZoneFill f;
             Members m(c, l, path);
-            m.onAtom("yes", [&f] { f.filled = true; });
-            m.onAtom("no", [&f] { f.filled = false; });  // not in the format, but harmless
+            m.onAtom("yes", [&filled] { filled = true; });
+            m.onAtom("no", [&filled] { filled = false; });  // not in the format, but harmless
             m.on("mode", [&](const List& mode, const std::string& at) {
                 if (!arity(c, mode, at, 1, 1)) {
                     return false;
@@ -1193,8 +1194,11 @@ namespace kicad::detail::pcb {
             return a;
         }
 
-        std::optional<board::ZoneItem> zone(Ctx& c, const List& l, const std::string& path) {
+        /// The zone `l`, to go at `index` among the items beside `fills`, which
+        /// its fill, if it has one, is added to.
+        std::optional<board::ZoneItem> zone(Ctx& c, const List& l, const std::string& path, std::vector<board::StoredZoneFill>& fills, std::size_t index) {
             board::ZoneItem z;
+            board::StoredZoneFill fill{index, false, {}};
             Members m(c, l, path);
             m.on("net", [&](const List& n, const std::string& at) {
                 z.net = netName(c, n, at);
@@ -1239,7 +1243,7 @@ namespace kicad::detail::pcb {
             });
             length(c, m, "min_thickness", z.minThickness);
             m.on("fill", [&](const List& v, const std::string& at) {
-                z.fill = zoneFill(c, v, at);
+                z.fill = zoneFill(c, v, at, fill.filled);
                 return z.fill.has_value();
             });
             m.on(
@@ -1289,7 +1293,7 @@ namespace kicad::detail::pcb {
                 [&](const List& v, const std::string& at) {
                     auto p = filledPolygon(c, v, at);
                     if (p) {
-                        z.filledPolygons.push_back(std::move(*p));
+                        fill.polygons.push_back(std::move(*p));
                     }
                     return p.has_value();
                 },
@@ -1313,6 +1317,9 @@ namespace kicad::detail::pcb {
                 z.net.reset();
             }
             z.name = std::move(name).value_or(std::string{});
+            if (fill.filled || !fill.polygons.empty()) {
+                fills.push_back(std::move(fill));
+            }
             return z;
         }
 
@@ -2789,7 +2796,7 @@ namespace kicad::detail::pcb {
             m.on(
                 "zone",
                 [&](const List& v, const std::string& at) {
-                    bindItem<board::FootprintItem, board::ZoneItem>(c, f.items, Node(v), [&] { return zone(c, v, at); });
+                    bindItem<board::FootprintItem, board::ZoneItem>(c, f.items, Node(v), [&] { return zone(c, v, at, f.zoneFills, f.items.size()); });
                     return true;
                 },
                 true);
@@ -3968,7 +3975,7 @@ namespace kicad::detail::pcb {
                 continue;
             }
             if (l.head == "zone") {
-                bindItem<board::Item, board::ZoneItem>(c, board.items, n, [&] { return zone(c, l, at); });
+                bindItem<board::Item, board::ZoneItem>(c, board.items, n, [&] { return zone(c, l, at, board.zoneFills, board.items.size()); });
                 continue;
             }
             if (l.head == "point") {

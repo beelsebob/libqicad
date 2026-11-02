@@ -24,6 +24,7 @@
 #include <variant>
 #include <vector>
 
+#include "Detail/BoardJobs.hpp"
 #include "Detail/Barcodes.hpp"
 #include "Detail/Copper.hpp"
 #include "Detail/DataMatrix.hpp"
@@ -1420,9 +1421,13 @@ namespace kicad {
             return footprintTextCopper(property.attributes, property.position, layer);
         }
 
-        Result<BRep2d> copperOf(const board::ZoneItem& zone, const CopperLayer& layer) {
+        /// A zone's copper: its fill, if it has one, on the layer.
+        Result<BRep2d> copperOf(const board::ZoneItem& zone, const board::ZoneFills::Zone* filled, const CopperLayer& layer) {
             std::vector<BRep2d> parts;
-            for (const auto& fill : zone.filledPolygons) {
+            if (!filled) {
+                return BRep2d{};
+            }
+            for (const auto& fill : filled->polygons) {
                 // A fill with no layer is on the zone's one layer.
                 const bool onLayer = fill.layer.empty() ? zone.layers.size() == 1 && zone.layers.front() == layer.name : fill.layer == layer.name;
                 if (onLayer) {
@@ -2739,6 +2744,25 @@ namespace kicad {
             return out;
         }
 
+        /// The identifier of `item` in the board's list; zero when it has none.
+        ItemId idOf(const board::Item& item) {
+            return kicad::visit(
+                [](const auto& value) -> ItemId {
+                    if constexpr (requires { requires std::is_same_v<std::remove_cvref_t<decltype(value.id)>, ItemId>; }) {
+                        return value.id;
+                    } else {
+                        return {};
+                    }
+                },
+                item);
+        }
+
+        /// Whether `a` and `b` are the one item, though one may have its text expanded.
+        bool sameItem(const board::Item& a, const board::Item& b) {
+            const ItemId id = idOf(a);
+            return &a == &b || (id.value != 0 ? id == idOf(b) : a == b);
+        }
+
         /// Whether a track, routed arc, via or pad of `index`, other than the
         /// land's own item and on its net (the unconnected net counting as
         /// one), shares some area with `land` on `layer`.  `self` is the
@@ -2761,7 +2785,7 @@ namespace kicad {
             return found->second.boxes.anyOverlapping(near, [&](std::size_t k) {
                 const auto& part = parts[k];
                 const board::Item& item = items[part.item];
-                const bool same = &item == &self || item == self;
+                const bool same = sameItem(item, self);
                 return kicad::visit(
                     [&](const auto& value) {
                         using T = std::decay_t<decltype(value)>;
@@ -2877,6 +2901,12 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
 
     geo::BRep2d detail::joinedShapes(std::vector<geo::BRep2d> parts) {
         return joined(std::move(parts));
+    }
+
+    bool detail::sameDashRatios(const std::optional<board::Setup>& a, const std::optional<board::Setup>& b) {
+        const DashRatios x = dashRatios(a);
+        const DashRatios y = dashRatios(b);
+        return x.dash == y.dash && x.gap == y.gap;
     }
 
     std::vector<std::string> detail::copperStack(const Board& board) {
@@ -3020,10 +3050,24 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         if (std::ranges::find(stack, layer) == stack.end()) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "\"" + layer + "\" is not a copper layer of the board"});
         }
-        return layerShapes(item, layer, environment);
+        return shapesOn(item, layer, environment, ownFills());
+    }
+
+    Result<std::vector<board::CopperShape>> Board::copperShapes(const board::Item& item, const std::string& layer, const Environment& environment,
+                                                                const board::ZoneFills& fills) const {
+        const std::vector<std::string> stack = copperLayers(layers());
+        if (std::ranges::find(stack, layer) == stack.end()) {
+            return std::unexpected(Error{ErrorCode::InvalidArgument, "\"" + layer + "\" is not a copper layer of the board"});
+        }
+        return shapesOn(item, layer, environment, &fills);
     }
 
     Result<std::vector<board::CopperShape>> Board::layerShapes(const board::Item& item, const std::string& layer, const Environment& environment) const {
+        return shapesOn(item, layer, environment, ownFills());
+    }
+
+    Result<std::vector<board::CopperShape>> Board::shapesOn(const board::Item& item, const std::string& layer, const Environment& environment,
+                                                            const board::ZoneFills* fills) const {
         const std::vector<std::string> stack = copperLayers(layers());
         if (std::ranges::find(layers(), layer, &board::LayerDefinition::name) == layers().end()) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "\"" + layer + "\" is not a layer of the board"});
@@ -3034,13 +3078,25 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
             unshown = environment;
             unshown->board = nullptr;
         }
-        const CopperLayer on{layer, stack, unshown ? *unshown : environment, {dashRatios(setup()), maxError(environment)}, Matrix3x3d::identity(), 1.0, std::nullopt, this, nullptr};
+        // A job's copy draws text as it is given, already expanded.
+        const CopperLayer on{layer, stack, unshown ? *unshown : environment, {dashRatios(setup()), maxError(environment)}, Matrix3x3d::identity(), 1.0, std::nullopt, _forJob ? nullptr : this, nullptr};
         std::vector<board::CopperShape> out;
+        // The zones' fills go by the identifier of the top-level item.
+        const ItemId id = idOf(item);
         // Adds `value`'s copper, drawn `within` its footprint (if it is in
         // one, moved by `matrix`, its frame), as the part `child`.
         const auto add = [&](const auto& value, std::optional<std::size_t> child, const CopperLayer& within,
                              const std::optional<Matrix3x3d>& matrix) -> Result<void> {
-            auto shape = copperOf(value, within);
+            auto shape = [&]() -> Result<BRep2d> {
+                if constexpr (std::is_same_v<std::decay_t<decltype(value)>, board::ZoneItem>) {
+                    if (!fills) {
+                        return std::unexpected(Error{ErrorCode::InvalidArgument, "a job's copy of a board has no zone fills: a job needs the ZoneFill job's, or the latest"});
+                    }
+                    return copperOf(value, fills->find(id, child), within);
+                } else {
+                    return copperOf(value, within);
+                }
+            }();
             if (!shape) {
                 return std::unexpected(shape.error());
             }
@@ -3099,7 +3155,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
             unshown->board = nullptr;
         }
         const CopperLayer on{layer, stack, unshown ? *unshown : environment, {dashRatios(board.setup()), maxError(environment)}, Matrix3x3d::identity(),
-                             1.0, std::nullopt, &board, nullptr};
+                             1.0, std::nullopt, detail::BoardAccess::isCopyForJob(board) ? nullptr : &board, nullptr};
         const board::BarcodeItem* barcode = nullptr;
         std::optional<CopperLayer> within;
         if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item); footprint && child && *child < footprint->footprint.items.size()) {

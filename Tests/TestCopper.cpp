@@ -680,7 +680,7 @@ TEST_CASE("copper: a footprint zone's cached fill is read from board coordinates
     // In the footprint's frame, turned back 90° about (5, 0).
     const auto& footprint = kicad::get<kicad::board::FootprintInstanceItem>(parsed->items().front());
     const auto& zone = kicad::get<kicad::board::ZoneItem>(footprint.footprint.items.front());
-    CHECK(near(zone.filledPolygons.front().shape.boundingBox(), -1, 0, 0, 1));
+    CHECK(near(parsed->filledPolygons(zone).front().shape.boundingBox(), -1, 0, 0, 1));
 }
 
 TEST_CASE("copper: zones are their cached fill") {
@@ -712,13 +712,12 @@ TEST_CASE("copper: a zone's exact fill is joined where its arcs meet a few nanom
     zone.layers = {"F.Cu"};
     zone.net = kicad::NetName{"GND"};
     zone.polygons.push_back({Box2d{{90, 40}, {130, 60}}.brep(), {}});
-    zone.filledPolygons.push_back({"F.Cu", false, rounded(3e-6), {}});
-    zone.filledPolygons.push_back({"F.Cu", false, square, {}});
     kicad::Board b;
     REQUIRE_OK(b.transaction("Fill", [&](auto& m) {
         m.setLayers({{0, "F.Cu", kicad::board::LayerType::Signal, false, std::nullopt}, {2, "B.Cu", kicad::board::LayerType::Signal, false, std::nullopt}});
         m.addItem(zone);
     }));
+    REQUIRE_OK(b.setZoneFill(*b.zones(), {{"F.Cu", false, rounded(3e-6), {}}, {"F.Cu", false, square, {}}}));
     // Joined at the tolerance the parts were simplified at, the loop is
     // closed to within it, not left open from the arcs back to the start.
     const BRep2d shape = copper(b, "F.Cu");

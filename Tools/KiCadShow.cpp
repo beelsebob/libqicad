@@ -1514,7 +1514,14 @@ namespace {
         });
     }
 
-    void showZone(Printer& p, const kicad::board::ZoneItem& z) {
+    /// The fill `fills` holds for the item at `index`; null when it has none.
+    const kicad::board::StoredZoneFill* storedFill(const std::vector<kicad::board::StoredZoneFill>& fills, std::size_t index) {
+        const auto found = std::ranges::find(fills, index, &kicad::board::StoredZoneFill::item);
+        return found == fills.end() ? nullptr : &*found;
+    }
+
+    /// `stored`: the zone's fill, if it has one.
+    void showZone(Printer& p, const kicad::board::ZoneItem& z, const kicad::board::StoredZoneFill* stored) {
         p.section(std::format("Zone {}", !z.name.empty() ? fmt(z.name) : "(unnamed)"), [&] {
             p.field("net", z.net);
             p.field("layers", z.layers);
@@ -1532,7 +1539,7 @@ namespace {
             p.field("min_thickness", z.minThickness, "mm");
             if (z.fill) {
                 static constexpr std::array<std::string_view, 4> modes = {"segment", "polygon", "hatch", "thieving"};
-                p.line(std::format("fill: {} mode {}", fmt(z.fill->filled), nameOf(modes, z.fill->mode)));
+                p.line(std::format("fill: {} mode {}", fmt(stored && stored->filled), nameOf(modes, z.fill->mode)));
                 showVerbatim(p, z.fill->extra);
             }
             if (z.keepout) {
@@ -1549,9 +1556,11 @@ namespace {
                     p.line(std::format("outline ({} edges): {}", loop.edges.size(), fmt(loop.edges)));
                 }
             }
-            for (const auto& polygon : z.filledPolygons) {
-                const std::size_t edges = polygon.shape.loops.empty() ? 0 : polygon.shape.loops.front().edges.size();
-                p.line(std::format("cached fill{} ({} edges)", !polygon.layer.empty() ? " on " + fmt(polygon.layer) : "", edges));
+            if (stored) {
+                for (const auto& polygon : stored->polygons) {
+                    const std::size_t edges = polygon.shape.loops.empty() ? 0 : polygon.shape.loops.front().edges.size();
+                    p.line(std::format("cached fill{} ({} edges)", !polygon.layer.empty() ? " on " + fmt(polygon.layer) : "", edges));
+                }
             }
             showVerbatim(p, z.extra);
         });
@@ -1649,7 +1658,8 @@ namespace {
                 }
             }
             showCustom(p, f.customProperties());
-            for (const auto& item : f.items()) {
+            for (std::size_t index = 0; index < f.items().size(); ++index) {
+                const auto& item = f.items()[index];
                 kicad::visit(
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
@@ -1669,7 +1679,7 @@ namespace {
                         } else if constexpr (std::is_same_v<T, kicad::board::PadItem>) {
                             showPad(p, v);
                         } else if constexpr (std::is_same_v<T, kicad::board::ZoneItem>) {
-                            showZone(p, v);
+                            showZone(p, v, storedFill(f.content().zoneFills, index));
                         } else if constexpr (std::is_same_v<T, kicad::GroupItem>) {
                             showGroup(p, v);
                         } else if constexpr (std::is_same_v<T, kicad::board::Model3D>) {
@@ -1796,7 +1806,9 @@ namespace {
                     }
                 });
             }
-            for (const auto& item : b.items()) {
+            const kicad::board::Content withFills = b.contentWithFills();
+            for (std::size_t index = 0; index < withFills.items.size(); ++index) {
+                const auto& item = withFills.items[index];
                 kicad::visit(
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
@@ -1829,7 +1841,7 @@ namespace {
                                 showVerbatim(p, v.extra);
                             });
                         } else if constexpr (std::is_same_v<T, kicad::board::ZoneItem>) {
-                            showZone(p, v);
+                            showZone(p, v, storedFill(withFills.zoneFills, index));
                         } else if constexpr (std::is_same_v<T, kicad::GroupItem>) {
                             showGroup(p, v);
                         } else if constexpr (std::is_same_v<T, kicad::board::ReferencePointItem>) {

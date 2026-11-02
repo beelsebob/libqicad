@@ -3,6 +3,7 @@
 
 #include "KiCad/Board.hpp"
 #include "KiCad/Board/Items.hpp"
+#include "KiCad/Board/SpatialIndex.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/CustomRules.hpp"
 #include "KiCad/CustomRules/RuleItem.hpp"

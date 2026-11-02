@@ -197,6 +197,22 @@ namespace kicad {
 
         explicit Document(C content) : _content(std::move(content)) {}
 
+        /// Selects the constructor copying a document without its history.
+        struct WithoutHistory {
+            explicit WithoutHistory() = default;
+        };
+
+        /// A document with the content, identifiers and revision of `other`,
+        /// but no undo history and no saved point.
+        Document(const Document& other, WithoutHistory /*tag*/)
+            : _content(other._content), _revision(other._revision), _fieldsChangedAt(other._fieldsChangedAt), _ids(other._ids) {}
+
+        /// Lets a constructor finish `content`, before anything has read it.
+        template <class F>
+        void finishContent(F&& finish) {
+            std::invoke(std::forward<F>(finish), _content);
+        }
+
         /// Number the elements of `list` now, giving each its identifier (see
         /// Item::id).  Constructors call it for the lists that hold Items, whose
         /// elements must carry their identifiers from the start.
@@ -216,6 +232,28 @@ namespace kicad {
         /// A number that changes whenever the content does (by a transaction,
         /// undo or redo), for caches of values derived from it.
         [[nodiscard]] std::uint64_t revision() const noexcept { return _revision; }
+
+        /// The revision at which each element of `list` last changed, by index:
+        /// 0 for one unchanged since its list was first numbered.  Undoing a
+        /// change counts as changing it again, so an element later than a
+        /// revision may be as it was then, but one no later is certainly so.
+        template <class E>
+        [[nodiscard]] const std::vector<std::uint64_t>& changesIn(std::vector<E> C::* list) const {
+            (void)ids(list);
+            return numbering(list).changedAt;
+        }
+
+        /// The revision at which an element of `list` was last changed, added
+        /// or removed.
+        template <class E>
+        [[nodiscard]] std::uint64_t listChangedAt(std::vector<E> C::* list) const {
+            (void)ids(list);
+            return numbering(list).lastChange;
+        }
+
+        /// The revision at which anything of the content that is not a list
+        /// last changed.
+        [[nodiscard]] std::uint64_t fieldsChangedAt() const noexcept { return _fieldsChangedAt; }
 
         /// The identifier of each element of `list`, by index.
         template <class E>
@@ -283,6 +321,7 @@ namespace kicad {
             const auto& elements = _content.*list;
             while (all.ids.size() < elements.size()) {
                 all.ids.push_back(ItemId{all.next++});
+                all.changedAt.push_back(0);
             }
             return all.ids;
         }
@@ -290,13 +329,23 @@ namespace kicad {
         /// The identifiers of one list, and the next one to give.
         struct Numbering {
             std::vector<ItemId> ids;
+            /// The revision at which each element last changed (see changesIn()).
+            std::vector<std::uint64_t> changedAt;
             std::uint64_t next = 1;
+            /// The revision at which the list last changed (see listChangedAt()).
+            std::uint64_t lastChange = 0;
         };
 
         template <class E>
         Numbering& numbering(std::vector<E> C::* list) const {
             const auto& elements = _content.*list;
-            return _ids[reinterpret_cast<const char*>(&elements) - reinterpret_cast<const char*>(&_content)];
+            const std::ptrdiff_t offset = reinterpret_cast<const char*>(&elements) - reinterpret_cast<const char*>(&_content);
+            // A list already numbered is only looked up, so that threads
+            // reading a document numbered beforehand change nothing here.
+            if (const auto found = _ids.find(offset); found != _ids.end()) {
+                return found->second;
+            }
+            return _ids[offset];
         }
 
         /// A new identifier for `list`, after numbering the elements already there.
@@ -331,6 +380,8 @@ namespace kicad {
         std::size_t _position = 0;
         /// Advanced by every change to the content; never reused.
         std::uint64_t _revision = 0;
+        /// The revision at which a member that is not a list last changed.
+        std::uint64_t _fieldsChangedAt = 0;
         /// The position at the last read or save, if any.
         mutable std::optional<std::size_t> _saved;
         /// Element identifiers, by the list's offset in the content.
@@ -367,8 +418,14 @@ namespace kicad {
             template <class V>
             void set(V Content::* field, V value) {
                 record(
-                    {[field, value = std::move(value)](Base& d) { d._content.*field = value; },
-                     [field, before = base()._content.*field](Base& d) { d._content.*field = before; }});
+                    {[field, value = std::move(value)](Base& d) {
+                         d._content.*field = value;
+                         d._fieldsChangedAt = d._revision;
+                     },
+                     [field, before = base()._content.*field](Base& d) {
+                         d._content.*field = before;
+                         d._fieldsChangedAt = d._revision;
+                     }});
             }
 
             /// Replacing a whole list gives every element a new identifier.
@@ -385,11 +442,13 @@ namespace kicad {
                          auto& ids = d.ids(list);
                          d._content.*list = value;
                          ids = after;
+                         changedAll(d, list);
                      },
                      [list, before = base()._content.*list, beforeIds = base().ids(list)](Base& d) {
                          auto& ids = d.ids(list);
                          d._content.*list = before;
                          ids = beforeIds;
+                         changedAll(d, list);
                      }});
             }
 
@@ -406,12 +465,7 @@ namespace kicad {
                 const ItemId id = base().newId(list);
                 setItemId(element, id);
                 record(
-                    {[list, index, element = std::move(element), id](Base& d) {
-                         auto& ids = d.ids(list);
-                         const auto offset = static_cast<std::ptrdiff_t>(index);
-                         (d._content.*list).insert((d._content.*list).begin() + offset, element);
-                         ids.insert(ids.begin() + offset, id);
-                     },
+                    {[list, index, element = std::move(element), id](Base& d) { insertAt(d, list, index, element, id); },
                      [list, index](Base& d) { eraseAt(d, list, index); }});
                 return id;
             }
@@ -424,12 +478,7 @@ namespace kicad {
                 }
                 record(
                     {[list, index = *index](Base& d) { eraseAt(d, list, index); },
-                     [list, index = *index, element = (base()._content.*list)[*index], id](Base& d) {
-                         auto& ids = d.ids(list);
-                         const auto offset = static_cast<std::ptrdiff_t>(index);
-                         (d._content.*list).insert((d._content.*list).begin() + offset, element);
-                         ids.insert(ids.begin() + offset, id);
-                     }});
+                     [list, index = *index, element = (base()._content.*list)[*index], id](Base& d) { insertAt(d, list, index, element, id); }});
                 return {};
             }
 
@@ -450,8 +499,14 @@ namespace kicad {
                 }
                 setItemId(element, id);
                 record(
-                    {[list, index = *index, element = std::move(element)](Base& d) { (d._content.*list)[index] = element; },
-                     [list, index = *index, before = (base()._content.*list)[*index]](Base& d) { (d._content.*list)[index] = before; }});
+                    {[list, index = *index, element = std::move(element)](Base& d) {
+                         (d._content.*list)[index] = element;
+                         changedAt(d, list, index);
+                     },
+                     [list, index = *index, before = (base()._content.*list)[*index]](Base& d) {
+                         (d._content.*list)[index] = before;
+                         changedAt(d, list, index);
+                     }});
                 return {};
             }
 
@@ -489,11 +544,39 @@ namespace kicad {
             }
 
             template <class E>
+            static void insertAt(Base& d, std::vector<E> Content::* list, std::size_t index, const E& element, ItemId id) {
+                auto& ids = d.ids(list);
+                auto& numbering = d.numbering(list);
+                const auto offset = static_cast<std::ptrdiff_t>(index);
+                (d._content.*list).insert((d._content.*list).begin() + offset, element);
+                ids.insert(ids.begin() + offset, id);
+                numbering.changedAt.insert(numbering.changedAt.begin() + offset, d._revision);
+                numbering.lastChange = d._revision;
+            }
+
+            template <class E>
             static void eraseAt(Base& d, std::vector<E> Content::* list, std::size_t index) {
                 auto& ids = d.ids(list);
+                auto& numbering = d.numbering(list);
                 const auto offset = static_cast<std::ptrdiff_t>(index);
                 (d._content.*list).erase((d._content.*list).begin() + offset);
                 ids.erase(ids.begin() + offset);
+                numbering.changedAt.erase(numbering.changedAt.begin() + offset);
+                numbering.lastChange = d._revision;
+            }
+
+            template <class E>
+            static void changedAt(Base& d, std::vector<E> Content::* list, std::size_t index) {
+                auto& numbering = d.numbering(list);
+                numbering.changedAt[index] = d._revision;
+                numbering.lastChange = d._revision;
+            }
+
+            template <class E>
+            static void changedAll(Base& d, std::vector<E> Content::* list) {
+                auto& numbering = d.numbering(list);
+                numbering.changedAt.assign(numbering.ids.size(), d._revision);
+                numbering.lastChange = d._revision;
             }
 
             static Error noElement(ItemId id) { return Error{ErrorCode::InvalidArgument, "no element has the identifier " + std::to_string(id.value)}; }

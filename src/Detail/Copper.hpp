@@ -23,6 +23,9 @@ namespace kicad::detail {
     /// The union of `parts`.
     [[nodiscard]] geo::BRep2d joinedShapes(std::vector<geo::BRep2d> parts);
 
+    /// Whether copper's dashed strokes are the same under both.
+    [[nodiscard]] bool sameDashRatios(const std::optional<board::Setup>& a, const std::optional<board::Setup>& b);
+
     /// The board's copper layers, in stack order.
     [[nodiscard]] std::vector<std::string> copperStack(const Board& board);
 

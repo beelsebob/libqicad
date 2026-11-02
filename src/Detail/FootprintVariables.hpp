@@ -47,6 +47,12 @@ namespace kicad::detail {
     /// standing as it is, when `environment.board` is not set.
     [[nodiscard]] std::optional<Environment> footprintScope(const board::FootprintInstanceItem& footprint, const Environment& environment);
 
+    /// The box of a footprint's text or field, in the footprint's frame, under the
+    /// environment the footprint scopes (see footprintScope()): none when it is
+    /// hidden, and a none within when it could not be measured.
+    [[nodiscard]] std::optional<std::optional<geo::Box2d>> footprintTextBox(const board::TextAttributes& attributes, const geo::RigidTransform& position,
+                                                                            const board::FootprintInstanceItem& footprint, const Environment& environment);
+
     /// `environment` with `local`, then `values` (its properties as
     /// `PROPERTY.NAME`, `NAME` matched without regard to case and with spaces
     /// for its underscores), searched first.

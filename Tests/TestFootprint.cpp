@@ -456,8 +456,7 @@ TEST_CASE("footprint: cached fills map arc records too") {
         (filled_polygon (layer "F.Cu") (pts (xy 6 5) (arc (start 6 5) (mid 5 6) (end 4 5))))))",
                                                         "20250101"));
     REQUIRE_OK(file);
-    const auto zone = all_of<kicad::board::ZoneItem>(file->items()).at(0);
-    const auto& arc = kicad::get<kicad::geo::Arc2d>(zone.filledPolygons.at(0).shape.loops.at(0).edges.at(0));
+    const auto& arc = kicad::get<kicad::geo::Arc2d>(file->content().zoneFills.at(0).polygons.at(0).shape.loops.at(0).edges.at(0));
     CHECK(((arc.startPoint() - kicad::Point2d{0, 1}).magnitude() < 1e-9));
     CHECK(((arc.midPoint() - kicad::Point2d{-1, 0}).magnitude() < 1e-9));
     CHECK(((arc.endPoint() - kicad::Point2d{0, -1}).magnitude() < 1e-9));
@@ -471,7 +470,7 @@ TEST_CASE("footprint: cached fills map arc records too") {
     CHECK(flat.find("(arc", filled) == std::string::npos);
     const auto reread = kicad::Footprint::parse(*text);
     REQUIRE_OK(reread);
-    const auto loop = all_of<kicad::board::ZoneItem>(reread->items()).at(0).filledPolygons.at(0).shape.loops.at(0);
+    const auto loop = reread->content().zoneFills.at(0).polygons.at(0).shape.loops.at(0);
     REQUIRE(loop.edges.size() > 3);
     for (const auto& edge : loop.edges) {
         const kicad::Point2d start = kicad::geo::BRep2d::startPoint(edge);

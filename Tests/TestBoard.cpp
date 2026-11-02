@@ -219,12 +219,12 @@ TEST_CASE("board: full fixture parses with typed values") {
     REQUIRE(zones.size() == 2U);
     CHECK_EQ(zones[0].layers.size(), 2U);
     CHECK(zones[0].hatch->style == kicad::board::HatchStyle::Edge);
-    CHECK(zones[0].fill->filled);
+    CHECK(b.zoneFilled(*b.zones()));
     CHECK(zones[0].fill->mode == kicad::board::ZoneFillMode::Hatch);
     CHECK_EQ(*zones[0].fill->thermalGap, 0.5);
     CHECK_EQ(*zones[0].fill->thermalBridgeWidth, 0.5);
     CHECK(zones[0].fill->extra.empty());
-    CHECK_EQ(zones[0].filledPolygons.at(0).shape.loops.at(0).edges.size(), 2U);
+    CHECK_EQ(b.filledPolygons(*b.zones()).at(0).shape.loops.at(0).edges.size(), 2U);
     CHECK(zones[1].keepout->tracks == kicad::board::KeepoutRule::NotAllowed);
     CHECK(zones[1].keepout->pads == kicad::board::KeepoutRule::Allowed);
     CHECK(zones[1].connectPads->mode == kicad::board::PadConnection::ThroughHoleOnly);
@@ -1123,7 +1123,7 @@ TEST_CASE("board: zone fill settings") {
     CHECK_EQ(*zone.connectPads->clearance, 0.3);
     CHECK_EQ(*zone.minThickness, 0.2);
     const auto& fill = *zone.fill;
-    CHECK(fill.filled);
+    CHECK(b->zoneFilled(*b->zones()));
     CHECK(fill.mode == ZoneFillMode::Hatch);
     CHECK_EQ(*fill.thermalGap, 0.4);
     CHECK_EQ(*fill.thermalBridgeWidth, 0.6);
@@ -1664,12 +1664,12 @@ TEST_CASE("board: zone fills are held exactly and written flattened") {
     zone.layers = {"F.Cu"};
     zone.net = kicad::NetName{"GND"};
     zone.polygons.push_back({kicad::geo::Box2d{{0, 0}, {30, 10}}.brep(), {}});
-    zone.filledPolygons.push_back({"F.Cu", false, plate.united(disc), {}});
     kicad::Board b = kicad::Board();
     REQUIRE_OK(b.transaction("Fill", [&](auto& m) {
         m.setLayers({{0, "F.Cu", kicad::board::LayerType::Signal, false, std::nullopt}, {2, "B.Cu", kicad::board::LayerType::Signal, false, std::nullopt}});
         m.addItem(zone);
     }));
+    REQUIRE_OK(b.setZoneFill(*b.zones(), {{"F.Cu", false, plate.united(disc), {}}}));
 
     // A record for each part, of straight lines only, the hole bridged in.
     const auto points = [&](double maxError) {
@@ -1682,11 +1682,11 @@ TEST_CASE("board: zone fills are held exactly and written flattened") {
         CHECK(flat.find("(arc", first) == std::string::npos);
         const auto reread = kicad::Board::parse(*text);
         REQUIRE_OK(reread);
-        const auto zones = all_of<kicad::board::ZoneItem>(reread->items());
-        REQUIRE(zones.at(0).filledPolygons.size() == 2U);
+        const auto& fills = reread->filledPolygons(*reread->zones());
+        REQUIRE(fills.size() == 2U);
         std::size_t count = 0;
         double area = 0;
-        for (const auto& fill : zones.at(0).filledPolygons) {
+        for (const auto& fill : fills) {
             REQUIRE(fill.shape.loops.size() == 1U);
             count += fill.shape.loops[0].edges.size();
             area += fill.shape.loops[0].signedArea();
@@ -1704,8 +1704,7 @@ TEST_CASE("board: zone fills are held exactly and written flattened") {
     bad.maxError = std::numeric_limits<double>::quiet_NaN();
     CHECK(!b.serialize(bad));
     // In memory the fill is still exact.
-    const auto held = all_of<kicad::board::ZoneItem>(b.items());
-    CHECK((held.at(0).filledPolygons.at(0).shape == plate.united(disc)));
+    CHECK((b.filledPolygons(*b.zones()).at(0).shape == plate.united(disc)));
 }
 
 TEST_CASE("board: writer rejects invalid models") {

@@ -339,7 +339,7 @@ TEST_CASE("design block library: the fixture") {
     REQUIRE(divider->block.schematic.has_value());
     REQUIRE(divider->block.board.has_value());
     CHECK(*divider->block.schematic == kicad::Schematic::read(fixture / "Divider.kicad_block" / "Divider.kicad_sch")->content());
-    CHECK(*divider->block.board == kicad::Board::read(fixture / "Divider.kicad_block" / "Divider.kicad_pcb")->content());
+    CHECK(*divider->block.board == kicad::Board::read(fixture / "Divider.kicad_block" / "Divider.kicad_pcb")->contentWithFills());
 
     const auto* header = library->find("Header_Pins");
     REQUIRE(header != nullptr);

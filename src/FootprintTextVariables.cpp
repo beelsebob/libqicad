@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "Detail/BoardText.hpp"
 #include "KiCad/Board.hpp"
 #include "KiCad/Board/FootprintInstanceItem.hpp"
 #include "KiCad/Board/FootprintText.hpp"
@@ -198,6 +199,9 @@ namespace kicad {
         // cannot be decided: worked out only when asked for, as they
         // depend on the whole board.
         out.componentClass = [&footprint, &board, &environment]() -> std::optional<std::string> {
+            if (auto* inputs = RecordingTextInputs::current()) {
+                inputs->componentClasses = true;
+            }
             const auto classes = board.componentClasses(footprint, environment);
             if (!classes) {
                 return std::nullopt;

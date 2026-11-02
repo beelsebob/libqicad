@@ -104,12 +104,15 @@ add_library(kicad_rw
     src/BoardCopper.cpp
     src/BoardDrawing.cpp
     src/BoardEditing.cpp
+    src/BoardJobs.cpp
     src/BoardPdf.cpp
     src/BoardPng.cpp
     src/BoardPostScript.cpp
     src/BoardQueries.cpp
     src/BoardReader.cpp
+    src/BoardSpatialIndex.cpp
     src/BoardSvg.cpp
+    src/BoardText.cpp
     src/BoardWriter.cpp
     src/Bounds.cpp
     src/Calculator.cpp
@@ -138,6 +141,7 @@ add_library(kicad_rw
     src/Detail/Layout.cpp
     src/Detail/Logger.cpp
     src/Detail/Reader.cpp
+    src/Detail/ThreadPool.cpp
     src/Detail/Unicode.cpp
     src/Detail/Writer.cpp
     src/IO.cpp

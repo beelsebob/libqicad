@@ -10,7 +10,7 @@ endfunction()
 # These check that infinities and NaNs are refused, or found where they
 # could be, which fast math would assume never happen.
 if(NOT MSVC)
-    set_source_files_properties(TestBoard.cpp TestGeometry.cpp TestValidation.cpp PROPERTIES COMPILE_OPTIONS -fno-finite-math-only)
+    set_source_files_properties(TestBoard.cpp TestGeometry.cpp TestSpatialIndex.cpp TestValidation.cpp PROPERTIES COMPILE_OPTIONS -fno-finite-math-only)
 endif()
 
 add_executable(kicad_rw_tests
@@ -52,8 +52,12 @@ add_executable(kicad_rw_tests
     TestBoardEditing.cpp
     TestCopper.cpp
     TestClearances.cpp
+    TestJobs.cpp
+    TestTextJob.cpp
+    TestSpatialIndex.cpp
     TestQrCode.cpp
     TestDataMatrix.cpp
+    TestZoneFillJob.cpp
     TestZoneFilling.cpp)
 
 # A font test draws on several threads at once.
@@ -77,10 +81,12 @@ add_executable(kicad_rw_performance
     TestBRepPerformance.cpp
     TestCopperPerformance.cpp
     TestClearancePerformance.cpp
+    TestSpatialIndexPerformance.cpp
     TestZoneFillPerformance.cpp
     TestDrawingPerformance.cpp)
 
 target_link_libraries(kicad_rw_performance PRIVATE kicad_rw::kicad_rw)
+target_include_directories(kicad_rw_performance PRIVATE ${PROJECT_SOURCE_DIR}/src)
 # The time limits are for an optimised library, and relaxed for one built
 # without optimisation (by a build type other than these).
 target_compile_definitions(kicad_rw_performance PRIVATE

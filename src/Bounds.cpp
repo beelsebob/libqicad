@@ -1049,6 +1049,19 @@ namespace kicad {
         return local.box().transformed(geo::scaleMatrix(scale)).boundingBox();
     }
 
+    std::optional<std::optional<Box2d>> detail::footprintTextBox(const board::TextAttributes& attributes, const geo::RigidTransform& position,
+                                                                 const board::FootprintInstanceItem& footprint, const Environment& environment) {
+        const kicad::Text text = shownOn(attributes.text, attributes.layer.value_or(footprint.layer()), environment);
+        if (text.hidden.value_or(false)) {
+            return std::nullopt;
+        }
+        Bounds local;
+        if (auto added = local.add(PlacedText{text, board::drawnPlacement(attributes, position, footprint.transform().angle)}.measure(environment.fontPaths, environment.useSystemFonts)); !added) {
+            return std::optional<Box2d>{};
+        }
+        return std::optional<Box2d>(local.empty() ? Box2d{} : local.box());
+    }
+
     // --- Board items with no position of their own ------------------------------
 
     Result<Box2d> board::DimensionItem::boundingBox(const Environment& environment) const {

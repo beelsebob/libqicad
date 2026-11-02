@@ -215,7 +215,7 @@ TEST_CASE("documents not read or saved are modified and do not revert") {
 TEST_CASE("comparison ignores history") {
     FixtureCopy file("full.kicad_pcb");
     auto board = value(kicad::Board::read(file.path()));
-    const kicad::Board fresh(board.content());
+    const kicad::Board fresh(board.contentWithFills());
     REQUIRE_OK(board.transaction("Edit", [](auto& m) { m.setProperties({}); }));
     REQUIRE(board.undo());
     CHECK(board == fresh);

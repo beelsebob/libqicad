@@ -1,6 +1,7 @@
 // Copper zones and rule areas.  The conventions of Board.hpp apply.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -93,11 +94,12 @@ namespace kicad::board {
         friend bool operator==(const ZoneThieving&, const ZoneThieving&) = default;
     };
 
-    /// Zone `(fill [yes] [(mode MODE)] ...)`.  `(mode polygon)` is the default
-    /// and is not written.  Settings that do not apply to `mode` are kept and
-    /// written back as they are.  Lengths are non-negative.
+    /// Zone `(fill [yes] [(mode MODE)] ...)`: how to fill it.  `(mode polygon)`
+    /// is the default and is not written.  Settings that do not apply to `mode`
+    /// are kept and written back as they are.  Lengths are non-negative.  The
+    /// `yes` says it has been filled, so is held with the fill itself (see
+    /// StoredZoneFill).
     struct ZoneFill {
-        bool filled = false;
         ZoneFillMode mode = ZoneFillMode::Polygon;
         std::optional<double> thermalGap;
         std::optional<double> thermalBridgeWidth;
@@ -198,7 +200,10 @@ namespace kicad::board {
         friend bool operator==(const ZonePolygon&, const ZonePolygon&) = default;
     };
 
-    /// `(filled_polygon [(layer L)] [(island BOOL)] (pts ...))`: cached fill.
+    /// `(filled_polygon [(layer L)] [(island BOOL)] (pts ...))`: one part of a
+    /// zone's fill.  Filling a zone derives its fill from the board, so it is
+    /// not part of the zone: see board::ZoneFills, and StoredZoneFill for what a
+    /// file holds.
     /// A file holds one loop of straight lines and arcs, read as it is; in
     /// memory the shape may be any region, curves and holes included.  It is
     /// written as one record for each of its parts, holes bridged to the part
@@ -214,6 +219,20 @@ namespace kicad::board {
         Extra extra;
 
         friend bool operator==(const FilledPolygon&, const FilledPolygon&) = default;
+    };
+
+    /// One zone's fill as a file holds it.  A board::Content or
+    /// board::FootprintContent holds these beside its `items`, so that it is a
+    /// value with everything its file has; a Board moves them to its zoneFills()
+    /// when it is made.
+    struct StoredZoneFill {
+        /// The zone's index among the `items` beside this.
+        std::size_t item = 0;
+        /// Whether the zone's `fill` says `yes`.
+        bool filled = false;
+        std::vector<FilledPolygon> polygons;
+
+        friend bool operator==(const StoredZoneFill&, const StoredZoneFill&) = default;
     };
 
     enum class TeardropType {
@@ -257,8 +276,6 @@ namespace kicad::board {
         std::optional<ZonePlacement> placement;
         std::vector<ZoneLayerProperties> layerProperties;
         std::vector<ZonePolygon> polygons;
-        /// Cached fill results.  Clear these when changing the outline.
-        std::vector<FilledPolygon> filledPolygons;
         /// Names are unique ignoring ASCII case; a repeated name read from a
         /// file keeps its first spelling and its last value.
         CustomProperties customProperties;

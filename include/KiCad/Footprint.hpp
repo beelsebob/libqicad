@@ -13,6 +13,7 @@
 
 #include "KiCad/Board/Footprint.hpp"
 #include "KiCad/Board/Versions.hpp"
+#include "KiCad/Board/ZoneItem.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Document.hpp"
 #include "KiCad/Drawing.hpp"
@@ -61,6 +62,10 @@ namespace kicad {
             std::vector<board::FootprintUnit> units;
             CustomProperties customProperties;
             std::vector<board::FootprintItem> items;
+            /// The fills of the zones among `items`, as a footprint file holds
+            /// them, in order of `item`.  A placed footprint's are moved to its
+            /// Board's zoneFills().
+            std::vector<board::StoredZoneFill> zoneFills;
             /// Comments before the content.
             std::vector<Comment> leadingComments;
             /// Comments after the content.
@@ -362,7 +367,12 @@ namespace kicad {
 
         void setCustomProperties(CustomProperties value) { set(&board::FootprintContent::customProperties, std::move(value)); }
 
-        void setItems(std::vector<board::FootprintItem> value) { set(&board::FootprintContent::items, std::move(value)); }
+        /// Zones' fills are forgotten, as they are by inserting or removing items:
+        /// they go by position, and are out of date with what they were cut around.
+        void setItems(std::vector<board::FootprintItem> value) {
+            set(&board::FootprintContent::zoneFills, std::vector<board::StoredZoneFill>{});
+            set(&board::FootprintContent::items, std::move(value));
+        }
 
         void setLeadingComments(std::vector<Comment> value) { set(&board::FootprintContent::leadingComments, std::move(value)); }
 
@@ -506,16 +516,23 @@ namespace kicad {
 
         /// Insert into `items` before index `index` (at most its size).
         [[nodiscard]] Result<ItemId> insertItem(std::size_t index, board::FootprintItem value) {
+            set(&board::FootprintContent::zoneFills, std::vector<board::StoredZoneFill>{});
             return insert(&board::FootprintContent::items, index, std::move(value));
         }
 
-        [[nodiscard]] Result<void> removeItem(ItemId id) { return remove(&board::FootprintContent::items, id); }
+        [[nodiscard]] Result<void> removeItem(ItemId id) {
+            set(&board::FootprintContent::zoneFills, std::vector<board::StoredZoneFill>{});
+            return remove(&board::FootprintContent::items, id);
+        }
 
         /// Replace an element's value; it keeps its identifier and position.
         [[nodiscard]] Result<void> replaceItem(ItemId id, board::FootprintItem value) { return replace(&board::FootprintContent::items, id, std::move(value)); }
 
         /// As removeItem(ItemId), finding the element by its own UUID.
-        [[nodiscard]] Result<void> removeItem(const Uuid& uuid) { return remove(&board::FootprintContent::items, uuid); }
+        [[nodiscard]] Result<void> removeItem(const Uuid& uuid) {
+            set(&board::FootprintContent::zoneFills, std::vector<board::StoredZoneFill>{});
+            return remove(&board::FootprintContent::items, uuid);
+        }
 
         /// As replaceItem(ItemId, ...), finding the element by its own UUID.
         [[nodiscard]] Result<void> replaceItem(const Uuid& uuid, board::FootprintItem value) {

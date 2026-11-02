@@ -358,7 +358,7 @@ namespace kicad {
             if (parts.board && member.hasBoard) {
                 const fs::path path = member.boardPath();
                 if (auto board = Board::read(path, options)) {
-                    item.block.board = board->value.content();
+                    item.block.board = board->value.contentWithFills();
                     takeDiagnostics(path, board->diagnostics);
                 } else if (!problem(designBlock::Part::Board, board.error())) {
                     return std::unexpected(board.error());

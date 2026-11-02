@@ -16,7 +16,9 @@
 #include <thread>
 #include <vector>
 
+#include "Detail/BoardJobs.hpp"
 #include "KiCad/Board.hpp"
+#include "KiCad/Board/Items.hpp"
 #include "KiCad/Board/ZoneItem.hpp"
 #include "KiCad/Environment.hpp"
 #include "KiCad/Project.hpp"
@@ -255,4 +257,52 @@ TEST_CASE("performance: refilling many small zones ranked above one another") {
               << std::defaultfloat;
     CHECK(largeTime <= 0.15 * slowdown);
     CHECK(exponent <= 1.45);
+}
+
+TEST_CASE("zone fill performance: an edit costs what it touches, however big the board") {
+    // Zones side by side on both copper layers, each with its own tracks and
+    // vias: after filling the whole board, a track in one zone takes in one fill.
+    const auto zonedBoard = [](int count) {
+        std::string body;
+        for (int i = 0; i < count; ++i) {
+            const int x = (i % 16) * 40;
+            const int y = (i / 16) * 20;
+            const auto at = [&](double dx, double dy) { return std::to_string(x + dx) + " " + std::to_string(y + dy); };
+            body += "(zone (net \"GND\") (layers \"F.Cu\" \"B.Cu\") (polygon (pts (xy " + at(1, 1) + ") (xy " + at(39, 1) + ") (xy " + at(39, 19) + ") (xy " + at(1, 19) + "))))\n";
+            for (int t = 0; t < 10; ++t) {
+                body += "(segment (start " + at(3, 2.0 + 1.5 * t) + ") (end " + at(37, 2.0 + 1.5 * t) + ") (width 0.2) (layer \"F.Cu\") (net \"VCC\"))\n";
+                body += "(via (at " + at(3.0 + 3.0 * t, 18) + ") (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))\n";
+            }
+        }
+        auto parsed = kicad::Board::parse("(kicad_pcb (version 20260206)\n  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal))\n  (net 0 \"\") (net 1 \"GND\") (net 2 \"VCC\")\n" + body + ")");
+        REQUIRE_OK(parsed);
+        return std::move(*parsed);
+    };
+    const auto oneEdit = [](kicad::Board& board) {
+        board.ensureJob(kicad::board::JobKind::ZoneFill);
+        board.waitForJobs();
+        const auto start = std::chrono::steady_clock::now();
+        kicad::board::SegmentItem track{kicad::geo::RigidTransform{{3, 17.2}}, "F.Cu"};
+        track.end = kicad::Vector2d{34, 0};
+        track.width = 0.2;
+        track.net = kicad::NetName{"VCC"};
+        REQUIRE_OK(board.transaction("Add", [&](kicad::Mutable<kicad::Board>& change) { change.addItem(track); }));
+        board.ensureJob(kicad::board::JobKind::ZoneFill);
+        board.waitForJobs();
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    };
+    constexpr int size = 16;
+    constexpr int factor = 8;
+    kicad::Board small = zonedBoard(size);
+    kicad::Board large = zonedBoard(size * factor);
+    const auto wholeStart = std::chrono::steady_clock::now();
+    large.ensureJob(kicad::board::JobKind::ZoneFill);
+    large.waitForJobs();
+    const double whole = std::chrono::duration<double>(std::chrono::steady_clock::now() - wholeStart).count();
+    const double smallTime = oneEdit(small);
+    const double largeTime = oneEdit(large);
+    CHECK(kicad::detail::BoardAccess::lastFill(large)->filled.size() == 1);
+    std::cout << "    one track among " << large.items().size() << " items: " << std::fixed << std::setprecision(1) << largeTime * 1000 << " ms (" << smallTime * 1000 << " ms among "
+              << small.items().size() << ", " << whole * 1000 << " ms filling the whole board)\n";
+    CHECK(largeTime < whole / 4);
 }

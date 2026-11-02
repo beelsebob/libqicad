@@ -1,3 +1,4 @@
+#include "Detail/BoardText.hpp"
 #include "Detail/Calculator.hpp"
 #include "Detail/DrillTotals.hpp"
 #include "Detail/Repository.hpp"
@@ -108,13 +109,22 @@ namespace kicad {
                 return environment.variant.value_or("");
             }
             if (name == "VARIANT_DESC") {
+                if (auto* inputs = detail::RecordingTextInputs::current()) {
+                    inputs->variants = true;
+                }
                 return environment.variant ? variantDescription(board, *environment.variant) : std::string{};
             }
             if (name == "DRILL_OPERATIONS" || name == "DRILL_SITES" || name == "DRILL_GROUPS") {
+                if (auto* inputs = detail::RecordingTextInputs::current()) {
+                    inputs->drills = true;
+                }
                 const detail::DrillTotals totals = detail::drillTotals(board.content());
                 return std::to_string(name == "DRILL_OPERATIONS" ? totals.operations : name == "DRILL_SITES" ? totals.sites : totals.groups);
             }
             if (name == "CURRENT_DATE" || name == "CURRENT_TIME_HH_MM_SS" || name == "CURRENT_TIME_LOCALE") {
+                if (auto* inputs = detail::RecordingTextInputs::current()) {
+                    inputs->changesByItself = true;
+                }
                 const std::time_t now = std::time(nullptr);
                 std::tm local{};
 #ifdef _WIN32
@@ -127,6 +137,9 @@ namespace kicad {
                 return std::string(buffer, std::strftime(buffer, sizeof buffer, pattern, &local));
             }
             if (name == "VCSHASH" || name == "VCSSHORTHASH") {
+                if (auto* inputs = detail::RecordingTextInputs::current()) {
+                    inputs->changesByItself = true;
+                }
                 const auto directory = repositoryDirectory(environment);
                 const auto repository = directory ? detail::Repository::open(*directory) : nullptr;
                 const std::optional<std::string> hash = repository ? repository->headId() : std::nullopt;
@@ -232,6 +245,10 @@ namespace kicad {
                 if (calculator && text[i] == '@' && i + 1 < text.size() && text[i + 1] == '{') {
                     const std::size_t end = matchingBrace(text, i + 2);
                     if (end != std::string_view::npos) {
+                        // A calculation may read the clock or the repository.
+                        if (auto* inputs = detail::RecordingTextInputs::current()) {
+                            inputs->changesByItself = true;
+                        }
                         // Its references expanded, then calculated; one that
                         // fails is shown as it is.
                         std::vector<Piece> body;
@@ -382,6 +399,22 @@ namespace kicad {
         for (const board::Property& property : properties()) {
             legacyProperties.emplace(property.name, property.value);
         }
+        // A name that gets as far as these depends on them, found or not, if it
+        // would be found were they to come to hold it.
+        const TextResolver titleBlockLookup = [&](const std::string& name) -> std::optional<std::string> {
+            if (auto* inputs = detail::RecordingTextInputs::current(); inputs && (name == "TITLE" || name == "ISSUE_DATE" || name == "REVISION" || name == "COMPANY" || name.starts_with("COMMENT"))) {
+                inputs->titleBlock = true;
+            }
+            const auto found = titleBlockValues.find(name);
+            return found == titleBlockValues.end() ? std::nullopt : std::optional(found->second);
+        };
+        const TextResolver propertyLookup = [&](const std::string& name) -> std::optional<std::string> {
+            if (auto* inputs = detail::RecordingTextInputs::current()) {
+                inputs->properties = true;
+            }
+            const auto found = legacyProperties.find(name);
+            return found == legacyProperties.end() ? std::nullopt : std::optional(found->second);
+        };
         // `${TARGET:MEMBER}`: MEMBER of the footprint whose UUID is TARGET,
         // else of the first whose reference is TARGET without regard to case.
         const TextResolver crossReference = [&](const std::string& name) -> std::optional<std::string> {
@@ -391,6 +424,11 @@ namespace kicad {
             }
             const std::string target = name.substr(0, colon);
             const std::string member = name.substr(colon + 1);
+            if (auto* inputs = detail::RecordingTextInputs::current()) {
+                std::string lowered = target;
+                std::ranges::transform(lowered, lowered.begin(), [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
+                inputs->crossReferences.insert(std::move(lowered));
+            }
             // Shown in place of a reference that names no footprint, or no
             // member of it: by UUID, the footprint's reference stands for TARGET.
             std::string shownTarget = target;
@@ -455,11 +493,11 @@ namespace kicad {
             return unresolved();
         };
         const TextResolver builtIns = [&](const std::string& name) { return boardBuiltIn(*this, environment, name); };
-        Sources sources{&titleBlockValues, &crossReference, &builtIns};
+        Sources sources{&titleBlockLookup, &crossReference, &builtIns};
         if (environment.project && environment.project->textVariables()) {
             sources.push_back(&*environment.project->textVariables());
         }
-        sources.push_back(&legacyProperties);
+        sources.push_back(&propertyLookup);
         // The repository is opened only if a version-control function asks.
         // Without a project or board path, the working directory is the
         // context.

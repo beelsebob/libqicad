@@ -339,12 +339,6 @@ namespace kicad {
             for (auto& polygon : z.polygons) {
                 flipShape(polygon.shape, flip);
             }
-            for (auto& polygon : z.filledPolygons) {
-                flipShape(polygon.shape, flip);
-                if (!polygon.layer.empty()) {
-                    polygon.layer = flip.layer(polygon.layer);
-                }
-            }
             // The hatch and thieving orientations and the hatch positions are
             // stored values that a flip leaves as they are.
             for (auto& p : z.layerProperties) {
@@ -520,6 +514,13 @@ namespace kicad {
         }
 
     }  // namespace
+
+    board::Item detail::withoutZoneFills(board::Item item) {
+        if (auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item)) {
+            footprint->footprint.zoneFills.clear();
+        }
+        return item;
+    }
 
     const board::FootprintInstanceItem& Mutable<Board>::placeFootprint(const Footprint& footprint, geo::RigidTransform position) {
         board::FootprintInstanceItem placed(geo::SimilarityTransform(position.position, position.angle, Point2d{1.0, 1.0}), "F.Cu");

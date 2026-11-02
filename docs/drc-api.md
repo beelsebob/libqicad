@@ -186,8 +186,9 @@ namespace kicad::drc {
 // Checking copies the board, `rules` and `environment` (with a copy of its
 // project), then checks on another thread, so the board may be read,
 // edited or destroyed meanwhile; the environment's resolvers and caches
-// are used from that thread.  Zones are measured by their cached fills, as
-// KiCad's DRC is: to check new fills, refill first.  Checks that need what
+// are used from that thread.  Zones are measured by the board's latest fills
+// (Board::zoneFills()), whatever made them, as KiCad's DRC is: to check new
+// fills, refill first, or ask for the DesignRules job.  Checks that need what
 // is not given (a schematic or libraries, found through the environment; a
 // stackup model; generated data) are listed in Report::skipped, never
 // guessed.
@@ -207,6 +208,16 @@ wants. The difference is that a refill's results are applied and so refused
 there, while a report is only read, so the check is `isCurrent()` rather than
 a refused apply.
 
+These are the flexible requests. The authoritative list of violations is the
+`DesignRules` job's (`docs/drc-plan.md`):
+
+```cpp
+board.setStandardInputs(environment, rules);
+board.ensureJob(board::JobKind::DesignRules);   // needs ZoneFill, so fills first
+board.waitForJobs();                            // or commitJobs() from a ready handler
+std::shared_ptr<const drc::Report> report = board.designRuleReport();  // current, or null
+```
+
 ## Reports
 
 ```cpp
@@ -215,8 +226,9 @@ namespace kicad::drc {
     /// The part of an item a violation concerns, where that is finer than
     /// the item.
     struct WholeItem { friend auto operator<=>(const WholeItem&, const WholeItem&) = default; };
-    /// One part of a zone's cached fill: an index into its `filled_polygon`s
-    /// (an island, a sliver, a starved thermal's land).
+    /// One part of a zone's fill, as the report measured it (see
+    /// Report::measured): an index into its `filled_polygon`s (an island, a
+    /// sliver, a starved thermal's land).
     struct FillPart { std::size_t filledPolygon = 0; friend auto operator<=>(const FillPart&, const FillPart&) = default; };
     /// One end of a track or arc (a dangling end).
     struct TrackEnd { bool end = false; friend auto operator<=>(const TrackEnd&, const TrackEnd&) = default; };
@@ -315,7 +327,16 @@ namespace kicad::drc {
         friend auto operator<=>(const SkippedCheck&, const SkippedCheck&) = default;
     };
 
+    /// Which fills a report measured.  The specification requires a run
+    /// that refills first to be labelled as different from one measuring
+    /// the fills stored in the board, which is what KiCad's own check does.
+    enum class MeasuredFills {
+        Latest,         ///< A request: the board's latest fills, stale or not.
+        Authoritative,  ///< The DesignRules job: the ZoneFill job's, made for this board.
+    };
+
     struct Report {
+        MeasuredFills measured = MeasuredFills::Latest;
         std::flat_set<Violation, ViolationOrder> violations;
         std::flat_set<SkippedCheck> skipped;
         /// Rules that could not be taken into account, and the like.

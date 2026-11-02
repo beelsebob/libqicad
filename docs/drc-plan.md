@@ -7,7 +7,26 @@ each other once step 4 lands.
 Already in place: `CustomRules` read/write and diagnostics, the rule
 expression evaluator (`DRCExpression.cpp`), clearance resolution
 (`Clearances.hpp`, `BoardClearances.cpp`), net lookup, copper geometry
-(`BoardCopper.cpp`) and zone filling.
+(`BoardCopper.cpp`), zone filling, the jobs that derive results from a board
+(`Detail/Jobs.hpp`, `Detail/BoardJobs.hpp`) and the spatial index
+(`Board/SpatialIndex.hpp`).
+
+## Where a design rule check runs
+
+Two ways, sharing one core function that takes a `const Board&`:
+
+- **The `DesignRules` job** checks the whole board under its standard inputs
+  (`Board::setStandardInputs()`) and keeps the authoritative list of violations.
+  It needs `Snapshot`, `SpatialIndex`, `Clearances` and `ZoneFill`, so its `run`
+  receives all four as arguments, and it measures the fills the `ZoneFill` job
+  made. Adding it takes an enumerator at the end of `board::JobKind`, a result
+  struct, and a `JobTraits` in `Detail/BoardJobs.hpp`.
+- **`Board::checkDesignRules()` requests** take any `RuleSet`, measure the
+  board's latest fills whatever made them, store nothing, and report through
+  their completion. This is the mode comparable with KiCad's own DRC.
+
+Measuring refilled zones is a mode the specification says must be labelled, so
+the `Report` says which fills it measured (see `drc-api.md`).
 
 ## 0. Spec gap (documenter, before step 1)
 
@@ -47,13 +66,24 @@ replacement, `layer` selectors, `condition`s, then net class / footprint /
 pad / project fallbacks. Clearance becomes one client of it. Cache per
 (rule set, item, layer) since checks will query it heavily.
 
-## 3. Spatial index and candidate-pair generation
+## 3. Spatial index and candidate-pair generation (done)
 
-A layer-aware spatial index over board items (with footprint children and
-padstack layers expanded), plus a pair enumerator that yields candidates
-within a maximum relevant distance. Measure on the existing performance
-boards (see `TestClearancePerformance.cpp`) — every pairwise check depends on
-this being fast.
+`board::SpatialIndex`, made by the `SpatialIndex` job: a tree per layer of the
+items on it, footprint children being items of their own, with a tree of drilled
+holes and one of whole items. `forEachPair(layer, distance, visit)` yields
+candidates within a distance, in board order. An index is never changed: a later
+revision's reuses every unchanged item's boxes and shares the trees of layers
+where no box changed. See `TestSpatialIndexPerformance.cpp`.
+
+The `ZoneFill` job this needs refills only what an edit could change, and the
+`TextSubstitution` job before them both expands only text an edit could change:
+see `Board.hpp`, and `TestZoneFillJob.cpp` and `TestTextJob.cpp`, which hold them
+to filling the whole board and expanding all its text exactly.
+
+A pad's box is the same on every layer it is on, around its largest land, so a
+padstack's smaller lands reach further than they need to: they are ruled out by
+the exact check. Vias are entered on their copper layers only, so step 10 should
+take a tented via's mask opening from the via itself.
 
 ## 4. Copper clearance and shorts
 

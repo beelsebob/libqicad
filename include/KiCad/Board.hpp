@@ -49,9 +49,11 @@
 #include "KiCad/Board/BoardMetadata.hpp"
 #include "KiCad/Board/Footprint.hpp"
 #include "KiCad/Board/Item.hpp"
+#include "KiCad/Board/Jobs.hpp"
 #include "KiCad/Board/Layers.hpp"
 #include "KiCad/Board/Setup.hpp"
 #include "KiCad/Board/Versions.hpp"
+#include "KiCad/Board/ZoneFills.hpp"
 #include "KiCad/Board/ZoneItem.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Document.hpp"
@@ -70,9 +72,35 @@ namespace kicad {
 
     class Footprint;
 
+    namespace board {
+        class SpatialIndex;
+    }  // namespace board
+
     namespace detail {
+        struct BoardAccess;
+        class BoardJobs;
         struct CopperIndex;
         struct ZoneFillJob;
+
+        /// A Board's jobs and their results, made when first needed.  A copy
+        /// takes the results, but no running job.
+        class BoardJobsHolder {
+        public:
+            BoardJobsHolder() noexcept;
+            BoardJobsHolder(const BoardJobsHolder& other);
+            BoardJobsHolder(BoardJobsHolder&& other) noexcept;
+            BoardJobsHolder& operator=(const BoardJobsHolder& other) = delete;
+            BoardJobsHolder& operator=(BoardJobsHolder&& other) noexcept;
+            ~BoardJobsHolder();
+
+            [[nodiscard]] BoardJobs* get() const noexcept { return _jobs.get(); }
+
+            /// The jobs, made if there are none yet.
+            [[nodiscard]] BoardJobs& ensure();
+
+        private:
+            std::unique_ptr<BoardJobs> _jobs;
+        };
     }  // namespace detail
 
     namespace board {
@@ -94,6 +122,11 @@ namespace kicad {
             std::optional<board::Setup> setup;
             std::vector<board::Property> properties;
             std::vector<board::Item> items;
+            /// The fills of the top-level zones among `items`, as a file holds
+            /// them, in order of `item`: a footprint's own are in its content.
+            /// A Board moves them to its zoneFills(), so the content of a Board
+            /// has none (see Board::contentWithFills()).
+            std::vector<board::StoredZoneFill> zoneFills;
             std::optional<bool> embeddedFonts;
             std::vector<EmbeddedFileEntry> embeddedFiles;
             /// Comments before the content.
@@ -161,8 +194,9 @@ namespace kicad {
     /// A `.kicad_pcb` document.
     class Board : public Document<Board, board::Content> {
     public:
-        /// A document holding `content`, with no undo history and no file.
-        explicit Board(board::Content content) : Document(std::move(content)) { numberItems(&board::Content::items); }
+        /// A document holding `content`, with no undo history and no file.  Its
+        /// zones' fills become zoneFills().
+        explicit Board(board::Content content);
 
         /// A new, empty board at the current format version.
         Board();
@@ -393,8 +427,8 @@ namespace kicad {
         //    its border's stroke, or, knocked out, is its frame grown by
         //    half that stroke, less its glyphs.  Hidden footprint text has
         //    none.  Text variables are not expanded.
-        //  * Zones are their cached fill on the layer (`filled_polygon`s):
-        //    a zone that has not been filled has none.
+        //  * Zones are their fill on the layer (see zoneFills()): a zone that
+        //    has not been filled has none.
         //  * Footprints are each child's copper, placed by the footprint's
         //    transform.
         //  * Code 39 and Code 128 barcodes are their bars, and QR, Micro QR
@@ -494,6 +528,10 @@ namespace kicad {
         /// An item with none there gives none.
         [[nodiscard]] Result<std::vector<board::CopperShape>> copperShapes(const board::Item& item, const std::string& layer,
                                                                            const Environment& environment) const;
+        /// As copperShapes(item, layer, environment), zones taking their fills
+        /// from `fills` rather than from zoneFills().
+        [[nodiscard]] Result<std::vector<board::CopperShape>> copperShapes(const board::Item& item, const std::string& layer, const Environment& environment,
+                                                                           const board::ZoneFills& fills) const;
         /// What `item` draws on any layer of the board, `layer`, a part at a
         /// time as copperShapes() gives them: on a copper layer exactly
         /// copperShapes().  On another layer, each item drawn there as the
@@ -641,6 +679,121 @@ namespace kicad {
         /// Whether `point` lies on one of the drill map's marks or its outline.
         [[nodiscard]] Result<bool> drillMapHitTest(ItemId id, const Environment& environment, const Point2d& point) const;
 
+        // --- zone fills ------------------------------------------------------------
+        //
+        // A zone's fill is derived from the board, so it is no part of the zone:
+        // the board holds its zones' fills beside its items, reads them from its
+        // file and writes them there.  Changing them is no edit: it adds nothing
+        // to undo, leaves the revision alone, and undoing an edit does not bring
+        // back the fills it had.  Fills go out of date by the edits they are not
+        // refilled after, as they always could; they stay as they are until
+        // replaced.  A board counts as modified (documentModificationState())
+        // when its fills differ from those last read or saved.
+
+        /// The zones' latest fills.
+        [[nodiscard]] const board::ZoneFills& zoneFills() const noexcept;
+        /// The latest fill of `zone`, one of this board's zones (a reference to
+        /// another's is taken to have none); empty when it has none.
+        [[nodiscard]] const std::vector<board::FilledPolygon>& filledPolygons(const board::ZoneItem& zone) const;
+        /// Whether `zone`, as for filledPolygons(), counts as filled (`fill yes`).
+        [[nodiscard]] bool zoneFilled(const board::ZoneItem& zone) const;
+        /// Replaces the fill of `zone`, one of this board's zones;
+        /// ErrorCode::InvalidArgument when it is not.
+        [[nodiscard]] Result<void> setZoneFill(const board::ZoneItem& zone, std::vector<board::FilledPolygon> polygons, bool filled = true);
+        /// The content with its zones' fills in it, as a file holds them: a
+        /// value that makes an equal Board, for embedding in another document.
+        [[nodiscard]] board::Content contentWithFills() const;
+
+        // --- jobs ------------------------------------------------------------------
+        //
+        // Jobs derive results from the board in the background.  Each runs on its
+        // own copy of the board, as it stood when the job began, so the board may
+        // be read, edited or destroyed meanwhile.  Jobs never change the board,
+        // and a result only reaches it in commitJobs(), on the board's own thread:
+        //
+        //     board.setStandardInputs(environment, rules);
+        //     board.ensureJob(board::JobKind::ZoneFill);
+        //     board.setJobsReadyHandler([] { /* get to the board's thread, and */ board.commitJobs(); });
+        //     // or, on the board's thread, simply: board.waitForJobs();
+        //
+        // A job runs once what it needs has been made for the board as it now
+        // stands, and only when asked for, not on every edit.  An edit tells any
+        // job running to stop at the next commitJobs(); a job still asked for
+        // then runs again, reusing what it can of its last result.  A failed job
+        // fails those needing it the same way, and is tried again once the board
+        // or the standard inputs have changed.
+        //
+        // The ZoneFill job makes the authoritative fills: every copper zone
+        // filled, in rank order, under the standard inputs.  refillZones() is
+        // the flexible way to fill: some zones or all, under any rules, for the
+        // caller to apply or not.  What it applies is the latest fill, but not
+        // authoritative, so the job fills again when next asked for.
+        //
+        // After its first run the job fills only what an edit could change, the
+        // rest standing exactly as filling the whole board would have made it.
+        // On each layer, that is a zone edited, a zone within reach of an item
+        // edited on the layer (or of a hole through it, or of a land layer removal
+        // may have taken or kept), and then each zone ranked below one of those
+        // that its fill could touch.  An item is edited, here, if it is drawn
+        // differently, so text counts when what it shows has changed, whatever
+        // changed it.  A zone is refilled on all its layers if an Edge.Cuts shape
+        // edited comes within its clearance of the zone, or if the board's region
+        // differs over the zone, as it can far from any edge; if the board's default
+        // hatch positions change and the zone is hatched or thieving.  Whether parts
+        // are islands is found again for every zone of the net joined to one of
+        // those by zones that touch.
+        //
+        // The whole board is filled again after a change to the standard inputs, or
+        // to the order or ends of the copper stack; and, when there are custom
+        // rules, after an edit to a group, or to nets' order, or to a footprint when
+        // component classes come from sheets.  Adding or removing another copper
+        // layer takes in only the zones on it.  Nothing else that is not an item
+        // affects a fill but through text.
+        //
+        // The TextSubstitution job expands text the same way, only where an input
+        // has changed: its own item, or what its expansion was seen to read, such
+        // as the footprint a `${R1:VALUE}` names, the title block or the drill
+        // totals.  A text whose expansion comes out the same changes nothing after it.
+
+        /// What jobs make their results under: copies of `environment` (its board
+        /// ignored: a job shows text as stored) and its project, and `rules`.
+        /// Until set, a default environment with no project and no custom rules.
+        /// A file edited later must be set again, or results stay as they are.
+        /// Setting what is already set changes nothing, unless the environment
+        /// has `textResolvers`, which cannot be compared.
+        void setStandardInputs(const Environment& environment, const CustomRules* rules = nullptr);
+
+        /// Asks for job `kind`'s result, and through it its dependencies',
+        /// starting what can start (see commitJobs()).
+        void ensureJob(board::JobKind kind);
+
+        /// On the board's thread: moves the results of the jobs that have finished
+        /// into the board, then starts what is asked for and can now start.
+        void commitJobs();
+
+        /// Whether a job asked for has yet to make its result, or any is running.
+        [[nodiscard]] bool jobsPending() const noexcept;
+
+        /// On the board's thread: commits results until no job is pending.
+        void waitForJobs();
+
+        /// Sets what is called, on the thread of a job that has finished, whenever
+        /// commitJobs() has something to do.  It must not touch the board, and is
+        /// not called once this returns or the board is destroyed.
+        void setJobsReadyHandler(std::function<void()> handler);
+
+        /// Whether job `kind` has a result, or has failed, for the board as it now
+        /// stands under the standard inputs.
+        [[nodiscard]] bool jobCurrent(board::JobKind kind) const noexcept;
+
+        /// Why job `kind` has no result for the board as it now stands, if it failed.
+        [[nodiscard]] std::optional<Error> jobError(board::JobKind kind) const;
+
+        /// The index of the board as it now stands, which keeps what it needs
+        /// alive however the board changes; null until the job has been asked
+        /// for and committed since the board last changed.
+        [[nodiscard]] std::shared_ptr<const board::SpatialIndex> spatialIndex() const noexcept;
+
         // --- filling zones ---------------------------------------------------------
         //
         // Refilling copies the board, `environment` (with a copy of its
@@ -656,9 +809,9 @@ namespace kicad {
         // filled.  The results are
         // written back by passing each to applyZoneFill, on the thread that
         // owns the board, in the order they arrive.  When the board has
-        // changed since the refill began (by anything but applyZoneFill
-        // writing this refill's earlier results) the result is refused, and
+        // changed since the refill began the result is refused, and
         // the rest of the refill abandoned, with ErrorCode::DocumentChanged.
+        // Writing a result back replaces the zone's fill (see zoneFills()).
         // With `refillLowerPriority`, every zone ranked below the highest
         // named is refilled too, as their fills depend on it.  A zone that
         // is not this board's fails the call at once, through the
@@ -806,8 +959,7 @@ namespace kicad {
         /// Refill every zone of the board.
         void refillZones(const Environment& environment, const CustomRules* rules, board::ZoneFillCompletion completion) const;
 
-        /// Write one zone's new fill to the board, as one transaction, returning
-        /// the zone as it now stands.
+        /// Replace one zone's fill with its new fill, returning the zone.
         [[nodiscard]] Result<const board::ZoneItem*> applyZoneFill(const board::ZoneFillResult& result);
 
         /// `text` with its text variables (`${NAME}`) expanded, and then, when
@@ -935,13 +1087,50 @@ namespace kicad {
         /// Every problem strict writing would report for this Board.
         [[nodiscard]] std::vector<Error> validate() const;
 
-        friend bool operator==(const Board&, const Board&) = default;
+        /// Whether the document has changes since it was last read or saved, in
+        /// its content (see Document::documentModificationState()) or its zones' fills.
+        [[nodiscard]] bool documentModificationState() const;
+
+        /// Boards are equal when their content and zones' fills are.
+        friend bool operator==(const Board& a, const Board& b);
 
     private:
+        friend struct detail::BoardAccess;
+
+        /// Selects the constructor making a job's copy of a board.
+        struct ForJob {
+            explicit ForJob() = default;
+        };
+
+        /// A copy of `other` with its content, identifiers and revision, every
+        /// list numbered, for threads to read; no history, and no fills.
+        Board(const Board& other, ForJob /*tag*/);
+
+        void markSaved() const;
+
+        /// The copper of `item` on `layer`, as layerShapes(); `fills` null means
+        /// a job's copy, whose zones' fills must be passed to it.
+        [[nodiscard]] Result<std::vector<board::CopperShape>> shapesOn(const board::Item& item, const std::string& layer, const Environment& environment,
+                                                                       const board::ZoneFills* fills) const;
+
+        /// The zones' fills to draw with, or null for a job's copy, which has
+        /// none of its own.
+        [[nodiscard]] const board::ZoneFills* ownFills() const noexcept { return _forJob ? nullptr : &zoneFills(); }
+
+        /// The top-level item and child index of `zone`, if it is on this board.
+        [[nodiscard]] std::optional<std::pair<ItemId, std::optional<std::size_t>>> whereIs(const board::ZoneItem& zone) const;
+
         detail::Cache<std::vector<NetName>> _nets;
         /// The tracks, vias and pads near each land, for layer removal.
         detail::Cache<std::shared_ptr<const detail::CopperIndex>> _copperIndex;
+        detail::BoardJobsHolder _jobs;
+        bool _forJob = false;
     };
+
+    namespace detail {
+        /// `item` without the zones' fills a footprint's content may hold.
+        [[nodiscard]] board::Item withoutZoneFills(board::Item item);
+    }  // namespace detail
 
     /// Changes a Board within Document::transaction, recording each change.
     /// List operations fail with ErrorCode::InvalidArgument when no element has
@@ -975,7 +1164,12 @@ namespace kicad {
 
         void setProperties(std::vector<board::Property> value) { set(&board::Content::properties, std::move(value)); }
 
-        void setItems(std::vector<board::Item> value) { set(&board::Content::items, std::move(value)); }
+        void setItems(std::vector<board::Item> value) {
+            for (auto& item : value) {
+                item = detail::withoutZoneFills(std::move(item));
+            }
+            set(&board::Content::items, std::move(value));
+        }
 
         void setEmbeddedFonts(std::optional<bool> value) { set(&board::Content::embeddedFonts, std::move(value)); }
 
@@ -1045,22 +1239,27 @@ namespace kicad {
         /// Replace an element's value; it keeps its identifier and position.
         [[nodiscard]] Result<void> replaceProperty(ItemId id, board::Property value) { return replace(&board::Content::properties, id, std::move(value)); }
 
-        /// Append to `items`, returning the new element's identifier.
-        ItemId addItem(board::Item value) { return add(&board::Content::items, std::move(value)); }
+        /// Append to `items`, returning the new element's identifier.  An item
+        /// brings no zone fills to a board: see Board::setZoneFill().
+        ItemId addItem(board::Item value) { return add(&board::Content::items, detail::withoutZoneFills(std::move(value))); }
 
         /// Insert into `items` before index `index` (at most its size).
-        [[nodiscard]] Result<ItemId> insertItem(std::size_t index, board::Item value) { return insert(&board::Content::items, index, std::move(value)); }
+        [[nodiscard]] Result<ItemId> insertItem(std::size_t index, board::Item value) {
+            return insert(&board::Content::items, index, detail::withoutZoneFills(std::move(value)));
+        }
 
         [[nodiscard]] Result<void> removeItem(ItemId id) { return remove(&board::Content::items, id); }
 
         /// Replace an element's value; it keeps its identifier and position.
-        [[nodiscard]] Result<void> replaceItem(ItemId id, board::Item value) { return replace(&board::Content::items, id, std::move(value)); }
+        [[nodiscard]] Result<void> replaceItem(ItemId id, board::Item value) { return replace(&board::Content::items, id, detail::withoutZoneFills(std::move(value))); }
 
         /// As removeItem(ItemId), finding the element by its own UUID.
         [[nodiscard]] Result<void> removeItem(const Uuid& uuid) { return remove(&board::Content::items, uuid); }
 
         /// As replaceItem(ItemId, ...), finding the element by its own UUID.
-        [[nodiscard]] Result<void> replaceItem(const Uuid& uuid, board::Item value) { return replace(&board::Content::items, uuid, std::move(value)); }
+        [[nodiscard]] Result<void> replaceItem(const Uuid& uuid, board::Item value) {
+            return replace(&board::Content::items, uuid, detail::withoutZoneFills(std::move(value)));
+        }
 
         /// Append to `embeddedFiles`, returning the new element's identifier.
         ItemId addEmbeddedFile(EmbeddedFileEntry value) { return add(&board::Content::embeddedFiles, std::move(value)); }

@@ -228,7 +228,7 @@ TEST_CASE("zone filling: a zone not on the board fails at once") {
     CHECK(collector.errors[0].code == kicad::ErrorCode::InvalidArgument);
 }
 
-TEST_CASE("zone filling: results are written back to top-level and footprint zones as undoable steps") {
+TEST_CASE("zone filling: results replace the fills of top-level and footprint zones, which is no edit") {
     auto board = kicad::Board::parse(zonedBoard);
     REQUIRE_OK(board);
     Collector collector;
@@ -241,12 +241,31 @@ TEST_CASE("zone filling: results are written back to top-level and footprint zon
         REQUIRE_OK(board->applyZoneFill(result));
     }
     for (const auto& zone : board->zones()) {
-        REQUIRE(zone.filledPolygons.size() == 1);
-        CHECK_EQ(zone.filledPolygons[0].layer, std::string("F.Cu"));
+        REQUIRE(board->filledPolygons(zone).size() == 1);
+        CHECK_EQ(board->filledPolygons(zone)[0].layer, std::string("F.Cu"));
+    }
+    // Nothing to undo, and the board has not moved on, though it would now
+    // write something else.
+    CHECK(!board->canUndo());
+    CHECK(board->documentModificationState());
+    CHECK(board->filledPolygons(zoneNamed(*board, "p0")).size() == 1);
+}
+
+TEST_CASE("zone filling: a fill stays through an undo of an edit, as it stays through the edit") {
+    auto board = kicad::Board::parse(zonedBoard);
+    REQUIRE_OK(board);
+    REQUIRE_OK(board->transaction("Edit", [](kicad::Mutable<kicad::Board>& change) { change.setVersion(1); }));
+    Collector collector;
+    board->refillZones(environment, nullptr, collector.completion());
+    REQUIRE(collector.waitFor(5));
+    for (auto result : collector.results) {
+        kicad::board::FilledPolygon fill;
+        fill.layer = "F.Cu";
+        result.filledPolygons = {fill};
+        REQUIRE_OK(board->applyZoneFill(result));
     }
     CHECK(board->undo());
-    CHECK(zoneNamed(*board, "p0").filledPolygons.empty());
-    CHECK_EQ(zoneNamed(*board, "p3").filledPolygons.size(), std::size_t{1});
+    CHECK(board->filledPolygons(zoneNamed(*board, "p0")).size() == 1);
 }
 
 TEST_CASE("zone filling: a change to the board refuses the remaining results") {
@@ -279,7 +298,7 @@ TEST_CASE("zone filling: the outline, smoothed, and clipped to the board edge") 
     auto filleted = board(zone("GND", "z", 0, 0, 10, 10, "(min_thickness 0) (fill yes (smoothing fillet) (radius 1))"));
     refill(filleted);
     CHECK(near(fillOf(filleted, "z").signedArea(), 100 - 4 + std::numbers::pi));
-    CHECK(hasArc(zoneNamed(filleted, "z").filledPolygons.at(0).shape));
+    CHECK(hasArc(filleted.filledPolygons(zoneNamed(filleted, "z")).at(0).shape));
 
     // Clipped to the board, and kept the edge clearance from its Edge.Cuts
     // shapes: 0.5 built in, else the project's, and half their stroke for
@@ -323,7 +342,7 @@ TEST_CASE("zone filling: other nets' copper and holes are cleared, curves kept")
     // clearance of 0.25.
     const double cleared = 16 * 1.5 + std::numbers::pi * 0.75 * 0.75 + std::numbers::pi * 0.75 * 0.75;
     CHECK(near(fill.signedArea(), 200 - cleared, 1e-5));
-    CHECK(hasArc(zoneNamed(b, "z").filledPolygons.at(0).shape));
+    CHECK(hasArc(b.filledPolygons(zoneNamed(b, "z")).at(0).shape));
 
     // The project's hole clearance.
     const kicad::Project holes = project(R"({"board": {"design_settings": {"rules": {"min_hole_clearance": 1}}}})");
@@ -394,18 +413,18 @@ TEST_CASE("zone filling: islands are removed, kept, or all kept when nothing con
     const std::string via = "(via (at 5 5) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))\n";
     auto removed = board(track + via + zone("GND", "z", 0, 0, 20, 10, "(connect_pads (clearance 0.5)) (fill yes (island_removal_mode 0))"));
     refill(removed);
-    REQUIRE(zoneNamed(removed, "z").filledPolygons.size() == 1);
+    REQUIRE(removed.filledPolygons(zoneNamed(removed, "z")).size() == 1);
     CHECK(fillOf(removed, "z").boundingBox().max().x() < 10);
 
     auto kept = board(track + via + zone("GND", "z", 0, 0, 20, 10, "(connect_pads (clearance 0.5)) (fill yes (island_removal_mode 1))"));
     refill(kept);
-    const auto& fills = zoneNamed(kept, "z").filledPolygons;
+    const auto& fills = kept.filledPolygons(zoneNamed(kept, "z"));
     REQUIRE(fills.size() == 2);
     CHECK(fills[0].island != fills[1].island);
 
     auto unconnected = board(track + zone("GND", "z", 0, 0, 20, 10, "(connect_pads (clearance 0.5))"));
     refill(unconnected);
-    const auto& pour = zoneNamed(unconnected, "z").filledPolygons;
+    const auto& pour = unconnected.filledPolygons(zoneNamed(unconnected, "z"));
     REQUIRE(pour.size() == 2);
     CHECK((!pour[0].island && !pour[1].island));
 }
@@ -454,7 +473,7 @@ TEST_CASE("zone filling: each layer's fill gives way only to the zones above it 
         auto refilled = board(zones);
         refill(refilled, environment, &r);
         for (const char* name : {"low", "front", "back"}) {
-            CHECK(zoneNamed(refilled, name).filledPolygons == zoneNamed(b, name).filledPolygons);
+            CHECK(refilled.filledPolygons(zoneNamed(refilled, name)) == b.filledPolygons(zoneNamed(b, name)));
         }
     }
 }
@@ -467,7 +486,7 @@ TEST_CASE("zone filling: copper narrower than the minimum thickness goes") {
         "(zone (net \"GND\") (layer \"F.Cu\") (name \"z\") (min_thickness 0.5) (polygon (pts (xy 0 0) (xy 4 0) (xy 4 1.9) (xy 6 1.9) (xy 6 0) (xy 10 0) "
         "(xy 10 4) (xy 6 4) (xy 6 2.1) (xy 4 2.1) (xy 4 4) (xy 0 4))))\n");
     refill(b);
-    CHECK(zoneNamed(b, "z").filledPolygons.size() == 2);
+    CHECK(b.filledPolygons(zoneNamed(b, "z")).size() == 2);
     const BRep2d fill = fillOf(b, "z");
     CHECK(fill.windingAt({5, 2}) == 0);
     CHECK(fill.signedArea() > 32 - 8 * 0.25 * 0.25 * (1 - std::numbers::pi / 4));
@@ -481,10 +500,11 @@ TEST_CASE("zone filling: a footprint's zone is filled in its frame") {
     refill(b);
     const auto& footprint = kicad::get<kicad::board::FootprintInstanceItem>(b.items().at(0));
     const auto& zone = kicad::get<kicad::board::ZoneItem>(footprint.footprint.items.back());
-    REQUIRE(zone.filledPolygons.size() == 1);
-    const auto fill = zone.filledPolygons[0].shape.boundingBox();
+    const auto& polygons = b.filledPolygons(zone);
+    REQUIRE(polygons.size() == 1);
+    const auto fill = polygons[0].shape.boundingBox();
     const auto outline = zone.polygons.at(0).shape.boundingBox();
-    CHECK(near(zone.filledPolygons[0].shape.signedArea(), 8));
+    CHECK(near(polygons[0].shape.signedArea(), 8));
     CHECK((near(fill.min().x(), outline.min().x()) && near(fill.min().y(), outline.min().y())));
     CHECK((near(fill.max().x(), outline.max().x()) && near(fill.max().y(), outline.max().y())));
     const auto copper = b.copperShape(b.items().at(0), "F.Cu", environment);
@@ -631,7 +651,7 @@ TEST_CASE("zone filling: teardrops are not smoothed, nor their islands removed")
                    "(zone (net \"GND\") (layer \"F.Cu\") (name \"z\") (attr (teardrop (type padvia))) (min_thickness 0)"
                    " (fill yes (smoothing chamfer) (radius 1) (island_removal_mode 0)) (polygon (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10))))\n");
     refill(b);
-    const auto& fills = zoneNamed(b, "z").filledPolygons;
+    const auto& fills = b.filledPolygons(zoneNamed(b, "z"));
     REQUIRE(fills.size() == 2);
     CHECK((!fills[0].island && !fills[1].island));
     // The chamfer would have cut this corner.
@@ -640,10 +660,14 @@ TEST_CASE("zone filling: teardrops are not smoothed, nor their islands removed")
 
 TEST_CASE("zone filling: a refill marks a new fill as filled") {
     auto b = board(zone("GND", "z", 0, 0, 10, 10));
-    REQUIRE(!zoneNamed(b, "z").fill);
+    CHECK(!b.zoneFilled(zoneNamed(b, "z")));
     refill(b);
-    REQUIRE(zoneNamed(b, "z").fill);
-    CHECK(zoneNamed(b, "z").fill->filled);
+    CHECK(b.zoneFilled(zoneNamed(b, "z")));
+    // The zone itself is as it was, but is written as filled.
+    CHECK(!zoneNamed(b, "z").fill);
+    const auto text = b.serialize();
+    REQUIRE_OK(text);
+    CHECK(test::flat(*text).find("(fill yes)") != std::string::npos);
 }
 
 namespace {
@@ -661,7 +685,7 @@ TEST_CASE("zone filling: a hatched zone's holes lie on a grid from the origin, i
     // Holes at [2i, 2i + 1]: the border, a bar wide, leaves the 4 × 4 inside.
     auto b = board(hatchedZone());
     refill(b);
-    CHECK(zoneNamed(b, "z").fill->filled);
+    CHECK(b.zoneFilled(zoneNamed(b, "z")));
     const BRep2d fill = fillOf(b, "z");
     CHECK(near(fill.signedArea(), 100 - 16));
     CHECK(fill.windingAt({2.5, 2.5}) == 0);
@@ -930,8 +954,8 @@ TEST_CASE("zone filling: islands are found among every zone's final fill") {
                    zone("GND", "high", 0, 0, 10, 10, "(priority 1) (min_thickness 0)") +
                    zone("GND", "low", 10, 0, 20, 10, "(min_thickness 0) (fill yes (island_removal_mode 0))"));
     refill(b);
-    REQUIRE(zoneNamed(b, "low").filledPolygons.size() == 1);
-    CHECK(!zoneNamed(b, "low").filledPolygons[0].island);
+    REQUIRE(b.filledPolygons(zoneNamed(b, "low")).size() == 1);
+    CHECK(!b.filledPolygons(zoneNamed(b, "low"))[0].island);
     CHECK(fillOf(b, "low").boundingBox().max().x() < 15);
 }
 
@@ -951,10 +975,10 @@ TEST_CASE("zone filling: copper of the net touching a fill at a point connects i
     const std::string zoneText = zone("GND", "z", 0, 0, 20, 10, "(min_thickness 0) (fill yes (island_removal_mode 0))");
     auto touching = board(common + "(via (at 20.4 5) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))\n" + zoneText);
     refill(touching);
-    CHECK(zoneNamed(touching, "z").filledPolygons.size() == 2);
+    CHECK(touching.filledPolygons(zoneNamed(touching, "z")).size() == 2);
     auto apart = board(common + "(via (at 20.401 5) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))\n" + zoneText);
     refill(apart);
-    CHECK(zoneNamed(apart, "z").filledPolygons.size() == 1);
+    CHECK(apart.filledPolygons(zoneNamed(apart, "z")).size() == 1);
 }
 
 TEST_CASE("zone filling: a negative clearance suppresses a knockout") {
@@ -1022,7 +1046,7 @@ TEST_CASE("zone filling: thieving dots lie on a grid from the origin, only where
     // outline not fitting, so 4 × 4 inside.
     auto b = thievingBoard("(type dots) (size 1) (gap 1) (width 0.2) (stagger no) (orientation 0)");
     refill(b);
-    CHECK(zoneNamed(b, "z").fill->filled);
+    CHECK(b.zoneFilled(zoneNamed(b, "z")));
     const BRep2d fill = fillOf(b, "z");
     CHECK(near(fill.signedArea(), 16 * std::numbers::pi / 4, 0.01));
     CHECK(fill.windingAt({2, 2}) != 0);
@@ -1109,7 +1133,7 @@ TEST_CASE("zone filling: a thieving zone on several layers is refused, or kept o
     kicad::Board b = std::move(lenient->value);
     CHECK(zoneNamed(b, "z").layers == kicad::StringList{"F.Cu"});
     refill(b);
-    const auto& fills = zoneNamed(b, "z").filledPolygons;
+    const auto& fills = b.filledPolygons(zoneNamed(b, "z"));
     REQUIRE(!fills.empty());
     CHECK(std::ranges::all_of(fills, [](const auto& polygon) { return polygon.layer == "F.Cu"; }));
 }
@@ -1129,7 +1153,7 @@ TEST_CASE("zone filling: thieving zones share the unconnected net, so clear each
     CHECK(hatch.windingAt({2, 2}) == 0);
     CHECK(hatch.windingAt({2.7, 2}) != 0);
     // Islands are not marked, nor removed.
-    const auto& stamps = zoneNamed(b, "dots").filledPolygons;
+    const auto& stamps = b.filledPolygons(zoneNamed(b, "dots"));
     CHECK(stamps.size() == 16);
     CHECK(std::ranges::none_of(stamps, [](const auto& polygon) { return polygon.island; }));
 }

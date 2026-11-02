@@ -50,6 +50,12 @@ namespace kicad::detail::pcb {
 
     namespace {
 
+        /// The fill `fills` holds for the item at `index`; null when it has none.
+        const board::StoredZoneFill* storedFill(const std::vector<board::StoredZoneFill>& fills, std::size_t index) {
+            const auto found = std::ranges::find(fills, index, &board::StoredZoneFill::item);
+            return found == fills.end() ? nullptr : &*found;
+        }
+
         /// Board forms on top of the shared list builders.
         class Encoder : public sx::Encoder {
         public:
@@ -386,9 +392,9 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
-            List zoneFill(const board::ZoneFill& z) {
+            List zoneFill(const board::ZoneFill& z, bool filled) {
                 List f("fill");
-                if (z.filled) {
+                if (filled) {
                     f.symbol("yes");
                 }
                 if (z.mode != board::ZoneFillMode::Polygon) {
@@ -440,7 +446,8 @@ namespace kicad::detail::pcb {
                 return f;
             }
 
-            List zone(const board::ZoneItem& z) {
+            /// `stored`: the zone's fill, if it has one.
+            List zone(const board::ZoneItem& z, const board::StoredZoneFill* stored) {
                 List l("zone");
                 if (const auto zoneNet = z.effectiveNet()) {
                     l.add(net(*zoneNet));
@@ -508,8 +515,8 @@ namespace kicad::detail::pcb {
                 if (z.placement) {
                     l.add(zonePlacement(*z.placement));
                 }
-                if (z.fill) {
-                    l.add(zoneFill(*z.fill));
+                if (z.fill || (stored && stored->filled)) {
+                    l.add(zoneFill(z.fill.value_or(board::ZoneFill{}), stored && stored->filled));
                 }
                 layerProperties(l, z.layerProperties, "a zone");
                 for (const auto& polygon : z.polygons) {
@@ -518,7 +525,8 @@ namespace kicad::detail::pcb {
                     extra(pl, polygon.extra);
                     l.add(std::move(pl));
                 }
-                for (const auto& polygon : z.filledPolygons) {
+                static const std::vector<board::FilledPolygon> none;
+                for (const auto& polygon : stored ? stored->polygons : none) {
                     std::vector<geo::BRep2d::Loop> loops = fillLoops(polygon.shape);
                     if (loops.empty()) {
                         loops.emplace_back();
@@ -728,13 +736,15 @@ namespace kicad::detail::pcb {
                         for (auto& polygon : zone->polygons) {
                             toBoard(polygon.shape);
                         }
-                        for (auto& polygon : zone->filledPolygons) {
-                            toBoard(polygon.shape);
-                        }
                     } else if (auto* point = kicad::getIf<board::ReferencePointItem>(&item)) {
                         point->setPosition(geo::RigidTransform{boardPoint(point->position().position), point->position().angle});
                     } else if (kicad::holdsAlternative<board::TextBoxItem>(item) && !keptFrame) {
                         fail(ErrorCode::ConversionRefused, what + " contains (fp_text_box ...), whose frame under (at ...) placement is not specified");
+                    }
+                }
+                for (auto& stored : instance.footprint.zoneFills) {
+                    for (auto& polygon : stored.polygons) {
+                        toBoard(polygon.shape);
                     }
                 }
                 return instance;
@@ -826,7 +836,8 @@ namespace kicad::detail::pcb {
                     l.add(std::move(units));
                 }
                 custom(l, f.customProperties);
-                for (const auto& item : f.items) {
+                for (std::size_t index = 0; index < f.items.size(); ++index) {
+                    const auto& item = f.items[index];
                     kicad::visit(
                         [&](const auto& v) {
                             using T = std::decay_t<decltype(v)>;
@@ -850,7 +861,7 @@ namespace kicad::detail::pcb {
                             } else if constexpr (std::is_same_v<T, board::PadItem>) {
                                 l.add(pad(v));
                             } else if constexpr (std::is_same_v<T, board::ZoneItem>) {
-                                l.add(zone(v));
+                                l.add(zone(v, storedFill(f.zoneFills, index)));
                             } else if constexpr (std::is_same_v<T, GroupItem>) {
                                 l.add(group(v));
                             } else if constexpr (std::is_same_v<T, board::Model3D>) {
@@ -1630,7 +1641,10 @@ namespace kicad::detail::pcb {
             l.string(code == 0 ? std::string() : nets[code - 1].name);
             root.add(std::move(l));
         }
-        for (const auto& item : board.items()) {
+        // The items, with the fills that are written in them.
+        const board::Content content = board.contentWithFills();
+        for (std::size_t index = 0; index < content.items.size(); ++index) {
+            const auto& item = content.items[index];
             kicad::visit(
                 [&](const auto& v) {
                     using T = std::decay_t<decltype(v)>;
@@ -1645,7 +1659,7 @@ namespace kicad::detail::pcb {
                     } else if constexpr (std::is_same_v<T, board::ViaItem>) {
                         root.add(e.via(v));
                     } else if constexpr (std::is_same_v<T, board::ZoneItem>) {
-                        root.add(e.zone(v));
+                        root.add(e.zone(v, storedFill(content.zoneFills, index)));
                     } else if constexpr (std::is_same_v<T, GroupItem>) {
                         root.add(Encoder::group(v));
                     } else if constexpr (std::is_same_v<T, board::ReferencePointItem>) {

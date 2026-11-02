@@ -1,0 +1,151 @@
+// Internal: the jobs of a Board, and what they make.  Another job is added by
+// an enumerator in board::JobKind, a result struct, and a JobTraits here.
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <tuple>
+#include <vector>
+
+#include "Detail/BoardText.hpp"
+#include "Detail/Jobs.hpp"
+#include "KiCad/Board.hpp"
+#include "KiCad/Board/Jobs.hpp"
+#include "KiCad/Board/SpatialIndex.hpp"
+#include "KiCad/Board/ZoneFills.hpp"
+#include "KiCad/Clearances.hpp"
+#include "KiCad/CustomRules.hpp"
+#include "KiCad/Environment.hpp"
+#include "KiCad/Project.hpp"
+
+namespace kicad::detail {
+
+    /// What Board's internal jobs read of it that Board does not make public.
+    struct FilledZones;
+
+    struct BoardAccess {
+        /// A copy of `board` to read on other threads: see Board's constructor.
+        [[nodiscard]] static std::shared_ptr<const Board> copyForJob(const Board& board);
+        [[nodiscard]] static std::uint64_t revision(const Board& board) noexcept { return board.revision(); }
+        /// The revision at which each item last changed, by position.
+        [[nodiscard]] static const std::vector<std::uint64_t>& itemChanges(const Board& board) { return board.changesIn(&board::Content::items); }
+        /// Whether `board` is a job's copy, drawing text as given.
+        [[nodiscard]] static bool isCopyForJob(const Board& board) noexcept { return board._forJob; }
+        /// Whether the board's layer table has changed since `revision`.
+        [[nodiscard]] static bool layersChangedSince(const Board& board, std::uint64_t revision) { return board.listChangedAt(&board::Content::layers) > revision; }
+        /// Whether anything but the comments has changed since `revision`.
+        [[nodiscard]] static bool contentChangedSince(const Board& board, std::uint64_t revision);
+        /// The zones' latest fills, to keep while reading them on another thread.
+        [[nodiscard]] static std::shared_ptr<const board::ZoneFills> latestFills(const Board& board);
+        /// The ZoneFill job's last result, if it is the latest fill.
+        [[nodiscard]] static std::shared_ptr<const FilledZones> lastFill(const Board& board);
+    };
+
+    /// What jobs make their results under, kept alive by what they make.
+    struct JobInputs {
+        Environment environment;
+        std::shared_ptr<const Project> project;
+        std::shared_ptr<const CustomRules> rules;
+    };
+
+    /// What every job reads: a board as it stood, and the inputs at the time.
+    struct BoardSnapshot {
+        std::shared_ptr<const Board> board;
+        std::shared_ptr<const JobInputs> inputs;
+    };
+
+    /// The clearances of a snapshot's board, with what they point into.
+    struct BoardClearances {
+        std::shared_ptr<const BoardSnapshot> snapshot;
+        ClearanceResolver resolver;
+    };
+
+    struct FillState;
+
+    /// The zones' fills, as the ZoneFill job or anything else last left them.
+    struct FilledZones {
+        board::ZoneFills fills;
+        /// What the job needs to refill only part of the board next time; null
+        /// for fills no run of the job made.
+        std::shared_ptr<const FillState> state;
+        /// The zones and layers the run actually filled, by top-level item, child
+        /// and layer: the rest stand from an earlier run.
+        std::set<std::tuple<ItemId, std::optional<std::size_t>, std::string>> filled;
+    };
+
+    template <>
+    struct JobTraits<board::JobKind::Snapshot> {
+        using Output = BoardSnapshot;
+        static constexpr std::array<board::JobKind, 0> needs{};
+        /// Reading the board, it is made on the board's own thread.
+        static constexpr bool fromOwner = true;
+    };
+
+    template <>
+    struct JobTraits<board::JobKind::TextSubstitution> {
+        using Output = ShownText;
+        static constexpr std::array needs{board::JobKind::Snapshot};
+        static Result<Output> run(const JobRun<Output>& job, const BoardSnapshot& snapshot);
+    };
+
+    template <>
+    struct JobTraits<board::JobKind::SpatialIndex> {
+        using Output = board::SpatialIndex;
+        static constexpr std::array needs{board::JobKind::Snapshot, board::JobKind::TextSubstitution};
+        static Result<Output> run(const JobRun<Output>& job, const BoardSnapshot& snapshot, const ShownText& shown);
+    };
+
+    template <>
+    struct JobTraits<board::JobKind::Clearances> {
+        using Output = BoardClearances;
+        static constexpr std::array needs{board::JobKind::Snapshot};
+        static Result<Output> run(const JobRun<Output>& job, const BoardSnapshot& snapshot);
+    };
+
+    template <>
+    struct JobTraits<board::JobKind::ZoneFill> {
+        using Output = FilledZones;
+        static constexpr std::array needs{board::JobKind::Snapshot, board::JobKind::TextSubstitution, board::JobKind::SpatialIndex, board::JobKind::Clearances};
+        static Result<Output> run(const JobRun<Output>& job, const BoardSnapshot& snapshot, const ShownText& shown, const board::SpatialIndex& index,
+                                  const BoardClearances& clearances);
+    };
+
+    /// A Board's jobs, their results, and what they are made under.
+    class BoardJobs {
+    public:
+        BoardJobs();
+
+        /// Takes `other`'s results and inputs, but none of its running jobs.
+        void copyFrom(const BoardJobs& other);
+
+        /// Moves finished results into their slots, makes a snapshot if one is
+        /// needed, and starts what is asked for and can start.
+        void pump(const Board& board);
+
+        /// What results for `board` as it now stands are tagged with.
+        [[nodiscard]] JobTag tagOf(const Board& board) const noexcept { return {BoardAccess::revision(board), _generation}; }
+
+        /// See Board::setStandardInputs().
+        void setInputs(const Environment& environment, const CustomRules* rules);
+
+        /// The zones' latest fills; empty when there are none.
+        [[nodiscard]] std::shared_ptr<const board::ZoneFills> latestFills() const;
+
+        /// Replaces the latest fills, which are not then authoritative.
+        void setFills(board::ZoneFills fills);
+
+        JobEngine<board::JobKind> engine;
+        /// The fills last read or saved.
+        std::shared_ptr<const board::ZoneFills> savedFills;
+
+    private:
+        std::shared_ptr<const JobInputs> _inputs;
+        /// Advanced whenever the inputs change.
+        std::uint64_t _generation = 0;
+    };
+
+}  // namespace kicad::detail
