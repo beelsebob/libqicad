@@ -105,6 +105,7 @@ add_library(kicad_rw
     src/BoardDesignRules.cpp
     src/BoardEdgeRules.cpp
     src/BoardHoleRules.cpp
+    src/BoardItemRules.cpp
     src/BoardPadRules.cpp
     src/BoardPhysicalRules.cpp
     src/BoardDrawing.cpp
@@ -309,7 +310,7 @@ if(KICAD_RW_BUILD_TESTS)
         string(ASCII 27 esc)
         add_test(NAME kicad_rw_tool_drc COMMAND kicad_rw_tool drc ${drc_fixture})
         set_tests_properties(kicad_rw_tool_drc PROPERTIES
-                             PASS_REGULAR_EXPRESSION "11 error\\(s\\), 2 warning\\(s\\), 0 ignored, 1 excluded. 24 of [0-9]+ checks run. measured the zone fills"
+                             PASS_REGULAR_EXPRESSION "11 error\\(s\\), 2 warning\\(s\\), 0 ignored, 1 excluded. 33 of [0-9]+ checks run. measured the zone fills"
                              FAIL_REGULAR_EXPRESSION "${esc}")
         add_test(NAME kicad_rw_tool_drc_groups COMMAND kicad_rw_tool drc ${drc_fixture})
         set_tests_properties(kicad_rw_tool_drc_groups PROPERTIES PASS_REGULAR_EXPRESSION
@@ -332,7 +333,7 @@ if(KICAD_RW_BUILD_TESTS)
         set(drc_holes_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_holes.kicad_pcb)
         add_test(NAME kicad_rw_tool_drc_holes COMMAND kicad_rw_tool drc ${drc_holes_fixture})
         set_tests_properties(kicad_rw_tool_drc_holes PROPERTIES PASS_REGULAR_EXPRESSION
-                             "6 error\\(s\\), 6 warning\\(s\\), 0 ignored, 0 excluded. 24 of [0-9]+ checks run")
+                             "6 error\\(s\\), 11 warning\\(s\\), 0 ignored, 0 excluded. 33 of [0-9]+ checks run")
         add_test(NAME kicad_rw_tool_drc_hole_clearance COMMAND kicad_rw_tool drc ${drc_holes_fixture})
         set_tests_properties(kicad_rw_tool_drc_hole_clearance PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Hole clearance violation in GND and VCC:\n    \\( 0\\.00,  0\\.15\\) GND via hole and VCC track on In1\\.Cu\n +\\(clearance: 0\\.1mm, required: 0\\.25mm\\)\n +Required by the default\n")
@@ -342,7 +343,7 @@ if(KICAD_RW_BUILD_TESTS)
         set(drc_edges_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_edges.kicad_pcb)
         add_test(NAME kicad_rw_tool_drc_edges COMMAND kicad_rw_tool drc ${drc_edges_fixture})
         set_tests_properties(kicad_rw_tool_drc_edges PROPERTIES PASS_REGULAR_EXPRESSION
-                             "3 error\\(s\\), 1 warning\\(s\\), 0 ignored, 0 excluded. 24 of [0-9]+ checks run")
+                             "3 error\\(s\\), 1 warning\\(s\\), 0 ignored, 0 excluded. 33 of [0-9]+ checks run")
         add_test(NAME kicad_rw_tool_drc_edge_clearance COMMAND kicad_rw_tool drc ${drc_edges_fixture})
         set_tests_properties(kicad_rw_tool_drc_edge_clearance PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Board edge clearance violation in GND:\n    \\( 5\\.00,  0\\.00\\) board edge and GND track on F\\.Cu\n +\\(clearance: 0\\.3mm, required: 0\\.5mm\\)\n +Required by the default\n")
@@ -355,6 +356,25 @@ if(KICAD_RW_BUILD_TESTS)
         add_test(NAME kicad_rw_tool_drc_text_on_edge COMMAND kicad_rw_tool drc ${drc_edges_fixture})
         set_tests_properties(kicad_rw_tool_drc_text_on_edge PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Text on the board edge layer:\n    \\(20\\.00, 30\\.00\\) text on Edge\\.Cuts\n")
+        set(drc_items_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_items.kicad_pcb)
+        add_test(NAME kicad_rw_tool_drc_items COMMAND kicad_rw_tool drc ${drc_items_fixture})
+        set_tests_properties(kicad_rw_tool_drc_items PROPERTIES PASS_REGULAR_EXPRESSION
+                             "6 error\\(s\\), 5 warning\\(s\\), 0 ignored, 0 excluded. 33 of [0-9]+ checks run")
+        add_test(NAME kicad_rw_tool_drc_track_angle COMMAND kicad_rw_tool drc ${drc_items_fixture})
+        set_tests_properties(kicad_rw_tool_drc_track_angle PROPERTIES PASS_REGULAR_EXPRESSION
+                             "error: Track angle out of range in GND:\n    \\(25\\.00,  5\\.00\\) GND track and GND track on F\\.Cu\n +\\(measured: 90°, required: 135°\\)\n +Required by rule \"gentle\"\n")
+        add_test(NAME kicad_rw_tool_drc_keepout COMMAND kicad_rw_tool drc ${drc_items_fixture})
+        set_tests_properties(kicad_rw_tool_drc_keepout PROPERTIES PASS_REGULAR_EXPRESSION
+                             "error: Item not allowed in GND:\n    \\(19\\.70, 20\\.00\\) zone no copper and GND via on F\\.Cu\n +\\(via not allowed\\)\n")
+        add_test(NAME kicad_rw_tool_drc_assertion COMMAND kicad_rw_tool drc ${drc_items_fixture})
+        set_tests_properties(kicad_rw_tool_drc_assertion PROPERTIES PASS_REGULAR_EXPRESSION
+                             "error: Assertion failed:\n    \\(10\\.00, 34\\.00\\) footprint J1 on F\\.Cu\n +\\(A\\.Reference == 'U1'\\)\n")
+        add_test(NAME kicad_rw_tool_drc_dangling COMMAND kicad_rw_tool drc ${drc_items_fixture})
+        set_tests_properties(kicad_rw_tool_drc_dangling PROPERTIES PASS_REGULAR_EXPRESSION
+                             "warning: Dangling via in VCC:\n    \\(10\\.00, 20\\.00\\) VCC via\n")
+        add_test(NAME kicad_rw_tool_drc_connection COMMAND kicad_rw_tool drc ${drc_items_fixture})
+        set_tests_properties(kicad_rw_tool_drc_connection PROPERTIES PASS_REGULAR_EXPRESSION
+                             "warning: Connection too narrow in VCC:\n    \\( 8\\.00, 33\\.90\\) VCC zone on F\\.Cu\n +\\(measured: 0\\.2mm, required: 0\\.3mm\\)\n")
         add_test(NAME kicad_rw_tool_drc_no_outline COMMAND kicad_rw_tool drc ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/legacy.kicad_pcb)
         set_tests_properties(kicad_rw_tool_drc_no_outline PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Invalid board outline:\n    \\(5\\.94, 10\\.44\\) the board on Edge\\.Cuts\n")

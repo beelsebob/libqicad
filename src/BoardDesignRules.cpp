@@ -74,18 +74,6 @@ namespace kicad {
         /// How many candidate pairs are compared at once by one thread.
         constexpr std::size_t pairsInBatch = 256;
 
-        bool ruleArea(const board::ZoneItem& zone) {
-            return zone.keepout.has_value() || (zone.placement && zone.placement->enabled);
-        }
-
-        /// The frame a zone's fill is placed on the board by.
-        Matrix3x3d zoneFrame(const Board& board, const board::ItemReference& reference, const board::ZoneItem& zone) {
-            if (!reference.child) {
-                return zone.position().matrix();
-            }
-            return detail::footprintFrame(kicad::get<board::FootprintInstanceItem>(board.items()[reference.item])) * zone.position().matrix();
-        }
-
         /// Whether one of a zone's stored polygons is on `layer`.
         bool fillOnLayer(const board::FilledPolygon& fill, const board::ZoneItem& zone, const std::string& layer) {
             return fill.layer.empty() ? zone.layers.size() == 1 && zone.layers.front() == layer : fill.layer == layer;
@@ -177,9 +165,17 @@ namespace kicad {
             return BRep2d{{std::move(loop)}}.transformed(frame).stroked(std::max(*width, nanometre));
         }
 
-        /// `item`'s shape as far as anything within `box` can tell: without the loops
-        /// that do not reach the box, as they wind round nothing in it.  So what a
-        /// large fill shares with something small does not take all the fill's holes.
+    }  // namespace
+
+    namespace detail {
+
+        Matrix3x3d zoneFrame(const Board& board, const board::ItemReference& reference, const board::ZoneItem& zone) {
+            if (!reference.child) {
+                return zone.position().matrix();
+            }
+            return detail::footprintFrame(kicad::get<board::FootprintInstanceItem>(board.items()[reference.item])) * zone.position().matrix();
+        }
+
         BRep2d shapeWithin(const LayerItem& item, const geo::Box2d& box) {
             if (item.loopBoxes.empty()) {
                 return item.shape;
@@ -192,10 +188,6 @@ namespace kicad {
             }
             return out;
         }
-
-    }  // namespace
-
-    namespace detail {
 
         CopperKind copperKind(const Board& board, const board::ItemReference& reference) {
             const auto of = [](const auto& value) {
@@ -281,7 +273,7 @@ namespace kicad {
             std::vector<FilledZone> out;
             const Board& board = inputs.board;
             for (auto zone = board.zones(); zone != ZoneIterator(); ++zone) {
-                if (ruleArea(*zone)) {
+                if (detail::ruleArea(*zone)) {
                     continue;
                 }
                 const board::ItemReference reference{zone.itemIndex(), zone.childIndex()};
@@ -980,7 +972,7 @@ namespace kicad {
         const bool comparesCopper = runs(Check::Clearance) || runs(Check::ShortingItems) || runs(Check::TracksCrossing);
         for (const auto& [check, severity] : inputs.rules.checks) {
             if (check != Check::Clearance && check != Check::ShortingItems && check != Check::TracksCrossing && !HoleChecks::covers(check) && !EdgeChecks::covers(check) &&
-                !PhysicalChecks::covers(check)) {
+                !PhysicalChecks::covers(check) && !ItemChecks::covers(check)) {
                 report.skipped.insert({check, drc::Unavailability::NotImplemented});
             }
         }
@@ -1003,7 +995,8 @@ namespace kicad {
         const HoleChecks holes(inputs, stack);
         const EdgeChecks edges(inputs, stack);
         const PhysicalChecks physical(inputs, stack);
-        std::size_t total = holes.total() + edges.total() + physical.total();
+        const ItemChecks single(inputs, stack);
+        std::size_t total = holes.total() + edges.total() + physical.total() + single.total();
         for (const auto& layer : layers) {
             total += layer.pairs.size();
         }
@@ -1019,7 +1012,7 @@ namespace kicad {
         for (std::size_t l = 0; l < layers.size(); ++l) {
             const auto& [layer, pairs] = layers[l];
             std::vector<std::size_t> items = holes.itemsOn(l);
-            for (const std::vector<std::size_t>& others : {edges.itemsOn(l), physical.itemsOn(l)}) {
+            for (const std::vector<std::size_t>& others : {edges.itemsOn(l), physical.itemsOn(l), single.itemsOn(l)}) {
                 items.insert(items.end(), others.begin(), others.end());
             }
             items.reserve(items.size() + pairs.size() * 2);
@@ -1039,11 +1032,11 @@ namespace kicad {
             const CopperCheck check(inputs, layer, copper);
             const auto compare = [&](std::size_t k, std::vector<drc::Violation>& found) { check.compare(pairs[k], found); };
             if (!inBatches(inputs, report, pairs.size(), compare, advanced) || !holes.compareOn(l, copper, report, advanced) ||
-                !edges.compareOn(l, copper, report, advanced) || !physical.compareOn(l, copper, report, advanced)) {
+                !edges.compareOn(l, copper, report, advanced) || !physical.compareOn(l, copper, report, advanced) || !single.compareOn(l, copper, report, advanced)) {
                 return std::unexpected(stoppedError());
             }
         }
-        if (!holes.checkRest(report, advanced) || !edges.checkRest(report, advanced) || !physical.checkRest(report, advanced)) {
+        if (!holes.checkRest(report, advanced) || !edges.checkRest(report, advanced) || !physical.checkRest(report, advanced) || !single.checkRest(report, advanced)) {
             return std::unexpected(stoppedError());
         }
         return report;

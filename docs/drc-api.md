@@ -1,6 +1,6 @@
-# Design rules checking — API (revision 4)
+# Design rules checking — API (revision 5)
 
-The public surface for `docs/drc-plan.md` steps 1–6, against
+The public surface for `docs/drc-plan.md` steps 1–7, against
 `docs/Design Rule Checking.md`. It is implemented, in `KiCad/DesignRules.hpp` and
 `KiCad/Board.hpp`, but for the public `ConstraintResolver` (plan step 2). Of the
 checks, `clearance`, `shorting_items`, `tracks_crossing`, `hole_clearance`,
@@ -8,8 +8,26 @@ checks, `clearance`, `shorting_items`, `tracks_crossing`, `hole_clearance`,
 `microvia_drill_out_of_range`, `hole_aspect_ratio`, `annular_width`, `via_diameter`,
 `microvia_stack_depth`, `microvia_stack_not_filled`, `malformed_microvia_stack_span`,
 `microvia_crosses_core`, `through_hole_pad_without_hole`, `padstack`, `padstack_invalid`,
-`copper_edge_clearance`, `copper_outside_board`, `invalid_outline`, `text_on_edge_cuts` and
-`physical_clearance` run; the others are listed in `Report::skipped` as `NotImplemented`.
+`copper_edge_clearance`, `copper_outside_board`, `invalid_outline`, `text_on_edge_cuts`,
+`physical_clearance`, `track_width`, `track_segment_length`, `track_angle`, `text_height`,
+`text_thickness`, `items_not_allowed`, `assertion_failure`, `via_dangling` and `connection_width`
+run; the others are listed in `Report::skipped` as `NotImplemented`.
+
+## Changes from revision 4, adding checks of one item at a time
+
+- **`Detail` is used**: `DisallowedKind` says which kind a rule or keepout does not allow, and
+  `FailedAssertion` holds the expression. **`ViolationOrder`** takes in the expression, so that two
+  rules' assertions failing on one item stay apart, and **`describe()`** and the tool say both.
+- **`measurementText()` gives `°`** for an angle.
+- **`groupViolations()`** gives no nets for text sizes, and none for a `disallow` or assertion on an item
+  with no net. It leaves a keepout out of a group's nets, as it does the board's edge.
+- **`ClearanceResolver`** gains `hasRule()`, `disallowing()`, `ruleSelecting()`, `brokenAssertions()`,
+  `assertionsUntestable()` and `ruleMinimums()`. Its `ruleBounds()` takes a footprint as an item alone.
+- **`Report::skipped`** says `NeedsGeneratedData` for `assertion_failure` if no assertion can be tested.
+- **A `connection_width` violation** has every item found around the neck, and two locations, the span across
+  it, as no one point is. **A text thickness violation** for an outline face has no measurement.
+- **A keepout's `items_not_allowed`** has the item and the keepout in `items`, for a person to read, and the item
+  alone in its marker. So **`markerCompatibility()`** says `StableItems` of the check, as the point is not.
 
 ## Changes from revision 3, adding holes
 

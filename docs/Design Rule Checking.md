@@ -264,8 +264,10 @@ so a negative custom clearance remains meaningful.
 | hole_aspect_ratio | custom rule | no requirement when absent |
 | diff_pair_gap, diff_pair_uncoupled | custom rule; net-class differential-pair value | no requirement when absent |
 | length, skew, via_count, net_chain_length, stub_length, return_path | custom rule; matching chain/tuning profile | no requirement when absent |
-| thermal_relief_gap, thermal_spoke_width, connection_width | pad/local override; custom rule; footprint inheritance; zone setting | no separate project floor |
-| courtyard_clearance, silk_clearance, solder_mask_expansion, solder_mask_sliver, text_height, text_thickness, track_angle, track_segment_length, microvia_stack_depth | custom rule | no requirement when absent |
+| thermal_relief_gap, thermal_spoke_width | pad/local override; custom rule; footprint inheritance; zone setting | no separate project floor |
+| connection_width | custom rule | `rules.min_connection`, then no positive floor |
+| text_height, text_thickness | custom rule | `rules.min_text_height` / `rules.min_text_thickness` on F.SilkS and B.SilkS only |
+| courtyard_clearance, silk_clearance, solder_mask_expansion, solder_mask_sliver, track_angle, track_segment_length, microvia_stack_depth | custom rule | no requirement when absent |
 
 The net-class `track_width`, `via_diameter`, `via_drill`,
 `microvia_diameter`, and `microvia_drill` values are **preferred (`opt`) routing
@@ -284,6 +286,114 @@ uses normal empty-net-name lookup; a pattern matching the empty name applies
 before Default. Padstack geometry checks use each stored effective padstack
 record and its own land, drill, offset, and layer applicability; they do not
 follow connectivity-driven land removal.
+
+### Unary geometry, text, and connection-width checks
+
+`track_width` and `track_segment_length` test straight tracks and routed arcs,
+using the stored width and centre-line length respectively. They evaluate the
+rule on the item's own layer with the item as `A` and no `B`. Exact equality
+with a bound passes; where both bounds fail, the minimum result is reported.
+The marker contains the track alone. A straight track is marked at the midpoint
+of its endpoints; an arc is marked at its start point.
+
+`track_angle` is narrower in scope: it considers **two straight tracks** from
+the board connectivity graph, not routed arcs. Their centreline segments must
+intersect exactly; there is no separate one-nanometre endpoint tolerance. The
+native angle is formed from each stored segment direction, reversed when the
+intersection is its stored end. If an intersection lies in the interior of
+either segment and the raw angle is above 90 degrees, KiCad subtracts 90
+degrees from that raw angle. This is not the ordinary supplementary-angle
+calculation. A continuous end-to-end straight run is 180 degrees, a right turn
+is 90 degrees, and a
+reversal is 0 degrees. A meeting for which KiCad's layer pad lookup finds a
+pad is skipped; vias do not cause that skip. The lookup searches footprint pads
+on the tested copper layer at the intersection, without a net filter; its
+first-hit selection and detailed edge/hole behavior are not a file-format
+contract. It does not model connectivity-driven land removal. The provider
+scans each graph connection and does not deduplicate or sort the pair, so its
+item order and
+duplicate/tie behavior are not board-file-defined; its marker is at the
+segment intersection.
+
+`text_height` and `text_thickness` apply to fields, ordinary text, text boxes,
+table cells, and dimensions. They skip any item whose effective text is hidden;
+they do not separately exclude an empty or whitespace-only shown string. Height
+is the stored text-height component. For a stroke font, thickness is the text
+engine's effective pen width, including its defaulting and clamping behavior;
+it is not merely the literal `thickness` member. Outline-font text has no
+single pen width: a positive minimum is checked by whether offsetting the
+rendered glyph outlines by half that minimum collapses a stroke, changes a
+hole, or changes glyph area materially. The outline is first deflated and then
+re-inflated by half the required minimum. A changed outer/hole count fails;
+otherwise an area loss greater than ten percent is material. There is no
+single measured-thickness value for this result, and a maximum thickness does
+not test outline-font glyphs. An unavailable requested outline face leaves the
+text untested and is a contextual font-resolution warning. The tests use stored
+text dimensions, not a further footprint-scale adjustment at check time. The
+item alone is the marker, at its stored position and layer. The project silk
+minima are implicit rules on F.SilkS and B.SilkS; an explicit matching rule
+replaces them.
+
+`connection_width` is a per-net, per-copper-layer **copper neck** check. It
+unions the final cached fills of every non-rule-area zone with flashed pads,
+flashed vias, tracks, and routed arcs of that net on that layer, then examines
+narrow regions of the resulting copper polygon. It is not restricted to
+pad-to-zone joins,
+and it may find a neck remote from a pad. The marker holds every copper item
+contributing at the neck, with a two-point span across it; contributor order,
+selection, and multiple-neck ordering are internal collector behavior and are
+not stable marker order. To avoid false findings from approximated zone fills,
+KiCad tests at the requested minimum reduced by twice the sum of the board DRC
+epsilon, the board geometric maximum error, and the application extra-clearance
+allowance. The reported actual span remains the polygonal span it measured.
+`rules.min_connection` supplies the implicit minimum; a matching explicit rule
+replaces it. There is no pad, footprint, or zone connection-width override.
+
+A neck is not every narrow copper feature. KiCad's polygon collector starts at
+concave boundary vertices and seeks a non-adjacent, nearby concave vertex. The
+candidate must leave substantial boundary travel in both directions: each route
+round the processed boundary must extend farther than the tested width in both
+board axes. Consequently an isolated narrow track, a small pad, or a free thin
+finger is not necessarily a connection-width result.
+
+Before the vertex test, KiCad fractures a polygon with holes into bridged
+outline chains. A candidate's two sides are the two boundary routes between its
+endpoints on that fractured chain, not necessarily two routes on the original
+outer contour. Therefore a thin web from a hole to an outer edge, between two
+holes, or between thermal-relief gaps can be a connection-width result when it
+satisfies the substantial-region test. The test includes net code zero as its
+own net and therefore does not omit netless copper. Lands contribute their
+copper land, not their drills; final zone-fill holes participate through this
+fractured representation.
+
+Curves are polygonized with KiCad's fixed high-definition tolerance of
+0.005 mm before this analysis. This is independent of `rules.max_error`; an
+exact-curve implementation must reproduce that tessellation, including its
+integer-grid vertices, for KiCad-compatible classification.
+
+The application extra-clearance allowance defaults to 0.0005 mm; it is an
+advanced application preference, not a board or project-file setting. Thus,
+with the normal 0.0005 mm DRC epsilon and 0.005 mm maximum geometric error,
+the collector reduces a requested minimum by 0.012 mm. KiCad runs the neck
+search separately for every distinct positive `connection_width` minimum in
+the resolved rule set, including the implicit `rules.min_connection` minimum.
+For that pass it hit-tests the span midpoint with *that pass's* minimum as
+radius, then uses the first two returned objects as `A` and `B` for rule
+evaluation. It does not first choose the largest possible rule minimum, probe
+the span endpoints, evaluate every contributor pair, or define an item-order
+tie break in board-file terms. A candidate is reported only by the pass whose
+resolved `A`/`B` rule has that exact minimum.
+
+The candidate test is based on concavity, local-inside tests at the endpoints,
+distance, and substantial boundary travel; it does not separately require that
+the midpoint or both ends lie in copper. This matters for bridged hole
+boundaries and slits. Each retained concave-vertex pair is reported
+independently. The native traversal follows the processed boundary order, not
+lexicographic coordinate order; for each eligible vertex it retains its nearest
+eligible partner. After accepting a pair it suppresses those two vertices and
+their immediate boundary neighbours. A rejected candidate suppresses nothing.
+There is no general midpoint-distance coalescing, “narrowest first”, or
+one-result-per-neck rule, and emitted-pair order is collector-dependent.
 
 ### Holes, lands, and stacks
 
@@ -633,9 +743,14 @@ does not establish a connection. A thermal spoke counts only when its final
 copper reaches final zone fill. Removed pad/via lands do not connect on that
 layer. unconnected_items concerns declared pad-pin connectivity; track_dangling
 concerns an unconnected track/arc end; via_dangling is a via connected on zero
-or one layer. isolated_copper is disconnected final fill. starved_thermal
-counts final landing spokes after clearance and width pruning against
-rules.min_resolved_spokes.
+or one layer. The connectivity graph is net-aware: only connections on the
+via's net count, with netless copper connecting a netless via. A free via with
+no net is expressly exempt; a free via with a defined net is dangling. It is
+evaluated for every via by the connectivity pass; an applicable `via_dangling`
+constraint controls its severity or can set it to ignore, rather than enabling
+the pass. The marker names the via at its position.
+isolated_copper is disconnected final fill. starved_thermal counts final
+landing spokes after clearance and width pruning against rules.min_resolved_spokes.
 
 ## Outline, edge, courtyard, silk, and mask
 
@@ -787,7 +902,8 @@ status.
 
 “Stored position” means the board item's own position accessor, in board
 coordinates; it is not a nearest point of its geometry. A circle's stored
-start is its centre. An arc, ellipse, or elliptical arc uses its centre; a
+start is its centre. A board-graphic arc, routed arc, ellipse, or elliptical
+arc uses its centre; a
 rounded rectangle uses its stored start corner; a curve uses its first stored
 point; and a polygon uses its first vertex. A zone uses its first outline corner; a dimension uses its start;
 a table uses its first cell's position; and a barcode uses its stored position.
@@ -903,12 +1019,27 @@ zone area otherwise add no route length. Differential pairs use recognized
 paired net names; coupled length is parallel same-layer route and uncoupled
 length is its remainder. Results are per net/pair, not per segment.
 
+Assertions are per-item expressions and can be evaluated from board data when
+the condition-expression vocabulary and every referenced function are
+available. The assertion traversal contains tracks, vias, routed arcs, board
+and footprint drawings, fields, pads, text-like items, tables and cells,
+barcodes, board and footprint zones (including rule areas), and footprints.
+It does not traverse groups, reference images, points, or generators. A missing
+property evaluates as undefined; an unconditional comparison that needs that
+property is false and therefore fails the assertion. Rules that are meaningful
+only for one item type must select that type in their condition. Failed matching
+assertions create separate one-item markers at that item's position. Visibility
+is not an assertion or disallow exemption: hidden footprint fields remain
+subjects of both checks. An unavailable generated-context function makes that
+assertion context-required rather than false. A clean-room implementation must
+report the skipped assertion and function, not silently convert it to a passing
+or failing predicate.
+
 Creepage, return path, net-chain trunk/stub topology, tuning profiles,
-schematic parity, library parity, via stitching, assertions, and unresolved
-variables need generated objects, expansion, or external schematic/library
-context. A file-only implementation must expose these as
-unsupported/context-required; it must not substitute Euclidean clearance or
-inferred data. Post-machining geometry uses the explicit stackup or the
+schematic parity, library parity, via stitching, and unresolved variables need
+generated objects, expansion, or external schematic/library context. A
+file-only implementation must expose these as unsupported/context-required; it
+must not substitute Euclidean clearance or inferred data. Post-machining geometry uses the explicit stackup or the
 documented effective default stackup; only a caller that has neither context
 should report the unknown inner-layer span as context-required.
 
@@ -919,6 +1050,46 @@ specified by the area; they are not electrical connections. Locked status,
 visibility, and hidden layers do not exempt real board geometry. DNP/excluded
 footprints remain board geometry unless an explicitly external export/parity
 operation filters them.
+
+An explicit `disallow` rule is evaluated once for an item's ordinary kind and,
+for a drilled pad or via, once again as `hole`. Its kinds map to tracks/routed
+arcs, the four via kinds, pads, holes, graphic shapes and barcodes, text-like
+items, non-rule-area zones, and footprints. A teardrop area is treated as a
+track. For any one applicable kind, the last matching constraint decides; a
+later constraint that names a different kind does not lift an earlier
+prohibition. The resulting marker names the item alone at its stored position.
+
+A rule-area keepout has no `hole` policy. Its `tracks`, `vias`, `pads`, zone
+fill, and footprint settings create only those corresponding implicit
+prohibitions. Thus a drilled via is checked once as its via kind and a drilled
+pad once as a pad; neither receives a second keepout result for its hole. This
+does not limit a separate explicit `disallow hole` rule.
+
+For an implicit rule-area keepout, copper-pour checking uses the stored filled
+zone copper; routing checking uses the effective track or routed-arc body. The
+routing collision is a zero-clearance body collision, so boundary contact can
+be a routing collision; only copper pours are deflated by the DRC epsilon to
+exclude boundary-only contact. Other item kinds use their normal effective
+shape for the evaluated layer. A flashed pad or via contributes its land; an
+unflashed plated pad or via contributes its drill for that layer. The separate
+`hole` evaluation of an explicit `disallow` rule still applies to every drilled
+pad or via. A
+footprint's effective body is its pads plus graphic shapes and barcodes on the
+tested layer; on a courtyard layer it is the first valid courtyard outline
+instead. A footprint is eligible only where its own layer set overlaps the
+keepout's layer set. A non-empty front or back courtyard additionally makes it
+eligible on the corresponding side's layer family. This is a layer-match gate,
+not a promise of one result for every matching layer. A footprint's own
+rule-area does not apply to the footprint object itself, but that exemption
+does not extend to its child pads or zones.
+
+Every native implicit-keepout result identifies the offending item alone. Its
+position is normally that item's stored position; where a keepout collision
+point is available, that point is used instead. Tracks and routed arcs are
+handled by the routing-keepout pass, which can emit repeated results for their
+separate crossings. Result count, layer selection, collision-point choice, and
+traversal order are provider behavior, not a UUID-sorted one-result-per-layer
+contract. A keepout UUID is not included in the marker.
 
 Each `drc_exclusions` entry is a JSON object with an optional human `comment`
 and a `marker` object. The marker object has exactly these identity-bearing
@@ -1063,7 +1234,7 @@ The stable roles and the compatibility status of current check families are:
 | courtyards_overlap | The two footprints in ascending footprint UUID order. | Stable item order; overlap point is not specified. |
 | pth_inside_courtyard, npth_inside_courtyard | Pad, then footprint owning the courtyard. | Fixed roles. |
 | starved_thermal | Zone, then pad. | Fixed roles. |
-| track_angle | Scanned track or routed arc, then connected track or arc. | Scan order is unstable. |
+| track_angle | Scanned straight track, then connected straight track. | Scan order is unstable. |
 | track_on_post_machined_layer | Track or routed arc, then post-machined pad or via. | Fixed roles. |
 | track_not_centered_on_via | Track or routed arc, then via. | Fixed roles. |
 | unconnected_items | Native uses connectivity-edge source then target; the layer is ignored while matching the exclusion. | **Unstable:** graph construction does not define source, target, edge selection, or tie breaking in board-file terms. |

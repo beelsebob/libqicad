@@ -127,9 +127,11 @@ namespace kicad::detail {
         /// empty table, as its position is the origin wherever it is held.
         template <class T>
         std::optional<Point2d> storedPosition(const T& value) {
-            if constexpr (std::is_same_v<T, board::SegmentItem> || std::is_same_v<T, board::TrackArcItem> || std::is_same_v<T, board::ViaItem> || std::is_same_v<T, board::PadItem> ||
-                          std::is_same_v<T, board::TextItem> || std::is_same_v<T, board::TextBoxItem> || std::is_same_v<T, board::BarcodeItem>) {
+            if constexpr (std::is_same_v<T, board::SegmentItem> || std::is_same_v<T, board::ViaItem> || std::is_same_v<T, board::PadItem> || std::is_same_v<T, board::TextItem> ||
+                          std::is_same_v<T, board::TextBoxItem> || std::is_same_v<T, board::BarcodeItem>) {
                 return value.position().position;
+            } else if constexpr (std::is_same_v<T, board::TrackArcItem>) {
+                return geo::transformPoint(value.position().matrix(), value.arc.center);
             } else if constexpr (std::is_same_v<T, board::ShapeItem>) {
                 return graphicPosition(value);
             } else if constexpr (std::is_same_v<T, board::FootprintText> || std::is_same_v<T, board::FootprintProperty>) {
@@ -143,28 +145,20 @@ namespace kicad::detail {
                 return std::nullopt;
             } else if constexpr (std::is_same_v<T, board::TableItem>) {
                 return value.cells.empty() ? std::nullopt : std::optional(value.cells.front().position().position);
+            } else if constexpr (std::is_same_v<T, board::FootprintInstanceItem>) {
+                return value.position().position;
+            } else if constexpr (std::is_same_v<T, board::ZoneItem>) {
+                for (const auto& polygon : value.polygons) {
+                    for (const auto& loop : polygon.shape.loops) {
+                        if (!loop.edges.empty()) {
+                            return geo::transformPoint(value.position().matrix(), BRep2d::startPoint(loop.edges.front()));
+                        }
+                    }
+                }
+                return std::nullopt;
             } else {
                 return std::nullopt;
             }
-        }
-
-        /// Where the item at `reference` is stored to be, on the board.
-        Point2d positionOn(const Board& board, const board::ItemReference& reference) {
-            const auto of = [](const auto& value) { return storedPosition(value); };
-            const board::Item& item = board.items()[reference.item];
-            const auto* footprint = reference.child ? kicad::getIf<board::FootprintInstanceItem>(&item) : nullptr;
-            std::optional<Point2d> at;
-            if (reference.cell) {
-                at = tableAt(board, reference)->cells[*reference.cell].position().position;
-            } else if (footprint) {
-                at = kicad::visit(of, footprint->footprint.items[*reference.child]);
-            } else if (!reference.child) {
-                at = kicad::visit(of, item);
-            }
-            if (!at) {
-                return {};
-            }
-            return footprint ? geo::transformPoint(footprintFrame(*footprint), *at) : *at;
         }
 
         /// The middle of the box around all a board's items are, the origin if it has none.
@@ -200,6 +194,43 @@ namespace kicad::detail {
         }
 
     }  // namespace
+
+    Point2d positionOn(const Board& board, const board::ItemReference& reference) {
+        const auto of = [](const auto& value) { return storedPosition(value); };
+        const board::Item& item = board.items()[reference.item];
+        const auto* footprint = reference.child ? kicad::getIf<board::FootprintInstanceItem>(&item) : nullptr;
+        std::optional<Point2d> at;
+        if (reference.cell) {
+            at = tableAt(board, reference)->cells[*reference.cell].position().position;
+        } else if (footprint) {
+            at = kicad::visit(of, footprint->footprint.items[*reference.child]);
+        } else if (!reference.child) {
+            at = kicad::visit(of, item);
+        }
+        if (!at) {
+            return {};
+        }
+        return footprint ? geo::transformPoint(footprintFrame(*footprint), *at) : *at;
+    }
+
+    std::optional<LayerItem> drillOn(const DrcInputs& inputs, const std::vector<std::string>& stack, const board::ItemReference& reference, const std::string& layer) {
+        const board::Item& top = inputs.board.items()[reference.item];
+        if (reference.child) {
+            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&top);
+            const auto* pad = footprint ? kicad::getIf<board::PadItem>(&footprint->footprint.items[*reference.child]) : nullptr;
+            if (!pad || pad->type != board::PadType::ThroughHole) {
+                return std::nullopt;
+            }
+        } else if (!kicad::holdsAlternative<board::ViaItem>(top)) {
+            return std::nullopt;
+        }
+        for (auto& [child, shape] : drilledHoles(top, layer, stack)) {
+            if (child == reference.child) {
+                return holeItem(std::move(shape));
+            }
+        }
+        return std::nullopt;
+    }
 
     struct EdgeChecks::Data {
         const DrcInputs& inputs;
@@ -266,27 +297,6 @@ namespace kicad::detail {
             return on == copper.end() ? nullptr : &on->second;
         }
 
-        /// What a via or plated through-hole pad at `reference` is on `layer` with no land
-        /// there: its drill, as taking off a land does not take away what is measured there.
-        [[nodiscard]] std::optional<LayerItem> drillOn(const board::ItemReference& reference, const std::string& layer) const {
-            const board::Item& top = inputs.board.items()[reference.item];
-            if (reference.child) {
-                const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&top);
-                const auto* pad = footprint ? kicad::getIf<board::PadItem>(&footprint->footprint.items[*reference.child]) : nullptr;
-                if (!pad || pad->type != board::PadType::ThroughHole) {
-                    return std::nullopt;
-                }
-            } else if (!kicad::holdsAlternative<board::ViaItem>(top)) {
-                return std::nullopt;
-            }
-            for (auto& [child, shape] : drilledHoles(top, layer, stack)) {
-                if (child == reference.child) {
-                    return holeItem(std::move(shape));
-                }
-            }
-            return std::nullopt;
-        }
-
         /// Looks at the item `near` on the layer at `stackPosition` of the stack, adding the
         /// violation of its edge clearance there, if it has one: of the obstacle it comes
         /// nearest of those it is too near, and of those equally near, the least point and
@@ -294,7 +304,7 @@ namespace kicad::detail {
         [[nodiscard]] Whereabouts compare(const ItemNearEdge& near, std::size_t stackPosition, const LayerCopper& copper, std::vector<drc::Violation>& found) const {
             const std::string& layer = stack[stackPosition];
             const LayerItem* body = bodyOf(near.reference, stackPosition, copper);
-            const std::optional<LayerItem> drill = body ? std::nullopt : drillOn(near.reference, layer);
+            const std::optional<LayerItem> drill = body ? std::nullopt : drillOn(inputs, stack, near.reference, layer);
             if (!body && !drill) {
                 return Whereabouts::Unknown;
             }

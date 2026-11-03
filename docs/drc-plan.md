@@ -264,6 +264,49 @@ listed under "checking design rules" in `Board.hpp`:
 `text_thickness`, `disallow` (keep-out zones and rule-level disallow),
 `assertion`, `via_dangling`, `connection_width`.
 
+As it came out, in `src/BoardItemRules.cpp`, its conventions listed under "checking design rules" in
+`Board.hpp`:
+
+- `disallow` reports as `items_not_allowed`, keepouts too, and `assertion` as `assertion_failure`.
+- `drc-items-request.md`, `drc-items-followup-request.md`, `drc-items-last-request.md` and `drc-items-final-request.md`
+  asked what the specification left open, and it now says. Those answers changed much of the first versions: `connection_width` is a search for necks
+  in all a net's copper, netless copper among the nets, not a measure of pads' joins, starting from what is concave, so
+  that a spoke or a web between holes can be one, but a lone narrow track or a free finger is not, with a pass for each
+  distinct minimum, each reporting only what a rule of that minimum holds; a straight track is marked at its middle and an arc at its start; `track_angle` takes only straight
+  tracks, meeting exactly, takes 90 off an angle above that where the place is inside one, and skips a meeting inside a pad;
+  text sizes take in dimensions and blank text, go by what is stored in a scaled footprint, and test outline faces by
+  thinning their glyphs and thickening them again; an item and its hole are decided apart by a rule's `disallow`, a
+  teardrop being a track, and hidden fields are as much subjects of it and of assertions, as rule areas are of
+  assertions; a keepout's marker names the item alone, touching it counts but for a fill, which is compared with its outline
+  drawn in by the epsilon, it has no `hole` of its own, it reports a footprint once however many layers match, and it does not
+  spare what its footprint holds, only the footprint; a free via with no net is
+  exempt from `via_dangling`; and a routed arc's stored position is its centre.
+- `ItemChecks` is the fifth family, of the same shape. `via_dangling`, keepouts and `connection_width` look
+  at copper on each layer, and the rest in `checkRest()`. A via's count of connected layers is kept in an
+  atomic as the layers go, and it is reported at the end.
+- `ClearanceResolver::ruleBounds()` now answers for the constraints with bounds here, `track_angle` being a
+  plain number. It also takes a footprint as an item alone. `disallowing()`, `ruleSelecting()` and
+  `brokenAssertions()` answer for those with none. A rule giving `text_height`, `text_thickness`, `disallow`
+  or `assertion` makes it know every item on every layer, which costs laying out all text.
+- `connection_width` departs from the specification on purpose: it says to make polygons at 0.005 mm first, as a concave
+  corner has no meaning on a curve, but this library keeps curves exact, so the search works on the BRep's own edges. An edge
+  curving away from copper is a place a span can start, at its exact nearest point, as well as a concave corner. A stored fill
+  read from a file is the lines it was read as. Nor are holes bridged into a chain as it says, as no file gives where KiCad's
+  bridges go, and any others made whether a span reported depend on where one fell: so a span between two loops has each of
+  them whole for its sides. Nor does it take the specification's allowance off a minimum for approximated fills: with curves
+  exact a span is what it is, compared on the nanometre grid. A fill read from a file is still approximate, so may report a
+  little under a minimum its true curves would meet, and refilling first settles that. So results should match KiCad's
+  classification but near the requirement or a bridge of KiCad's.
+- Still undefined, so false with a warning: conditions' `intersectsArea`, `enclosedByArea`,
+  `intersectsKeepout` and the courtyard functions. So a `disallow` rule by area selects nothing yet, which is
+  what such a rule is mostly for. They read geometry, and the `ZoneFill` job refills only what an edit could
+  change, and depends on knowing what a rule's condition reads. So they are worth a step of their own.
+- `ViolationOrder` takes in an assertion's expression, as two rules' assertions failing on one item have
+  one marker, as it does a pad's condition.
+- The new fixture is `drc_items.kicad_pcb`, with its rules. The grid board's vias in
+  `TestDesignRulesPerformance.cpp` connect to nothing, so now report as dangling, which its tests allow.
+  Its new test holds these checks, the search for necks in a plane among them, to about 1 s for 12,800 items.
+
 ## 8. Connectivity
 
 Build the connectivity graph (copper touching per layer, vias, through

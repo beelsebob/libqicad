@@ -8,9 +8,12 @@
 // `microvia_drill_out_of_range`, `hole_aspect_ratio`, `annular_width`, `via_diameter`,
 // `microvia_stack_depth`, `microvia_stack_not_filled`, `malformed_microvia_stack_span`,
 // `microvia_crosses_core`, `through_hole_pad_without_hole`, `padstack` and
-// `padstack_invalid`; and the board's edge and physical clearance, which are
+// `padstack_invalid`; the board's edge and physical clearance, which are
 // `copper_edge_clearance`, `copper_outside_board`, `invalid_outline`, `text_on_edge_cuts`
-// and `physical_clearance`.  The others are listed in Report::skipped.
+// and `physical_clearance`; and items one at a time, which are `track_width`,
+// `track_segment_length`, `track_angle`, `text_height`, `text_thickness`,
+// `items_not_allowed`, `assertion_failure`, `via_dangling` and `connection_width`.  The
+// others are listed in Report::skipped.
 #pragma once
 
 #include <compare>

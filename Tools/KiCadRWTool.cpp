@@ -1018,6 +1018,12 @@ namespace {
             if (const auto* problem = std::get_if<drc::PadProblem>(&violation.detail)) {
                 std::cout << std::string(place.size(), ' ') << '(' << drc::to_string(problem->condition) << ")\n";
             }
+            if (const auto* assertion = std::get_if<drc::FailedAssertion>(&violation.detail)) {
+                std::cout << std::string(place.size(), ' ') << '(' << assertion->expression << ")\n";
+            }
+            if (const auto* disallowed = std::get_if<drc::DisallowedKind>(&violation.detail)) {
+                std::cout << std::string(place.size(), ' ') << '(' << kicad::customRules::to_string(disallowed->kind) << " not allowed)\n";
+            }
             if (violation.measurement) {
                 const drc::MeasurementText text = drc::measurementText(*violation.measurement);
                 const std::string margin(place.size(), ' ');

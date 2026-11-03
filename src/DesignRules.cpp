@@ -59,7 +59,7 @@ namespace kicad {
             {Check::UnconnectedItems, "unconnected_items", Severity::Error, MarkerType::UnconnectedItems, unstable, {}},
             {Check::ShortingItems, "shorting_items", Severity::Error, MarkerType::ShortingItems, unstable, {}},
             {Check::TracksCrossing, "tracks_crossing", Severity::Error, MarkerType::TracksCrossing, stableItems, {}},
-            {Check::ItemsNotAllowed, "items_not_allowed", Severity::Error, MarkerType::AllowedItems, stable, constraints<ConstraintType::Disallow>},
+            {Check::ItemsNotAllowed, "items_not_allowed", Severity::Error, MarkerType::AllowedItems, stableItems, constraints<ConstraintType::Disallow>},
             {Check::TextOnEdgeCuts, "text_on_edge_cuts", Severity::Error, MarkerType::TextOnEdgeCuts, stable, {}},
             {Check::Clearance, "clearance", Severity::Error, MarkerType::Clearance, stableItems, constraints<ConstraintType::Clearance>},
             {Check::HoleClearance, "hole_clearance", Severity::Error, MarkerType::HoleClearance, stableItems, constraints<ConstraintType::HoleClearance>},
@@ -503,6 +503,24 @@ namespace kicad {
                     return one ? "Questionable pad" : "Questionable pads";
                 case Check::PadstackInvalid:
                     return one ? "Invalid pad" : "Invalid pads";
+                case Check::TrackWidth:
+                    return one ? "Track width out of range" : "Track widths out of range";
+                case Check::TrackSegmentLength:
+                    return one ? "Track segment length out of range" : "Track segment lengths out of range";
+                case Check::TrackAngle:
+                    return one ? "Track angle out of range" : "Track angles out of range";
+                case Check::TextHeight:
+                    return one ? "Text height out of range" : "Text heights out of range";
+                case Check::TextThickness:
+                    return one ? "Text thickness out of range" : "Text thicknesses out of range";
+                case Check::ItemsNotAllowed:
+                    return one ? "Item not allowed" : "Items not allowed";
+                case Check::AssertionFailure:
+                    return one ? "Assertion failed" : "Assertions failed";
+                case Check::ViaDangling:
+                    return one ? "Dangling via" : "Dangling vias";
+                case Check::ConnectionWidth:
+                    return one ? "Connection too narrow" : "Connections too narrow";
                 default:
                     return std::nullopt;
             }
@@ -694,17 +712,22 @@ namespace kicad {
             std::size_t position = 0;
             for (const drc::Violation& violation : report.violations) {
                 std::vector<std::string> nets;
-                // What is wrong with the edge itself is nothing to do with any net.
-                if (violation.check != Check::InvalidOutline && violation.check != Check::TextOnEdgeCuts) {
+                // What is wrong with the edge itself, or text, is nothing to do with any net.
+                if (violation.check != Check::InvalidOutline && violation.check != Check::TextOnEdgeCuts && violation.check != Check::TextHeight &&
+                    violation.check != Check::TextThickness) {
                     nets.reserve(violation.items.size());
                     for (const auto& item : violation.items) {
                         nets.push_back(item.net);
                     }
                     std::ranges::sort(nets);
                     nets.erase(std::ranges::unique(nets).begin(), nets.end());
-                    // The edge having no net says nothing of what comes near it.
-                    if (violation.check == Check::CopperEdgeClearance && nets.size() > 1 && nets.front().empty()) {
+                    // The edge or a keepout having no net says nothing of what comes near it.
+                    if ((violation.check == Check::CopperEdgeClearance || violation.check == Check::ItemsNotAllowed) && nets.size() > 1 && nets.front().empty()) {
                         nets.erase(nets.begin());
+                    }
+                    // Nor is what a rule says of an item that has none.
+                    if ((violation.check == Check::ItemsNotAllowed || violation.check == Check::AssertionFailure) && nets.size() == 1 && nets.front().empty()) {
+                        nets.clear();
                     }
                 }
                 out[{violation.check, std::move(nets)}].push_back(position++);
@@ -922,7 +945,15 @@ namespace kicad {
                 const auto* problem = std::get_if<PadProblem>(&violation.detail);
                 return problem ? std::optional(problem->condition) : std::nullopt;
             };
-            return condition(a) < condition(b);
+            if (const auto order = condition(a) <=> condition(b); order != 0) {
+                return order < 0;
+            }
+            // Two assertions an item fails are each a failure of their own.
+            const auto expression = [](const Violation& violation) -> std::optional<std::string_view> {
+                const auto* assertion = std::get_if<FailedAssertion>(&violation.detail);
+                return assertion ? std::optional<std::string_view>(assertion->expression) : std::nullopt;
+            };
+            return expression(a) < expression(b);
         }
 
         std::vector<ViolationGroup> groupViolations(const Report& report) {
@@ -1126,7 +1157,7 @@ namespace kicad {
             while (step > 1 && roundedTo(measured, step) == roundedTo(required, step)) {
                 step /= 10;
             }
-            const std::string unit = measurement.unit == Unit::Millimetres ? "mm" : "";
+            const std::string unit = measurement.unit == Unit::Millimetres ? "mm" : measurement.unit == Unit::Degrees ? "\xC2\xB0" : "";
             return {shownMillionths(roundedTo(measured, step)) + unit, shownMillionths(roundedTo(required, step)) + unit, sourceShown(measurement.source)};
         }
 
@@ -1236,6 +1267,12 @@ namespace kicad {
             }
             if (const auto* problem = std::get_if<PadProblem>(&violation.detail)) {
                 out += ": " + std::string(to_string(problem->condition));
+            }
+            if (const auto* assertion = std::get_if<FailedAssertion>(&violation.detail)) {
+                out += ": " + assertion->expression;
+            }
+            if (const auto* disallowed = std::get_if<DisallowedKind>(&violation.detail)) {
+                out += ": " + std::string(customRules::to_string(disallowed->kind)) + " not allowed";
             }
             return out;
         }

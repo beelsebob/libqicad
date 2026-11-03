@@ -101,6 +101,22 @@ namespace kicad {
             friend bool operator==(const RuleBounds&, const RuleBounds&) = default;
         };
 
+        /// A rule found by a constraint that gives no value.
+        struct RuleMatch {
+            std::string rule;  ///< The rule's name.
+            std::optional<customRules::Severity> severity{};
+
+            friend bool operator==(const RuleMatch&, const RuleMatch&) = default;
+        };
+
+        /// An assertion that does not hold of an item.
+        struct BrokenAssertion {
+            std::string expression;  ///< As the rule gives it.
+            RuleMatch rule;
+
+            friend bool operator==(const BrokenAssertion&, const BrokenAssertion&) = default;
+        };
+
     }  // namespace board
 
     /// The clearances between the copper items of a board: tracks, track
@@ -195,12 +211,15 @@ namespace kicad {
 
         // The bounds of the constraints checks measure by: `hole_clearance`,
         // `physical_hole_clearance`, `physical_clearance`, `edge_clearance`, `hole_to_hole`,
-        // `hole_size`, `hole_aspect_ratio`, `annular_width`, `via_diameter` and
-        // `microvia_stack_depth`.  Besides the copper items, a drilled pad with no copper is
-        // known here, as are a table's cells, and if a rule gives `physical_clearance` or
-        // `physical_hole_clearance`, whatever is on a non-copper physical layer (see
-        // detail::physicalLayer()).  With a second item, either may be a footprint, by its
-        // courtyard.
+        // `hole_size`, `hole_aspect_ratio`, `annular_width`, `via_diameter`,
+        // `microvia_stack_depth`, `track_width`, `track_segment_length`, `track_angle`,
+        // `text_height`, `text_thickness` and `connection_width`.  Besides the copper items, a
+        // drilled pad with no copper is known here, as are a table's cells, and if a rule gives
+        // `physical_clearance` or `physical_hole_clearance`, whatever is on a non-copper
+        // physical layer (see detail::physicalLayer()); and if a rule gives `text_height`,
+        // `text_thickness`, `disallow` or `assertion`, every item on any layer, rule areas and
+        // hidden footprint text too.  A footprint may be either of a pair, by its courtyard, or an
+        // item alone.
 
         /// The bounds the rules give the constraint `type` for `item` alone on `layer`,
         /// each rule's layer selector taking the layer and its condition holding with the
@@ -213,6 +232,30 @@ namespace kicad {
                                                    const std::string& layer) const;
         /// The largest bound the rules give the constraint `type`; none if none does.
         [[nodiscard]] std::optional<double> largestRuleValue(customRules::ConstraintType type) const;
+        /// Each positive `min` the rules give the constraint `type`, once, least first.
+        [[nodiscard]] std::vector<double> ruleMinimums(customRules::ConstraintType type) const;
+
+        // What gives no bounds to measure by: `disallow`, `assertion` and `via_dangling`.  An
+        // item is tested on each layer it is on, and with none if it is on none the resolver
+        // knows, as far as the first that the rule's layer selector and condition take.
+
+        /// Whether a rule that can be applied gives the constraint `type`.
+        [[nodiscard]] bool hasRule(customRules::ConstraintType type) const noexcept;
+
+        /// The last rule whose `disallow` lists `kind` and that selects `item`, if any.  A rule
+        /// listing other kinds says nothing of this one, so does not replace an earlier one.
+        [[nodiscard]] std::optional<board::RuleMatch> disallowing(customRules::ItemKind kind, const board::ItemReference& item) const;
+
+        /// The last rule giving the constraint `type` that selects `item`, if any.
+        [[nodiscard]] std::optional<board::RuleMatch> ruleSelecting(customRules::ConstraintType type, const board::ItemReference& item) const;
+
+        /// The assertions of the rules selecting `item` that do not hold of it, in the rules'
+        /// order, each once.  One that calls, or whose rule selects by, a function this library
+        /// cannot evaluate is not tested: warnings() names it and the function.
+        [[nodiscard]] std::vector<board::BrokenAssertion> brokenAssertions(const board::ItemReference& item) const;
+
+        /// Whether the rules give assertions, and none of them can be tested.
+        [[nodiscard]] bool assertionsUntestable() const noexcept;
 
         /// Whether `a` and `b` are tied: of one footprint with `net_tie_pad_groups`,
         /// each a pad listed in the same group or a copper shape of that footprint.

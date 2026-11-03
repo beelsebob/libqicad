@@ -158,8 +158,12 @@ So far copper clearance and shorts are checked (`clearance`, `shorting_items` an
 `hole_to_hole`, `holes_co_located`, `drill_out_of_range`,
 `microvia_drill_out_of_range`, `hole_aspect_ratio`, `annular_width`, `via_diameter`,
 `microvia_stack_depth`, `microvia_stack_not_filled`, `malformed_microvia_stack_span`,
-`microvia_crosses_core` and `through_hole_pad_without_hole`), and how pads are made
-(`padstack` and `padstack_invalid`). Every other check is listed in `Report::skipped`,
+`microvia_crosses_core` and `through_hole_pad_without_hole`), how pads are made
+(`padstack` and `padstack_invalid`), the board's edge (`copper_edge_clearance`,
+`copper_outside_board`, `invalid_outline` and `text_on_edge_cuts`), `physical_clearance`,
+and items one at a time (`track_width`, `track_segment_length`, `track_angle`,
+`text_height`, `text_thickness`, `items_not_allowed`, `assertion_failure`, `via_dangling`
+and `connection_width`). Every other check is listed in `Report::skipped`,
 so a report with no violations does not yet mean a board passes everything KiCad checks.
 
 ### Command-line tools

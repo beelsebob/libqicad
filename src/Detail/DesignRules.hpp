@@ -71,6 +71,14 @@ namespace kicad {
             return layer.ends_with(".SilkS") || layer.ends_with(".Mask") || layer.ends_with(".Paste") || layer.ends_with(".Adhes");
         }
 
+        /// Whether `zone` is a rule area rather than copper.
+        [[nodiscard]] inline bool ruleArea(const board::ZoneItem& zone) {
+            return zone.keepout.has_value() || (zone.placement && zone.placement->enabled);
+        }
+
+        /// The frame a zone's outline and fill are placed on the board by.
+        [[nodiscard]] Matrix3x3d zoneFrame(const Board& board, const board::ItemReference& reference, const board::ZoneItem& zone);
+
         /// Whether a UUID's text stands for no item.
         [[nodiscard]] inline bool nilUuid(std::string_view text) noexcept {
             return text.empty() || text == "00000000-0000-0000-0000-000000000000";
@@ -187,6 +195,11 @@ namespace kicad {
         /// be made of something.
         [[nodiscard]] bool inContact(const LayerItem& first, const LayerItem& second, const std::optional<Nearest>& nearest);
 
+        /// `item`'s shape as far as anything within `box` can tell: without the loops
+        /// that do not reach the box, as they wind round nothing in it.  So what a
+        /// large fill shares with something small does not take all the fill's holes.
+        [[nodiscard]] geo::BRep2d shapeWithin(const LayerItem& item, const geo::Box2d& box);
+
         /// The area `first` and `second` share, if they share any to speak of.
         [[nodiscard]] std::optional<geo::BRep2d> sharedArea(const LayerItem& first, const LayerItem& second);
 
@@ -218,6 +231,13 @@ namespace kicad {
 
         /// A shape as measuring takes it: holes have few edges, so never a Measure.
         [[nodiscard]] LayerItem holeItem(geo::BRep2d shape);
+
+        /// Where the item at `reference` is stored to be, on the board.
+        [[nodiscard]] Point2d positionOn(const Board& board, const board::ItemReference& reference);
+
+        /// What a via or plated through-hole pad at `reference` is on `layer` with no land
+        /// there: its drill, as taking off a land does not take away what is measured there.
+        [[nodiscard]] std::optional<LayerItem> drillOn(const DrcInputs& inputs, const std::vector<std::string>& stack, const board::ItemReference& reference, const std::string& layer);
 
         /// The part of `reference` at `point` on `layer`: of a zone's fill, which of its
         /// `filled_polygon`s holds it, or else is nearest.
@@ -378,6 +398,37 @@ namespace kicad {
             [[nodiscard]] bool compareOn(std::size_t layer, const LayerCopper& copper, drc::Report& report, const Advanced& advanced) const;
 
             /// Compares what is on the layers that are not copper; false on being told to stop.
+            [[nodiscard]] bool checkRest(drc::Report& report, const Advanced& advanced) const;
+
+        private:
+            struct Data;
+            std::unique_ptr<Data> _data;
+        };
+
+        /// The checks of one item at a time: see "checking design rules" in Board.hpp.
+        class ItemChecks {
+        public:
+            /// Whether `check` is one of these.
+            [[nodiscard]] static bool covers(drc::Check check) noexcept;
+
+            /// Finds what there is to do for those of the checks `inputs.rules` lists, on
+            /// the copper layers `stack`.  Both must outlive this.
+            ItemChecks(const DrcInputs& inputs, const std::vector<std::string>& stack);
+            ~ItemChecks();
+
+            /// How many items and comparisons are to be checked.
+            [[nodiscard]] std::size_t total() const noexcept;
+
+            /// The top-level items whose copper compareOn() needs on `layer`, a position
+            /// in the stack.
+            [[nodiscard]] std::vector<std::size_t> itemsOn(std::size_t layer) const;
+
+            /// Looks at what `copper` holds of those items on `layer`: what a via connects to,
+            /// what is in a keepout, and how pads connect to fills; false on being told to stop.
+            [[nodiscard]] bool compareOn(std::size_t layer, const LayerCopper& copper, drc::Report& report, const Advanced& advanced) const;
+
+            /// Checks what needs no copper, and reports what the layers found of vias; false
+            /// on being told to stop.
             [[nodiscard]] bool checkRest(drc::Report& report, const Advanced& advanced) const;
 
         private:

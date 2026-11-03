@@ -1,0 +1,8 @@
+(version 1)
+(rule "wide" (constraint track_width (min 0.15mm)))
+(rule "short" (constraint track_segment_length (max 15mm)))
+(rule "gentle" (constraint track_angle (min 135)))
+(rule "legible" (constraint text_height (min 0.8mm)) (constraint text_thickness (min 0.1mm)))
+(rule "no VCC vias" (constraint disallow via) (condition "A.NetName == 'VCC'"))
+(rule "named" (constraint assertion "A.Reference == 'U1'") (condition "A.Type == 'Footprint'"))
+(rule "spokes" (constraint connection_width (min 0.3mm)) (condition "A.NetName == 'VCC'"))

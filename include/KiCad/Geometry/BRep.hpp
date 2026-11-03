@@ -503,6 +503,18 @@ namespace kicad::geo {
             return stitch(std::move(kept), tolerance, 4 * tolerance);
         }
 
+        /// The point at the place `s` along `edge`, from 0 at its start to 1 at its end.
+        [[nodiscard]] static Vector<2, T> pointAlong(const Edge& edge, T s) noexcept { return pointAt(edge, s); }
+
+        /// The way `edge` runs at the place `s` along it: its length says nothing.
+        [[nodiscard]] static Vector<2, T> runningAt(const Edge& edge, T s) noexcept { return derivativeAt(edge, s); }
+
+        /// The place along `edge` nearest `point`.
+        [[nodiscard]] static T placeNearest(const Edge& edge, const Vector<2, T>& point) { return nearest(prepare(edge), point).first; }
+
+        /// The stretch of `edge` between the places `from` and `to` along it.
+        [[nodiscard]] static Edge part(const Edge& edge, T from, T to) { return piece(edge, from, to); }
+
         /// `edge` run from its end to its start.
         [[nodiscard]] static Edge reversed(const Edge& edge) noexcept {
             return std::visit(

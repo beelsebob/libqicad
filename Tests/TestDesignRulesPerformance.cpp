@@ -89,6 +89,11 @@ namespace {
         return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     }
 
+    /// Whether `report` says only what is true of any grid board: that its vias connect to nothing.
+    bool onlyDanglingVias(const kicad::drc::Report& report) {
+        return std::ranges::all_of(report.violations, [](const kicad::drc::Violation& violation) { return violation.check == kicad::drc::Check::ViaDangling; });
+    }
+
 }  // namespace
 
 TEST_CASE("performance: copper design rules grow in step with the board") {
@@ -122,7 +127,7 @@ TEST_CASE("performance: copper design rules grow in step with the board") {
         auto report = arrived.get();
         const double elapsed = secondsSince(start);
         REQUIRE_OK(report);
-        CHECK(report->violations.empty());
+        CHECK(onlyDanglingVias(*report));
         std::cout << "    " << std::setw(6) << count << " cells, " << board.items().size() << " items, " << pairs << " pairs: " << std::fixed
                   << std::setprecision(3) << elapsed << " s to check (" << fillSeconds << " s to fill)\n";
         smaller = largest;
@@ -165,7 +170,7 @@ TEST_CASE("performance: holes under every rule grow in step with the board") {
         auto report = board.checkDesignRulesAndWait(environment, &*rules);
         const double elapsed = secondsSince(start);
         REQUIRE_OK(report);
-        CHECK(report->violations.empty());
+        CHECK(onlyDanglingVias(*report));
         std::cout << "    " << std::setw(6) << count << " cells, " << board.items().size() << " items: " << std::fixed << std::setprecision(3) << elapsed << " s\n";
         smaller = largest;
         largest = elapsed;
@@ -205,13 +210,67 @@ TEST_CASE("performance: the board's edge and physical clearance grow in step wit
             auto report = board.checkDesignRulesAndWait(environment, &*rules);
             const double elapsed = secondsSince(start);
             REQUIRE_OK(report);
-            CHECK(report->violations.empty());
+            CHECK(onlyDanglingVias(*report));
             std::cout << "    " << std::setw(6) << count << " cells, " << board.items().size() << " items, " << (outline == rectangle ? "rectangle" : "circle") << ": "
                       << std::fixed << std::setprecision(3) << elapsed << " s\n";
             slowest = std::max(slowest, elapsed);
         }
         smaller = largest;
         largest = slowest;
+    }
+    CHECK(largest < 20.0 * slowdown);
+    CHECK(largest < smaller * 10.0 + 0.05 * slowdown);
+}
+
+TEST_CASE("performance: single items under every rule grow in step with the board") {
+    const auto parsedProject = kicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}]}})");
+    REQUIRE_OK(parsedProject);
+    const auto rules = kicad::CustomRules::parse(
+        "(version 1)\n"
+        "(rule \"wide\" (constraint track_width (min 0.1mm)))\n"
+        "(rule \"long\" (constraint track_segment_length (min 0.1mm)))\n"
+        "(rule \"turned\" (constraint track_angle (min 90)))\n"
+        "(rule \"legible\" (constraint text_height (min 0.1mm)) (constraint text_thickness (min 0.01mm)))\n"
+        "(rule \"forbidden\" (constraint disallow micro_via text) (condition \"A.NetName == 'none'\"))\n"
+        "(rule \"asserted\" (constraint assertion \"A.Type != 'none'\"))\n"
+        "(rule \"necks\" (constraint connection_width (min 0.15mm)))\n");
+    REQUIRE_OK(rules);
+    kicad::Environment environment;
+    environment.project = &*parsedProject;
+    double smaller = 0;
+    double largest = 0;
+    for (const int count : {400, 1600}) {
+        const int rows = (count + 99) / 100;
+        // Besides the grid, for each cell a pad and a via on the planes' net, to look at against
+        // them, and a keepout on the back over all of it, which every track there is in.
+        std::string extra = rectangleAround(rows);
+        extra += "(zone (layer \"B.Cu\") (keepout (tracks not_allowed) (vias allowed) (pads allowed) (copperpour allowed) (footprints allowed)) (polygon (pts (xy -1 -1) (xy 1001 -1) (xy 1001 " + std::to_string(rows * 10 + 1) + ") (xy -1 " + std::to_string(rows * 10 + 1) + "))))\n";
+        for (int i = 0; i < count; ++i) {
+            const int x = (i % 100) * 10;
+            const int y = (i / 100) * 10;
+            extra += "(via (at " + std::to_string(x + 8) + " " + std::to_string(y + 6) + ") (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))\n";
+            extra += "(footprint \"L:G\" (layer \"F.Cu\") (at " + std::to_string(x + 2) + " " + std::to_string(y + 6) + ") (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net \"GND\")))\n";
+        }
+        auto parsed = kicad::Board::parse(gridBoard(count, extra));
+        REQUIRE_OK(parsed);
+        kicad::Board& board = *parsed;
+        board.setStandardInputs(environment, &*rules);
+        board.ensureJob(kicad::board::JobKind::ZoneFill);
+        board.waitForJobs();
+        REQUIRE(!board.jobError(kicad::board::JobKind::ZoneFill));
+
+        const auto start = std::chrono::steady_clock::now();
+        auto report = board.checkDesignRulesAndWait(environment, &*rules);
+        const double elapsed = secondsSince(start);
+        REQUIRE_OK(report);
+        // The back's tracks, in the keepout, and the grid's own vias.
+        const auto counted = [&](kicad::drc::Check check) { return std::ranges::count(report->violations, check, &kicad::drc::Violation::check); };
+        CHECK(counted(kicad::drc::Check::ItemsNotAllowed) == 2 * count);
+        CHECK(counted(kicad::drc::Check::ViaDangling) == count);
+        CHECK(report->violations.size() == static_cast<std::size_t>(3 * count));
+        std::cout << "    " << std::setw(6) << count << " cells, " << board.items().size() << " items: " << std::fixed << std::setprecision(3) << elapsed << " s\n";
+        smaller = largest;
+        largest = elapsed;
     }
     CHECK(largest < 20.0 * slowdown);
     CHECK(largest < smaller * 10.0 + 0.05 * slowdown);

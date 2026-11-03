@@ -989,6 +989,37 @@ namespace kicad {
         //    violation names the footprint, which is what `Footprint` means to a rule.  With
         //    several closed loops KiCad's order is not to be had from a file: this takes the one
         //    with the earliest graphic, which may not be the one KiCad's cache has first.
+        //
+        // The specification's "Unary geometry, text, and connection-width checks" and "Zones,
+        // keepouts, exclusions, and skips" say what the checks of one item at a time do, but for
+        // what `drc-items-final-request.md` asks.  What native KiCad finds first and cannot be told
+        // from a file is replaced by the fallback it gives, so reports do not depend on the file's
+        // order, and their markers are not KiCad's.  These are the choices they leave.
+        //
+        //  * `track_angle` compares on the nanometre grid, exactly.  "Inside a pad" is within the
+        //    land of any pad on the layer, whatever its net, its edge and hole too, whether or not
+        //    the land was taken off.  A marker is the two UUIDs ascending, at where they meet.
+        //  * An assertion or rule's `disallow` calling or selected by what cannot be evaluated is not
+        //    tested: Report::warnings names it and the function, and if no assertion can be,
+        //    Report::skipped says NeedsGeneratedData.
+        //  * A keepout reports each item it meets once for each layer, at the least grid point of
+        //    where they overlap or the point they touch, its marker the item alone.  It reports no
+        //    hole of its own, as its list has none, and a footprint once, on the first of the layers
+        //    it lists that it meets it on.
+        //    Violation::items also names the keepout, for a person to read.
+        //  * `connection_width` looks at a net's joined copper exactly as the BRep holds it.  This
+        //    departs from the specification on purpose, which has it make polygons first, as curves
+        //    are kept exact throughout this library: besides concave corners, an edge curving away
+        //    from copper is a place a span can start, where the span leaves it square, so a web
+        //    between two round clearances measures what it is.  Nor is there any bridging of holes,
+        //    as no file says where KiCad's go: a span's sides are each way round its loop, or between
+        //    two loops, each of them whole.  Nor is anything held back from a minimum for
+        //    approximated fills, as the specification would: a span is compared with it on the
+        //    nanometre grid, so exactly the minimum passes.  A fill read from a file is the polygons
+        //    it was stored as, so may report a little narrower than its true curves.  Each loop's
+        //    features are taken as the boundary reaches them, from the least by x and then y, and
+        //    the loops by those, as where a loop happens to start is nothing to do with the board.
+        //    Of what is around a span's middle, rules take the first two by UUID.
 
         /// The rule set the files specify: every check at its `rule_severities`
         /// severity (else its default), `rules` as given, the fallbacks and exclusions

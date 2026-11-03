@@ -41,7 +41,7 @@ namespace {
 
     /// The checks that run: copper's three, the fourteen of holes, pads' two, the edge's four
     /// and physical clearance.
-    constexpr std::size_t checksImplemented = 24;
+    constexpr std::size_t checksImplemented = 33;
 
     kicad::Board parsed(const std::string& body) {
         auto board = kicad::Board::parse(header + body + farOutline + ")");
@@ -874,7 +874,8 @@ TEST_CASE("design rules: fills this library makes pass") {
     const auto report = board.designRuleReport();
     REQUIRE(report != nullptr);
     CHECK(report->measured == drc::MeasuredFills::Authoritative);
-    CHECK(report->violations.empty());
+    // These vias connect to nothing, which is true whatever is filled round them.
+    CHECK(std::ranges::all_of(report->violations, [](const drc::Violation& violation) { return violation.check == Check::ViaDangling; }));
     CHECK(board.isCurrent(*report));
     for (const auto& zone : board.zones()) {
         CHECK(!board.filledPolygons(zone).empty());
@@ -1137,12 +1138,12 @@ TEST_CASE("design rules: what is not checked yet is said so") {
     const kicad::Environment environment;
     const drc::Report report = checked(board, board.designRules(environment), environment);
     CHECK(report.skipped.size() == drc::allChecks().size() - checksImplemented);
-    CHECK(std::ranges::find(report.skipped, drc::SkippedCheck{Check::TrackWidth, drc::Unavailability::NotImplemented}) != report.skipped.end());
+    CHECK(std::ranges::find(report.skipped, drc::SkippedCheck{Check::CourtyardsOverlap, drc::Unavailability::NotImplemented}) != report.skipped.end());
     CHECK(std::ranges::find_if(report.skipped, [](const drc::SkippedCheck& skipped) { return skipped.check == Check::Clearance; }) == report.skipped.end());
     CHECK(std::ranges::find_if(report.skipped, [](const drc::SkippedCheck& skipped) { return skipped.check == Check::HoleClearance; }) == report.skipped.end());
 
     // With only those asked for, the rest is not mentioned.
-    drc::RuleSet one = checking(board, environment, {Check::TrackWidth});
+    drc::RuleSet one = checking(board, environment, {Check::CourtyardsOverlap});
     const drc::Report only = checked(board, one, environment);
     CHECK(only.skipped.size() == 1);
     CHECK(only.violations.empty());
@@ -1344,7 +1345,8 @@ TEST_CASE("design rules: grouping violations") {
     CHECK(shown(Check::Clearance, {"A"}) == "Clearance violations in A");
     CHECK(shown(Check::Clearance, {}) == "Clearance violations");
     CHECK(shown(Check::HoleClearance, {"A", "B"}) == "Hole clearance violations in A and B");
-    CHECK(shown(Check::TrackWidth, {"A", "B"}) == "track width in A and B");
+    CHECK(shown(Check::TrackWidth, {"A", "B"}) == "Track widths out of range in A and B");
+    CHECK(shown(Check::CourtyardsOverlap, {"A", "B"}) == "courtyards overlap in A and B");
     CHECK(drc::groupTitle(drc::ViolationGroup{Check::Clearance, {}, std::vector<drc::Violation>(1)}) == "Clearance violation");
     CHECK(drc::groupTitle(drc::ViolationGroup{Check::ShortingItems, {}, std::vector<drc::Violation>(1)}) == "Short");
     CHECK(drc::groupTitle(drc::ViolationGroup{Check::ShortingItems, {}, std::vector<drc::Violation>(2)}) == "Short");
