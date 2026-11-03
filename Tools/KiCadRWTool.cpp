@@ -957,6 +957,12 @@ namespace {
         mutable std::map<std::string, std::string> _styles;
     };
 
+    /// Whether what `check` measures is how far apart two things are.
+    bool separates(kicad::drc::Check check) {
+        using kicad::drc::Check;
+        return check == Check::Clearance || check == Check::HoleClearance || check == Check::PhysicalHoleClearance || check == Check::HoleToHole;
+    }
+
     /// Writes `group`: its nets in full, on a line that names `file`, then each of its
     /// violations by where it is, its items in the order of those nets, by their short names.
     void printGroup(const kicad::drc::ViolationGroup& group, const Painter& paint, const kicad::Board& board, const std::string& file,
@@ -1000,15 +1006,19 @@ namespace {
             const std::string place =
                 std::format("    ({:>{}}, {:>{}}) ", shownCoordinate(location.point.x()), widths.x, shownCoordinate(location.point.y()), widths.y);
             std::cout << place << itemsOf(violation);
-            if (location.layer) {
-                std::cout << " on " << paint.layer(*location.layer);
+            const std::vector<std::string> layers = drc::layersOf(violation);
+            for (std::size_t i = 0; i < layers.size(); ++i) {
+                std::cout << (i == 0 ? " on " : i + 1 == layers.size() ? " and " : ", ") << paint.layer(layers[i]);
             }
             std::cout << noteOf(violation) << '\n';
+            if (const auto* problem = std::get_if<drc::PadProblem>(&violation.detail)) {
+                std::cout << std::string(place.size(), ' ') << '(' << drc::to_string(problem->condition) << ")\n";
+            }
             if (violation.measurement) {
                 const drc::MeasurementText text = drc::measurementText(*violation.measurement);
                 const std::string margin(place.size(), ' ');
                 std::cout << margin
-                          << std::format("({}: {}, {}: {})\n", violation.check == drc::Check::Clearance ? "clearance" : "measured", text.measured,
+                          << std::format("({}: {}, {}: {})\n", separates(violation.check) ? "clearance" : "measured", text.measured,
                                          violation.measurement->maximum ? "at most" : "required", text.required)
                           << margin << "Required by " << text.source << '\n';
             }

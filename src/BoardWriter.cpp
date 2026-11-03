@@ -327,21 +327,8 @@ namespace kicad::detail::pcb {
                 optNumber(l, "thermal_gap", p.thermalGap);
                 layerSpanDrill(l, "backdrill", p.backdrill);
                 layerSpanDrill(l, "tertiary_drill", p.tertiaryDrill);
-                const auto machining = [&](std::string head, const std::optional<board::PostMachining>& m) {
-                    if (!m) {
-                        return;
-                    }
-                    static constexpr std::array<std::string_view, 2> kinds = {"counterbore", "countersink"};
-                    List ml(std::move(head));
-                    ml.symbol(pick(kinds, m->kind));
-                    optNumber(ml, "size", m->size);
-                    optNumber(ml, "depth", m->depth);
-                    optAngle(ml, "angle", m->angle);
-                    extra(ml, m->extra);
-                    l.add(std::move(ml));
-                };
-                machining("front_post_machining", p.frontPostMachining);
-                machining("back_post_machining", p.backPostMachining);
+                postMachining(l, "front_post_machining", p.frontPostMachining);
+                postMachining(l, "back_post_machining", p.backPostMachining);
                 optBool(l, "locked", p.locked());
                 if (p.property) {
                     static constexpr std::array<std::string_view, 8> properties = {"pad_prop_bga",        "pad_prop_fiducial_glob", "pad_prop_fiducial_loc",
@@ -602,6 +589,23 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
+            /// `(front_post_machining KIND [(size L)] [(depth L)] [(angle TENTHS-DEGREES)])`.
+            void postMachining(List& l, std::string head, const std::optional<board::PostMachining>& m) {
+                if (!m) {
+                    return;
+                }
+                static constexpr std::array<std::string_view, 2> kinds = {"counterbore", "countersink"};
+                List ml(std::move(head));
+                ml.symbol(pick(kinds, m->kind));
+                optNumber(ml, "size", m->size);
+                optNumber(ml, "depth", m->depth);
+                if (m->angle) {
+                    optAngle(ml, "angle", Angled::degrees(std::round(m->angle->degrees() * 10.0)));
+                }
+                extra(ml, m->extra);
+                l.add(std::move(ml));
+            }
+
             /// `(backdrill (size D) (layers START END))` / `(tertiary_drill ...)`.
             void layerSpanDrill(List& l, std::string head, const std::optional<board::LayerSpanDrill>& d) {
                 if (!d) {
@@ -644,6 +648,8 @@ namespace kicad::detail::pcb {
                 optNumber(l, "drill", v.drill);
                 layerSpanDrill(l, "backdrill", v.backdrill);
                 layerSpanDrill(l, "tertiary_drill", v.tertiaryDrill);
+                postMachining(l, "front_post_machining", v.frontPostMachining);
+                postMachining(l, "back_post_machining", v.backPostMachining);
                 if (v.layers) {
                     List layers("layers");
                     layers.string(v.layers->start);

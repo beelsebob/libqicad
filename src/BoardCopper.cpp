@@ -232,15 +232,21 @@ namespace kicad {
             [[nodiscard]] bool copper() const { return std::ranges::find(stack, name) != stack.end(); }
         };
 
-        /// `layer` for the items of `footprint`, a scale of it that is not
-        /// finite and positive standing as 1.
-        CopperLayer inFootprint(const CopperLayer& layer, const board::FootprintInstanceItem& footprint) {
+        /// Where `footprint` is drawn, a scale of it that is not finite and positive
+        /// standing as 1.
+        geo::SimilarityTransform footprintPlacement(const board::FootprintInstanceItem& footprint) {
             geo::SimilarityTransform placement = footprint.transform();
             for (double* scale : {&placement.scale.x(), &placement.scale.y()}) {
                 if (!std::isfinite(*scale) || !(*scale > 0.0)) {
                     *scale = 1.0;
                 }
             }
+            return placement;
+        }
+
+        /// `layer` for the items of `footprint`, drawn as footprintPlacement() says.
+        CopperLayer inFootprint(const CopperLayer& layer, const board::FootprintInstanceItem& footprint) {
+            const geo::SimilarityTransform placement = footprintPlacement(footprint);
             CopperLayer out = layer;
             out.frame = placement.matrix();
             out.widthScale = (placement.scale.x() + placement.scale.y()) / 2.0;
@@ -2460,34 +2466,46 @@ namespace kicad {
             return radius > 0.0 ? geo::Circle2d{via.position().position, radius}.brep() : BRep2d{};
         }
 
-        /// The drilled hole of `pad`, in its footprint's frame: a disc, or an
-        /// oval slot turned with the pad, centred on the pad whatever the
-        /// drill's offset.  Backdrills do not widen it.  In a scaled
-        /// footprint the drill is scaled as the pad is: an oval in the pad's
-        /// axes, a disc by the mean scale.
-        BRep2d holeOf(const board::PadItem& pad, const CopperLayer& layer) {
+        /// How wide and high `pad`'s drill is, in its own axes, in a footprint scaled
+        /// by `scale`: scaled as the pad is, an oval in the pad's axes and a disc by
+        /// the mean scale.  Nothing at all if it has no drill.
+        Vector2d scaledDrillSize(const board::PadItem& pad, const Vector2d& scale) {
             if (!pad.drill) {
                 return {};
             }
             Vector2d factors{1.0, 1.0};
-            geo::RigidTransform position = pad.position();
-            if (layer.scaled()) {
-                const Vector2d scale = layer.footprint->scale;
+            if (scale != Vector2d{1.0, 1.0}) {
                 const double turn = pad.position().angle.radians();
                 const double c = std::cos(turn) * std::cos(turn);
                 const double s = std::sin(turn) * std::sin(turn);
                 factors = pad.drill->oval ? Vector2d{scale.x() * c + scale.y() * s, scale.x() * s + scale.y() * c}
                                           : Vector2d{(scale.x() + scale.y()) / 2.0, (scale.x() + scale.y()) / 2.0};
+            }
+            return pad.drill->oval ? Vector2d{pad.drill->width.value_or(0.0) * factors.x(), pad.drill->height.value_or(0.0) * factors.y()}
+                                   : Vector2d{pad.drill->diameter.value_or(0.0) * factors.x(), pad.drill->diameter.value_or(0.0) * factors.y()};
+        }
+
+        /// The drilled hole of `pad`, in its footprint's frame: a disc, or an
+        /// oval slot turned with the pad, centred on the pad whatever the
+        /// drill's offset.  Backdrills do not widen it.  In a scaled
+        /// footprint the drill is scaled by scaledDrillSize().
+        BRep2d holeOf(const board::PadItem& pad, const CopperLayer& layer) {
+            if (!pad.drill) {
+                return {};
+            }
+            geo::RigidTransform position = pad.position();
+            if (layer.scaled()) {
                 position = boardPlacement(pad.position(), *layer.footprint);
             }
+            const Vector2d size = scaledDrillSize(pad, layer.scaled() ? layer.footprint->scale : Vector2d{1.0, 1.0});
             const Point2d at{};
             BRep2d hole;
             if (pad.drill->oval) {
-                const Vector2d half{pad.drill->width.value_or(0.0) * factors.x() / 2.0, pad.drill->height.value_or(0.0) * factors.y() / 2.0};
+                const Vector2d half = size / 2.0;
                 if (half.x() > 0.0 && half.y() > 0.0) {
                     hole = geo::RoundBox2d{Box2d{at - half, at + half}, std::min(half.x(), half.y())}.brep();
                 }
-            } else if (const double radius = pad.drill->diameter.value_or(0.0) * factors.x() / 2.0; radius > 0.0) {
+            } else if (const double radius = size.x() / 2.0; radius > 0.0) {
                 hole = geo::Circle2d{at, radius}.brep();
             }
             hole = placed(std::move(hole), position.matrix());
@@ -3066,8 +3084,18 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         return shapesOn(item, layer, environment, ownFills());
     }
 
+    Result<std::vector<board::CopperShape>> detail::BoardAccess::wholeLands(const Board& board, const board::Item& item, const std::string& layer,
+                                                                            const Environment& environment) {
+        return board.shapesOn(item, layer, environment, nullptr, true);
+    }
+
+    Result<std::vector<board::CopperShape>> detail::BoardAccess::shapesOn(const Board& board, const board::Item& item, const std::string& layer,
+                                                                          const Environment& environment, const board::ZoneFills& fills) {
+        return board.shapesOn(item, layer, environment, &fills);
+    }
+
     Result<std::vector<board::CopperShape>> Board::shapesOn(const board::Item& item, const std::string& layer, const Environment& environment,
-                                                            const board::ZoneFills* fills) const {
+                                                            const board::ZoneFills* fills, bool wholeLandsOnly) const {
         const std::vector<std::string> stack = copperLayers(layers());
         if (std::ranges::find(layers(), layer, &board::LayerDefinition::name) == layers().end()) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "\"" + layer + "\" is not a layer of the board"});
@@ -3087,6 +3115,11 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         // one, moved by `matrix`, its frame), as the part `child`.
         const auto add = [&](const auto& value, std::optional<std::size_t> child, const CopperLayer& within,
                              const std::optional<Matrix3x3d>& matrix) -> Result<void> {
+            if constexpr (!std::is_same_v<std::decay_t<decltype(value)>, board::PadItem> && !std::is_same_v<std::decay_t<decltype(value)>, board::ViaItem>) {
+                if (wholeLandsOnly) {
+                    return {};
+                }
+            }
             auto shape = [&]() -> Result<BRep2d> {
                 if constexpr (std::is_same_v<std::decay_t<decltype(value)>, board::ZoneItem>) {
                     if (!fills) {
@@ -3108,7 +3141,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
                 out.push_back({child, netOf(value), std::move(onBoard)});
                 return {};
             }
-            if (removable(value, on)) {
+            if (!wholeLandsOnly && removable(value, on)) {
                 // No item's box depends on the environment, so the index is
                 // kept until the content changes.
                 const auto& index = _copperIndex.get(revision(), [&] { return copperIndex(items(), environment); });
@@ -3117,7 +3150,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
                 }
             }
             // The land is tested whole, then drilled.
-            if (BRep2d hole = drilled(value, within); !hole.loops.empty()) {
+            if (BRep2d hole = wholeLandsOnly ? BRep2d{} : drilled(value, within); !hole.loops.empty()) {
                 onBoard = onBoard.subtracted(matrix ? placed(std::move(hole), *matrix) : hole);
                 if (onBoard.loops.empty()) {
                     return {};
@@ -3201,6 +3234,217 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
                 }
             },
             item);
+        return out;
+    }
+
+    Vector2d detail::drillSize(const board::PadItem& pad, const board::FootprintInstanceItem& footprint) {
+        return scaledDrillSize(pad, footprintPlacement(footprint).scale);
+    }
+
+    double detail::drillScale(const board::FootprintInstanceItem& footprint) {
+        const Vector2d scale = footprintPlacement(footprint).scale;
+        return (scale.x() + scale.y()) / 2.0;
+    }
+
+    bool detail::stackupBody(const board::StackupLayer& layer) {
+        return layer.name.ends_with(".Cu") || layer.name.starts_with("dielectric") || layer.type == std::optional<std::string>("core") ||
+               layer.type == std::optional<std::string>("prepreg");
+    }
+
+    std::optional<double> detail::stackupThickness(const board::StackupLayer& layer) {
+        if (!layer.properties.thickness) {
+            return std::nullopt;
+        }
+        double out = *layer.properties.thickness;
+        for (const auto& section : layer.sublayers) {
+            if (!section.thickness) {
+                return std::nullopt;
+            }
+            out += *section.thickness;
+        }
+        return out;
+    }
+
+    board::Stackup detail::effectiveStackup(const Board& board, const std::vector<std::string>& stack) {
+        if (const auto& setup = board.setup(); setup && setup->stackup && !setup->stackup->layers.empty()) {
+            return *setup->stackup;
+        }
+        constexpr double foil = 0.035;
+        constexpr double mask = 0.01;
+        const auto& general = board.generalSettings();
+        const double thickness = general && general->thickness ? *general->thickness : 1.6;
+        const auto masks = std::ranges::count_if(board.layers(), [](const board::LayerDefinition& layer) { return layer.name == "F.Mask" || layer.name == "B.Mask"; });
+        const std::size_t dielectrics = std::max<std::size_t>(stack.size(), 2) - 1;
+        const double each = std::max(thickness - static_cast<double>(stack.size()) * foil - static_cast<double>(masks) * mask, 0.0) / static_cast<double>(dielectrics);
+        board::Stackup out;
+        for (std::size_t k = 0; k < std::max<std::size_t>(stack.size(), 2); ++k) {
+            if (k < stack.size()) {
+                board::StackupLayer copper;
+                copper.name = stack[k];
+                copper.type = "copper";
+                copper.properties.thickness = foil;
+                out.layers.push_back(std::move(copper));
+            }
+            if (k < dielectrics) {
+                board::StackupLayer dielectric;
+                dielectric.name = "dielectric " + std::to_string(k + 1);
+                dielectric.type = k % 2 == 0 ? "core" : "prepreg";
+                dielectric.properties.thickness = each;
+                out.layers.push_back(std::move(dielectric));
+            }
+        }
+        return out;
+    }
+
+    detail::LayerDepths detail::layerDepths(const Board& board, const std::vector<std::string>& stack) {
+        if (stack.empty()) {
+            return {};
+        }
+        // Dielectric passed on the way to each foil, and each foil's own thickness.
+        std::vector<double> dielectricBefore(stack.size(), 0.0);
+        std::vector<double> foil(stack.size(), 0.0);
+        double dielectric = 0.0;
+        std::size_t next = 0;
+        for (const auto& layer : effectiveStackup(board, stack).layers) {
+            if (!stackupBody(layer)) {
+                continue;
+            }
+            const auto thickness = stackupThickness(layer);
+            if (!thickness) {
+                return {};
+            }
+            if (next < stack.size() && layer.name == stack[next]) {
+                dielectricBefore[next] = dielectric;
+                foil[next] = *thickness;
+                ++next;
+            } else if (!layer.name.ends_with(".Cu")) {
+                dielectric += *thickness;
+            }
+        }
+        if (next != stack.size()) {
+            return {};
+        }
+        LayerDepths out{std::vector<double>(stack.size(), 0.0), std::vector<double>(stack.size(), 0.0)};
+        const std::size_t last = stack.size() - 1;
+        const auto inFoil = [&](std::size_t l) { return l == 0 || l == last ? foil[l] : foil[l] / 2.0; };
+        double fromFront = inFoil(0);
+        for (std::size_t l = 1; l <= last; ++l) {
+            fromFront += dielectricBefore[l] - dielectricBefore[l - 1] + inFoil(l);
+            out.fromFront[l] = fromFront;
+        }
+        double fromBack = inFoil(last);
+        for (std::size_t l = last; l-- > 0;) {
+            fromBack += dielectricBefore[l + 1] - dielectricBefore[l] + inFoil(l);
+            out.fromBack[l] = fromBack;
+        }
+        return out;
+    }
+
+    namespace {
+
+        /// Opens `out` up on the layers `drill` names.
+        void openSpan(detail::HoleOpenings& out, const std::optional<board::LayerSpanDrill>& drill, double scale, const std::vector<std::string>& stack) {
+            if (!drill || !drill->size) {
+                return;
+            }
+            const double diameter = *drill->size * scale;
+            out.largest = std::max(out.largest, diameter);
+            if (!drill->startLayer || !drill->endLayer) {
+                return;
+            }
+            const auto start = std::ranges::find(stack, *drill->startLayer);
+            const auto end = std::ranges::find(stack, *drill->endLayer);
+            if (start == stack.end() || end == stack.end()) {
+                return;
+            }
+            out.onLayer.resize(stack.size(), 0.0);
+            for (auto l = static_cast<std::size_t>(std::min(start, end) - stack.begin()); l <= static_cast<std::size_t>(std::max(start, end) - stack.begin()); ++l) {
+                out.onLayer[l] = std::max(out.onLayer[l], diameter);
+            }
+        }
+
+        /// Opens `out` up from one face of the board, on the layers `machining` reaches.
+        void openFromFace(detail::HoleOpenings& out, const std::optional<board::PostMachining>& machining, bool front, double scale, const std::vector<std::string>& stack,
+                          const detail::LayerDepths& depths) {
+            if (!machining || !machining->size || stack.empty()) {
+                return;
+            }
+            const double size = *machining->size * scale;
+            out.largest = std::max(out.largest, size);
+            // A counterbore is its size all the way; a countersink with an angle narrows
+            // by that angle, which with its size says how deep it is if nothing else does.
+            const bool tapers = machining->kind == board::PostMachiningKind::Countersink && machining->angle;
+            const double taper = tapers ? std::tan(machining->angle->radians() / 2.0) : 0.0;
+            const double depth = machining->depth.value_or(taper > 0.0 ? size / 2.0 / taper : 0.0);
+            const auto& distances = front ? depths.fromFront : depths.fromBack;
+            out.onLayer.resize(stack.size(), 0.0);
+            // With no stackup to say, it can still be told of the layer at its own face.
+            if (distances.empty()) {
+                out.needsStackup = true;
+                if (depth > 0.0) {
+                    const std::size_t own = front ? 0 : stack.size() - 1;
+                    out.onLayer[own] = std::max(out.onLayer[own], size);
+                }
+                return;
+            }
+            for (std::size_t k = 0; k < stack.size(); ++k) {
+                const std::size_t l = front ? k : stack.size() - 1 - k;
+                // By whole nanometres, so that a depth to the layer does not reach it.
+                if (std::llround(distances[l] * 1e6) >= std::llround(depth * 1e6)) {
+                    break;
+                }
+                out.onLayer[l] = std::max(out.onLayer[l], size - 2.0 * distances[l] * taper);
+            }
+        }
+
+    }  // namespace
+
+    detail::HoleOpenings detail::holeOpenings(const board::ViaItem& via, const std::vector<std::string>& stack, const LayerDepths& depths) {
+        HoleOpenings out;
+        openSpan(out, via.backdrill, 1.0, stack);
+        openSpan(out, via.tertiaryDrill, 1.0, stack);
+        openFromFace(out, via.frontPostMachining, true, 1.0, stack, depths);
+        openFromFace(out, via.backPostMachining, false, 1.0, stack, depths);
+        return out;
+    }
+
+    detail::HoleOpenings detail::holeOpenings(const board::PadItem& pad, const board::FootprintInstanceItem& footprint, const std::vector<std::string>& stack,
+                                              const LayerDepths& depths) {
+        HoleOpenings out;
+        if (pad.backdrill || pad.tertiaryDrill || pad.frontPostMachining || pad.backPostMachining) {
+            const double scale = drillScale(footprint);
+            openSpan(out, pad.backdrill, scale, stack);
+            openSpan(out, pad.tertiaryDrill, scale, stack);
+            openFromFace(out, pad.frontPostMachining, true, scale, stack, depths);
+            openFromFace(out, pad.backPostMachining, false, scale, stack, depths);
+        }
+        return out;
+    }
+
+    BRep2d detail::openedHole(const BRep2d& hole, double diameter) {
+        const Box2d box = hole.boundingBox();
+        const Point2d centre{(box.start.x() + box.end.x()) / 2.0, (box.start.y() + box.end.y()) / 2.0};
+        return joinedShapes({hole, geo::Circle2d{centre, diameter / 2.0}.brep()});
+    }
+
+    std::vector<detail::EffectiveHole> detail::effectiveHoles(const board::Item& item, const std::string& layer, const std::vector<std::string>& stack, const LayerDepths& depths) {
+        std::vector<EffectiveHole> out;
+        const auto at = static_cast<std::size_t>(std::ranges::find(stack, layer) - stack.begin());
+        const auto* via = kicad::getIf<board::ViaItem>(&item);
+        const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
+        for (auto& [child, hole] : drilledHoles(item, layer, stack)) {
+            EffectiveHole effective{child, std::move(hole), false};
+            const auto* pad = footprint && child ? kicad::getIf<board::PadItem>(&footprint->footprint.items[*child]) : nullptr;
+            if (via || pad) {
+                const HoleOpenings openings = via ? holeOpenings(*via, stack, depths) : holeOpenings(*pad, *footprint, stack, depths);
+                if (at < openings.onLayer.size() && openings.onLayer[at] > 0.0) {
+                    BRep2d opened = openedHole(effective.shape, openings.onLayer[at]);
+                    effective.opened = std::abs(opened.signedArea()) > std::abs(effective.shape.signedArea());
+                    effective.shape = std::move(opened);
+                }
+            }
+            out.push_back(std::move(effective));
+        }
         return out;
     }
 

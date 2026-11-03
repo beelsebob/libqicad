@@ -14,6 +14,7 @@
 
 #include "KiCad/Board.hpp"
 #include "KiCad/Board/Items.hpp"
+#include "KiCad/CustomRules.hpp"
 #include "KiCad/DesignRules.hpp"
 #include "KiCad/Environment.hpp"
 #include "KiCad/Project.hpp"
@@ -87,6 +88,7 @@ TEST_CASE("performance: copper design rules grow in step with the board") {
     REQUIRE_OK(parsedProject);
     kicad::Environment environment;
     environment.project = &*parsedProject;
+    const auto stroke = std::string("(stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\")");
     double smaller = 0;
     double largest = 0;
     int largestCount = 0;
@@ -125,6 +127,45 @@ TEST_CASE("performance: copper design rules grow in step with the board") {
     // times as long, as looking through them for each item would be.
     CHECK(largest < smaller * 10.0 + 0.05 * slowdown);
     CHECK(largestCount == 1600);
+}
+
+TEST_CASE("performance: holes under every rule grow in step with the board") {
+    const auto parsedProject = kicad::Project::parse(
+        R"({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2, "via_diameter": 0.6, "via_drill": 0.3}]}})");
+    REQUIRE_OK(parsedProject);
+    const auto rules = kicad::CustomRules::parse(
+        "(version 1)\n"
+        "(rule \"apart\" (constraint hole_to_hole (min 0.25mm)))\n"
+        "(rule \"away\" (constraint physical_hole_clearance (min 0.1mm)))\n"
+        "(rule \"sized\" (constraint hole_size (min 0.2mm)))\n"
+        "(rule \"ringed\" (constraint annular_width (min 0.1mm)))\n"
+        "(rule \"stacked\" (constraint microvia_stack_depth (max 2)))\n");
+    REQUIRE_OK(rules);
+    kicad::Environment environment;
+    environment.project = &*parsedProject;
+    const auto stroke = std::string("(stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\")");
+    double smaller = 0;
+    double largest = 0;
+    for (const int count : {400, 1600}) {
+        auto parsed = kicad::Board::parse(gridBoard(count));
+        REQUIRE_OK(parsed);
+        kicad::Board& board = *parsed;
+        board.setStandardInputs(environment, &*rules);
+        board.ensureJob(kicad::board::JobKind::ZoneFill);
+        board.waitForJobs();
+        REQUIRE(!board.jobError(kicad::board::JobKind::ZoneFill));
+
+        const auto start = std::chrono::steady_clock::now();
+        auto report = board.checkDesignRulesAndWait(environment, &*rules);
+        const double elapsed = secondsSince(start);
+        REQUIRE_OK(report);
+        CHECK(report->violations.empty());
+        std::cout << "    " << std::setw(6) << count << " cells, " << board.items().size() << " items: " << std::fixed << std::setprecision(3) << elapsed << " s\n";
+        smaller = largest;
+        largest = elapsed;
+    }
+    CHECK(largest < 20.0 * slowdown);
+    CHECK(largest < smaller * 10.0 + 0.05 * slowdown);
 }
 
 TEST_CASE("performance: shorts against a large stale fill") {

@@ -493,7 +493,7 @@ namespace kicad::detail::pcb {
             return d;
         }
 
-        /// `(front_post_machining KIND [(size L)] [(depth L)] [(angle A)])`.
+        /// `(front_post_machining KIND [(size L)] [(depth L)] [(angle TENTHS-DEGREES)])`.
         std::optional<board::PostMachining> postMachining(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "counterbore or countersink")) {
                 return std::nullopt;
@@ -512,6 +512,10 @@ namespace kicad::detail::pcb {
             m.run(1, p.extra);
             if (!m.valid()) {
                 return std::nullopt;
+            }
+            // Written in tenths of a degree.
+            if (p.angle) {
+                p.angle = Angled::degrees(p.angle->degrees() / 10.0);
             }
             return p;
         }
@@ -1489,6 +1493,14 @@ namespace kicad::detail::pcb {
                 v.tertiaryDrill = layerSpanDrill(c, a, at);
                 return v.tertiaryDrill.has_value();
             });
+            const auto machining = [&](std::string head, std::optional<board::PostMachining>& out) {
+                m.on(std::move(head), [&c, &out](const List& a, const std::string& at) {
+                    out = postMachining(c, a, at);
+                    return out.has_value();
+                });
+            };
+            machining("front_post_machining", v.frontPostMachining);
+            machining("back_post_machining", v.backPostMachining);
             const auto protection = [&](std::string head, std::optional<board::ViaProtection>& out) {
                 m.on(std::move(head), [&c, &out](const List& a, const std::string& at) {
                     out = viaProtection(c, a, at);

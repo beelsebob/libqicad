@@ -196,7 +196,7 @@ TEST_CASE("footprint: lossless round trip") {
     CHECK(text->find("(property pad_prop_heatsink)") != std::string::npos);
     CHECK(text->find("(thermal_bridge_width 0.5)") != std::string::npos);
     CHECK(text->find("thermal_width") == std::string::npos);
-    CHECK(test::flat(*text).find("(front_post_machining countersink (size 2) (angle 90))") != std::string::npos);
+    CHECK(test::flat(*text).find("(front_post_machining countersink (size 2) (angle 900))") != std::string::npos);
     CHECK(text->find("(data | KLUv/QBY |)") != std::string::npos);
     const auto reread = kicad::Footprint::parse(*text);
     REQUIRE_OK(reread);

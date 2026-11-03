@@ -1,10 +1,39 @@
-# Design rules checking — API (revision 3)
+# Design rules checking — API (revision 4)
 
-The public surface for `docs/drc-plan.md` steps 1–4, against
+The public surface for `docs/drc-plan.md` steps 1–5, against
 `docs/Design Rule Checking.md`. It is implemented, in `KiCad/DesignRules.hpp` and
 `KiCad/Board.hpp`, but for the public `ConstraintResolver` (plan step 2). Of the
-checks, `clearance`, `shorting_items` and `tracks_crossing` run; the others are
-listed in `Report::skipped` as `NotImplemented`.
+checks, `clearance`, `shorting_items`, `tracks_crossing`, `hole_clearance`,
+`physical_hole_clearance`, `hole_to_hole`, `holes_co_located`, `drill_out_of_range`,
+`microvia_drill_out_of_range`, `hole_aspect_ratio`, `annular_width`, `via_diameter`,
+`microvia_stack_depth`, `microvia_stack_not_filled`, `malformed_microvia_stack_span`,
+`microvia_crosses_core`, `through_hole_pad_without_hole`, `padstack` and `padstack_invalid`
+run; the others are listed in `Report::skipped` as `NotImplemented`.
+
+## Changes from revision 3, adding holes
+
+- **`layersOf()`** gives a violation's layers, each once, and `describe()` and the tool
+  name them all. For `via_diameter` and `annular_width` that is the padstack's record:
+  a layer, or `Inner`, or nothing for its one record for all layers.
+- **`ViolationItem::part` is `Hole`** where a violation concerns a hole rather than
+  the copper round it. `itemName()` says `via hole` or `hole of pad 1 of U7`, and a JSON
+  item has `"hole": true`.
+- **`measurementText()` gives no unit** for a ratio or a count: `5.33`, not `5.33mm`.
+- **`ClearanceResolver`** gains `ruleBounds()`, for one item or a pair, on a layer or
+  with none, `largestRuleValue(type)` and `netTied()`, and knows a drilled pad with no
+  copper, and if a rule asks, what is on a non-copper physical layer. A stepping stone
+  to the `ConstraintResolver` below, which is still to come.
+- **`Report::warnings`** counts holes whose depth `hole_aspect_ratio` could not be told,
+  and holes whose post-machining was applied at its own face alone, as a stored stackup
+  leaves out a thickness. **`Report::skipped`** says
+  `NeedsStackup` if no hole's depth could be told.
+- **`Detail` also has `PadProblem`**, saying which `PadCondition` a `padstack` or
+  `padstack_invalid` violation is, given as text by **`to_string(PadCondition)`** and as
+  `condition` in JSON. **`ViolationOrder`** takes it in, so that one pad's conditions
+  stay apart though their marker is the same.
+- **`board::ViaItem`** has `frontPostMachining` and `backPostMachining`, as a pad does,
+  and `Board::holeShape()` is still the primary drill alone: what opens a hole up is for
+  checking and filling, which measure it on a layer.
 
 ## Changes from revision 2, found using it
 
@@ -464,6 +493,7 @@ namespace kicad::drc {
                                            const std::function<std::string(const std::string& net, const std::string& name)>& decorate = {});
     [[nodiscard]] std::vector<std::string> netLeaves(std::span<const std::string> nets);
     [[nodiscard]] std::string itemName(const ViolationItem& item, const Board& board);
+    [[nodiscard]] std::vector<std::string> layersOf(const Violation& violation);
     struct MeasurementText { std::string measured; std::string required; std::string source; };
     [[nodiscard]] MeasurementText measurementText(const Measurement& measurement);
 

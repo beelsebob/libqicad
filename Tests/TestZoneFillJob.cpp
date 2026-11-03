@@ -453,6 +453,27 @@ TEST_CASE("zone fill job: new standard inputs refill everything") {
     CHECK((filledOn(b, "F.Cu") == Names{"high", "mid", "low", "far"}));
 }
 
+TEST_CASE("zone fill job: a board's thickness counts everywhere only if post-machining goes by it") {
+    const auto thinned = [](kicad::Board& b) {
+        REQUIRE_OK(b.transaction("Thin", [](kicad::Mutable<kicad::Board>& change) {
+            kicad::board::GeneralSettings general;
+            general.thickness = 0.8;
+            change.setGeneralSettings(general);
+        }));
+    };
+    // By the default stackup, this reaches the back only of the thinner board.
+    auto machined = filledBoard(zones() + "(via (at 110 10) (size 1.2) (drill 0.4) (front_post_machining counterbore (size 1) (depth 1)) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))\n");
+    thinned(machined);
+    fillAndCheck(machined);
+    CHECK((filledOn(machined, "B.Cu") == Names{"back"}));
+
+    auto plain = filledBoard(zones());
+    thinned(plain);
+    fillAndCheck(plain);
+    CHECK(filledOn(plain, "F.Cu").empty());
+    CHECK(filledOn(plain, "B.Cu").empty());
+}
+
 TEST_CASE("zone fill job: what is not an item and no zone looks at refills nothing") {
     auto b = filledBoard(zones());
     const auto check = [&](auto&& edit) {

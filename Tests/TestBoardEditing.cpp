@@ -306,6 +306,7 @@ TEST_CASE("board editing: flipItems mirrors items to the other side and replaces
     via.size = 0.6;
     via.layers = kicad::board::ViaLayers{"F.Cu", "In1.Cu"};
     via.padstack = kicad::board::ViaPadstack{kicad::board::PadstackMode::Custom, {{"In1.Cu", 0.4}, {"B.Cu", 0.8}}};
+    via.frontPostMachining = kicad::board::PostMachining{kicad::board::PostMachiningKind::Counterbore, 1.0, 0.2, std::nullopt, {}};
     kicad::board::TextItem text(kicad::geo::RigidTransform{Point2d{6, 3}, Angled::degrees(30)}, "F.SilkS");
     text.text.text = "X";
     std::vector<kicad::ItemId> ids;
@@ -328,6 +329,9 @@ TEST_CASE("board editing: flipItems mirrors items to the other side and replaces
     CHECK(flippedVia.diameter("F.Cu") == 0.8);
     CHECK(flippedVia.diameter("In2.Cu") == 0.4);
     CHECK(flippedVia.diameter("B.Cu") == 0.6);
+    CHECK(!flippedVia.frontPostMachining.has_value());
+    REQUIRE(flippedVia.backPostMachining.has_value());
+    CHECK(flippedVia.backPostMachining->size == 1.0);
     const auto& flippedText = kicad::get<kicad::board::TextItem>(items[2]);
     CHECK(flippedText.layer() == "B.SilkS");
     CHECK(flippedText.text.justification->mirror);

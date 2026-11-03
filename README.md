@@ -153,9 +153,14 @@ and `drc::describeNets()` shows those nets without repeating the path they share
 another thread, while the `DesignRules` job fills the zones first and keeps the
 board's authoritative list up to date.
 
-So far only copper clearance and shorts are checked (`clearance`, `shorting_items`
-and `tracks_crossing`). Every other check is listed in `Report::skipped`, so a report
-with no violations does not yet mean a board passes everything KiCad checks.
+So far copper clearance and shorts are checked (`clearance`, `shorting_items` and
+`tracks_crossing`), and holes (`hole_clearance`, `physical_hole_clearance`,
+`hole_to_hole`, `holes_co_located`, `drill_out_of_range`,
+`microvia_drill_out_of_range`, `hole_aspect_ratio`, `annular_width`, `via_diameter`,
+`microvia_stack_depth`, `microvia_stack_not_filled`, `malformed_microvia_stack_span`,
+`microvia_crosses_core` and `through_hole_pad_without_hole`), and how pads are made
+(`padstack` and `padstack_invalid`). Every other check is listed in `Report::skipped`,
+so a report with no violations does not yet mean a board passes everything KiCad checks.
 
 ### Command-line tools
 
@@ -219,7 +224,7 @@ board.kicad_pcb: error: Clearance violations in /USB/Port 1/{D+, D-}:
 board.kicad_pcb: warning: Tracks crossing in GND and VCC:
     ( 60.00,   0.00) GND track and VCC track on F.Cu
 
-board.kicad_pcb: 2 error(s), 1 warning(s), 0 ignored, 0 excluded; 3 of 80 checks run; measured the zone fills stored in the board
+board.kicad_pcb: 2 error(s), 1 warning(s), 0 ignored, 0 excluded; 19 of 80 checks run; measured the zone fills stored in the board
 ```
 
 On a terminal, errors are labelled in red and warnings in yellow. Net names are bold,

@@ -74,6 +74,31 @@ namespace kicad {
             friend bool operator==(const ZoneClearance&, const ZoneClearance&) = default;
         };
 
+        /// One bound the custom rules give a constraint.
+        struct RuleBound {
+            /// In the constraint's unit: millimetres, or a plain number for
+            /// `hole_aspect_ratio` and `microvia_stack_depth`.
+            double value = 0.0;
+            std::string rule;  ///< The rule's name.
+            std::optional<customRules::Severity> severity{};
+
+            friend bool operator==(const RuleBound&, const RuleBound&) = default;
+        };
+
+        /// The `min`, `opt` and `max` the custom rules give a constraint, each from the
+        /// last matching rule giving it, as a later rule replaces only what it states.
+        struct RuleBounds {
+            std::optional<RuleBound> min;
+            std::optional<RuleBound> opt;
+            std::optional<RuleBound> max;
+
+            /// Whether a rule was selected at all, which replaces what would otherwise
+            /// apply whichever of them it states.
+            [[nodiscard]] bool selected() const noexcept { return min || opt || max; }
+
+            friend bool operator==(const RuleBounds&, const RuleBounds&) = default;
+        };
+
     }  // namespace board
 
     /// The clearances between the copper items of a board: tracks, track
@@ -163,8 +188,31 @@ namespace kicad {
         /// `layer`, as ruleValue() finds it.
         [[nodiscard]] std::optional<customRules::ZoneConnection> ruleConnection(const board::ItemReference& a, const board::ItemReference& b,
                                                                                 const std::string& layer) const;
-        /// The largest value the rules give any length constraint.
+        /// The largest value the rules give any of those length constraints.
         [[nodiscard]] double largestRuleValue() const noexcept;
+
+        // The bounds of the constraints a hole is checked by: `hole_clearance`,
+        // `physical_hole_clearance`, `hole_to_hole`, `hole_size`, `hole_aspect_ratio`,
+        // `annular_width`, `via_diameter` and `microvia_stack_depth`.  Besides the
+        // copper items, a drilled pad with no copper is known here, and if a rule gives
+        // `physical_hole_clearance`, whatever is on a non-copper physical layer
+        // (see detail::physicalLayer()).
+
+        /// The bounds the rules give the constraint `type` for `item` alone on `layer`,
+        /// each rule's layer selector taking the layer and its condition holding with the
+        /// item as A; none set for an item the resolver does not know.  `layer` empty is
+        /// a test made without a layer, for which a rule selecting any layer the board
+        /// has is taken, as there is none under test for its selector to refuse.
+        [[nodiscard]] board::RuleBounds ruleBounds(customRules::ConstraintType type, const board::ItemReference& item, const std::string& layer) const;
+        /// As ruleBounds() for one item, for `a` and `b` in either order.
+        [[nodiscard]] board::RuleBounds ruleBounds(customRules::ConstraintType type, const board::ItemReference& a, const board::ItemReference& b,
+                                                   const std::string& layer) const;
+        /// The largest bound the rules give the constraint `type`; none if none does.
+        [[nodiscard]] std::optional<double> largestRuleValue(customRules::ConstraintType type) const;
+
+        /// Whether `a` and `b` are tied: of one footprint with `net_tie_pad_groups`,
+        /// each a pad listed in the same group or a copper shape of that footprint.
+        [[nodiscard]] bool netTied(const board::ItemReference& a, const board::ItemReference& b) const;
 
         /// The clearance `zone` keeps from each copper item on another net
         /// that is near enough on one of its layers for any clearance to

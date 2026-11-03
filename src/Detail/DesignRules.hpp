@@ -1,9 +1,17 @@
 // Internal: the core of design rule checking, which a request and the DesignRules
-// job share.
+// job share, and what its families of checks share.
 #pragma once
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -15,6 +23,7 @@
 #include "KiCad/Clearances.hpp"
 #include "KiCad/DesignRules.hpp"
 #include "KiCad/Environment.hpp"
+#include "KiCad/Geometry/BRep.hpp"
 #include "KiCad/Nets.hpp"
 
 namespace kicad {
@@ -56,6 +65,12 @@ namespace kicad {
         /// The limits `project` gives, its absence giving none.
         [[nodiscard]] drc::Fallbacks fallbacksOf(const Project* project);
 
+        /// Whether `layer` is a non-copper layer that is part of the made board, as a
+        /// physical clearance is held on: silkscreen, mask, paste or adhesive.
+        [[nodiscard]] inline bool physicalLayer(std::string_view layer) noexcept {
+            return layer.ends_with(".SilkS") || layer.ends_with(".Mask") || layer.ends_with(".Paste") || layer.ends_with(".Adhes");
+        }
+
         /// Whether a UUID's text stands for no item.
         [[nodiscard]] inline bool nilUuid(std::string_view text) noexcept {
             return text.empty() || text == "00000000-0000-0000-0000-000000000000";
@@ -66,6 +81,200 @@ namespace kicad {
 
         /// The net class `net` is in under `settings`: see Project::netclass().
         [[nodiscard]] NetClass netClassOf(const project::NetSettings& settings, const NetName& net);
+
+        // --- what the families of checks share ----------------------------------------
+
+        /// A nanometre, the board's grid, in millimetres.
+        inline constexpr double nanometre = 1e-6;
+        /// Boundaries this close meet: rounding alone keeps them apart.
+        inline constexpr double meeting = 1e-7;
+        /// Copper sharing less area than this has none to show, in square millimetres:
+        /// rounding along a shared edge leaves less, a micrometre of overlap along
+        /// ten more.
+        inline constexpr double leastOverlap = 1e-8;
+
+        [[nodiscard]] inline std::int64_t onGrid(double value) {
+            return static_cast<std::int64_t>(std::llround(value / nanometre));
+        }
+
+        /// How far apart two ordered boxes are, along the axis they are furthest
+        /// apart on; less than zero if they overlap on both.
+        [[nodiscard]] inline double gapBetween(const geo::Box2d& a, const geo::Box2d& b) {
+            return std::max({a.start.x() - b.end.x(), b.start.x() - a.end.x(), a.start.y() - b.end.y(), b.start.y() - a.end.y()});
+        }
+
+        /// How an item takes part in comparing copper.
+        enum class CopperKind {
+            None,
+            Track,
+            /// A via or pad.
+            Land,
+            /// A copper shape or barcode.
+            Graphic,
+            /// Text, a text box, a dimension or a table: compared with fills alone.
+            Text,
+            Zone,
+        };
+
+        [[nodiscard]] CopperKind copperKind(const Board& board, const board::ItemReference& reference);
+
+        /// The UUID of an item, empty if it has none.
+        [[nodiscard]] Uuid uuidOf(const Board& board, const board::ItemReference& reference);
+
+        /// The net of an item that can have one, by name; empty if it has none.
+        [[nodiscard]] std::string netOf(const Board& board, const board::ItemReference& reference);
+
+        /// A zone with a fill on a layer, where that fill is: not always within
+        /// its outline, where the spatial index has it, if it has since been edited.
+        struct FilledZone {
+            board::ItemReference reference;
+            std::string net;
+            geo::Box2d box;
+        };
+
+        [[nodiscard]] std::vector<FilledZone> filledZonesOn(const DrcInputs& inputs, const std::string& layer);
+
+        /// An item's copper on the layer being checked.
+        struct LayerItem {
+            CopperKind kind = CopperKind::None;
+            geo::BRep2d shape;
+            geo::Box2d box;
+            std::size_t edges = 0;
+            /// Of `shape`, for one of many edges, and the box of each of its loops.
+            std::optional<geo::BRep2d::Measure> measure;
+            std::vector<geo::Box2d> loopBoxes;
+        };
+
+        /// By item.  A map, since `measure` points into its element.
+        using LayerCopper = std::map<board::ItemReference, LayerItem>;
+
+        /// What is on `layer`, copper or not, of the top-level items at `items`, by part.
+        [[nodiscard]] LayerCopper copperOn(const DrcInputs& inputs, const std::string& layer, const std::vector<std::size_t>& items, std::vector<Error>& warnings);
+
+        /// A nearest point on each of two items, in the order of their marker.
+        struct Nearest {
+            Point2d first;
+            Point2d second;
+            double distance = 0.0;
+        };
+
+        /// The nearest points of the boundaries of `first` and `second`, if they
+        /// come within `within`.
+        [[nodiscard]] std::optional<Nearest> nearestBetween(const LayerItem& first, const LayerItem& second, double within);
+
+        /// Whether `first` and `second` are in contact: their boundaries meeting, or
+        /// a loop of one inside the other.  Boundaries that do not meet share area only
+        /// in that second way: the boundary of what they share would otherwise have to
+        /// be made of something.
+        [[nodiscard]] bool inContact(const LayerItem& first, const LayerItem& second, const std::optional<Nearest>& nearest);
+
+        /// The area `first` and `second` share, if they share any to speak of.
+        [[nodiscard]] std::optional<geo::BRep2d> sharedArea(const LayerItem& first, const LayerItem& second);
+
+        /// The part of `reference` at `point` on `layer`: of a zone's fill, which of its
+        /// `filled_polygon`s holds it, or else is nearest.
+        [[nodiscard]] drc::ItemPart partAt(const DrcInputs& inputs, const std::string& layer, const board::ItemReference& reference, const Point2d& point);
+
+        /// Whether `land` covers or touches `point`.
+        [[nodiscard]] bool landHolds(const LayerItem& land, const Point2d& point);
+
+        /// Whether `fixture` is a footprint's graphic, and `other` a fill.
+        [[nodiscard]] bool graphicAgainstFill(const LayerCopper& copper, const board::ItemReference& fixture, const board::ItemReference& other);
+
+        /// The lands within which `other`'s copper may reach `fixture`, an item of a
+        /// footprint, by the specification's two exceptions:
+        ///  * A net tie: `fixture` a pad of a group or a copper shape of its footprint,
+        ///    and `other` a track, routed arc or via on a net of a pad of that group,
+        ///    within the land of a pad of the group on that net.  Entering the other
+        ///    tied pad is not exempt, and nor is any other copper.
+        ///  * A footprint's graphic against a fill: within the land of a pad of the
+        ///    footprint on the fill's net, or of a pad tied to one.
+        /// Anywhere else, nothing allows it.
+        [[nodiscard]] std::vector<const LayerItem*> landsAllowing(const DrcInputs& inputs, const LayerCopper& copper, const board::ItemReference& fixture,
+                                                                  const board::ItemReference& other);
+
+        /// An item of a violation, and where on it.
+        struct Participant {
+            board::ItemReference reference;
+            Uuid uuid;
+            Point2d point;
+            drc::ItemPart part{};
+        };
+
+        /// A marker of `check` at `point`: no layer, as these persist none, and the first
+        /// four of `items`, in the order given, those with UUIDs.
+        [[nodiscard]] drc::Marker markerOf(drc::Check check, const Point2d& point, std::span<const Uuid> items);
+
+        /// A violation between two items, its marker's point `point`, on `layer` if on one.
+        [[nodiscard]] drc::Violation pairViolation(const Board& board, drc::Check check, Severity severity, const Participant& first, const Participant& second,
+                                                   const Point2d& point, const std::optional<std::string>& layer);
+
+        /// A violation of one item, its marker's point the item's.
+        [[nodiscard]] drc::Violation itemViolation(const Board& board, drc::Check check, Severity severity, const Participant& item);
+
+        /// How a violation is reported.
+        struct Reporting {
+            Severity severity = Severity::Error;
+            /// A rule's severity excludes it, whatever the project lists.
+            bool excluded = false;
+        };
+
+        /// How a violation of `check` decided by a rule with severity `rule` is reported:
+        /// a rule's severity decides for it, and else the check's.
+        [[nodiscard]] Reporting reportingOf(const DrcInputs& inputs, drc::Check check, const std::optional<customRules::Severity>& rule);
+
+        /// Marks `violation` as excluded where it is, and adds it to `found`.
+        void finish(const DrcInputs& inputs, drc::Violation violation, bool excluded, std::vector<drc::Violation>& found);
+
+        [[nodiscard]] bool stopped(const DrcInputs& inputs);
+        [[nodiscard]] Error stoppedError();
+
+        /// Told how many more things have been checked.
+        using Advanced = std::function<void(std::size_t)>;
+
+        /// Calls `visit` with each of `count` positions and where to add what it finds,
+        /// shared among the threads a batch at a time, then adds it to `report`; false
+        /// on being told to stop.
+        [[nodiscard]] bool inBatches(const DrcInputs& inputs, drc::Report& report, std::size_t count,
+                                     const std::function<void(std::size_t, std::vector<drc::Violation>&)>& visit, const Advanced& advanced);
+
+        /// How many footprints checkPadConstruction() has to look at.
+        [[nodiscard]] std::size_t padConstructionWork(const DrcInputs& inputs);
+
+        /// Checks how the board's pads are made, `padstack_invalid` and `padstack`, those
+        /// `inputs.rules` lists; false on being told to stop.
+        [[nodiscard]] bool checkPadConstruction(const DrcInputs& inputs, const std::vector<std::string>& stack, drc::Report& report, const Advanced& advanced);
+
+        /// The checks of a board's drilled holes: see "checking design rules" in Board.hpp.
+        class HoleChecks {
+        public:
+            /// Whether `check` is one of these.
+            [[nodiscard]] static bool covers(drc::Check check) noexcept;
+
+            /// Finds what there is to do for those of the checks `inputs.rules` lists, on
+            /// the copper layers `stack`.  Both must outlive this.
+            HoleChecks(const DrcInputs& inputs, const std::vector<std::string>& stack);
+            ~HoleChecks();
+
+            /// How many comparisons and items are to be checked.
+            [[nodiscard]] std::size_t total() const noexcept;
+
+            /// The top-level items whose copper compareOn() needs on `layer`, a position
+            /// in the stack.
+            [[nodiscard]] std::vector<std::size_t> itemsOn(std::size_t layer) const;
+
+            /// Compares the holes through `layer` with `copper`, which holds the copper of
+            /// those items there; false on being told to stop.
+            [[nodiscard]] bool compareOn(std::size_t layer, const LayerCopper& copper, drc::Report& report, const Advanced& advanced) const;
+
+            /// Compares the holes with what is on other layers and with each other, and
+            /// checks what needs no other copper; false on being told to stop.
+            [[nodiscard]] bool checkRest(drc::Report& report, const Advanced& advanced) const;
+
+        private:
+            struct Data;
+            std::unique_ptr<Data> _data;
+        };
 
     }  // namespace detail
 

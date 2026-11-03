@@ -930,6 +930,13 @@ TEST_CASE("board: drill-map geometry comes from the board") {
     REQUIRE_OK(protectedVias);
     CHECK(protectedVias->drillMapHitTest(idOfUuid(*protectedVias, kicad::Uuid("p")), environment, {3, 3}).value());
 
+    // A via's key carries its post-machining, its angle in tenths of a degree either way.
+    const auto machinedVias = read(R"((setup (drill_symbol_profile (group_by post_machining) (assignment (key "v1|m3:1000000:0:900/1:0:0:0") (mark letter "M")))))",
+                                   R"((via (at 20 20) (size 1.2) (drill 0.4) (front_post_machining countersink (size 1) (angle 900)) (layers "F.Cu" "B.Cu"))
+                                      (drill_map (uuid "m") (layer "Dwgs.User") (offset 0 0) (size 1) (span all)))");
+    REQUIRE_OK(machinedVias);
+    CHECK(machinedVias->drillMapHitTest(idOfUuid(*machinedVias, kicad::Uuid("m")), environment, {20, 20}).value());
+
     // A via's own setting overrides the default; one it lacks inherits it.
     const auto overridden = read(R"((setup (tenting (front yes) (back no))
         (drill_symbol_profile (group_by span protection) (assignment (key "v1|L1-2|r01000000") (mark letter "P")))))",

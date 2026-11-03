@@ -297,6 +297,15 @@ namespace kicad {
             /// A `zone_connection` constraint's.
             std::optional<customRules::ZoneConnection> connection;
             std::optional<customRules::Severity> severity;
+            /// The bounds of a constraint a hole is checked by.
+            std::optional<double> minimum;
+            std::optional<double> optimum;
+            std::optional<double> maximum;
+            /// Whether it has a layer selector, the layer it names, if it does, and
+            /// whether what it selects is on the board at all.
+            bool restricted = false;
+            std::string namedLayer;
+            bool selectsSomething = true;
         };
 
         struct ClearanceData {
@@ -322,6 +331,11 @@ namespace kicad {
             std::vector<ClearanceRule> rules;
             /// The largest value a rule gives any length constraint.
             double largestRule = 0.0;
+            /// The largest bound a rule gives each constraint with bounds.
+            std::map<customRules::ConstraintType, double> largestBounds;
+            /// A rule gives `physical_hole_clearance`, which holds on non-copper layers,
+            /// so what is on those has to be known too.
+            bool physicalRules = false;
             /// A zone's clearance when it gives none: the project's
             /// `defaults.zones.min_clearance`, else the built-in 0.5 mm.
             double zoneDefault = 0.5;
@@ -701,11 +715,23 @@ namespace kicad {
             return zone.keepout.has_value() || (zone.placement && zone.placement->enabled);
         }
 
+        /// Whether `pad` has a hole, which rules may ask about whatever copper it has.
+        bool drilled(const board::PadItem* pad) {
+            return pad && pad->drill;
+        }
+
+        /// Whether `entry` is on a non-copper layer that a rule needs it known on.
+        bool onPhysicalLayer(const ClearanceData& data, const CopperEntry& entry) {
+            return data.physicalRules && entry.layer && detail::physicalLayer(*entry.layer);
+        }
+
         void addEntry(ClearanceData& data, CopperEntry entry) {
-            // Edge.Cuts shapes are known for edge_clearance rules, but are no
-            // copper items.
+            // Edge.Cuts shapes are known for edge_clearance rules, and a drilled pad with
+            // no copper or what is on another physical layer for hole rules, but they are
+            // no copper items.
             const bool edgeCut = entry.shape && entry.layer && *entry.layer == "Edge.Cuts";
-            if (entry.layers.none() && !edgeCut) {
+            const bool holeAlone = entry.layers.none() && drilled(entry.pad);
+            if (entry.layers.none() && !edgeCut && !holeAlone && !onPhysicalLayer(data, entry)) {
                 return;
             }
             const auto& info = data.netClass(entry.net);
@@ -737,7 +763,7 @@ namespace kicad {
                 {data.largest, entry.netClassClearance.value_or(0.0), entry.padOverride.value, entry.zoneClearance.value_or(0.0),
                  data.boardMinimum.value_or(0.0)});
             data.entryOf.emplace(entry.reference, data.entries.size());
-            if (!edgeCut) {
+            if (entry.layers.any()) {
                 data.references.push_back(entry.reference);
             }
             data.entries.push_back(std::move(entry));
@@ -825,7 +851,7 @@ namespace kicad {
             }
             // No other item is known but on a copper layer, and laying out text to
             // find its box is worth sparing.
-            if (entry.layers.none() && !entry.shape) {
+            if (entry.layers.none() && !entry.shape && !drilled(entry.pad) && !onPhysicalLayer(data, entry)) {
                 return;
             }
             if constexpr (requires { item.uuid(); }) {
@@ -885,6 +911,14 @@ namespace kicad {
             return data.footprints.size() - 1;
         }
 
+        /// Whether a constraint's bounds are kept apart, a later rule replacing only
+        /// what it states, rather than being one value.
+        bool hasBounds(customRules::ConstraintType type) {
+            using customRules::ConstraintType;
+            return type == ConstraintType::HoleToHole || type == ConstraintType::HoleSize || type == ConstraintType::HoleAspectRatio ||
+                   type == ConstraintType::AnnularWidth || type == ConstraintType::ViaDiameter || type == ConstraintType::MicroviaStackDepth;
+        }
+
         void addRules(ClearanceData& data, const CustomRules& rules) {
             for (const auto& item : rules.items()) {
                 if (const auto* unexpanded = kicad::getIf<customRules::UnexpandedRuleItem>(&item)) {
@@ -898,10 +932,16 @@ namespace kicad {
                     continue;
                 }
                 // The constraints applied: lengths by their `min` (`opt` for
-                // spoke widths), and zone connections.
+                // spoke widths), zone connections, and those with bounds.
                 using customRules::ConstraintType;
                 std::vector<const customRules::Constraint*> applied;
                 for (const auto& constraint : rule->constraints) {
+                    if (hasBounds(constraint.type)) {
+                        if (constraint.min || constraint.opt || constraint.max) {
+                            applied.push_back(&constraint);
+                        }
+                        continue;
+                    }
                     switch (constraint.type) {
                         case ConstraintType::Clearance:
                         case ConstraintType::PhysicalClearance:
@@ -956,19 +996,56 @@ namespace kicad {
                     }
                 }
                 for (const auto* constraint : applied) {
-                    detail::ClearanceRule out{rule->name, *condition, layers, constraint->type, 0.0, constraint->zoneConnection, rule->severity};
-                    if (constraint->type != ConstraintType::ZoneConnection) {
-                        const std::string& text = constraint->type == ConstraintType::ThermalSpokeWidth ? *constraint->opt : *constraint->min;
+                    detail::ClearanceRule out{rule->name, *condition, layers, constraint->type, 0.0, constraint->zoneConnection, rule->severity, {}, {}, {}, false, {}, true};
+                    out.restricted = rule->layer.has_value();
+                    if (rule->layer && rule->layer->kind == customRules::LayerKind::Named) {
+                        out.namedLayer = rule->layer->name;
+                    }
+                    if (rule->layer) {
+                        out.selectsSomething = layers.any() || std::ranges::find(data.board->layers(), out.namedLayer, &board::LayerDefinition::name) != data.board->layers().end();
+                    }
+                    // A value's meaning, if it is fixed.
+                    const auto fixed = [&](const std::string& text) -> std::optional<double> {
                         const auto value = customRules::checkValue(constraint->type, text);
-                        if (!value || !value->value || value->dimension != customRules::Dimension::Length) {
-                            warn("its " + std::string(customRules::to_string(constraint->type)) + " is not a fixed length, so it is skipped");
+                        const bool plain = constraint->type == ConstraintType::HoleAspectRatio || constraint->type == ConstraintType::MicroviaStackDepth;
+                        const auto dimension = plain ? customRules::Dimension::None : customRules::Dimension::Length;
+                        if (!value || !value->value || value->dimension != dimension) {
+                            warn("its " + std::string(customRules::to_string(constraint->type)) + " is not a fixed " + (plain ? "number" : "length") +
+                                 ", so it is skipped");
+                            return std::nullopt;
+                        }
+                        return value->value;
+                    };
+                    if (hasBounds(constraint->type)) {
+                        if (constraint->min) {
+                            out.minimum = fixed(*constraint->min);
+                        }
+                        if (constraint->opt) {
+                            out.optimum = fixed(*constraint->opt);
+                        }
+                        if (constraint->max) {
+                            out.maximum = fixed(*constraint->max);
+                        }
+                        if ((constraint->min && !out.minimum) || (constraint->opt && !out.optimum) || (constraint->max && !out.maximum)) {
                             continue;
                         }
-                        out.value = *value->value;
+                    } else if (constraint->type != ConstraintType::ZoneConnection) {
+                        const auto value = fixed(constraint->type == ConstraintType::ThermalSpokeWidth ? *constraint->opt : *constraint->min);
+                        if (!value) {
+                            continue;
+                        }
+                        out.value = *value;
                         data.largestRule = std::max(data.largestRule, out.value);
                         if (constraint->type == ConstraintType::Clearance) {
                             data.largest = std::max(data.largest, out.value);
                         }
+                        if (constraint->type == ConstraintType::HoleClearance || constraint->type == ConstraintType::PhysicalHoleClearance) {
+                            out.minimum = out.value;
+                        }
+                    }
+                    if (out.minimum || out.optimum || out.maximum) {
+                        double& largest = data.largestBounds.try_emplace(constraint->type, -std::numeric_limits<double>::infinity()).first->second;
+                        largest = std::max({largest, out.minimum.value_or(largest), out.maximum.value_or(largest)});
                     }
                     data.rules.push_back(std::move(out));
                 }
@@ -1091,6 +1168,14 @@ namespace kicad {
                 data.netCodes.emplace(net.name, data.netCodes.size() + 1);
             }
         }
+        if (rules) {
+            for (const auto& item : rules->items()) {
+                const auto* rule = kicad::getIf<customRules::RuleItem>(&item);
+                data.physicalRules = data.physicalRules || (rule && std::ranges::any_of(rule->constraints, [](const customRules::Constraint& constraint) {
+                                                               return constraint.type == customRules::ConstraintType::PhysicalHoleClearance;
+                                                           }));
+            }
+        }
         const auto& items = board.items();
         for (std::size_t i = 0; i < items.size(); ++i) {
             const board::ItemReference reference{i, std::nullopt};
@@ -1186,7 +1271,82 @@ namespace kicad {
             return nullptr;
         }
 
+        /// Whether `rule`'s layer selector takes `layer`.  A test made without a layer,
+        /// `layer` empty, has none to test it against, so any rule selecting a layer the
+        /// board has is eligible.  Of the layers that are not copper, only one named takes
+        /// any but a rule with no selector.
+        bool takesLayer(const ClearanceData& data, const detail::ClearanceRule& rule, const std::string& layer) {
+            if (layer.empty()) {
+                return rule.selectsSomething;
+            }
+            if (const auto at = data.stackIndex.find(layer); at != data.stackIndex.end()) {
+                return rule.layers[at->second];
+            }
+            return !rule.restricted || rule.namedLayer == layer;
+        }
+
+        /// The bounds of the rules giving a `type` constraint whose layer selector
+        /// takes `layer` and for which `holds` says so.
+        template <class Holds>
+        board::RuleBounds boundsFrom(const ClearanceData& data, customRules::ConstraintType type, const std::string& layer, const Holds& holds) {
+            board::RuleBounds out;
+            for (const auto& rule : data.rules | std::views::reverse) {
+                const bool takesMinimum = rule.minimum && !out.min;
+                const bool takesOptimum = rule.optimum && !out.opt;
+                const bool takesMaximum = rule.maximum && !out.max;
+                if (rule.type != type || (!takesMinimum && !takesOptimum && !takesMaximum) || !takesLayer(data, rule, layer) || !holds(rule)) {
+                    continue;
+                }
+                if (takesMinimum) {
+                    out.min = board::RuleBound{*rule.minimum, rule.name, rule.severity};
+                }
+                if (takesOptimum) {
+                    out.opt = board::RuleBound{*rule.optimum, rule.name, rule.severity};
+                }
+                if (takesMaximum) {
+                    out.max = board::RuleBound{*rule.maximum, rule.name, rule.severity};
+                }
+            }
+            return out;
+        }
+
     }  // namespace
+
+    board::RuleBounds ClearanceResolver::ruleBounds(customRules::ConstraintType type, const board::ItemReference& item, const std::string& layer) const {
+        const ClearanceData& data = *_data;
+        const auto x = data.entryOf.find(item);
+        if (x == data.entryOf.end()) {
+            return {};
+        }
+        const auto& subject = data.subjects[x->second];
+        return boundsFrom(data, type, layer, [&](const detail::ClearanceRule& rule) { return rule.condition.test(subject, nullptr, layer); });
+    }
+
+    board::RuleBounds ClearanceResolver::ruleBounds(customRules::ConstraintType type, const board::ItemReference& a, const board::ItemReference& b,
+                                                    const std::string& layer) const {
+        const ClearanceData& data = *_data;
+        const auto x = data.entryOf.find(a);
+        const auto y = data.entryOf.find(b);
+        if (x == data.entryOf.end() || y == data.entryOf.end()) {
+            return {};
+        }
+        const auto& first = data.subjects[x->second];
+        const auto& second = data.subjects[y->second];
+        return boundsFrom(data, type, layer, [&](const detail::ClearanceRule& rule) {
+            return rule.condition.test(first, &second, layer) || rule.condition.test(second, &first, layer);
+        });
+    }
+
+    std::optional<double> ClearanceResolver::largestRuleValue(customRules::ConstraintType type) const {
+        const auto found = _data->largestBounds.find(type);
+        return found == _data->largestBounds.end() ? std::nullopt : std::optional(found->second);
+    }
+
+    bool ClearanceResolver::netTied(const board::ItemReference& a, const board::ItemReference& b) const {
+        const auto x = _data->entryOf.find(a);
+        const auto y = _data->entryOf.find(b);
+        return x != _data->entryOf.end() && y != _data->entryOf.end() && kicad::netTied(*_data, _data->entries[x->second], _data->entries[y->second]);
+    }
 
     std::optional<double> ClearanceResolver::ruleValue(customRules::ConstraintType type, const board::ItemReference& a, const board::ItemReference& b,
                                                        const std::string& layer) const {

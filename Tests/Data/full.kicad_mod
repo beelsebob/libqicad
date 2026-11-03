@@ -85,7 +85,7 @@
 		(thermal_width 0.5)
 		(thermal_bridge_angle 45)
 		(backdrill (size 1.0) (layers "B.Cu" "In2.Cu"))
-		(front_post_machining countersink (size 2) (angle 90))
+		(front_post_machining countersink (size 2) (angle 900))
 		(remove_unused_layers yes)
 		(future_pad_member 1)
 		(uuid "5f0c3b1e-0000-4000-8000-00000000000d")

@@ -957,10 +957,15 @@ namespace kicad {
                     }
                 }
                 const auto& items = board.items();
+                _layerDepths = detail::layerDepths(board, _stack);
                 for (const auto& item : items) {
+                    if (const auto* via = kicad::getIf<board::ViaItem>(&item)) {
+                        _widestOpening = std::max(_widestOpening, detail::holeOpenings(*via, _stack, _layerDepths).largest);
+                    }
                     if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item)) {
                         for (const auto& child : footprint->footprint.items) {
                             if (const auto* pad = kicad::getIf<board::PadItem>(&child)) {
+                                _widestOpening = std::max(_widestOpening, detail::holeOpenings(*pad, *footprint, _stack, _layerDepths).largest);
                                 _largestThermalGap = std::max(_largestThermalGap, pad->thermalGap.value_or(0.0));
                                 if (pad->padstack) {
                                     for (const auto& entry : pad->padstack->layers) {
@@ -1186,7 +1191,7 @@ namespace kicad {
                 made.fromBoard = *fromBoard;
                 made.reach = std::max({_clearances.largestClearance(), _clearances.largestRuleValue(), _holeClearance, settings.clearance, barcodeSeparation,
                                        _largestThermalGap}) +
-                             settings.thermalGap + settings.minThickness;
+                             settings.thermalGap + settings.minThickness + _widestOpening / 2.0;
                 made.near = _index.overlappingItems(grown(outline.boundingBox(), made.reach));
                 made.outline = std::move(outline);
                 made.filled = true;
@@ -1298,7 +1303,7 @@ namespace kicad {
                 std::map<std::size_t, std::vector<board::CopperShape>> copper;
                 std::map<std::size_t, std::vector<geo::Box2d>> copperBoxes;
                 /// The holes drilled there, by item, and their boxes.
-                std::map<std::size_t, std::vector<std::pair<std::optional<std::size_t>, BRep2d>>> holes;
+                std::map<std::size_t, std::vector<detail::EffectiveHole>> holes;
                 std::map<std::size_t, std::vector<geo::Box2d>> holeBoxes;
                 /// The zones' new fills there, in board coordinates, and the
                 /// boxes of those not empty.
@@ -1466,16 +1471,17 @@ namespace kicad {
                 return &shapes;
             }
 
-            /// The holes drilled through the item at `index` on the layer
-            /// `work` is for, `layer`, found once.
-            const std::vector<std::pair<std::optional<std::size_t>, BRep2d>>& holesOf(LayerWork& work, std::size_t index, const std::string& layer) {
+            /// The holes through the item at `index` on the layer `work` is for,
+            /// `layer`, as they are there, opened up by a backdrill or post-machining,
+            /// found once.
+            const std::vector<detail::EffectiveHole>& holesOf(LayerWork& work, std::size_t index, const std::string& layer) {
                 if (const auto found = work.holes.find(index); found != work.holes.end()) {
                     return found->second;
                 }
-                const auto& holes = work.holes.emplace(index, detail::drilledHoles(_board.items()[index], layer, _stack)).first->second;
+                const auto& holes = work.holes.emplace(index, detail::effectiveHoles(_board.items()[index], layer, _stack, _layerDepths)).first->second;
                 auto& boxes = work.holeBoxes[index];
-                for (const auto& [child, hole] : holes) {
-                    boxes.push_back(hole.boundingBox());
+                for (const auto& hole : holes) {
+                    boxes.push_back(hole.shape.boundingBox());
                 }
                 return holes;
             }
@@ -1989,10 +1995,11 @@ namespace kicad {
                     // Holes: a connected pad's drill leaves the fill whole (the
                     // board's drilling removes that copper), and a connected
                     // via's too unless a physical hole clearance asks
-                    // otherwise; the rest keep the hole clearance.
+                    // otherwise, but what opens it up there beyond that drill is
+                    // knocked out even so; the rest keep the hole clearance.
                     const auto& holes = holesOf(work, index, layer);
                     for (std::size_t h = 0; h < holes.size(); ++h) {
-                        const auto& [child, hole] = holes[h];
+                        const auto& [child, hole, opened] = holes[h];
                         if (!reaches(work.holeBoxes.at(index)[h], made.reach)) {
                             continue;
                         }
@@ -2000,7 +2007,9 @@ namespace kicad {
                         const board::ItemReference reference{index, child};
                         const auto physical = rule(customRules::ConstraintType::PhysicalHoleClearance, self, reference, layer);
                         if (sameNet(zone.effectiveNet(), kind.net) && connected.contains(child)) {
-                            if (kind.pad == nullptr && physical) {
+                            if (opened) {
+                                knockOut(obstacles, hole, physical.value_or(0.0));
+                            } else if (kind.pad == nullptr && physical) {
                                 knockOut(obstacles, hole, *physical);
                             }
                             continue;
@@ -2243,6 +2252,9 @@ namespace kicad {
             double _maxError = 0.005;
             /// The largest thermal relief gap any pad of the board gives itself.
             double _largestThermalGap = 0.0;
+            /// How deep each copper layer is, and the widest any hole is opened up to.
+            detail::LayerDepths _layerDepths;
+            double _widestOpening = 0.0;
         };
 
         /// Fills the zones `slots`, highest ranked first, with `filler`, then gives
@@ -2359,6 +2371,20 @@ namespace kicad {
         ///    come from the sheets of all the board's footprints, are looked at too.
         /// All else that is not an item either reads through text, as the title block
         /// does, or no zone looks at it.
+        /// Whether any via or pad of `board` has post-machining.
+        bool hasPostMachining(const Board& board) {
+            return std::ranges::any_of(board.items(), [](const board::Item& item) {
+                if (const auto* via = kicad::getIf<board::ViaItem>(&item)) {
+                    return via->frontPostMachining || via->backPostMachining;
+                }
+                const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
+                return footprint && std::ranges::any_of(footprint->footprint.items, [](const auto& child) {
+                    const auto* pad = kicad::getIf<board::PadItem>(&child);
+                    return pad && (pad->frontPostMachining || pad->backPostMachining);
+                });
+            });
+        }
+
         std::optional<ChangedParts> changedParts(const detail::FillState& previous, const Board& board, const detail::ShownText& shown, const board::SpatialIndex& index,
                                                  const detail::JobInputs& inputs) {
             const Board& before = *previous.snapshot->board;
@@ -2368,6 +2394,10 @@ namespace kicad {
             }
             const std::vector<std::string> stack = detail::copperStack(board);
             if (!onlyLayersDiffer(detail::copperStack(before), stack)) {
+                return std::nullopt;
+            }
+            // What post-machining opens up goes by how deep the layers lie.
+            if (detail::layerDepths(before, detail::copperStack(before)) != detail::layerDepths(board, stack) && hasPostMachining(board)) {
                 return std::nullopt;
             }
             const auto& classes = inputs.project ? inputs.project->componentClassSettings() : std::nullopt;

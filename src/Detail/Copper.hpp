@@ -42,6 +42,74 @@ namespace kicad::detail {
     [[nodiscard]] std::vector<std::pair<std::optional<std::size_t>, geo::BRep2d>> drilledHoles(const board::Item& item, const std::string& layer,
                                                                                              const std::vector<std::string>& stack);
 
+    /// How wide and high the drill of `pad`, a child of `footprint`, is, in the pad's
+    /// own axes, scaled as Board::holeShape() scales it.
+    [[nodiscard]] Vector2d drillSize(const board::PadItem& pad, const board::FootprintInstanceItem& footprint);
+
+    /// What `footprint`'s scale makes of a round drill, as Board::holeShape() scales one.
+    [[nodiscard]] double drillScale(const board::FootprintInstanceItem& footprint);
+
+    /// Whether a layer of a stackup is copper or a dielectric, which make up the board's
+    /// thickness, rather than mask, paste or silkscreen.
+    [[nodiscard]] bool stackupBody(const board::StackupLayer& layer);
+
+    /// The thickness of a layer of a stackup, sections and all, if it gives it.
+    [[nodiscard]] std::optional<double> stackupThickness(const board::StackupLayer& layer);
+
+    /// The board's stored stackup, or with none stored its default: every foil 0.035 mm and
+    /// each mask layer it enables 0.01 mm, the rest of its thickness (1.6 mm if it gives
+    /// none) shared equally among the dielectrics, which from the front are core, prepreg,
+    /// and so on.
+    [[nodiscard]] board::Stackup effectiveStackup(const Board& board, const std::vector<std::string>& stack);
+
+    /// How far each copper layer of `stack` lies from each face of the board, by position
+    /// in the stack, by the effective stackup: nothing at that face's own foil; from there,
+    /// all of that foil, every dielectric on the way, and half of each inner foil passed or
+    /// reached; and to the other face's, all of that too, so to its far side.  Empty if a
+    /// stored stackup leaves out a thickness.
+    struct LayerDepths {
+        std::vector<double> fromFront;
+        std::vector<double> fromBack;
+
+        friend bool operator==(const LayerDepths&, const LayerDepths&) = default;
+    };
+
+    [[nodiscard]] LayerDepths layerDepths(const Board& board, const std::vector<std::string>& stack);
+
+    /// What a backdrill, tertiary drill or post-machining opens a hole up to.
+    struct HoleOpenings {
+        /// By position in the stack: the widest there, 0 for none.  Empty if nothing does.
+        std::vector<double> onLayer;
+        /// The widest any makes, on a copper layer or not.
+        double largest = 0.0;
+        /// Post-machining with no stackup to say how far in it reaches, so applied only
+        /// to the layer at its own face.
+        bool needsStackup = false;
+    };
+
+    /// The openings of `via`.  Post-machining reaches the layers nearer its face than its
+    /// depth, as `depths` says, a countersink's angle narrowing it on the way and giving
+    /// its depth if none is stated.
+    [[nodiscard]] HoleOpenings holeOpenings(const board::ViaItem& via, const std::vector<std::string>& stack, const LayerDepths& depths);
+    /// The openings of `pad`, scaled with `footprint` as a round drill is.
+    [[nodiscard]] HoleOpenings holeOpenings(const board::PadItem& pad, const board::FootprintInstanceItem& footprint, const std::vector<std::string>& stack,
+                                            const LayerDepths& depths);
+
+    /// `hole`, with an opening of `diameter` on its centre.
+    [[nodiscard]] geo::BRep2d openedHole(const geo::BRep2d& hole, double diameter);
+
+    /// A hole through an item on a layer, as it is there.
+    struct EffectiveHole {
+        std::optional<std::size_t> child;
+        geo::BRep2d shape;
+        /// Whether something opens it up there beyond its primary drill.
+        bool opened = false;
+    };
+
+    /// The holes through `item` on the copper layer `layer`, as drilledHoles() finds them,
+    /// each opened up to what is there.
+    [[nodiscard]] std::vector<EffectiveHole> effectiveHoles(const board::Item& item, const std::string& layer, const std::vector<std::string>& stack, const LayerDepths& depths);
+
     /// The rectangles round the symbol and the visible text of the barcode
     /// `item` (or the footprint child `child` of it) on `layer`, in board
     /// coordinates, turned with it: none when it is no barcode on that

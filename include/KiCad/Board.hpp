@@ -754,8 +754,8 @@ namespace kicad {
         // those by zones that touch.
         //
         // The whole board is filled again after a change to the standard inputs, or
-        // to the order or ends of the copper stack; and, when there are custom
-        // rules, after an edit to a group, or to nets' order, or to a footprint when
+        // to the order or ends of the copper stack, or, if any hole has post-machining,
+        // to how deep the stackup puts the layers; and, when there are custom rules, after an edit to a group, or to nets' order, or to a footprint when
         // component classes come from sheets.  Adding or removing another copper
         // layer takes in only the zones on it.  Nothing else that is not an item
         // affects a fill but through text.
@@ -866,6 +866,92 @@ namespace kicad {
         // several layers.  A clearance violation's point is on the first item, nearest
         // the second; an overlap's the least point of it on the nanometre grid; and a
         // crossing's where the centre lines first meet in the order of x then y.
+        //
+        // A hole is a pad's or via's primary drill (holeShape()): a disc or a round-ended
+        // slot, which the drill's offset does not move, going through a via's span or, for
+        // a pad, every layer.  The specification's "Holes, lands, and stacks" says what
+        // each check does; these are the choices it leaves, marked * as above.
+        //
+        //  * A hole's *effective* shape on a layer is that drill and, if larger, a disc for a
+        //    backdrill or tertiary drill whose `layers` take it, or post-machining reaching
+        //    it: a layer nearer that face than the depth, by the stored stackup or else the
+        //    specification's default.  The layer at its own face is at 0, and any other past
+        //    all of that foil, every dielectric on the way, and half of each inner foil passed
+        //    or reached; the one at the other face past all of its foil too.  A stored stackup
+        //    missing a thickness cannot say how far down it goes: it is applied at its own
+        //    face if it has depth, and Report::warnings says how many.
+        //    A counterbore is its `size` all the way, and has no depth unless it states one.
+        //    A countersink narrows from its `size` by the whole angle of its cone, which gives
+        //    its depth if it states none.  `hole_clearance`, `physical_hole_clearance` and
+        //    filling take this shape; `hole_to_hole` the largest made at the hole, whatever
+        //    the layer; hole sizes, aspect ratios and lands the primary drill.  A connected
+        //    fill on the hole's own net keeps its primary drill's copper, but clears what
+        //    opens it up.
+        //  * `hole_size`, `hole_aspect_ratio` and `hole_to_hole` are tested without a layer,
+        //    so a rule with a `layer` holds of every hole if the board has that layer.
+        //  * Where no rule is selected the limit is the project's `rules.min_*`, if any, as
+        //    the specification lists them; a selected rule replaces it whichever of `min`,
+        //    `opt` and `max` it states.  Net classes' routing values require nothing.
+        //  * `hole_clearance` compares a hole with tracks, routed arcs, vias, pads, stored
+        //    fills, graphics and barcodes on another net, on each layer it goes through,
+        //    whether or not it has a land there, but not text, text boxes, dimensions or
+        //    tables.  A net excuses only the pairs the specification lists: a via and a track,
+        //    routed arc or via of its net, or of no net like it; a zone on a net and anything
+        //    on that net; and a pad and anything on its net, if it has one, touching or not.
+        //    Pads of one footprint with one number are one pad, so are not compared either.  Two of one net tie's group are not compared, and a track, routed arc or via on a tied net may reach a
+        //    tie pad's hole only within the land of a pad of the group on its own net.
+        //  * `physical_hole_clearance` holds only under a rule, whatever the nets, against
+        //    all copper but the hole's own item's, text and the like too.  On silkscreen,
+        //    mask, paste and adhesive layers, of a side a hole reaches, it compares graphics,
+        //    barcodes, text and the like placed there, not pads or zones.  Only it is tested
+        //    at its stated distance: `hole_clearance` and `hole_to_hole` allow clearanceEpsilon.
+        //  * Each pair breaking one of those on a layer is one violation there, as for
+        //    clearance, and a hole touching or overlapping what it is compared with
+        //    measures 0.
+        //  * `hole_to_hole` compares two holes of any nets or plating that have a copper
+        //    layer in common, other than two microvias.  Those with centres nearer than
+        //    clearanceEpsilon are `holes_co_located`, and not too close as well unless that
+        //    report is off, which is to say not being run or at Ignore.
+        //  * `via_diameter` and `annular_width` are measured once for each record of a
+        //    padstack, as it is stored: neither connectivity, nor `start_end_only`, nor what
+        //    opens a hole up, changes them.  A via with no padstack, or a pad with a normal
+        //    one, has one record for all its layers; `front_inner_back` has `F.Cu`, `Inner` and
+        //    `B.Cu`, but for a via's ghosts; and `custom` the front its `size` gives and each
+        //    stored layer the board has, in the via's span or not.  A pad has those it gives a
+        //    land to.  Each failure is a violation of its own, on that record's name, or on no
+        //    layer for the one for all; one marker, having no layer, covers them.  A rule holds
+        //    of a named layer's record as of that layer, and of the others if it selects
+        //    any layer the board has.  An annular ring is that of vias and plated through-hole
+        //    pads.  A via's is half its diameter less its hole's, and a pad's the narrowest
+        //    between its hole and its land's edge, a `max` testing the same; a hole reaching
+        //    that edge, or off the land, leaves 0.
+        //  * A hole breaking both a `min` and a `max` of `hole_size` reports the `min`.
+        //  * `hole_aspect_ratio` is a plated hole's depth over its narrowest across: for a
+        //    via, from the outer face of the uppermost foil it reaches to the near face of
+        //    the other, or through that too for a through via; for a pad, all the copper and
+        //    dielectric.  With no stored stackup, the specification's default one.  A stored
+        //    one missing a thickness gives no depth, which is not guessed at:
+        //    Report::warnings says how many, or if no hole had one Report::skipped says
+        //    NeedsStackup.  Sizes, rings and ratios compare on the nanometre grid, with no
+        //    epsilon.
+        //  * A stack is microvias whose holes touch or overlap where one's lower end is the
+        //    next's upper end.  `microvia_stack_depth` reports the top microvia, under the
+        //    rules for it on its first layer.  At a fork, it goes down the way the
+        //    specification's traversal finds first: over a grid from the board's origin, as
+        //    wide as the widest of their drills, by column, then row, then as on the board.
+        //    `microvia_stack_not_filled` reports each member not
+        //    filled, by its own flag or the board's default, and `microvia_crosses_core` a
+        //    microvia whose span holds a stackup layer of type `core`, the default's if none
+        //    is stored.
+        //  * `malformed_microvia_stack_span` reports a generated `via_stack` whose microvias
+        //    do not tile its declared span with adjacent hops, each once, or that declares a
+        //    layer the board does not have or the same layer twice, at its `origin`; with no
+        //    microvias, nothing.
+        //  * `through_hole_pad_without_hole` reports a plated or non-plated pad with no drill,
+        //    or one of no size either way.
+        //  * `padstack_invalid` and `padstack` report what the specification lists of how a
+        //    pad is made, each as a violation of its own (drc::PadProblem).
+        //  * A violation of one item has its marker at that item's position.
 
         /// The rule set the files specify: every check at its `rule_severities`
         /// severity (else its default), `rules` as given, the fallbacks and exclusions
@@ -1215,9 +1301,10 @@ namespace kicad {
         void markSaved() const;
 
         /// The copper of `item` on `layer`, as layerShapes(); `fills` null means
-        /// a job's copy, whose zones' fills must be passed to it.
+        /// a job's copy, whose zones' fills must be passed to it.  `wholeLandsOnly`
+        /// gives only pads and vias, their own holes left undrilled.
         [[nodiscard]] Result<std::vector<board::CopperShape>> shapesOn(const board::Item& item, const std::string& layer, const Environment& environment,
-                                                                       const board::ZoneFills* fills) const;
+                                                                       const board::ZoneFills* fills, bool wholeLandsOnly = false) const;
 
         /// The zones' fills to draw with, or null for a job's copy, which has
         /// none of its own.

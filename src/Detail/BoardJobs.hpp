@@ -44,6 +44,15 @@ namespace kicad::detail {
         [[nodiscard]] static std::shared_ptr<const board::ZoneFills> latestFills(const Board& board);
         /// The ZoneFill job's last result, if it is the latest fill.
         [[nodiscard]] static std::shared_ptr<const FilledZones> lastFill(const Board& board);
+        /// The lands of `item`'s pads and vias on the copper layer `layer` that its
+        /// padstack gives it, as Board::copperShapes() finds them but with their own holes
+        /// left undrilled and none removed for want of a connection.
+        [[nodiscard]] static Result<std::vector<board::CopperShape>> wholeLands(const Board& board, const board::Item& item, const std::string& layer,
+                                                                                const Environment& environment);
+        /// What `item` has on any layer of the board, as Board::layerShapes() finds it,
+        /// its zones' fills being `fills`.
+        [[nodiscard]] static Result<std::vector<board::CopperShape>> shapesOn(const Board& board, const board::Item& item, const std::string& layer,
+                                                                              const Environment& environment, const board::ZoneFills& fills);
     };
 
     /// What jobs make their results under, kept alive by what they make.

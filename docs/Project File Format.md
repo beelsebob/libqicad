@@ -240,13 +240,36 @@ identifier-to-`ignore`/`warning`/`error` pattern as ERC.
 `rules` contains millimetre real limits whose names begin with `min_`, plus
 `max_error`, `solder_mask_clearance`, `solder_mask_min_width`,
 `solder_mask_to_copper_clearance`, `solder_paste_clearance`, and
-`solder_paste_margin_ratio`.  The first five named solder values are in
-millimetres; the margin ratio is dimensionless.  In particular,
-`rules.min_clearance` is the board minimum copper clearance,
+`solder_paste_margin_ratio`. The solder values are in millimetres; the margin
+ratio is dimensionless. The recognized `min_` members are:
+
+| Member | Implicit DRC minimum or setting |
+| --- | --- |
+| `min_clearance` | Copper clearance when no explicit custom clearance rule overrides it. |
+| `min_connection` | Zone connection width. |
+| `min_track_width` | Track and routed-arc width. |
+| `min_via_annular_width` | Via and drilled-pad annular ring. |
+| `min_via_diameter` | Non-microvia diameter. |
+| `min_through_hole_diameter` | Non-microvia and drilled-pad primary drill. |
+| `min_microvia_diameter` | Microvia diameter. |
+| `min_microvia_drill` | Microvia primary drill. |
+| `min_hole_to_hole` | Manufacturing drill-to-drill clearance. |
+| `min_hole_clearance` | Electrical drill-to-copper clearance. |
+| `min_silk_clearance` | Silkscreen clearance. |
+| `min_groove_width` | Minimum routed groove width. |
+| `min_resolved_spokes` | Resolved thermal-spoke count; an integer. |
+| `min_text_height` | Silkscreen text height. |
+| `min_text_thickness` | Silkscreen text stroke thickness. |
+| `min_copper_edge_clearance` | Copper-to-Edge.Cuts clearance. |
+
+These are implicit constraints, not unconditional floors. A selected explicit
+custom rule replaces the corresponding implicit rule. The net-class routing
+dimensions are router `opt` values, not substitutes for these project minima.
+In particular, `rules.min_clearance` is the board minimum copper clearance,
 `rules.min_hole_clearance` is the fallback copper-to-hole clearance, and
 `rules.min_copper_edge_clearance` is the fallback copper-to-Edge.Cuts
-clearance.  Their built-in values when absent are respectively 0 mm, 0.25 mm,
-and 0.5 mm.  The special legacy value -0.01 mm for
+clearance. Their built-in values when absent are respectively 0 mm, 0.25 mm,
+and 0.5 mm. The special legacy value -0.01 mm for
 `min_copper_edge_clearance` requests the historical Edge.Cuts-stroke-based
 edge calculation. Its compatibility result is one board-wide clearance equal
 to half the greatest stroke width of any graphical Edge.Cuts item, clamped to

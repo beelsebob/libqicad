@@ -360,14 +360,15 @@ namespace kicad {
 
         /// A length in nanometres as a violation shows it, in millimetres, without the
         /// zeros after it.
-        std::string shownLength(std::int64_t nanometres) {
-            const std::int64_t size = std::abs(nanometres);
-            std::string text = std::format("{}{}.{:06}", nanometres < 0 ? "-" : "", size / 1'000'000, size % 1'000'000);
+        /// A number held in millionths, without the zeros after it.
+        std::string shownMillionths(std::int64_t millionths) {
+            const std::int64_t size = std::abs(millionths);
+            std::string text = std::format("{}{}.{:06}", millionths < 0 ? "-" : "", size / 1'000'000, size % 1'000'000);
             text.erase(text.find_last_not_of('0') + 1);
             if (text.back() == '.') {
                 text.pop_back();
             }
-            return text + "mm";
+            return text;
         }
 
         /// A footprint's reference as stored; "?" without one.
@@ -421,6 +422,8 @@ namespace kicad {
                     return {"dimension" + in, std::nullopt};
                 } else if constexpr (std::is_same_v<T, board::TableItem>) {
                     return {"table" + in, std::nullopt};
+                } else if constexpr (std::is_same_v<T, board::GeneratedItem>) {
+                    return {value.type == "via_stack" ? "via stack" : "generated item", std::nullopt};
                 } else {
                     return {"an item", std::nullopt};
                 }
@@ -434,10 +437,69 @@ namespace kicad {
                                                                                      : Out{"an item", std::nullopt};
         }
 
+        /// What to call `item`, known as `name`: its hole, if that is what it concerns.
+        std::string partShown(const drc::ViolationItem& item, const std::string& name) {
+            if (!std::holds_alternative<drc::Hole>(item.part)) {
+                return name;
+            }
+            return name == "via" ? "via hole" : "hole of " + name;
+        }
+
         /// An item, and its net, as a person knows them.
-        std::string itemShown(const Board& board, const board::ItemReference& reference) {
-            const auto [name, net] = itemAndNet(board, reference);
-            return name + " (" + netShown(net) + ")";
+        std::string itemShown(const Board& board, const drc::ViolationItem& item) {
+            const auto [name, net] = itemAndNet(board, item.reference);
+            return partShown(item, name) + " (" + netShown(net) + ")";
+        }
+
+        /// What violations of a check with a title of its own are called: one, or several.
+        std::optional<std::string> holeCheckTitle(drc::Check check, bool one) {
+            using drc::Check;
+            switch (check) {
+                case Check::CopperEdgeClearance:
+                    return one ? "Board edge clearance violation" : "Board edge clearance violations";
+                case Check::CopperOutsideBoard:
+                    return "Copper outside the board";
+                case Check::InvalidOutline:
+                    return "Invalid board outline";
+                case Check::TextOnEdgeCuts:
+                    return "Text on the board edge layer";
+                case Check::PhysicalClearance:
+                    return one ? "Physical clearance violation" : "Physical clearance violations";
+                case Check::HoleClearance:
+                    return one ? "Hole clearance violation" : "Hole clearance violations";
+                case Check::PhysicalHoleClearance:
+                    return one ? "Physical hole clearance violation" : "Physical hole clearance violations";
+                case Check::HoleToHole:
+                    return "Holes too close";
+                case Check::HolesCoLocated:
+                    return "Holes in one place";
+                case Check::DrillOutOfRange:
+                    return one ? "Drill out of range" : "Drills out of range";
+                case Check::MicroviaDrillOutOfRange:
+                    return one ? "Microvia drill out of range" : "Microvia drills out of range";
+                case Check::ViaDiameter:
+                    return one ? "Via diameter out of range" : "Via diameters out of range";
+                case Check::AnnularWidth:
+                    return one ? "Annular ring out of range" : "Annular rings out of range";
+                case Check::HoleAspectRatio:
+                    return one ? "Hole aspect ratio too high" : "Hole aspect ratios too high";
+                case Check::MicroviaStackDepth:
+                    return one ? "Microvia stack too deep" : "Microvia stacks too deep";
+                case Check::MicroviaStackNotFilled:
+                    return one ? "Stacked microvia not filled" : "Stacked microvias not filled";
+                case Check::MicroviaCrossesCore:
+                    return one ? "Microvia crossing a core" : "Microvias crossing a core";
+                case Check::MalformedMicroviaStackSpan:
+                    return one ? "Malformed microvia stack" : "Malformed microvia stacks";
+                case Check::ThroughHolePadWithoutHole:
+                    return one ? "Through-hole pad without a hole" : "Through-hole pads without a hole";
+                case Check::Padstack:
+                    return one ? "Questionable pad" : "Questionable pads";
+                case Check::PadstackInvalid:
+                    return one ? "Invalid pad" : "Invalid pads";
+                default:
+                    return std::nullopt;
+            }
         }
 
         std::string_view unitName(drc::Unit unit) {
@@ -491,7 +553,10 @@ namespace kicad {
                 if (item.reference.child) {
                     entry["child"] = *item.reference.child;
                 }
-                entry["name"] = itemShown(board, item.reference);
+                entry["name"] = itemShown(board, item);
+                if (std::holds_alternative<drc::Hole>(item.part)) {
+                    entry["hole"] = true;
+                }
                 if (!item.net.empty()) {
                     entry["net"] = item.net;
                 }
@@ -553,6 +618,8 @@ namespace kicad {
                 out["assertion"] = assertion->expression;
             } else if (const auto* variable = std::get_if<drc::UnresolvedVariable>(&violation.detail)) {
                 out["variable"] = variable->name;
+            } else if (const auto* problem = std::get_if<drc::PadProblem>(&violation.detail)) {
+                out["condition"] = std::string(drc::to_string(problem->condition));
             }
             return out;
         }
@@ -828,8 +895,18 @@ namespace kicad {
             const auto where = [](const Location& location) {
                 return std::tuple<double, double, const std::optional<std::string>&>(location.point.x(), location.point.y(), location.layer);
             };
-            return std::lexicographical_compare(a.locations.begin(), a.locations.end(), b.locations.begin(), b.locations.end(),
-                                                [&](const Location& x, const Location& y) { return where(x) < where(y); });
+            const auto before = [&](const Violation& x, const Violation& y) {
+                return std::lexicographical_compare(x.locations.begin(), x.locations.end(), y.locations.begin(), y.locations.end(),
+                                                    [&](const Location& p, const Location& q) { return where(p) < where(q); });
+            };
+            if (before(a, b) || before(b, a)) {
+                return before(a, b);
+            }
+            const auto condition = [](const Violation& violation) -> std::optional<PadCondition> {
+                const auto* problem = std::get_if<PadProblem>(&violation.detail);
+                return problem ? std::optional(problem->condition) : std::nullopt;
+            };
+            return condition(a) < condition(b);
         }
 
         std::vector<ViolationGroup> groupViolations(const Report& report) {
@@ -858,6 +935,9 @@ namespace kicad {
                     return "Tracks crossing";
                 default:
                     break;
+            }
+            if (auto title = holeCheckTitle(group.check, one)) {
+                return *title;
             }
             std::string out(to_string(group.check));
             std::ranges::replace(out, '_', ' ');
@@ -965,7 +1045,61 @@ namespace kicad {
         }
 
         std::string itemName(const ViolationItem& item, const Board& board) {
-            return itemAndNet(board, item.reference).first;
+            return partShown(item, itemAndNet(board, item.reference).first);
+        }
+
+        std::string_view to_string(PadCondition condition) noexcept {
+            switch (condition) {
+                case PadCondition::NonPositiveLand:
+                    return "land with no size";
+                case PadCondition::DrillTooSmall:
+                    return "drill too small to make";
+                case PadCondition::DrillOnSurfacePad:
+                    return "drill on a surface pad";
+                case PadCondition::NegativeRatio:
+                    return "negative corner ratio";
+                case PadCondition::ExcessiveChamfer:
+                    return "chamfer over 50 percent";
+                case PadCondition::TrapezoidDeltaTooLarge:
+                    return "trapezoid delta larger than its land";
+                case PadCondition::CustomPadNotOnePolygon:
+                    return "custom pad not one polygon";
+                case PadCondition::NoOuterCopper:
+                    return "no outer copper";
+                case PadCondition::DrillLeavesNoCopper:
+                    return "drill leaves no copper";
+                case PadCondition::NonPlatedDrillOffLand:
+                    return "drill centre off its land";
+                case PadCondition::NegativeClearance:
+                    return "negative local clearance";
+                case PadCondition::MaskMarginTooNegative:
+                    return "mask margin too negative";
+                case PadCondition::NoPasteLeft:
+                    return "paste margin leaves no paste";
+                case PadCondition::ExcessiveRadius:
+                    return "corner radius over 50 percent";
+                case PadCondition::SmdOnBothSides:
+                    return "surface pad on both sides";
+                case PadCondition::SmdWithWrongSideLayers:
+                    return "mask or paste on the wrong side";
+                case PadCondition::SmdOnlyOnInnerLayers:
+                    return "surface pad only on inner layers";
+                case PadCondition::ConnectorWithPaste:
+                    return "connector pad with paste";
+                case PadCondition::PropertyDoesNotFit:
+                    return "property does not fit its pad";
+            }
+            return "";
+        }
+
+        std::vector<std::string> layersOf(const Violation& violation) {
+            std::vector<std::string> out;
+            for (const auto& location : violation.locations) {
+                if (location.layer && std::ranges::find(out, *location.layer) == out.end()) {
+                    out.push_back(*location.layer);
+                }
+            }
+            return out;
         }
 
         MeasurementText measurementText(const Measurement& measurement) {
@@ -976,7 +1110,8 @@ namespace kicad {
             while (step > 1 && roundedTo(measured, step) == roundedTo(required, step)) {
                 step /= 10;
             }
-            return {shownLength(roundedTo(measured, step)), shownLength(roundedTo(required, step)), sourceShown(measurement.source)};
+            const std::string unit = measurement.unit == Unit::Millimetres ? "mm" : "";
+            return {shownMillionths(roundedTo(measured, step)) + unit, shownMillionths(roundedTo(required, step)) + unit, sourceShown(measurement.source)};
         }
 
         Totals totals(const Report& report) noexcept {
@@ -1064,20 +1199,27 @@ namespace kicad {
                     out = "Tracks crossing";
                     break;
                 default:
+                    if (auto title = holeCheckTitle(violation.check, true)) {
+                        out = std::move(*title);
+                        break;
+                    }
                     out = std::string(to_string(violation.check));
                     std::ranges::replace(out, '_', ' ');
                     break;
             }
             for (std::size_t i = 0; i < violation.items.size(); ++i) {
-                out += (i == 0 ? ": " : i + 1 == violation.items.size() ? " and " : ", ") + itemShown(board, violation.items[i].reference);
+                out += (i == 0 ? ": " : i + 1 == violation.items.size() ? " and " : ", ") + itemShown(board, violation.items[i]);
             }
-            const auto layer = std::ranges::find_if(violation.locations, [](const Location& location) { return location.layer.has_value(); });
-            if (layer != violation.locations.end()) {
-                out += " on " + *layer->layer;
+            const std::vector<std::string> layers = layersOf(violation);
+            for (std::size_t i = 0; i < layers.size(); ++i) {
+                out += (i == 0 ? " on " : i + 1 == layers.size() ? " and " : ", ") + layers[i];
             }
             if (violation.measurement) {
                 const MeasurementText text = measurementText(*violation.measurement);
                 out += ": " + text.measured + (violation.measurement->maximum ? ", at most " : ", at least ") + text.required + " required by " + text.source;
+            }
+            if (const auto* problem = std::get_if<PadProblem>(&violation.detail)) {
+                out += ": " + std::string(to_string(problem->condition));
             }
             return out;
         }

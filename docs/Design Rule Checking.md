@@ -22,9 +22,12 @@ chosen tolerances and must not present them as serialized board settings.
 ## Run inputs and results
 
 A board-only run receives the board, resolved project settings, custom rules,
-and connectivity. It must not invent a schematic, library, fabrication stack,
-or generated-fill state that was not supplied. Checks requiring one of those
-inputs are context-dependent and must be reported as unavailable, not guessed.
+and connectivity. It must not invent a schematic, library, or generated-fill
+state that was not supplied. Where KiCad defines an effective default stackup,
+the checks that explicitly use it may use that default; a clean-room
+implementation must reproduce that documented default rather than invent a
+fabrication stack of its own. Checks requiring other absent context are
+context-dependent and must be reported as unavailable, not guessed.
 
 Use effective geometry: flashed per-layer padstack lands, tracks and routed
 arcs, vias, copper graphics, drilled-hole shapes, and current cached zone
@@ -250,19 +253,316 @@ so a negative custom clearance remains meaningful.
 | --- | --- | --- |
 | clearance | See the preceding legacy-clearance rule. | `rules.min_clearance`, then 0, only where that rule says it applies. |
 | physical_clearance | custom rule | no implicit electrical fallback |
-| hole_clearance | custom rule; local operation | rules.min_hole_clearance, then 0.25 |
+| hole_clearance | custom rule | `rules.min_hole_clearance`, then 0.25 mm |
 | physical_hole_clearance | custom rule | 0 |
 | edge_clearance | custom rule | rules.min_copper_edge_clearance, then 0.5 |
-| track_width, via_diameter, hole_size, annular_width, hole_aspect_ratio | custom rule; applicable net-class routing value | no requirement when absent |
+| track_width | custom rule; net-class routing value as `opt` | `rules.min_track_width` |
+| via_diameter | custom rule; net-class routing value as `opt` | `rules.min_via_diameter`, or `rules.min_microvia_diameter` for a microvia |
+| hole_size | custom rule; net-class routing value as `opt` | `rules.min_through_hole_diameter`, or `rules.min_microvia_drill` for a microvia |
+| annular_width | custom rule | `rules.min_via_annular_width` |
+| hole_to_hole | custom rule | `rules.min_hole_to_hole` |
+| hole_aspect_ratio | custom rule | no requirement when absent |
 | diff_pair_gap, diff_pair_uncoupled | custom rule; net-class differential-pair value | no requirement when absent |
 | length, skew, via_count, net_chain_length, stub_length, return_path | custom rule; matching chain/tuning profile | no requirement when absent |
 | thermal_relief_gap, thermal_spoke_width, connection_width | pad/local override; custom rule; footprint inheritance; zone setting | no separate project floor |
 | courtyard_clearance, silk_clearance, solder_mask_expansion, solder_mask_sliver, text_height, text_thickness, track_angle, track_segment_length, microvia_stack_depth | custom rule | no requirement when absent |
 
+The net-class `track_width`, `via_diameter`, `via_drill`,
+`microvia_diameter`, and `microvia_drill` values are **preferred (`opt`) routing
+values**, not DRC minima. They select a router's nominal new track or via
+size; an existing smaller via does not fail merely because it differs from
+that value. The board `rules.min_*` values above are the implicit DRC minima.
+An explicit custom rule replaces those implicit values; it is not raised again
+by a project minimum. A rule may of course state its own `min`, `opt`, and/or
+`max` clauses. Consequently, an explicit rule containing only `opt` replaces
+the implicit minimum but supplies no new minimum; it is a routing preference,
+not a violation threshold. A constraint form with no value clause contributes
+no bound.
+
 Net classes apply only to items with resolved electrical nets. A netless item
 uses normal empty-net-name lookup; a pattern matching the empty name applies
-before Default. Padstack checks use the effective layer's actual land, drill,
-offset, and flash state.
+before Default. Padstack geometry checks use each stored effective padstack
+record and its own land, drill, offset, and layer applicability; they do not
+follow connectivity-driven land removal.
+
+### Holes, lands, and stacks
+
+`hole_size` is unary and is evaluated without a layer. For a pad with an oval
+drill, the minimum uses its minor drill dimension and the maximum uses its
+major dimension. A single result is emitted when both fail; the minimum
+failure is the reported detail. For a via, the drill is round. The marker has
+the item alone and uses its stored position (the pad origin, not a separately
+offset drill centre); the rendered marker geometry may extend toward the
+measured drill edge.
+
+`via_diameter` is evaluated once for every distinct via-padstack layer record,
+excluding ghost layers. The record selector is `ALL_LAYERS` for a normal
+padstack, `F.Cu`, `Inner`, or `B.Cu` for a front/inner/back padstack, and the
+stored layer name for a custom padstack. Thus a normal via is checked once,
+not once per copper layer it spans; its one result is not a worst finding
+merged from its physical layers. A front/inner/back padstack has three logical
+records, and a custom padstack is checked once for each stored layer record,
+including a record outside the via's drilled span.
+
+For the `ALL_LAYERS` and `Inner` record selectors, a rule's layer selector is
+not matched against each physical layer of the via. It is eligible when the
+rule selects at least one enabled board layer. Consequently an `In1.Cu` rule
+can constrain the single normal-via record when `In1.Cu` is enabled, but it
+does not produce an In1-specific result. A custom-record selector is a real
+layer and is tested normally. Backdrilling and post-machining do not alter the
+land diameter or annular-width measurement for these two checks.
+
+`annular_width` likewise evaluates the effective via or pad land on each
+distinct padstack layer. The annular check includes vias and drilled
+plated-through-hole pads; ghost via layers are skipped. Its
+measurement is the narrowest copper ring around the effective hole; a hole
+that reaches or lies wholly outside an edge has zero annulus. The same measured
+narrowest width is compared with both `min` and `max`; `max` is not a
+separate widest-ring measurement. It is not a substitute for padstack validity
+checking. Connectivity-driven unused-layer removal does not suppress the
+padstack geometry check; only a layer for which the padstack has no applicable
+land is absent from it. In particular, a via's `start_end_only` setting changes
+the flashed board copper but does not remove an otherwise stored padstack
+record from `via_diameter` or `annular_width`.
+
+These per-layer geometry findings each retain their own diagnostic result and
+measured geometry. Their persisted DRC marker has the item UUID but no layer
+member, so an exclusion for that marker identity suppresses equivalent results
+on all of the item's failing layers.
+
+For a front/inner/back padstack failure on its aggregate inner record, the
+live DRC result's layer is the pseudo-layer `Inner`. It identifies the shared
+inner-record geometry, not one physical inner copper layer. A UI or JSON result
+may display `Inner`, but it must not turn it into a physical `InN.Cu` layer or
+use it as a persisted physical-layer exclusion key.
+
+Here “ghost layer” has a narrow padstack meaning. For a blind, buried, or
+microvia using a front/inner/back padstack, F.Cu is ghost unless the drill
+starts on F.Cu, B.Cu is ghost unless it ends on B.Cu, and the aggregate inner
+layer is ghost on a two-copper-layer board. It does not mean every layer outside
+the via span, nor a layer omitted by connectivity-based land removal.
+
+`hole_clearance` is the electrical drill-to-copper test. It considers the
+effective hole shape, including a slot, against tracks, routed arcs, vias,
+pads, stored zone fill, copper graphic shapes, and copper barcodes on a common
+applicable layer. Ordinary text, text boxes, dimensions, and tables are not
+direct drill-clearance participants. It does not impose a clearance on a
+hole's own land. It is a clearance to *unassociated* copper, with these
+comparison-specific waivers:
+
+- A routed track, routed arc, or via is not compared with another routed item
+  bearing the same net code. This includes an unconnected code.
+- A zone with a defined net is not compared with an item on that same defined
+  net. A netless zone has no such waiver.
+- A pad has no hole-clearance test against any other connected item bearing its
+  same nonzero net. This covers a same-net track ending at a through-hole pad
+  centre and a same-net via-in-pad. Equivalent pads also have no such test.
+  Two otherwise-unconnected pads do not acquire the defined-net waiver merely
+  because both codes are zero.
+
+Thus a track may overlap or stop anywhere on a defined-net pad's land, may end
+at a same-net via centre, a defined-net plane may cover its same-net stitching
+via, and same-net stacked microvia hops do not report `hole_clearance`.
+Differently-netted stack hops may still be compared. An **equivalent pad** is
+one in the same parent footprint with the same nonempty pad number; this
+historical representation lets several overlapping pad records describe one
+logical pad. A custom `hole_clearance` rule is the only local override; there
+is no separate pad or footprint “local operation” setting. Otherwise the
+implicit project value is `rules.min_hole_clearance` (default 0.25 mm). Normal
+net-tie exclusion applies at a qualifying tie-pad land, but it is not a general
+exemption for every item associated with a tie.
+
+`physical_hole_clearance` is a distinct, rule-only check. It is applied when
+at least one physical participant has a hole, irrespective of net, and has no
+implicit nonzero fallback. It uses the physical-layer scope of the ordinary
+physical-clearance check, including non-copper physical layers where those
+items exist; unlike electrical hole clearance, that participant set includes
+text, text boxes, dimensions, tables, and the table's individual cells. Both round drills and slots
+participate. A no-rule value of zero does not report a separation failure.
+
+`hole_to_hole` compares manufacturing hole shapes, including slots. Its
+implicit minimum is `rules.min_hole_to_hole`. Via-to-via comparison is skipped
+when the two vias have no copper layer in common; it does not require two
+shared layers. Microvias are not themselves queried by this mechanical
+hole-to-hole pass, so two microvia hops do not create `holes_co_located` or
+`hole_to_hole` reports merely by forming a stack. A non-microvia or drilled
+pad query can nevertheless find and compare a nearby microvia; only a
+microvia-to-microvia pair is absent from the pass. The check treats coincident
+centres as “co-located” when their separation is less than the board DRC
+epsilon, not only when their integer coordinates are identical. When the
+co-located report is disabled, the normal hole-to-hole result may still be
+emitted for the same pair. Pair marker items are ordered by UUID; the
+co-located marker is at the first hole centre.
+
+Layer selection is not uniform across the hole checks. `via_diameter` and
+`annular_width` use the distinct padstack records described above, not every
+flashed physical copper layer. `hole_size`, `hole_aspect_ratio`, and
+`hole_to_hole` are evaluated without a layer; a layer-restricted custom rule
+therefore cannot set a separate drill limit for each layer. Such a rule remains
+eligible whenever its selected layer set has at least one enabled board layer:
+its layer restriction is not tested against an undefined check layer.
+`microvia_stack_depth` is evaluated on the top member of the derived stack at
+that member's layer.
+
+Primary, secondary/tertiary, and post-machining drills are not interchangeable
+in these tests. Hole-to-hole uses the largest applicable manufacturing hole.
+Electrical hole clearance and **physical-hole** clearance use an enlarged hole
+on a layer affected by backdrilling or post-machining. Ordinary
+`physical_clearance` compares the items' ordinary effective bodies; it does
+not separately compare their drills. `annular_width`, drill-size, and
+aspect-ratio checks use the primary drill. Zone filling uses that same
+layer-effective enlarged hole when it builds a drill clearance; a freshly
+refilled zone must not be allowed to collide with a backdrill or post-machined
+opening. This applies even to a same-net zone connection: its ordinary primary
+drill remains in the cached connected fill and is removed by the actual drilling
+operation, but the larger affected-layer opening is knocked out. A matching
+`physical_hole_clearance` rule can add further gap.
+
+A post-machining operation applies only on copper layers whose stackup
+distance from its front or back face is strictly less than its effective depth.
+A counterbore has its stated diameter throughout that depth. A countersink
+with an angle tapers linearly from its stated face diameter with depth; when
+its depth is omitted, the angle and face diameter determine it. A loaded board
+without an explicit stackup uses KiCad's documented default stackup for this
+calculation. A padstack can carry front and back post-machining data for both
+pads and vias. The countersink angle is the full cone angle. A counterbore with
+no depth affects no copper layer, although its stated size still counts when
+calculating the largest manufacturing hole for hole-to-hole clearance.
+
+The distance is zero at the operation's own outer copper layer. Starting from
+an outer layer, it includes the complete source foil, every intervening
+dielectric, and half the thickness of every internal copper foil encountered,
+including the destination when it is internal. Between the two outer layers it
+includes both outer foils, all intervening dielectrics, and half of every
+intermediate internal foil. The opposite outer layer is therefore at the
+opposite outer face, not its near side. Mask, paste, and silkscreen do not
+contribute. A genuinely unavailable stackup context can still evaluate the
+operation on its own outer layer when its effective depth is positive; it
+cannot infer the affected inner layers.
+
+For physical-hole clearance, the physical board layers are all copper layers
+plus F/B.SilkS, F/B.Mask, F/B.Paste, and F/B.Adhes. A hole reaching F.Cu or
+B.Cu is also present on the corresponding side's technical layers and on that
+side's courtyard interaction. A hole is compared with the effective body of
+the footprint courtyard on that side, including the courtyard of the hole's
+own footprint; a broad positive rule can therefore report a pad against its
+own footprint courtyard. Edge.Cuts, drawing, fabrication, user, and margin
+layers are not physical board layers. The test compares the hole against the
+other item's effective physical shape; it is not a separate hole-to-hole test.
+Mechanical hole-to-hole clearance remains the test for two drill shapes. On
+technical physical layers, the other shape is a graphic, barcode, text, text
+box, dimension, table, or table cell actually placed on that layer. Pad
+mask/paste apertures and zones do not become physical material for this
+comparison. The table and table-cell effective bodies used here are the same
+ones used by physical clearance: the table's full rectangle plus its enabled
+grid strokes, and each cell's own effective text (plus noncanonical cell
+stroke material when present). They are separate physical-hole participants.
+
+`hole_aspect_ratio` applies to plated through-hole pads and vias. It uses the
+minor dimension of a slot. Via depth starts at the outer face of its starting
+copper foil, includes intervening enabled copper and dielectric thicknesses,
+and ends at the near face of its destination foil; a through via additionally
+includes the far foil. A through-hole pad uses the whole copper-and-dielectric
+stack. Mask, paste, and silkscreen do not contribute. When no stackup is
+stored, KiCad constructs its default from the enabled copper-layer count and
+the board `general.thickness` value (1.6 mm when that setting is absent).
+Every copper foil is 0.035 mm, each enabled mask layer is 0.01 mm, and the
+remaining thickness is divided equally between the intervening dielectrics.
+From the front, the first dielectric is `core`, then `prepreg`, alternating at
+each subsequent dielectric. It is a maximum-only check and is evaluated
+without a layer.
+
+Microvia-stack checks derive stacks from microvias whose holes touch or overlap
+at a shared landing layer; no `via_stack` generator is required. The lower
+endpoint of one hop must be the upper endpoint of the next. A singleton is not
+a stack. At a fork, KiCad chooses the first eligible continuation encountered
+by its landing-layer spatial traversal. Here an **eligible microvia** is every
+board microvia whose endpoints are two different existing copper layers;
+membership of a generated stack is irrelevant. The bucket size is the greatest
+primary drill diameter of all eligible microvias (at least one internal unit),
+and its grid is anchored at board coordinate `(0, 0)` using floor division. On the
+landing layer it visits the containing and eight neighbouring buckets in
+increasing X offset and then increasing Y offset; candidates inside a bucket
+retain board track-list order. It is neither UUID order nor a longest-path
+rule. A clean-room reader preserving board track order can reproduce that
+choice; an implementation without that order must state its deterministic
+fallback as non-native. The starting member is the physically uppermost hop in
+the board stackup, not merely the first name in a via's `(layers ...)` list.
+The maximum-depth rule is evaluated on the top microvia of the derived column
+and reports that item at its position. Each member of a derived stack is
+separately checked for filling, using its explicit drill filling flag or the
+board default when absent. A generated `via_stack` is separately validated:
+its microvia hops must tile its declared copper-layer span with adjacent,
+non-duplicated hops. `microvia_crosses_core` reports a microvia that crosses a
+stackup dielectric classified as a core, including one from the effective
+default stackup.
+
+`microvia_stack_not_filled` and `microvia_crosses_core` each name the offending
+microvia alone and use its position. `malformed_microvia_stack_span` names the
+generated `via_stack` record alone and uses its stored origin. It reports an
+invalid declared endpoint layer or a collection of microvia members that does
+not tile the declared span; non-microvia members do not count as hops. A
+generated stack containing no microvia members produces no span diagnostic. A
+declared span whose start and end layer are the same is invalid.
+
+Padstack diagnostics are structural, not custom-rule constraints. The complete
+current classification is:
+
+- `padstack_invalid`: a non-positive land dimension; a pad with a *positive*
+  primary drill whose width or height is no larger than 0.000004 mm and is
+  therefore too small to construct; an SMD/connector pad with a drill; a negative
+  round-rectangle or chamfer setting; a chamfer ratio greater than 50 percent;
+  a trapezoid delta larger than its land; or custom primitives that do not
+  resolve to one polygon.
+- `through_hole_pad_without_hole`: a PTH or NPTH pad has no positive primary
+  drill width, or an oblong drill has no positive second dimension.
+- `padstack`: no outer copper for a drilled plated pad; a plated-hole drill
+  leaving no copper; a non-plated drill centre outside its land; any negative
+  pad-local clearance (which has no effect); a negative pad-local mask margin
+  whose magnitude exceeds either pad dimension, or a custom primitive's
+  bounding-box dimension; a pad-local paste margin/ratio combination yielding
+  a non-positive paste dimension; a round-rectangle radius greater than 50
+  percent; an SMD
+  pad on both outer sides, on the wrong mask/paste side, or only on inner
+  layers; a connector pad with paste; or a fiducial, test-point, heatsink,
+  castellated, BGA, mechanical, or press-fit property incompatible with the
+  pad's plating/attribute. Fiducials, test points, and heatsinks reject NPTH;
+  castellated and mechanical pads require PTH; BGAs require SMD; and press-fit
+  pads require PTH with a round drilled hole. These structural local-margin
+  tests do not inherit a footprint override or the project's solder-mask/paste
+  settings. For each checked padstack record, the paste test uses its effective
+  width or height plus the pad-local absolute margin plus that dimension times
+  the pad-local ratio, rounded to the internal grid; it is not doubled and is
+  not conditional on a paste layer. A custom pad is tested using its bounding
+  dimensions. A trapezoid rejects only a delta whose absolute X component is
+  greater than its height or whose absolute Y component is greater than its
+  width; equality passes. A mask wildcard expands to both sides, so it can put
+  an SMD pad on the wrong side.
+
+For this board-level check, the primary drill is compared with each checked
+padstack land. A PTH finding requires subtraction of that drill to leave no
+copper; complete drill containment is not a separate board-level structural
+finding. An NPTH finding instead tests whether the drill centre lies in the
+nominal copper land. A pad with no copper layer has no NPTH centre-in-land
+test: mask/paste-only land does not substitute for copper, and no stored shape
+is tested independently of its layers. These are geometric tests on the stored
+land records, not on connectivity-pruned flashed copper.
+
+These markers name the affected pad at its position. Multiple structural
+conditions may produce multiple diagnostics; they are not collapsed into one
+generic padstack result. A `(drill 0)` PTH or NPTH pad produces
+`through_hole_pad_without_hole`; it does not also produce the positive-drill
+construction-size `padstack_invalid` finding. An oval drill whose primary
+width is positive but whose required second dimension is zero, such as
+`(drill oval 1 0)`, produces both findings: it is a positive drill too small
+to construct and an oblong through-hole drill with no positive second
+dimension.
+
+The electrical `hole_clearance` and `hole_to_hole` comparisons relax a
+positive required distance by the application DRC epsilon. The physical-hole
+comparison does not make that electrical-epsilon adjustment. Drill diameters,
+annular widths, and aspect ratios compare their stored/calculated values
+directly; aspect ratio has no separate serialized tolerance.
 
 ## Geometry and pair rules
 
@@ -317,10 +617,14 @@ zone, a separate special case permits overlap with a pad on the zone net or a
 pad declared tied to it, but only where the graphic actually overlaps that pad
 land. A near miss outside those lands is an ordinary violation.
 
-Hole clearance compares a primary drill against other-net copper. Round drills
-are discs; oval drills are true round-ended slots. Drill offset does not move
-the hole. Hole-to-hole compares physical drill shapes regardless of net or
-plating. Exact coincident drill centres report holes_co_located rather than a
+Hole clearance compares a layer-effective drill against unassociated copper;
+same-net routed-item, defined-net-zone, and pad-pair waivers are stated in
+“Holes, lands, and stacks” above. A drill is not compared with its own land.
+Round drills are discs; oval drills are true round-ended slots. Drill offset
+does not move the hole. A backdrill, tertiary operation, or post-machining
+operation enlarges that drill on affected layers.
+Hole-to-hole compares physical drill shapes regardless of net or plating.
+Centres closer than the DRC epsilon report `holes_co_located` rather than a
 second near-hole report.
 
 Connectivity is per-layer overlapping copper area. Tracks, arcs, flashed vias,
@@ -338,19 +642,250 @@ rules.min_resolved_spokes.
 The board region is closed Edge.Cuts graphical-shape loops. Nested loops
 alternate material/cutout by parity. Open, self-crossing, overlapping, or
 non-polygonizable loops report invalid_outline; do not clip against a partial
-outline. Edge.Cuts text, zones, and images are not outline geometry.
+outline. Edge.Cuts text, zones, images, and every other non-graphic item are
+not outline geometry. A board with no usable Edge.Cuts geometry reports
+`invalid_outline`; it is not treated as a valid unbounded board.
 
-edge_clearance compares copper and drilled/milled holes to Edge.Cuts effective
-geometry. A slotted hole participates. The legacy project value -0.01 mm uses
-one board-wide clearance equal to half the greatest graphical Edge.Cuts stroke
-width; see [Project File Format](Project%20File%20Format.md#board-settings).
-Copper entirely outside valid outline reports copper_outside_board; partial
-escape is edge clearance. Silk uses silk_edge_clearance separately.
+For this no-outline diagnostic, the validator names the board internally. A
+board has no file-persisted UUID, so the exclusion marker has no `items` entry;
+its live marker is at the board bounding-box centre (the origin for an empty
+board) on `Edge.Cuts`. The display layer is not persisted for
+`invalid_outline`.
+
+`invalid_outline` is emitted for the independent diagnostics returned while
+validating and chaining the outline, so a malformed board can have several
+results. A diagnostic may name two source graphics, one source graphic, or the
+board when no source item can be identified. The native marker uses the
+validator's supplied position, except that a two-shape overlap with positive
+width and height is marked at the centre of the bounding-box overlap and a
+non-overlapping pair at the midpoint of its nearest points. A boundary-only
+touch has no positive-area box overlap and therefore uses the latter case. A
+single shape retains the validator's supplied position. It preserves the
+validator's item order; it does not UUID-sort the pair. Outline collection,
+open-run endpoint selection, and geometric ties remain unstable for exclusion
+compatibility. Thus two joined shapes at the loose ends of otherwise open runs
+can be marked at their join: the marker represents their nearest-point pair,
+not the loose endpoints. Where several pairs are equally nearest, KiCad does
+not specify a lexicographically least pair.
+
+The endpoint-chaining tolerance is an application-only board setting. KiCad
+initializes it to 0.01 mm, and neither the board nor project file persists a
+member that changes it. A file-only implementation must therefore use 0.01 mm
+unless its own API deliberately exposes an equivalent non-file setting. It
+joins sufficiently close candidate endpoints; it is not a universal “contours
+within N nm are invalid” rule.
+Touching, duplicate, zero-area, or otherwise non-polygonizable contours are
+invalid only when the outline builder rejects their assembled geometry. Do not
+invent a separate 5 nm touch test or silently turn rejected material into an
+overlapping pair of valid regions.
+
+`text_on_edge_cuts` is independent of outline construction. It reports each
+board or footprint field, text, text box, table/table cell, barcode, or
+dimension whose assigned layer is `Edge.Cuts`, at that item's position. It
+does not depend on visibility. Reference images are deliberately excluded.
+The result has that one item and the `Edge.Cuts` marker layer. A table and
+each of its cells are individual items for this purpose, not one aggregated
+table result.
+
+`edge_clearance` tests the effective copper geometry of every geometry item
+that is on a copper layer: tracks, routed arcs, vias, ordinary pads, cached
+zone fill, copper shapes, barcodes, fields/text, text boxes, tables/table
+cells, and dimensions. In a file, `fp_text reference` and `fp_text value` are
+fields; a hidden `fp_text user` is likewise normalized to a hidden field.
+Those invisible footprint fields are skipped. A visible `fp_text user` is
+ordinary text and is tested. Board text has no corresponding file-level `hide`
+member. It skips rule areas, connector pads, and castellated pads. It does
+**not** make a separate hole test: a plated or
+non-plated drill, slot, backdrill, or post-machining opening is represented
+only insofar as it is already part of the item's tested effective body. The
+separate `hole_clearance`, `physical_hole_clearance`, and `hole_to_hole`
+checks govern drill geometry.
+
+The obstacle tree contains board and footprint graphical shapes on both
+`Edge.Cuts` and `Margin`. `Edge.Cuts` uses centre geometry with its displayed
+stroke width forced to zero. `Margin` retains its effective graphical stroke.
+Neither layer's text, text box, zone, or image is an edge obstacle. An
+unfilled **or hatched** rectangle or polygon is split into its boundary edges.
+A solid-filled rectangle or polygon is tested as an area. Other graphic kinds
+use their general effective-shape conversion: an open arc remains a stroked
+curve, while a closed hatched circle or ellipse can be represented as its
+contained effective region rather than as individual displayed hatch marks.
+Thus "filled" is not a uniform DRC expansion of every visual fill style. This
+obstacle definition is intentionally broader than the Edge.Cuts-only board
+region used by filling.
+
+The constraint is evaluated with no physical layer argument. Thus a
+layer-restricted rule is eligible whenever its selector names at least one
+enabled board layer, as for an otherwise layerless hole check. The collision
+threshold is `max(0, required - drc_epsilon)`. Consequently a zero requirement
+still reports a physical contact or crossing, including a fill boundary exactly
+on an obstacle. It permits approaching the edge without contact, not touching
+or crossing it. Once the threshold has clamped to zero, a non-contact gap less
+than the DRC epsilon is not itself a violation. A negative resolved requirement
+suppresses this report. The legacy project value -0.01 mm uses one board-wide
+clearance equal to half the
+greatest graphical Edge.Cuts stroke width; see [Project File
+Format](Project%20File%20Format.md#board-settings).
+
+Refilling clips a zone to the board's Edge.Cuts region, not to `Margin`.
+Because the DRC obstacle set also includes `Margin`, a freshly refilled zone
+can therefore report `copper_edge_clearance` against a Margin graphic. This is
+native behavior; DRC does not silently exempt cached fill from Margin.
+
+For a pad or via with several distinct padstack records, the checker may visit
+several effective shapes, but duplicate `(item, obstacle, position)` findings
+are suppressed. A work unit is one such prepared effective shape: one per
+distinct padstack record for a pad or via, one per zone layer, and one
+otherwise layer-agnostic unit for an ordinary track, graphic, text-like item,
+or barcode. If connectivity removal means a through-hole pad or via does not
+flash copper on that record's layer, its effective shape is its drill rather
+than no shape. Consequently a `start_end_only` via's unflashed inner record
+can still produce an edge-clearance result; land removal does not discard the
+work unit. For most item kinds the native checker stops after the first
+obstacle collision in that work unit; tracks and routed arcs may continue only
+when the application enables reporting all track errors. It neither searches
+for the nearest violating obstacle nor uses board-file order to break ties.
+The native count is consequently not simply one result per copper layer or per
+nearby edge.
+
+Tables use these same effective bodies in the edge checker: one work unit for
+the table's full body and one for each cell's body. This applies equally to
+`edge_clearance`, `copper_outside_board`, and physical-hole clearance; it is
+not limited to pairwise physical clearance.
+
+A live result carries the selected work unit's shape layer and the collision
+operation's actual separation, but its persisted marker has no layer. If
+parallel work units find the same item, obstacle, and position with different
+separations, the first emission wins; that selection is not portable. A result
+stores the obstacle UUID first and the tested item UUID second, in that role
+order, not UUID-sorted order. The selected obstacle and collision point are
+spatial-index and geometry-operation results, so marker reproduction is
+unstable. A deterministic clean-room implementation that cannot retain native
+working-set order should choose the smallest actual separation, then the
+lexicographically least collision point `(x, y)`, then the least obstacle UUID;
+for duplicate work-unit findings retain the smaller actual separation and its
+layer. Such a marker is deterministic but not KiCad-marker-compatible.
+
+`copper_outside_board` is a separate, item-level test. It runs only with a
+valid, nonempty board region and considers non-zone copper items collected by
+the edge check; zones are omitted because their cached fill is expected to
+have been clipped already. An item passes as soon as **any** of its tested
+effective shapes intersects the board region. It reports exactly one result
+only when none does, irrespective of how many copper layers or padstack
+records the item has. A table and each of its cells are independent items for
+this purpose, so a table wholly outside can yield one result for the table and
+one for every cell whose effective body has no board intersection. Boundary
+contact is an intersection and therefore does not count as wholly outside.
+Copper lying only in an even-odd cutout has no
+intersection with board material and is outside; a copper shape surrounding
+the whole board without touching it is likewise outside. This check does not
+suppress `edge_clearance`: an item can produce both results. Its marker names
+only the item and is placed at that item's stored position. A hole with no
+tested copper body produces neither result. With an invalid or absent board
+outline, the check emits no outside-board result and has no separate skipped
+status.
+
+“Stored position” means the board item's own position accessor, in board
+coordinates; it is not a nearest point of its geometry. A circle's stored
+start is its centre. An arc, ellipse, or elliptical arc uses its centre; a
+rounded rectangle uses its stored start corner; a curve uses its first stored
+point; and a polygon uses its first vertex. A zone uses its first outline corner; a dimension uses its start;
+a table uses its first cell's position; and a barcode uses its stored position.
+The normal parent transform is already included for an item inside a footprint.
+An empty zone or table has position `(0, 0)`.
+
+### Physical-clearance scope
+
+`physical_clearance` is a positive, explicit-rule test: no positive resolved
+value means no result. It compares ordinary effective item bodies irrespective
+of net and has **no** same-net, routed-connection, pad/land, net-tie,
+equivalent-pad, or same-footprint exemption. A broad rule can therefore report
+an electrically normal track-to-pad or pad-to-zone connection at zero actual
+distance. This is distinct from zone filling, whose pad-connection policy may
+leave a same-net pad unknocked-back.
+
+On copper, its participants are tracks, routed arcs, vias, pads, copper
+graphics, fields/text, text boxes, tables/table cells, dimensions, and
+barcodes. A table and each of its cells are separate participants. The table
+body is its full outer rectangular area together with its border and separator
+strokes. A canonical `table_cell` body is its text alone: cell frames have no
+canonical table-cell member, while the table's `border` and `separators` supply
+the grid. A reader may encounter a noncanonical cell carrying text-box-style
+`stroke` material; its nonnegative stroke width contributes a frame to KiCad's
+effective geometry, but KiCad's current writer does not serialize that cell
+frame. A cell is not compared with its parent table, but cells of the same
+table can be compared with one another. The custom-rule item type for a cell
+is `Table Cell`. The check separately compares these items against cached
+fills of every non-rule-area zone, including teardrop and thieving zones. It
+does not perform a zone-to-zone physical-clearance comparison.
+
+The ordinary physical layer set is the copper layers plus F/B.SilkS, F/B.Mask,
+F/B.Paste, and F/B.Adhes—there are no unspecified additional physical layers.
+Courtyard comparison is a special footprint case, rather than a member of that
+ordinary set. On the ordinary technical layers, the body is the actual
+effective graphic or text-like body present there; pad mask/paste apertures
+and zones are not physical material for this ordinary body test. As for edge
+clearance, hidden footprint reference/value/user text is represented as an
+invisible field and is skipped; visible `fp_text user` is ordinary text and is
+tested.
+
+The check also makes two within-item passes. For one stored zone fill layer it
+compares each outer filled outline against later outer filled outlines, then
+tests portions of each hole boundary for a narrow internal gap. For the latter
+pass, KiCad works on the boundary's segments. From a segment it skips contiguous
+segments in either direction while their direction differs by less than
+`180° − sliver_angle_tolerance`; the application default for that advanced
+setting is 20°. It compares the remaining segment candidates. This is not an
+arc-length ratio, an “only the hole lies between” test, or a one-result-per-hole
+algorithm; flattening and traversal order can affect the candidate set. Nearby
+collision candidates are coalesced in traversal order when their collision
+midpoints are strictly less than **twice the unadjusted required clearance**
+apart, retaining the smaller actual separation. Thus a long copper finger into
+a hole can make findings at both ends. Distinct narrow places can likewise
+produce more than one result. It does not generally compare an outer outline
+with itself, so a narrow neck of copper is not the same condition as a narrow
+gap. The applicable rule is evaluated with the zone as `A` and no second item;
+`B` is unavailable. Each finding is the ordinary persisted `clearance` result,
+names that one zone, and uses the detected geometry point. These internal
+comparisons use `required − drc_epsilon`, plus the tested item's line width
+where it has one. A stored zone-fill outline has zero line width, so its
+hole-boundary comparison uses exactly `required − drc_epsilon`, unlike the
+pairwise physical comparison. The pass uses the cached filled-polygon vertices
+as supplied and simplifies that polygonal material; it does not re-flatten
+arcs at `rules.max_error`. A clean-room representation with exact curves must
+first make the same cached polygonal fill that it would persist.
+
+Drills and slots are not part of `physical_clearance`'s ordinary body shape.
+`physical_hole_clearance`, run separately, compares their layer-effective
+hole geometry against the other body's effective shape. A hole reaching an
+outer copper face is also represented for the corresponding courtyard
+interaction, so physical-hole clearance is not limited to the ordinary
+physical-layer set above. For a pairwise physical-clearance or
+physical-hole-clearance test, neither comparison subtracts the board DRC
+epsilon: a body or hole at exactly the positive required distance passes, and
+any smaller measured distance reports. All stored coordinates and resolved
+lengths are quantized to integer board units (one nanometre) before the
+geometry operation. KiCad does not round a calculated curve-to-curve distance
+to the nearest nanometre before comparison, and adds no separate `1e-7 mm`
+floating-point grace interval. Curve approximation follows the geometry
+operation's own tolerance, not a universal clearance tolerance.
 
 Courtyard overlap is positive-area overlap on the applicable front/back side;
 boundary touch passes. Missing, non-closed, or non-polygonizable courtyards
 report their respective identifiers. PTH/NPTH courtyard checks compare drill
-geometry to another footprint's applicable courtyard.
+geometry to the applicable courtyard, including that of the drill's own
+footprint. For this purpose the courtyard body is the footprint's cached first
+closed courtyard polygon, as an enclosed area—not the separately stroked
+graphics that produced it. The physical-hole marker therefore names the
+footprint, rather than an individual courtyard graphic; a hole inside the
+enclosed courtyard has zero actual clearance to that body.
+
+“First” means the first contour in KiCad's generated courtyard cache after it
+has chained and polygonized the footprint's courtyard graphics. It is not the
+loop containing the earliest graphic in file order, and the cache construction
+does not define a file-level tie-breaking order for multiple closed loops. A
+clean-room result involving that ambiguous case is therefore not guaranteed to
+match KiCad's marker selection.
 
 Silk includes board and footprint graphics/text on the same side. It is checked
 against other silk, mask apertures, and the board edge. A mask aperture is
@@ -369,11 +904,13 @@ paired net names; coupled length is parallel same-layer route and uncoupled
 length is its remainder. Results are per net/pair, not per segment.
 
 Creepage, return path, net-chain trunk/stub topology, tuning profiles,
-schematic parity, library parity, via stitching, post-machining, assertions,
-and unresolved variables need stackup, generated objects, expansion, or
-external schematic/library context. A file-only implementation must expose
-these as unsupported/context-required; it must not substitute Euclidean
-clearance or inferred data.
+schematic parity, library parity, via stitching, assertions, and unresolved
+variables need generated objects, expansion, or external schematic/library
+context. A file-only implementation must expose these as
+unsupported/context-required; it must not substitute Euclidean clearance or
+inferred data. Post-machining geometry uses the explicit stackup or the
+documented effective default stackup; only a caller that has neither context
+should report the unknown inner-layer span as context-required.
 
 ## Zones, keepouts, exclusions, and skips
 
@@ -405,6 +942,10 @@ The layer is persisted only for `copper_sliver`, `generic_warning`,
 `unresolved_variable` marker. Omit it for every other result, even if the
 displayed marker happens to sit on a layer. For example, a clearance marker
 has no `layer` member:
+
+`text_on_edge_cuts` is one such result. Its live marker is displayed at
+`Edge.Cuts`, but that display layer is not part of its persisted exclusion
+identity and writers must omit `layer` from its marker object.
 
 ```json
 {
@@ -516,6 +1057,8 @@ The stable roles and the compatibility status of current check families are:
 | Check family | Marker items | Status |
 | --- | --- | --- |
 | clearance, physical_clearance, tracks_crossing | The two collision participants in ascending UUID order. | Stable item order; geometric point may still be implementation-dependent. |
+| copper_edge_clearance | Edge.Cuts or Margin obstacle, then tested item. | **Unstable:** obstacle-tree traversal and collision-point selection are not defined by board-file order. |
+| copper_outside_board | The one wholly outside tested item. | Fixed item role; its stored item position is the marker. |
 | hole_clearance, physical_hole_clearance, hole_to_hole, holes_co_located | The two physical participants in ascending UUID order. | Stable item order; geometric point may still be implementation-dependent. |
 | courtyards_overlap | The two footprints in ascending footprint UUID order. | Stable item order; overlap point is not specified. |
 | pth_inside_courtyard, npth_inside_courtyard | Pad, then footprint owning the courtyard. | Fixed roles. |
@@ -532,11 +1075,11 @@ The stable roles and the compatibility status of current check families are:
 | connection_width | Contributing copper items. | **Unstable:** collector membership order and emission order are not board-file-defined. |
 | length_out_of_range, skew_out_of_range, too_many_vias, net_chain_stub_length, net_chain_return_path, net_chain_tuning_profiles | Affected route or net-chain items. | **Unstable:** route/chain branch traversal and equal-length ties are not specified. |
 | duplicate_footprints | Footprint being visited, then a prior footprint with the same reference. | **Unstable:** visit order is not a board-file contract. |
-| malformed Edge.Cuts pair | The two outline items selected by the outline check. | **Unstable:** outline collection, pair selection, and equal-distance ties are not specified. |
+| invalid_outline | The validator-selected outline item(s), or the board when none is available. | **Unstable:** outline collection, fault selection, and geometric ties are not specified. |
 | via_stitch_overlap | Generated via-stitch areas. | **Unstable** and has no serializable DRC error identifier, so it cannot form a durable exclusion. |
 
 `items` has a maximum of four UUIDs. A check with a larger internal set keeps
 only four selected items. The native selection for an unstable check is not
 portable; the clean-room fallback above sorts the complete selected set and
-then retains its first four members.
-
+then retains its first four members. This truncation is part of the persisted
+marker compatibility boundary.

@@ -3,7 +3,7 @@
   (net 0 "") (net 1 "GND") (net 2 "VCC") (net 3 "SIG") (net 4 "NEAR") (net 5 "WIDE1") (net 6 "WIDE2") (net 7 "OK1") (net 8 "OK2")
   (net 9 "/USB/Port 1{slash}D+") (net 10 "/USB/Port 1{slash}D-") (net 11 "TIGHT1") (net 12 "TIGHT2") (net 13 "/MCU/~{PSU/En}") (net 14 "ORDER1") (net 15 "ORDER2")
   # Wider than anything on it, to set how wide positions show.
-  (gr_rect (start -1 -6) (end 150 130) (stroke (width 0.05) (type solid)) (fill no) (layer "Edge.Cuts") (uuid "00000000-0000-4000-8000-000000000014"))
+  (gr_rect (start -1 -6) (end 150 150) (stroke (width 0.05) (type solid)) (fill no) (layer "Edge.Cuts") (uuid "00000000-0000-4000-8000-000000000014"))
   # A clearance error: 0.1 mm apart, and the net classes ask for 0.2 mm.
   (segment (start 0 0) (end 10 0) (width 0.2) (layer "F.Cu") (net "GND") (uuid "00000000-0000-4000-8000-000000000001"))
   (segment (start 0 0.3) (end 10 0.3) (width 0.2) (layer "F.Cu") (net "VCC") (uuid "00000000-0000-4000-8000-000000000002"))

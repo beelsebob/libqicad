@@ -1,0 +1,7 @@
+(version 1)
+(rule "holes apart" (constraint hole_to_hole (min 0.25mm)))
+(rule "drills" (constraint hole_size (min 0.2mm)))
+(rule "rings" (constraint annular_width (min 0.1mm)))
+(rule "vias" (constraint via_diameter (min 0.4mm)))
+(rule "deep" (constraint hole_aspect_ratio (max 8)))
+(rule "stacks" (constraint microvia_stack_depth (max 2)))

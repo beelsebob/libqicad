@@ -103,6 +103,8 @@ add_library(kicad_rw
     src/BoardClearances.cpp
     src/BoardCopper.cpp
     src/BoardDesignRules.cpp
+    src/BoardHoleRules.cpp
+    src/BoardPadRules.cpp
     src/BoardDrawing.cpp
     src/BoardEditing.cpp
     src/BoardJobs.cpp
@@ -305,7 +307,7 @@ if(KICAD_RW_BUILD_TESTS)
         string(ASCII 27 esc)
         add_test(NAME kicad_rw_tool_drc COMMAND kicad_rw_tool drc ${drc_fixture})
         set_tests_properties(kicad_rw_tool_drc PROPERTIES
-                             PASS_REGULAR_EXPRESSION "11 error\\(s\\), 2 warning\\(s\\), 0 ignored, 1 excluded; 3 of [0-9]+ checks run; measured the zone fills"
+                             PASS_REGULAR_EXPRESSION "11 error\\(s\\), 2 warning\\(s\\), 0 ignored, 1 excluded. 19 of [0-9]+ checks run. measured the zone fills"
                              FAIL_REGULAR_EXPRESSION "${esc}")
         add_test(NAME kicad_rw_tool_drc_groups COMMAND kicad_rw_tool drc ${drc_fixture})
         set_tests_properties(kicad_rw_tool_drc_groups PROPERTIES PASS_REGULAR_EXPRESSION
@@ -325,6 +327,16 @@ if(KICAD_RW_BUILD_TESTS)
         add_test(NAME kicad_rw_tool_drc_line_order COMMAND kicad_rw_tool drc ${drc_fixture})
         set_tests_properties(kicad_rw_tool_drc_line_order PROPERTIES PASS_REGULAR_EXPRESSION
                              "Clearance violations in ORDER1 and ORDER2:\n    \\( 20\\.00, 152\\.10\\) [^\n]* on F\\.Cu\n.*\\( 20\\.00, 154\\.10\\) [^\n]* on F\\.Cu\n.*\\( 30\\.00, 150\\.10\\) [^\n]* on F\\.Cu\n.*\\(  5\\.00, 150\\.10\\) [^\n]* on B\\.Cu\n")
+        set(drc_holes_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_holes.kicad_pcb)
+        add_test(NAME kicad_rw_tool_drc_holes COMMAND kicad_rw_tool drc ${drc_holes_fixture})
+        set_tests_properties(kicad_rw_tool_drc_holes PROPERTIES PASS_REGULAR_EXPRESSION
+                             "6 error\\(s\\), 6 warning\\(s\\), 0 ignored, 0 excluded. 19 of [0-9]+ checks run")
+        add_test(NAME kicad_rw_tool_drc_hole_clearance COMMAND kicad_rw_tool drc ${drc_holes_fixture})
+        set_tests_properties(kicad_rw_tool_drc_hole_clearance PROPERTIES PASS_REGULAR_EXPRESSION
+                             "error: Hole clearance violation in GND and VCC:\n    \\(0\\.00,  0\\.15\\) GND via hole and VCC track on In1\\.Cu\n +\\(clearance: 0\\.1mm, required: 0\\.25mm\\)\n +Required by the default\n")
+        add_test(NAME kicad_rw_tool_drc_hole_figures COMMAND kicad_rw_tool drc ${drc_holes_fixture})
+        set_tests_properties(kicad_rw_tool_drc_hole_figures PROPERTIES PASS_REGULAR_EXPRESSION
+                             "error: Hole aspect ratio too high in GND:\n    \\(0\\.00, 30\\.00\\) GND via hole\n +\\(measured: 10\\.67, at most: 8\\)\n")
         add_test(NAME kicad_rw_tool_drc_colour_never COMMAND kicad_rw_tool drc --colour never ${drc_fixture})
         set_tests_properties(kicad_rw_tool_drc_colour_never PROPERTIES PASS_REGULAR_EXPRESSION "11 error" FAIL_REGULAR_EXPRESSION "${esc}")
         add_test(NAME kicad_rw_tool_drc_colour_unknown COMMAND kicad_rw_tool drc --colour sometimes ${drc_fixture})
@@ -346,7 +358,7 @@ if(KICAD_RW_BUILD_TESTS)
                              "${esc}\\[1;33mwarning${esc}\\[0m: Clearance violation in ${esc}\\[1mWIDE1${esc}\\[0m and ${esc}\\[1mWIDE2${esc}\\[0m:\n")
         add_test(NAME kicad_rw_tool_drc_all COMMAND kicad_rw_tool drc --all ${drc_fixture})
         set_tests_properties(kicad_rw_tool_drc_all PROPERTIES PASS_REGULAR_EXPRESSION
-                             "drc\\.kicad_pcb: excluded: Clearance violation in GND and NEAR:\n    \\(  0\\.00,  40\\.10\\) GND track and NEAR track on F\\.Cu \\(excluded: reviewed\\)\n                     \\(clearance: 0\\.1mm, required: 0\\.2mm\\)\n.*not run: hole_clearance \\(not_implemented\\)")
+                             "drc\\.kicad_pcb: excluded: Clearance violation in GND and NEAR:\n    \\(  0\\.00,  40\\.10\\) GND track and NEAR track on F\\.Cu \\(excluded: reviewed\\)\n                     \\(clearance: 0\\.1mm, required: 0\\.2mm\\)\n.*not run: creepage \\(not_implemented\\)")
         add_test(NAME kicad_rw_tool_drc_json COMMAND kicad_rw_tool drc --json ${drc_fixture})
         set_tests_properties(kicad_rw_tool_drc_json PROPERTIES PASS_REGULAR_EXPRESSION "\"error_type\": \"DRCET_SHORTING_ITEMS\"")
         add_test(NAME kicad_rw_tool_drc_refill COMMAND kicad_rw_tool drc --refill-zones ${drc_clean_fixture})

@@ -3,8 +3,12 @@
 // checking.  Lengths are millimetres.
 //
 // Checked so far: copper clearance and shorts, which are `clearance`,
-// `shorting_items` and `tracks_crossing`.  The others are listed in
-// Report::skipped.
+// `shorting_items` and `tracks_crossing`, and holes, which are `hole_clearance`,
+// `physical_hole_clearance`, `hole_to_hole`, `holes_co_located`, `drill_out_of_range`,
+// `microvia_drill_out_of_range`, `hole_aspect_ratio`, `annular_width`, `via_diameter`,
+// `microvia_stack_depth`, `microvia_stack_not_filled`, `malformed_microvia_stack_span`,
+// `microvia_crosses_core`, `through_hole_pad_without_hole`, `padstack` and
+// `padstack_invalid`.  The others are listed in Report::skipped.
 #pragma once
 
 #include <compare>
@@ -380,6 +384,9 @@ namespace kicad {
             /// Index into the violation's `items` this location is on, if any.
             std::optional<std::size_t> item;
             Point2d point;
+            /// The layer; for `via_diameter` or `annular_width`, the record of a padstack,
+            /// which may be the pseudo-layer `Inner`, no marker keeping that, and none for a
+            /// padstack's one record for all layers.
             std::optional<std::string> layer;
             /// The offending area, for highlighting: the overlap, the uncovered
             /// courtyard.
@@ -463,7 +470,41 @@ namespace kicad {
             friend bool operator==(const NetMismatch&, const NetMismatch&) = default;
         };
 
-        using Detail = std::variant<NoDetail, DisallowedKind, FailedAssertion, UnresolvedVariable, NetMismatch>;
+        /// What is wrong with how a pad is made, each its own violation of its check.
+        enum class PadCondition {
+            // padstack_invalid
+            NonPositiveLand,
+            DrillTooSmall,
+            DrillOnSurfacePad,
+            NegativeRatio,
+            ExcessiveChamfer,
+            TrapezoidDeltaTooLarge,
+            CustomPadNotOnePolygon,
+            // padstack
+            NoOuterCopper,
+            DrillLeavesNoCopper,
+            NonPlatedDrillOffLand,
+            NegativeClearance,
+            MaskMarginTooNegative,
+            NoPasteLeft,
+            ExcessiveRadius,
+            SmdOnBothSides,
+            SmdWithWrongSideLayers,
+            SmdOnlyOnInnerLayers,
+            ConnectorWithPaste,
+            PropertyDoesNotFit,
+        };
+
+        [[nodiscard]] std::string_view to_string(PadCondition condition) noexcept;
+
+        /// padstack and padstack_invalid
+        struct PadProblem {
+            PadCondition condition{};
+
+            friend bool operator==(const PadProblem&, const PadProblem&) = default;
+        };
+
+        using Detail = std::variant<NoDetail, DisallowedKind, FailedAssertion, UnresolvedVariable, NetMismatch, PadProblem>;
 
         struct Violation {
             Check check{};
@@ -490,9 +531,9 @@ namespace kicad {
         /// An exclusion for `violation`; none when it has no marker.
         [[nodiscard]] std::optional<Exclusion> exclusion(const Violation& violation, std::optional<std::string> comment = {});
 
-        /// Orders violations by identity: check, marker, items, then locations'
-        /// points and layers.  Regions and measurements do not take part, so two
-        /// reports of one root cause are one entry.
+        /// Orders violations by identity: check, marker, items, then locations' points and
+        /// layers, then for a pad's, what is wrong with it.  Regions and measurements do not
+        /// take part, so two reports of one root cause are one entry.
         struct ViolationOrder {
             [[nodiscard]] bool operator()(const Violation& a, const Violation& b) const noexcept;
         };
@@ -615,13 +656,18 @@ namespace kicad {
         /// it from another that would read the same.  In order; empty for "".
         [[nodiscard]] std::vector<std::string> netLeaves(std::span<const std::string> nets);
 
-        /// An item as a person knows it, without its net: `track`, `pad 1 of U7`.
+        /// An item as a person knows it, without its net: `track`, `pad 1 of U7`,
+        /// `via hole`, `hole of pad 1 of U7`.
         [[nodiscard]] std::string itemName(const ViolationItem& item, const Board& board);
 
-        /// A length measurement as a person best compares its figures.
+        /// The layers of `violation`'s locations, each once, in order.
+        [[nodiscard]] std::vector<std::string> layersOf(const Violation& violation);
+
+        /// A measurement as a person best compares its figures.
         struct MeasurementText {
-            /// Such as `0.145mm` and `0.15mm`: to two places, or as many more as tell them
-            /// apart, to the nanometre, without the zeros after them.
+            /// Such as `0.145mm` and `0.15mm`, or `5.33` and `5` for a ratio or a count: to
+            /// two places, or as many more as tell them apart, to a millionth, without
+            /// the zeros after them.
             std::string measured;
             std::string required;
             /// What set the requirement, such as `net class Default` or `rule "wide"`.
@@ -636,14 +682,14 @@ namespace kicad {
         ///      "totals": {"errors": N, "warnings": N, "ignored": N, "excluded": N},
         ///      "violations": [{"check": IDENTIFIER, "severity": "error" | "warning" | "ignore",
         ///                      "description": TEXT (for people; not stable),
-        ///                      "items": [{"item": N, "child": N?, "name": TEXT, "net": NET?, "uuid": UUID?, "fill_part": N?}],
+        ///                      "items": [{"item": N, "child": N?, "name": TEXT, "net": NET?, "uuid": UUID?, "fill_part": N?, "hole": true?}],
         ///                      "locations": [{"item": N?, "x": MM, "y": MM, "layer": NAME?,
         ///                                     "region": {"area": MM2, "min": [X, Y], "max": [X, Y]}?}],
         ///                      "measurement": {"measured": V, "required": V, "maximum": BOOL, "unit": UNIT,
         ///                                      "source": {"kind": KIND, "name": NAME?}}?,
         ///                      "marker": the marker of a `drc_exclusions` entry?,
         ///                      "exclusion": the `drc_exclusions` entry that excluded it?,
-        ///                      "nets": [NET, NET]?, "disallowed": KIND?, "assertion": TEXT?, "variable": NAME?}],
+        ///                      "nets": [NET, NET]?, "disallowed": KIND?, "assertion": TEXT?, "variable": NAME?, "condition": CONDITION?}],
         ///      "groups": [{"check": IDENTIFIER, "nets": [NET], "description": TEXT, "violations": [INDEX]}],
         ///      "skipped": [{"check": IDENTIFIER, "reason": REASON}],
         ///      "warnings": [TEXT]}

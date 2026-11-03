@@ -70,7 +70,9 @@ pad / project fallbacks. Clearance becomes one client of it. Cache per
 (rule set, item, layer) since checks will query it heavily.
 
 Not done yet. `ClearanceResolver` does take a `RuleSet`'s fallbacks and custom rules
-now, and gives a rule's severity and a net class's name, for step 4.
+now, and gives a rule's severity and a net class's name, for step 4, and for step 5
+the `min`, `opt` and `max` of the constraints holes are checked by, each from the last
+matching rule stating it (`ruleBounds()`), for one item or a pair, on a layer or with none.
 
 ## 3. Spatial index and candidate-pair generation (done)
 
@@ -132,11 +134,61 @@ As it came out, in `src/BoardDesignRules.cpp`, its conventions listed under
   checks arrive. The `DesignRules` job checks the whole board after every edit;
   making it incremental, as the `ZoneFill` job is, is future work.
 
-## 5. Holes
+## 5. Holes (done)
 
 `hole_clearance`, `hole_to_hole`, `physical_hole_clearance`, `hole_size`
 (oval minor/major), `hole_aspect_ratio`, `annular_width`, `via_diameter`,
-`microvia_stack_depth`, plus disallowed via types per layer stack.
+`microvia_stack_depth`, `microvia_stack_not_filled`, `malformed_microvia_stack_span`,
+`microvia_crosses_core`, `through_hole_pad_without_hole`, `padstack` and `padstack_invalid`.
+
+As it came out, in `src/BoardHoleRules.cpp` and `src/BoardPadRules.cpp`, its conventions
+listed under "checking design rules" in `Board.hpp`:
+
+- `hole_size` reports as `drill_out_of_range`, or `microvia_drill_out_of_range` for a
+  microvia, and `hole_to_hole` has `holes_co_located` beside it.
+- What `CopperCheck` had that other checks need is now in `Detail/DesignRules.hpp`, as
+  step 4 said it should be: measuring two shapes, making a pair's or an item's
+  violation, its severity under a rule, its exclusion, what a net tie's lands permit,
+  and working through a list in batches. `HoleChecks` is the second family on it. The
+  layer loop in `checkBoard()` draws a layer's copper once for both, so a plane is not
+  drawn and indexed twice.
+- `drc-holes-request.md`, `drc-holes-followup-request.md`, `drc-holes-last-request.md` and
+  `drc-holes-final-request.md` asked what the specification left open, and it now says.
+  Those answers changed much of the first versions: net classes' routing values require
+  nothing, the `rules.min_*` limits do; lands are measured once for each record of a
+  padstack as it is stored, whatever connects to them, `start_end_only` or anything
+  opening the hole up, so a plain via has one result on no layer and an inner record is
+  reported as `Inner`; two holes need only one copper layer in common, unless both are
+  microvias; holes are opened up by backdrills and post-machining where those reach,
+  filling keeping clear of them as they then are, even on its own net; and `hole_clearance`
+  excuses a net only in the pairs the specification lists: a via and routed copper of its
+  net code, and a zone or a pad on a net and what is on that net, with pads of one footprint
+  and one number being one pad.
+- `detail::effectiveHoles()` and `holeOpenings()` are what filling and checking share of
+  that, with `layerDepths()` for how far down a layer is. `ViaItem` now has typed
+  post-machining, as the format now documents it, so that flipping a via swaps it and a
+  drill-symbol key holds it. Its angle is in tenths of a degree in the file, as a pad's is.
+- With no stored stackup the specification's default one gives depths, says what is a
+  core and says what post-machining reaches. A stored one leaving out a thickness has that
+  applied at its own face alone, and the report says so. Filling goes by the same, so a
+  change to the stackup or thickness fills the whole board again if any hole has
+  post-machining.
+- `physical_hole_clearance` holds on silkscreen, mask, paste and adhesive layers too, so
+  `ClearanceResolver` knows what is on those if a rule gives it, and step 6's
+  `physical_clearance` will want the same.
+- `Board::shapesOn()` can give a pad's land whole and not removed, for measuring a ring
+  against the hole that `copperShapes()` would have cut out of it. A pad whose drill is
+  wider than its land then has a ring of nothing to report, not no copper to look at.
+- `padstack` and `padstack_invalid` report each condition apart, as `drc::PadProblem`, so
+  `ViolationOrder` takes it in, as one pad's marker is the same for them all.
+- `TestDesignRulesPerformance.cpp` holds it to the board's size: about 9,600 items
+  under every hole rule in about 0.3 s on 18 cores.
+- "Disallowed via types per layer stack", as this step first had it, turned out to be
+  `microvia_crosses_core`.
+- `isStackedVia()` in a condition is still undefined, so false, with a warning, though
+  the stacks `microvia_stack_depth` finds could now answer it.
+- `Report::skipped` now gives one other reason, `NeedsStackup`, for a `hole_aspect_ratio`
+  no hole's depth could be told for, as a stored stackup can leave one out.
 
 ## 6. Board edge and physical clearance
 

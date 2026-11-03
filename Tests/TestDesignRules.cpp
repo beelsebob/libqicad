@@ -35,6 +35,9 @@ namespace {
     const char* const lowUuid = "00000000-0000-0000-0000-00000000000a";
     const char* const highUuid = "00000000-0000-0000-0000-00000000000b";
 
+    /// The checks that run: copper's three, the fourteen of holes, and pads' two.
+    constexpr std::size_t checksImplemented = 19;
+
     kicad::Board parsed(const std::string& body) {
         auto board = kicad::Board::parse(header + body + ")");
         if (!board) {
@@ -1128,12 +1131,13 @@ TEST_CASE("design rules: what is not checked yet is said so") {
     const kicad::Board board = parsed(track(0, 0, 10, "GND"));
     const kicad::Environment environment;
     const drc::Report report = checked(board, board.designRules(environment), environment);
-    CHECK(report.skipped.size() == drc::allChecks().size() - 3);
-    CHECK(std::ranges::find(report.skipped, drc::SkippedCheck{Check::HoleClearance, drc::Unavailability::NotImplemented}) != report.skipped.end());
+    CHECK(report.skipped.size() == drc::allChecks().size() - checksImplemented);
+    CHECK(std::ranges::find(report.skipped, drc::SkippedCheck{Check::TrackWidth, drc::Unavailability::NotImplemented}) != report.skipped.end());
     CHECK(std::ranges::find_if(report.skipped, [](const drc::SkippedCheck& skipped) { return skipped.check == Check::Clearance; }) == report.skipped.end());
+    CHECK(std::ranges::find_if(report.skipped, [](const drc::SkippedCheck& skipped) { return skipped.check == Check::HoleClearance; }) == report.skipped.end());
 
     // With only those asked for, the rest is not mentioned.
-    drc::RuleSet one = checking(board, environment, {Check::HoleClearance});
+    drc::RuleSet one = checking(board, environment, {Check::TrackWidth});
     const drc::Report only = checked(board, one, environment);
     CHECK(only.skipped.size() == 1);
     CHECK(only.violations.empty());
@@ -1262,7 +1266,7 @@ TEST_CASE("design rules: the full fixture can be checked") {
     REQUIRE_OK(board);
     const kicad::Environment environment;
     const drc::Report report = checked(*board, board->designRules(environment), environment);
-    CHECK(report.skipped.size() == drc::allChecks().size() - 3);
+    CHECK(report.skipped.size() == drc::allChecks().size() - checksImplemented);
     for (const auto& violation : report.violations) {
         CHECK(!drc::describe(violation, *board).empty());
     }
@@ -1334,7 +1338,8 @@ TEST_CASE("design rules: grouping violations") {
     CHECK(shown(Check::Clearance, {"A", "B", "C"}) == "Clearance violations in A, B and C");
     CHECK(shown(Check::Clearance, {"A"}) == "Clearance violations in A");
     CHECK(shown(Check::Clearance, {}) == "Clearance violations");
-    CHECK(shown(Check::HoleClearance, {"A", "B"}) == "hole clearance in A and B");
+    CHECK(shown(Check::HoleClearance, {"A", "B"}) == "Hole clearance violations in A and B");
+    CHECK(shown(Check::TrackWidth, {"A", "B"}) == "track width in A and B");
     CHECK(drc::groupTitle(drc::ViolationGroup{Check::Clearance, {}, std::vector<drc::Violation>(1)}) == "Clearance violation");
     CHECK(drc::groupTitle(drc::ViolationGroup{Check::ShortingItems, {}, std::vector<drc::Violation>(1)}) == "Short");
     CHECK(drc::groupTitle(drc::ViolationGroup{Check::ShortingItems, {}, std::vector<drc::Violation>(2)}) == "Short");

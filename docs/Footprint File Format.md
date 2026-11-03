@@ -403,12 +403,13 @@ The layouts omitted from the compact pad table are:
 | Thermal spoke width | `(thermal_bridge_width LENGTH)`. `thermal_width` is its legacy spelling; they name the same pad setting. |
 | Thermal spoke angle | `(thermal_bridge_angle ANGLE)` |
 | Secondary / tertiary drill | `(backdrill (size DIAMETER) (layers START END))` and `(tertiary_drill (size DIAMETER) (layers START END))` |
-| Post-machining | `(front_post_machining counterbore-or-countersink [(size LENGTH)] [(depth LENGTH)] [(angle ANGLE)])`, and equivalently `back_post_machining` |
+| Post-machining | `(front_post_machining counterbore-or-countersink [(size LENGTH)] [(depth LENGTH)] [(angle TENTHS-DEGREES)])`, and equivalently `back_post_machining` |
 | Custom property | `(custom_property NAME VALUE)` |
 
 `counterbore-or-countersink` is exactly `counterbore` or `countersink`. The
 three post-machining value lists are optional, and `angle` is accepted for
-either operation. A compatibility reader may retain any integer in
+either operation. Its integer is tenths of a degree for both pads and vias:
+`900` denotes a 90-degree countersink, not 900 degrees. A compatibility reader may retain any integer in
 `zone_connect`; a strict semantic reader accepts only `-1` through `3`, with
 the meanings given above. A writer emits only a known numeric value and omits
 the inherited value (`-1`). `thermal_width` is accepted as a legacy alias at

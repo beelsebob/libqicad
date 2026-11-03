@@ -1,15 +1,18 @@
 // Checking a board's design rules: what a request and the DesignRules job share,
-// and comparing its copper.
+// what its families of checks share, and comparing its copper.
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -37,98 +40,41 @@ namespace kicad {
 
     namespace {
 
+        using detail::copperKind;
+        using detail::CopperKind;
         using detail::DrcInputs;
+        using detail::finish;
+        using detail::gapBetween;
+        using detail::inContact;
+        using detail::LayerCopper;
+        using detail::LayerItem;
+        using detail::leastOverlap;
+        using detail::meeting;
+        using detail::nanometre;
+        using detail::Nearest;
+        using detail::nearestBetween;
+        using detail::netOf;
+        using detail::onGrid;
+        using detail::partAt;
+        using detail::Participant;
+        using detail::Reporting;
+        using detail::reportingOf;
+        using detail::sharedArea;
+        using detail::stopped;
+        using detail::stoppedError;
+        using detail::uuidOf;
         using drc::Check;
         using geo::BRep2d;
 
-        /// A nanometre, the board's grid, in millimetres.
-        constexpr double nanometre = 1e-6;
-        /// Boundaries this close meet: rounding alone keeps them apart.
-        constexpr double meeting = 1e-7;
         /// Points this much nearer than others are nearer, and not by rounding alone.
         constexpr double equallyNear = 1e-9;
-        /// Copper sharing less area than this has none to show, in square millimetres:
-        /// rounding along a shared edge leaves less, a micrometre of overlap along
-        /// ten more.
-        constexpr double leastOverlap = 1e-8;
         /// How many candidate pairs are compared at once by one thread.
         constexpr std::size_t pairsInBatch = 256;
         /// How many edges make a shape worth keeping a Measure of.
         constexpr std::size_t manyEdges = 32;
 
-        std::int64_t onGrid(double value) {
-            return static_cast<std::int64_t>(std::llround(value / nanometre));
-        }
-
-        /// How an item takes part in comparing copper.
-        enum class CopperKind {
-            None,
-            Track,
-            /// A via or pad.
-            Land,
-            /// A copper shape or barcode.
-            Graphic,
-            /// Text, a text box, a dimension or a table: compared with fills alone.
-            Text,
-            Zone,
-        };
-
         bool ruleArea(const board::ZoneItem& zone) {
             return zone.keepout.has_value() || (zone.placement && zone.placement->enabled);
-        }
-
-        CopperKind copperKind(const Board& board, const board::ItemReference& reference) {
-            const auto of = [](const auto& value) {
-                using T = std::decay_t<decltype(value)>;
-                if constexpr (std::is_same_v<T, board::SegmentItem> || std::is_same_v<T, board::TrackArcItem>) {
-                    return CopperKind::Track;
-                } else if constexpr (std::is_same_v<T, board::ViaItem> || std::is_same_v<T, board::PadItem>) {
-                    return CopperKind::Land;
-                } else if constexpr (std::is_same_v<T, board::ZoneItem>) {
-                    return ruleArea(value) ? CopperKind::None : CopperKind::Zone;
-                } else if constexpr (std::is_same_v<T, board::ShapeItem> || std::is_same_v<T, board::BarcodeItem>) {
-                    return CopperKind::Graphic;
-                } else if constexpr (std::is_same_v<T, board::TextItem> || std::is_same_v<T, board::TextBoxItem> || std::is_same_v<T, board::FootprintText> ||
-                                     std::is_same_v<T, board::FootprintProperty> || std::is_same_v<T, board::DimensionItem> ||
-                                     std::is_same_v<T, board::TableItem>) {
-                    return CopperKind::Text;
-                } else {
-                    return CopperKind::None;
-                }
-            };
-            const board::Item& item = board.items()[reference.item];
-            if (!reference.child) {
-                return kicad::visit(of, item);
-            }
-            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
-            return footprint ? kicad::visit(of, footprint->footprint.items[*reference.child]) : CopperKind::None;
-        }
-
-        /// The UUID of an item, empty if it has none.
-        Uuid uuidOf(const Board& board, const board::ItemReference& reference) {
-            const auto of = [](const auto& value) {
-                if constexpr (requires { value.uuid(); }) {
-                    return value.uuid().value_or(Uuid{});
-                } else if constexpr (requires { value.uuid; }) {
-                    return value.uuid.value_or(Uuid{});
-                } else if constexpr (requires { value.attributes.uuid; }) {
-                    return value.attributes.uuid.value_or(Uuid{});
-                } else {
-                    return Uuid{};
-                }
-            };
-            const board::Item& item = board.items()[reference.item];
-            if (!reference.child) {
-                return kicad::visit(of, item);
-            }
-            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
-            return footprint ? kicad::visit(of, footprint->footprint.items[*reference.child]) : Uuid{};
-        }
-
-        /// How far apart two ordered boxes are, along the axis they are furthest
-        /// apart on; less than zero if they overlap on both.
-        double gapBetween(const geo::Box2d& a, const geo::Box2d& b) {
-            return std::max({a.start.x() - b.end.x(), b.start.x() - a.end.x(), a.start.y() - b.end.y(), b.start.y() - a.end.y()});
         }
 
         /// The frame a zone's fill is placed on the board by.
@@ -144,161 +90,6 @@ namespace kicad {
             return fill.layer.empty() ? zone.layers.size() == 1 && zone.layers.front() == layer : fill.layer == layer;
         }
 
-        /// A zone with a fill on a layer, where that fill is: not always within
-        /// its outline, where the spatial index has it, if it has since been edited.
-        struct FilledZone {
-            board::ItemReference reference;
-            std::string net;
-            geo::Box2d box;
-        };
-
-        std::vector<FilledZone> filledZonesOn(const DrcInputs& inputs, const std::string& layer) {
-            std::vector<FilledZone> out;
-            const Board& board = inputs.board;
-            for (auto zone = board.zones(); zone != ZoneIterator(); ++zone) {
-                if (ruleArea(*zone)) {
-                    continue;
-                }
-                const board::ItemReference reference{zone.itemIndex(), zone.childIndex()};
-                const auto* fill = inputs.fills.find(board.itemIds()[zone.itemIndex()], zone.childIndex());
-                if (!fill) {
-                    continue;
-                }
-                std::optional<geo::Box2d> box;
-                const Matrix3x3d frame = zoneFrame(board, reference, *zone);
-                for (const auto& polygon : fill->polygons) {
-                    if (polygon.shape.loops.empty() || !fillOnLayer(polygon, *zone, layer)) {
-                        continue;
-                    }
-                    const geo::Box2d placed = polygon.shape.boundingBox().transformed(frame).boundingBox();
-                    box = box ? geo::Box2d{Point2d{std::min(box->start.x(), placed.start.x()), std::min(box->start.y(), placed.start.y())},
-                                           Point2d{std::max(box->end.x(), placed.end.x()), std::max(box->end.y(), placed.end.y())}}
-                              : placed;
-                }
-                if (box) {
-                    const auto net = zone->effectiveNet();
-                    out.push_back({reference, net ? net->name : std::string(), *box});
-                }
-            }
-            return out;
-        }
-
-        /// Two items to compare.
-        struct Candidate {
-            board::ItemReference a;
-            board::ItemReference b;
-        };
-
-        /// The pairs of items on `layer` that may be `reach` or closer, and whose
-        /// nets are such that it could matter: neither on one net, nor with none
-        /// between them.  Those with a zone are found by where its fill is, and only
-        /// they take in text.
-        std::vector<Candidate> candidatesOn(const DrcInputs& inputs, const std::string& layer, double reach) {
-            std::vector<Candidate> out;
-            const board::SpatialIndex& index = inputs.index;
-            const auto takesPart = [&](const board::SpatialIndex::Entry& entry) {
-                const CopperKind kind = copperKind(inputs.board, entry.reference);
-                return kind == CopperKind::Track || kind == CopperKind::Land || kind == CopperKind::Graphic;
-            };
-            const auto faces = [&](const board::SpatialIndex::Entry& entry) {
-                const CopperKind kind = copperKind(inputs.board, entry.reference);
-                return kind != CopperKind::None && kind != CopperKind::Zone;
-            };
-            index.forEachPair(layer, reach, [&](const board::SpatialIndex::Entry& a, const board::SpatialIndex::Entry& b) {
-                if (a.net != b.net && takesPart(a) && takesPart(b)) {
-                    out.push_back({a.reference, b.reference});
-                }
-            });
-            const Vector2d margin{reach, reach};
-            const std::vector<FilledZone> zones = filledZonesOn(inputs, layer);
-            for (std::size_t i = 0; i < zones.size(); ++i) {
-                const FilledZone& zone = zones[i];
-                for (const auto& entry : index.overlapping(layer, geo::Box2d{zone.box.start - margin, zone.box.end + margin})) {
-                    if (index.netName(entry.net) != zone.net && faces(entry)) {
-                        out.push_back({zone.reference, entry.reference});
-                    }
-                }
-                for (std::size_t j = i + 1; j < zones.size(); ++j) {
-                    if (zones[j].net != zone.net && gapBetween(zone.box, zones[j].box) <= reach) {
-                        out.push_back({zone.reference, zones[j].reference});
-                    }
-                }
-            }
-            return out;
-        }
-
-        /// An item's copper on the layer being checked.
-        struct LayerItem {
-            CopperKind kind = CopperKind::None;
-            BRep2d shape;
-            geo::Box2d box;
-            std::size_t edges = 0;
-            /// Of `shape`, for one of many edges, and the box of each of its loops.
-            std::optional<BRep2d::Measure> measure;
-            std::vector<geo::Box2d> loopBoxes;
-        };
-
-        /// By item.  A map, since `measure` points into its element.
-        using LayerCopper = std::map<board::ItemReference, LayerItem>;
-
-        /// The copper on `layer` of each item of `pairs`.
-        LayerCopper copperOn(const DrcInputs& inputs, const std::string& layer, const std::vector<Candidate>& pairs, std::vector<Error>& warnings) {
-            const Board& board = inputs.board;
-            std::vector<std::size_t> needed;
-            needed.reserve(pairs.size() * 2);
-            for (const auto& pair : pairs) {
-                needed.push_back(pair.a.item);
-                needed.push_back(pair.b.item);
-            }
-            std::ranges::sort(needed);
-            needed.erase(std::ranges::unique(needed).begin(), needed.end());
-
-            std::vector<Result<std::vector<board::CopperShape>>> parts(needed.size());
-            detail::threadPool().forEach(needed.size(), [&](std::size_t k) {
-                const std::size_t i = needed[k];
-                parts[k] = board.copperShapes(inputs.shown.of(board.itemIds()[i], board.items()[i]), layer, inputs.environment, inputs.fills);
-            });
-
-            LayerCopper out;
-            for (std::size_t k = 0; k < needed.size(); ++k) {
-                if (!parts[k]) {
-                    warnings.push_back(
-                        {parts[k].error().code, "item " + std::to_string(needed[k]) + "'s copper on " + layer +
-                                                    " could not be found, so was not compared: " + parts[k].error().message});
-                    continue;
-                }
-                for (auto& part : *parts[k]) {
-                    const board::ItemReference reference{needed[k], part.child};
-                    const CopperKind kind = copperKind(board, reference);
-                    if (kind == CopperKind::None || part.shape.loops.empty()) {
-                        continue;
-                    }
-                    LayerItem& item = out[reference];
-                    item.kind = kind;
-                    item.box = part.shape.boundingBox();
-                    for (const auto& loop : part.shape.loops) {
-                        item.edges += loop.edges.size();
-                    }
-                    item.shape = std::move(part.shape);
-                    if (item.edges >= manyEdges) {
-                        item.measure.emplace(item.shape);
-                        item.loopBoxes.reserve(item.shape.loops.size());
-                        for (const auto& loop : item.shape.loops) {
-                            item.loopBoxes.push_back(loop.boundingBox());
-                        }
-                    }
-                }
-            }
-            return out;
-        }
-
-        /// A nearest point on each of two items, in the order of their marker.
-        struct Nearest {
-            Point2d first;
-            Point2d second;
-            double distance = 0.0;
-        };
-
         /// Whether `a` is to be preferred to `b`: by distance, equally near ones by
         /// the specification's fallback of the lexicographically least pair of points
         /// on the nanometre grid.
@@ -310,25 +101,6 @@ namespace kicad {
                 return std::tuple{onGrid(n.first.x()), onGrid(n.first.y()), onGrid(n.second.x()), onGrid(n.second.y())};
             };
             return key(a) < key(b);
-        }
-
-        /// The nearest points of the boundaries of `first` and `second`, if they
-        /// come within `within`.
-        std::optional<Nearest> nearestBetween(const LayerItem& first, const LayerItem& second, double within) {
-            const bool firstHeld = first.edges >= second.edges;
-            const LayerItem& held = firstHeld ? first : second;
-            const LayerItem& other = firstHeld ? second : first;
-            std::optional<BRep2d::Measure> own;
-            const BRep2d::Measure& measure = held.measure ? *held.measure : own.emplace(held.shape);
-            std::optional<Nearest> best;
-            measure.forEachApproach(other.shape, within, [&](const BRep2d::Approach& approach) {
-                const Nearest candidate =
-                    firstHeld ? Nearest{approach.here, approach.there, approach.distance} : Nearest{approach.there, approach.here, approach.distance};
-                if (candidate.distance <= within && (!best || nearer(candidate, *best))) {
-                    best = candidate;
-                }
-            });
-            return best;
         }
 
         /// Whether a loop of `other` starts inside `holder`.
@@ -366,18 +138,426 @@ namespace kicad {
             return out;
         }
 
-        /// Whether `first` and `second` are in contact: their boundaries meeting, or
-        /// a loop of one inside the other.  Boundaries that do not meet share area only
-        /// in that second way: the boundary of what they share would otherwise have to
-        /// be made of something.
+    }  // namespace
+
+    namespace detail {
+
+        CopperKind copperKind(const Board& board, const board::ItemReference& reference) {
+            const auto of = [](const auto& value) {
+                using T = std::decay_t<decltype(value)>;
+                if constexpr (std::is_same_v<T, board::SegmentItem> || std::is_same_v<T, board::TrackArcItem>) {
+                    return CopperKind::Track;
+                } else if constexpr (std::is_same_v<T, board::ViaItem> || std::is_same_v<T, board::PadItem>) {
+                    return CopperKind::Land;
+                } else if constexpr (std::is_same_v<T, board::ZoneItem>) {
+                    return ruleArea(value) ? CopperKind::None : CopperKind::Zone;
+                } else if constexpr (std::is_same_v<T, board::ShapeItem> || std::is_same_v<T, board::BarcodeItem>) {
+                    return CopperKind::Graphic;
+                } else if constexpr (std::is_same_v<T, board::TextItem> || std::is_same_v<T, board::TextBoxItem> || std::is_same_v<T, board::FootprintText> ||
+                                     std::is_same_v<T, board::FootprintProperty> || std::is_same_v<T, board::DimensionItem> ||
+                                     std::is_same_v<T, board::TableItem>) {
+                    return CopperKind::Text;
+                } else {
+                    return CopperKind::None;
+                }
+            };
+            const board::Item& item = board.items()[reference.item];
+            if (!reference.child) {
+                return kicad::visit(of, item);
+            }
+            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
+            return footprint ? kicad::visit(of, footprint->footprint.items[*reference.child]) : CopperKind::None;
+        }
+
+        Uuid uuidOf(const Board& board, const board::ItemReference& reference) {
+            const auto of = [](const auto& value) {
+                if constexpr (requires { value.uuid(); }) {
+                    return value.uuid().value_or(Uuid{});
+                } else if constexpr (requires { value.uuid; }) {
+                    return value.uuid.value_or(Uuid{});
+                } else if constexpr (requires { value.attributes.uuid; }) {
+                    return value.attributes.uuid.value_or(Uuid{});
+                } else {
+                    return Uuid{};
+                }
+            };
+            const board::Item& item = board.items()[reference.item];
+            if (!reference.child) {
+                return kicad::visit(of, item);
+            }
+            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
+            return footprint ? kicad::visit(of, footprint->footprint.items[*reference.child]) : Uuid{};
+        }
+
+        std::string netOf(const Board& board, const board::ItemReference& reference) {
+            const auto of = [](const auto& value) -> std::string {
+                using T = std::decay_t<decltype(value)>;
+                if constexpr (std::is_same_v<T, board::ZoneItem>) {
+                    const auto net = value.effectiveNet();
+                    return net ? net->name : std::string();
+                } else if constexpr (std::is_same_v<T, board::SegmentItem> || std::is_same_v<T, board::TrackArcItem> || std::is_same_v<T, board::ViaItem> ||
+                                     std::is_same_v<T, board::PadItem> || std::is_same_v<T, board::ShapeItem>) {
+                    return value.net ? value.net->name : std::string();
+                } else {
+                    return {};
+                }
+            };
+            const board::Item& item = board.items()[reference.item];
+            if (!reference.child) {
+                return kicad::visit(of, item);
+            }
+            return kicad::visit(of, kicad::get<board::FootprintInstanceItem>(item).footprint.items[*reference.child]);
+        }
+
+        std::vector<FilledZone> filledZonesOn(const DrcInputs& inputs, const std::string& layer) {
+            std::vector<FilledZone> out;
+            const Board& board = inputs.board;
+            for (auto zone = board.zones(); zone != ZoneIterator(); ++zone) {
+                if (ruleArea(*zone)) {
+                    continue;
+                }
+                const board::ItemReference reference{zone.itemIndex(), zone.childIndex()};
+                const auto* fill = inputs.fills.find(board.itemIds()[zone.itemIndex()], zone.childIndex());
+                if (!fill) {
+                    continue;
+                }
+                std::optional<geo::Box2d> box;
+                const Matrix3x3d frame = zoneFrame(board, reference, *zone);
+                for (const auto& polygon : fill->polygons) {
+                    if (polygon.shape.loops.empty() || !fillOnLayer(polygon, *zone, layer)) {
+                        continue;
+                    }
+                    const geo::Box2d placed = polygon.shape.boundingBox().transformed(frame).boundingBox();
+                    box = box ? geo::Box2d{Point2d{std::min(box->start.x(), placed.start.x()), std::min(box->start.y(), placed.start.y())},
+                                           Point2d{std::max(box->end.x(), placed.end.x()), std::max(box->end.y(), placed.end.y())}}
+                              : placed;
+                }
+                if (box) {
+                    const auto net = zone->effectiveNet();
+                    out.push_back({reference, net ? net->name : std::string(), *box});
+                }
+            }
+            return out;
+        }
+
+        LayerCopper copperOn(const DrcInputs& inputs, const std::string& layer, const std::vector<std::size_t>& needed, std::vector<Error>& warnings) {
+            const Board& board = inputs.board;
+            std::vector<Result<std::vector<board::CopperShape>>> parts(needed.size());
+            detail::threadPool().forEach(needed.size(), [&](std::size_t k) {
+                const std::size_t i = needed[k];
+                parts[k] = BoardAccess::shapesOn(board, inputs.shown.of(board.itemIds()[i], board.items()[i]), layer, inputs.environment, inputs.fills);
+            });
+
+            LayerCopper out;
+            for (std::size_t k = 0; k < needed.size(); ++k) {
+                if (!parts[k]) {
+                    warnings.push_back(
+                        {parts[k].error().code, "item " + std::to_string(needed[k]) + "'s copper on " + layer +
+                                                    " could not be found, so was not compared: " + parts[k].error().message});
+                    continue;
+                }
+                for (auto& part : *parts[k]) {
+                    const board::ItemReference reference{needed[k], part.child};
+                    const CopperKind kind = copperKind(board, reference);
+                    if (kind == CopperKind::None || part.shape.loops.empty()) {
+                        continue;
+                    }
+                    LayerItem& item = out[reference];
+                    item.kind = kind;
+                    item.box = part.shape.boundingBox();
+                    for (const auto& loop : part.shape.loops) {
+                        item.edges += loop.edges.size();
+                    }
+                    item.shape = std::move(part.shape);
+                    if (item.edges >= manyEdges) {
+                        item.measure.emplace(item.shape);
+                        item.loopBoxes.reserve(item.shape.loops.size());
+                        for (const auto& loop : item.shape.loops) {
+                            item.loopBoxes.push_back(loop.boundingBox());
+                        }
+                    }
+                }
+            }
+            return out;
+        }
+
+        std::optional<Nearest> nearestBetween(const LayerItem& first, const LayerItem& second, double within) {
+            const bool firstHeld = first.edges >= second.edges;
+            const LayerItem& held = firstHeld ? first : second;
+            const LayerItem& other = firstHeld ? second : first;
+            std::optional<BRep2d::Measure> own;
+            const BRep2d::Measure& measure = held.measure ? *held.measure : own.emplace(held.shape);
+            std::optional<Nearest> best;
+            measure.forEachApproach(other.shape, within, [&](const BRep2d::Approach& approach) {
+                const Nearest candidate =
+                    firstHeld ? Nearest{approach.here, approach.there, approach.distance} : Nearest{approach.there, approach.here, approach.distance};
+                if (candidate.distance <= within && (!best || nearer(candidate, *best))) {
+                    best = candidate;
+                }
+            });
+            return best;
+        }
+
         bool inContact(const LayerItem& first, const LayerItem& second, const std::optional<Nearest>& nearest) {
             return (nearest && nearest->distance <= meeting) || holdsLoopOf(first, second) || holdsLoopOf(second, first);
         }
 
-        /// The area `first` and `second` share, if they share any to speak of.
         std::optional<BRep2d> sharedArea(const LayerItem& first, const LayerItem& second) {
             BRep2d shared = shapeWithin(first, second.box).intersected(shapeWithin(second, first.box));
             return std::abs(shared.signedArea()) < leastOverlap ? std::nullopt : std::optional(std::move(shared));
+        }
+
+        bool landHolds(const LayerItem& land, const Point2d& point) {
+            return land.shape.windingAt(point) != 0 || land.shape.distanceTo(point) <= meeting;
+        }
+
+        bool graphicAgainstFill(const LayerCopper& copper, const board::ItemReference& fixture, const board::ItemReference& other) {
+            const auto fixed = copper.find(fixture);
+            const auto moved = copper.find(other);
+            return fixture.child && fixed != copper.end() && moved != copper.end() && fixed->second.kind == CopperKind::Graphic && moved->second.kind == CopperKind::Zone;
+        }
+
+        std::vector<const LayerItem*> landsAllowing(const DrcInputs& inputs, const LayerCopper& copper, const board::ItemReference& fixture, const board::ItemReference& other) {
+            std::vector<const LayerItem*> out;
+            if (!fixture.child) {
+                return out;
+            }
+            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&inputs.board.items()[fixture.item]);
+            const std::string net = netOf(inputs.board, other);
+            if (!footprint || net.empty()) {
+                return out;
+            }
+            const auto fixed = copper.find(fixture);
+            const auto& children = footprint->footprint.items;
+            const auto* pad = kicad::getIf<board::PadItem>(&children[*fixture.child]);
+            if (fixed == copper.end() || (!pad && fixed->second.kind != CopperKind::Graphic)) {
+                return out;
+            }
+            const auto take = [&](std::size_t child) {
+                if (const auto land = copper.find(board::ItemReference{fixture.item, child}); land != copper.end() && std::ranges::find(out, &land->second) == out.end()) {
+                    out.push_back(&land->second);
+                }
+            };
+            const auto onNet = [&](const board::PadItem& member) {
+                return member.net && member.net->name == net;
+            };
+            const bool againstFill = graphicAgainstFill(copper, fixture, other);
+            const board::Item& otherItem = inputs.board.items()[other.item];
+            const bool routed = !other.child && (kicad::holdsAlternative<board::SegmentItem>(otherItem) || kicad::holdsAlternative<board::TrackArcItem>(otherItem) ||
+                                                 kicad::holdsAlternative<board::ViaItem>(otherItem));
+            if (!againstFill && !routed) {
+                return out;
+            }
+            if (againstFill) {
+                for (std::size_t c = 0; c < children.size(); ++c) {
+                    if (const auto* member = kicad::getIf<board::PadItem>(&children[c]); member && onNet(*member)) {
+                        take(c);
+                    }
+                }
+            }
+            for (const auto& group : netTieGroups(*footprint)) {
+                if (pad && std::ranges::find(group, pad->number) == group.end()) {
+                    continue;
+                }
+                std::vector<std::pair<std::size_t, const board::PadItem*>> members;
+                for (std::size_t c = 0; c < children.size(); ++c) {
+                    if (const auto* member = kicad::getIf<board::PadItem>(&children[c]); member && std::ranges::find(group, member->number) != group.end()) {
+                        members.emplace_back(c, member);
+                    }
+                }
+                if (std::ranges::none_of(members, [&](const auto& member) { return onNet(*member.second); })) {
+                    continue;
+                }
+                for (const auto& [child, member] : members) {
+                    if (againstFill || onNet(*member)) {
+                        take(child);
+                    }
+                }
+            }
+            return out;
+        }
+
+        drc::ItemPart partAt(const DrcInputs& inputs, const std::string& layer, const board::ItemReference& reference, const Point2d& point) {
+            const board::ZoneItem* zone = nullptr;
+            const board::Item& item = inputs.board.items()[reference.item];
+            if (!reference.child) {
+                zone = kicad::getIf<board::ZoneItem>(&item);
+            } else if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item)) {
+                zone = kicad::getIf<board::ZoneItem>(&footprint->footprint.items[*reference.child]);
+            }
+            const auto* fill = zone ? inputs.fills.find(inputs.board.itemIds()[reference.item], reference.child) : nullptr;
+            if (!fill) {
+                return drc::WholeItem{};
+            }
+            std::vector<std::size_t> onLayer;
+            for (std::size_t i = 0; i < fill->polygons.size(); ++i) {
+                if (fillOnLayer(fill->polygons[i], *zone, layer)) {
+                    onLayer.push_back(i);
+                }
+            }
+            if (onLayer.size() == 1) {
+                return drc::FillPart{onLayer.front()};
+            }
+            const Matrix3x3d frame = zoneFrame(inputs.board, reference, *zone);
+            std::optional<std::size_t> best;
+            double bestDistance = 0.0;
+            for (const std::size_t i : onLayer) {
+                const BRep2d placed = detail::placedShape(fill->polygons[i].shape, frame);
+                if (placed.windingAt(point) != 0) {
+                    return drc::FillPart{i};
+                }
+                const double distance = placed.distanceTo(point);
+                if (!best || distance < bestDistance) {
+                    best = i;
+                    bestDistance = distance;
+                }
+            }
+            return best ? drc::ItemPart{drc::FillPart{*best}} : drc::ItemPart{drc::WholeItem{}};
+        }
+
+        drc::Marker markerOf(Check check, const Point2d& point, std::span<const Uuid> items) {
+            // These markers persist no layer, and an item with no UUID is left out.
+            drc::Marker out{*drc::markerType(check), onGrid(point.x()), onGrid(point.y()), {}, std::nullopt};
+            for (const Uuid& uuid : items) {
+                if (!nilUuid(uuid.str()) && out.items.size() < 4) {
+                    out.items.push_back(uuid);
+                }
+            }
+            return out;
+        }
+
+        drc::Violation pairViolation(const Board& board, Check check, Severity severity, const Participant& first, const Participant& second, const Point2d& point,
+                                     const std::optional<std::string>& layer) {
+            drc::Violation out;
+            out.check = check;
+            out.severity = severity;
+            out.items = {
+                {first.reference, first.uuid, first.part, netOf(board, first.reference)}, {second.reference, second.uuid, second.part, netOf(board, second.reference)}};
+            out.locations = {{0, first.point, layer, std::nullopt}, {1, second.point, layer, std::nullopt}};
+            const std::array uuids{first.uuid, second.uuid};
+            out.marker = markerOf(check, point, uuids);
+            return out;
+        }
+
+        drc::Violation itemViolation(const Board& board, Check check, Severity severity, const Participant& item) {
+            drc::Violation out;
+            out.check = check;
+            out.severity = severity;
+            out.items = {{item.reference, item.uuid, item.part, netOf(board, item.reference)}};
+            out.locations = {{0, item.point, std::nullopt, std::nullopt}};
+            const std::array uuids{item.uuid};
+            out.marker = markerOf(check, item.point, uuids);
+            return out;
+        }
+
+        Reporting reportingOf(const DrcInputs& inputs, Check check, const std::optional<customRules::Severity>& rule) {
+            Reporting out{inputs.rules.checks.at(check), false};
+            if (rule) {
+                switch (*rule) {
+                    case customRules::Severity::Error:
+                        out.severity = Severity::Error;
+                        break;
+                    case customRules::Severity::Warning:
+                        out.severity = Severity::Warning;
+                        break;
+                    case customRules::Severity::Ignore:
+                        out.severity = Severity::Ignore;
+                        break;
+                    case customRules::Severity::Exclusion:
+                        out.excluded = true;
+                        break;
+                }
+            }
+            return out;
+        }
+
+        void finish(const DrcInputs& inputs, drc::Violation violation, bool excluded, std::vector<drc::Violation>& found) {
+            const auto& exclusions = inputs.rules.exclusions;
+            const auto match = std::ranges::find_if(exclusions, [&](const drc::Exclusion& exclusion) { return drc::matches(exclusion, *violation.marker); });
+            violation.exclusion = match != exclusions.end() ? std::optional(*match) : excluded ? drc::exclusion(violation) : std::nullopt;
+            found.push_back(std::move(violation));
+        }
+
+        bool stopped(const DrcInputs& inputs) {
+            return inputs.stop && inputs.stop->load(std::memory_order_relaxed);
+        }
+
+        Error stoppedError() {
+            return {ErrorCode::DocumentChanged, "the check was no longer wanted"};
+        }
+
+        bool inBatches(const DrcInputs& inputs, drc::Report& report, std::size_t count, const std::function<void(std::size_t, std::vector<drc::Violation>&)>& visit,
+                       const Advanced& advanced) {
+            const std::size_t batchesAtOnce = std::max<std::size_t>(threadPool().workers(), 1) * 4;
+            for (std::size_t next = 0; next < count;) {
+                if (stopped(inputs)) {
+                    return false;
+                }
+                const std::size_t batches = std::min(batchesAtOnce, (count - next + pairsInBatch - 1) / pairsInBatch);
+                std::vector<std::vector<drc::Violation>> found(batches);
+                threadPool().forEach(batches, [&, start = next](std::size_t batch) {
+                    const std::size_t from = start + batch * pairsInBatch;
+                    const std::size_t to = std::min(from + pairsInBatch, count);
+                    for (std::size_t k = from; k < to; ++k) {
+                        visit(k, found[batch]);
+                    }
+                });
+                for (auto& some : found) {
+                    report.violations.insert(std::make_move_iterator(some.begin()), std::make_move_iterator(some.end()));
+                }
+                const std::size_t done = std::min(batches * pairsInBatch, count - next);
+                next += done;
+                advanced(done);
+            }
+            return true;
+        }
+
+    }  // namespace detail
+
+    namespace {
+
+        /// Two items to compare.
+        struct Candidate {
+            board::ItemReference a;
+            board::ItemReference b;
+        };
+
+        /// The pairs of items on `layer` that may be `reach` or closer, and whose
+        /// nets are such that it could matter: neither on one net, nor with none
+        /// between them.  Those with a zone are found by where its fill is, and only
+        /// they take in text.
+        std::vector<Candidate> candidatesOn(const DrcInputs& inputs, const std::string& layer, double reach) {
+            std::vector<Candidate> out;
+            const board::SpatialIndex& index = inputs.index;
+            const auto takesPart = [&](const board::SpatialIndex::Entry& entry) {
+                const CopperKind kind = copperKind(inputs.board, entry.reference);
+                return kind == CopperKind::Track || kind == CopperKind::Land || kind == CopperKind::Graphic;
+            };
+            const auto faces = [&](const board::SpatialIndex::Entry& entry) {
+                const CopperKind kind = copperKind(inputs.board, entry.reference);
+                return kind != CopperKind::None && kind != CopperKind::Zone;
+            };
+            index.forEachPair(layer, reach, [&](const board::SpatialIndex::Entry& a, const board::SpatialIndex::Entry& b) {
+                if (a.net != b.net && takesPart(a) && takesPart(b)) {
+                    out.push_back({a.reference, b.reference});
+                }
+            });
+            const Vector2d margin{reach, reach};
+            const std::vector<detail::FilledZone> zones = detail::filledZonesOn(inputs, layer);
+            for (std::size_t i = 0; i < zones.size(); ++i) {
+                const detail::FilledZone& zone = zones[i];
+                for (const auto& entry : index.overlapping(layer, geo::Box2d{zone.box.start - margin, zone.box.end + margin})) {
+                    if (index.netName(entry.net) != zone.net && faces(entry)) {
+                        out.push_back({zone.reference, entry.reference});
+                    }
+                }
+                for (std::size_t j = i + 1; j < zones.size(); ++j) {
+                    if (zones[j].net != zone.net && gapBetween(zone.box, zones[j].box) <= reach) {
+                        out.push_back({zone.reference, zones[j].reference});
+                    }
+                }
+            }
+            return out;
         }
 
         /// The centre line of a track or routed arc, as a shape to measure.
@@ -492,7 +672,7 @@ namespace kicad {
                         if (std::abs(overlap->signedArea()) < leastOverlap) {
                             return;
                         }
-                    } else if (!overlap && std::ranges::any_of(lands, [&](const LayerItem* land) { return holds(*land, nearest->first); })) {
+                    } else if (!overlap && std::ranges::any_of(lands, [&](const LayerItem* land) { return detail::landHolds(*land, nearest->first); })) {
                         return;
                     }
                     // On the grid if it can be.  A sliver thinner than the grid has no
@@ -502,8 +682,8 @@ namespace kicad {
                     const Point2d point = least ? *least : overlap ? overlap->boundingBox().start : nearest->first;
                     const Participant one{first, firstUuid, point};
                     const Participant other{second, secondUuid, point};
-                    const std::string firstNet = netOf(first);
-                    const std::string secondNet = netOf(second);
+                    const std::string firstNet = netOf(_inputs.board, first);
+                    const std::string secondNet = netOf(_inputs.board, second);
                     // Contact of two defined nets is a short; a netless item only ever
                     // has a clearance result.
                     if (!firstNet.empty() && !secondNet.empty() && (runs(Check::TracksCrossing) || runs(Check::ShortingItems))) {
@@ -513,14 +693,14 @@ namespace kicad {
                         if (crossing) {
                             drc::Violation violation = pairViolation(Check::TracksCrossing, severityOf(Check::TracksCrossing), one, other, *crossing);
                             violation.locations = {drc::Location{std::nullopt, *crossing, _layer, std::move(overlap)}};
-                            finish(std::move(violation), std::nullopt, found);
+                            finish(_inputs, std::move(violation), false, found);
                             return;
                         }
                         if (runs(Check::ShortingItems)) {
                             drc::Violation violation = pairViolation(Check::ShortingItems, severityOf(Check::ShortingItems), one, other, point);
                             violation.locations = {drc::Location{std::nullopt, point, _layer, std::move(overlap)}};
                             violation.detail = drc::NetMismatch{firstNet, secondNet};
-                            finish(std::move(violation), std::nullopt, found);
+                            finish(_inputs, std::move(violation), false, found);
                             return;
                         }
                     }
@@ -536,119 +716,12 @@ namespace kicad {
             }
 
         private:
-            /// An item of a violation, and where on it.
-            struct Participant {
-                board::ItemReference reference;
-                Uuid uuid;
-                Point2d point;
-            };
-
             [[nodiscard]] bool runs(Check check) const { return _inputs.rules.checks.contains(check); }
 
             [[nodiscard]] Severity severityOf(Check check) const { return _inputs.rules.checks.at(check); }
 
-            /// The net of a compared item, by name; empty if it has none.
-            [[nodiscard]] std::string netOf(const board::ItemReference& reference) const {
-                const auto of = [](const auto& value) -> std::string {
-                    using T = std::decay_t<decltype(value)>;
-                    if constexpr (std::is_same_v<T, board::ZoneItem>) {
-                        const auto net = value.effectiveNet();
-                        return net ? net->name : std::string();
-                    } else if constexpr (std::is_same_v<T, board::SegmentItem> || std::is_same_v<T, board::TrackArcItem> || std::is_same_v<T, board::ViaItem> ||
-                                         std::is_same_v<T, board::PadItem> || std::is_same_v<T, board::ShapeItem>) {
-                        return value.net ? value.net->name : std::string();
-                    } else {
-                        return {};
-                    }
-                };
-                const board::Item& item = _inputs.board.items()[reference.item];
-                if (!reference.child) {
-                    return kicad::visit(of, item);
-                }
-                return kicad::visit(of, kicad::get<board::FootprintInstanceItem>(item).footprint.items[*reference.child]);
-            }
-
-            [[nodiscard]] static bool holds(const LayerItem& land, const Point2d& point) {
-                return land.shape.windingAt(point) != 0 || land.shape.distanceTo(point) <= meeting;
-            }
-
-            [[nodiscard]] bool graphicAgainstFill(const board::ItemReference& fixture, const board::ItemReference& other) const {
-                const auto fixed = _copper.find(fixture);
-                const auto moved = _copper.find(other);
-                return fixture.child && fixed != _copper.end() && moved != _copper.end() && fixed->second.kind == CopperKind::Graphic &&
-                       moved->second.kind == CopperKind::Zone;
-            }
-
-            /// The lands within which `other`'s copper may reach `fixture`, an item of a
-            /// footprint, by the specification's two exceptions:
-            ///  * A net tie: `fixture` a pad of a group or a copper shape of its footprint,
-            ///    and `other` a track, routed arc or via on a net of a pad of that group,
-            ///    within the land of a pad of the group on that net.  Entering the other
-            ///    tied pad is not exempt, and nor is any other copper.
-            ///  * A footprint's graphic against a fill: within the land of a pad of the
-            ///    footprint on the fill's net, or of a pad tied to one.
-            /// Anywhere else, nothing allows it.
             [[nodiscard]] std::vector<const LayerItem*> landsAllowing(const board::ItemReference& fixture, const board::ItemReference& other) const {
-                std::vector<const LayerItem*> out;
-                if (!fixture.child) {
-                    return out;
-                }
-                const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&_inputs.board.items()[fixture.item]);
-                const std::string net = netOf(other);
-                if (!footprint || net.empty()) {
-                    return out;
-                }
-                const auto fixed = _copper.find(fixture);
-                const auto& children = footprint->footprint.items;
-                const auto* pad = kicad::getIf<board::PadItem>(&children[*fixture.child]);
-                if (fixed == _copper.end() || (!pad && fixed->second.kind != CopperKind::Graphic)) {
-                    return out;
-                }
-                const auto take = [&](std::size_t child) {
-                    if (const auto land = _copper.find(board::ItemReference{fixture.item, child});
-                        land != _copper.end() && std::ranges::find(out, &land->second) == out.end()) {
-                        out.push_back(&land->second);
-                    }
-                };
-                const auto onNet = [&](const board::PadItem& member) {
-                    return member.net && member.net->name == net;
-                };
-                const bool againstFill = graphicAgainstFill(fixture, other);
-                const board::Item& otherItem = _inputs.board.items()[other.item];
-                const bool routed =
-                    !other.child && (kicad::holdsAlternative<board::SegmentItem>(otherItem) || kicad::holdsAlternative<board::TrackArcItem>(otherItem) ||
-                                     kicad::holdsAlternative<board::ViaItem>(otherItem));
-                if (!againstFill && !routed) {
-                    return out;
-                }
-                if (againstFill) {
-                    for (std::size_t c = 0; c < children.size(); ++c) {
-                        if (const auto* member = kicad::getIf<board::PadItem>(&children[c]); member && onNet(*member)) {
-                            take(c);
-                        }
-                    }
-                }
-                for (const auto& group : detail::netTieGroups(*footprint)) {
-                    if (pad && std::ranges::find(group, pad->number) == group.end()) {
-                        continue;
-                    }
-                    std::vector<std::pair<std::size_t, const board::PadItem*>> members;
-                    for (std::size_t c = 0; c < children.size(); ++c) {
-                        if (const auto* member = kicad::getIf<board::PadItem>(&children[c]);
-                            member && std::ranges::find(group, member->number) != group.end()) {
-                            members.emplace_back(c, member);
-                        }
-                    }
-                    if (std::ranges::none_of(members, [&](const auto& member) { return onNet(*member.second); })) {
-                        continue;
-                    }
-                    for (const auto& [child, member] : members) {
-                        if (againstFill || onNet(*member)) {
-                            take(child);
-                        }
-                    }
-                }
-                return out;
+                return detail::landsAllowing(_inputs, _copper, fixture, other);
             }
 
             /// Whether a near miss between `fixture` and `other` is within a land allowing
@@ -656,106 +729,25 @@ namespace kicad {
             /// to the footprint.  A near miss outside those lands is an ordinary violation.
             [[nodiscard]] bool nearMissAllowed(const board::ItemReference& fixture, const Point2d& onFixture, const board::ItemReference& other,
                                                const Point2d& onOther) const {
-                const Point2d& at = graphicAgainstFill(fixture, other) ? onFixture : onOther;
+                const Point2d& at = detail::graphicAgainstFill(_copper, fixture, other) ? onFixture : onOther;
                 const auto lands = landsAllowing(fixture, other);
-                return std::ranges::any_of(lands, [&](const LayerItem* land) { return holds(*land, at); });
-            }
-
-            /// The part of `reference` at `point`: of a zone's fill, which of its
-            /// `filled_polygon`s holds it, or else is nearest.
-            [[nodiscard]] drc::ItemPart partAt(const board::ItemReference& reference, const Point2d& point) const {
-                const board::ZoneItem* zone = nullptr;
-                const board::Item& item = _inputs.board.items()[reference.item];
-                if (!reference.child) {
-                    zone = kicad::getIf<board::ZoneItem>(&item);
-                } else if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item)) {
-                    zone = kicad::getIf<board::ZoneItem>(&footprint->footprint.items[*reference.child]);
-                }
-                const auto* fill = zone ? _inputs.fills.find(_inputs.board.itemIds()[reference.item], reference.child) : nullptr;
-                if (!fill) {
-                    return drc::WholeItem{};
-                }
-                std::vector<std::size_t> onLayer;
-                for (std::size_t i = 0; i < fill->polygons.size(); ++i) {
-                    if (fillOnLayer(fill->polygons[i], *zone, _layer)) {
-                        onLayer.push_back(i);
-                    }
-                }
-                if (onLayer.size() == 1) {
-                    return drc::FillPart{onLayer.front()};
-                }
-                const Matrix3x3d frame = zoneFrame(_inputs.board, reference, *zone);
-                std::optional<std::size_t> best;
-                double bestDistance = 0.0;
-                for (const std::size_t i : onLayer) {
-                    const BRep2d placed = detail::placedShape(fill->polygons[i].shape, frame);
-                    if (placed.windingAt(point) != 0) {
-                        return drc::FillPart{i};
-                    }
-                    const double distance = placed.distanceTo(point);
-                    if (!best || distance < bestDistance) {
-                        best = i;
-                        bestDistance = distance;
-                    }
-                }
-                return best ? drc::ItemPart{drc::FillPart{*best}} : drc::ItemPart{drc::WholeItem{}};
+                return std::ranges::any_of(lands, [&](const LayerItem* land) { return detail::landHolds(*land, at); });
             }
 
             /// A violation between two items, its marker's point `point`.
-            [[nodiscard]] drc::Violation pairViolation(Check check, Severity severity, const Participant& first, const Participant& second,
-                                                       const Point2d& point) const {
-                drc::Violation out;
-                out.check = check;
-                out.severity = severity;
-                out.items = {
-                    {first.reference, first.uuid, partAt(first.reference, first.point), netOf(first.reference)},
-                    {second.reference, second.uuid, partAt(second.reference, second.point), netOf(second.reference)}};
-                out.locations = {{0, first.point, _layer, std::nullopt}, {1, second.point, _layer, std::nullopt}};
-                // These markers persist no layer, and an item with no UUID is left out.
-                out.marker = drc::Marker{*drc::markerType(check), onGrid(point.x()), onGrid(point.y()), {}, std::nullopt};
-                for (const Uuid* uuid : {&first.uuid, &second.uuid}) {
-                    if (!detail::nilUuid(uuid->str())) {
-                        out.marker->items.push_back(*uuid);
-                    }
-                }
-                return out;
-            }
-
-            /// Marks `violation` as excluded where it is, and adds it to `found`.
-            /// `excluded` says a rule's severity excludes it, whatever the project lists.
-            void finish(drc::Violation violation, std::optional<drc::Exclusion> excluded, std::vector<drc::Violation>& found) const {
-                const auto& exclusions = _inputs.rules.exclusions;
-                const auto match =
-                    std::ranges::find_if(exclusions, [&](const drc::Exclusion& exclusion) { return drc::matches(exclusion, *violation.marker); });
-                violation.exclusion = match != exclusions.end() ? std::optional(*match) : std::move(excluded);
-                found.push_back(std::move(violation));
+            [[nodiscard]] drc::Violation pairViolation(Check check, Severity severity, Participant first, Participant second, const Point2d& point) const {
+                first.part = partAt(_inputs, _layer, first.reference, first.point);
+                second.part = partAt(_inputs, _layer, second.reference, second.point);
+                return detail::pairViolation(_inputs.board, check, severity, first, second, point, _layer);
             }
 
             void foundClearance(const Nearest& nearest, const board::Clearance& clearance, const Participant& first, const Participant& second,
                                 std::vector<drc::Violation>& found) const {
                 // A rule's severity decides for it; else the check's.
-                Severity severity = severityOf(Check::Clearance);
-                bool excluded = false;
-                if (clearance.severity) {
-                    switch (*clearance.severity) {
-                        case customRules::Severity::Error:
-                            severity = Severity::Error;
-                            break;
-                        case customRules::Severity::Warning:
-                            severity = Severity::Warning;
-                            break;
-                        case customRules::Severity::Ignore:
-                            severity = Severity::Ignore;
-                            break;
-                        case customRules::Severity::Exclusion:
-                            excluded = true;
-                            break;
-                    }
-                }
-                drc::Violation violation = pairViolation(Check::Clearance, severity, first, second, nearest.first);
+                const Reporting reporting = reportingOf(_inputs, Check::Clearance, clearance.severity);
+                drc::Violation violation = pairViolation(Check::Clearance, reporting.severity, first, second, nearest.first);
                 violation.measurement = drc::Measurement{nearest.distance, clearance.value, false, drc::Unit::Millimetres, sourceOf(clearance)};
-                std::optional<drc::Exclusion> byRule = excluded ? drc::exclusion(violation) : std::nullopt;
-                finish(std::move(violation), std::move(byRule), found);
+                finish(_inputs, std::move(violation), reporting.excluded, found);
             }
 
             const DrcInputs& _inputs;
@@ -768,14 +760,6 @@ namespace kicad {
             std::string layer;
             std::vector<Candidate> pairs;
         };
-
-        [[nodiscard]] bool stopped(const DrcInputs& inputs) {
-            return inputs.stop && inputs.stop->load(std::memory_order_relaxed);
-        }
-
-        [[nodiscard]] Error stoppedError() {
-            return {ErrorCode::DocumentChanged, "the check was no longer wanted"};
-        }
 
         /// What a request reads, all its own: the board, the project and the rules
         /// copied, and no board or schematic cache shared.
@@ -826,8 +810,9 @@ namespace kicad {
         const auto runs = [&](Check check) {
             return inputs.rules.checks.contains(check);
         };
+        const bool comparesCopper = runs(Check::Clearance) || runs(Check::ShortingItems) || runs(Check::TracksCrossing);
         for (const auto& [check, severity] : inputs.rules.checks) {
-            if (check != Check::Clearance && check != Check::ShortingItems && check != Check::TracksCrossing) {
+            if (check != Check::Clearance && check != Check::ShortingItems && check != Check::TracksCrossing && !HoleChecks::covers(check)) {
                 report.skipped.insert({check, drc::Unavailability::NotImplemented});
             }
         }
@@ -836,59 +821,56 @@ namespace kicad {
                 (*inputs.progress)(drc::Progress{checked, total, report});
             }
         };
-        if (!runs(Check::Clearance) && !runs(Check::ShortingItems) && !runs(Check::TracksCrossing)) {
-            tell(0, 0);
-            return report;
-        }
 
-        // Every candidate pair is found first, so that how many there are is known.
+        // Everything to compare is found first, so that how much there is is known.
         const std::vector<std::string> stack = copperStack(inputs.board);
         std::vector<LayerPairs> layers(stack.size());
         const double reach = runs(Check::Clearance) ? std::max(inputs.clearances.largestClearance(), 0.0) : 0.0;
         threadPool().forEach(stack.size(), [&](std::size_t i) {
             layers[i].layer = stack[i];
-            layers[i].pairs = candidatesOn(inputs, stack[i], reach);
+            if (comparesCopper) {
+                layers[i].pairs = candidatesOn(inputs, stack[i], reach);
+            }
         });
-        std::size_t total = 0;
+        const HoleChecks holes(inputs, stack);
+        std::size_t total = holes.total();
         for (const auto& layer : layers) {
             total += layer.pairs.size();
         }
         tell(0, total);
+        std::size_t checked = 0;
+        const Advanced advanced = [&](std::size_t done) {
+            checked += done;
+            tell(checked, total);
+        };
 
         // Then a layer at a time, as its copper is only needed while it is being
-        // checked, the pairs shared among the threads a batch at a time.
-        const std::size_t batchesAtOnce = std::max<std::size_t>(threadPool().workers(), 1) * 4;
-        std::size_t checked = 0;
-        for (const auto& [layer, pairs] : layers) {
-            if (pairs.empty()) {
+        // checked, what is to be compared shared among the threads a batch at a time.
+        for (std::size_t l = 0; l < layers.size(); ++l) {
+            const auto& [layer, pairs] = layers[l];
+            std::vector<std::size_t> items = holes.itemsOn(l);
+            items.reserve(items.size() + pairs.size() * 2);
+            for (const auto& pair : pairs) {
+                items.push_back(pair.a.item);
+                items.push_back(pair.b.item);
+            }
+            std::ranges::sort(items);
+            items.erase(std::ranges::unique(items).begin(), items.end());
+            if (items.empty()) {
                 continue;
             }
             if (stopped(inputs)) {
                 return std::unexpected(stoppedError());
             }
-            const LayerCopper copper = copperOn(inputs, layer, pairs, report.warnings);
+            const LayerCopper copper = copperOn(inputs, layer, items, report.warnings);
             const CopperCheck check(inputs, layer, copper);
-            for (std::size_t next = 0; next < pairs.size();) {
-                if (stopped(inputs)) {
-                    return std::unexpected(stoppedError());
-                }
-                const std::size_t batches = std::min(batchesAtOnce, (pairs.size() - next + pairsInBatch - 1) / pairsInBatch);
-                std::vector<std::vector<drc::Violation>> found(batches);
-                threadPool().forEach(batches, [&, start = next](std::size_t batch) {
-                    const std::size_t from = start + batch * pairsInBatch;
-                    const std::size_t to = std::min(from + pairsInBatch, pairs.size());
-                    for (std::size_t k = from; k < to; ++k) {
-                        check.compare(pairs[k], found[batch]);
-                    }
-                });
-                for (auto& some : found) {
-                    report.violations.insert(std::make_move_iterator(some.begin()), std::make_move_iterator(some.end()));
-                }
-                const std::size_t done = std::min(batches * pairsInBatch, pairs.size() - next);
-                next += done;
-                checked += done;
-                tell(checked, total);
+            const auto compare = [&](std::size_t k, std::vector<drc::Violation>& found) { check.compare(pairs[k], found); };
+            if (!inBatches(inputs, report, pairs.size(), compare, advanced) || !holes.compareOn(l, copper, report, advanced)) {
+                return std::unexpected(stoppedError());
             }
+        }
+        if (!holes.checkRest(report, advanced)) {
+            return std::unexpected(stoppedError());
         }
         return report;
     }

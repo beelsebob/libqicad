@@ -112,6 +112,9 @@ namespace kicad::board {
         std::optional<LayerSpanDrill> backdrill;
         /// `(tertiary_drill ...)`, as `backdrill`.
         std::optional<LayerSpanDrill> tertiaryDrill;
+        /// `(front_post_machining ...)` and `(back_post_machining ...)`, as for a pad.
+        std::optional<PostMachining> frontPostMachining;
+        std::optional<PostMachining> backPostMachining;
         /// Protection overrides; an absent one inherits the board's default
         /// in the setup (from board::versions::viaProtectionDefaults).
         std::optional<ViaProtection> tenting;

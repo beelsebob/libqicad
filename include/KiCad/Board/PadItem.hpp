@@ -71,8 +71,8 @@ namespace kicad::board {
         Countersink
     };
 
-    /// `(front_post_machining KIND [(size L)] [(depth L)] [(angle A)])`, and the
-    /// same layout for `back_post_machining`.
+    /// `(front_post_machining KIND [(size L)] [(depth L)] [(angle TENTHS-DEGREES)])`, and
+    /// the same layout for `back_post_machining`.  The angle is the cone's whole angle.
     struct PostMachining {
         PostMachiningKind kind = PostMachiningKind::Counterbore;
         std::optional<double> size;

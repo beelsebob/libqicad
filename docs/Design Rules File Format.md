@@ -121,15 +121,15 @@ Use the following constraint forms.
 
 | Constraint type | Intended value clauses | Meaning |
 |---|---|---|
-| `annular_width` | min, max | Via annular-ring width. |
+| `annular_width` | min, max | Effective via or drilled-pad annular-ring width. |
 | `clearance` | min | Electrical copper clearance between different nets. |
 | `creepage` | min | Creepage distance between copper objects of different nets. |
 | `connection_width` | min | Width of a pad-to-zone connection. |
 | `courtyard_clearance` | min | Clearance between footprint courtyards. |
 | `diff_pair_gap` | min, opt, max | Gap between parallel sections of a differential pair. |
 | `diff_pair_uncoupled` | max | Allowed uncoupled differential-pair distance. |
-| `edge_clearance` | min | Clearance to the board edge, including milled oval holes. |
-| `hole_clearance` | min | Electrical clearance from a drilled hole to copper of a different net. |
+| `edge_clearance` | min | Clearance from effective copper bodies to `Edge.Cuts` and `Margin` graphical obstacles. It is not a separate drilled-hole check; see [edge and physical-clearance checking](Design%20Rule%20Checking.md#outline-edge-courtyard-silk-and-mask). |
+| `hole_clearance` | min | Electrical clearance from a drilled hole to unassociated copper. Same-net routed items, a defined-net zone and its same-net item, and a pad with another connected item on the same defined net are waived; see [DRC hole handling](Design%20Rule%20Checking.md#holes-lands-and-stacks). |
 | `hole_size` | min, opt, max | Pad or via drill diameter.  For an oval drill, min tests the minor diameter and max tests the major diameter. |
 | `hole_to_hole` | min | Mechanical drill-to-drill clearance. |
 | `hole_aspect_ratio` | max | Plated-hole depth divided by drill diameter.  This is unitless. |
@@ -138,7 +138,7 @@ Use the following constraint forms.
 | `stub_length` | min, max | Routed length of a branch off a multi-net chain's trunk. |
 | `microvia_stack_depth` | max | Number of stacked microvias.  This is unitless. |
 | `physical_clearance` | min | Physical separation between items, irrespective of net and including non-copper layers. |
-| `physical_hole_clearance` | min | Physical separation from a round drilled hole, irrespective of net. |
+| `physical_hole_clearance` | min | Physical separation from a drilled hole or slot, irrespective of net. |
 | `silk_clearance` | min | Clearance between silkscreen and other items. |
 | `solder_mask_expansion` | opt | Mask expansion for pads, shapes, and tracks. |
 | `solder_mask_sliver` | min | Minimum solder-mask web. |

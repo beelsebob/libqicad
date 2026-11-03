@@ -1533,6 +1533,8 @@ namespace kicad {
             /// The effective protection flags of a drill-symbol key.
             std::string protection = "00000000";
             const board::PadItem* pad = nullptr;
+            /// A via's primary drill, whose post-machining is in its key.
+            const board::ViaItem* via = nullptr;
         };
 
         /// `(drill_symbol_profile ...)`, as far as marks are drawn from it.
@@ -1632,8 +1634,8 @@ namespace kicad {
                 } else if (name == "protection") {
                     key += "|r" + hole.protection;
                 } else {
-                    key += "|m" + machiningTuple(hole.pad ? hole.pad->frontPostMachining : std::nullopt) + "/" +
-                           machiningTuple(hole.pad ? hole.pad->backPostMachining : std::nullopt);
+                    key += "|m" + machiningTuple(hole.pad ? hole.pad->frontPostMachining : hole.via ? hole.via->frontPostMachining : std::nullopt) + "/" +
+                           machiningTuple(hole.pad ? hole.pad->backPostMachining : hole.via ? hole.via->backPostMachining : std::nullopt);
                 }
             }
             return key;
@@ -1777,7 +1779,7 @@ namespace kicad {
                     const board::ViaLayers layers = via->layers.value_or(board::ViaLayers{"F.Cu", "B.Cu"});
                     holes.push_back(DrillHole{
                         via->position().position, std::nullopt, board::DrillMapSpan{layers.start, layers.end, false, false}, via->drill.value_or(0.0), true, 0,
-                        via->type == board::ViaType::Through ? 1 : 2, protectionOf(*via)});
+                        via->type == board::ViaType::Through ? 1 : 2, protectionOf(*via), nullptr, via});
                     if (via->backdrill) {
                         holes.push_back(DrillHole{
                             via->position().position, std::nullopt, board::DrillMapSpan{via->backdrill->startLayer, via->backdrill->endLayer, true, false},
