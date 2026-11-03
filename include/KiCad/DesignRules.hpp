@@ -382,6 +382,9 @@ namespace kicad {
             Uuid uuid;                       ///< Identity across edits; empty for an item with none.
             ItemPart part;
             std::string net;  ///< Its net's name, as the board holds it; empty for an item with none.
+            /// What text, a text box, a field or a table's cell showed as it was checked, its
+            /// text variables expanded; empty for any other item.
+            std::string text{};
 
             friend auto operator<=>(const ViolationItem&, const ViolationItem&) = default;
         };
@@ -668,11 +671,19 @@ namespace kicad {
         [[nodiscard]] std::vector<std::string> netLeaves(std::span<const std::string> nets);
 
         /// An item as a person knows it, without its net: `track`, `pad 1 of U7`,
-        /// `via hole`, `hole of pad 1 of U7`.
+        /// `via hole`, `hole of pad 1 of U7`.  Text, a text box, a field or a table's cell
+        /// says what it shows (`item.text`), up to the end of its first line and twenty
+        /// characters: `text "I^{2}C SDA"`, `field Value "10k" of U7`, or
+        /// `text "Blah blah blah blah..."` where that leaves some out.
         [[nodiscard]] std::string itemName(const ViolationItem& item, const Board& board);
 
-        /// The layers of `violation`'s locations, each once, in order.
+        /// The layers of `violation`'s locations, each once, in order, by their canonical
+        /// names.  layerName() says what to show for each.
         [[nodiscard]] std::vector<std::string> layersOf(const Violation& violation);
+
+        /// A layer as a person knows it: the display name in `board`'s layer table, such
+        /// as `F.Silkscreen` for `F.SilkS`, else `layer` as it is, as for `Inner`.
+        [[nodiscard]] std::string layerName(const std::string& layer, const Board& board);
 
         /// A measurement as a person best compares its figures.
         struct MeasurementText {
@@ -693,7 +704,7 @@ namespace kicad {
         ///      "totals": {"errors": N, "warnings": N, "ignored": N, "excluded": N},
         ///      "violations": [{"check": IDENTIFIER, "severity": "error" | "warning" | "ignore",
         ///                      "description": TEXT (for people; not stable),
-        ///                      "items": [{"item": N, "child": N?, "cell": N?, "name": TEXT, "net": NET?, "uuid": UUID?, "fill_part": N?, "hole": true?}],
+        ///                      "items": [{"item": N, "child": N?, "cell": N?, "name": TEXT, "net": NET?, "text": TEXT?, "uuid": UUID?, "fill_part": N?, "hole": true?}],
         ///                      "locations": [{"item": N?, "x": MM, "y": MM, "layer": NAME?,
         ///                                     "region": {"area": MM2, "min": [X, Y], "max": [X, Y]}?}],
         ///                      "measurement": {"measured": V, "required": V, "maximum": BOOL, "unit": UNIT,
@@ -708,7 +719,8 @@ namespace kicad {
         /// A member marked ? is left out where it has no value.  A violation's `marker`,
         /// with a `comment` if wanted, is what to add to a project to exclude it.  A
         /// group's `violations` are positions in `violations` (see groupViolations()),
-        /// and its `nets` the names as the board holds them.
+        /// and its `nets` the names as the board holds them.  A location's `layer` is
+        /// the canonical name, where a `description` has what layerName() gives.
         [[nodiscard]] Json encode(const Report& report, const Board& board);
 
     }  // namespace drc

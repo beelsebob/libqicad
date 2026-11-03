@@ -1449,7 +1449,7 @@ TEST_CASE("design rules: grouping violations") {
     const kicad::Board texts = parsed(filledZone("GND") + "(gr_text \"HI\" (at 7 7) (layer \"F.Cu\") (effects (font (size 1 1) (thickness 0.1))))\n");
     const auto textGroups = drc::groupViolations(copper(texts));
     REQUIRE(textGroups.size() == 1);
-    CHECK(drc::describe(textGroups[0].violations[0], texts).find("text (no net)") != std::string::npos);
+    CHECK(drc::describe(textGroups[0].violations[0], texts).find("text \"HI\" (no net)") != std::string::npos);
 
     // In JSON, by position, under the names as the board holds them.
     const kicad::Json json = drc::encode(report, board);
@@ -1467,6 +1467,129 @@ TEST_CASE("design rules: grouping violations") {
     const kicad::Board netlessBoard = parsed(padFootprint(5, 0.75, "") + track(0, 0, 10, "VCC"));
     const kicad::Json netlessJson = drc::encode(copper(netlessBoard), netlessBoard);
     CHECK(netlessJson["groups"][0]["nets"][0] == "");
+}
+
+TEST_CASE("design rules: text is named by what it shows") {
+    /// What the check for text on the board's edge calls what it finds in `body`, in order.
+    const auto named = [](const std::string& body, const kicad::Environment& environment = kicad::Environment{}) {
+        const kicad::Board board = parsed(body);
+        const drc::Report report = checked(board, checking(board, environment, {Check::TextOnEdgeCuts}), environment);
+        std::vector<std::string> names;
+        for (const auto& violation : report.violations) {
+            REQUIRE(violation.items.size() == 1);
+            names.push_back(drc::itemName(violation.items[0], board));
+        }
+        std::ranges::sort(names);
+        return names;
+    };
+    const auto gr = [](const std::string& holding) { return "(gr_text \"" + holding + "\" (at 7 7) (layer \"Edge.Cuts\") (effects (font (size 1 1))))\n"; };
+    const auto text = [&](const std::string& holding, const kicad::Environment& environment = kicad::Environment{}) {
+        const std::vector<std::string> names = named(gr(holding), environment);
+        REQUIRE(names.size() == 1);
+        return names[0];
+    };
+    CHECK(text("I^{2}C SDA") == "text \"I^{2}C SDA\"");
+
+    // Its variables expanded, as it is drawn, and any with no value left as they are.
+    kicad::Environment variables;
+    variables.textVariables = {{{"REV", "B"}, {"LONG", "Blah blah blah blah blah blah"}, {"LINES", "one\ntwo"}, {"A_VERY_LONG_VARIABLE_NAME", "short"}}};
+    CHECK(text("rev ${REV}", variables) == "text \"rev B\"");
+    CHECK(text("${NO_SUCH_VARIABLE}", variables) == "text \"${NO_SUCH_VARIABLE}\"");
+    // What is cut is what it shows, not what is stored.
+    CHECK(text("${LONG}", variables) == "text \"Blah blah blah blah...\"");
+    CHECK(text("${LINES}", variables) == "text \"one...\"");
+    CHECK(text("${A_VERY_LONG_VARIABLE_NAME}", variables) == "text \"short\"");
+
+    // Too long, up to twenty characters and not the space after them.
+    CHECK(text("12345678901234567890") == "text \"12345678901234567890\"");
+    CHECK(text("123456789012345678901") == "text \"12345678901234567890...\"");
+    std::string blahs = "Blah";
+    for (int i = 0; i < 100; ++i) {
+        blahs += " blah";
+    }
+    CHECK(text(blahs) == "text \"Blah blah blah blah...\"");
+    // Characters, not bytes: twenty of two bytes each, and one more.
+    std::string omegas;
+    for (int i = 0; i < 20; ++i) {
+        omegas += "\xCE\xA9";
+    }
+    CHECK(text(omegas) == "text \"" + omegas + "\"");
+    CHECK(text(omegas + "\xCE\xA9") == "text \"" + omegas + "...\"");
+
+    // Several lines, up to the end of the first, however short.
+    CHECK(text("Blah blah blah blah\\nblah blah blah blah\\nblah blah blah blah") == "text \"Blah blah blah blah...\"");
+    CHECK(text("A\\nB") == "text \"A...\"");
+    CHECK(text("A \\r\\nB") == "text \"A...\"");
+    // The space around it leaves nothing out.
+    CHECK(text("  rev A\\n") == "text \"rev A\"");
+    CHECK(text("\\n\\nrev A") == "text \"rev A\"");
+    CHECK(text("") == "text \"\"");
+    CHECK(text(" \\n ") == "text \"\"");
+
+    // A text box, and in a footprint text and its fields, each with what it has to go on.
+    CHECK(named("(gr_text_box \"box ${REV}\" (start 0 0) (end 5 5) (layer \"Edge.Cuts\") (effects (font (size 1 1))))\n", variables) ==
+          (std::vector<std::string>{"text box \"box B\""}));
+    CHECK(named("(footprint \"L:F\" (at 0 0) (layer \"F.Cu\")\n"
+                "  (property \"Reference\" \"U7\" (at 0 0) (layer \"F.SilkS\") (effects (font (size 1 1))))\n"
+                "  (property \"Value\" \"10k\" (at 0 0) (layer \"F.SilkS\") (effects (font (size 1 1))))\n"
+                "  (property \"Part Code\" \"PC-${VALUE}\" (at 1 0) (layer \"Edge.Cuts\") (effects (font (size 1 1))))\n"
+                "  (fp_text user \"on ${REFERENCE}\" (at 2 0) (layer \"Edge.Cuts\") (effects (font (size 1 1)))))\n") ==
+          (std::vector<std::string>{"field Part Code \"PC-10k\" of U7", "text \"on U7\" of U7"}));
+
+    // A table's cell says what it shows; the table has no text of its own.
+    CHECK(named("(table (column_count 1) (layer \"Edge.Cuts\") (column_widths 10) (row_heights 5 5) (cells "
+                "(table_cell \"at ${ADDR}\" (start 4 2) (end 14 7) (span 1 1) (layer \"Edge.Cuts\") (effects (font (size 1 1)))) "
+                "(table_cell \"\" (start 4 7) (end 14 12) (span 1 1) (layer \"Edge.Cuts\") (effects (font (size 1 1))))))\n") ==
+          (std::vector<std::string>{"cell 1 \"at A1\" of table", "cell 2 \"\" of table", "table"}));
+
+    // In words the same, and in full for programs, with no environment needed to say it.
+    const kicad::Board board = parsed(gr("rev ${REV}: ${LONG}"));
+    const drc::Report report = checked(board, checking(board, variables, {Check::TextOnEdgeCuts}), variables);
+    REQUIRE(report.violations.size() == 1);
+    const drc::Violation& found = *report.violations.begin();
+    CHECK(found.items[0].text == "rev B: Blah blah blah blah blah blah");
+    CHECK(drc::describe(found, board).find("text \"rev B: Blah blah bla...\" (no net)") != std::string::npos);
+    const kicad::Json json = drc::encode(report, board);
+    CHECK(json["violations"][0]["items"][0]["name"] == "text \"rev B: Blah blah bla...\" (no net)");
+    CHECK(json["violations"][0]["items"][0]["text"] == "rev B: Blah blah blah blah blah blah");
+
+    // Nothing else has any.
+    const kicad::Board tracks = parsed(track(0, 0, 10, "GND") + track(0, 0.3, 10, "VCC"));
+    const drc::Report clearance = copper(tracks);
+    REQUIRE(clearance.violations.size() == 1);
+    CHECK(clearance.violations.begin()->items[0].text.empty());
+    CHECK(!drc::encode(clearance, tracks)["violations"][0]["items"][0].contains("text"));
+}
+
+TEST_CASE("design rules: layers are shown by the names the board gives them") {
+    auto read = kicad::Board::parse(
+        "(kicad_pcb (version 20260206)\n"
+        "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal \"Bottom Copper\") (37 \"F.SilkS\" user \"F.Silkscreen\") (38 \"B.SilkS\" user \"\") (25 \"Edge.Cuts\" user))\n"
+        "  (net 0 \"\") (net 1 \"GND\") (net 2 \"VCC\") (net 3 \"SIG\")\n" +
+        track(0, 0, 10, "GND", "", "B.Cu") + track(0, 0.3, 10, "VCC", "", "B.Cu") + track(0, 20, 10, "GND") + track(0, 20.3, 10, "VCC") + farOutline + ")");
+    REQUIRE_OK(read);
+    const kicad::Board& board = *read;
+
+    CHECK(drc::layerName("F.SilkS", board) == "F.Silkscreen");
+    CHECK(drc::layerName("B.Cu", board) == "Bottom Copper");
+    // With no display name, or an empty one, the canonical name; so too for what is no layer of the board.
+    CHECK(drc::layerName("F.Cu", board) == "F.Cu");
+    CHECK(drc::layerName("B.SilkS", board) == "B.SilkS");
+    CHECK(drc::layerName("Inner", board) == "Inner");
+
+    // In words, as one word; for programs, the canonical name.
+    const drc::Report report = copper(board);
+    const auto onLayer = [&](const std::string& layer) {
+        const auto found = std::ranges::find_if(report.violations, [&](const drc::Violation& violation) { return drc::layersOf(violation) == std::vector<std::string>{layer}; });
+        REQUIRE(found != report.violations.end());
+        return found;
+    };
+    CHECK(drc::describe(*onLayer("B.Cu"), board).find(" on \"Bottom Copper\"") != std::string::npos);
+    CHECK(drc::describe(*onLayer("F.Cu"), board).find(" on F.Cu") != std::string::npos);
+    const kicad::Json json = drc::encode(report, board);
+    const kicad::Json& back = json["violations"][static_cast<std::size_t>(onLayer("B.Cu") - report.violations.begin())];
+    CHECK(back["locations"][0]["layer"] == "B.Cu");
+    CHECK(back["description"].get<std::string>().find("Bottom Copper") != std::string::npos);
 }
 
 TEST_CASE("design rules: asking and waiting") {

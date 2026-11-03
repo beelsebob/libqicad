@@ -677,7 +677,7 @@ namespace kicad::detail {
                 auto lands = BoardAccess::wholeLands(inputs.board, inputs.board.items()[item], stack[l], inputs.environment);
                 if (!lands) {
                     const std::scoped_lock lock(warningsHeld);
-                    warnings.push_back({lands.error().code, "item " + std::to_string(item) + "'s lands on " + stack[l] + " could not be found, so were not measured: " + lands.error().message});
+                    warnings.push_back({lands.error().code, "item " + std::to_string(item) + "'s lands on " + drc::layerName(stack[l], inputs.board) + " could not be found, so were not measured: " + lands.error().message});
                     continue;
                 }
                 for (const auto& land : *lands) {

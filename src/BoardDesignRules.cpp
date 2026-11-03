@@ -312,7 +312,7 @@ namespace kicad {
             for (std::size_t k = 0; k < needed.size(); ++k) {
                 if (!parts[k]) {
                     warnings.push_back(
-                        {parts[k].error().code, "item " + std::to_string(needed[k]) + "'s copper on " + layer +
+                        {parts[k].error().code, "item " + std::to_string(needed[k]) + "'s copper on " + drc::layerName(layer, board) +
                                                     " could not be found, so was not compared: " + parts[k].error().message});
                     continue;
                 }
@@ -377,7 +377,7 @@ namespace kicad {
                     BRep2d shape;
                     auto parts = BoardAccess::shapesOn(board, copy, layer, inputs.environment, inputs.fills);
                     if (!parts) {
-                        warnings.push_back({parts.error().code, "a table on " + layer + " could not be drawn, so was not compared: " + parts.error().message});
+                        warnings.push_back({parts.error().code, "a table on " + drc::layerName(layer, board) + " could not be drawn, so was not compared: " + parts.error().message});
                         return shape;
                     }
                     for (auto& part : *parts) {
@@ -630,7 +630,36 @@ namespace kicad {
             return out;
         }
 
+        namespace {
+
+            /// What the item at `reference` shows as it is drawn, if it is text.
+            std::string shownTextAt(const DrcInputs& inputs, const board::ItemReference& reference) {
+                const auto of = [&](const auto& value) -> std::string {
+                    using T = std::decay_t<decltype(value)>;
+                    if constexpr (std::is_same_v<T, board::TextItem> || std::is_same_v<T, board::TextBoxItem>) {
+                        return value.text.text;
+                    } else if constexpr (std::is_same_v<T, board::FootprintText> || std::is_same_v<T, board::FootprintProperty>) {
+                        return value.attributes.text.text;
+                    } else if constexpr (std::is_same_v<T, board::TableItem>) {
+                        return reference.cell ? value.cells[*reference.cell].text.text : std::string();
+                    } else {
+                        return {};
+                    }
+                };
+                const board::Item& item = inputs.shown.of(inputs.board.itemIds()[reference.item], inputs.board.items()[reference.item]);
+                if (!reference.child) {
+                    return kicad::visit(of, item);
+                }
+                const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
+                return footprint ? kicad::visit(of, footprint->footprint.items[*reference.child]) : std::string();
+            }
+
+        }  // namespace
+
         void finish(const DrcInputs& inputs, drc::Violation violation, bool excluded, std::vector<drc::Violation>& found) {
+            for (auto& item : violation.items) {
+                item.text = shownTextAt(inputs, item.reference);
+            }
             const auto& exclusions = inputs.rules.exclusions;
             const auto match = std::ranges::find_if(exclusions, [&](const drc::Exclusion& exclusion) { return drc::matches(exclusion, *violation.marker); });
             violation.exclusion = match != exclusions.end() ? std::optional(*match) : excluded ? drc::exclusion(violation) : std::nullopt;

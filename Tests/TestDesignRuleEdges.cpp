@@ -391,7 +391,7 @@ TEST_CASE("board edge: text and its like on Edge.Cuts are reported, showing or n
     const drc::Report cells = checked(parsed(edgeRect() + table("F.SilkS", "Edge.Cuts")), Check::TextOnEdgeCuts);
     CHECK(cells.violations.size() == 2);
     CHECK(checked(parsed(edgeRect() + table("Edge.Cuts", "F.SilkS")), Check::TextOnEdgeCuts).violations.size() == 1);
-    CHECK(drc::itemName(cells.violations.begin()->items[0], parsed(edgeRect() + table("F.SilkS", "Edge.Cuts"))) == "cell 1 of table");
+    CHECK(drc::itemName(cells.violations.begin()->items[0], parsed(edgeRect() + table("F.SilkS", "Edge.Cuts"))) == "cell 1 \"\" of table");
 
     // A shape there is the outline, and text elsewhere is nothing to do with it.
     CHECK(checked(parsed(edgeRect()), Check::TextOnEdgeCuts).violations.empty());

@@ -102,7 +102,7 @@ namespace kicad::detail {
                     auto lands = BoardAccess::wholeLands(_inputs.board, item, layer, _inputs.environment);
                     if (!lands) {
                         const std::scoped_lock lock(warningsHeld);
-                        warnings.push_back({lands.error().code, "item " + std::to_string(_item) + "'s lands on " + layer + " could not be found, so were not checked: " + lands.error().message});
+                        warnings.push_back({lands.error().code, "item " + std::to_string(_item) + "'s lands on " + drc::layerName(layer, _inputs.board) + " could not be found, so were not checked: " + lands.error().message});
                         continue;
                     }
                     for (auto& land : *lands) {

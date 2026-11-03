@@ -515,7 +515,7 @@ namespace kicad::detail {
                 }
                 auto parts = BoardAccess::shapesOn(board, copy, marginLayer, inputs.environment, inputs.fills);
                 if (!parts) {
-                    data.warnings.push_back({parts.error().code, "item " + std::to_string(i) + " on Margin could not be drawn, so copper was not compared with it: " + parts.error().message});
+                    data.warnings.push_back({parts.error().code, "item " + std::to_string(i) + " on " + drc::layerName(marginLayer, board) + " could not be drawn, so copper was not compared with it: " + parts.error().message});
                     continue;
                 }
                 for (auto& part : *parts) {

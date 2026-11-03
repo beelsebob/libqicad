@@ -349,13 +349,13 @@ if(KICAD_RW_BUILD_TESTS)
                              "error: Board edge clearance violation in GND:\n    \\( 5\\.00,  0\\.00\\) board edge and GND track on F\\.Cu\n +\\(clearance: 0\\.3mm, required: 0\\.5mm\\)\n +Required by the default\n")
         add_test(NAME kicad_rw_tool_drc_physical COMMAND kicad_rw_tool drc ${drc_edges_fixture})
         set_tests_properties(kicad_rw_tool_drc_physical PROPERTIES PASS_REGULAR_EXPRESSION
-                             "error: Physical clearance violation in \\(no net\\):\n    \\(10\\.00, 10\\.10\\) graphic and graphic on F\\.SilkS\n +\\(clearance: 0\\.1mm, required: 0\\.3mm\\)\n +Required by rule \"silk apart\"\n")
+                             "error: Physical clearance violation in \\(no net\\):\n    \\(10\\.00, 10\\.10\\) graphic and graphic on F\\.Silkscreen\n +\\(clearance: 0\\.1mm, required: 0\\.3mm\\)\n +Required by rule \"silk apart\"\n")
         add_test(NAME kicad_rw_tool_drc_outside COMMAND kicad_rw_tool drc ${drc_edges_fixture})
         set_tests_properties(kicad_rw_tool_drc_outside PROPERTIES PASS_REGULAR_EXPRESSION
-                             "warning: Copper outside the board in VCC:\n    \\( 5\\.00, -5\\.00\\) VCC track on B\\.Cu\n")
+                             "warning: Copper outside the board in VCC:\n    \\( 5\\.00, -5\\.00\\) VCC track on \"Bottom Copper\"\n")
         add_test(NAME kicad_rw_tool_drc_text_on_edge COMMAND kicad_rw_tool drc ${drc_edges_fixture})
         set_tests_properties(kicad_rw_tool_drc_text_on_edge PROPERTIES PASS_REGULAR_EXPRESSION
-                             "error: Text on the board edge layer:\n    \\(20\\.00, 30\\.00\\) text on Edge\\.Cuts\n")
+                             "error: Text on the board edge layer:\n    \\(20\\.00, 30\\.00\\) text \"rev A\" on Edge\\.Cuts\n")
         set(drc_items_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_items.kicad_pcb)
         add_test(NAME kicad_rw_tool_drc_items COMMAND kicad_rw_tool drc ${drc_items_fixture})
         set_tests_properties(kicad_rw_tool_drc_items PROPERTIES PASS_REGULAR_EXPRESSION
@@ -391,6 +391,9 @@ if(KICAD_RW_BUILD_TESTS)
         add_test(NAME kicad_rw_tool_drc_colour_layer COMMAND kicad_rw_tool drc --colour always ${drc_fixture})
         set_tests_properties(kicad_rw_tool_drc_colour_layer PROPERTIES ENVIRONMENT "COLORTERM=truecolor" PASS_REGULAR_EXPRESSION
                              " on ${esc}\\[1;38;2;0;0;0;48;2;230;70;60mF\\.Cu${esc}\\[0m\n")
+        add_test(NAME kicad_rw_tool_drc_colour_layer_name COMMAND kicad_rw_tool drc --colour always ${drc_edges_fixture})
+        set_tests_properties(kicad_rw_tool_drc_colour_layer_name PROPERTIES ENVIRONMENT "COLORTERM=truecolor" PASS_REGULAR_EXPRESSION
+                             " on ${esc}\\[1;38;2;0;0;0;48;2;240;240;220mF\\.Silkscreen${esc}\\[0m\n")
         add_test(NAME kicad_rw_tool_drc_colour_palette COMMAND kicad_rw_tool drc --colour always ${drc_fixture})
         set_tests_properties(kicad_rw_tool_drc_colour_palette PROPERTIES ENVIRONMENT "TERM=xterm-256color" ENVIRONMENT_MODIFICATION "COLORTERM=unset:" PASS_REGULAR_EXPRESSION
                              "in ${esc}\\[1;38;5;16;48;5;32mGND${esc}\\[0m and ${esc}\\[1;38;5;231;48;5;160mVCC${esc}\\[0m:\n")

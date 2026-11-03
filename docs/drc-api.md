@@ -33,10 +33,18 @@ run; the others are listed in `Report::skipped` as `NotImplemented`.
 
 - **`layersOf()`** gives a violation's layers, each once, and `describe()` and the tool
   name them all. For `via_diameter` and `annular_width` that is the padstack's record:
-  a layer, or `Inner`, or nothing for its one record for all layers.
+  a layer, or `Inner`, or nothing for its one record for all layers. It gives canonical
+  names, and **`layerName()`** what to show for each: the board's display name, `F.Silkscreen`
+  for `F.SilkS`, if it has one. `describe()` and the tool show those; a JSON location keeps
+  the canonical name.
 - **`ViolationItem::part` is `Hole`** where a violation concerns a hole rather than
   the copper round it. `itemName()` says `via hole` or `hole of pad 1 of U7`, and a JSON
   item has `"hole": true`.
+- **`ViolationItem::text`** is what text, a text box, a field or a table's cell showed as it
+  was checked, its variables expanded, and so a report needs no environment to say it.
+  `itemName()` quotes it, up to the end of its first line and twenty characters, with `...`
+  if that leaves some out: `text "I^{2}C SDA"`, `field Value "10k" of U7`,
+  `cell 1 "Rev" of table`. A JSON item has it in full as `"text"`.
 - **`measurementText()` gives no unit** for a ratio or a count: `5.33`, not `5.33mm`.
 - **`ClearanceResolver`** gains `ruleBounds()`, for one item or a pair, on a layer or
   with none, `largestRuleValue(type)` and `netTied()`, and knows a drilled pad with no
@@ -370,6 +378,7 @@ namespace kicad::drc {
         Uuid uuid;                       ///< Identity across edits; empty for an item with none.
         ItemPart part;
         std::string net;                 ///< Its net's name, as the board holds it; empty for an item with none.
+        std::string text{};              ///< What text showed as it was checked, variables expanded; empty for other items.
         friend auto operator<=>(const ViolationItem&, const ViolationItem&) = default;
     };
 
@@ -514,6 +523,7 @@ namespace kicad::drc {
     [[nodiscard]] std::vector<std::string> netLeaves(std::span<const std::string> nets);
     [[nodiscard]] std::string itemName(const ViolationItem& item, const Board& board);
     [[nodiscard]] std::vector<std::string> layersOf(const Violation& violation);
+    [[nodiscard]] std::string layerName(const std::string& layer, const Board& board);
     struct MeasurementText { std::string measured; std::string required; std::string source; };
     [[nodiscard]] MeasurementText measurementText(const Measurement& measurement);
 

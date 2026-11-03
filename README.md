@@ -231,6 +231,11 @@ board.kicad_pcb: warning: Tracks crossing in GND and VCC:
 board.kicad_pcb: 2 error(s), 1 warning(s), 0 ignored, 0 excluded; 24 of 80 checks run; measured the zone fills stored in the board
 ```
 
+Layers go by the names the board's layer table gives them to show, `F.Silkscreen` for
+`F.SilkS`, say, and by their canonical names where it gives none. Text is quoted as it is
+drawn, its variables expanded, up to the end of its first line and twenty characters, with
+`...` if that leaves some out: `text "I^{2}C SDA" on F.Silkscreen`.
+
 On a terminal, errors are labelled in red and warnings in yellow. Net names are bold,
 on their colour from the project if they have one, and layer names bold, on the colour
 the default stylesheet draws them in, each as near as the terminal can show it.

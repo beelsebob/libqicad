@@ -1,5 +1,6 @@
 (kicad_pcb (version 20260206) (generator "test")
-  (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (5 "F.SilkS" user) (25 "Edge.Cuts" user))
+  (title_block (rev "A"))
+  (layers (0 "F.Cu" signal) (2 "B.Cu" signal "Bottom Copper") (5 "F.SilkS" user "F.Silkscreen") (25 "Edge.Cuts" user))
   (net 0 "") (net 1 "GND") (net 2 "VCC")
   # The board, 40 mm square.
   (gr_rect (start 0 0) (end 40 40) (stroke (width 0.05) (type solid)) (fill no) (layer "Edge.Cuts") (uuid "00000000-0000-4000-8000-000000000001"))
@@ -15,5 +16,5 @@
   (gr_line (start 10 10) (end 20 10) (stroke (width 0.2) (type solid)) (layer "F.SilkS") (uuid "00000000-0000-4000-8000-000000000006"))
   (gr_line (start 10 10.3) (end 20 10.3) (stroke (width 0.2) (type solid)) (layer "F.SilkS") (uuid "00000000-0000-4000-8000-000000000007"))
   # A note left on the board's edge.
-  (gr_text "rev A" (at 20 30) (layer "Edge.Cuts") (uuid "00000000-0000-4000-8000-000000000008") (effects (font (size 1 1))))
+  (gr_text "rev ${REVISION}" (at 20 30) (layer "Edge.Cuts") (uuid "00000000-0000-4000-8000-000000000008") (effects (font (size 1 1))))
 )

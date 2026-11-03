@@ -667,7 +667,7 @@ namespace kicad::detail {
                 }
                 auto lands = BoardAccess::wholeLands(inputs.board, inputs.board.items()[entry.reference.item], layer, inputs.environment);
                 if (!lands) {
-                    noteProblem({lands.error().code, "item " + std::to_string(entry.reference.item) + "'s lands on " + layer + " could not be found, so a track angle there was measured regardless: " + lands.error().message});
+                    noteProblem({lands.error().code, "item " + std::to_string(entry.reference.item) + "'s lands on " + drc::layerName(layer, inputs.board) + " could not be found, so a track angle there was measured regardless: " + lands.error().message});
                     continue;
                 }
                 for (auto& land : *lands) {
@@ -843,7 +843,7 @@ namespace kicad::detail {
             }
             auto parts = BoardAccess::shapesOn(inputs.board, inputs.shown.of(inputs.board.itemIds()[footprint], top), layer, inputs.environment, inputs.fills);
             if (!parts) {
-                noteProblem({parts.error().code, "item " + std::to_string(footprint) + "'s copper on " + layer + " could not be found, so it was not compared with a keepout: " + parts.error().message});
+                noteProblem({parts.error().code, "item " + std::to_string(footprint) + "'s copper on " + drc::layerName(layer, inputs.board) + " could not be found, so it was not compared with a keepout: " + parts.error().message});
                 return false;
             }
             std::vector<BRep2d> shapes;

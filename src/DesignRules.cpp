@@ -389,13 +389,43 @@ namespace kicad {
             return net && !net->name.empty() ? "net " + net->name : "no net";
         }
 
+        /// What text shows, in double quotes and without the space around it: no more than
+        /// its first line and twenty characters, then `...` if that leaves some out.
+        std::string textQuoted(std::string_view text) {
+            static constexpr std::string_view space = " \t\r\n";
+            static constexpr std::size_t longest = 20;
+            const std::size_t start = text.find_first_not_of(space);
+            if (start == std::string_view::npos) {
+                return "\"\"";
+            }
+            text = text.substr(start, text.find_last_not_of(space) - start + 1);
+            std::string_view shown = text.substr(0, text.find_first_of("\r\n"));
+            // Counting characters, which a UTF-8 continuation byte does not start.
+            std::size_t characters = 0;
+            for (std::size_t i = 0; i < shown.size(); ++i) {
+                if ((static_cast<unsigned char>(shown[i]) & 0xC0) == 0x80) {
+                    continue;
+                }
+                if (characters == longest) {
+                    shown = shown.substr(0, i);
+                    break;
+                }
+                ++characters;
+            }
+            const bool whole = shown.size() == text.size();
+            shown = shown.substr(0, shown.find_last_not_of(space) + 1);
+            return '"' + std::string(shown) + (whole ? "\"" : "...\"");
+        }
+
         /// An item's name and net, as a person knows them.
-        std::pair<std::string, std::optional<NetName>> itemAndNet(const Board& board, const board::ItemReference& reference) {
+        std::pair<std::string, std::optional<NetName>> itemAndNet(const Board& board, const drc::ViolationItem& violating) {
             using Out = std::pair<std::string, std::optional<NetName>>;
+            const board::ItemReference& reference = violating.reference;
             if (reference.item >= board.items().size()) {
                 return {"an item", std::nullopt};
             }
             const std::string in = reference.child ? " of " + referenceOf(board, reference.item) : std::string();
+            const std::string shows = textQuoted(violating.text);
             const auto of = [&](const auto& value) -> Out {
                 using T = std::decay_t<decltype(value)>;
                 if constexpr (std::is_same_v<T, board::SegmentItem>) {
@@ -413,11 +443,11 @@ namespace kicad {
                 } else if constexpr (std::is_same_v<T, board::BarcodeItem>) {
                     return {"barcode" + in, std::nullopt};
                 } else if constexpr (std::is_same_v<T, board::TextItem> || std::is_same_v<T, board::FootprintText>) {
-                    return {"text" + in, std::nullopt};
+                    return {"text " + shows + in, std::nullopt};
                 } else if constexpr (std::is_same_v<T, board::TextBoxItem>) {
-                    return {"text box" + in, std::nullopt};
+                    return {"text box " + shows + in, std::nullopt};
                 } else if constexpr (std::is_same_v<T, board::FootprintProperty>) {
-                    return {"field " + value.name + in, std::nullopt};
+                    return {"field " + value.name + " " + shows + in, std::nullopt};
                 } else if constexpr (std::is_same_v<T, board::DimensionItem>) {
                     return {"dimension" + in, std::nullopt};
                 } else if constexpr (std::is_same_v<T, board::TableItem>) {
@@ -438,7 +468,7 @@ namespace kicad {
                 out = kicad::visit(of, footprint->footprint.items[*reference.child]);
             }
             if (reference.cell) {
-                out.first = "cell " + std::to_string(*reference.cell + 1) + " of " + out.first;
+                out.first = "cell " + std::to_string(*reference.cell + 1) + " " + shows + " of " + out.first;
             }
             return out;
         }
@@ -453,7 +483,7 @@ namespace kicad {
 
         /// An item, and its net, as a person knows them.
         std::string itemShown(const Board& board, const drc::ViolationItem& item) {
-            const auto [name, net] = itemAndNet(board, item.reference);
+            const auto [name, net] = itemAndNet(board, item);
             return partShown(item, name) + " (" + netShown(net) + ")";
         }
 
@@ -586,6 +616,9 @@ namespace kicad {
                 }
                 if (!item.net.empty()) {
                     entry["net"] = item.net;
+                }
+                if (!item.text.empty()) {
+                    entry["text"] = item.text;
                 }
                 if (!item.uuid.empty()) {
                     entry["uuid"] = item.uuid.str();
@@ -1092,7 +1125,7 @@ namespace kicad {
         }
 
         std::string itemName(const ViolationItem& item, const Board& board) {
-            return partShown(item, itemAndNet(board, item.reference).first);
+            return partShown(item, itemAndNet(board, item).first);
         }
 
         std::string_view to_string(PadCondition condition) noexcept {
@@ -1147,6 +1180,11 @@ namespace kicad {
                 }
             }
             return out;
+        }
+
+        std::string layerName(const std::string& layer, const Board& board) {
+            const auto found = std::ranges::find(board.layers(), layer, &board::LayerDefinition::name);
+            return found != board.layers().end() && found->displayName && !found->displayName->empty() ? *found->displayName : layer;
         }
 
         MeasurementText measurementText(const Measurement& measurement) {
@@ -1259,7 +1297,8 @@ namespace kicad {
             }
             const std::vector<std::string> layers = layersOf(violation);
             for (std::size_t i = 0; i < layers.size(); ++i) {
-                out += (i == 0 ? " on " : i + 1 == layers.size() ? " and " : ", ") + layers[i];
+                const std::string name = layerName(layers[i], board);
+                out += (i == 0 ? " on " : i + 1 == layers.size() ? " and " : ", ") + (name.find(' ') == std::string::npos ? name : '"' + name + '"');
             }
             if (violation.measurement) {
                 const MeasurementText text = measurementText(*violation.measurement);

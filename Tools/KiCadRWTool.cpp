@@ -76,7 +76,10 @@
 // in the board's order and then by x and y, and a blank line after them.  Each gives its
 // position to 0.01 mm, padded for
 // any position on the board to line up, and its items by the last component of their
-// nets, in the order of the nets above, then its layer.  A clearance adds two lines
+// nets, in the order of the nets above, then its layer, by the name the board's layer
+// table gives it to show, F.Silkscreen for F.SilkS, say.  Text is quoted as it is
+// drawn, its variables expanded, up to the end of its first line and twenty characters,
+// with `...` if that leaves some out.  A clearance adds two lines
 // under that, its figures, to two places or as many more as tell them apart, and what
 // required it.  It
 // checks under the project (FILE.kicad_pro, else the board's namesake beside it, if
@@ -913,13 +916,14 @@ namespace {
             return std::format("\x1b[{}m{}\x1b[0m", styleOf(net), name);
         }
 
-        /// A layer's name: in bold, on the colour it is drawn in, as near as the terminal
-        /// can show it.
-        [[nodiscard]] std::string layer(const std::string& name) const {
+        /// `name`, what is shown of `layer`: in bold, on the colour it is drawn in, as near as
+        /// the terminal can show it.  Without styling to mark where it starts and ends, in
+        /// double quotes if it has a space.
+        [[nodiscard]] std::string layer(const std::string& layer, const std::string& name) const {
             if (_depth == ColourDepth::None) {
-                return name;
+                return name.find(' ') == std::string::npos ? name : '"' + name + '"';
             }
-            const kicad::Color4f& colour = _stylesheet.layerStyle(name).color;
+            const kicad::Color4f& colour = _stylesheet.layerStyle(layer).color;
             return std::format("\x1b[{}m{}\x1b[0m", colour[3] > 0.0f ? boldOn(colour) : "1", name);
         }
 
@@ -1012,7 +1016,7 @@ namespace {
             std::cout << place << itemsOf(violation);
             const std::vector<std::string> layers = drc::layersOf(violation);
             for (std::size_t i = 0; i < layers.size(); ++i) {
-                std::cout << (i == 0 ? " on " : i + 1 == layers.size() ? " and " : ", ") << paint.layer(layers[i]);
+                std::cout << (i == 0 ? " on " : i + 1 == layers.size() ? " and " : ", ") << paint.layer(layers[i], drc::layerName(layers[i], board));
             }
             std::cout << noteOf(violation) << '\n';
             if (const auto* problem = std::get_if<drc::PadProblem>(&violation.detail)) {
