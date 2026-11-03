@@ -585,11 +585,91 @@ TEST_CASE("hole rules: physical hole clearance holds whatever the net, and only 
     CHECK(seen);
 }
 
+TEST_CASE("hole rules: physical hole clearance against a footprint's enclosed courtyard") {
+    const auto board = [](const std::string& body) {
+        auto parsedBoard = kicad::Board::parse(
+            "(kicad_pcb (version 20260206)\n"
+            "  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (2 \"B.Cu\" signal) (37 \"F.SilkS\" user) (31 \"F.CrtYd\" user) (30 \"B.CrtYd\" user))\n" +
+            nets + body + ")");
+        if (!parsedBoard) {
+            test::fail(__FILE__, __LINE__, "the board does not parse: " + parsedBoard.error().message);
+            return kicad::Board{};
+        }
+        return std::move(*parsedBoard);
+    };
+    // For footprints alone, as these have reference text on their silkscreen as well.
+    const std::string rule = "(rule \"apart\" (constraint physical_hole_clearance (min 0.5mm)) (condition \"A.Type == 'Footprint' || B.Type == 'Footprint'\"))";
+    const auto rect = [](double left, double top, double right, double bottom, const std::string& layer = "F.CrtYd", double width = 0.1) {
+        return "(fp_rect (start " + number(left) + " " + number(top) + ") (end " + number(right) + " " + number(bottom) + ") (stroke (width " + number(width) +
+               ") (type solid)) (fill no) (layer \"" + layer + "\"))";
+    };
+    const auto owning = [](const std::string& body) {
+        return footprint(0, 0, body, "(uuid \"" + std::string(highestUuid) + "\")");
+    };
+
+    // Near it from outside, measured to what it encloses, and named by the footprint.
+    const kicad::Board outside = board(via(0, 0) + owning(rect(-5, 0.5, 5, 5)));
+    const drc::Report nearby = checked(outside, Check::PhysicalHoleClearance, rule);
+    const drc::Violation violation = only(nearby);
+    CHECK(near(violation.measurement->measured, 0.35));
+    CHECK(countOn(nearby, "F.CrtYd") == 1);
+    REQUIRE(violation.items.size() == 2);
+    CHECK(violation.items[1].reference == (ItemReference{1, std::nullopt}));
+    CHECK(drc::itemName(violation.items[1], outside) == "footprint U7");
+    REQUIRE(violation.marker->items.size() == 2);
+    CHECK(violation.marker->items[0].str() == lowUuid);
+    CHECK(violation.marker->items[1].str() == highestUuid);
+    CHECK(checked(outside, Check::HoleClearance).violations.empty());
+
+    // Inside it there is no clearance at all, however far from its lines.
+    const drc::Violation inside = only(checked(board(via(0, 2.5) + owning(rect(-5, 0.5, 5, 5))), Check::PhysicalHoleClearance, rule));
+    CHECK(near(inside.measurement->measured, 0.0));
+    // Far outside it there is nothing to report.
+    CHECK(checked(board(via(0, -5) + owning(rect(-5, 0.5, 5, 5))), Check::PhysicalHoleClearance, rule).violations.empty());
+
+    // Its own footprint's as much as another's.
+    const std::string ownPad = "(pad \"1\" thru_hole circle (at 0 2.5) (size 0.6 0.6) (drill 0.3) (layers \"F.Cu\") (net \"GND\"))";
+    CHECK(near(only(checked(board(owning(ownPad + rect(-5, 0.5, 5, 5))), Check::PhysicalHoleClearance, rule)).measurement->measured, 0.0));
+
+    // It is what the graphics enclose, not their strokes.
+    CHECK(near(only(checked(board(via(0, 0) + owning(rect(-5, 0.5, 5, 5, "F.CrtYd", 0.4))), Check::PhysicalHoleClearance, rule)).measurement->measured, 0.35));
+    // Lines make one as a rectangle does, joined as an outline's are.
+    const auto line = [](double x0, double y0, double x1, double y1) {
+        return "(fp_line (start " + number(x0) + " " + number(y0) + ") (end " + number(x1) + " " + number(y1) + ") (stroke (width 0.1) (type solid)) (layer \"F.CrtYd\"))";
+    };
+    const std::string threeSides = line(-5, 0.5, 5, 0.5) + line(5, 0.5, 5, 5) + line(5, 5, -5, 5);
+    CHECK(near(only(checked(board(via(0, 2.5) + owning(threeSides + line(-5, 5, -5, 0.5))), Check::PhysicalHoleClearance, rule)).measurement->measured, 0.0));
+    // Those that do not close enclose nothing, and are no body, near or not.
+    CHECK(checked(board(via(0, 0) + owning(threeSides)), Check::PhysicalHoleClearance, rule).violations.empty());
+
+    // Of several closed ones, only the first.
+    const std::string around = rect(-5, 0.5, 5, 5);
+    const std::string elsewhere = rect(50, 50, 60, 60);
+    CHECK(near(only(checked(board(via(0, 2.5) + owning(around + elsewhere)), Check::PhysicalHoleClearance, rule)).measurement->measured, 0.0));
+    CHECK(checked(board(via(0, 2.5) + owning(elsewhere + around)), Check::PhysicalHoleClearance, rule).violations.empty());
+
+    // What is merely drawn on the layer, and no footprint's, is no courtyard.
+    const std::string drawn = "(gr_rect (start -5 0.5) (end 5 5) (stroke (width 0.1) (type solid)) (fill no) (layer \"F.CrtYd\"))\n";
+    CHECK(checked(board(via(0, 2.5) + drawn), Check::PhysicalHoleClearance, rule).violations.empty());
+
+    // A hole goes by the side it reaches.
+    const std::string fromBack = spanningVia("blind", "In1.Cu", "B.Cu", 0, 2.5, lowUuid, 0.6, 0.3);
+    CHECK(checked(board(fromBack + owning(rect(-5, 0.5, 5, 5))), Check::PhysicalHoleClearance, rule).violations.empty());
+    CHECK(checked(board(fromBack + owning(rect(-5, 0.5, 5, 5, "B.CrtYd"))), Check::PhysicalHoleClearance, rule).violations.size() == 1);
+
+    // To a rule it is a footprint, on that layer.
+    const kicad::Board within = board(via(0, 2.5) + owning(rect(-5, 0.5, 5, 5)));
+    CHECK(checked(within, Check::PhysicalHoleClearance, rule).violations.size() == 1);
+    CHECK(checked(within, Check::PhysicalHoleClearance, "(rule \"apart\" (constraint physical_hole_clearance (min 0.5mm)) (condition \"A.Type == 'Graphic' || B.Type == 'Graphic'\"))").violations.empty());
+    CHECK(checked(within, Check::PhysicalHoleClearance, "(rule \"apart\" (layer \"F.CrtYd\") (constraint physical_hole_clearance (min 0.5mm)))").violations.size() == 1);
+    CHECK(checked(within, Check::PhysicalHoleClearance, "(rule \"apart\" (layer \"F.SilkS\") (constraint physical_hole_clearance (min 0.5mm)))").violations.empty());
+}
+
 TEST_CASE("hole rules: physical hole clearance holds on non-copper layers") {
     const auto board = [](const std::string& body) {
         auto parsedBoard = kicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
-            "  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (2 \"B.Cu\" signal) (37 \"F.SilkS\" user) (36 \"B.SilkS\" user) (41 \"Dwgs.User\" user))\n" +
+            "  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (2 \"B.Cu\" signal) (37 \"F.SilkS\" user) (36 \"B.SilkS\" user) (41 \"Dwgs.User\" user) (31 \"F.CrtYd\" user) (30 \"B.CrtYd\" user))\n" +
             nets + body + ")");
         if (!parsedBoard) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + parsedBoard.error().message);
@@ -610,6 +690,18 @@ TEST_CASE("hole rules: physical hole clearance holds on non-copper layers") {
     CHECK(countOn(checked(board(via(0, 0) + text), Check::PhysicalHoleClearance, rule), "F.SilkS") == 1);
     // A hole clearance does not go there.
     CHECK(checked(board(via(0, 0) + line("F.SilkS")), Check::HoleClearance).violations.empty());
+    // A table and its cell are bodies of their own, by their own UUIDs.
+    const auto table = [](const std::string& note) {
+        return "(table (column_count 1) (layer \"F.SilkS\") (uuid \"" + std::string(highUuid) + "\") (column_widths 4) (row_heights 3) (cells "
+               "(table_cell \"" + note + "\" (start -2 0.5) (end 2 3.5) (span 1 1) (layer \"F.SilkS\") (uuid \"" + std::string(highestUuid) + "\") (effects (font (size 1 1))))))\n";
+    };
+    const std::string wide = "(rule \"apart\" (constraint physical_hole_clearance (min 3mm)))";
+    CHECK(checked(board(via(0, 0) + table("")), Check::PhysicalHoleClearance, wide).violations.size() == 1);
+    const drc::Report tableAndCell = checked(board(via(0, 0) + table("note")), Check::PhysicalHoleClearance, wide);
+    REQUIRE(tableAndCell.violations.size() == 2);
+    CHECK(std::ranges::count_if(tableAndCell.violations, [](const drc::Violation& one) {
+              return std::ranges::any_of(one.items, [](const drc::ViolationItem& item) { return item.reference.cell.has_value(); });
+          }) == 1);
     // A drawing layer is no part of what is made.
     CHECK(checked(board(via(0, 0) + line("Dwgs.User")), Check::PhysicalHoleClearance, rule).violations.empty());
 

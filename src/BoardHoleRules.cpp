@@ -47,33 +47,11 @@ namespace kicad::detail {
         /// The specification's `hole_clearance` where nothing else gives one.
         constexpr double builtInHoleClearance = 0.25;
 
-        /// A bound on what is measured, and what set it.
-        struct Requirement {
-            double value = 0.0;
-            drc::RequirementSource source;
-            std::optional<customRules::Severity> severity{};
-        };
-
-        Requirement requirementOf(const board::RuleBound& bound) {
-            return {bound.value, {SourceKind::Rule, bound.rule}, bound.severity};
-        }
-
         /// The bounds a land or hole is held to.
         struct Limits {
             std::optional<Requirement> min;
             std::optional<Requirement> max;
         };
-
-        /// A shape as measuring takes it: holes have few edges, so never a Measure.
-        LayerItem holeItem(BRep2d shape) {
-            LayerItem out;
-            out.box = shape.boundingBox();
-            for (const auto& loop : shape.loops) {
-                out.edges += loop.edges.size();
-            }
-            out.shape = std::move(shape);
-            return out;
-        }
 
         /// The primary drill of a via or pad.
         struct DrilledHole {
@@ -153,6 +131,20 @@ namespace kicad::detail {
             const auto y = keptNumber(origin->args[0].list().args[1]);
             return x && y ? Point2d{*x, *y} : Point2d{};
         }
+
+    }  // namespace
+
+    LayerItem holeItem(BRep2d shape) {
+        LayerItem out;
+        out.box = shape.boundingBox();
+        for (const auto& loop : shape.loops) {
+            out.edges += loop.edges.size();
+        }
+        out.shape = std::move(shape);
+        return out;
+    }
+
+    namespace {
 
         /// The board's holes, in board order, and so by reference.
         std::vector<DrilledHole> holesOf(const Board& board, const std::vector<std::string>& stack) {
@@ -275,32 +267,23 @@ namespace kicad::detail {
             return hole.pad ? padDepth(stackup) : viaDepth(*hole.via, stackup, stack, hole.first, hole.last);
         }
 
-        /// How close two shapes come.
-        struct Separation {
-            double distance = 0.0;
-            /// The nearest point on each; in contact, the one point of the marker for both.
-            Point2d first;
-            Point2d second;
-            bool contact = false;
-            /// What they share, in contact, if they share any to speak of.
-            std::optional<BRep2d> overlap;
-        };
+    }  // namespace
 
-        /// How close `first` and `second` come, in contact or within `within`: where
-        /// they touch or overlap as copper's are placed (see Board.hpp).
-        std::optional<Separation> separationOf(const LayerItem& first, const LayerItem& second, double within) {
-            const std::optional<Nearest> nearest = nearestBetween(first, second, std::max(within, meeting));
-            if (!inContact(first, second, nearest)) {
-                return nearest ? std::optional(Separation{nearest->distance, nearest->first, nearest->second, false, std::nullopt}) : std::nullopt;
-            }
-            std::optional<BRep2d> overlap = sharedArea(first, second);
-            if (!overlap && !nearest) {
-                return std::nullopt;
-            }
-            const auto least = overlap ? overlap->leastGridPoint(nanometre) : std::nullopt;
-            const Point2d point = least ? *least : overlap ? overlap->boundingBox().start : nearest->first;
-            return Separation{0.0, point, point, true, std::move(overlap)};
+    std::optional<Separation> separationOf(const LayerItem& first, const LayerItem& second, double within) {
+        const std::optional<Nearest> nearest = nearestBetween(first, second, std::max(within, meeting));
+        if (!inContact(first, second, nearest)) {
+            return nearest ? std::optional(Separation{nearest->distance, nearest->first, nearest->second, false, std::nullopt}) : std::nullopt;
         }
+        std::optional<BRep2d> overlap = sharedArea(first, second);
+        if (!overlap && !nearest) {
+            return std::nullopt;
+        }
+        const auto least = overlap ? overlap->leastGridPoint(nanometre) : std::nullopt;
+        const Point2d point = least ? *least : overlap ? overlap->boundingBox().start : nearest->first;
+        return Separation{0.0, point, point, true, std::move(overlap)};
+    }
+
+    namespace {
 
         /// How wide a ring `land` leaves round `hole` at its narrowest: 0 where the hole
         /// reaches its edge or is not within it.
@@ -326,6 +309,9 @@ namespace kicad::detail {
             /// The position in the stack of the copper layer nearest it.
             std::size_t nearest = 0;
             std::vector<HoleAndCopper> pairs;
+            /// What is compared on it otherwise than as what is drawn there: the bodies of its
+            /// tables, or on a courtyard layer, each footprint's enclosed courtyard.
+            LayerCopper bodies;
         };
 
         /// One record of a padstack, as a land check takes it.
@@ -400,8 +386,11 @@ namespace kicad::detail {
 
         /// `hole_clearance` where no rule gives one.
         Requirement holeClearanceFallback;
-        /// By position in the stack: what to compare there.
+        /// By position in the stack: what to compare there, and what is there of tables, which
+        /// a physical clearance takes apart.
         std::vector<std::vector<HoleAndCopper>> against;
+        std::vector<LayerCopper> tables;
+        std::vector<Error> warnings;
         /// The same for the layers that are not copper.
         std::vector<OtherLayer> otherLayers;
         /// Positions in `holes` of each pair to compare, the earlier first.
@@ -479,13 +468,14 @@ namespace kicad::detail {
 
         /// Compares `pair`'s hole on the layer `layer`, whose copper or nearest copper is
         /// at `position` of the stack, with what `copper` holds there.
-        void compare(const HoleAndCopper& pair, const std::string& layer, std::size_t position, bool onCopper, const LayerCopper& copper, std::vector<drc::Violation>& found) const {
+        void compare(const HoleAndCopper& pair, const std::string& layer, std::size_t position, bool onCopper, const LayerCopper& bodies, const LayerCopper& copper, std::vector<drc::Violation>& found) const {
+            const auto body = bodies.find(pair.copper);
             const auto on = copper.find(pair.copper);
-            if (on == copper.end()) {
+            if (body == bodies.end() && on == copper.end()) {
                 return;
             }
             const DrilledHole& hole = holes[pair.hole];
-            const LayerItem& item = on->second;
+            const LayerItem& item = body != bodies.end() ? body->second : on->second;
             const LayerItem& opening = hole.shapeOn(position);
             const Board& board = inputs.board;
             const ClearanceResolver& clearances = inputs.clearances;
@@ -536,7 +526,7 @@ namespace kicad::detail {
             }
 
             const auto test = [&](Check check, const std::optional<Requirement>& requirement, double epsilon) {
-                if (!requirement || requirement->value <= 0.0 || apart->distance >= requirement->value - epsilon) {
+                if (!requirement || requirement->value <= 0.0 || apart->distance >= quantized(requirement->value) - epsilon - arithmeticNoise) {
                     return;
                 }
                 const Reporting reporting = reportingOf(inputs, check, requirement->severity);
@@ -874,6 +864,7 @@ namespace kicad::detail {
         const bool deep = data.runs(Check::MicroviaStackDepth) && ruled(ConstraintType::MicroviaStackDepth);
         const bool stacks = deep || data.runs(Check::MicroviaStackNotFilled);
         data.against.resize(stack.size());
+        data.tables.resize(stack.size());
         if (std::ranges::none_of(inputs.rules.checks, [](const auto& entry) { return covers(entry.first); })) {
             return;
         }
@@ -898,6 +889,15 @@ namespace kicad::detail {
             }
         }
         const board::SpatialIndex& index = inputs.index;
+        if (data.physical) {
+            for (std::size_t l = 0; l < stack.size(); ++l) {
+                data.tables[l] = tableBodiesOn(inputs, stack[l], data.warnings);
+            }
+        }
+        // A table is compared by its parts, among the bodies apart.
+        const auto textOutsideTables = [&](const board::ItemReference& reference) {
+            return copperKind(inputs.board, reference) == CopperKind::Text && data.physical && !tableAt(inputs.board, reference);
+        };
         if (reach > 0.0) {
             const Vector2d margin{reach, reach};
             const Vector2d further{reach + widest, reach + widest};
@@ -914,8 +914,13 @@ namespace kicad::detail {
                             continue;
                         }
                         const CopperKind kind = copperKind(inputs.board, entry.reference);
-                        if (kind == CopperKind::Track || kind == CopperKind::Land || kind == CopperKind::Graphic || (kind == CopperKind::Text && data.physical)) {
+                        if (kind == CopperKind::Track || kind == CopperKind::Land || kind == CopperKind::Graphic || textOutsideTables(entry.reference)) {
                             pairs.push_back({i, entry.reference});
+                        }
+                    }
+                    for (const auto& [reference, body] : data.tables[l]) {
+                        if (gapBetween(opening.box, body.box) <= reach) {
+                            pairs.push_back({i, reference});
                         }
                     }
                 }
@@ -932,21 +937,44 @@ namespace kicad::detail {
         if (data.physical && !stack.empty()) {
             const Vector2d margin{reach, reach};
             for (const auto& layer : inputs.board.layers()) {
-                if (!physicalLayer(layer.name)) {
+                const bool courtyard = layer.name == "F.CrtYd" || layer.name == "B.CrtYd";
+                if (!physicalLayer(layer.name) && !courtyard) {
                     continue;
                 }
                 const bool back = layer.name.starts_with("B.");
-                OtherLayer other{layer.name, back ? stack.size() - 1 : 0, {}};
+                OtherLayer other{layer.name, back ? stack.size() - 1 : 0, {}, courtyard ? LayerCopper{} : tableBodiesOn(inputs, layer.name, data.warnings)};
+                // A courtyard is a footprint's, its own or another's, and all it encloses.
+                if (courtyard) {
+                    const auto& items = inputs.board.items();
+                    for (std::size_t i = 0; i < items.size(); ++i) {
+                        if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&items[i])) {
+                            if (BRep2d area = footprintCourtyard(*footprint, layer.name); !area.loops.empty()) {
+                                LayerItem& body = other.bodies[board::ItemReference{i, std::nullopt}];
+                                body = holeItem(std::move(area));
+                                if (body.edges >= manyEdges) {
+                                    body.measure.emplace(body.shape);
+                                }
+                            }
+                        }
+                    }
+                }
                 for (std::size_t i = 0; i < data.holes.size(); ++i) {
                     const DrilledHole& hole = data.holes[i];
                     if (back ? hole.last + 1 != stack.size() : hole.first != 0) {
                         continue;
                     }
                     const LayerItem& opening = hole.shapeOn(other.nearest);
-                    for (const auto& entry : index.overlapping(layer.name, geo::Box2d{opening.box.start - margin, opening.box.end + margin})) {
-                        const CopperKind kind = copperKind(inputs.board, entry.reference);
-                        if (entry.reference != hole.reference && (kind == CopperKind::Graphic || kind == CopperKind::Text)) {
-                            other.pairs.push_back({i, entry.reference});
+                    if (!courtyard) {
+                        for (const auto& entry : index.overlapping(layer.name, geo::Box2d{opening.box.start - margin, opening.box.end + margin})) {
+                            const CopperKind kind = copperKind(inputs.board, entry.reference);
+                            if (entry.reference != hole.reference && (kind == CopperKind::Graphic || textOutsideTables(entry.reference))) {
+                                other.pairs.push_back({i, entry.reference});
+                            }
+                        }
+                    }
+                    for (const auto& [reference, body] : other.bodies) {
+                        if (gapBetween(opening.box, body.box) <= reach) {
+                            other.pairs.push_back({i, reference});
                         }
                     }
                 }
@@ -1094,12 +1122,13 @@ namespace kicad::detail {
         const auto& pairs = data.against[layer];
         return inBatches(
             data.inputs, report, pairs.size(),
-            [&](std::size_t k, std::vector<drc::Violation>& found) { data.compare(pairs[k], data.stack[layer], layer, true, copper, found); }, advanced);
+            [&](std::size_t k, std::vector<drc::Violation>& found) { data.compare(pairs[k], data.stack[layer], layer, true, data.tables[layer], copper, found); }, advanced);
     }
 
     bool HoleChecks::checkRest(drc::Report& report, const Advanced& advanced) const {
         const Data& data = *_data;
         const DrcInputs& inputs = data.inputs;
+        report.warnings.insert(report.warnings.end(), data.warnings.begin(), data.warnings.end());
         for (const auto& other : data.otherLayers) {
             if (other.pairs.empty()) {
                 continue;
@@ -1110,14 +1139,16 @@ namespace kicad::detail {
             std::vector<std::size_t> items;
             items.reserve(other.pairs.size());
             for (const auto& pair : other.pairs) {
-                items.push_back(pair.copper.item);
+                if (!other.bodies.contains(pair.copper)) {
+                    items.push_back(pair.copper.item);
+                }
             }
             std::ranges::sort(items);
             items.erase(std::ranges::unique(items).begin(), items.end());
             const LayerCopper shapes = copperOn(inputs, other.name, items, report.warnings);
             if (!inBatches(
                     inputs, report, other.pairs.size(),
-                    [&](std::size_t k, std::vector<drc::Violation>& found) { data.compare(other.pairs[k], other.name, other.nearest, false, shapes, found); }, advanced)) {
+                    [&](std::size_t k, std::vector<drc::Violation>& found) { data.compare(other.pairs[k], other.name, other.nearest, false, other.bodies, shapes, found); }, advanced)) {
                 return false;
             }
         }

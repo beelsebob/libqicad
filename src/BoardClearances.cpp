@@ -77,6 +77,7 @@ namespace kicad {
             Dimension,
             Leader,
             Table,
+            TableCell,
         };
 
         std::string_view typeName(Kind kind) {
@@ -105,6 +106,8 @@ namespace kicad {
                     return "Leader";
                 case Kind::Table:
                     return "Table";
+                case Kind::TableCell:
+                    return "Table Cell";
             }
             return "";
         }
@@ -233,6 +236,8 @@ namespace kicad {
         struct CopperEntry {
             board::ItemReference reference;
             Kind kind = Kind::Track;
+            /// Known for what rules say of it, but no copper item: a table's cell.
+            bool knownOnly = false;
             const std::optional<Uuid>* uuid = nullptr;
             const board::PadItem* pad = nullptr;
             const board::ZoneItem* zone = nullptr;
@@ -333,8 +338,8 @@ namespace kicad {
             double largestRule = 0.0;
             /// The largest bound a rule gives each constraint with bounds.
             std::map<customRules::ConstraintType, double> largestBounds;
-            /// A rule gives `physical_hole_clearance`, which holds on non-copper layers,
-            /// so what is on those has to be known too.
+            /// A rule gives `physical_clearance` or `physical_hole_clearance`, which hold on
+            /// non-copper layers, so what is on those has to be known too.
             bool physicalRules = false;
             /// A zone's clearance when it gives none: the project's
             /// `defaults.zones.min_clearance`, else the built-in 0.5 mm.
@@ -726,12 +731,12 @@ namespace kicad {
         }
 
         void addEntry(ClearanceData& data, CopperEntry entry) {
-            // Edge.Cuts shapes are known for edge_clearance rules, and a drilled pad with
-            // no copper or what is on another physical layer for hole rules, but they are
+            // Edge.Cuts and Margin shapes are known for edge_clearance rules, and a drilled pad
+            // with no copper or what is on another physical layer for hole rules, but they are
             // no copper items.
-            const bool edgeCut = entry.shape && entry.layer && *entry.layer == "Edge.Cuts";
+            const bool edgeCut = entry.shape && entry.layer && (*entry.layer == "Edge.Cuts" || *entry.layer == "Margin");
             const bool holeAlone = entry.layers.none() && drilled(entry.pad);
-            if (entry.layers.none() && !edgeCut && !holeAlone && !onPhysicalLayer(data, entry)) {
+            if (entry.layers.none() && !edgeCut && !holeAlone && !entry.knownOnly && !onPhysicalLayer(data, entry)) {
                 return;
             }
             const auto& info = data.netClass(entry.net);
@@ -871,6 +876,19 @@ namespace kicad {
                 entry.box = boxOf(item, placement, environment);
             }
             addEntry(data, std::move(entry));
+            if constexpr (std::is_same_v<T, board::TableItem>) {
+                for (std::size_t cell = 0; cell < item.cells.size(); ++cell) {
+                    CopperEntry ofCell;
+                    ofCell.reference = {reference.item, reference.child, cell};
+                    ofCell.footprint = footprint;
+                    ofCell.kind = Kind::TableCell;
+                    ofCell.knownOnly = true;
+                    ofCell.layer = item.cells[cell].layer().empty() ? &*item.layer : &item.cells[cell].layer();
+                    ofCell.uuid = &item.cells[cell].uuid();
+                    ofCell.box = boxOf(item.cells[cell], placement, environment);
+                    addEntry(data, std::move(ofCell));
+                }
+            }
         }
 
         /// Whether a `T`, a board item or a footprint's child, is a copper item.
@@ -1039,7 +1057,8 @@ namespace kicad {
                         if (constraint->type == ConstraintType::Clearance) {
                             data.largest = std::max(data.largest, out.value);
                         }
-                        if (constraint->type == ConstraintType::HoleClearance || constraint->type == ConstraintType::PhysicalHoleClearance) {
+                        if (constraint->type == ConstraintType::HoleClearance || constraint->type == ConstraintType::PhysicalHoleClearance ||
+                            constraint->type == ConstraintType::EdgeClearance || constraint->type == ConstraintType::PhysicalClearance) {
                             out.minimum = out.value;
                         }
                     }
@@ -1172,7 +1191,8 @@ namespace kicad {
             for (const auto& item : rules->items()) {
                 const auto* rule = kicad::getIf<customRules::RuleItem>(&item);
                 data.physicalRules = data.physicalRules || (rule && std::ranges::any_of(rule->constraints, [](const customRules::Constraint& constraint) {
-                                                               return constraint.type == customRules::ConstraintType::PhysicalHoleClearance;
+                                                               return constraint.type == customRules::ConstraintType::PhysicalHoleClearance ||
+                                                                      constraint.type == customRules::ConstraintType::PhysicalClearance;
                                                            }));
             }
         }
@@ -1325,15 +1345,24 @@ namespace kicad {
     board::RuleBounds ClearanceResolver::ruleBounds(customRules::ConstraintType type, const board::ItemReference& a, const board::ItemReference& b,
                                                     const std::string& layer) const {
         const ClearanceData& data = *_data;
-        const auto x = data.entryOf.find(a);
-        const auto y = data.entryOf.find(b);
-        if (x == data.entryOf.end() || y == data.entryOf.end()) {
+        // What rules know of an item: as one of those here, or as a footprint.
+        const auto subjectOf = [&](const board::ItemReference& reference) -> const customRules::Subject* {
+            if (const auto found = data.entryOf.find(reference); found != data.entryOf.end()) {
+                return &data.subjects[found->second];
+            }
+            if (reference.child) {
+                return nullptr;
+            }
+            const auto footprint = std::ranges::lower_bound(data.footprints, reference.item, {}, &detail::FootprintEntry::index);
+            return footprint != data.footprints.end() && footprint->index == reference.item ? &data.footprintSubjects[static_cast<std::size_t>(footprint - data.footprints.begin())] : nullptr;
+        };
+        const customRules::Subject* first = subjectOf(a);
+        const customRules::Subject* second = subjectOf(b);
+        if (!first || !second) {
             return {};
         }
-        const auto& first = data.subjects[x->second];
-        const auto& second = data.subjects[y->second];
         return boundsFrom(data, type, layer, [&](const detail::ClearanceRule& rule) {
-            return rule.condition.test(first, &second, layer) || rule.condition.test(second, &first, layer);
+            return rule.condition.test(*first, second, layer) || rule.condition.test(*second, first, layer);
         });
     }
 

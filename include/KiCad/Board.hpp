@@ -952,6 +952,43 @@ namespace kicad {
         //  * `padstack_invalid` and `padstack` report what the specification lists of how a
         //    pad is made, each as a violation of its own (drc::PadProblem).
         //  * A violation of one item has its marker at that item's position.
+        //
+        // The specification's "Outline, edge, courtyard, silk, and mask" says what the checks of
+        // the board's edge and of physical clearance do.  What native KiCad finds first and
+        // cannot be told from a file is replaced by the fallback it gives, so reports do not
+        // depend on the file's order, and their markers are not KiCad's.  These are the choices
+        // it leaves.
+        //
+        //  * `invalid_outline` reports each fault, its shapes ascending, its locations a run's two
+        //    loose ends, or the first place two shapes meet, by x and then y.  A fault of one
+        //    shape has its marker at the least of its locations.
+        //  * `copper_edge_clearance` looks at each item on each copper layer it is on.  A via or
+        //    plated through-hole pad with no land on a layer has its drill as its body there.
+        //    `Location` names the layer of what was kept, as the specification's fallback has it.
+        //  * A table's own body is the whole of its outer rectangle and its border and separators'
+        //    strokes, and each cell's the text in it and any frame the `stroke` it holds draws,
+        //    though KiCad's own writer writes none.  Of a table on a layer, these are what
+        //    `copper_edge_clearance`,
+        //    `copper_outside_board`, `physical_clearance` and `physical_hole_clearance` measure,
+        //    each cell an item of its own (ItemReference::cell) and `Table Cell` to a rule,
+        //    though no copper item to ClearanceResolver.
+        //  * `physical_clearance` and `physical_hole_clearance` compare what is measured with a
+        //    requirement on the board's grid, the only allowance being for arithmetic alone.
+        //  * Within one zone's fill on a layer, under the rule for the zone alone, each outer
+        //    outline is compared with the later ones, and each hole across itself, as the
+        //    specification has it, testing the requirement less clearanceEpsilon.  A fill with
+        //    curves is taken as the polygons it would be written as, so says the same read back.
+        //    Each side finding a place reports the narrowest it finds, then going round, one
+        //    whose middle is less than twice the requirement from the last is one with it.
+        //    drc::RuleSet::sliverAngleTolerance is the specification's setting of how sharply a
+        //    hole's sides must turn back.
+        //  * `physical_hole_clearance` also compares a hole with the courtyard of each footprint
+        //    on a side it reaches, its own or another's: the area enclosed by the first closed
+        //    loop of its graphics on that layer, joined as an outline's are.  So a hole inside one
+        //    measures 0.  A footprint with no such loop has no courtyard to compare with.  The
+        //    violation names the footprint, which is what `Footprint` means to a rule.  With
+        //    several closed loops KiCad's order is not to be had from a file: this takes the one
+        //    with the earliest graphic, which may not be the one KiCad's cache has first.
 
         /// The rule set the files specify: every check at its `rule_severities`
         /// severity (else its default), `rules` as given, the fallbacks and exclusions

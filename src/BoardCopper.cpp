@@ -2951,12 +2951,41 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         return region(zone.polygons.front()).subtracted(joined(std::move(cutouts), fillTolerance), fillTolerance);
     }
 
+    Point2d detail::graphicPosition(const board::ShapeItem& graphic) {
+        const std::optional<Point2d> centre = kicad::visit(
+            [](const auto& shape) -> std::optional<Point2d> {
+                if constexpr (requires { shape.center; }) {
+                    return Point2d(shape.center);
+                } else {
+                    return std::nullopt;
+                }
+            },
+            graphic.shape);
+        const Matrix3x3d frame = graphic.position().matrix();
+        if (centre) {
+            return geo::transformPoint(frame, *centre);
+        }
+        if (const auto* round = kicad::getIf<geo::RoundBox2d>(&graphic.shape)) {
+            return geo::transformPoint(frame, round->box.start);
+        }
+        const BRep2d edges = placed(graphicEdges(graphic.shape), frame);
+        return edges.loops.empty() || edges.loops.front().edges.empty() ? graphic.position().position : BRep2d::startPoint(edges.loops.front().edges.front());
+    }
+
+    bool detail::solidObstacle(const board::ShapeItem& graphic) {
+        const board::FillType fill = graphic.fill && graphic.fill->type ? *graphic.fill->type : board::FillType::None;
+        if (kicad::holdsAlternative<geo::Box2d>(graphic.shape) || kicad::holdsAlternative<geo::RoundBox2d>(graphic.shape) || kicad::holdsAlternative<BRep2d>(graphic.shape)) {
+            return fill == board::FillType::Solid;
+        }
+        return (kicad::holdsAlternative<geo::Circle2d>(graphic.shape) || kicad::holdsAlternative<geo::Ellipse2d>(graphic.shape)) && fill != board::FillType::None;
+    }
+
     std::vector<detail::EdgeCut> detail::edgeCuts(const Board& board) {
         std::vector<EdgeCut> out;
         const auto add = [&](const board::ShapeItem& graphic, const Matrix3x3d& frame, std::size_t item, std::optional<std::size_t> child) {
             if (graphic.layer() == "Edge.Cuts") {
                 const double width = graphic.stroke && graphic.stroke->width ? *graphic.stroke->width : 0.0;
-                out.push_back({placed(graphicEdges(graphic.shape), frame * graphic.position().matrix()), width, item, child});
+                out.push_back({placed(graphicEdges(graphic.shape), frame * graphic.position().matrix()), width, solidObstacle(graphic), item, child});
             }
         };
         const auto& items = board.items();
@@ -2975,92 +3004,306 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         return out;
     }
 
-    geo::BRep2d detail::boardRegion(const Board& board) {
-        // Closed shapes give loops; the rest give edges to be joined.
-        std::vector<BRep2d::Loop> loops;
-        std::vector<BRep2d::Edge> open;
-        for (const auto& cut : edgeCuts(board)) {
-            for (const auto& loop : cut.edges.loops) {
-                if (loop.edges.size() == 1 && !loop.closed(joinTolerance)) {
-                    open.push_back(loop.edges.front());
-                } else if (!loop.edges.empty()) {
-                    loops.push_back(loop);
+    namespace {
+
+        /// One loop of an outline, and the Edge.Cuts shape each of its edges is from.
+        struct OutlineLoop {
+            BRep2d::Loop loop;
+            std::vector<std::size_t> from;
+        };
+
+        /// Where edges of an outline this close meet: rounding alone keeps them apart.
+        constexpr double outlineContact = 1e-7;
+        /// How far apart the ends of shapes of an outline may be and be joined.
+        constexpr double outlineJoinGap = 0.01;
+
+        BRep2d loneEdge(const BRep2d::Edge& edge) {
+            BRep2d out;
+            out.loops.push_back({{edge}});
+            return out;
+        }
+
+        /// Whether `a` comes before `b` by x and then y.
+        bool leastFirst(const Point2d& a, const Point2d& b) {
+            return std::pair{a.x(), a.y()} < std::pair{b.x(), b.y()};
+        }
+
+        /// The shapes at `cuts`, each once, in order.
+        std::vector<std::size_t> eachOnce(std::vector<std::size_t> cuts) {
+            std::ranges::sort(cuts);
+            cuts.erase(std::ranges::unique(cuts).begin(), cuts.end());
+            return cuts;
+        }
+
+        /// Where the marker of a fault at `point` goes, as the shapes `at` come to it: for
+        /// two, the middle of where their boxes overlap, if that has width and height, and
+        /// else midway between their nearest points, the least of those equally near.
+        Point2d markedAt(const std::vector<detail::EdgeCut>& cuts, const std::vector<std::size_t>& at, const Point2d& point) {
+            if (at.size() != 2) {
+                return point;
+            }
+            const BRep2d& first = cuts[at[0]].edges;
+            const BRep2d& second = cuts[at[1]].edges;
+            const Box2d a = first.boundingBox();
+            const Box2d b = second.boundingBox();
+            const Point2d low{std::max(a.start.x(), b.start.x()), std::max(a.start.y(), b.start.y())};
+            const Point2d high{std::min(a.end.x(), b.end.x()), std::min(a.end.y(), b.end.y())};
+            if (low.x() < high.x() && low.y() < high.y()) {
+                return Point2d{(low.x() + high.x()) / 2.0, (low.y() + high.y()) / 2.0};
+            }
+            const BRep2d::Measure measure(first);
+            std::optional<BRep2d::Approach> nearest;
+            const double across = (Point2d{std::max(a.end.x(), b.end.x()), std::max(a.end.y(), b.end.y())} - Point2d{std::min(a.start.x(), b.start.x()), std::min(a.start.y(), b.start.y())}).magnitude();
+            measure.forEachApproach(second, across, [&](const BRep2d::Approach& approach) {
+                const bool nearer = !nearest || approach.distance < nearest->distance - outlineContact;
+                const bool equal = nearest && approach.distance <= nearest->distance + outlineContact;
+                if (nearer || (equal && (leastFirst(approach.here, nearest->here) || (!leastFirst(nearest->here, approach.here) && leastFirst(approach.there, nearest->there))))) {
+                    nearest = approach;
+                }
+            });
+            return nearest ? Point2d{(nearest->here.x() + nearest->there.x()) / 2.0, (nearest->here.y() + nearest->there.y()) / 2.0} : point;
+        }
+
+        /// What is wrong with `outline`, a loop enclosing no one region: where two of its
+        /// edges cross or touch, other than where one follows the other, or if none do
+        /// that its start.
+        detail::OutlineFault selfCrossing(const OutlineLoop& outline, const std::vector<detail::EdgeCut>& cuts) {
+            const auto& edges = outline.loop.edges;
+            std::vector<BRep2d> alone;
+            std::vector<Box2d> boxes;
+            alone.reserve(edges.size());
+            boxes.reserve(edges.size());
+            for (const auto& edge : edges) {
+                alone.push_back(loneEdge(edge));
+                boxes.push_back(alone.back().boundingBox());
+            }
+            std::optional<Point2d> least;
+            std::vector<std::size_t> at;
+            for (std::size_t i = 0; i < edges.size(); ++i) {
+                const BRep2d::Measure measure(alone[i]);
+                for (std::size_t j = i + 1; j < edges.size(); ++j) {
+                    if (!meet(boxes[i], boxes[j])) {
+                        continue;
+                    }
+                    const bool follows = j == i + 1;
+                    const bool wraps = i == 0 && j + 1 == edges.size();
+                    measure.forEachApproach(alone[j], outlineContact, [&](const BRep2d::Approach& approach) {
+                        if (approach.distance > outlineContact || (follows && (approach.here - BRep2d::endPoint(edges[i])).magnitude() <= outlineJoinGap) ||
+                            (wraps && (approach.here - BRep2d::startPoint(edges[i])).magnitude() <= outlineJoinGap)) {
+                            return;
+                        }
+                        if (!least || leastFirst(approach.here, *least)) {
+                            least = approach.here;
+                            at = {outline.from[i], outline.from[j]};
+                        }
+                    });
                 }
             }
+            if (!least) {
+                const Point2d start = BRep2d::startPoint(edges.front());
+                return {{outline.from.front()}, {start}, start};
+            }
+            at = eachOnce(std::move(at));
+            const Point2d marker = markedAt(cuts, at, *least);
+            return {std::move(at), {*least}, marker};
         }
-        // Open edges are joined end to end where they meet within 0.01 mm,
-        // either way round; a run that never closes leaves no outline.
-        constexpr double joinGap = 0.01;
-        while (!open.empty()) {
-            BRep2d::Loop loop;
-            loop.edges.push_back(open.back());
-            open.pop_back();
-            bool grew = true;
-            while (grew && (BRep2d::endPoint(loop.edges.back()) - BRep2d::startPoint(loop.edges.front())).magnitude() > joinGap) {
-                grew = false;
-                const Point2d end = BRep2d::endPoint(loop.edges.back());
+
+        /// The shape of `outline` whose edge is nearest `point`.
+        std::size_t shapeAt(const OutlineLoop& outline, const Point2d& point) {
+            std::size_t out = outline.from.front();
+            double best = std::numeric_limits<double>::max();
+            for (std::size_t k = 0; k < outline.loop.edges.size(); ++k) {
+                if (const double distance = loneEdge(outline.loop.edges[k]).distanceTo(point); distance < best) {
+                    best = distance;
+                    out = outline.from[k];
+                }
+            }
+            return out;
+        }
+
+
+        /// What is wrong with two loops that cross or are one loop: where their edges first
+        /// meet, by x and then y.
+        detail::OutlineFault crossing(const OutlineLoop& a, const OutlineLoop& b, const std::vector<detail::EdgeCut>& cuts) {
+            const BRep2d first{{a.loop}};
+            const BRep2d second{{b.loop}};
+            const BRep2d::Measure measure(first);
+            std::optional<Point2d> least;
+            measure.forEachApproach(second, outlineContact, [&](const BRep2d::Approach& approach) {
+                if (approach.distance <= outlineContact && (!least || leastFirst(approach.here, *least))) {
+                    least = approach.here;
+                }
+            });
+            const Point2d point = least ? *least : BRep2d::startPoint(a.loop.edges.front());
+            std::vector<std::size_t> at = eachOnce({shapeAt(a, point), shapeAt(b, point)});
+            const Point2d marker = markedAt(cuts, at, point);
+            return {std::move(at), {point}, marker};
+        }
+
+    }  // namespace
+
+    namespace {
+
+        /// The loops `cuts` make, closed shapes as they are and the rest joined end to end where
+        /// they meet within the join, either way round, and a fault for each run that never
+        /// closes.
+        std::vector<OutlineLoop> outlineLoops(const std::vector<detail::EdgeCut>& cuts, std::vector<detail::OutlineFault>& faults) {
+            // Closed shapes give loops; the rest give edges to be joined.
+            std::vector<OutlineLoop> loops;
+            std::vector<std::pair<BRep2d::Edge, std::size_t>> open;
+            for (std::size_t c = 0; c < cuts.size(); ++c) {
+                for (const auto& loop : cuts[c].edges.loops) {
+                    if (loop.edges.size() == 1 && !loop.closed(joinTolerance)) {
+                        open.emplace_back(loop.edges.front(), c);
+                    } else if (!loop.edges.empty()) {
+                        loops.push_back({loop, std::vector<std::size_t>(loop.edges.size(), c)});
+                    }
+                }
+            }
+            // The edge of `open` with an end at `point`, taken from it, facing away from there
+            // if `onward` and toward there if not.
+            const auto takeAt = [&](const Point2d& point, bool onward) -> std::optional<std::pair<BRep2d::Edge, std::size_t>> {
                 for (std::size_t i = 0; i < open.size(); ++i) {
-                    BRep2d::Edge next = open[i];
-                    if ((BRep2d::startPoint(open[i]) - end).magnitude() > joinGap) {
-                        if ((BRep2d::endPoint(open[i]) - end).magnitude() > joinGap) {
-                            continue;
-                        }
-                        next = BRep2d::reversed(open[i]);
+                    const bool startsThere = (BRep2d::startPoint(open[i].first) - point).magnitude() <= outlineJoinGap;
+                    const bool endsThere = (BRep2d::endPoint(open[i].first) - point).magnitude() <= outlineJoinGap;
+                    if (!startsThere && !endsThere) {
+                        continue;
+                    }
+                    auto taken = std::move(open[i]);
+                    open.erase(open.begin() + static_cast<std::ptrdiff_t>(i));
+                    if (onward ? !startsThere : !endsThere) {
+                        taken.first = BRep2d::reversed(taken.first);
+                    }
+                    return taken;
+                }
+                return std::nullopt;
+            };
+            while (!open.empty()) {
+                OutlineLoop run;
+                run.loop.edges.push_back(std::move(open.back().first));
+                run.from.push_back(open.back().second);
+                open.pop_back();
+                auto& edges = run.loop.edges;
+                const auto closes = [&] { return (BRep2d::endPoint(edges.back()) - BRep2d::startPoint(edges.front())).magnitude() <= outlineJoinGap; };
+                while (!closes()) {
+                    auto next = takeAt(BRep2d::endPoint(edges.back()), true);
+                    if (!next) {
+                        break;
                     }
                     // A gap the join spans is bridged by a line.
-                    if ((BRep2d::startPoint(next) - end).magnitude() > joinTolerance) {
-                        loop.edges.emplace_back(geo::Line2d{end, BRep2d::startPoint(next)});
+                    const Point2d end = BRep2d::endPoint(edges.back());
+                    if ((BRep2d::startPoint(next->first) - end).magnitude() > joinTolerance) {
+                        edges.emplace_back(geo::Line2d{end, BRep2d::startPoint(next->first)});
+                        run.from.push_back(next->second);
                     }
-                    loop.edges.push_back(std::move(next));
-                    open.erase(open.begin() + static_cast<std::ptrdiff_t>(i));
-                    grew = true;
-                    break;
+                    edges.push_back(std::move(next->first));
+                    run.from.push_back(next->second);
                 }
+                if (!closes()) {
+                    // Nothing can close it now, so all that is left is where it ends the other
+                    // way, for the fault to say.
+                    while (auto earlier = takeAt(BRep2d::startPoint(edges.front()), false)) {
+                        edges.insert(edges.begin(), std::move(earlier->first));
+                        run.from.insert(run.from.begin(), earlier->second);
+                    }
+                    const Point2d start = BRep2d::startPoint(edges.front());
+                    const Point2d end = BRep2d::endPoint(edges.back());
+                    std::vector<std::size_t> at = eachOnce({run.from.front(), run.from.back()});
+                    const Point2d marker = markedAt(cuts, at, leastFirst(start, end) ? start : end);
+                    faults.push_back({std::move(at), {start, end}, marker});
+                    continue;
+                }
+                if (!run.loop.closed(joinTolerance)) {
+                    edges.emplace_back(geo::Line2d{BRep2d::endPoint(edges.back()), BRep2d::startPoint(edges.front())});
+                    run.from.push_back(run.from.back());
+                }
+                loops.push_back(std::move(run));
             }
-            if (!BRep2d{{loop}}.closed(joinGap)) {
-                return {};
-            }
-            if (!loop.closed(joinTolerance)) {
-                loop.edges.emplace_back(geo::Line2d{BRep2d::endPoint(loop.edges.back()), BRep2d::startPoint(loop.edges.front())});
-            }
-            loops.push_back(std::move(loop));
+            return loops;
+        }
+
+        /// Whether `region`, `loop` simplified, is the one region it encloses.
+        bool enclosesOneRegion(const BRep2d::Loop& loop, const BRep2d& region) {
+            constexpr double areaTolerance = 1e-9;
+            const double area = std::abs(loop.signedArea());
+            return region.loops.size() == 1 && std::abs(region.signedArea() - area) <= areaTolerance * std::max(area, 1.0);
+        }
+
+    }  // namespace
+
+    detail::BoardOutline detail::boardOutline(const std::vector<EdgeCut>& cuts) {
+        BoardOutline out;
+        std::vector<OutlineLoop> loops = outlineLoops(cuts, out.faults);
+        if (loops.empty() && out.faults.empty()) {
+            out.faults.push_back({{}, {}, Point2d{}});
+            return out;
         }
         // Each loop must enclose one region without crossing itself...
         constexpr double areaTolerance = 1e-9;
         std::vector<BRep2d> regions;
-        for (auto& loop : loops) {
-            const double area = std::abs(loop.signedArea());
-            BRep2d region = BRep2d{{std::move(loop)}}.simplified(fillTolerance);
-            if (region.loops.size() != 1 || std::abs(region.signedArea() - area) > areaTolerance * std::max(area, 1.0)) {
-                return {};
+        regions.reserve(loops.size());
+        for (const auto& loop : loops) {
+            BRep2d region = BRep2d{{loop.loop}}.simplified(fillTolerance);
+            if (!enclosesOneRegion(loop.loop, region)) {
+                out.faults.push_back(selfCrossing(loop, cuts));
+                region = {};
             }
             regions.push_back(std::move(region));
         }
-        // ...and lie wholly inside or outside each of the others.
+        // ...and lie wholly inside or outside each of the others, and not be one of them
+        // again, which would cut it away.
         for (std::size_t i = 0; i < regions.size(); ++i) {
             for (std::size_t j = i + 1; j < regions.size(); ++j) {
-                if (!meet(regions[i].boundingBox(), regions[j].boundingBox())) {
+                if (regions[i].loops.empty() || regions[j].loops.empty() || !meet(regions[i].boundingBox(), regions[j].boundingBox())) {
                     continue;
                 }
                 const double shared = regions[i].intersected(regions[j], fillTolerance).signedArea();
                 const double smaller = std::min(regions[i].signedArea(), regions[j].signedArea());
+                const double larger = std::max(regions[i].signedArea(), regions[j].signedArea());
                 const double slack = areaTolerance * std::max(smaller, 1.0);
-                if (shared > slack && std::abs(shared - smaller) > slack) {
-                    return {};
+                const bool nested = std::abs(shared - smaller) <= slack;
+                if ((shared > slack && !nested) || (nested && larger - smaller <= slack)) {
+                    out.faults.push_back(crossing(loops[i], loops[j], cuts));
                 }
             }
+        }
+        if (!out.faults.empty()) {
+            return out;
         }
         // Largest first, each loop inside the region so far cuts it out and
         // each outside it adds to it: inside an even number of loops is
         // board, inside an odd number is not.
         std::ranges::sort(regions, [](const BRep2d& a, const BRep2d& b) { return std::abs(a.signedArea()) > std::abs(b.signedArea()); });
-        BRep2d out;
         for (const auto& region : regions) {
             const Point2d inside = BRep2d::startPoint(region.loops.front().edges.front());
-            const bool cut = !out.loops.empty() && out.windingAt(inside) != 0;
-            out = cut ? out.subtracted(region, fillTolerance) : out.united(region, fillTolerance);
+            const bool cut = !out.region.loops.empty() && out.region.windingAt(inside) != 0;
+            out.region = cut ? out.region.subtracted(region, fillTolerance) : out.region.united(region, fillTolerance);
         }
         return out;
+    }
+
+    geo::BRep2d detail::boardRegion(const Board& board) {
+        return boardOutline(edgeCuts(board)).region;
+    }
+
+    geo::BRep2d detail::footprintCourtyard(const board::FootprintInstanceItem& footprint, const std::string& layer) {
+        const Matrix3x3d frame = footprintFrame(footprint);
+        std::vector<EdgeCut> cuts;
+        const auto& children = footprint.footprint.items;
+        for (std::size_t c = 0; c < children.size(); ++c) {
+            if (const auto* graphic = kicad::getIf<board::ShapeItem>(&children[c]); graphic && graphic->layer() == layer) {
+                cuts.push_back({placed(graphicEdges(graphic->shape), frame * graphic->position().matrix()), 0.0, false, 0, c});
+            }
+        }
+        std::vector<OutlineFault> faults;
+        std::vector<OutlineLoop> loops = outlineLoops(cuts, faults);
+        std::ranges::sort(loops, {}, [](const OutlineLoop& loop) { return std::ranges::min(loop.from); });
+        for (const auto& loop : loops) {
+            if (BRep2d region = BRep2d{{loop.loop}}.simplified(fillTolerance); enclosesOneRegion(loop.loop, region)) {
+                return region;
+            }
+        }
+        return {};
     }
 
     Result<std::vector<board::CopperShape>> Board::copperShapes(const board::Item& item, const std::string& layer, const Environment& environment) const {

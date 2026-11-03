@@ -1,14 +1,15 @@
 # Design rules checking — API (revision 4)
 
-The public surface for `docs/drc-plan.md` steps 1–5, against
+The public surface for `docs/drc-plan.md` steps 1–6, against
 `docs/Design Rule Checking.md`. It is implemented, in `KiCad/DesignRules.hpp` and
 `KiCad/Board.hpp`, but for the public `ConstraintResolver` (plan step 2). Of the
 checks, `clearance`, `shorting_items`, `tracks_crossing`, `hole_clearance`,
 `physical_hole_clearance`, `hole_to_hole`, `holes_co_located`, `drill_out_of_range`,
 `microvia_drill_out_of_range`, `hole_aspect_ratio`, `annular_width`, `via_diameter`,
 `microvia_stack_depth`, `microvia_stack_not_filled`, `malformed_microvia_stack_span`,
-`microvia_crosses_core`, `through_hole_pad_without_hole`, `padstack` and `padstack_invalid`
-run; the others are listed in `Report::skipped` as `NotImplemented`.
+`microvia_crosses_core`, `through_hole_pad_without_hole`, `padstack`, `padstack_invalid`,
+`copper_edge_clearance`, `copper_outside_board`, `invalid_outline`, `text_on_edge_cuts` and
+`physical_clearance` run; the others are listed in `Report::skipped` as `NotImplemented`.
 
 ## Changes from revision 3, adding holes
 
@@ -455,7 +456,8 @@ namespace kicad::drc {
     struct ViolationGroup {
         Check check{};
         /// The nets of the violations' items, by name as the board holds them, each
-        /// once, in order; "" among them for an item with none.
+        /// once, in order; "" among them for an item with none, other than the board's
+        /// edge beside an item with one.  None for what is wrong with the edge itself.
         std::vector<std::string> nets;
         /// In the report's order.
         std::vector<Violation> violations;

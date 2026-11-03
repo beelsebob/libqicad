@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -14,6 +15,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <system_error>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -24,6 +26,7 @@
 #include "Detail/Copper.hpp"
 #include "Detail/DesignRules.hpp"
 #include "Detail/ThreadPool.hpp"
+#include "Detail/Unrecognized.hpp"
 #include "KiCad/Board.hpp"
 #include "KiCad/Board/Items.hpp"
 #include "KiCad/Board/SpatialIndex.hpp"
@@ -70,8 +73,6 @@ namespace kicad {
         constexpr double equallyNear = 1e-9;
         /// How many candidate pairs are compared at once by one thread.
         constexpr std::size_t pairsInBatch = 256;
-        /// How many edges make a shape worth keeping a Measure of.
-        constexpr std::size_t manyEdges = 32;
 
         bool ruleArea(const board::ZoneItem& zone) {
             return zone.keepout.has_value() || (zone.placement && zone.placement->enabled);
@@ -122,6 +123,60 @@ namespace kicad {
             return false;
         }
 
+        /// The width of the `stroke` a table cell holds, if it holds one to speak of.  KiCad's own
+        /// writer writes none, so a file having one has it kept among what a cell did not read.
+        std::optional<double> cellStrokeWidth(const board::TableCell& cell) {
+            for (const auto& kept : cell.extra) {
+                const auto* form = kicad::getIf<Unrecognized>(&kept);
+                if (!form || form->name() != "stroke" || !detail::nodeOf(*form).isList()) {
+                    continue;
+                }
+                for (const auto& member : detail::nodeOf(*form).list().args) {
+                    if (member.isList() && member.list().head == "width" && member.list().args.size() == 1 && member.list().args[0].isAtom()) {
+                        double width = 0.0;
+                        const std::string& text = member.list().args[0].atom().value;
+                        if (std::from_chars(text.data(), text.data() + text.size(), width).ec == std::errc{} && width >= 0.0) {
+                            return width;
+                        }
+                    }
+                }
+            }
+            return std::nullopt;
+        }
+
+        /// The frame `cell` draws with its `stroke`, if it has one, placed by `frame`: its corner
+        /// points, or the rectangle between its start and end in its own axes.  With no width,
+        /// a nanometre wide, as that is still somewhere to be near.
+        BRep2d cellFrame(const board::TableCell& cell, const Matrix3x3d& frame) {
+            const auto width = cellStrokeWidth(cell);
+            if (!width) {
+                return {};
+            }
+            std::vector<Point2d> corners;
+            for (const auto& element : cell.points) {
+                if (const auto* point = kicad::getIf<Point2d>(&element)) {
+                    corners.push_back(*point);
+                }
+            }
+            if (corners.empty() && cell.end) {
+                const geo::RigidTransform turn = cell.position();
+                const auto inverse = turn.inverseMatrix();
+                const Point2d near = geo::transformPoint(inverse, turn.position);
+                const Point2d far = geo::transformPoint(inverse, *cell.end);
+                for (const Point2d& corner : {near, Point2d{far.x(), near.y()}, far, Point2d{near.x(), far.y()}}) {
+                    corners.push_back(geo::transformPoint(turn.matrix(), corner));
+                }
+            }
+            if (corners.size() < 3) {
+                return {};
+            }
+            BRep2d::Loop loop;
+            for (std::size_t k = 0; k < corners.size(); ++k) {
+                loop.edges.emplace_back(geo::Line2d{corners[k], corners[(k + 1) % corners.size()]});
+            }
+            return BRep2d{{std::move(loop)}}.transformed(frame).stroked(std::max(*width, nanometre));
+        }
+
         /// `item`'s shape as far as anything within `box` can tell: without the loops
         /// that do not reach the box, as they wind round nothing in it.  So what a
         /// large fill shares with something small does not take all the fill's holes.
@@ -169,7 +224,20 @@ namespace kicad {
             return footprint ? kicad::visit(of, footprint->footprint.items[*reference.child]) : CopperKind::None;
         }
 
+        const board::TableItem* tableAt(const Board& board, const board::ItemReference& reference) {
+            const board::Item& item = board.items()[reference.item];
+            if (!reference.child) {
+                return kicad::getIf<board::TableItem>(&item);
+            }
+            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
+            return footprint ? kicad::getIf<board::TableItem>(&footprint->footprint.items[*reference.child]) : nullptr;
+        }
+
         Uuid uuidOf(const Board& board, const board::ItemReference& reference) {
+            if (reference.cell) {
+                const auto* table = tableAt(board, reference);
+                return table ? table->cells[*reference.cell].uuid().value_or(Uuid{}) : Uuid{};
+            }
             const auto of = [](const auto& value) {
                 if constexpr (requires { value.uuid(); }) {
                     return value.uuid().value_or(Uuid{});
@@ -274,6 +342,105 @@ namespace kicad {
                         item.loopBoxes.reserve(item.shape.loops.size());
                         for (const auto& loop : item.shape.loops) {
                             item.loopBoxes.push_back(loop.boundingBox());
+                        }
+                    }
+                }
+            }
+            return out;
+        }
+
+        LayerCopper tableBodiesOn(const DrcInputs& inputs, const std::string& layer, std::vector<Error>& warnings) {
+            LayerCopper out;
+            const Board& board = inputs.board;
+            if (std::ranges::find(board.layers(), layer, &board::LayerDefinition::name) == board.layers().end()) {
+                return out;
+            }
+            const auto add = [&](const board::ItemReference& reference, BRep2d shape) {
+                if (shape.loops.empty()) {
+                    return;
+                }
+                LayerItem& item = out[reference];
+                item.kind = CopperKind::Text;
+                item.box = shape.boundingBox();
+                for (const auto& loop : shape.loops) {
+                    item.edges += loop.edges.size();
+                }
+                item.shape = std::move(shape);
+                if (item.edges >= manyEdges) {
+                    item.measure.emplace(item.shape);
+                }
+            };
+            const auto addTable = [&](std::size_t i, std::optional<std::size_t> child, const board::Item& shown) {
+                // The table drawn as `alter` leaves it, its cells emptied but for `cell`.
+                const auto drawn = [&](std::optional<std::size_t> cell, const auto& alter) {
+                    board::Item copy = shown;
+                    auto* table = child ? kicad::getIf<board::TableItem>(&kicad::getIf<board::FootprintInstanceItem>(&copy)->footprint.items[*child]) : kicad::getIf<board::TableItem>(&copy);
+                    for (std::size_t k = 0; k < table->cells.size(); ++k) {
+                        if (k != cell) {
+                            table->cells[k].text.text.clear();
+                            table->cells[k].knockout = false;
+                        }
+                    }
+                    alter(*table);
+                    BRep2d shape;
+                    auto parts = BoardAccess::shapesOn(board, copy, layer, inputs.environment, inputs.fills);
+                    if (!parts) {
+                        warnings.push_back({parts.error().code, "a table on " + layer + " could not be drawn, so was not compared: " + parts.error().message});
+                        return shape;
+                    }
+                    for (auto& part : *parts) {
+                        if (part.child == child) {
+                            shape = std::move(part.shape);
+                        }
+                    }
+                    return shape;
+                };
+                const auto withBorder = [](board::TableItem& table, std::optional<double> width) {
+                    TableBorder border = table.border.value_or(TableBorder{});
+                    border.external = width.has_value();
+                    border.header = false;
+                    if (width) {
+                        Stroke stroke;
+                        stroke.width = *width;
+                        stroke.type = StrokeType::Solid;
+                        border.stroke = stroke;
+                    }
+                    table.border = border;
+                    TableSeparators separators = table.separators.value_or(TableSeparators{});
+                    separators.rows = false;
+                    separators.cols = false;
+                    table.separators = separators;
+                };
+                // Its outer rectangle is what a hairline border alone goes round the middle of.
+                constexpr double hairline = 1e-3;
+                const BRep2d framed = drawn(std::nullopt, [&](board::TableItem& table) { withBorder(table, hairline); });
+                const auto outer = std::ranges::max_element(framed.loops, {}, [](const BRep2d::Loop& loop) { return std::abs(loop.signedArea()); });
+                std::vector<BRep2d> whole{drawn(std::nullopt, [](board::TableItem&) {})};
+                if (outer != framed.loops.end()) {
+                    whole.push_back(BRep2d{{*outer}}.expanded(-hairline / 2.0));
+                }
+                add({i, child}, joinedShapes(std::move(whole)));
+                const auto* table = child ? kicad::getIf<board::TableItem>(&kicad::get<board::FootprintInstanceItem>(shown).footprint.items[*child]) : kicad::getIf<board::TableItem>(&shown);
+                const Matrix3x3d placed = child ? footprintFrame(kicad::get<board::FootprintInstanceItem>(shown)) : Matrix3x3d::identity();
+                for (std::size_t k = 0; k < table->cells.size(); ++k) {
+                    std::vector<BRep2d> parts{drawn(k, [&](board::TableItem& alone) { withBorder(alone, std::nullopt); })};
+                    if (BRep2d frame = cellFrame(table->cells[k], placed); !frame.loops.empty()) {
+                        parts.push_back(std::move(frame));
+                    }
+                    add({i, child, k}, joinedShapes(std::move(parts)));
+                }
+            };
+            for (std::size_t i = 0; i < board.items().size(); ++i) {
+                const board::Item& shown = inputs.shown.of(board.itemIds()[i], board.items()[i]);
+                if (const auto* table = kicad::getIf<board::TableItem>(&shown)) {
+                    if (table->layer == layer) {
+                        addTable(i, std::nullopt, shown);
+                    }
+                } else if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&shown)) {
+                    const auto& children = footprint->footprint.items;
+                    for (std::size_t c = 0; c < children.size(); ++c) {
+                        if (const auto* child = kicad::getIf<board::TableItem>(&children[c]); child && child->layer == layer) {
+                            addTable(i, c, shown);
                         }
                     }
                 }
@@ -812,7 +979,8 @@ namespace kicad {
         };
         const bool comparesCopper = runs(Check::Clearance) || runs(Check::ShortingItems) || runs(Check::TracksCrossing);
         for (const auto& [check, severity] : inputs.rules.checks) {
-            if (check != Check::Clearance && check != Check::ShortingItems && check != Check::TracksCrossing && !HoleChecks::covers(check)) {
+            if (check != Check::Clearance && check != Check::ShortingItems && check != Check::TracksCrossing && !HoleChecks::covers(check) && !EdgeChecks::covers(check) &&
+                !PhysicalChecks::covers(check)) {
                 report.skipped.insert({check, drc::Unavailability::NotImplemented});
             }
         }
@@ -833,7 +1001,9 @@ namespace kicad {
             }
         });
         const HoleChecks holes(inputs, stack);
-        std::size_t total = holes.total();
+        const EdgeChecks edges(inputs, stack);
+        const PhysicalChecks physical(inputs, stack);
+        std::size_t total = holes.total() + edges.total() + physical.total();
         for (const auto& layer : layers) {
             total += layer.pairs.size();
         }
@@ -849,6 +1019,9 @@ namespace kicad {
         for (std::size_t l = 0; l < layers.size(); ++l) {
             const auto& [layer, pairs] = layers[l];
             std::vector<std::size_t> items = holes.itemsOn(l);
+            for (const std::vector<std::size_t>& others : {edges.itemsOn(l), physical.itemsOn(l)}) {
+                items.insert(items.end(), others.begin(), others.end());
+            }
             items.reserve(items.size() + pairs.size() * 2);
             for (const auto& pair : pairs) {
                 items.push_back(pair.a.item);
@@ -865,11 +1038,12 @@ namespace kicad {
             const LayerCopper copper = copperOn(inputs, layer, items, report.warnings);
             const CopperCheck check(inputs, layer, copper);
             const auto compare = [&](std::size_t k, std::vector<drc::Violation>& found) { check.compare(pairs[k], found); };
-            if (!inBatches(inputs, report, pairs.size(), compare, advanced) || !holes.compareOn(l, copper, report, advanced)) {
+            if (!inBatches(inputs, report, pairs.size(), compare, advanced) || !holes.compareOn(l, copper, report, advanced) ||
+                !edges.compareOn(l, copper, report, advanced) || !physical.compareOn(l, copper, report, advanced)) {
                 return std::unexpected(stoppedError());
             }
         }
-        if (!holes.checkRest(report, advanced)) {
+        if (!holes.checkRest(report, advanced) || !edges.checkRest(report, advanced) || !physical.checkRest(report, advanced)) {
             return std::unexpected(stoppedError());
         }
         return report;

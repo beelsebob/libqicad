@@ -10,6 +10,8 @@
     (layer "dielectric 3" (type "prepreg") (thickness 0.1))
     (layer "B.Cu" (type "copper") (thickness 0.035))))
   (net 0 "") (net 1 "GND") (net 2 "VCC")
+  # Around all of it, and well clear.
+  (gr_rect (start -9 -9) (end 9 59) (stroke (width 0.05) (type solid)) (fill no) (layer "Edge.Cuts") (uuid "00000000-0000-4000-8000-00000000000c"))
   # A hole too near a track of another net, on a layer where the via has no land.
   (via (at 0 0) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (start_end_only yes) (net "GND") (uuid "00000000-0000-4000-8000-000000000001"))
   (segment (start -5 0.35) (end 5 0.35) (width 0.2) (layer "In1.Cu") (net "VCC") (uuid "00000000-0000-4000-8000-000000000002"))

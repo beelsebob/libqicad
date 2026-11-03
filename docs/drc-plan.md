@@ -197,6 +197,67 @@ including the legacy stroke-based fallback; `physical_clearance` across all
 layers irrespective of net; items outside the board outline; malformed
 outline.
 
+As it came out, in `src/BoardEdgeRules.cpp` and `src/BoardPhysicalRules.cpp`, its conventions
+listed under "checking design rules" in `Board.hpp`:
+
+- `edge_clearance` reports as `copper_edge_clearance`, items outside the outline as
+  `copper_outside_board`, and a malformed outline as `invalid_outline`. `text_on_edge_cuts`,
+  which no step had, is here too, as the other thing the specification says of what is on
+  Edge.Cuts.
+- `drc-edge-request.md`, `drc-edge-followup-request.md` and `drc-edge-last-request.md` asked what
+  the specification left open, and it now says. Those answers changed much of the first
+  versions: the edge makes no test of holes, but a land taken
+  off leaves its drill as what is measured; it takes in all copper, text too, against what is
+  drawn on `Margin` as well as Edge.Cuts, under rules tested with no layer; a requirement of 0
+  still reports contact; each item finds one obstacle, marked obstacle first and not by UUID;
+  `copper_outside_board` is one result an item, takes no zones and stands in for nothing; a board
+  with no outline is invalid, at the middle of the board; a table and each of its cells are items
+  of their own, a table's being the whole of its rectangle; hidden footprint text is skipped,
+  whatever its role; and `physical_clearance` compares no two zones and allows no epsilon or
+  rounding, but looks within one zone's fill, with an epsilon, by how the sides of a hole turn,
+  in the polygons it would be written as, though everything else measures its exact curves.
+- A board with no Edge.Cuts shapes now fails with an error, so every test board and fixture
+  run under the whole rule set has an outline, `TestDesignRules.cpp`'s a far one, last, to leave
+  items where they were.
+- `EdgeChecks` and `PhysicalChecks` are the third and fourth families. They take the same
+  shape as `HoleChecks`, so the layer loop in `checkBoard()` still draws a layer's copper
+  once for all. `Requirement`, `separationOf()` and `holeItem()` moved to
+  `Detail/DesignRules.hpp` for them. An edge finding can repeat on another layer, so those are
+  gathered as the layers go and reported at the end, of the layer they come nearest.
+- `board::ItemReference` has a `cell` now, as a table cell is an item with no place on the
+  board's list. `ClearanceResolver` knows cells for rules to ask about, but they are no copper
+  items, so filling and clearance do not see them. `detail::tableBodiesOn()` draws a table's
+  parts, by drawing the table without the rest, so that the checks that take it apart have them
+  and the others still have it whole. Its outer rectangle comes from drawing a hairline border
+  round it, so that a turned or scaled table's needs nothing of its own.
+- `detail::boardOutline()` is `boardRegion()` keeping what it found wrong, and which shapes
+  each edge came from. Filling goes by the same outline, so a fault in it means no clipping
+  and a report saying why. There is no test of touching apart from that: loops that touch are
+  valid if it can make a region of them. A loop drawn twice, which it could not, is a fault.
+- Candidates are found along each obstacle's edges, as a shape's own box can span the board, or
+  by its box if all it encloses counts, and what comes near none of them has one point tested
+  for being outside. A circular board has every item a candidate: `TestDesignRulesPerformance.cpp`
+  holds that, with an unconditional `physical_clearance` rule, to about 0.5 s for 9,600 items on
+  18 cores.
+- `ClearanceResolver::ruleBounds()` now answers for `edge_clearance` and `physical_clearance`,
+  and knows what is on `Margin`, and on the non-copper physical layers if a rule gives either
+  physical clearance.
+- `physical_clearance` and `physical_hole_clearance` measure with no rounding, as lengths stored
+  on the grid can be compared exactly but for what arithmetic alone does: `arithmeticNoise`, a
+  ten-thousandth of a nanometre. A fresh fill still passes at exactly its distance, written and
+  read back.
+- `physical_hole_clearance` also compares a hole with what a footprint's courtyard encloses:
+  `detail::footprintCourtyard()`, the first closed loop of its graphics, joined by what joins an
+  outline, which step 9's courtyard checks can build on. So `ClearanceResolver::ruleBounds()` takes
+  a footprint as one of a pair, and a violation can name one. With several closed loops KiCad's
+  order is not portable, as the specification says, so this takes the one with the earliest
+  graphic, and may measure a different one.
+- A `table_cell` holding a `stroke`, which KiCad's own writer does not write, keeps it among what
+  it did not read, and `detail::tableBodiesOn()` takes the frame from there.
+- `Tests/Data/drc.kicad_pcb`'s rectangle was only there to set how wide positions show, and
+  now encloses all of it; `drc_clean` and `drc_holes` have one. The new fixtures are
+  `drc_edges.kicad_pcb`, with its rules, and `drc_outline.kicad_pcb`.
+
 ## 7. Per-item dimensional checks
 
 `track_width`, `track_segment_length`, `track_angle`, `text_height`,

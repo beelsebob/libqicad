@@ -3,6 +3,7 @@
 // size and how fast the time grows, and prints what it measured.  The limits are for
 // an optimised library on a desktop machine; an unoptimised one gets `slowdown`
 // times as long.
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -28,11 +29,18 @@ namespace {
     constexpr double slowdown = 40;
 #endif
 
+    const std::string edgeStroke = "(stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\")";
+
+    /// An outline around a board of that many rows of cells, its planes and all.
+    std::string rectangleAround(int rows) {
+        return "(gr_rect (start -3 -3) (end 1003 " + std::to_string(rows * 10 + 3) + ") " + edgeStroke + ")\n";
+    }
+
     /// A board of `count` cells in rows of 100, 10 mm square, each holding two tracks
     /// on the front and two on the back of nets of their own, a via and a two-pad
     /// footprint, with one plane on each side under it all: nothing near enough to
     /// break a rule, though the planes hold a hole for every via and pad.
-    std::string gridBoard(int count) {
+    std::string gridBoard(int count, const std::string& outline = "") {
         std::string nets = "(net 0 \"\") (net 1 \"GND\")";
         for (int n = 0; n < 50; ++n) {
             nets += " (net " + std::to_string(n + 2) + " \"N" + std::to_string(n) + "\")";
@@ -74,7 +82,7 @@ namespace {
         }
         return "(kicad_pcb (version 20260206)\n"
                "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user) (25 \"Edge.Cuts\" user))\n  " +
-               nets + "\n" + body + ")";
+               nets + "\n" + (outline.empty() ? rectangleAround(rows) : outline) + body + ")";
     }
 
     double secondsSince(std::chrono::steady_clock::time_point start) {
@@ -88,7 +96,6 @@ TEST_CASE("performance: copper design rules grow in step with the board") {
     REQUIRE_OK(parsedProject);
     kicad::Environment environment;
     environment.project = &*parsedProject;
-    const auto stroke = std::string("(stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\")");
     double smaller = 0;
     double largest = 0;
     int largestCount = 0;
@@ -143,7 +150,6 @@ TEST_CASE("performance: holes under every rule grow in step with the board") {
     REQUIRE_OK(rules);
     kicad::Environment environment;
     environment.project = &*parsedProject;
-    const auto stroke = std::string("(stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\")");
     double smaller = 0;
     double largest = 0;
     for (const int count : {400, 1600}) {
@@ -163,6 +169,49 @@ TEST_CASE("performance: holes under every rule grow in step with the board") {
         std::cout << "    " << std::setw(6) << count << " cells, " << board.items().size() << " items: " << std::fixed << std::setprecision(3) << elapsed << " s\n";
         smaller = largest;
         largest = elapsed;
+    }
+    CHECK(largest < 20.0 * slowdown);
+    CHECK(largest < smaller * 10.0 + 0.05 * slowdown);
+}
+
+TEST_CASE("performance: the board's edge and physical clearance grow in step with the board") {
+    const auto parsedProject = kicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}]}})");
+    REQUIRE_OK(parsedProject);
+    const auto rules = kicad::CustomRules::parse(
+        "(version 1)\n"
+        "(rule \"away\" (constraint physical_clearance (min 0.05mm)))\n");
+    REQUIRE_OK(rules);
+    kicad::Environment environment;
+    environment.project = &*parsedProject;
+    double smaller = 0;
+    double largest = 0;
+    for (const int count : {400, 1600}) {
+        const int height = (count + 99) / 100 * 10;
+        // A rectangle has edges to look along, and a circle nothing to rule anything out by
+        // its box: every item on the board is looked at against it.
+        const std::string rectangle = rectangleAround(height / 10);
+        const std::string circle = "(gr_circle (center 500 " + std::to_string(height / 2) + ") (end 1200 " + std::to_string(height / 2) + ") " + edgeStroke + ")\n";
+        double slowest = 0;
+        for (const std::string& outline : {rectangle, circle}) {
+            auto parsed = kicad::Board::parse(gridBoard(count, outline));
+            REQUIRE_OK(parsed);
+            kicad::Board& board = *parsed;
+            board.setStandardInputs(environment, &*rules);
+            board.ensureJob(kicad::board::JobKind::ZoneFill);
+            board.waitForJobs();
+            REQUIRE(!board.jobError(kicad::board::JobKind::ZoneFill));
+
+            const auto start = std::chrono::steady_clock::now();
+            auto report = board.checkDesignRulesAndWait(environment, &*rules);
+            const double elapsed = secondsSince(start);
+            REQUIRE_OK(report);
+            CHECK(report->violations.empty());
+            std::cout << "    " << std::setw(6) << count << " cells, " << board.items().size() << " items, " << (outline == rectangle ? "rectangle" : "circle") << ": "
+                      << std::fixed << std::setprecision(3) << elapsed << " s\n";
+            slowest = std::max(slowest, elapsed);
+        }
+        smaller = largest;
+        largest = slowest;
     }
     CHECK(largest < 20.0 * slowdown);
     CHECK(largest < smaller * 10.0 + 0.05 * slowdown);

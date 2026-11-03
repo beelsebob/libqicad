@@ -960,7 +960,8 @@ namespace {
     /// Whether what `check` measures is how far apart two things are.
     bool separates(kicad::drc::Check check) {
         using kicad::drc::Check;
-        return check == Check::Clearance || check == Check::HoleClearance || check == Check::PhysicalHoleClearance || check == Check::HoleToHole;
+        return check == Check::Clearance || check == Check::HoleClearance || check == Check::PhysicalHoleClearance || check == Check::HoleToHole ||
+               check == Check::CopperEdgeClearance || check == Check::PhysicalClearance;
     }
 
     /// Writes `group`: its nets in full, on a line that names `file`, then each of its
@@ -977,6 +978,9 @@ namespace {
                 items.push_back(&item);
             }
             std::ranges::stable_sort(items, {}, [](const drc::ViolationItem* item) { return std::string_view(item->net); });
+            if (items.empty()) {
+                return std::string("the board");
+            }
             std::string out;
             for (std::size_t i = 0; i < items.size(); ++i) {
                 out += i == 0 ? "" : i + 1 == items.size() ? " and " : ", ";

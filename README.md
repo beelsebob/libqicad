@@ -224,7 +224,7 @@ board.kicad_pcb: error: Clearance violations in /USB/Port 1/{D+, D-}:
 board.kicad_pcb: warning: Tracks crossing in GND and VCC:
     ( 60.00,   0.00) GND track and VCC track on F.Cu
 
-board.kicad_pcb: 2 error(s), 1 warning(s), 0 ignored, 0 excluded; 19 of 80 checks run; measured the zone fills stored in the board
+board.kicad_pcb: 2 error(s), 1 warning(s), 0 ignored, 0 excluded; 24 of 80 checks run; measured the zone fills stored in the board
 ```
 
 On a terminal, errors are labelled in red and warnings in yellow. Net names are bold,

@@ -52,6 +52,7 @@ add_executable(kicad_rw_tests
     TestBoardEditing.cpp
     TestCopper.cpp
     TestClearances.cpp
+    TestDesignRuleEdges.cpp
     TestDesignRuleHoles.cpp
     TestDesignRules.cpp
     TestJobs.cpp

@@ -29,17 +29,22 @@ namespace {
 
     const std::string header =
         "(kicad_pcb (version 20260206)\n"
-        "  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (2 \"B.Cu\" signal) (37 \"F.SilkS\" user))\n"
+        "  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (2 \"B.Cu\" signal) (37 \"F.SilkS\" user) (25 \"Edge.Cuts\" user))\n"
         "  (net 0 \"\") (net 1 \"GND\") (net 2 \"VCC\") (net 3 \"SIG\")\n";
+
+    /// An outline nothing here comes near, last so as to leave items where they are: a board
+    /// with none reports that.
+    const std::string farOutline = "(gr_rect (start -1000 -1000) (end 1000 1000) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\"))\n";
 
     const char* const lowUuid = "00000000-0000-0000-0000-00000000000a";
     const char* const highUuid = "00000000-0000-0000-0000-00000000000b";
 
-    /// The checks that run: copper's three, the fourteen of holes, and pads' two.
-    constexpr std::size_t checksImplemented = 19;
+    /// The checks that run: copper's three, the fourteen of holes, pads' two, the edge's four
+    /// and physical clearance.
+    constexpr std::size_t checksImplemented = 24;
 
     kicad::Board parsed(const std::string& body) {
-        auto board = kicad::Board::parse(header + body + ")");
+        auto board = kicad::Board::parse(header + body + farOutline + ")");
         if (!board) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + board.error().message);
             return kicad::Board{};

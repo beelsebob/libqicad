@@ -88,13 +88,23 @@ namespace kicad {
         inline constexpr double nanometre = 1e-6;
         /// Boundaries this close meet: rounding alone keeps them apart.
         inline constexpr double meeting = 1e-7;
+        /// What arithmetic alone makes of the difference between lengths on the board's grid,
+        /// which is no tolerance: far less than any distance between places on it.
+        inline constexpr double arithmeticNoise = 1e-10;
         /// Copper sharing less area than this has none to show, in square millimetres:
         /// rounding along a shared edge leaves less, a micrometre of overlap along
         /// ten more.
         inline constexpr double leastOverlap = 1e-8;
+        /// How many edges make a shape worth keeping a Measure of.
+        inline constexpr std::size_t manyEdges = 32;
 
         [[nodiscard]] inline std::int64_t onGrid(double value) {
             return static_cast<std::int64_t>(std::llround(value / nanometre));
+        }
+
+        /// A length as the board holds one: a whole number of nanometres.
+        [[nodiscard]] inline double quantized(double value) {
+            return static_cast<double>(onGrid(value)) * nanometre;
         }
 
         /// How far apart two ordered boxes are, along the axis they are furthest
@@ -120,6 +130,9 @@ namespace kicad {
 
         /// The UUID of an item, empty if it has none.
         [[nodiscard]] Uuid uuidOf(const Board& board, const board::ItemReference& reference);
+
+        /// The table at `reference`, or holding the cell there; null if there is none.
+        [[nodiscard]] const board::TableItem* tableAt(const Board& board, const board::ItemReference& reference);
 
         /// The net of an item that can have one, by name; empty if it has none.
         [[nodiscard]] std::string netOf(const Board& board, const board::ItemReference& reference);
@@ -151,6 +164,12 @@ namespace kicad {
         /// What is on `layer`, copper or not, of the top-level items at `items`, by part.
         [[nodiscard]] LayerCopper copperOn(const DrcInputs& inputs, const std::string& layer, const std::vector<std::size_t>& items, std::vector<Error>& warnings);
 
+        /// The bodies of the tables on `layer`, which physical checks and the board's edge take
+        /// apart, where copperOn() has each whole.  A table's own, under its reference, is the
+        /// whole of its outer rectangle and its border and separators' strokes; and each cell's,
+        /// under the cell's reference, is the text in it.
+        [[nodiscard]] LayerCopper tableBodiesOn(const DrcInputs& inputs, const std::string& layer, std::vector<Error>& warnings);
+
         /// A nearest point on each of two items, in the order of their marker.
         struct Nearest {
             Point2d first;
@@ -170,6 +189,35 @@ namespace kicad {
 
         /// The area `first` and `second` share, if they share any to speak of.
         [[nodiscard]] std::optional<geo::BRep2d> sharedArea(const LayerItem& first, const LayerItem& second);
+
+        /// How close two shapes come.
+        struct Separation {
+            double distance = 0.0;
+            /// The nearest point on each; in contact, the one point of the marker for both.
+            Point2d first;
+            Point2d second;
+            bool contact = false;
+            /// What they share, in contact, if they share any to speak of.
+            std::optional<geo::BRep2d> overlap;
+        };
+
+        /// How close `first` and `second` come, in contact or within `within`: where
+        /// they touch or overlap as copper's are placed (see Board.hpp).
+        [[nodiscard]] std::optional<Separation> separationOf(const LayerItem& first, const LayerItem& second, double within);
+
+        /// A bound on what is measured, and what set it.
+        struct Requirement {
+            double value = 0.0;
+            drc::RequirementSource source;
+            std::optional<customRules::Severity> severity{};
+        };
+
+        [[nodiscard]] inline Requirement requirementOf(const board::RuleBound& bound) {
+            return {bound.value, {drc::RequirementSource::Kind::Rule, bound.rule}, bound.severity};
+        }
+
+        /// A shape as measuring takes it: holes have few edges, so never a Measure.
+        [[nodiscard]] LayerItem holeItem(geo::BRep2d shape);
 
         /// The part of `reference` at `point` on `layer`: of a zone's fill, which of its
         /// `filled_polygon`s holds it, or else is nearest.
@@ -269,6 +317,67 @@ namespace kicad {
 
             /// Compares the holes with what is on other layers and with each other, and
             /// checks what needs no other copper; false on being told to stop.
+            [[nodiscard]] bool checkRest(drc::Report& report, const Advanced& advanced) const;
+
+        private:
+            struct Data;
+            std::unique_ptr<Data> _data;
+        };
+
+        /// The checks of a board's edge: see "checking design rules" in Board.hpp.
+        class EdgeChecks {
+        public:
+            /// Whether `check` is one of these.
+            [[nodiscard]] static bool covers(drc::Check check) noexcept;
+
+            /// Finds what there is to do for those of the checks `inputs.rules` lists, on
+            /// the copper layers `stack`.  Both must outlive this.
+            EdgeChecks(const DrcInputs& inputs, const std::vector<std::string>& stack);
+            ~EdgeChecks();
+
+            /// How many items and holes are to be checked.
+            [[nodiscard]] std::size_t total() const noexcept;
+
+            /// The top-level items whose copper compareOn() needs on `layer`, a position
+            /// in the stack.
+            [[nodiscard]] std::vector<std::size_t> itemsOn(std::size_t layer) const;
+
+            /// Compares the copper on `layer`, which `copper` holds of those items, with the
+            /// board's edge; false on being told to stop.
+            [[nodiscard]] bool compareOn(std::size_t layer, const LayerCopper& copper, drc::Report& report, const Advanced& advanced) const;
+
+            /// Compares the holes with the board's edge, and checks what needs no copper;
+            /// false on being told to stop.
+            [[nodiscard]] bool checkRest(drc::Report& report, const Advanced& advanced) const;
+
+        private:
+            struct Data;
+            std::unique_ptr<Data> _data;
+        };
+
+        /// `physical_clearance`: see "checking design rules" in Board.hpp.
+        class PhysicalChecks {
+        public:
+            /// Whether `check` is one of these.
+            [[nodiscard]] static bool covers(drc::Check check) noexcept;
+
+            /// Finds what there is to compare, if `inputs.rules` lists the check and a rule
+            /// asks for it, on the copper layers `stack`.  Both must outlive this.
+            PhysicalChecks(const DrcInputs& inputs, const std::vector<std::string>& stack);
+            ~PhysicalChecks();
+
+            /// How many pairs are to be compared.
+            [[nodiscard]] std::size_t total() const noexcept;
+
+            /// The top-level items whose copper compareOn() needs on `layer`, a position
+            /// in the stack.
+            [[nodiscard]] std::vector<std::size_t> itemsOn(std::size_t layer) const;
+
+            /// Compares what `copper` holds of those items on `layer`; false on being told
+            /// to stop.
+            [[nodiscard]] bool compareOn(std::size_t layer, const LayerCopper& copper, drc::Report& report, const Advanced& advanced) const;
+
+            /// Compares what is on the layers that are not copper; false on being told to stop.
             [[nodiscard]] bool checkRest(drc::Report& report, const Advanced& advanced) const;
 
         private:

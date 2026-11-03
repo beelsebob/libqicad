@@ -63,7 +63,7 @@ namespace kicad {
             {Check::TextOnEdgeCuts, "text_on_edge_cuts", Severity::Error, MarkerType::TextOnEdgeCuts, stable, {}},
             {Check::Clearance, "clearance", Severity::Error, MarkerType::Clearance, stableItems, constraints<ConstraintType::Clearance>},
             {Check::HoleClearance, "hole_clearance", Severity::Error, MarkerType::HoleClearance, stableItems, constraints<ConstraintType::HoleClearance>},
-            {Check::CopperEdgeClearance, "copper_edge_clearance", Severity::Error, MarkerType::EdgeClearance, stable,
+            {Check::CopperEdgeClearance, "copper_edge_clearance", Severity::Error, MarkerType::EdgeClearance, unstable,
              constraints<ConstraintType::EdgeClearance>},
             {Check::Creepage, "creepage", Severity::Error, MarkerType::Creepage, unstable, constraints<ConstraintType::Creepage>},
             {Check::CopperOutsideBoard, "copper_outside_board", Severity::Warning, MarkerType::CopperOutsideBoard, stable, {}},
@@ -405,11 +405,11 @@ namespace kicad {
                 } else if constexpr (std::is_same_v<T, board::ViaItem>) {
                     return {"via", value.net};
                 } else if constexpr (std::is_same_v<T, board::PadItem>) {
-                    return {"pad " + value.number + in, value.net};
+                    return {(value.number.empty() ? std::string("pad") : "pad " + value.number) + in, value.net};
                 } else if constexpr (std::is_same_v<T, board::ZoneItem>) {
                     return {(value.name.empty() ? std::string("zone") : "zone " + value.name) + in, value.effectiveNet()};
                 } else if constexpr (std::is_same_v<T, board::ShapeItem>) {
-                    return {"graphic" + in, value.net};
+                    return {(value.layer() == "Edge.Cuts" ? "board edge" : "graphic") + in, value.net};
                 } else if constexpr (std::is_same_v<T, board::BarcodeItem>) {
                     return {"barcode" + in, std::nullopt};
                 } else if constexpr (std::is_same_v<T, board::TextItem> || std::is_same_v<T, board::FootprintText>) {
@@ -424,17 +424,23 @@ namespace kicad {
                     return {"table" + in, std::nullopt};
                 } else if constexpr (std::is_same_v<T, board::GeneratedItem>) {
                     return {value.type == "via_stack" ? "via stack" : "generated item", std::nullopt};
+                } else if constexpr (std::is_same_v<T, board::FootprintInstanceItem>) {
+                    return {"footprint " + referenceOf(board, reference.item), std::nullopt};
                 } else {
                     return {"an item", std::nullopt};
                 }
             };
             const board::Item& item = board.items()[reference.item];
+            Out out{"an item", std::nullopt};
             if (!reference.child) {
-                return kicad::visit(of, item);
+                out = kicad::visit(of, item);
+            } else if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item); footprint && *reference.child < footprint->footprint.items.size()) {
+                out = kicad::visit(of, footprint->footprint.items[*reference.child]);
             }
-            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
-            return footprint && *reference.child < footprint->footprint.items.size() ? kicad::visit(of, footprint->footprint.items[*reference.child])
-                                                                                     : Out{"an item", std::nullopt};
+            if (reference.cell) {
+                out.first = "cell " + std::to_string(*reference.cell + 1) + " of " + out.first;
+            }
+            return out;
         }
 
         /// What to call `item`, known as `name`: its hole, if that is what it concerns.
@@ -452,7 +458,7 @@ namespace kicad {
         }
 
         /// What violations of a check with a title of its own are called: one, or several.
-        std::optional<std::string> holeCheckTitle(drc::Check check, bool one) {
+        std::optional<std::string> checkTitle(drc::Check check, bool one) {
             using drc::Check;
             switch (check) {
                 case Check::CopperEdgeClearance:
@@ -552,6 +558,9 @@ namespace kicad {
                 entry["item"] = item.reference.item;
                 if (item.reference.child) {
                     entry["child"] = *item.reference.child;
+                }
+                if (item.reference.cell) {
+                    entry["cell"] = *item.reference.cell;
                 }
                 entry["name"] = itemShown(board, item);
                 if (std::holds_alternative<drc::Hole>(item.part)) {
@@ -685,12 +694,19 @@ namespace kicad {
             std::size_t position = 0;
             for (const drc::Violation& violation : report.violations) {
                 std::vector<std::string> nets;
-                nets.reserve(violation.items.size());
-                for (const auto& item : violation.items) {
-                    nets.push_back(item.net);
+                // What is wrong with the edge itself is nothing to do with any net.
+                if (violation.check != Check::InvalidOutline && violation.check != Check::TextOnEdgeCuts) {
+                    nets.reserve(violation.items.size());
+                    for (const auto& item : violation.items) {
+                        nets.push_back(item.net);
+                    }
+                    std::ranges::sort(nets);
+                    nets.erase(std::ranges::unique(nets).begin(), nets.end());
+                    // The edge having no net says nothing of what comes near it.
+                    if (violation.check == Check::CopperEdgeClearance && nets.size() > 1 && nets.front().empty()) {
+                        nets.erase(nets.begin());
+                    }
                 }
-                std::ranges::sort(nets);
-                nets.erase(std::ranges::unique(nets).begin(), nets.end());
                 out[{violation.check, std::move(nets)}].push_back(position++);
             }
             return out;
@@ -936,7 +952,7 @@ namespace kicad {
                 default:
                     break;
             }
-            if (auto title = holeCheckTitle(group.check, one)) {
+            if (auto title = checkTitle(group.check, one)) {
                 return *title;
             }
             std::string out(to_string(group.check));
@@ -1199,7 +1215,7 @@ namespace kicad {
                     out = "Tracks crossing";
                     break;
                 default:
-                    if (auto title = holeCheckTitle(violation.check, true)) {
+                    if (auto title = checkTitle(violation.check, true)) {
                         out = std::move(*title);
                         break;
                     }

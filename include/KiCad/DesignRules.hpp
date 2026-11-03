@@ -3,12 +3,14 @@
 // checking.  Lengths are millimetres.
 //
 // Checked so far: copper clearance and shorts, which are `clearance`,
-// `shorting_items` and `tracks_crossing`, and holes, which are `hole_clearance`,
+// `shorting_items` and `tracks_crossing`; holes, which are `hole_clearance`,
 // `physical_hole_clearance`, `hole_to_hole`, `holes_co_located`, `drill_out_of_range`,
 // `microvia_drill_out_of_range`, `hole_aspect_ratio`, `annular_width`, `via_diameter`,
 // `microvia_stack_depth`, `microvia_stack_not_filled`, `malformed_microvia_stack_span`,
 // `microvia_crosses_core`, `through_hole_pad_without_hole`, `padstack` and
-// `padstack_invalid`.  The others are listed in Report::skipped.
+// `padstack_invalid`; and the board's edge and physical clearance, which are
+// `copper_edge_clearance`, `copper_outside_board`, `invalid_outline`, `text_on_edge_cuts`
+// and `physical_clearance`.  The others are listed in Report::skipped.
 #pragma once
 
 #include <compare>
@@ -321,6 +323,10 @@ namespace kicad {
             /// millimetres: a setting of the checker, which no file holds.  The default
             /// is KiCad's own, so fills it stored pass as they do there.
             double clearanceEpsilon = 0.0005;
+            /// How far short of opposite two stretches of a hole's boundary in a zone's fill may
+            /// run, in degrees, and still count as facing each other across a gap: likewise a
+            /// setting of the checker, its default KiCad's own.
+            double sliverAngleTolerance = 20.0;
 
             friend bool operator==(const RuleSet&, const RuleSet&) = default;
         };
@@ -512,7 +518,8 @@ namespace kicad {
             /// Every item implicated, in the order most useful to read (route order
             /// for a length violation, source then target for unconnected items).
             /// Not the exclusion identity: that is `marker`, whose items may be fewer
-            /// and differently ordered.
+            /// and differently ordered.  None for what is of the board as a whole, as
+            /// `invalid_outline` is of a board with no outline to speak of.
             std::vector<ViolationItem> items;
             /// At least one.
             std::vector<Location> locations;
@@ -579,7 +586,8 @@ namespace kicad {
         struct ViolationGroup {
             Check check{};
             /// The nets of the violations' items, by name as the board holds them, each
-            /// once, in order; "" among them for an item with none.
+            /// once, in order; "" among them for an item with none, other than the board's
+            /// edge beside an item with one.  None for what is wrong with the edge itself.
             std::vector<std::string> nets;
             /// In the report's order.
             std::vector<Violation> violations;
@@ -682,7 +690,7 @@ namespace kicad {
         ///      "totals": {"errors": N, "warnings": N, "ignored": N, "excluded": N},
         ///      "violations": [{"check": IDENTIFIER, "severity": "error" | "warning" | "ignore",
         ///                      "description": TEXT (for people; not stable),
-        ///                      "items": [{"item": N, "child": N?, "name": TEXT, "net": NET?, "uuid": UUID?, "fill_part": N?, "hole": true?}],
+        ///                      "items": [{"item": N, "child": N?, "cell": N?, "name": TEXT, "net": NET?, "uuid": UUID?, "fill_part": N?, "hole": true?}],
         ///                      "locations": [{"item": N?, "x": MM, "y": MM, "layer": NAME?,
         ///                                     "region": {"area": MM2, "min": [X, Y], "max": [X, Y]}?}],
         ///                      "measurement": {"measured": V, "required": V, "maximum": BOOL, "unit": UNIT,

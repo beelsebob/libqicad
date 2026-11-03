@@ -117,11 +117,21 @@ namespace kicad::detail {
     [[nodiscard]] Result<std::vector<geo::BRep2d>> barcodeHulls(const Board& board, const board::Item& item, std::optional<std::size_t> child,
                                                                 const std::string& layer, const Environment& environment);
 
+    /// Where `graphic` is stored to be, in the frame of what holds it: the centre of an arc,
+    /// circle or ellipse, and the start of anything else.
+    [[nodiscard]] Point2d graphicPosition(const board::ShapeItem& graphic);
+
+    /// Whether `graphic` is an area to copper keeping clear of it, and not just its boundary
+    /// or curve: a rectangle or polygon filled solid, or a circle or ellipse filled solid or
+    /// hatched.
+    [[nodiscard]] bool solidObstacle(const board::ShapeItem& graphic);
+
     /// One Edge.Cuts shape of a board: its edges in board coordinates (see
-    /// graphicEdges()), and its stroke width.
+    /// graphicEdges()), its stroke width, and whether solidObstacle() says it is an area.
     struct EdgeCut {
         geo::BRep2d edges;
         double width = 0.0;
+        bool filled = false;
         /// The shape: a top-level item, or a child of the footprint there.
         std::size_t item = 0;
         std::optional<std::size_t> child;
@@ -129,6 +139,40 @@ namespace kicad::detail {
 
     /// The board's own and its footprints' Edge.Cuts shapes.
     [[nodiscard]] std::vector<EdgeCut> edgeCuts(const Board& board);
+
+    /// One thing wrong with a board's outline.
+    struct OutlineFault {
+        /// The Edge.Cuts shapes at fault, by position among those given to
+        /// boardOutline(): one, the two that meet or that a run ends at, or for a board
+        /// with no usable shapes, none.
+        std::vector<std::size_t> cuts;
+        /// Where: the two loose ends of a run that does not close, or else the place
+        /// shapes meet, the least by x and then y.
+        std::vector<Point2d> points;
+        /// Where its marker is: for two shapes, the middle of where their boxes overlap if
+        /// that has any width and height, and else midway between their nearest points.  For
+        /// one shape, the least of `points`.  For no shape, nothing: see OutlineFault::cuts.
+        Point2d marker;
+    };
+
+    /// A board's outline.
+    struct BoardOutline {
+        /// The region it encloses: see boardRegion().  Empty if there is any fault.
+        geo::BRep2d region;
+        std::vector<OutlineFault> faults;
+    };
+
+    /// The outline that the shapes `cuts`, as edgeCuts() gives them, make.  A fault for
+    /// each run of edges that does not close, each loop that crosses itself or encloses
+    /// no area, and each two loops that cross or are the same loop, and one if there is
+    /// nothing to make an outline of.  Loops that only touch are no fault.
+    [[nodiscard]] BoardOutline boardOutline(const std::vector<EdgeCut>& cuts);
+
+    /// The area `footprint`'s courtyard on `layer` encloses, in board coordinates: the first
+    /// closed loop its graphics there make, joined as an outline's are, that encloses one
+    /// region.  Empty if there is none.  With several, first by the earliest graphic in each,
+    /// as KiCad's own order among them cannot be told from a file.
+    [[nodiscard]] geo::BRep2d footprintCourtyard(const board::FootprintInstanceItem& footprint, const std::string& layer);
 
     /// The region the board's outline encloses, in board coordinates: its
     /// Edge.Cuts shapes (see edgeCuts()), closed shapes as they are and the

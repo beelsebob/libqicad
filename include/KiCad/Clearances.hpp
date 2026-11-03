@@ -32,10 +32,12 @@ namespace kicad {
 
         /// An item of a board: a top-level item (an index into its `items`),
         /// or a child of a footprint there (an index into the footprint's
-        /// `items`).
+        /// `items`), or a cell of a table that is either (an index into its
+        /// `cells`).
         struct ItemReference {
             std::size_t item = 0;
             std::optional<std::size_t> child;
+            std::optional<std::size_t> cell{};
 
             friend bool operator==(const ItemReference&, const ItemReference&) = default;
             friend auto operator<=>(const ItemReference&, const ItemReference&) = default;
@@ -177,7 +179,7 @@ namespace kicad {
         // selector takes the layer and whose condition holds with the items
         // as A and B in either order, as `clearance` rules are found; the
         // items need not be on the layer.  Besides the copper items,
-        // Edge.Cuts shapes are known, for `edge_clearance`.
+        // Edge.Cuts and Margin shapes are known, for `edge_clearance`.
 
         /// The value the rules give the length constraint `type` for `a` and
         /// `b` on `layer`; none when no rule matches, or either is no item
@@ -191,12 +193,14 @@ namespace kicad {
         /// The largest value the rules give any of those length constraints.
         [[nodiscard]] double largestRuleValue() const noexcept;
 
-        // The bounds of the constraints a hole is checked by: `hole_clearance`,
-        // `physical_hole_clearance`, `hole_to_hole`, `hole_size`, `hole_aspect_ratio`,
-        // `annular_width`, `via_diameter` and `microvia_stack_depth`.  Besides the
-        // copper items, a drilled pad with no copper is known here, and if a rule gives
-        // `physical_hole_clearance`, whatever is on a non-copper physical layer
-        // (see detail::physicalLayer()).
+        // The bounds of the constraints checks measure by: `hole_clearance`,
+        // `physical_hole_clearance`, `physical_clearance`, `edge_clearance`, `hole_to_hole`,
+        // `hole_size`, `hole_aspect_ratio`, `annular_width`, `via_diameter` and
+        // `microvia_stack_depth`.  Besides the copper items, a drilled pad with no copper is
+        // known here, as are a table's cells, and if a rule gives `physical_clearance` or
+        // `physical_hole_clearance`, whatever is on a non-copper physical layer (see
+        // detail::physicalLayer()).  With a second item, either may be a footprint, by its
+        // courtyard.
 
         /// The bounds the rules give the constraint `type` for `item` alone on `layer`,
         /// each rule's layer selector taking the layer and its condition holding with the
