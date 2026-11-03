@@ -1,6 +1,6 @@
-# Design rules checking — API (revision 5)
+# Design rules checking — API (revision 6)
 
-The public surface for `docs/drc-plan.md` steps 1–7, against
+The public surface for `docs/drc-plan.md` steps 1–8, against
 `docs/Design Rule Checking.md`. It is implemented, in `KiCad/DesignRules.hpp` and
 `KiCad/Board.hpp`, but for the public `ConstraintResolver` (plan step 2). Of the
 checks, `clearance`, `shorting_items`, `tracks_crossing`, `hole_clearance`,
@@ -10,8 +10,26 @@ checks, `clearance`, `shorting_items`, `tracks_crossing`, `hole_clearance`,
 `microvia_crosses_core`, `through_hole_pad_without_hole`, `padstack`, `padstack_invalid`,
 `copper_edge_clearance`, `copper_outside_board`, `invalid_outline`, `text_on_edge_cuts`,
 `physical_clearance`, `track_width`, `track_segment_length`, `track_angle`, `text_height`,
-`text_thickness`, `items_not_allowed`, `assertion_failure`, `via_dangling` and `connection_width`
-run; the others are listed in `Report::skipped` as `NotImplemented`.
+`text_thickness`, `items_not_allowed`, `assertion_failure`, `via_dangling`, `connection_width`,
+`unconnected_items`, `track_dangling`, `isolated_copper` and `starved_thermal` run; the others are listed
+in `Report::skipped` as `NotImplemented`.
+
+## Changes from revision 5, adding connectivity
+
+- **A dangling track** is one violation of the track, at its first free end (its start, else its end),
+  its `ViolationItem::part` a `TrackEnd`, which **`itemName()`** says as `start of track` or
+  `end of track`, and a JSON item as `"track_end": "start" | "end"`.
+- **`unconnected_items`** has two whole items, the source then the target, and a location at each one's
+  anchor (a pad's land centre, a via's position, a track's end, a graphic's anchor or a fill's first
+  vertex), on no layer. The
+  links are the specification's clean-room fallback, which `markerCompatibility()` already calls
+  `Unstable`: the source is the end of lower key, `(UUID, x, y, ordinal)`. Its marker is at the source's
+  anchor and persists no layer; `matches()` still sets the layer aside for it. **`starved_thermal`** is the zone then the pad, at the pad, measuring a `Count`, its marker on
+  the layer. **`isolated_copper`** names the zone alone, at the first point of the island's outline in
+  the fill measured, its location on the island's layer.
+- **`describe()`** calls them `Missing connection`, `Dangling track`, `Isolated copper` and
+  `Starved thermal relief`.
+- **`ClearanceResolver::ruleBounds()`** answers for `min_resolved_spokes`, its count as the `min`.
 
 ## Changes from revision 4, adding checks of one item at a time
 
@@ -359,8 +377,8 @@ namespace kicad::drc {
     /// the item.
     struct WholeItem { friend auto operator<=>(const WholeItem&, const WholeItem&) = default; };
     /// One part of a zone's fill, as the report measured it (see
-    /// Report::measured): an index into its `filled_polygon`s (an island, a
-    /// sliver, a starved thermal's land).
+    /// Report::measured): an index into its `filled_polygon`s (the part a
+    /// clearance or short was measured on).
     struct FillPart { std::size_t filledPolygon = 0; friend auto operator<=>(const FillPart&, const FillPart&) = default; };
     /// One end of a track or arc (a dangling end).
     struct TrackEnd { bool end = false; friend auto operator<=>(const TrackEnd&, const TrackEnd&) = default; };
@@ -534,9 +552,10 @@ namespace kicad::drc {
 }
 ```
 
-Your example comes out as one `unconnected_items` violation with two items,
-each a `FillPart` of a GND zone, and two locations: In1.Cu at (59, 100) on
-item 0, and In3.Cu at (65, 165) on item 1.
+Your example, two GND pours apart on In1.Cu and In3.Cu, comes out as one
+`unconnected_items` violation with two items, each the zone whole, between
+the first vertices of their fills, the one of lower key first, and no layer. If nothing reaches either pour, each part of each is
+`isolated_copper` too.
 
 ## Constraint resolution (plan step 2)
 

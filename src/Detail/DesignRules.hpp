@@ -155,6 +155,9 @@ namespace kicad {
 
         [[nodiscard]] std::vector<FilledZone> filledZonesOn(const DrcInputs& inputs, const std::string& layer);
 
+        /// Whether one of a zone's stored polygons is on `layer`.
+        [[nodiscard]] bool fillOnLayer(const board::FilledPolygon& fill, const board::ZoneItem& zone, const std::string& layer);
+
         /// An item's copper on the layer being checked.
         struct LayerItem {
             CopperKind kind = CopperKind::None;
@@ -202,6 +205,21 @@ namespace kicad {
 
         /// The area `first` and `second` share, if they share any to speak of.
         [[nodiscard]] std::optional<geo::BRep2d> sharedArea(const LayerItem& first, const LayerItem& second);
+
+        /// The area `first` and `second` share, if they share more than a boundary: in contact,
+        /// and sharing area to speak of.
+        [[nodiscard]] std::optional<geo::BRep2d> overlapOf(const LayerItem& first, const LayerItem& second);
+
+        /// Whether `first` and `second` touch or overlap, which is how copper of one net connects:
+        /// meeting at an edge or a point is enough.
+        [[nodiscard]] bool touching(const LayerItem& first, const LayerItem& second);
+
+        /// Whether a land has a hole: a loop turning against the whole.
+        [[nodiscard]] bool hasHole(const geo::BRep2d& land);
+
+        /// The outer loops of a land, those turning as the whole does: the land whole across its
+        /// hole, as what connects takes it.
+        [[nodiscard]] geo::BRep2d solidLand(const geo::BRep2d& land);
 
         /// How close two shapes come.
         struct Separation {
@@ -429,6 +447,44 @@ namespace kicad {
 
             /// Checks what needs no copper, and reports what the layers found of vias; false
             /// on being told to stop.
+            [[nodiscard]] bool checkRest(drc::Report& report, const Advanced& advanced) const;
+
+        private:
+            struct Data;
+            std::unique_ptr<Data> _data;
+        };
+
+        /// The checks of how the board's copper connects: see "checking design rules" in
+        /// Board.hpp.
+        class ConnectivityChecks {
+        public:
+            /// Whether `check` is one of these.
+            [[nodiscard]] static bool covers(drc::Check check) noexcept;
+
+            /// Finds what there is to do for those of the checks `inputs.rules` lists, on
+            /// the copper layers `stack`.  Both must outlive this.
+            ConnectivityChecks(const DrcInputs& inputs, const std::vector<std::string>& stack);
+            ~ConnectivityChecks();
+
+            /// How many comparisons, track ends, parts of fills, thermal reliefs and nets are
+            /// to be checked.
+            [[nodiscard]] std::size_t total() const noexcept;
+
+            /// The top-level items whose copper compareOn() needs on `layer`, a position
+            /// in the stack.
+            [[nodiscard]] std::vector<std::size_t> itemsOn(std::size_t layer) const;
+
+            /// Whether there is anything to look at on `layer`, which there can be with no
+            /// item's copper needed: the parts of fills come from the fills themselves.
+            [[nodiscard]] bool worksOn(std::size_t layer) const;
+
+            /// Looks at what `copper` holds of those items on `layer`: what connects to what,
+            /// which track ends meet nothing, which parts of fills reach nothing of their net,
+            /// and how many spokes thermal reliefs have; false on being told to stop.
+            [[nodiscard]] bool compareOn(std::size_t layer, const LayerCopper& copper, drc::Report& report, const Advanced& advanced) const;
+
+            /// Reports what the layers found of track ends, and the items of each net left
+            /// apart from the rest of it; false on being told to stop.
             [[nodiscard]] bool checkRest(drc::Report& report, const Advanced& advanced) const;
 
         private:

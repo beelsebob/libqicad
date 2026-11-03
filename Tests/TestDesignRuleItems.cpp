@@ -787,7 +787,7 @@ TEST_CASE("via dangling: one connected on no layer, or on one") {
     CHECK(checked(parsed(via(5, 5) + front + segment(5, 5, 5, 10, highestUuid)), Check::ViaDangling).violations.size() == 1);
 }
 
-TEST_CASE("via dangling: lands and fills connect, and what only touches does not") {
+TEST_CASE("via dangling: lands and fills connect, touching being enough") {
     const std::string back = segment(5, 5, 10, 5, highUuid, "GND", "B.Cu");
     CHECK(checked(parsed(via(5, 5) + back + footprint(5, 5, pad("GND", "smd", "", "00000000-0000-0000-0000-00000000000d"))), Check::ViaDangling).violations.empty());
     CHECK(checked(parsed(via(5, 5) + back + footprint(5, 5, pad("VCC", "smd", "", "00000000-0000-0000-0000-00000000000d"))), Check::ViaDangling).violations.size() == 1);
@@ -799,15 +799,15 @@ TEST_CASE("via dangling: lands and fills connect, and what only touches does not
     const std::string onFront = segment(5, 5, 10, 5, "00000000-0000-0000-0000-00000000000d");
     const std::string onBack = segment(5, 5, 10, 5, "00000000-0000-0000-0000-00000000000e", "GND", "B.Cu");
     CHECK(checked(parsed(buried + other + onFront + onBack), Check::ViaDangling).violations.empty());
-    // A fill's edge at the land's edge shares no area.
-    CHECK(checked(parsed(via(5, 5) + back + filledZone(5.3, 0, 10, 10)), Check::ViaDangling).violations.size() == 1);
-    CHECK(checked(parsed(via(5, 5) + back + filledZone(5.29, 0, 10, 10)), Check::ViaDangling).violations.empty());
+    // A fill's edge at the land's edge touches it, and that connects; a little further, it does not.
+    CHECK(checked(parsed(via(5, 5) + back + filledZone(5.3, 0, 10, 10)), Check::ViaDangling).violations.empty());
+    CHECK(checked(parsed(via(5, 5) + back + filledZone(5.31, 0, 10, 10)), Check::ViaDangling).violations.size() == 1);
     // A track on the copper's edge likewise.
-    CHECK(checked(parsed(via(5, 5) + back + segment(5, 5.4, 10, 5.4, highestUuid)), Check::ViaDangling).violations.size() == 1);
-    CHECK(checked(parsed(via(5, 5) + back + segment(5, 5.39, 10, 5.39, highestUuid)), Check::ViaDangling).violations.empty());
-    // A graphic of its net is not among what connects.
+    CHECK(checked(parsed(via(5, 5) + back + segment(5, 5.4, 10, 5.4, highestUuid)), Check::ViaDangling).violations.empty());
+    CHECK(checked(parsed(via(5, 5) + back + segment(5, 5.41, 10, 5.41, highestUuid)), Check::ViaDangling).violations.size() == 1);
+    // A graphic of its net connects as a track does.
     const std::string graphic = "(gr_line (start 5 5) (end 10 5) (stroke (width 0.2) (type solid)) (layer \"F.Cu\") (net \"GND\") (uuid \"" + highestUuid + "\"))\n";
-    CHECK(checked(parsed(via(5, 5) + back + graphic), Check::ViaDangling).violations.size() == 1);
+    CHECK(checked(parsed(via(5, 5) + back + graphic), Check::ViaDangling).violations.empty());
 }
 
 TEST_CASE("via dangling: a land taken off connects nothing there") {
@@ -824,7 +824,7 @@ TEST_CASE("via dangling: a free via with no net is exempt, and one with a net is
     CHECK(checked(parsed(freeOnNet), Check::ViaDangling).violations.size() == 1);
 }
 
-TEST_CASE("via dangling: a rule's severity decides, and netless copper connects netless vias") {
+TEST_CASE("via dangling: a rule's severity decides, and netless copper but a netless fill connects netless vias") {
     CHECK(only(checked(parsed(via(5, 5)), Check::ViaDangling, "(rule d (severity warning) (constraint via_dangling))")).severity == kicad::Severity::Warning);
     CHECK(only(checked(parsed(via(5, 5)), Check::ViaDangling, "(rule d (severity ignore) (constraint via_dangling))")).severity == kicad::Severity::Ignore);
     CHECK(only(checked(parsed(via(5, 5)), Check::ViaDangling, "(rule d (severity ignore) (constraint via_dangling) (condition \"A.NetName == 'VCC'\"))")).severity == kicad::Severity::Error);
@@ -833,6 +833,8 @@ TEST_CASE("via dangling: a rule's severity decides, and netless copper connects 
     const std::string back = "(segment (start 5 5) (end 10 5) (width 0.2) (layer \"B.Cu\") (uuid \"" + highestUuid + "\"))\n";
     CHECK(checked(parsed(netless + front + back), Check::ViaDangling).violations.empty());
     CHECK(checked(parsed(netless), Check::ViaDangling).violations.size() == 1);
+    // A netless zone is not of one net with netless copper.
+    CHECK(checked(parsed(netless + front + filledZone(0, 0, 10, 10, "", "B.Cu")), Check::ViaDangling).violations.size() == 1);
 }
 
 // --- connection width ----------------------------------------------------------------

@@ -1009,6 +1009,11 @@ namespace kicad {
                                 applied.push_back(&constraint);
                             }
                             break;
+                        case ConstraintType::MinResolvedSpokes:
+                            if (constraint.resolvedSpokes) {
+                                applied.push_back(&constraint);
+                            }
+                            break;
                         case ConstraintType::Disallow:
                         case ConstraintType::ViaDangling:
                         case ConstraintType::Assertion:
@@ -1093,6 +1098,9 @@ namespace kicad {
                         out.assertion = std::move(*assertion);
                     } else if (constraint->type == ConstraintType::ViaDangling) {
                         // Found by the rule alone.
+                    } else if (constraint->type == ConstraintType::MinResolvedSpokes) {
+                        // A count, its only bound a minimum.
+                        out.minimum = static_cast<double>(*constraint->resolvedSpokes);
                     } else if (hasBounds(constraint->type)) {
                         if (constraint->min) {
                             out.minimum = fixed(*constraint->min);

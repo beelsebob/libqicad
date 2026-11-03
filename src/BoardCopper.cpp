@@ -1393,7 +1393,7 @@ namespace kicad {
                 // A fill with no layer is on the zone's one layer.
                 const bool onLayer = fill.layer.empty() ? zone.layers.size() == 1 && zone.layers.front() == layer.name : fill.layer == layer.name;
                 if (onLayer) {
-                    parts.push_back(withoutJogs(closedLoops(fill.shape), fillTolerance).simplified(fillTolerance));
+                    parts.push_back(detail::filledPart(fill));
                 }
             }
             return placed(joined(std::move(parts), fillTolerance), zone.position().matrix());
@@ -2643,6 +2643,10 @@ namespace kicad {
 
     }  // namespace
 
+    geo::BRep2d detail::filledPart(const board::FilledPolygon& polygon) {
+        return withoutJogs(closedLoops(polygon.shape), fillTolerance).simplified(fillTolerance);
+    }
+
     std::optional<board::TextItem> detail::drawnDimensionText(const board::DimensionItem& dimension) {
         std::vector<Point2d> points;
         for (const auto& element : dimension.points) {
@@ -2895,6 +2899,30 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         return inFootprint(on, footprint).frame;
     }
 
+    std::vector<Point2d> detail::padLandCentres(const board::PadItem& pad, const board::FootprintInstanceItem& footprint, const std::vector<std::string>& stack) {
+        static const Environment environment;
+        const detail::PadOutline own = detail::padOutline(pad);
+        std::vector<Point2d> out;
+        for (const std::string& name : stack) {
+            const CopperLayer layer = inFootprint(CopperLayer{name, stack, environment, {}, Matrix3x3d::identity(), 1.0, std::nullopt, nullptr, nullptr}, footprint);
+            if (!listsLayer(pad.layers, layer)) {
+                continue;
+            }
+            const board::PadstackLayer* record = padstackRecord(pad, layer);
+            const detail::PadOutline outline = record ? detail::layerOutline(*record, own) : own;
+            // Placed as copperOf() places the land, its offset in the pad's own axes, though a drill
+            // covers it.
+            if (!layer.scaled()) {
+                out.push_back(geo::transformPoint(layer.frame * pad.position().matrix(), outline.offset));
+            } else {
+                const Vector2d factors = detail::padScaleFactors(outline.shape, layer.footprint->scale, pad.position().angle);
+                const Point2d offset{outline.offset.x() * factors.x(), outline.offset.y() * factors.y()};
+                out.push_back(geo::transformPoint(boardPlacement(pad.position(), *layer.footprint).matrix(), offset));
+            }
+        }
+        return out;
+    }
+
     geo::BRep2d detail::zoneOutline(const board::ZoneItem& zone) {
         if (zone.polygons.empty()) {
             return {};
@@ -2926,6 +2954,65 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         }
         const BRep2d edges = placed(graphicEdges(graphic.shape), frame);
         return edges.loops.empty() || edges.loops.front().edges.empty() ? graphic.position().position : BRep2d::startPoint(edges.loops.front().edges.front());
+    }
+
+    BRep2d detail::graphicPath(const board::ShapeItem& graphic) {
+        return placed(graphicEdges(graphic.shape), graphic.position().matrix());
+    }
+
+    std::vector<Point2d> detail::graphicAnchors(const board::ShapeItem& graphic, const Matrix3x3d& holder) {
+        const Matrix3x3d frame = holder * graphic.position().matrix();
+        const auto onBoard = [&](const std::vector<Point2d>& points) {
+            std::vector<Point2d> out;
+            out.reserve(points.size());
+            for (const Point2d& point : points) {
+                out.push_back(geo::transformPoint(frame, point));
+            }
+            return out;
+        };
+        const bool solid = graphic.fill && graphic.fill->type == board::FillType::Solid;
+        return kicad::visit(
+            [&](const auto& s) -> std::vector<Point2d> {
+                using S = std::decay_t<decltype(s)>;
+                if constexpr (std::is_same_v<S, geo::Line2d> || std::is_same_v<S, geo::Bezier2d>) {
+                    return onBoard({s.start, s.end});
+                } else if constexpr (std::is_same_v<S, Box2d>) {
+                    return onBoard(solid ? std::vector{(s.start + s.end) / 2.0} : std::vector<Point2d>{s.start, {s.end.x(), s.start.y()}, s.end, {s.start.x(), s.end.y()}});
+                } else if constexpr (std::is_same_v<S, geo::RoundBox2d>) {
+                    const Box2d& box = s.box;
+                    return onBoard(solid ? std::vector{(box.start + box.end) / 2.0}
+                                         : std::vector<Point2d>{box.start, {box.end.x(), box.start.y()}, box.end, {box.start.x(), box.end.y()}});
+                } else if constexpr (std::is_same_v<S, geo::Circle2d>) {
+                    // Its cardinal points along the board's own axes.
+                    const Point2d centre = geo::transformPoint(frame, s.center);
+                    if (solid) {
+                        return {centre};
+                    }
+                    const double radius = (geo::transformPoint(frame, s.center + Vector2d{s.radius, 0.0}) - centre).magnitude();
+                    return {centre + Vector2d{0.0, radius}, centre + Vector2d{radius, 0.0}, centre + Vector2d{0.0, -radius}, centre + Vector2d{-radius, 0.0}};
+                } else if constexpr (std::is_same_v<S, geo::Ellipse2d>) {
+                    const auto at = [&](double degrees) { return s.pointAt(geo::Angled::degrees(degrees)); };
+                    return onBoard(solid ? std::vector{s.center} : std::vector{at(0.0), at(180.0), at(90.0), at(270.0)});
+                } else if constexpr (std::is_same_v<S, geo::Arc2d>) {
+                    return onBoard(solid ? std::vector{s.center} : std::vector{s.startPoint(), s.endPoint(), s.midPoint()});
+                } else if constexpr (std::is_same_v<S, geo::EllipseArc2d>) {
+                    return onBoard(solid ? std::vector{s.center} : std::vector{s.startPoint(), s.endPoint(), s.pointAt(s.start + s.sweep / 2.0)});
+                } else {
+                    // A polygon: its vertices, or solid, the middle of its box.
+                    if (solid) {
+                        const Box2d box = s.boundingBox();
+                        return onBoard({(box.start + box.end) / 2.0});
+                    }
+                    std::vector<Point2d> out;
+                    for (const auto& loop : closedLoops(s).loops) {
+                        for (const auto& edge : loop.edges) {
+                            out.push_back(BRep2d::startPoint(edge));
+                        }
+                    }
+                    return onBoard(out);
+                }
+            },
+            graphic.shape);
     }
 
     bool detail::solidObstacle(const board::ShapeItem& graphic) {

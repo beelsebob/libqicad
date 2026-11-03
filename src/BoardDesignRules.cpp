@@ -46,6 +46,7 @@ namespace kicad {
         using detail::copperKind;
         using detail::CopperKind;
         using detail::DrcInputs;
+        using detail::fillOnLayer;
         using detail::finish;
         using detail::gapBetween;
         using detail::inContact;
@@ -73,11 +74,6 @@ namespace kicad {
         constexpr double equallyNear = 1e-9;
         /// How many candidate pairs are compared at once by one thread.
         constexpr std::size_t pairsInBatch = 256;
-
-        /// Whether one of a zone's stored polygons is on `layer`.
-        bool fillOnLayer(const board::FilledPolygon& fill, const board::ZoneItem& zone, const std::string& layer) {
-            return fill.layer.empty() ? zone.layers.size() == 1 && zone.layers.front() == layer : fill.layer == layer;
-        }
 
         /// Whether `a` is to be preferred to `b`: by distance, equally near ones by
         /// the specification's fallback of the lexicographically least pair of points
@@ -466,6 +462,37 @@ namespace kicad {
             return std::abs(shared.signedArea()) < leastOverlap ? std::nullopt : std::optional(std::move(shared));
         }
 
+        std::optional<BRep2d> overlapOf(const LayerItem& first, const LayerItem& second) {
+            if (gapBetween(first.box, second.box) > 0.0 || !inContact(first, second, nearestBetween(first, second, meeting))) {
+                return std::nullopt;
+            }
+            return sharedArea(first, second);
+        }
+
+        bool touching(const LayerItem& first, const LayerItem& second) {
+            return gapBetween(first.box, second.box) <= meeting && inContact(first, second, nearestBetween(first, second, meeting));
+        }
+
+        bool hasHole(const BRep2d& land) {
+            const bool forward = land.signedArea() >= 0.0;
+            return std::ranges::any_of(land.loops, [&](const BRep2d::Loop& loop) { return (loop.signedArea() >= 0.0) != forward; });
+        }
+
+        BRep2d solidLand(const BRep2d& land) {
+            const bool forward = land.signedArea() >= 0.0;
+            BRep2d out;
+            for (const auto& loop : land.loops) {
+                if ((loop.signedArea() >= 0.0) == forward) {
+                    out.loops.push_back(loop);
+                }
+            }
+            return out;
+        }
+
+        bool fillOnLayer(const board::FilledPolygon& fill, const board::ZoneItem& zone, const std::string& layer) {
+            return fill.layer.empty() ? zone.layers.size() == 1 && zone.layers.front() == layer : fill.layer == layer;
+        }
+
         bool landHolds(const LayerItem& land, const Point2d& point) {
             return land.shape.windingAt(point) != 0 || land.shape.distanceTo(point) <= meeting;
         }
@@ -561,7 +588,7 @@ namespace kicad {
             std::optional<std::size_t> best;
             double bestDistance = 0.0;
             for (const std::size_t i : onLayer) {
-                const BRep2d placed = detail::placedShape(fill->polygons[i].shape, frame);
+                const BRep2d placed = detail::placedShape(detail::filledPart(fill->polygons[i]), frame);
                 if (placed.windingAt(point) != 0) {
                     return drc::FillPart{i};
                 }
@@ -1001,7 +1028,7 @@ namespace kicad {
         const bool comparesCopper = runs(Check::Clearance) || runs(Check::ShortingItems) || runs(Check::TracksCrossing);
         for (const auto& [check, severity] : inputs.rules.checks) {
             if (check != Check::Clearance && check != Check::ShortingItems && check != Check::TracksCrossing && !HoleChecks::covers(check) && !EdgeChecks::covers(check) &&
-                !PhysicalChecks::covers(check) && !ItemChecks::covers(check)) {
+                !PhysicalChecks::covers(check) && !ItemChecks::covers(check) && !ConnectivityChecks::covers(check)) {
                 report.skipped.insert({check, drc::Unavailability::NotImplemented});
             }
         }
@@ -1025,7 +1052,8 @@ namespace kicad {
         const EdgeChecks edges(inputs, stack);
         const PhysicalChecks physical(inputs, stack);
         const ItemChecks single(inputs, stack);
-        std::size_t total = holes.total() + edges.total() + physical.total() + single.total();
+        const ConnectivityChecks connectivity(inputs, stack);
+        std::size_t total = holes.total() + edges.total() + physical.total() + single.total() + connectivity.total();
         for (const auto& layer : layers) {
             total += layer.pairs.size();
         }
@@ -1041,7 +1069,7 @@ namespace kicad {
         for (std::size_t l = 0; l < layers.size(); ++l) {
             const auto& [layer, pairs] = layers[l];
             std::vector<std::size_t> items = holes.itemsOn(l);
-            for (const std::vector<std::size_t>& others : {edges.itemsOn(l), physical.itemsOn(l), single.itemsOn(l)}) {
+            for (const std::vector<std::size_t>& others : {edges.itemsOn(l), physical.itemsOn(l), single.itemsOn(l), connectivity.itemsOn(l)}) {
                 items.insert(items.end(), others.begin(), others.end());
             }
             items.reserve(items.size() + pairs.size() * 2);
@@ -1051,7 +1079,7 @@ namespace kicad {
             }
             std::ranges::sort(items);
             items.erase(std::ranges::unique(items).begin(), items.end());
-            if (items.empty()) {
+            if (items.empty() && !connectivity.worksOn(l)) {
                 continue;
             }
             if (stopped(inputs)) {
@@ -1061,11 +1089,13 @@ namespace kicad {
             const CopperCheck check(inputs, layer, copper);
             const auto compare = [&](std::size_t k, std::vector<drc::Violation>& found) { check.compare(pairs[k], found); };
             if (!inBatches(inputs, report, pairs.size(), compare, advanced) || !holes.compareOn(l, copper, report, advanced) ||
-                !edges.compareOn(l, copper, report, advanced) || !physical.compareOn(l, copper, report, advanced) || !single.compareOn(l, copper, report, advanced)) {
+                !edges.compareOn(l, copper, report, advanced) || !physical.compareOn(l, copper, report, advanced) || !single.compareOn(l, copper, report, advanced) ||
+                !connectivity.compareOn(l, copper, report, advanced)) {
                 return std::unexpected(stoppedError());
             }
         }
-        if (!holes.checkRest(report, advanced) || !edges.checkRest(report, advanced) || !physical.checkRest(report, advanced) || !single.checkRest(report, advanced)) {
+        if (!holes.checkRest(report, advanced) || !edges.checkRest(report, advanced) || !physical.checkRest(report, advanced) || !single.checkRest(report, advanced) ||
+            !connectivity.checkRest(report, advanced)) {
             return std::unexpected(stoppedError());
         }
         return report;

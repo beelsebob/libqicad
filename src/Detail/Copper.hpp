@@ -36,6 +36,11 @@ namespace kicad::detail {
     /// closed.
     [[nodiscard]] geo::BRep2d zoneOutline(const board::ZoneItem& zone);
 
+    /// One of a zone's stored `filled_polygon`s as copper, in the zone's frame, as its copper
+    /// on its layer is drawn: each loop closed, and the bridges a file joins holes in by, and
+    /// other jogs, taken out.
+    [[nodiscard]] geo::BRep2d filledPart(const board::FilledPolygon& polygon);
+
     /// The holes drilled through `item` on the copper layer `layer` of the
     /// copper layers `stack`, as Board::holeShape() finds them, one for each
     /// part: the item's own (no child), or a footprint child's.
@@ -120,6 +125,24 @@ namespace kicad::detail {
     /// Where `graphic` is stored to be, in the frame of what holds it: the centre of an arc,
     /// circle or ellipse, and the start of anything else.
     [[nodiscard]] Point2d graphicPosition(const board::ShapeItem& graphic);
+
+    /// `graphic`'s centre line or outline, before any stroke, in the frame of what holds it:
+    /// a rectangle's from its stored start, a circle's from its end, a polygon's with its
+    /// closing edge.
+    [[nodiscard]] geo::BRep2d graphicPath(const board::ShapeItem& graphic);
+
+    /// `graphic`'s connectivity anchors on the board, `holder` the frame of what holds it, in the
+    /// specification's order.  Filled solid, its centre (a polygon's or rectangle's, the middle
+    /// of its box); else a circle's points above, right of, below and left of its centre along
+    /// the board's axes, an ellipse's major extremes then its minor ones, an arc's start, end
+    /// and middle, a polygon's vertices and a rectangle's corners from its stored start.  A line
+    /// or curve has its ends either way.
+    [[nodiscard]] std::vector<Point2d> graphicAnchors(const board::ShapeItem& graphic, const Matrix3x3d& holder);
+
+    /// The centre of each of `pad`'s declared lands, in `footprint`'s frame on the board: one for
+    /// each copper layer of `stack` it lists, its padstack record's offset taken in, whether or
+    /// not the land is taken off or a drill covers it.  Not deduplicated.
+    [[nodiscard]] std::vector<Point2d> padLandCentres(const board::PadItem& pad, const board::FootprintInstanceItem& footprint, const std::vector<std::string>& stack);
 
     /// Whether `graphic` is an area to copper keeping clear of it, and not just its boundary
     /// or curve: a rectangle or polygon filled solid, or a circle or ellipse filled solid or

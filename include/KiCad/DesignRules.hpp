@@ -12,8 +12,9 @@
 // `copper_edge_clearance`, `copper_outside_board`, `invalid_outline`, `text_on_edge_cuts`
 // and `physical_clearance`; and items one at a time, which are `track_width`,
 // `track_segment_length`, `track_angle`, `text_height`, `text_thickness`,
-// `items_not_allowed`, `assertion_failure`, `via_dangling` and `connection_width`.  The
-// others are listed in Report::skipped.
+// `items_not_allowed`, `assertion_failure`, `via_dangling` and `connection_width`; and how
+// copper connects, which are `unconnected_items`, `track_dangling`, `isolated_copper` and
+// `starved_thermal`.  The others are listed in Report::skipped.
 #pragma once
 
 #include <compare>
@@ -266,9 +267,9 @@ namespace kicad {
             std::vector<Uuid> items;
             /// The API's name for the layer (`BL_F_Cu`, not `F.Cu`), for the few
             /// types that persist one (copper_sliver, generic_warning, generic_error,
-            /// unconnected_items, starved_thermal and a drawing sheet's
-            /// unresolved_variable).  So one marker can stand for the same two items
-            /// on several layers.  Not matched for unconnected_items.
+            /// starved_thermal and a drawing sheet's unresolved_variable); never
+            /// unconnected_items's.  Not matched for unconnected_items, so an
+            /// exclusion that has one still matches.
             std::optional<std::string> layer;
 
             friend auto operator<=>(const Marker&, const Marker&) = default;
@@ -341,8 +342,8 @@ namespace kicad {
         };
 
         /// One part of a zone's fill, as the report measured it (see
-        /// Report::measured): an index into its `filled_polygon`s (an island, a
-        /// sliver, a starved thermal's land).
+        /// Report::measured): an index into its `filled_polygon`s (the part a
+        /// clearance or short was measured on).
         struct FillPart {
             std::size_t filledPolygon = 0;
 
@@ -671,9 +672,9 @@ namespace kicad {
         [[nodiscard]] std::vector<std::string> netLeaves(std::span<const std::string> nets);
 
         /// An item as a person knows it, without its net: `track`, `pad 1 of U7`,
-        /// `via hole`, `hole of pad 1 of U7`.  Text, a text box, a field or a table's cell
-        /// says what it shows (`item.text`), up to the end of its first line and twenty
-        /// characters: `text "I^{2}C SDA"`, `field Value "10k" of U7`, or
+        /// `via hole`, `hole of pad 1 of U7`, `end of track`.  Text, a text box, a field or a
+        /// table's cell says what it shows (`item.text`), up to the end of its first line and
+        /// twenty characters: `text "I^{2}C SDA"`, `field Value "10k" of U7`, or
         /// `text "Blah blah blah blah..."` where that leaves some out.
         [[nodiscard]] std::string itemName(const ViolationItem& item, const Board& board);
 
@@ -704,7 +705,8 @@ namespace kicad {
         ///      "totals": {"errors": N, "warnings": N, "ignored": N, "excluded": N},
         ///      "violations": [{"check": IDENTIFIER, "severity": "error" | "warning" | "ignore",
         ///                      "description": TEXT (for people; not stable),
-        ///                      "items": [{"item": N, "child": N?, "cell": N?, "name": TEXT, "net": NET?, "text": TEXT?, "uuid": UUID?, "fill_part": N?, "hole": true?}],
+        ///                      "items": [{"item": N, "child": N?, "cell": N?, "name": TEXT, "net": NET?, "text": TEXT?, "uuid": UUID?, "fill_part": N?,
+        ///                                 "track_end": "start" | "end"?, "hole": true?}],
         ///                      "locations": [{"item": N?, "x": MM, "y": MM, "layer": NAME?,
         ///                                     "region": {"area": MM2, "min": [X, Y], "max": [X, Y]}?}],
         ///                      "measurement": {"measured": V, "required": V, "maximum": BOOL, "unit": UNIT,

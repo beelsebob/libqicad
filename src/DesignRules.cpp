@@ -279,7 +279,7 @@ namespace kicad {
         /// Whether markers of `type` persist a layer.
         bool persistsLayer(MarkerType type) {
             return type == MarkerType::CopperSliver || type == MarkerType::GenericWarning || type == MarkerType::GenericError ||
-                   type == MarkerType::UnconnectedItems || type == MarkerType::StarvedThermal || type == MarkerType::UnresolvedVariable;
+                   type == MarkerType::StarvedThermal || type == MarkerType::UnresolvedVariable;
         }
 
         /// The `BoardLayer` name of each canonical board layer, by that layer's name:
@@ -473,8 +473,12 @@ namespace kicad {
             return out;
         }
 
-        /// What to call `item`, known as `name`: its hole, if that is what it concerns.
+        /// What to call `item`, known as `name`: its hole, or one end of it, if that is what it
+        /// concerns.
         std::string partShown(const drc::ViolationItem& item, const std::string& name) {
+            if (const auto* end = std::get_if<drc::TrackEnd>(&item.part)) {
+                return (end->end ? "end of " : "start of ") + name;
+            }
             if (!std::holds_alternative<drc::Hole>(item.part)) {
                 return name;
             }
@@ -551,6 +555,14 @@ namespace kicad {
                     return one ? "Dangling via" : "Dangling vias";
                 case Check::ConnectionWidth:
                     return one ? "Connection too narrow" : "Connections too narrow";
+                case Check::UnconnectedItems:
+                    return one ? "Missing connection" : "Missing connections";
+                case Check::TrackDangling:
+                    return one ? "Dangling track" : "Dangling tracks";
+                case Check::IsolatedCopper:
+                    return "Isolated copper";
+                case Check::StarvedThermal:
+                    return one ? "Starved thermal relief" : "Starved thermal reliefs";
                 default:
                     return std::nullopt;
             }
@@ -625,6 +637,9 @@ namespace kicad {
                 }
                 if (const auto* part = std::get_if<drc::FillPart>(&item.part)) {
                     entry["fill_part"] = part->filledPolygon;
+                }
+                if (const auto* end = std::get_if<drc::TrackEnd>(&item.part)) {
+                    entry["track_end"] = end->end ? "end" : "start";
                 }
                 items.push_back(std::move(entry));
             }

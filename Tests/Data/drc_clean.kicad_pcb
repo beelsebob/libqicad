@@ -4,5 +4,6 @@
   (gr_rect (start -5 -5) (end 15 10) (stroke (width 0.05) (type solid)) (fill no) (layer "Edge.Cuts") (uuid "00000000-0000-4000-8000-000000000004"))
   (segment (start 0 0) (end 10 0) (width 0.2) (layer "F.Cu") (net "GND") (uuid "00000000-0000-4000-8000-000000000001"))
   (segment (start 0 5) (end 10 5) (width 0.2) (layer "F.Cu") (net "VCC") (uuid "00000000-0000-4000-8000-000000000002"))
+  (via (at 5 0) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net "GND") (uuid "00000000-0000-4000-8000-000000000005"))
   (zone (net "GND") (layer "B.Cu") (uuid "00000000-0000-4000-8000-000000000003") (polygon (pts (xy 0 0) (xy 10 0) (xy 10 5) (xy 0 5))))
 )

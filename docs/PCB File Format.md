@@ -1221,12 +1221,12 @@ The fill pipeline first derives the zone boundary, applies ordinary corner
 smoothing and overlap/clearance knockouts, then enforces `min_thickness`.
 Island analysis is last. An island is one resulting filled-outline component
 on one layer that has no conductive connection to its zone net in the board
-connectivity graph. Contact with a same-net pad, via, track, routed arc, or
-another same-net zone fill makes a component connected. A resolved thermal
-spoke is copper in that graph and therefore also makes its component
-connected. Its threshold area is the area of that final component,
-after smoothing, clearances, minimum-width processing, and clipping—not the
-area of the stored `polygon` outline. A layer whose entire pour is initially
+connectivity graph. Contact with a same-net pad, via, track, routed arc,
+eligible copper graphic, or another same-net zone fill makes a component
+connected. A resolved thermal spoke is copper in that graph and therefore also
+makes its component connected. Its threshold area is the area of that final
+component, after smoothing, clearances, minimum-width processing, and
+clipping—not the area of the stored `polygon` outline. A layer whose entire pour is initially
 isolated is retained as an intentionally unconnected pour; the island-removal
 setting does not erase that whole layer merely because it has no net
 attachment. It is detected as fully isolated during fill analysis, but KiCad

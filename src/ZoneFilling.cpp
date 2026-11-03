@@ -26,6 +26,7 @@
 #include "Detail/FootprintVariables.hpp"
 #include "Detail/Pads.hpp"
 #include "Detail/ThreadPool.hpp"
+#include "Detail/ZoneSettings.hpp"
 #include "KiCad/Board.hpp"
 #include "KiCad/Board/BarcodeItem.hpp"
 #include "KiCad/Board/FootprintInstanceItem.hpp"
@@ -101,6 +102,10 @@ namespace kicad {
     namespace {
 
         using geo::BRep2d;
+        using detail::Connection;
+        using detail::connectionOf;
+        using detail::settingsOf;
+        using detail::ZoneSettings;
 
         /// A copper zone, by its place in the board's items, with what ranks it.
         struct ZoneSlot {
@@ -440,6 +445,9 @@ namespace kicad {
             bool drilled = false;
             /// A pad, via, track or routed arc: it connects a fill it touches.
             bool connects = false;
+            /// A graphic shape: of the fill's net, it connects it for island analysis alone, being
+            /// cleared and joined otherwise as other copper is.
+            bool graphic = false;
             bool zone = false;
             bool barcode = false;
             std::optional<NetName> net;
@@ -453,11 +461,13 @@ namespace kicad {
                     using T = std::decay_t<decltype(v)>;
                     PartKind out;
                     if constexpr (std::is_same_v<T, board::PadItem>) {
-                        out = {&v, true, true, false, false, v.net};
+                        out = {&v, true, true, false, false, false, v.net};
                     } else if constexpr (std::is_same_v<T, board::ViaItem>) {
-                        out = {nullptr, true, true, false, false, v.net};
+                        out = {nullptr, true, true, false, false, false, v.net};
                     } else if constexpr (std::is_same_v<T, board::SegmentItem> || std::is_same_v<T, board::TrackArcItem>) {
                         out.connects = true;
+                    } else if constexpr (std::is_same_v<T, board::ShapeItem>) {
+                        out.graphic = true;
                     } else if constexpr (std::is_same_v<T, board::ZoneItem>) {
                         out.zone = true;
                     } else if constexpr (std::is_same_v<T, board::BarcodeItem>) {
@@ -572,110 +582,6 @@ namespace kicad {
         /// clipped to `fill`.
         BRep2d webFiltered(const BRep2d& fill, double minThickness) {
             return webRegrown(webCore(fill, minThickness), fill, minThickness);
-        }
-
-        /// How a pad meets a zone of its net.
-        enum class Connection {
-            None,
-            Thermal,
-            Solid,
-        };
-
-        /// A `zone_connect` code: 0 none, 1 thermal reliefs, 2 solid, 3
-        /// thermal reliefs for through-hole pads only; others (-1, inherited)
-        /// none.
-        std::optional<Connection> connectionOf(std::optional<std::int64_t> code, const board::PadItem& pad) {
-            switch (code.value_or(-1)) {
-                case 0:
-                    return Connection::None;
-                case 1:
-                    return Connection::Thermal;
-                case 2:
-                    return Connection::Solid;
-                case 3:
-                    return pad.type == board::PadType::ThroughHole ? Connection::Thermal : Connection::Solid;
-                default:
-                    return std::nullopt;
-            }
-        }
-
-        /// The zone's settings, each its own, else the project's zone
-        /// default, else the library's.
-        struct ZoneSettings {
-            /// The zone's own connection to its net's pads, as a
-            /// `zone_connect` code.
-            std::int64_t connection = 1;
-            /// Its `connect_pads` clearance.
-            double clearance = 0.5;
-            double thermalGap = 0.5;
-            double spokeWidth = 0.5;
-            double minThickness = 0.25;
-            board::IslandRemoval islands = board::IslandRemoval::Always;
-            double islandAreaMin = 10.0;
-            std::optional<board::ZoneSmoothing> smoothing;
-            double radius = 0.0;
-            board::ZoneFillMode mode = board::ZoneFillMode::Polygon;
-            /// A hatched fill's grid (see hatched()).
-            double hatchThickness = 1.0;
-            double hatchGap = 1.5;
-            geo::Angled hatchOrientation;
-            std::int64_t hatchSmoothingLevel = 0;
-            double hatchSmoothingValue = 0.1;
-            double hatchMinHoleArea = 0.15;
-            /// A thieving fill's pattern (see thieved()).
-            std::optional<board::ZoneThieving> thieving;
-        };
-
-        ZoneSettings settingsOf(const board::ZoneItem& zone, const Environment& environment) {
-            const project::ZoneDefaults* defaults = nullptr;
-            if (const Project* project = environment.project; project && project->boardSettings() && project->boardSettings()->designSettings) {
-                const auto& design = project->boardSettings()->designSettings->defaults;
-                if (design && design->zones) {
-                    defaults = &*design->zones;
-                }
-            }
-            ZoneSettings out;
-            // The zone's own, else the project's, else the built-in default.
-            const auto fallback = [&](std::optional<double> own, std::optional<double> project::ZoneDefaults::* member, double builtIn) {
-                return own ? *own : defaults && defaults->*member ? *(defaults->*member) : builtIn;
-            };
-            if (zone.connectPads) {
-                static constexpr std::int64_t codes[] = {1, 2, 0, 3};  // by PadConnection
-                out.connection = codes[static_cast<std::size_t>(zone.connectPads->mode)];
-            } else if (defaults && defaults->padConnection) {
-                out.connection = *defaults->padConnection;
-            }
-            const board::ZoneFill fill = zone.fill.value_or(board::ZoneFill{});
-            out.clearance = fallback(zone.connectPads ? zone.connectPads->clearance : std::nullopt, &project::ZoneDefaults::minClearance, out.clearance);
-            out.thermalGap = fallback(fill.thermalGap, &project::ZoneDefaults::thermalReliefGap, out.thermalGap);
-            out.spokeWidth = fallback(fill.thermalBridgeWidth, &project::ZoneDefaults::thermalReliefSpokeWidth, out.spokeWidth);
-            out.minThickness = fallback(zone.minThickness, &project::ZoneDefaults::minThickness, out.minThickness);
-            out.islandAreaMin = fallback(fill.islandAreaMin, &project::ZoneDefaults::minIslandArea, out.islandAreaMin);
-            if (fill.islandRemoval) {
-                out.islands = *fill.islandRemoval;
-            } else if (defaults && defaults->removeIslands && *defaults->removeIslands >= 0 && *defaults->removeIslands <= 2) {
-                out.islands = static_cast<board::IslandRemoval>(*defaults->removeIslands);
-            }
-            out.smoothing = fill.smoothing;
-            out.radius = fill.radius.value_or(0.0);
-            out.mode = fill.mode;
-            out.hatchThickness = fallback(fill.hatchThickness, &project::ZoneDefaults::hatchThickness, out.hatchThickness);
-            out.hatchGap = fallback(fill.hatchGap, &project::ZoneDefaults::hatchGap, out.hatchGap);
-            out.hatchSmoothingValue = fallback(fill.hatchSmoothingValue, &project::ZoneDefaults::hatchSmoothingValue, out.hatchSmoothingValue);
-            if (fill.hatchOrientation) {
-                out.hatchOrientation = *fill.hatchOrientation;
-            } else if (defaults && defaults->hatchOrientation) {
-                out.hatchOrientation = *defaults->hatchOrientation;
-            }
-            if (fill.hatchSmoothingLevel) {
-                out.hatchSmoothingLevel = *fill.hatchSmoothingLevel;
-            } else if (defaults && defaults->hatchSmoothingLevel) {
-                out.hatchSmoothingLevel = *defaults->hatchSmoothingLevel;
-            }
-            out.hatchMinHoleArea = fill.hatchMinHoleArea.value_or(out.hatchMinHoleArea);
-            // A missing pattern is the new zone's.
-            out.thieving = fill.thieving.value_or(board::ZoneThieving{.size = 0.5, .gap = 1.0, .width = std::max(out.minThickness, 0.3)});
-            return out;
         }
 
         /// `fill`, the width-filtered fill grown back from `core` (see
@@ -1550,24 +1456,7 @@ namespace kicad {
             [[nodiscard]] Connection connection(const board::PadItem& pad, const board::FootprintInstanceItem& footprint, const board::ZoneItem& zone,
                                                 const ZoneSettings& settings, const board::ItemReference& self, const board::ItemReference& at,
                                                 const std::string& layer) const {
-                if (zone.attributes && zone.attributes->teardrop) {
-                    return Connection::Solid;
-                }
-                if (const auto* own = padstackLayer(pad, layer)) {
-                    if (const auto found = connectionOf(own->zoneConnect, pad)) {
-                        return *found;
-                    }
-                }
-                if (const auto found = connectionOf(pad.zoneConnect, pad)) {
-                    return *found;
-                }
-                if (const auto rule = _clearances.ruleConnection(at, self, layer)) {
-                    return ruled(*rule);
-                }
-                if (const auto found = connectionOf(footprint.footprint.zoneConnect, pad)) {
-                    return *found;
-                }
-                return connectionOf(settings.connection, pad).value_or(Connection::Thermal);
+                return detail::padConnection(_clearances, _stack, pad, footprint, zone, settings, self, at, layer);
             }
 
             /// How a via meets a zone of its net.  In a solid fill, solidly
@@ -1649,16 +1538,7 @@ namespace kicad {
 
             /// The padstack layer of `pad` for `layer`, if it has one.
             [[nodiscard]] const board::PadstackLayer* padstackLayer(const board::PadItem& pad, const std::string& layer) const {
-                if (!pad.padstack) {
-                    return nullptr;
-                }
-                const bool outer = layer == _stack.front() || layer == _stack.back();
-                for (const auto& entry : pad.padstack->layers) {
-                    if (entry.name == layer || (entry.name == "Inner" && !outer)) {
-                        return &entry;
-                    }
-                }
-                return nullptr;
+                return detail::padstackLayer(pad, _stack, layer);
             }
 
             /// The thermal relief of `pad`, whose land on the board is `land`.
@@ -1678,13 +1558,7 @@ namespace kicad {
                 }
                 out.frame = geo::RigidTransform(geo::transformPoint(placement.matrix(), pad.position().position), placement.angle + pad.position().angle).matrix();
                 out.land = upright(detail::placedShape(land, out.frame.inverse().value_or(Matrix3x3d::identity())));
-                if (own && own->thermalGap) {
-                    out.gap = *own->thermalGap;
-                } else if (pad.thermalGap) {
-                    out.gap = *pad.thermalGap;
-                } else {
-                    out.gap = rule(customRules::ConstraintType::ThermalReliefGap, self, at, layer).value_or(settings.thermalGap);
-                }
+                out.gap = detail::padThermalGap(_clearances, _stack, pad, settings, self, at, layer);
                 if (own && own->thermalBridgeWidth) {
                     out.width = std::max(*own->thermalBridgeWidth, settings.minThickness);
                 } else if (pad.thermalBridgeWidth) {
@@ -2189,7 +2063,7 @@ namespace kicad {
                         }
                     }
                 }
-                // The net's copper each part meets.
+                // The net's copper each part meets, its graphics included.
                 std::vector<bool> reaches(n, false);
                 for (const std::size_t index : any ? _index.overlappingItems(reach) : std::vector<std::size_t>{}) {
                     if (!any) {
@@ -2203,7 +2077,7 @@ namespace kicad {
                     }
                     for (const auto& part : **parts) {
                         const PartKind kind = part.child && footprint ? kindOf(footprint->footprint.items[*part.child]) : kindOf(item);
-                        if (!kind.connects || !part.net || part.net->name.empty()) {
+                        if (!(kind.connects || kind.graphic) || !part.net || part.net->name.empty()) {
                             continue;
                         }
                         for (std::size_t i = 0; i < n; ++i) {
@@ -2527,6 +2401,144 @@ namespace kicad {
         }
 
     }  // namespace
+
+    namespace detail {
+
+        /// A `zone_connect` code: 0 none, 1 thermal reliefs, 2 solid, 3
+        /// thermal reliefs for through-hole pads only; others (-1, inherited)
+        /// none.
+        std::optional<Connection> connectionOf(std::optional<std::int64_t> code, const board::PadItem& pad) {
+            switch (code.value_or(-1)) {
+                case 0:
+                    return Connection::None;
+                case 1:
+                    return Connection::Thermal;
+                case 2:
+                    return Connection::Solid;
+                case 3:
+                    return pad.type == board::PadType::ThroughHole ? Connection::Thermal : Connection::Solid;
+                default:
+                    return std::nullopt;
+            }
+        }
+
+        ZoneSettings settingsOf(const board::ZoneItem& zone, const Environment& environment) {
+            const project::ZoneDefaults* defaults = nullptr;
+            if (const Project* project = environment.project; project && project->boardSettings() && project->boardSettings()->designSettings) {
+                const auto& design = project->boardSettings()->designSettings->defaults;
+                if (design && design->zones) {
+                    defaults = &*design->zones;
+                }
+            }
+            ZoneSettings out;
+            // The zone's own, else the project's, else the built-in default.
+            const auto fallback = [&](std::optional<double> own, std::optional<double> project::ZoneDefaults::* member, double builtIn) {
+                return own ? *own : defaults && defaults->*member ? *(defaults->*member) : builtIn;
+            };
+            if (zone.connectPads) {
+                static constexpr std::int64_t codes[] = {1, 2, 0, 3};  // by PadConnection
+                out.connection = codes[static_cast<std::size_t>(zone.connectPads->mode)];
+            } else if (defaults && defaults->padConnection) {
+                out.connection = *defaults->padConnection;
+            }
+            const board::ZoneFill fill = zone.fill.value_or(board::ZoneFill{});
+            out.clearance = fallback(zone.connectPads ? zone.connectPads->clearance : std::nullopt, &project::ZoneDefaults::minClearance, out.clearance);
+            out.thermalGap = fallback(fill.thermalGap, &project::ZoneDefaults::thermalReliefGap, out.thermalGap);
+            out.spokeWidth = fallback(fill.thermalBridgeWidth, &project::ZoneDefaults::thermalReliefSpokeWidth, out.spokeWidth);
+            out.minThickness = fallback(zone.minThickness, &project::ZoneDefaults::minThickness, out.minThickness);
+            out.islandAreaMin = fallback(fill.islandAreaMin, &project::ZoneDefaults::minIslandArea, out.islandAreaMin);
+            if (fill.islandRemoval) {
+                out.islands = *fill.islandRemoval;
+            } else if (defaults && defaults->removeIslands && *defaults->removeIslands >= 0 && *defaults->removeIslands <= 2) {
+                out.islands = static_cast<board::IslandRemoval>(*defaults->removeIslands);
+            }
+            out.smoothing = fill.smoothing;
+            out.radius = fill.radius.value_or(0.0);
+            out.mode = fill.mode;
+            out.hatchThickness = fallback(fill.hatchThickness, &project::ZoneDefaults::hatchThickness, out.hatchThickness);
+            out.hatchGap = fallback(fill.hatchGap, &project::ZoneDefaults::hatchGap, out.hatchGap);
+            out.hatchSmoothingValue = fallback(fill.hatchSmoothingValue, &project::ZoneDefaults::hatchSmoothingValue, out.hatchSmoothingValue);
+            if (fill.hatchOrientation) {
+                out.hatchOrientation = *fill.hatchOrientation;
+            } else if (defaults && defaults->hatchOrientation) {
+                out.hatchOrientation = *defaults->hatchOrientation;
+            }
+            if (fill.hatchSmoothingLevel) {
+                out.hatchSmoothingLevel = *fill.hatchSmoothingLevel;
+            } else if (defaults && defaults->hatchSmoothingLevel) {
+                out.hatchSmoothingLevel = *defaults->hatchSmoothingLevel;
+            }
+            out.hatchMinHoleArea = fill.hatchMinHoleArea.value_or(out.hatchMinHoleArea);
+            // A missing pattern is the new zone's.
+            out.thieving = fill.thieving.value_or(board::ZoneThieving{.size = 0.5, .gap = 1.0, .width = std::max(out.minThickness, 0.3)});
+            return out;
+        }
+
+        const board::PadstackLayer* padstackLayer(const board::PadItem& pad, const std::vector<std::string>& stack, const std::string& layer) {
+            if (!pad.padstack || stack.empty()) {
+                return nullptr;
+            }
+            const bool outer = layer == stack.front() || layer == stack.back();
+            for (const auto& entry : pad.padstack->layers) {
+                if (entry.name == layer || (entry.name == "Inner" && !outer)) {
+                    return &entry;
+                }
+            }
+            return nullptr;
+        }
+
+        Connection padConnection(const ClearanceResolver& clearances, const std::vector<std::string>& stack, const board::PadItem& pad,
+                                 const board::FootprintInstanceItem& footprint, const board::ZoneItem& zone, const ZoneSettings& settings,
+                                 const board::ItemReference& self, const board::ItemReference& at, const std::string& layer) {
+            if (zone.attributes && zone.attributes->teardrop) {
+                return Connection::Solid;
+            }
+            if (const auto* own = padstackLayer(pad, stack, layer)) {
+                if (const auto found = connectionOf(own->zoneConnect, pad)) {
+                    return *found;
+                }
+            }
+            if (const auto found = connectionOf(pad.zoneConnect, pad)) {
+                return *found;
+            }
+            if (const auto rule = clearances.ruleConnection(at, self, layer)) {
+                switch (*rule) {
+                    case customRules::ZoneConnection::Solid:
+                        return Connection::Solid;
+                    case customRules::ZoneConnection::None:
+                        return Connection::None;
+                    default:
+                        return Connection::Thermal;
+                }
+            }
+            if (const auto found = connectionOf(footprint.footprint.zoneConnect, pad)) {
+                return *found;
+            }
+            return connectionOf(settings.connection, pad).value_or(Connection::Thermal);
+        }
+
+        double padThermalGap(const ClearanceResolver& clearances, const std::vector<std::string>& stack, const board::PadItem& pad, const ZoneSettings& settings,
+                             const board::ItemReference& self, const board::ItemReference& at, const std::string& layer) {
+            if (const auto* own = padstackLayer(pad, stack, layer); own && own->thermalGap) {
+                return *own->thermalGap;
+            }
+            if (pad.thermalGap) {
+                return *pad.thermalGap;
+            }
+            return clearances.ruleValue(customRules::ConstraintType::ThermalReliefGap, self, at, layer).value_or(settings.thermalGap);
+        }
+
+        std::size_t thermalVectors(const board::PadItem& pad, const std::vector<std::string>& stack, const std::string& layer) {
+            const auto* own = padstackLayer(pad, stack, layer);
+            if ((own && own->shape ? *own->shape : pad.shape) != board::PadShape::Custom) {
+                return 0;
+            }
+            const PadOutline outline = own ? layerOutline(*own, padOutline(pad)) : padOutline(pad);
+            return static_cast<std::size_t>(
+                std::ranges::count_if(*outline.primitives, [](const board::PadPrimitive& primitive) { return kicad::holdsAlternative<board::PadThermalVector>(primitive); }));
+        }
+
+    }  // namespace detail
 
     void Board::refillZones(ZoneIterator zones, const Environment& environment, const CustomRules* rules, board::ZoneFillCompletion completion,
                             bool refillLowerPriority) const {

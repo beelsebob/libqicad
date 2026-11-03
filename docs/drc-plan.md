@@ -322,6 +322,56 @@ pads, filled zones, net ties). Report unconnected items within a net,
 copper connected to the wrong net, dangling tracks, isolated copper, and
 `min_resolved_spokes` / starved thermals.
 
+As it came out, in `src/BoardConnectivityRules.cpp`, its conventions listed under "checking design rules"
+in `Board.hpp`:
+
+- Copper connected to the wrong net is step 4's `shorting_items`; this step has `unconnected_items`,
+  `track_dangling`, `isolated_copper` and `starved_thermal`.
+- `drc-connectivity-request.md` asked what the specification left open, five times, and `Design Rule
+  Checking.md` and `PCB File Format.md` now answer all of it. Copper of one net connects where it
+  touches at all, an edge or a point being enough, and that holds for `via_dangling` too.
+- `ConnectivityChecks` is the sixth family. The graph's nodes are tracks, routed arcs, vias, pads, copper
+  graphics of a net and each stored `filled_polygon` of a zone; a union-find joins them as the layers find
+  what touches. A land is whole across its hole, as `PCB File Format.md` says ordinary connectivity takes
+  it. Jumper groups join their pads, whatever their nets. A netless zone connects nothing, and a thieving
+  zone is no conductor. Graphics join as tracks do, for `via_dangling` and filling's own island analysis
+  too, which `PartKind::graphic` lets them do there without changing how they are cleared.
+- `unconnected_items` joins every connected component of a named net, a stub, pour or island included.
+  KiCad's graph is in no file, so it follows the specification's clean-room fallback: the tree of least
+  length between the components' anchors (pads' land centres, vias' positions, tracks' ends, graphics'
+  points as their shapes say, and fills' first vertices), exact in square nanometres, ties going by the
+  ends' keys `(UUID, x, y, ordinal)`. `detail::padLandCentres()` and `detail::graphicAnchors()`, in
+  `BoardCopper.cpp`, place them as the copper is drawn.
+  It is found Borůvka's way through a box tree of the anchors, the largest component not looking, which
+  under that strict order is the tree Kruskal's would take. The nets are shared among the threads, and
+  nothing is drawn for them.
+- `track_dangling` gives a track one violation, at its first free end; `isolated_copper` follows filling's
+  island analysis layer by layer, but reports a pour none of whose parts reach anything too, at the first
+  point of each part's stored outline; a fresh fill's kept islands are among what it reports, which
+  `TestDesignRuleConnectivity.cpp` holds it to.
+- `starved_thermal` decides which pads have thermals as filling does: `padConnection()`, `padThermalGap()`
+  and `thermalVectors()` are in `Detail/ZoneSettings.hpp`, with `ZoneSettings`, for both. Spokes are counted
+  exactly, as the stretches of the fill crossing the middle of the gap, the land grown by half of it with
+  its curves, so a stored fill needs nothing known of how it was made; spokes to a part joined to nothing
+  else count only alone. Each track or graphic of the net run by hand from the pad into the fill is one
+  more. A pad the fill does not cross the gap to is not judged. A custom pad's template asks for as many
+  spokes as it has vectors. A test refills a board whose clearances prune three of four spokes and finds
+  one.
+- A stored fill read from a file is open loops, with its holes bridged in: `detail::filledPart()` closes
+  and cleans a `filled_polygon` as drawing copper does, and `partAt()` now uses it too, as it tested which
+  part held a point against the open loops.
+- A layer can have work with no item's copper needed, as parts of fills come from the fills:
+  `ConnectivityChecks::worksOn()` keeps `checkBoard()` from passing it over. A part that is its zone's only
+  one on a layer is taken from the copper drawn for every check, rather than made again.
+- `ClearanceResolver::ruleBounds()` answers for `min_resolved_spokes`, a count, as its `min`.
+- The fixtures' lone tracks are dangling, once each, and apart from the rest of their nets, and their pours
+  with nothing of their net isolated, which the tool's tests count; `drc_clean.kicad_pcb` has a via joining its track to its pour, and
+  `drc_connectivity.kicad_pcb` is new, its fill stored as KiCad writes one, bridged holes and all. The
+  plumbing tests in `TestDesignRules.cpp` set connectivity's findings aside. `TestDesignRulesPerformance.cpp`'s
+  grid has every item of its own nets apart and its planes reaching nothing, at about the time of the
+  copper checks without connectivity (0.35 s against 0.32 s for 9,600 items), and its single-items board
+  1,600 thermal pads, none starved.
+
 ## 9. Footprints, courtyards and silkscreen
 
 `courtyard_clearance` and courtyard overlap, missing/malformed courtyards,

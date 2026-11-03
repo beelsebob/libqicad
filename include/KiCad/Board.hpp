@@ -1027,6 +1027,56 @@ namespace kicad {
         //    features are taken as the boundary reaches them, from the least by x and then y, and
         //    the loops by those, as where a loop happens to start is nothing to do with the board.
         //    Of what is around a span's middle, rules take the first two by UUID.
+        //
+        // The specification's "Native connectivity, dangling copper, islands, and thermal spokes"
+        // says what connects and what `unconnected_items`, `track_dangling`, `isolated_copper` and
+        // `starved_thermal` report.  Where it allows a choice, this library's is marked (ours).
+        //
+        //  * What connects, layer by layer, are tracks, routed arcs, vias, pads, copper graphics and the
+        //    parts of stored fills (each `filled_polygon`, closed and its bridges taken out), of one
+        //    net, or netless with netless but for fills, as a netless zone connects nothing.  Copper
+        //    connects where it touches, an edge or a point being enough; a land is whole across its
+        //    hole, as ordinary copper connectivity takes it.  A land taken off a layer connects nothing
+        //    there.  A via or pad is one item through all its layers.  The pads of one of a footprint's
+        //    jumper groups, or of one number where duplicates are jumpers, are joined in it, whatever
+        //    their nets.  A thieving zone's fill is no conductor.  Graphics take part in every check
+        //    here, in `via_dangling` and in filling's own island analysis, a netless one joining other
+        //    netless copper but never a netless zone.
+        //  * Anchors decide only what takes part, an item with none taking none, and where
+        //    `unconnected_items` links run; they do not limit what joins.
+        //  * `unconnected_items` joins each named net's connected components that have anchors, by the
+        //    specification's clean-room fallback, which is not KiCad's graph: the tree of least length
+        //    between their anchors, squared nanometre lengths compared exactly.  A track's or routed
+        //    arc's anchors are its start then end; a via's its position; a pad's its declared lands'
+        //    distinct centres, one for each copper layer it lists (its padstack record's offset taken
+        //    in, though the land is taken off or a drill covers it), by x and then y, and none for a
+        //    pad on no copper layer; a part of a fill's the first vertex of its outline in the fill
+        //    measured; a graphic's as detail::graphicAnchors() says, only a solid fill making it
+        //    filled.  Equally long links go by their ends' keys, (UUID, x, y,
+        //    ordinal), the lower first, and the lower is the source.  Each link is a violation of the
+        //    source's item then the target's, a location at each anchor, the marker at the source's,
+        //    all on no layer.
+        //  * `track_dangling`: a track or routed arc whose end's disc of its width touches nothing that
+        //    connects to it, one violation for the track at its first free end, start before end,
+        //    marked there as drc::TrackEnd, the location on its layer.
+        //  * `isolated_copper`: on each layer, a part of a fill that reaches no track, routed arc, via,
+        //    pad or graphic of its net there, alone or through the fills of its net it meets, a pour
+        //    none of whose parts reach anything included; but a teardrop is part of what it joins, and
+        //    a thieving zone or rule area has none.  A netless zone's parts are all islands, nothing
+        //    connecting them.  A violation of the zone alone, at the first vertex of the part's
+        //    outline in the fill measured, on its layer.
+        //  * `starved_thermal`: a pad on a zone's net within the box of the zone's outline, on a layer
+        //    it has a stored fill on, connecting to it by thermal reliefs (as filling decides) with a
+        //    positive gap.  Its spokes are each stretch of a part of the fill crossing the land, whole,
+        //    grown by half the gap, curves and all; but those to a part joined to exactly one other
+        //    thing there count only where there are no others.  A pad with none is not judged, nor one
+        //    covered all round.  Each track or routed arc of its net touching the land, one end strictly
+        //    inside that grown land and the other in or on the zone's fill, is one spoke more, as is a
+        //    graphic two of whose anchors do so.  A custom pad's thermal template needs as many spokes as it
+        //    has vectors there, usable or not, else a `min_resolved_spokes` rule's count, else the
+        //    project's `rules.min_resolved_spokes`, else 2; a rule selected gives the severity.  Fewer
+        //    is a violation of the zone and the pad, at the pad (ours, never at an ignored spoke, which
+        //    the specification allows), on the layer.
 
         /// The rule set the files specify: every check at its `rule_severities`
         /// severity (else its default), `rules` as given, the fallbacks and exclusions
@@ -1147,8 +1197,8 @@ namespace kicad {
         //     than it on its longer side dropped, the rest grown back with
         //     round joins, and clipped to the fill as it was.
         //  6. Once every zone is filled: its separate parts connect to its
-        //     net where they meet its pads, vias, tracks or routed arcs, or a
-        //     connected part of a fill of its net, new or kept (sharing area,
+        //     net where they meet its pads, vias, tracks, routed arcs or copper
+        //     graphics, or a connected part of a fill of its net, new or kept (sharing area,
         //     an edge or a point; see geo::BRep::meets()).
         //     The rest are islands, removed or kept (and marked) by
         //     `island_removal_mode`; when none of the zone's parts on the

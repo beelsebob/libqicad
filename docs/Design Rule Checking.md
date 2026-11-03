@@ -704,8 +704,8 @@ uses the shorting path. A check reports the selected pair and layer, rather
 than aggregating all contacts between a pair of nets. A negative clearance
 does not impose an overlap-depth limit: it disables the positive-clearance
 test and permits any overlap. Contact for this purpose includes a
-boundary-only touch; it is not, however, electrical connectivity. The latter
-continues to require overlapping copper area.
+boundary-only touch. The same zero-clearance contact joins same-net copper in
+the connectivity graph; it must not be confused with a clearance allowance.
 
 There is no cross-provider rule that coalesces every collision between one
 item pair into a single result. In particular, fills are tested through their
@@ -737,20 +737,154 @@ Hole-to-hole compares physical drill shapes regardless of net or plating.
 Centres closer than the DRC epsilon report `holes_co_located` rather than a
 second near-hole report.
 
-Connectivity is per-layer overlapping copper area. Tracks, arcs, flashed vias,
-flashed pad lands, and final filled zones can connect. Boundary-only contact
-does not establish a connection. A thermal spoke counts only when its final
-copper reaches final zone fill. Removed pad/via lands do not connect on that
-layer. unconnected_items concerns declared pad-pin connectivity; track_dangling
-concerns an unconnected track/arc end; via_dangling is a via connected on zero
-or one layer. The connectivity graph is net-aware: only connections on the
-via's net count, with netless copper connecting a netless via. A free via with
-no net is expressly exempt; a free via with a defined net is dangling. It is
-evaluated for every via by the connectivity pass; an applicable `via_dangling`
-constraint controls its severity or can set it to ignore, rather than enabling
-the pass. The marker names the via at its position.
-isolated_copper is disconnected final fill. starved_thermal counts final
-landing spokes after clearance and width pruning against rules.min_resolved_spokes.
+### Native connectivity, dangling copper, islands, and thermal spokes
+
+Connectivity is per copper layer and net-aware. Tracks, routed arcs, flashed
+vias, flashed pad lands, and final zone-fill copper join when their effective
+copper makes zero-clearance geometric contact. An edge-only or point-only
+contact is sufficient. A thermal spoke joins only when its final copper reaches
+the final fill. A land removed from a pad or via on a layer does not connect on
+that layer. These rules apply to the native connectivity graph, not to the
+separate clearance requirement between distinct nets.
+
+`unconnected_items` reports unresolved edges of the declared-net connectivity
+(ratsnest) graph. Every connected component of a defined net which has one or
+more connectivity anchors participates: it need not contain a pad. Pads, vias,
+tracks, routed arcs, copper graphics, and filled-zone outlines contribute their
+normal anchors. A component with no pad can therefore bridge other components
+and can itself receive an unconnected edge. Netless components do not
+participate. The dangling-track, dangling-via, and isolated-copper checks still
+independently diagnose their narrower conditions.
+
+For a native graph edge, the result names the source anchor's parent first and
+the target anchor's parent second, uses the source-anchor position, and has no
+persisted layer. The graph selects a minimum-length tree after already-made
+connections are treated as zero-length links. Its detailed anchor choice,
+source/target direction, and equal-length tie breaking are internal behaviour,
+not a board-file contract.
+
+An item's normal anchors are its native connectivity anchors, not an assumed
+set of outline starts. A track or routed arc has start then end. A via has its
+position. A pad contributes one anchor for every distinct declared copper-land
+centre of its padstack layers; a pad with no declared copper land contributes
+none. Conditional unused-layer removal, a backdrill, or a drill covering the
+nominal land does not remove that ratsnest anchor. A filled-zone outline
+contributes its first outer-contour vertex to ratsnest construction; holes do
+not add ratsnest anchors.
+
+For this purpose a graphic is filled only by a solid fill; `hatch`,
+`reverse_hatch`, and `cross_hatch` remain outline graphics. A solid-filled
+closed graphic contributes its centre: the stored centre for a circle, arc,
+ellipse, or elliptical arc, and the bounding-box centre for a rectangle or
+polygon. A line or Bezier always uses its endpoints. An outline graphic
+contributes the following points in its native shape order. A circle uses
+`(0,+r)`, `(+r,0)`, `(0,-r)`, then `(-r,0)` from its
+centre in board coordinates. An ellipse uses its positive major extreme,
+negative major extreme, positive minor extreme, then negative minor extreme.
+An arc uses start, end, then midpoint; a line or Bezier uses its endpoints; a
+polygon uses its vertices; a rectangle uses its corners; and an elliptical arc
+uses start, end, then midpoint. This anchor set also governs whether eligible
+same-net graphics, zones, pads, tracks, arcs, and vias participate in the
+connectivity graph used by `unconnected_items`, `track_dangling`,
+`via_dangling`, and zone-island analysis. It does **not** limit how two
+participating items join: that remains any zero-clearance contact of their
+effective copper, including an overlap or crossing at which neither item has an
+anchor. Anchors select ratsnest endpoints and exclude an item with none, such
+as a pad with no declared copper land. A netless graphic can join other netless
+non-zone copper in that graph, but a zero-net graphic does not make a zero-net
+zone fill connected for zone-island analysis.
+
+When native graph state is unavailable, a clean-room implementation must report
+a deterministic substitute rather than omit the check. Build the defined-net
+connectivity components from file geometry, retain their eligible anchors, and
+choose a minimum-total-length tree between components. For that fallback, sort
+equal-length candidate links by the pair of endpoint keys `(item UUID, x, y,
+anchor ordinal)`, after putting the lower key first; use the same lower key as
+the marker source. Emit selected links in that order. This normally produces
+one fewer link than the number of components, but is a clean-room result only:
+it must be identified as non-native for exclusion compatibility and must not be
+claimed to reproduce KiCad's marker items, direction, or ties.
+
+All file coordinates are already integer nanometres. The fallback compares
+candidate lengths by their exact squared nanometre distance; no second rounding
+step occurs. Its anchor ordinal is the zero-based position in the preceding
+anchor enumeration, after distinct pad centres are ordered by `(x, y)`.
+
+Footprint jumpers add explicit internal graph links. A
+`jumper_pad_groups` entry joins every pad of that footprint whose pad number is
+named by the group; `duplicate_pad_numbers_are_jumpers` joins every same-number
+pad group of that footprint. These are logical jumper links, not an inference
+from pad geometry, and are made even when the listed pads have different stored
+nets. Repeated pad numbers without that attribute do not themselves join pads.
+
+`track_dangling` tests a routed track or routed arc's two ends. An end is joined
+when its end-cap region contacts a connected track, arc, via, pad, eligible
+copper graphic, or final fill; the cap region is a disc centred at the endpoint
+with radius half the track width. A zero-width track uses its endpoint itself.
+A crossing along the middle of a track does not repair either free end. A final
+fill or graphic may repair an end, subject to the ordinary net-aware
+connectivity rules. The native check emits at most one result for a track or
+arc: it tests start before end, chooses the first free end, names the track or
+arc alone, and places the marker at that endpoint on the item's layer.
+
+`via_dangling` concerns a via joined on zero or one layer. A free netless via
+is exempt; a free via with a defined net is dangling. It is evaluated for every
+via by the connectivity pass; an applicable `via_dangling` constraint controls
+its severity or can set it to ignore, rather than enabling the pass. The marker
+names the via at its position. An eligible same-net copper graphic is a normal
+connectivity participant for this purpose, as it is for zone-island analysis.
+
+`isolated_copper` is derived from the rebuilt zone-connectivity map, not from
+a stored `island` flag. It is reported per zone layer for final filled outlines
+which that map identifies as isolated. A wholly unconnected ordinary pour is
+therefore reportable; it is not silently excused because it was intentionally
+left unconnected during filling. An ordinary netless zone is eligible by the
+same test; only the connectivity result decides whether one of its outlines is
+isolated. Rule areas, copper-thieving zones, and teardrop areas do not produce
+this result. The result names the zone alone and uses the first vertex of the
+identified current final-fill outline as its marker location on that layer; a
+marker does not persist a separate fill-part identity. A reader must use the
+decoded current fill geometry, not assume that a particular serialized `pts`
+record or its source ordering survives a refill.
+
+`starved_thermal` evaluates pads, not vias. On each applicable zone layer, the
+pad must have a positive net matching the zone, flash copper on that layer, and
+resolve to a thermal zone connection. Candidate pads are first limited to the
+zone's bounding region; a candidate with neither a final-fill intersection nor
+a qualifying single-connection island produces no result. The check counts the
+final intersections of the zone-fill boundary with the pad outline offset by
+half the resolved thermal gap, after filling and width pruning. Each distinct
+entry/exit pair is one spoke. A fill stub which never reaches that offset
+outline is not a spoke. A qualifying single-connection island is a final-fill
+outline which the connectivity map finds joined to exactly one other item; its
+spokes are provisionally ignored so that the check can identify a pad connected
+only to an otherwise isolated island. If those are the only spokes, they are
+used for the final count and the marker remains at the pad position. If ordinary
+and ignored-island spokes both exist and the count still fails, the native
+marker may instead use the representative ignored-spoke position. The
+single-connection count is the count of distinct graph items touching that
+filled outline on its layer, including eligible graphics and other fill parts.
+
+The check also considers a routed track or arc already connected to the pad:
+one of its endpoints must be strictly inside the offset pad outline and its
+other endpoint must collide with final zone fill. For a connected copper
+graphic, one of its normal connection points must be strictly inside that
+outline and another must collide with final fill. Collision with final fill
+includes a boundary contact. Each qualifying track, arc, or graphic contributes
+at most one manual spoke. It does not count arbitrary nearby copper, netless
+graphics, or generic overlapping stretches; a closed graphic is considered
+through its defined connection points rather than being rejected merely because
+it has no open ends.
+
+A solidly connected pad has no thermal gap and is not starved. A custom-pad
+thermal template's required count is the number of its effective segment
+template primitives on that layer, including a primitive which ultimately fails
+to form a landing spoke. Otherwise the selected `min_resolved_spokes` rule
+supplies the count, falling back to `rules.min_resolved_spokes` (built-in value
+2). The selected constraint also supplies the severity. A result names zone
+then pad and normally marks the pad position on the affected layer; the native
+isolated-island fallback may use the representative ignored-spoke position
+instead.
 
 ## Outline, edge, courtyard, silk, and mask
 
@@ -1109,10 +1243,11 @@ are never represented by an empty string. `comment` is not part of matching
 and may be freely changed.
 
 The layer is persisted only for `copper_sliver`, `generic_warning`,
-`generic_error`, `unconnected_items`, `starved_thermal`, and a drawing-sheet
-`unresolved_variable` marker. Omit it for every other result, even if the
-displayed marker happens to sit on a layer. For example, a clearance marker
-has no `layer` member:
+`generic_error`, `starved_thermal`, and a drawing-sheet `unresolved_variable`
+marker. Omit it for every other result, even if the displayed marker happens
+to sit on a layer. In particular, `unconnected_items` uses an undefined live
+layer and has no persisted `layer` member. For example, a clearance marker has
+no `layer` member:
 
 `text_on_edge_cuts` is one such result. Its live marker is displayed at
 `Edge.Cuts`, but that display layer is not part of its persisted exclusion
@@ -1234,10 +1369,12 @@ The stable roles and the compatibility status of current check families are:
 | courtyards_overlap | The two footprints in ascending footprint UUID order. | Stable item order; overlap point is not specified. |
 | pth_inside_courtyard, npth_inside_courtyard | Pad, then footprint owning the courtyard. | Fixed roles. |
 | starved_thermal | Zone, then pad. | Fixed roles. |
+| isolated_copper | Zone alone. | Live marker is the first point of the isolated filled outline; fill-outline ordering is unstable. It has no persisted layer. |
+| track_dangling | Track or routed arc alone. | The native endpoint-test order selects one free end; its live marker is on the item's layer, but that layer is not persisted. |
 | track_angle | Scanned straight track, then connected straight track. | Scan order is unstable. |
 | track_on_post_machined_layer | Track or routed arc, then post-machined pad or via. | Fixed roles. |
 | track_not_centered_on_via | Track or routed arc, then via. | Fixed roles. |
-| unconnected_items | Native uses connectivity-edge source then target; the layer is ignored while matching the exclusion. | **Unstable:** graph construction does not define source, target, edge selection, or tie breaking in board-file terms. |
+| unconnected_items | Native connectivity-edge source parent, then target parent. | **Unstable:** graph construction does not define source, target, edge selection, or tie breaking in board-file terms. Its marker has no persisted layer. |
 | shorting_items | Native reports two connectivity participants. | **Unstable:** collision and graph traversal select and order them. |
 | solder_mask_bridge or solder_mask_sliver | If present, aperture first; then copper participants in ascending UUID order. Otherwise the two copper participants in ascending UUID order. | Fixed aperture role and stable copper order. |
 | creepage | Start then end of the selected creepage path. | Path selection and its representative point are unstable. |

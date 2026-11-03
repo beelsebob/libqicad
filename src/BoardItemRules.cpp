@@ -44,6 +44,16 @@ namespace kicad::detail {
         using geo::BRep2d;
         using SourceKind = drc::RequirementSource::Kind;
 
+        /// Whether the copper at `reference` is a graphic shape, as connects, and not a barcode.
+        bool shapeIsGraphic(const Board& board, const board::ItemReference& reference) {
+            const board::Item& top = board.items()[reference.item];
+            if (!reference.child) {
+                return kicad::holdsAlternative<board::ShapeItem>(top);
+            }
+            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&top);
+            return footprint && kicad::holdsAlternative<board::ShapeItem>(footprint->footprint.items[*reference.child]);
+        }
+
         /// What arithmetic alone makes of an angle between directions on the board's grid, in
         /// degrees: far less than a nanometre turns a metre by.
         constexpr double angleNoise = 1e-9;
@@ -156,14 +166,6 @@ namespace kicad::detail {
         bool keepoutOn(const StringList& names, const std::vector<std::string>& stack, std::size_t position) {
             const bool outer = position == 0 || position + 1 == stack.size();
             return std::ranges::any_of(names, [&](const std::string& name) { return name == stack[position] || name == "*.Cu" || (outer && name == "F&B.Cu"); });
-        }
-
-        /// The area `first` and `second` share, if they share more than a boundary.
-        std::optional<BRep2d> overlapOf(const LayerItem& first, const LayerItem& second) {
-            if (gapBetween(first.box, second.box) > 0.0 || !inContact(first, second, nearestBetween(first, second, meeting))) {
-                return std::nullopt;
-            }
-            return sharedArea(first, second);
         }
 
         /// Whether the item at `reference` is a rule area.
@@ -775,16 +777,22 @@ namespace kicad::detail {
         }
 
         /// Notes whether a via is connected on the layer `copper` is of: if it has a land there,
-        /// sharing area with copper of its own net that can connect.  What only touches it is
-        /// not connected.
+        /// touching copper of its own net that can connect, lands whole across their holes as
+        /// what connects takes them.
         void lookAtVia(const ViaOnLayer& on, const LayerCopper& copper) {
             Via& via = vias[on.via];
             const auto land = copper.find(via.reference);
             if (land == copper.end() || via.connected.load(std::memory_order_relaxed) >= 2) {
                 return;
             }
+            const LayerItem solid = holeItem(solidLand(land->second.shape));
             for (const board::ItemReference& reference : on.near) {
-                if (const auto other = copper.find(reference); other != copper.end() && overlapOf(land->second, other->second)) {
+                const auto other = copper.find(reference);
+                if (other == copper.end()) {
+                    continue;
+                }
+                const bool holed = other->second.kind == CopperKind::Land && hasHole(other->second.shape);
+                if (holed ? touching(solid, holeItem(solidLand(other->second.shape))) : touching(solid, other->second)) {
                     via.connected.fetch_add(1, std::memory_order_relaxed);
                     return;
                 }
@@ -1194,15 +1202,20 @@ namespace kicad::detail {
                 for (const auto& entry : index.entries(layer)) {
                     if (const auto via = viaAt.find(entry.reference); via != viaAt.end()) {
                         // What can connect are tracks, routed arcs, lands and fills, of its net.
+                        // What touches it, its box widened lest rounding part what only meets.
                         ViaOnLayer on{via->second, {}};
-                        for (const auto& other : index.overlapping(layer, entry.box)) {
+                        const Vector2d margin{meeting, meeting};
+                        for (const auto& other : index.overlapping(layer, geo::Box2d{entry.box.start - margin, entry.box.end + margin})) {
                             const CopperKind kind = kindOf(other);
-                            if (other.net == entry.net && other.reference != entry.reference && (kind == CopperKind::Track || kind == CopperKind::Land)) {
+                            // A copper graphic of its net connects as a track does.
+                            const bool graphic = kind == CopperKind::Graphic && shapeIsGraphic(board, other.reference);
+                            if (other.net == entry.net && other.reference != entry.reference && (kind == CopperKind::Track || kind == CopperKind::Land || graphic)) {
                                 on.near.push_back(other.reference);
                             }
                         }
+                        // A netless fill connects nothing, a netless via included.
                         for (const FilledZone& fill : fills) {
-                            if (fill.net == index.netName(entry.net) && gapBetween(fill.box, entry.box) <= 0.0) {
+                            if (!fill.net.empty() && fill.net == index.netName(entry.net) && gapBetween(fill.box, entry.box) <= meeting) {
                                 on.near.push_back(fill.reference);
                             }
                         }

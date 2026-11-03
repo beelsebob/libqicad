@@ -89,9 +89,14 @@ namespace {
         return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     }
 
-    /// Whether `report` says only what is true of any grid board: that its vias connect to nothing.
-    bool onlyDanglingVias(const kicad::drc::Report& report) {
-        return std::ranges::all_of(report.violations, [](const kicad::drc::Violation& violation) { return violation.check == kicad::drc::Check::ViaDangling; });
+    /// Whether `report` says only what is true of any grid board: that its vias, tracks and pads
+    /// connect to nothing, nor do its planes reach anything of their net.
+    bool onlyUnconnected(const kicad::drc::Report& report) {
+        return std::ranges::all_of(report.violations, [](const kicad::drc::Violation& violation) {
+            using kicad::drc::Check;
+            return violation.check == Check::ViaDangling || violation.check == Check::TrackDangling || violation.check == Check::UnconnectedItems ||
+                   (violation.check == Check::IsolatedCopper && violation.items[0].net == "GND");
+        });
     }
 
 }  // namespace
@@ -127,7 +132,7 @@ TEST_CASE("performance: copper design rules grow in step with the board") {
         auto report = arrived.get();
         const double elapsed = secondsSince(start);
         REQUIRE_OK(report);
-        CHECK(onlyDanglingVias(*report));
+        CHECK(onlyUnconnected(*report));
         std::cout << "    " << std::setw(6) << count << " cells, " << board.items().size() << " items, " << pairs << " pairs: " << std::fixed
                   << std::setprecision(3) << elapsed << " s to check (" << fillSeconds << " s to fill)\n";
         smaller = largest;
@@ -170,7 +175,7 @@ TEST_CASE("performance: holes under every rule grow in step with the board") {
         auto report = board.checkDesignRulesAndWait(environment, &*rules);
         const double elapsed = secondsSince(start);
         REQUIRE_OK(report);
-        CHECK(onlyDanglingVias(*report));
+        CHECK(onlyUnconnected(*report));
         std::cout << "    " << std::setw(6) << count << " cells, " << board.items().size() << " items: " << std::fixed << std::setprecision(3) << elapsed << " s\n";
         smaller = largest;
         largest = elapsed;
@@ -210,7 +215,7 @@ TEST_CASE("performance: the board's edge and physical clearance grow in step wit
             auto report = board.checkDesignRulesAndWait(environment, &*rules);
             const double elapsed = secondsSince(start);
             REQUIRE_OK(report);
-            CHECK(onlyDanglingVias(*report));
+            CHECK(onlyUnconnected(*report));
             std::cout << "    " << std::setw(6) << count << " cells, " << board.items().size() << " items, " << (outline == rectangle ? "rectangle" : "circle") << ": "
                       << std::fixed << std::setprecision(3) << elapsed << " s\n";
             slowest = std::max(slowest, elapsed);
@@ -267,7 +272,15 @@ TEST_CASE("performance: single items under every rule grow in step with the boar
         const auto counted = [&](kicad::drc::Check check) { return std::ranges::count(report->violations, check, &kicad::drc::Violation::check); };
         CHECK(counted(kicad::drc::Check::ItemsNotAllowed) == 2 * count);
         CHECK(counted(kicad::drc::Check::ViaDangling) == count);
-        CHECK(report->violations.size() == static_cast<std::size_t>(3 * count));
+        // The planes' fills give each pad on them its spokes and leave no island, and the rest is
+        // the grid's own nets, their items connecting nothing.
+        CHECK(counted(kicad::drc::Check::StarvedThermal) == 0);
+        CHECK(counted(kicad::drc::Check::IsolatedCopper) == 0);
+        CHECK(std::ranges::all_of(report->violations, [](const kicad::drc::Violation& violation) {
+            using kicad::drc::Check;
+            return violation.check == Check::ItemsNotAllowed || violation.check == Check::ViaDangling ||
+                   ((violation.check == Check::TrackDangling || violation.check == Check::UnconnectedItems) && violation.items[0].net.starts_with('N'));
+        }));
         std::cout << "    " << std::setw(6) << count << " cells, " << board.items().size() << " items: " << std::fixed << std::setprecision(3) << elapsed << " s\n";
         smaller = largest;
         largest = elapsed;
