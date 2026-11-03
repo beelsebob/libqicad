@@ -378,10 +378,10 @@ namespace kicad {
         //    upper-left corner, round clockwise, each side and corner its own
         //    edge; a polygon's include its closing edge, each arc record its
         //    own edge; a circle's starts at its end point and an ellipse's at
-        //    parametric 0°, both running by increasing angle.  A Bézier is
-        //    measured by flattening it to within the project's
-        //    `rules.max_error` (see Environment::projectPath; 0.005 without
-        //    one).  A solid fill stays whole inside a dashed outline.  A
+        //    parametric 0°, both running by increasing angle.  Marks and gaps
+        //    are measured along a curve exactly, not along lines through it,
+        //    so `rules.max_error` says nothing of where they fall.  A solid
+        //    fill stays whole inside a dashed outline.  A
         //    footprint's graphics are drawn on the board, their stroke width
         //    times the mean of its two scales (to the nanometre), so an
         //    uneven scale moves their geometry but leaves their strokes,
@@ -976,12 +976,19 @@ namespace kicad {
         //    requirement on the board's grid, the only allowance being for arithmetic alone.
         //  * Within one zone's fill on a layer, under the rule for the zone alone, each outer
         //    outline is compared with the later ones, and each hole across itself, as the
-        //    specification has it, testing the requirement less clearanceEpsilon.  A fill with
-        //    curves is taken as the polygons it would be written as, so says the same read back.
-        //    Each side finding a place reports the narrowest it finds, then going round, one
-        //    whose middle is less than twice the requirement from the last is one with it.
-        //    drc::RuleSet::sliverAngleTolerance is the specification's setting of how sharply a
-        //    hole's sides must turn back.
+        //    specification has it, testing the requirement less clearanceEpsilon.  This departs
+        //    from the specification on purpose, which has a fill with curves made into the polygons
+        //    it would be written as first: curves are measured as they are, whatever
+        //    `rules.max_error` says.  A fill read from a file is the lines it was read as, so may
+        //    say a little differently of the same copper.  A place on a hole's boundary has as its
+        //    neighbours all it runs on into either way while running within
+        //    180 - drc::RuleSet::sliverAngleTolerance degrees of how it runs there, and two places
+        //    are compared unless each is the other's neighbour.  Along a curve that changes from
+        //    place to place, and is what a polygon's sides would come to as they got shorter: so a
+        //    round hole measures its diameter times sin(80 degrees), by default, across to where its
+        //    neighbours end.  A straight side finding a place reports the narrowest it finds, and a
+        //    curve each it comes nearest at, a stretch staying as near being one.  Then going round,
+        //    one whose middle is less than twice the requirement from the last is one with it.
         //  * `physical_hole_clearance` also compares a hole with the courtyard of each footprint
         //    on a side it reaches, its own or another's: the area enclosed by the first closed
         //    loop of its graphics on that layer, joined as an outline's are.  So a hole inside one

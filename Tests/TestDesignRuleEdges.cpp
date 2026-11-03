@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
+#include <numbers>
 #include <optional>
 #include <source_location>
 #include <string>
@@ -1269,7 +1270,9 @@ TEST_CASE("physical clearance: a narrow gap across a hole in a fill reports") {
     CHECK(across->measurement->measured > 1.0);
     CHECK(across->measurement->measured < 3.0);
 
-    // It looks at the polygons that fill would be stored as, so says the same read back.
+    // Written as polygons and read back, it is those that are measured, which turn their last
+    // side far enough a little before the curve would: by about one chord, some 25 micrometres
+    // across this hole at the default error of 5 micrometres.
     auto written = board.serialize();
     REQUIRE_OK(written);
     auto reread = kicad::Board::parse(*written);
@@ -1277,7 +1280,7 @@ TEST_CASE("physical clearance: a narrow gap across a hole in a fill reports") {
     const drc::Report again = checked(*reread, std::vector<Check>{Check::PhysicalClearance}, &wide);
     const auto acrossAgain = std::ranges::find_if(again.violations, [](const drc::Violation& one) { return one.items.size() == 1; });
     REQUIRE(acrossAgain != again.violations.end());
-    CHECK(std::abs(across->measurement->measured - acrossAgain->measurement->measured) < 1e-5);
+    CHECK(std::abs(across->measurement->measured - acrossAgain->measurement->measured) < 0.03);
 }
 
 TEST_CASE("physical clearance: how sharply a hole must turn back is a setting") {
@@ -1298,6 +1301,188 @@ TEST_CASE("physical clearance: how sharply a hole must turn back is a setting") 
     CHECK(run(20.0).violations.empty());
     // Asked to take any within 40 degrees, the point is a gap of nothing.
     CHECK(near(only(run(40.0)).measurement->measured, 0.0));
+}
+
+namespace {
+
+    namespace geo = kicad::geo;
+    using geo::Angled;
+    using geo::BRep2d;
+    using kicad::Point2d;
+    using kicad::Vector2d;
+
+    std::string zoneRule(double min) {
+        return "(rule \"zones\" (constraint physical_clearance (min " + number(min) + "mm)) (condition \"A.Type == 'Zone'\"))";
+    }
+
+    /// A zone whose fill is `shape` as it is, as a fresh fill is held and no file could hold it.
+    kicad::Board filledWith(BRep2d shape) {
+        kicad::Board board = parsed(unfilledZone());
+        kicad::board::FilledPolygon polygon;
+        polygon.layer = "F.Cu";
+        polygon.shape = std::move(shape);
+        REQUIRE_OK(board.setZoneFill(*board.zones(), {std::move(polygon)}));
+        return board;
+    }
+
+    /// A wide plate with the hole `hole`, which is left as it is but for the way it turns.
+    BRep2d plateWith(BRep2d::Loop hole) {
+        BRep2d out = geo::Box2d{Point2d{-100, -100}, Point2d{100, 100}}.brep();
+        if ((hole.signedArea() > 0.0) == (out.signedArea() > 0.0)) {
+            hole = hole.reversed();
+        }
+        out.loops.push_back(std::move(hole));
+        return out;
+    }
+
+    /// A lens between an arc of radius 2 and its chord, which turns by 150 degrees at each end.
+    BRep2d::Loop lens() {
+        const geo::Arc2d arc{Point2d{}, 2.0, Angled::degrees(120.0), Angled::degrees(-60.0)};
+        return {{arc, geo::Line2d{arc.endPoint(), arc.startPoint()}}};
+    }
+
+    double narrowestOf(const drc::Report& report) {
+        REQUIRE(!report.violations.empty());
+        double out = report.violations.begin()->measurement->measured;
+        for (const auto& violation : report.violations) {
+            out = std::min(out, violation.measurement->measured);
+        }
+        return out;
+    }
+
+}  // namespace
+
+TEST_CASE("physical clearance: a round hole in a fill is measured as it curves") {
+    constexpr double radius = 0.5;
+    const auto across = [&](double limit) { return 2.0 * radius * std::sin(limit * std::numbers::pi / 360.0); };
+    const kicad::Board board = filledWith(plateWith(geo::Circle2d{Point2d{}, radius}.brep().loops.front()));
+    // Round, every place has as its neighbours all that runs within 160 degrees of it, and so
+    // as near as it comes is the place where those end.
+    const drc::Violation one = only(checked(board, Check::PhysicalClearance, zoneRule(1.0)));
+    CHECK(std::abs(one.measurement->measured - across(160.0)) < 1e-9);
+    REQUIRE(one.locations.size() == 2);
+    CHECK(std::abs(std::hypot(one.locations[0].point.x(), one.locations[0].point.y()) - radius) < 1e-9);
+    CHECK(std::abs(std::hypot(one.locations[1].point.x(), one.locations[1].point.y()) - radius) < 1e-9);
+
+    // So that is what is tested, the epsilon aside.  Polygons of it at the board's error would
+    // come tens of micrometres nearer than this, and report.
+    CHECK(checked(board, Check::PhysicalClearance, zoneRule(across(160.0) + 0.0005 - 1e-5)).violations.empty());
+    CHECK(checked(board, Check::PhysicalClearance, zoneRule(across(160.0) + 0.0005 + 1e-5)).violations.size() == 1);
+
+    // However coarse the board's error, which flattens nothing.
+    const kicad::Project coarse = project(R"({"board": {"design_settings": {"rules": {"max_error": 0.05}}}})");
+    CHECK(std::abs(only(checked(board, Check::PhysicalClearance, zoneRule(1.0), &coarse)).measurement->measured - across(160.0)) < 1e-9);
+
+    // However many arcs it is cut into.
+    const geo::Arc2d first{Point2d{}, radius, Angled::degrees(10.0), Angled::degrees(100.0)};
+    const geo::Arc2d second{Point2d{}, radius, Angled::degrees(110.0), Angled::degrees(260.0)};
+    const kicad::Board cut = filledWith(plateWith({{first, second}}));
+    CHECK(std::abs(only(checked(cut, Check::PhysicalClearance, zoneRule(1.0))).measurement->measured - across(160.0)) < 1e-9);
+
+    // And how sharply it must turn back is the same setting as for polygons.
+    const kicad::CustomRules rules = rulesOf(zoneRule(1.0));
+    const kicad::Environment environment;
+    drc::RuleSet set = board.designRules(environment, &rules);
+    set.checks = {{Check::PhysicalClearance, kicad::Severity::Error}};
+    set.sliverAngleTolerance = 40.0;
+    auto wider = board.checkDesignRulesAndWait(std::move(set), environment);
+    REQUIRE_OK(wider);
+    CHECK(std::abs(only(*wider).measurement->measured - across(140.0)) < 1e-9);
+}
+
+TEST_CASE("physical clearance: the outer outlines of a fill are measured as they curve") {
+    // Two discs along a slant, so that no flattening of them would have a corner just where
+    // they come nearest.
+    const auto apartBy = [](double gap) {
+        const Vector2d along{std::cos(0.65), std::sin(0.65)};
+        BRep2d out = geo::Circle2d{Point2d{} - along * (1.0 + gap / 2.0), 1.0}.brep();
+        out.loops.push_back(geo::Circle2d{Point2d{} + along * (1.0 + gap / 2.0), 1.0}.brep().loops.front());
+        return filledWith(std::move(out));
+    };
+    CHECK(near(only(checked(apartBy(0.2), Check::PhysicalClearance, zoneRule(0.3))).measurement->measured, 0.2));
+    CHECK(checked(apartBy(0.2996), Check::PhysicalClearance, zoneRule(0.3)).violations.empty());
+    CHECK(near(only(checked(apartBy(0.2994), Check::PhysicalClearance, zoneRule(0.3))).measurement->measured, 0.2994));
+}
+
+TEST_CASE("physical clearance: a curve's neighbours end where it has turned far enough from a line") {
+    // A lens's chord is a neighbour of the arc until the arc has turned 10 degrees on from
+    // where they meet, which has no corner or square line to mark it.  From there, it is as far
+    // from the chord as that place on the arc is, at each end.
+    const drc::Report report = checked(filledWith(plateWith(lens())), Check::PhysicalClearance, zoneRule(0.2));
+    const double expected = 2.0 * (std::cos(20.0 * std::numbers::pi / 180.0) - std::cos(30.0 * std::numbers::pi / 180.0));
+    REQUIRE(report.violations.size() == 2);
+    for (const auto& one : report.violations) {
+        CHECK(near(one.measurement->measured, expected));
+    }
+}
+
+TEST_CASE("physical clearance: a curve can have more than one narrow place, or one all along") {
+    // One arc, facing two fingers of copper: from the arc, each is a place of its own.
+    const geo::Arc2d arc{Point2d{0, -40}, 50.0, Angled::radians(std::atan2(40.0, -30.0)), Angled::radians(std::atan2(40.0, 30.0) - std::atan2(40.0, -30.0))};
+    BRep2d::Loop fingers{{arc}};
+    const std::vector<Point2d> corners{{30, 0}, {12, 0}, {12, 8}, {8, 8}, {8, 0}, {-8, 0}, {-8, 8}, {-12, 8}, {-12, 0}, {-30, 0}};
+    for (std::size_t k = 0; k + 1 < corners.size(); ++k) {
+        fingers.edges.emplace_back(geo::Line2d{corners[k], corners[k + 1]});
+    }
+    const drc::Report two = checked(filledWith(plateWith(fingers)), Check::PhysicalClearance, zoneRule(0.9));
+    REQUIRE(two.violations.size() == 2);
+    for (const auto& one : two.violations) {
+        CHECK(near(one.measurement->measured, 50.0 - std::hypot(12.0, 48.0)));
+    }
+
+    // Two arcs about one centre stay as near as they come all along: that is one narrow place.
+    const geo::Arc2d outer{Point2d{}, 10.2, Angled::degrees(30.0), Angled::degrees(120.0)};
+    const geo::Arc2d inner{Point2d{}, 10.0, Angled::degrees(150.0), Angled::degrees(-120.0)};
+    const BRep2d::Loop slit{{outer, geo::Line2d{outer.endPoint(), inner.startPoint()}, inner, geo::Line2d{inner.endPoint(), outer.startPoint()}}};
+    CHECK(near(only(checked(filledWith(plateWith(slit)), Check::PhysicalClearance, zoneRule(0.3))).measurement->measured, 0.2));
+}
+
+TEST_CASE("physical clearance: a slim ellipse is narrow round its tips, not along its sides") {
+    constexpr double a = 3.0;
+    constexpr double b = 0.1;
+    const auto loop = geo::Ellipse2d{Point2d{}, Vector2d{a, b}, Angled::degrees(0.0)}.brep().loops.front();
+    const drc::Report report = checked(filledWith(plateWith(loop)), Check::PhysicalClearance, zoneRule(0.3));
+    // Its sides are nearest each other at the places either side of a tip that run 160 degrees
+    // from each other, and get further apart toward its middle, where it is widest.  Polygons of it
+    // would add a report for each side of them along the way.
+    const double from = std::atan(b / a * std::tan(80.0 * std::numbers::pi / 180.0));
+    REQUIRE(report.violations.size() == 2);
+    for (const auto& one : report.violations) {
+        CHECK(near(one.measurement->measured, 2.0 * b * std::sin(from)));
+        CHECK(near(std::abs(one.locations[0].point.x()), a * std::cos(from)));
+    }
+}
+
+TEST_CASE("physical clearance: two curves are nearest where the line between them is square to both") {
+    // An hourglass, of two arcs bulging toward each other.
+    const geo::Arc2d upper{Point2d{0, 1.1}, 1.0, Angled::radians(std::atan2(-0.6, -0.8)), Angled::radians(std::atan2(-0.6, 0.8) - std::atan2(-0.6, -0.8))};
+    const geo::Arc2d lower{Point2d{0, -1.1}, 1.0, Angled::radians(std::atan2(0.6, 0.8)), Angled::radians(std::atan2(0.6, -0.8) - std::atan2(0.6, 0.8))};
+    const BRep2d::Loop hourglass{{upper, geo::Line2d{upper.endPoint(), lower.startPoint()}, lower, geo::Line2d{lower.endPoint(), upper.startPoint()}}};
+    const drc::Violation one = only(checked(filledWith(plateWith(hourglass)), Check::PhysicalClearance, zoneRule(0.3)));
+    CHECK(near(one.measurement->measured, 0.2));
+    CHECK(near(one.locations[0].point.x(), 0.0));
+    CHECK(near(std::abs(one.locations[0].point.y()), 0.1));
+}
+
+TEST_CASE("physical clearance: curves measure what ever finer polygons of them come to") {
+    const auto hairpin = geo::Bezier2d{Point2d{0, 0}, Point2d{8, 3}, Point2d{8, -3}, Point2d{0, -0.2}};
+    const geo::Arc2d cap{Point2d{}, 1.0, Angled::degrees(70.0), Angled::degrees(220.0)};
+    const std::vector<std::pair<BRep2d::Loop, double>> shapes{
+        {geo::Circle2d{Point2d{}, 0.5}.brep().loops.front(), 1.0},
+        {geo::Ellipse2d{Point2d{}, Vector2d{3.0, 0.1}, Angled::degrees(0.0)}.brep().loops.front(), 0.3},
+        {geo::Ellipse2d{Point2d{}, Vector2d{1.0, 0.6}, Angled::degrees(25.0)}.brep().loops.front(), 1.5},
+        {geo::RoundBox2d{geo::Box2d{Point2d{-2, -0.2}, Point2d{2, 0.2}}, 0.2}.brep().loops.front(), 0.5},
+        {lens(), 0.2},
+        {{{hairpin, geo::Line2d{hairpin.end, hairpin.start}}}, 5.0},
+        // An arc, and lines not tangent to it to a point, where they turn sharply.
+        {{{cap, geo::Line2d{cap.endPoint(), Point2d{3, 0}}, geo::Line2d{Point2d{3, 0}, cap.startPoint()}}}, 5.0},
+    };
+    for (const auto& [loop, minimum] : shapes) {
+        const BRep2d shape = plateWith(loop);
+        const double exact = narrowestOf(checked(filledWith(shape), Check::PhysicalClearance, zoneRule(minimum)));
+        const double polygons = narrowestOf(checked(filledWith(shape.flattened(1e-5)), Check::PhysicalClearance, zoneRule(minimum)));
+        CHECK(std::abs(exact - polygons) < 2e-3);
+    }
 }
 
 TEST_CASE("physical clearance: holds on the board's other layers, and only those") {

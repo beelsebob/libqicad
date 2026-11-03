@@ -631,7 +631,7 @@ TEST_CASE("copper: a scaled footprint's pads scale in their own axes") {
     CHECK(near(line.boundingBox(), -0.075, -0.075, 2.075, 0.075));
 }
 
-TEST_CASE("copper: curves are flattened to the project's max_error") {
+TEST_CASE("copper: marks along a curve are measured along the curve itself") {
     const std::string curve = "(gr_curve (pts (xy 0 0) (xy 0 10) (xy 10 10) (xy 10 0)) (stroke (width 0.1) (type dash)) (layer \"F.Cu\"))";
     const auto b = board(curve);
     const auto directory = std::filesystem::temp_directory_path() / "kicad_rw_max_error";
@@ -643,9 +643,16 @@ TEST_CASE("copper: curves are flattened to the project's max_error") {
     }
     kicad::Environment coarse;
     coarse.projectPath = project;
-    const double fine = copper(b, "F.Cu").signedArea();
-    CHECK(!near(copper(b, "F.Cu", coarse).signedArea(), fine, 1e-4));
+    // However coarse the board's error, which flattens nothing here.
+    CHECK(copper(b, "F.Cu", coarse) == copper(b, "F.Cu"));
     std::filesystem::remove_all(directory);
+
+    // A round ellipse is the same length as the circle it is, measured as an ellipse is: its
+    // marks' last ends would be a tenth of a micrometre out, measured along lines through it.
+    const std::string stroke = " (stroke (width 0.1) (type dash)) (fill no) (layer \"F.Cu\"))";
+    const BRep2d circle = copper(board("(gr_circle (center 0 0) (end 10 0)" + stroke), "F.Cu");
+    const BRep2d ellipse = copper(board("(gr_ellipse (center 0 0) (major_radius 10) (minor_radius 10) (rotation_angle 0)" + stroke), "F.Cu");
+    CHECK(near(ellipse.signedArea(), circle.signedArea(), 1e-7));
 }
 
 TEST_CASE("copper: a non-plated hole as wide as its round or oval land has no copper") {

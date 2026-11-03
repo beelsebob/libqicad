@@ -506,7 +506,7 @@ namespace kicad::geo {
         /// The point at the place `s` along `edge`, from 0 at its start to 1 at its end.
         [[nodiscard]] static Vector<2, T> pointAlong(const Edge& edge, T s) noexcept { return pointAt(edge, s); }
 
-        /// The way `edge` runs at the place `s` along it: its length says nothing.
+        /// The way `edge` runs at the place `s` along it, its length how fast `s` moves along it.
         [[nodiscard]] static Vector<2, T> runningAt(const Edge& edge, T s) noexcept { return derivativeAt(edge, s); }
 
         /// The place along `edge` nearest `point`.

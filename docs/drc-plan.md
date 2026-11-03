@@ -214,8 +214,7 @@ listed under "checking design rules" in `Board.hpp`:
   with no outline is invalid, at the middle of the board; a table and each of its cells are items
   of their own, a table's being the whole of its rectangle; hidden footprint text is skipped,
   whatever its role; and `physical_clearance` compares no two zones and allows no epsilon or
-  rounding, but looks within one zone's fill, with an epsilon, by how the sides of a hole turn,
-  in the polygons it would be written as, though everything else measures its exact curves.
+  rounding, but looks within one zone's fill, with an epsilon, by how the sides of a hole turn.
 - A board with no Edge.Cuts shapes now fails with an error, so every test board and fixture
   run under the whole rule set has an outline, `TestDesignRules.cpp`'s a far one, last, to leave
   items where they were.
@@ -242,6 +241,15 @@ listed under "checking design rules" in `Board.hpp`:
 - `ClearanceResolver::ruleBounds()` now answers for `edge_clearance` and `physical_clearance`,
   and knows what is on `Margin`, and on the non-copper physical layers if a rule gives either
   physical clearance.
+- Within a fill `physical_clearance` departs from the specification on purpose, as `connection_width`
+  does: it says to make the polygons a fill would be written as first, but this library keeps curves
+  exact, so `HoleBoundary` works on the BRep's own edges. What a side's neighbours are is what the
+  specification's segments would come to as they got shorter: a place's, not a side's, so that along a
+  curve they change from place to place. Besides where two edges come nearest, that leaves the place
+  a neighbour stops being one, where nothing need be square, which is all there is to a round hole: it
+  measures its diameter times sin(80°). A long straight side still reports the narrowest it finds, but a
+  curve each place it comes nearest, so no report for each side a polygon of it would have had. A fill
+  read from a file is the lines it was read as, so can say a little differently of the same copper.
 - `physical_clearance` and `physical_hole_clearance` measure with no rounding, as lengths stored
   on the grid can be compared exactly but for what arithmetic alone does: `arithmeticNoise`, a
   ten-thousandth of a nanometre. A fresh fill still passes at exactly its distance, written and

@@ -1,19 +1,17 @@
 // The copper board items put on each copper layer.
-#include <chrono>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <filesystem>
 #include <functional>
 #include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <numbers>
 #include <optional>
 #include <span>
@@ -134,57 +132,6 @@ namespace kicad {
             return out;
         }
 
-        /// The settings graphics are drawn by: the board's dash ratios, and
-        /// how far a flattened curve may stray from the true one (the
-        /// project's `rules.max_error`).
-        struct GraphicSettings {
-            DashRatios dashRatios;
-            double maxError = 0.005;
-        };
-
-        /// `rules.max_error` of the project `environment` names, within its
-        /// accepted range of 0.001 to 1; 0.005 without a project or the
-        /// setting.  Projects read are kept by path and modification time.
-        double maxError(const Environment& environment) {
-            constexpr double fallback = 0.005;
-            if (!environment.projectPath) {
-                return fallback;
-            }
-            // A project looked at in the last second is taken as unchanged:
-            // a drawing asks for every item, and asking the file system each
-            // time costs more than most items' copper.
-            static std::mutex mutex;
-            static std::map<std::filesystem::path, std::pair<std::chrono::steady_clock::time_point, double>> recent;
-            const auto now = std::chrono::steady_clock::now();
-            {
-                const std::scoped_lock lock(mutex);
-                if (const auto found = recent.find(*environment.projectPath); found != recent.end() && now - found->second.first < std::chrono::seconds(1)) {
-                    return found->second.second;
-                }
-            }
-            std::error_code ec;
-            const auto modified = std::filesystem::last_write_time(*environment.projectPath, ec);
-            if (ec) {
-                return fallback;
-            }
-            static std::map<std::filesystem::path, std::pair<std::filesystem::file_time_type, double>> read;
-            const std::scoped_lock lock(mutex);
-            if (const auto found = read.find(*environment.projectPath); found != read.end() && found->second.first == modified) {
-                recent[*environment.projectPath] = {now, found->second.second};
-                return found->second.second;
-            }
-            double value = fallback;
-            if (const auto project = Project::read(*environment.projectPath)) {
-                const auto& board = project->boardSettings();
-                if (board && board->designSettings && board->designSettings->rules && board->designSettings->rules->maxError) {
-                    value = std::clamp(*board->designSettings->rules->maxError, 0.001, 1.0);
-                }
-            }
-            read[*environment.projectPath] = {modified, value};
-            recent[*environment.projectPath] = {now, value};
-            return value;
-        }
-
         /// What a footprint supplies to text in it (see footprintValues()),
         /// worked out the first time text in it is shown: most footprints
         /// show none on copper, and working it out looks up every pad's net
@@ -211,7 +158,7 @@ namespace kicad {
             const std::string& name;
             const std::vector<std::string>& stack;
             const Environment& environment;
-            GraphicSettings graphics;
+            DashRatios dashRatios;
             Matrix3x3d frame = Matrix3x3d::identity();
             double widthScale = 1.0;
             /// The placement of the footprint the item is in, if any.
@@ -487,28 +434,19 @@ namespace kicad {
         }
 
         /// An edge measured along its length, so that the part of it between
-        /// two distances along it can be taken.  An elliptical arc is measured
-        /// over 1,024 even steps of its parameter; a Bézier by flattening it
-        /// into chords, halving each until its control points lie within
-        /// `flatness` of the chord.
+        /// two distances along it can be taken.  A curve is measured by how
+        /// fast it goes along it, nothing of it taken as straight, in
+        /// stretches of its parameter halved until they say the same as their
+        /// halves, within what could show on the board's grid.
         class MeasuredEdge {
         public:
-            MeasuredEdge(const BRep2d::Edge& edge, double flatness) : _edge(edge), _flatness(flatness) {
-                if (const auto* curve = kicad::getIf<geo::Bezier2d>(&edge)) {
+            explicit MeasuredEdge(const BRep2d::Edge& edge) : _edge(edge) {
+                if (kicad::holdsAlternative<geo::Bezier2d>(edge) || kicad::holdsAlternative<geo::EllipseArc2d>(edge)) {
+                    constexpr std::size_t stretches = 16;
                     _parameters.push_back(0.0);
                     _lengths.push_back(0.0);
-                    flatten(*curve, 0.0, 1.0, 0);
-                } else if (kicad::holdsAlternative<geo::EllipseArc2d>(edge)) {
-                    constexpr std::size_t steps = 1024;
-                    _parameters.push_back(0.0);
-                    _lengths.push_back(0.0);
-                    Point2d last = pointAt(0.0);
-                    for (std::size_t i = 1; i <= steps; ++i) {
-                        const double s = static_cast<double>(i) / steps;
-                        const Point2d next = pointAt(s);
-                        _parameters.push_back(s);
-                        _lengths.push_back(_lengths.back() + (next - last).magnitude());
-                        last = next;
+                    for (std::size_t i = 0; i < stretches; ++i) {
+                        add(static_cast<double>(i) / stretches, static_cast<double>(i + 1) / stretches, 0);
                     }
                 }
             }
@@ -545,13 +483,37 @@ namespace kicad {
             }
 
         private:
-            /// The point at parameter `s`, from 0 at the start to 1 at the end.
-            [[nodiscard]] Point2d pointAt(double s) const {
-                if (const auto* curve = kicad::getIf<geo::Bezier2d>(&_edge)) {
-                    return curve->pointAt(s);
+            /// Lengths this close are the same, far below the board's grid.
+            static constexpr double sameLength = 1e-12;
+
+            /// How far along the edge it goes from the parameter `s0` to `s1`, by five-point
+            /// Gauss-Legendre quadrature.
+            [[nodiscard]] double lengthBetween(double s0, double s1) const {
+                static constexpr std::array<std::pair<double, double>, 5> points{{{0.0, 0.5688888888888889},
+                                                                                  {-0.5384693101056831, 0.4786286704993665},
+                                                                                  {0.5384693101056831, 0.4786286704993665},
+                                                                                  {-0.9061798459386640, 0.2369268850561891},
+                                                                                  {0.9061798459386640, 0.2369268850561891}}};
+                const double half = (s1 - s0) / 2.0;
+                double out = 0.0;
+                for (const auto& [place, weight] : points) {
+                    out += weight * BRep2d::runningAt(_edge, s0 + half * (place + 1.0)).magnitude();
                 }
-                const auto& arc = kicad::get<geo::EllipseArc2d>(_edge);
-                return arc.pointAt(arc.start + arc.sweep * s);
+                return out * half;
+            }
+
+            /// Adds the stretch of the curve from `s0` to `s1`, halving it until that says no
+            /// more or `depth` runs out.
+            void add(double s0, double s1, int depth) {
+                const double middle = (s0 + s1) / 2.0;
+                const double halves = lengthBetween(s0, middle) + lengthBetween(middle, s1);
+                if (depth >= 24 || std::abs(lengthBetween(s0, s1) - halves) <= sameLength) {
+                    _parameters.push_back(s1);
+                    _lengths.push_back(_lengths.back() + halves);
+                    return;
+                }
+                add(s0, middle, depth + 1);
+                add(middle, s1, depth + 1);
             }
 
             /// The parameter `distance` along the edge.
@@ -571,32 +533,26 @@ namespace kicad {
                     return 1.0;
                 }
                 const auto i = static_cast<std::size_t>(upper - _lengths.begin());
+                const double wanted = distance - _lengths[i - 1];
                 const double span = _lengths[i] - _lengths[i - 1];
-                const double within = span > 0.0 ? (distance - _lengths[i - 1]) / span : 0.0;
-                return _parameters[i - 1] + (_parameters[i] - _parameters[i - 1]) * within;
-            }
-
-            /// Adds the chords of `piece`, the part of the curve from `t0` to
-            /// `t1`, halving it until it is flat or `depth` runs out.
-            void flatten(const geo::Bezier2d& piece, double t0, double t1, int depth) {
-                const Vector2d chord = piece.end - piece.start;
-                const double length = chord.magnitude();
-                const auto off = [&](const Point2d& p) {
-                    const Vector2d v = p - piece.start;
-                    return length > 0.0 ? std::abs(v.x() * chord.y() - v.y() * chord.x()) / length : v.magnitude();
-                };
-                if (depth >= 24 || std::max(off(piece.control1), off(piece.control2)) <= _flatness) {
-                    _parameters.push_back(t1);
-                    _lengths.push_back(_lengths.back() + length);
-                    return;
+                // By Newton's method, kept within the stretch.
+                double low = _parameters[i - 1];
+                double high = _parameters[i];
+                double s = span > 0.0 ? low + (high - low) * (wanted / span) : low;
+                for (int n = 0; n < 64; ++n) {
+                    const double over = lengthBetween(_parameters[i - 1], s) - wanted;
+                    if (std::abs(over) <= sameLength) {
+                        break;
+                    }
+                    (over > 0.0 ? high : low) = s;
+                    const double speed = BRep2d::runningAt(_edge, s).magnitude();
+                    const double next = speed > 0.0 ? s - over / speed : low;
+                    s = next > low && next < high ? next : (low + high) / 2.0;
                 }
-                const double mid = (t0 + t1) / 2.0;
-                flatten(bezierPiece(piece, 0.0, 0.5), t0, mid, depth + 1);
-                flatten(bezierPiece(piece, 0.5, 1.0), mid, t1, depth + 1);
+                return s;
             }
 
             BRep2d::Edge _edge;
-            double _flatness;
             /// Parameters along a curve, and the distance along it to each.
             std::vector<double> _parameters;
             std::vector<double> _lengths;
@@ -604,8 +560,8 @@ namespace kicad {
 
         /// The marks `pattern` draws along `edge`, starting at its start, each
         /// stroked `width` wide with round ends.
-        void addDashes(const BRep2d::Edge& edge, const std::vector<DashStep>& pattern, double width, double flatness, std::vector<BRep2d>& out) {
-            const MeasuredEdge measured(edge, flatness);
+        void addDashes(const BRep2d::Edge& edge, const std::vector<DashStep>& pattern, double width, std::vector<BRep2d>& out) {
+            const MeasuredEdge measured(edge);
             const double length = measured.length();
             double at = 0.0;
             for (std::size_t i = 0; at < length; i = (i + 1) % pattern.size()) {
@@ -619,14 +575,14 @@ namespace kicad {
 
         /// The copper of a graphic's outline, drawn `width` wide along
         /// `edges`, solid or with `pattern` restarting on each edge.
-        BRep2d outlineCopper(const BRep2d& edges, const std::vector<DashStep>& pattern, double width, double flatness) {
+        BRep2d outlineCopper(const BRep2d& edges, const std::vector<DashStep>& pattern, double width) {
             if (pattern.empty() || !(width > 0.0)) {
                 return edges.stroked(width);
             }
             std::vector<BRep2d> marks;
             for (const auto& loop : edges.loops) {
                 for (const auto& edge : loop.edges) {
-                    addDashes(edge, pattern, width, flatness, marks);
+                    addDashes(edge, pattern, width, marks);
                 }
             }
             return joined(std::move(marks));
@@ -894,17 +850,17 @@ namespace kicad {
         /// `pattern`, cut back for its line endings, with the endings'
         /// copper.  An arc's endings face along it at its ends; a Bézier's
         /// along what is left of it.
-        BRep2d openCopper(const board::ShapeItem& graphic, const BRep2d::Edge& edge, const std::vector<DashStep>& pattern, double width, double flatness) {
+        BRep2d openCopper(const board::ShapeItem& graphic, const BRep2d::Edge& edge, const std::vector<DashStep>& pattern, double width) {
             const bool dashed = !pattern.empty() && width > 0.0;
             const auto stroke = [&](const BRep2d::Edge& e) {
-                return dashed ? outlineCopper(BRep2d{{{{e}}}}, pattern, width, flatness) : BRep2d::stroke(e, width);
+                return dashed ? outlineCopper(BRep2d{{{{e}}}}, pattern, width) : BRep2d::stroke(e, width);
             };
             const bool ends = (graphic.startShape && graphic.startShape->style != LineEndingStyle::None) ||
                               (graphic.endShape && graphic.endShape->style != LineEndingStyle::None);
             if (!ends) {
                 return stroke(edge);
             }
-            const MeasuredEdge measured(edge, flatness);
+            const MeasuredEdge measured(edge);
             const double length = measured.length();
             const double from = endingCut(graphic.startShape, width);
             const double to = length - endingCut(graphic.endShape, width);
@@ -956,13 +912,13 @@ namespace kicad {
         /// A graphic's copper in its own frame, which `toBoard` places on the
         /// board.  It is drawn on the board, `widthScale` times its stroke
         /// width wide (to the nanometre), and brought back.
-        BRep2d graphicCopper(const board::ShapeItem& graphic, const GraphicSettings& settings, const Matrix3x3d& toBoard, double widthScale) {
+        BRep2d graphicCopper(const board::ShapeItem& graphic, const DashRatios& ratios, const Matrix3x3d& toBoard, double widthScale) {
             const auto fromBoard = toBoard.inverse();
             if (!fromBoard) {
                 return {};
             }
             const double width = std::round(strokeWidth(graphic.stroke) * widthScale * 1e6) / 1e6;
-            const std::vector<DashStep> pattern = dashPattern(graphic.stroke, width, settings.dashRatios);
+            const std::vector<DashStep> pattern = dashPattern(graphic.stroke, width, ratios);
             const bool dashed = !pattern.empty() && width > 0.0;
             const board::FillType fill = graphic.fill && graphic.fill->type ? *graphic.fill->type : board::FillType::None;
             const bool hatched = fill == board::FillType::Hatch || fill == board::FillType::ReverseHatch || fill == board::FillType::CrossHatch;
@@ -970,7 +926,7 @@ namespace kicad {
             if (edges.loops.empty()) {
                 return {};
             }
-            const auto outline = [&] { return dashed ? outlineCopper(edges, pattern, width, settings.maxError) : edges.stroked(width); };
+            const auto outline = [&] { return dashed ? outlineCopper(edges, pattern, width) : edges.stroked(width); };
             const bool open = kicad::holdsAlternative<geo::Line2d>(graphic.shape) || kicad::holdsAlternative<geo::Bezier2d>(graphic.shape) ||
                               kicad::holdsAlternative<geo::Arc2d>(graphic.shape) || kicad::holdsAlternative<geo::EllipseArc2d>(graphic.shape);
             BRep2d out;
@@ -983,7 +939,7 @@ namespace kicad {
                 if (arc && fill == board::FillType::Solid) {
                     out = dashed ? joined({chordRegion(edge, 0.0), outline()}) : chordRegion(edge, width);
                 } else {
-                    out = openCopper(graphic, edge, pattern, width, settings.maxError);
+                    out = openCopper(graphic, edge, pattern, width);
                 }
             } else if (fill == board::FillType::Solid) {
                 // A dashed outline leaves the fill whole.
@@ -1253,7 +1209,7 @@ namespace kicad {
                 return BRep2d{};
             }
             const Matrix3x3d matrix = graphic.position().matrix();
-            return placed(graphicCopper(graphic, layer.graphics, layer.frame * matrix, layer.widthScale), matrix);
+            return placed(graphicCopper(graphic, layer.dashRatios, layer.frame * matrix, layer.widthScale), matrix);
         }
 
         /// `length` to the nearest nanometre.
@@ -3350,7 +3306,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
             unshown->board = nullptr;
         }
         // A job's copy draws text as it is given, already expanded.
-        const CopperLayer on{layer, stack, unshown ? *unshown : environment, {dashRatios(setup()), maxError(environment)}, Matrix3x3d::identity(), 1.0, std::nullopt, _forJob ? nullptr : this, nullptr};
+        const CopperLayer on{layer, stack, unshown ? *unshown : environment, dashRatios(setup()), Matrix3x3d::identity(), 1.0, std::nullopt, _forJob ? nullptr : this, nullptr};
         std::vector<board::CopperShape> out;
         // The zones' fills go by the identifier of the top-level item.
         const ItemId id = idOf(item);
@@ -3430,7 +3386,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
             unshown = environment;
             unshown->board = nullptr;
         }
-        const CopperLayer on{layer, stack, unshown ? *unshown : environment, {dashRatios(board.setup()), maxError(environment)}, Matrix3x3d::identity(),
+        const CopperLayer on{layer, stack, unshown ? *unshown : environment, dashRatios(board.setup()), Matrix3x3d::identity(),
                              1.0, std::nullopt, detail::BoardAccess::isCopyForJob(board) ? nullptr : &board, nullptr};
         const board::BarcodeItem* barcode = nullptr;
         std::optional<CopperLayer> within;
