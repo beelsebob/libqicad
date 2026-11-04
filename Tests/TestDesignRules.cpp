@@ -40,8 +40,10 @@ namespace {
     const char* const highUuid = "00000000-0000-0000-0000-00000000000b";
 
     /// The checks that run: copper's three, the fourteen of holes, pads' two, the edge's four,
-    /// physical clearance, the nine of one item at a time and connectivity's four.
-    constexpr std::size_t checksImplemented = 53;
+    /// physical clearance, the nine of one item at a time, connectivity's four, the courtyards'
+    /// five, the silkscreen's four, the six of footprints, text and layers, the mask's one and the
+    /// eight of routes, chains and tuning profiles.
+    constexpr std::size_t checksImplemented = 61;
 
     kicad::Board parsed(const std::string& body) {
         auto board = kicad::Board::parse(header + body + farOutline + ")");
@@ -1172,12 +1174,12 @@ TEST_CASE("design rules: what is not checked yet is said so") {
     const kicad::Environment environment;
     const drc::Report report = checked(board, board.designRules(environment), environment);
     CHECK(report.skipped.size() == drc::allChecks().size() - checksImplemented);
-    CHECK(std::ranges::find(report.skipped, drc::SkippedCheck{Check::LengthOutOfRange, drc::Unavailability::NotImplemented}) != report.skipped.end());
+    CHECK(std::ranges::find(report.skipped, drc::SkippedCheck{Check::CopperSliver, drc::Unavailability::NotImplemented}) != report.skipped.end());
     CHECK(std::ranges::find_if(report.skipped, [](const drc::SkippedCheck& skipped) { return skipped.check == Check::Clearance; }) == report.skipped.end());
     CHECK(std::ranges::find_if(report.skipped, [](const drc::SkippedCheck& skipped) { return skipped.check == Check::HoleClearance; }) == report.skipped.end());
 
     // With only those asked for, the rest is not mentioned.
-    drc::RuleSet one = checking(board, environment, {Check::LengthOutOfRange});
+    drc::RuleSet one = checking(board, environment, {Check::CopperSliver});
     const drc::Report only = checked(board, one, environment);
     CHECK(only.skipped.size() == 1);
     CHECK(only.violations.empty());
@@ -1691,7 +1693,8 @@ TEST_CASE("design rules: a report's totals and JSON") {
     CHECK(json["totals"]["excluded"] == 1);
     REQUIRE(json["violations"].size() == report.violations.size());
     CHECK(json["skipped"].size() == report.skipped.size());
-    CHECK(json["skipped"][0]["reason"] == "not_implemented");
+    CHECK(json["skipped"][0]["reason"] == "needs_generated_data");
+    CHECK(std::ranges::any_of(json["skipped"], [](const kicad::Json& entry) { return entry["reason"] == "not_implemented"; }));
 
     const auto findViolation = [&](const std::string& check, const std::string& severity) -> const kicad::Json* {
         for (const auto& entry : json["violations"]) {

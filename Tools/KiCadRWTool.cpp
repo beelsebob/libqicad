@@ -1026,10 +1026,16 @@ namespace {
         }
         std::cout << ":\n";
         for (const auto& violation : group.violations) {
-            const drc::Location& location = violation.locations.front();
-            const std::string place =
-                std::format("    ({:>{}}, {:>{}}) ", shownCoordinate(location.point.x()), widths.x, shownCoordinate(location.point.y()), widths.y);
-            std::cout << place << itemsOf(violation);
+            // What is of the project, not the board, has no place on it.
+            const std::string place = violation.locations.empty()
+                                          ? std::string(4, ' ')
+                                          : std::format("    ({:>{}}, {:>{}}) ", shownCoordinate(violation.locations.front().point.x()), widths.x,
+                                                        shownCoordinate(violation.locations.front().point.y()), widths.y);
+            if (const auto* missing = std::get_if<drc::MissingProfile>(&violation.detail)) {
+                std::cout << place << "net class " << missing->netClass << " names tuning profile " << missing->profile << ", which the project has not got";
+            } else {
+                std::cout << place << itemsOf(violation);
+            }
             const std::vector<std::string> layers = drc::layersOf(violation);
             for (std::size_t i = 0; i < layers.size(); ++i) {
                 std::cout << (i == 0 ? " on " : i + 1 == layers.size() ? " and " : ", ") << paint.layer(layers[i], drc::layerName(layers[i], board));
@@ -1073,7 +1079,7 @@ namespace {
             layerOrder.try_emplace(layer.name, layerOrder.size());
         }
         const auto rank = [&](const drc::Violation& violation) {
-            const drc::Location& location = violation.locations.front();
+            const drc::Location location = violation.locations.empty() ? drc::Location{} : violation.locations.front();
             // No layer, or one the board does not list, comes after those it does.
             const auto found = location.layer ? layerOrder.find(*location.layer) : layerOrder.end();
             const std::size_t layer = found == layerOrder.end() ? layerOrder.size() : found->second;

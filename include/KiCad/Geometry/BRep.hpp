@@ -515,6 +515,44 @@ namespace kicad::geo {
         /// The stretch of `edge` between the places `from` and `to` along it.
         [[nodiscard]] static Edge part(const Edge& edge, T from, T to) { return piece(edge, from, to); }
 
+        /// The stretches of `edge` inside this shape, in order along it, as places from 0 at its
+        /// start to 1 at its end: it is cut where the boundary crosses or touches it, and each
+        /// piece whose middle the loops wind round is inside, those meeting being one.  Exact for a
+        /// line or circular arc against lines and circular arcs, but for where they cross, which is
+        /// found within defaultTolerance().
+        [[nodiscard]] std::vector<std::pair<T, T>> stretchesInside(const Edge& edge) const {
+            const T tolerance = defaultTolerance();
+            std::vector<T> at{T{}, T{1}};
+            const Box<2, T> box = edgeBox(edge);
+            const Prepared mine = prepare(edge);
+            for (const auto& loop : loops) {
+                for (const auto& other : loop.edges) {
+                    if (!overlap(box, edgeBox(other), tolerance)) {
+                        continue;
+                    }
+                    for (const auto& crossing : crossings(mine, prepare(other), tolerance)) {
+                        if (crossing.first > T{} && crossing.first < T{1}) {
+                            at.push_back(crossing.first);
+                        }
+                    }
+                }
+            }
+            std::ranges::sort(at);
+            at.erase(std::ranges::unique(at).begin(), at.end());
+            std::vector<std::pair<T, T>> out;
+            for (std::size_t i = 0; i + 1 < at.size(); ++i) {
+                if (windingAt(pointAt(edge, (at[i] + at[i + 1]) / 2)) == 0) {
+                    continue;
+                }
+                if (!out.empty() && out.back().second == at[i]) {
+                    out.back().second = at[i + 1];
+                } else {
+                    out.emplace_back(at[i], at[i + 1]);
+                }
+            }
+            return out;
+        }
+
         /// `edge` run from its end to its start.
         [[nodiscard]] static Edge reversed(const Edge& edge) noexcept {
             return std::visit(

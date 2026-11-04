@@ -494,6 +494,56 @@ As it came out, in `src/BoardMaskRules.cpp`, its conventions listed under "check
 `use_height_for_length_calcs`. Creepage and `return_path` here or as a
 follow-up if they prove large.
 
+As it came out, in `src/BoardLengthRules.cpp`, its conventions listed under "checking design rules" in
+`Board.hpp`:
+
+- `length` and `net_chain_length` report as `length_out_of_range`, `via_count` as `too_many_vias`, `skew` as
+  `skew_out_of_range`, `diff_pair_gap` as `diff_pair_gap_out_of_range`, `diff_pair_uncoupled` as
+  `diff_pair_uncoupled_length_too_long`, `stub_length` as `net_chain_stub_length` and `return_path` as
+  `net_chain_return_path`; and `missing_tuning_profile` is checked too.
+- `drc-length-request.md` and `drc-length-followup-request.md` asked what the specification's one paragraph left open,
+  and `Design Rule Checking.md` and `PCB File Format.md` now answer most of it. Those answers changed almost all of the
+  first versions: a rule measures the route it selects, each item going to the last rule selecting it on its
+  representative layer, pads included with their `die_length`, the part of a track in a land taken off; vias add their
+  height by default, between the layers selected tracks end in their lands, a stub adding nothing; skew is against
+  the longest route, which is not tested; pair names are read past trailing digits and underscores; coupling has no
+  angle or reach limit, a stretch being the clipped negative piece and parted by copper on the line joining the
+  nearest points; a gap's minimum is raised to the clearance the two keep, so a pair too close reports here as well as
+  for clearance; working sets come from each member's own rules; and the uncoupled length is the longer net's tracks
+  less what runs together within its gap, hiding its set's gap results when it passes. `drc-length-last-request.md`
+  asked what that left, and its answers settled the rest: a via's declared start layer, chain topology joined only
+  where coordinates coincide and made of all a chain's items, the last record deciding a net's chain, bridge and via
+  delays, return paths merged from each track's, and `inNetChainClass()`. `drc-length-details-request.md` settled the
+  last five details, of which only one changed anything: a stub result names its route, not its pads. Nothing is open.
+- Lengths in time are measured, from the tuning profile the net class names: `Fallbacks` now carries the project's
+  `tuning_profiles`. `ClearanceResolver` keeps a `length`, `skew`, `net_chain_length` or `stub_length` given in `ps`
+  or `fs`, refusing one that mixes them, keeps `return_path`'s layer and net, and `selectedRule()` gives the one rule
+  selecting an item on a layer, with its index, as routes are grouped by it.
+- Lengths are exact: arcs along their curves, and the part of a centre line in a land where it crosses the land's edge,
+  which `BRep::stretchesInside()` now finds, exactly for lines and arcs. Two arcs' gap is that of the arcs.
+- Net chains are read from the `net_chains` form the board keeps verbatim (`detail::netChainsOf()`), as the format's
+  model has not typed it yet; conditions' `inNetChain()` and `hasNetChain()` are evaluated from it. A chain's trunk and
+  stubs come from its topology: track ends, split at T-junctions, pads, vias' layers and bridges through two-net
+  footprints, a union-find of what meets and a tree between the terminal pads. Where there is no tree, the chain is
+  measured as a whole, and a warning says so. `net_chain_return_path` subtracts the board's reference zones' stored
+  fills, or outlines where unfilled, from each selected track's copper exactly, then merges what meets.
+  `inNetChainClass()` is evaluated from the project's `net_chain_classes`.
+- `missing_tuning_profile` is a violation of the project alone, with no item, location or marker, which
+  `drc::MissingProfile` names; `Violation::locations` may now be empty for such a result, and `ViolationOrder`, the
+  JSON, the report file and the tool allow for it.
+- `LengthChecks` is the eleventh family. It joins the layer loop, as it needs the copper of lands, of pads that may hold
+  vias, and of what may lie across two pieces of a pair, and does the rest in `checkRest()`. `sourceOf()` for a
+  clearance moved to `Detail/DesignRules.hpp` for it, and `principalLayer()` from the standalone checks.
+- `ClearanceResolver` now evaluates `inDiffPair()` and `isCoupledDiffPair()`, the latter of `AB` too, so clearance rules
+  using them now select what they say.
+- `net_chain_tuning_profiles` and creepage need generated data.
+- `Tests/Data/drc.kicad_pcb`'s USB pair, 0.1 mm apart under a 0.2 mm clearance, now also reports its gap, twice. The new
+  fixture is `drc_lengths.kicad_pcb`, with its rules: a pair whose negative net fans out early, so that its far stretch
+  faces the other net 2.2 mm off and is still tested, and a net through four vias. `TestDesignRulesPerformance.cpp`
+  holds these checks to about 0.07 s for 1,600 pairs of straights and concentric arcs, where pieces further apart have
+  the other net between, and `TestDesignRuleLengths.cpp` a chain's trunk, T-junction stub, bridge, fallback and return
+  path.
+
 ## 12. Tool integration and output (done, but for the overlay)
 
 `kicad_rw_tool drc` with text and JSON reports and a non-zero exit on

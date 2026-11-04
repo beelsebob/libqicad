@@ -57,6 +57,7 @@ add_executable(kicad_rw_tests
     TestDesignRuleFootprints.cpp
     TestDesignRuleHoles.cpp
     TestDesignRuleItems.cpp
+    TestDesignRuleLengths.cpp
     TestDesignRuleMask.cpp
     TestDesignRuleReport.cpp
     TestDesignRules.cpp

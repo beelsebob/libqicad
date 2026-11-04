@@ -186,14 +186,7 @@ namespace kicad::detail {
                 if (value.type != board::PadType::Smd && value.type != board::PadType::Connect) {
                     return std::nullopt;
                 }
-                // A layer with no canonical ID comes after all that have one.
-                const auto order = [](const std::string& name) { return canonicalId(name).value_or(std::numeric_limits<int>::max()); };
-                std::optional<std::string> principal;
-                for (const std::string& name : resolvedLayers(value, board, stack)) {
-                    if (!principal || order(name) < order(*principal)) {
-                        principal = name;
-                    }
-                }
+                const std::optional<std::string> principal = principalLayer(value, board, stack);
                 return principal && disabled(*principal) ? principal : std::nullopt;
             } else if constexpr (std::is_same_v<T, board::SegmentItem> || std::is_same_v<T, board::TrackArcItem> || std::is_same_v<T, board::ShapeItem> ||
                                  std::is_same_v<T, board::BarcodeItem> || std::is_same_v<T, board::TextItem> || std::is_same_v<T, board::TextBoxItem>) {
@@ -210,6 +203,18 @@ namespace kicad::detail {
         }
 
     }  // namespace
+
+    std::optional<std::string> principalLayer(const board::PadItem& pad, const Board& board, const std::vector<std::string>& stack) {
+        // A layer with no canonical ID comes after all that have one.
+        const auto order = [](const std::string& name) { return canonicalId(name).value_or(std::numeric_limits<int>::max()); };
+        std::optional<std::string> principal;
+        for (const std::string& name : resolvedLayers(pad, board, stack)) {
+            if (!principal || order(name) < order(*principal)) {
+                principal = name;
+            }
+        }
+        return principal;
+    }
 
     struct StandaloneChecks::Data {
         const DrcInputs& inputs;

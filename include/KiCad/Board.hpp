@@ -1200,6 +1200,90 @@ namespace kicad {
         //    to, a wildcard to the board's layers it matches, by KiCad's canonical numeric layer IDs, copper
         //    and technical layers interleaved (`F.Cu`, `F.Mask`, `B.Cu`, `B.Mask`, `In1.Cu`, `F.SilkS`...);
         //    *a name with no canonical ID comes after all that have one.
+        //
+        // The specification's "Length, pairs, chains, and unsupported context" says what the checks of
+        // routes, net chains and tuning profiles do.  These are the choices it leaves, marked *.
+        //
+        //  * `length`, `via_count` and `skew` measure the route a rule selects: each track, routed arc, via
+        //    and pad of a named net on the board's copper layers goes to the last rule giving the constraint
+        //    that selects it on its representative layer (a track's or arc's own, a via's declared drill
+        //    start, a pad's principal layer), and each rule's items are taken a net at a time.
+        //  * A route's length is its tracks' and arcs' centre lines less what lies in the lands of its pads
+        //    and vias, whole across their holes, plus its pads' `die_length`, plus, unless the project's
+        //    `rules.use_height_for_length_calcs` says no, its vias' heights.  Arcs are measured along their
+        //    curves, and the part in a land found where the centre line crosses the land's edge, exactly,
+        //    where the specification would let curves be flattened.  Duplicated or disconnected track counts.
+        //  * A via's height is between the outermost layers where an end of a track or arc it holds lies in
+        //    its land, or a pad of it holds its centre, an outer layer at its outer face and an inner one at
+        //    the middle of its foil.  Fewer than two such layers make it a stub adding nothing.  A stackup
+        //    that leaves out a thickness gives no height, and the route is then not measured, which
+        //    Report::warnings says.  With heights off, a via adds nothing and is not counted.
+        //  * A rule giving `ps` or `fs` measures in time: each track's or arc's length out of lands times the
+        //    picoseconds a millimetre of its layer's entry in the tuning profile its net class names, none
+        //    without one; a pad's `die_delay`; and, with heights on and the profile's
+        //    `enable_time_domain_tuning`, a via's `via_overrides` entry matching its joined layers then its
+        //    declared ones, each front first, else `via_prop_delay` times its height.  A constraint giving
+        //    both lengths and times is skipped, with a warning.
+        //  * `length_out_of_range` and `too_many_vias` test the `min` and then the `max`, on the board's grid,
+        //    equality passing.  `skew_out_of_range` groups the routes of each rule, each pair apart under
+        //    `(within_diff_pairs)`, and tests how far each is from the longest, those as long the first by
+        //    net name, which is not tested itself.
+        //  * Each of those is one violation of the route's items by UUID, *its marker the first four at the
+        //    first one's position, by the specification's fallback, as the native order is unstable.
+        //  * A differential pair is two nets the board has whose names are the same but that, past any digits
+        //    and underscores they end with, one has `+` or `P` where the other has `-` or `N`; its base name
+        //    is what comes before.  So conditions' `inDiffPair()` and `isCoupledDiffPair()` are evaluated.
+        //  * Two pieces of a pair, not of a tuning pattern, face each other on a layer they share: straight
+        //    tracks that do not cross, the negative projected onto the positive's line and both clipped to
+        //    where they overlap there; or routed arcs whose centres are nearer than the positive one's width,
+        //    no further apart than half the larger radius nor their radii, over the angles both sweep about
+        //    their own centres.  There is no limit to the angle or the distance.  A stretch's length is the
+        //    clipped negative piece's, its gap the nearest its centre lines come less half of each width, both
+        //    exact, arcs as arcs.  *Where they are as near all along, the line joining them is from the first
+        //    of the ends of the positive's stretch, a choice of this library's that KiCad's need not match.
+        //  * Other copper crossing that line parts them, but *route of either net touching its piece, and a pad
+        //    holding an end of either.  The specification calls KiCad's own exceptions working-set behaviour,
+        //    so the stretches found here may not be KiCad's.
+        //  * Each track and arc of a pair goes to a working set by the `diff_pair_gap` and
+        //    `diff_pair_uncoupled` rules selecting it alone on its layer; stretches count only within one.  A
+        //    stretch's gap bounds are the rules' for its two pieces on its layer, else the `min`, `opt` and
+        //    `max` of the layer's entry in its tuning profile, the `min` no less than the board's
+        //    `min_clearance` (0 when the project gives none), else that least clearance alone; and the `min`
+        //    is raised to the clearance the two keep.  Outside them, allowing drc::RuleSet::clearanceEpsilon, is
+        //    `diff_pair_gap_out_of_range`, of the positive piece then the negative, at the positive one's
+        //    focus position (a track's middle, an arc's stored middle), on the layer, the `min` first, put down
+        //    to the working set's gap rule if it has one.
+        //  * `diff_pair_uncoupled_length_too_long`: of a working set, the longer of its two nets' whole tracks
+        //    and arcs less the stretches within their gap bounds, each counted however many it faces; only a
+        //    `max` is tested.  One violation of the set, the first piece of each net by UUID, then the rest of
+        //    each; the marker as for a route's.  A set whose rule passes, or gives no `max`, hides its
+        //    stretches' gap violations.
+        //  * Net chains are read from the board's kept `net_chains` form, the last record naming a net deciding
+        //    its chain; a member given by a legacy net code, which the board no longer numbers, is left out
+        //    with a warning.  `net_chain_length` (reported as `length_out_of_range`), `stub_length` and
+        //    `return_path` take a chain's members' items as routes are taken, a set for each rule and chain,
+        //    which decides what chains are tested and what a length result names.
+        //  * A chain's topology is made of all its items, whatever a rule selects: its tracks' and arcs' ends,
+        //    a straight track split where another's end meets its middle within a nanometre; its pads, at their
+        //    centres on each of their copper layers, joined; its vias, from layer to layer between those they
+        //    join, what each adds as a whole shared among those steps by height; and a bridge between each two
+        //    pads of a footprint on different member nets, as long as the distance between their centres, or
+        //    that times the bridge delay of the first member net with route whose net class names a profile.
+        //    What meets at one place on one layer, on the board's grid, joins; nothing joins a land elsewhere.
+        //    Contributions are those of route length, the lands being all the chain's.
+        //  * With both terminal pads joined through a part of it with no loop, the trunk is the path between
+        //    them, and each component off it touching it at one node a stub, named by its tracks, arcs and vias
+        //    though its pads' die lengths count, at that node and its layer.  Otherwise the chain is measured as a whole, the selected items of its member
+        //    nets and its bridges together, each member net with no terminal pad a stub, and Report::warnings
+        //    says how many were, as KiCad's markers may not match them.
+        //  * `net_chain_return_path`: each selected track's or arc's copper, less the stored fills on the
+        //    rule's layer of the board's own zones whose nets match its pattern, an unfilled zone standing for
+        //    its outline; what is left of all of them, places meeting being one, a violation of the tracks and
+        //    arcs there, at the middle of its box, *on the first's layer by UUID, its region the place.
+        //  * `missing_tuning_profile`: each net class naming a tuning profile the project has not got, a
+        //    violation of the project with no item, location or marker, so no exclusion can name it.
+        //  * `net_chain_tuning_profiles` and `creepage` need generated objects no file holds, so Report::skipped
+        //    says NeedsGeneratedData of them.
 
         /// The rule set the files specify: every check at its `rule_severities`
         /// severity (else its default), `rules` as given, the fallbacks and exclusions

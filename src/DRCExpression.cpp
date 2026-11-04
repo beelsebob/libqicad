@@ -1069,8 +1069,11 @@ namespace kicad {
                         return s && node.object != Node::Object::AB ? s->property(node.name, layer) : Value::undefined();
                     }
                     case Op::Call: {
-                        const auto* s = subject(node);
-                        if (!s || node.object == Node::Object::AB) {
+                        // *`AB` is the pair as a whole, of which only isCoupledDiffPair() is asked: of
+                        // A, with B as the other item.
+                        const bool pair = node.object == Node::Object::AB;
+                        const auto* s = pair ? (node.parent || node.name != "iscoupleddiffpair" ? nullptr : &a) : subject(node);
+                        if (!s) {
                             return Value::undefined();
                         }
                         std::vector<Value> arguments;
@@ -1078,7 +1081,7 @@ namespace kicad {
                         for (const auto& child : node.children) {
                             arguments.push_back((*this)(child));
                         }
-                        return s->call(node.name, arguments, layer, other(node));
+                        return s->call(node.name, arguments, layer, pair ? b : other(node));
                     }
                     case Op::Not: {
                         return Value::of(!truth((*this)(node.children[0])));

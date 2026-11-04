@@ -113,6 +113,7 @@ add_library(kicad_rw
     src/BoardDrawing.cpp
     src/BoardEditing.cpp
     src/BoardJobs.cpp
+    src/BoardLengthRules.cpp
     src/BoardMaskRules.cpp
     src/BoardPdf.cpp
     src/BoardPng.cpp
@@ -316,7 +317,7 @@ if(KICAD_RW_BUILD_TESTS)
         string(ASCII 27 esc)
         add_test(NAME kicad_rw_tool_drc COMMAND kicad_rw_tool drc ${drc_fixture})
         set_tests_properties(kicad_rw_tool_drc PROPERTIES
-                             PASS_REGULAR_EXPRESSION "26 error\\(s\\), 31 warning\\(s\\), 1 ignored, 1 excluded. 53 of [0-9]+ checks run. measured the zone fills"
+                             PASS_REGULAR_EXPRESSION "28 error\\(s\\), 31 warning\\(s\\), 1 ignored, 1 excluded. 61 of [0-9]+ checks run. measured the zone fills"
                              FAIL_REGULAR_EXPRESSION "${esc}")
         add_test(NAME kicad_rw_tool_drc_groups COMMAND kicad_rw_tool drc ${drc_fixture})
         set_tests_properties(kicad_rw_tool_drc_groups PROPERTIES PASS_REGULAR_EXPRESSION
@@ -339,7 +340,7 @@ if(KICAD_RW_BUILD_TESTS)
         set(drc_holes_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_holes.kicad_pcb)
         add_test(NAME kicad_rw_tool_drc_holes COMMAND kicad_rw_tool drc ${drc_holes_fixture})
         set_tests_properties(kicad_rw_tool_drc_holes PROPERTIES PASS_REGULAR_EXPRESSION
-                             "11 error\\(s\\), 12 warning\\(s\\), 0 ignored, 0 excluded. 53 of [0-9]+ checks run")
+                             "11 error\\(s\\), 12 warning\\(s\\), 0 ignored, 0 excluded. 61 of [0-9]+ checks run")
         add_test(NAME kicad_rw_tool_drc_hole_clearance COMMAND kicad_rw_tool drc ${drc_holes_fixture})
         set_tests_properties(kicad_rw_tool_drc_hole_clearance PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Hole clearance violation in GND and VCC:\n    \\( 0\\.00,  0\\.15\\) GND via hole and VCC track on In1\\.Cu\n +\\(clearance: 0\\.1mm, required: 0\\.25mm\\)\n +Required by the default\n")
@@ -349,7 +350,7 @@ if(KICAD_RW_BUILD_TESTS)
         set(drc_edges_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_edges.kicad_pcb)
         add_test(NAME kicad_rw_tool_drc_edges COMMAND kicad_rw_tool drc ${drc_edges_fixture})
         set_tests_properties(kicad_rw_tool_drc_edges PROPERTIES PASS_REGULAR_EXPRESSION
-                             "3 error\\(s\\), 3 warning\\(s\\), 1 ignored, 0 excluded. 53 of [0-9]+ checks run")
+                             "3 error\\(s\\), 3 warning\\(s\\), 1 ignored, 0 excluded. 61 of [0-9]+ checks run")
         add_test(NAME kicad_rw_tool_drc_edge_clearance COMMAND kicad_rw_tool drc ${drc_edges_fixture})
         set_tests_properties(kicad_rw_tool_drc_edge_clearance PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Board edge clearance violation in GND:\n    \\( 5\\.00,  0\\.00\\) board edge and GND track on F\\.Cu\n +\\(clearance: 0\\.3mm, required: 0\\.5mm\\)\n +Required by the default\n")
@@ -365,7 +366,7 @@ if(KICAD_RW_BUILD_TESTS)
         set(drc_items_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_items.kicad_pcb)
         add_test(NAME kicad_rw_tool_drc_items COMMAND kicad_rw_tool drc ${drc_items_fixture})
         set_tests_properties(kicad_rw_tool_drc_items PROPERTIES PASS_REGULAR_EXPRESSION
-                             "8 error\\(s\\), 8 warning\\(s\\), 1 ignored, 0 excluded. 53 of [0-9]+ checks run")
+                             "8 error\\(s\\), 8 warning\\(s\\), 1 ignored, 0 excluded. 61 of [0-9]+ checks run")
         add_test(NAME kicad_rw_tool_drc_track_angle COMMAND kicad_rw_tool drc ${drc_items_fixture})
         set_tests_properties(kicad_rw_tool_drc_track_angle PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Track angle out of range in GND:\n    \\(25\\.00,  5\\.00\\) GND track and GND track on F\\.Cu\n +\\(measured: 90°, required: 135°\\)\n +Required by rule \"gentle\"\n")
@@ -384,7 +385,7 @@ if(KICAD_RW_BUILD_TESTS)
         set(drc_connectivity_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_connectivity.kicad_pcb)
         add_test(NAME kicad_rw_tool_drc_connectivity COMMAND kicad_rw_tool drc ${drc_connectivity_fixture})
         set_tests_properties(kicad_rw_tool_drc_connectivity PROPERTIES PASS_REGULAR_EXPRESSION
-                             "3 error\\(s\\), 2 warning\\(s\\), 2 ignored, 0 excluded. 53 of [0-9]+ checks run")
+                             "3 error\\(s\\), 2 warning\\(s\\), 2 ignored, 0 excluded. 61 of [0-9]+ checks run")
         add_test(NAME kicad_rw_tool_drc_unconnected COMMAND kicad_rw_tool drc ${drc_connectivity_fixture})
         set_tests_properties(kicad_rw_tool_drc_unconnected PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Missing connections in GND:\n    \\(10\\.00, 10\\.00\\) GND pad 1 of R1 and GND zone\n    \\(40\\.00, 10\\.00\\) GND pad 1 of R2 and GND zone\n")
@@ -400,7 +401,7 @@ if(KICAD_RW_BUILD_TESTS)
         set(drc_footprints_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_footprints.kicad_pcb)
         add_test(NAME kicad_rw_tool_drc_footprints COMMAND kicad_rw_tool drc ${drc_footprints_fixture})
         set_tests_properties(kicad_rw_tool_drc_footprints PROPERTIES PASS_REGULAR_EXPRESSION
-                             "2 error\\(s\\), 2 warning\\(s\\), 0 ignored, 0 excluded. 53 of [0-9]+ checks run")
+                             "2 error\\(s\\), 2 warning\\(s\\), 0 ignored, 0 excluded. 61 of [0-9]+ checks run")
         add_test(NAME kicad_rw_tool_drc_courtyards COMMAND kicad_rw_tool drc ${drc_footprints_fixture})
         set_tests_properties(kicad_rw_tool_drc_courtyards PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Overlapping courtyards:\n    \\(11\\.80,  9\\.00\\) footprint R1 and footprint J1 on F\\.CrtYd\n\n.*error: Plated hole in a courtyard:\n    \\(11\\.30, 10\\.00\\) hole of pad 1 of J2 and footprint R1 on F\\.CrtYd\n")
@@ -410,10 +411,17 @@ if(KICAD_RW_BUILD_TESTS)
         set(drc_mask_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_mask.kicad_pcb)
         add_test(NAME kicad_rw_tool_drc_mask COMMAND kicad_rw_tool drc ${drc_mask_fixture})
         set_tests_properties(kicad_rw_tool_drc_mask PROPERTIES PASS_REGULAR_EXPRESSION
-                             "2 error\\(s\\), 0 warning\\(s\\), 0 ignored, 0 excluded. 53 of [0-9]+ checks run")
+                             "2 error\\(s\\), 0 warning\\(s\\), 0 ignored, 0 excluded. 61 of [0-9]+ checks run")
         add_test(NAME kicad_rw_tool_drc_mask_bridge COMMAND kicad_rw_tool drc ${drc_mask_fixture})
         set_tests_properties(kicad_rw_tool_drc_mask_bridge PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Solder mask bridges in GND and VCC:\n    \\(10\\.00,  9\\.50\\) GND pad 1 of C1 and VCC pad 2 of C1 on F\\.Mask\n    \\(20\\.00,  9\\.50\\) GND pad 1 of C2 and VCC pad 2 of C2 on F\\.Mask\n\n")
+        set(drc_lengths_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_lengths.kicad_pcb)
+        add_test(NAME kicad_rw_tool_drc_lengths COMMAND kicad_rw_tool drc ${drc_lengths_fixture})
+        set_tests_properties(kicad_rw_tool_drc_lengths PROPERTIES PASS_REGULAR_EXPRESSION
+                             "5 error\\(s\\), 0 warning\\(s\\), 0 ignored, 0 excluded. 61 of [0-9]+ checks run")
+        add_test(NAME kicad_rw_tool_drc_pairs COMMAND kicad_rw_tool drc ${drc_lengths_fixture})
+        set_tests_properties(kicad_rw_tool_drc_pairs PROPERTIES PASS_REGULAR_EXPRESSION
+                             "error: diff pair gap out of range in /USB/\\{D\\+, D-\\}:\n    \\(32\\.50,  9\\.85\\) D\\+ track and D- track on F\\.Cu\n                   \\(measured: 2\\.2mm, at most: 0\\.25mm\\)\n.*error: diff pair uncoupled length too long in /USB/\\{D\\+, D-\\}:\n    \\( 5\\.00,  9\\.85\\) D\\+ track, D\\+ track, D- track, D- track and D- track\n                   \\(measured: 5mm, at most: 4mm\\)\n")
         add_test(NAME kicad_rw_tool_drc_no_outline COMMAND kicad_rw_tool drc ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/legacy.kicad_pcb)
         set_tests_properties(kicad_rw_tool_drc_no_outline PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Invalid board outline:\n    \\( 5\\.94, 10\\.44\\) the board on Edge\\.Cuts\n")
@@ -421,7 +429,7 @@ if(KICAD_RW_BUILD_TESTS)
         set_tests_properties(kicad_rw_tool_drc_outline PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Invalid board outline:\n    \\(0\\.00,  0\\.00\\) board edge and board edge on Edge\\.Cuts\n +\\(not a closed shape\\)\n\n.*1 error\\(s\\), 1 warning\\(s\\)")
         add_test(NAME kicad_rw_tool_drc_colour_never COMMAND kicad_rw_tool drc --colour never ${drc_fixture})
-        set_tests_properties(kicad_rw_tool_drc_colour_never PROPERTIES PASS_REGULAR_EXPRESSION "26 error" FAIL_REGULAR_EXPRESSION "${esc}")
+        set_tests_properties(kicad_rw_tool_drc_colour_never PROPERTIES PASS_REGULAR_EXPRESSION "28 error" FAIL_REGULAR_EXPRESSION "${esc}")
         add_test(NAME kicad_rw_tool_drc_colour_unknown COMMAND kicad_rw_tool drc --colour sometimes ${drc_fixture})
         set_tests_properties(kicad_rw_tool_drc_colour_unknown PROPERTIES PASS_REGULAR_EXPRESSION "usage: kicad_rw_tool")
         add_test(NAME kicad_rw_tool_drc_colour_full COMMAND kicad_rw_tool drc --colour always ${drc_fixture})
@@ -444,20 +452,20 @@ if(KICAD_RW_BUILD_TESTS)
                              "${esc}\\[1;33mwarning${esc}\\[0m: Clearance violation in ${esc}\\[1mWIDE1${esc}\\[0m and ${esc}\\[1mWIDE2${esc}\\[0m:\n")
         add_test(NAME kicad_rw_tool_drc_all COMMAND kicad_rw_tool drc --all ${drc_fixture})
         set_tests_properties(kicad_rw_tool_drc_all PROPERTIES PASS_REGULAR_EXPRESSION
-                             "drc\\.kicad_pcb: excluded: Clearance violation in GND and NEAR:\n    \\(  0\\.00,  40\\.10\\) GND track and NEAR track on F\\.Cu \\(excluded: reviewed\\)\n                     \\(clearance: 0\\.1mm, required: 0\\.2mm\\)\n.*not run: creepage \\(not_implemented\\)")
+                             "drc\\.kicad_pcb: excluded: Clearance violation in GND and NEAR:\n    \\(  0\\.00,  40\\.10\\) GND track and NEAR track on F\\.Cu \\(excluded: reviewed\\)\n                     \\(clearance: 0\\.1mm, required: 0\\.2mm\\)\n.*not run: creepage \\(needs_generated_data\\)")
         add_test(NAME kicad_rw_tool_drc_json COMMAND kicad_rw_tool drc --json ${drc_fixture})
         set_tests_properties(kicad_rw_tool_drc_json PROPERTIES PASS_REGULAR_EXPRESSION "\"error_type\": \"DRCET_SHORTING_ITEMS\"")
         # `;` would split a pattern, so `.` stands for it.
         add_test(NAME kicad_rw_tool_drc_rpt COMMAND kicad_rw_tool drc --rpt ${drc_fixture})
         set_tests_properties(kicad_rw_tool_drc_rpt PROPERTIES
-                             PASS_REGULAR_EXPRESSION "^\\*\\* Drc report for drc\\.kicad_pcb \\*\\*\n\\*\\* Created on [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9] \\*\\*\n\\*\\* Report includes: Errors, Warnings \\*\\*\n\n\\*\\* Found 57 DRC violations \\*\\*\n\\[shorting_items\\]: Items shorting two nets \\(nets GND and SIG\\)\n    Local override. error\n    @\\(40\\.0000 mm, 0\\.0000 mm\\): Pad 1 \\[GND\\] of R1 on F\\.Cu\n    @\\(35\\.0000 mm, 0\\.0000 mm\\): Track \\[SIG\\] on F\\.Cu, length 10\\.0000 mm\n\\[clearance\\]: Clearance violation \\(netclass 'Default' clearance 0\\.2000 mm. actual 0\\.1000 mm\\)\n    Rule: netclass 'Default'. error\n"
+                             PASS_REGULAR_EXPRESSION "^\\*\\* Drc report for drc\\.kicad_pcb \\*\\*\n\\*\\* Created on [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9] \\*\\*\n\\*\\* Report includes: Errors, Warnings \\*\\*\n\n\\*\\* Found 59 DRC violations \\*\\*\n\\[shorting_items\\]: Items shorting two nets \\(nets GND and SIG\\)\n    Local override. error\n    @\\(40\\.0000 mm, 0\\.0000 mm\\): Pad 1 \\[GND\\] of R1 on F\\.Cu\n    @\\(35\\.0000 mm, 0\\.0000 mm\\): Track \\[SIG\\] on F\\.Cu, length 10\\.0000 mm\n\\[clearance\\]: Clearance violation \\(netclass 'Default' clearance 0\\.2000 mm. actual 0\\.1000 mm\\)\n    Rule: netclass 'Default'. error\n"
                              FAIL_REGULAR_EXPRESSION "${esc}")
         add_test(NAME kicad_rw_tool_drc_rpt_end COMMAND kicad_rw_tool drc --rpt ${drc_fixture})
         set_tests_properties(kicad_rw_tool_drc_rpt_end PROPERTIES PASS_REGULAR_EXPRESSION
                              "\\[unconnected_items\\]: Missing connection between items\n    Local override. error\n    @\\(40\\.0000 mm, 0\\.0000 mm\\): Pad 1 \\[GND\\] of R1 on F\\.Cu\n    @\\(60\\.0000 mm, -5\\.0000 mm\\): Track \\[GND\\] on F\\.Cu, length 10\\.0000 mm\n\n\\*\\* Found 0 Footprint errors \\*\\*\n\n\\*\\* Ignored checks \\*\\*\n    - Footprint has no courtyard defined\n    - Footprint component type doesn't match footprint pads\n    - Footprint doesn't match symbol's footprint filters\n    - Tuning profile track geometries\n    - Track endpoint not centered on via\n\n\\*\\* End of Report \\*\\*\n$")
         add_test(NAME kicad_rw_tool_drc_rpt_all COMMAND kicad_rw_tool drc --rpt --all ${drc_fixture})
         set_tests_properties(kicad_rw_tool_drc_rpt_all PROPERTIES PASS_REGULAR_EXPRESSION
-                             "Report includes: Errors, Warnings, Ignored, Exclusions \\*\\*\n\n\\*\\* Found 59 DRC violations \\*\\*\n.*\\[missing_courtyard\\]: Footprint has no courtyard defined\n    Local override. ignore\n.*\\[clearance\\]: Clearance violation \\(netclass 'Default' clearance 0\\.2000 mm. actual 0\\.1000 mm\\)\n    Rule: netclass 'Default'. excluded \\(reviewed\\)\n    @\\(0\\.0000 mm, 40\\.0000 mm\\): Track \\[NEAR\\]")
+                             "Report includes: Errors, Warnings, Ignored, Exclusions \\*\\*\n\n\\*\\* Found 61 DRC violations \\*\\*\n.*\\[missing_courtyard\\]: Footprint has no courtyard defined\n    Local override. ignore\n.*\\[clearance\\]: Clearance violation \\(netclass 'Default' clearance 0\\.2000 mm. actual 0\\.1000 mm\\)\n    Rule: netclass 'Default'. excluded \\(reviewed\\)\n    @\\(0\\.0000 mm, 40\\.0000 mm\\): Track \\[NEAR\\]")
         add_test(NAME kicad_rw_tool_drc_rpt_outline COMMAND kicad_rw_tool drc --rpt ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_outline.kicad_pcb)
         set_tests_properties(kicad_rw_tool_drc_rpt_outline PROPERTIES PASS_REGULAR_EXPRESSION
                              "\\[invalid_outline\\]: Board has malformed outline \\(not a closed shape\\)\n    Local override. error\n    @\\(0\\.0000 mm, 0\\.0000 mm\\): Segment on Edge\\.Cuts\n")

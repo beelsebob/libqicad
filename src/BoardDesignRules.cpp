@@ -687,8 +687,9 @@ namespace kicad {
             for (auto& item : violation.items) {
                 item.text = shownTextAt(inputs, item.reference);
             }
+            // What has no marker has no identity an exclusion could name.
             const auto& exclusions = inputs.rules.exclusions;
-            const auto match = std::ranges::find_if(exclusions, [&](const drc::Exclusion& exclusion) { return drc::matches(exclusion, *violation.marker); });
+            const auto match = std::ranges::find_if(exclusions, [&](const drc::Exclusion& exclusion) { return violation.marker && drc::matches(exclusion, *violation.marker); });
             violation.exclusion = match != exclusions.end() ? std::optional(*match) : excluded ? drc::exclusion(violation) : std::nullopt;
             found.push_back(std::move(violation));
         }
@@ -725,6 +726,29 @@ namespace kicad {
                 advanced(done);
             }
             return true;
+        }
+
+        drc::RequirementSource sourceOf(const board::Clearance& clearance) {
+            using Kind = drc::RequirementSource::Kind;
+            switch (clearance.source) {
+                case board::ClearanceSource::Zone:
+                    return {Kind::Zone, {}};
+                case board::ClearanceSource::NetClass:
+                    return {Kind::NetClass, clearance.rule};
+                case board::ClearanceSource::Pad:
+                    return {Kind::Pad, {}};
+                case board::ClearanceSource::Footprint:
+                    return {Kind::Footprint, {}};
+                case board::ClearanceSource::Rule:
+                    return {Kind::Rule, clearance.rule};
+                case board::ClearanceSource::Board:
+                    return {Kind::Project, {}};
+                case board::ClearanceSource::NetTie:
+                    return {Kind::NetTie, {}};
+                case board::ClearanceSource::None:
+                    break;
+            }
+            return {Kind::BuiltIn, {}};
         }
 
     }  // namespace detail
@@ -809,29 +833,6 @@ namespace kicad {
                 }
             });
             return out;
-        }
-
-        drc::RequirementSource sourceOf(const board::Clearance& clearance) {
-            using Kind = drc::RequirementSource::Kind;
-            switch (clearance.source) {
-                case board::ClearanceSource::Zone:
-                    return {Kind::Zone, {}};
-                case board::ClearanceSource::NetClass:
-                    return {Kind::NetClass, clearance.rule};
-                case board::ClearanceSource::Pad:
-                    return {Kind::Pad, {}};
-                case board::ClearanceSource::Footprint:
-                    return {Kind::Footprint, {}};
-                case board::ClearanceSource::Rule:
-                    return {Kind::Rule, clearance.rule};
-                case board::ClearanceSource::Board:
-                    return {Kind::Project, {}};
-                case board::ClearanceSource::NetTie:
-                    return {Kind::NetTie, {}};
-                case board::ClearanceSource::None:
-                    break;
-            }
-            return {Kind::BuiltIn, {}};
         }
 
         /// Compares the items of candidate pairs on one layer.
@@ -961,7 +962,7 @@ namespace kicad {
                 // A rule's severity decides for it; else the check's.
                 const Reporting reporting = reportingOf(_inputs, Check::Clearance, clearance.severity);
                 drc::Violation violation = pairViolation(Check::Clearance, reporting.severity, first, second, nearest.first);
-                violation.measurement = drc::Measurement{nearest.distance, clearance.value, false, drc::Unit::Millimetres, sourceOf(clearance)};
+                violation.measurement = drc::Measurement{nearest.distance, clearance.value, false, drc::Unit::Millimetres, detail::sourceOf(clearance)};
                 finish(_inputs, std::move(violation), reporting.excluded, found);
             }
 
@@ -1029,8 +1030,8 @@ namespace kicad {
         for (const auto& [check, severity] : inputs.rules.checks) {
             if (check != Check::Clearance && check != Check::ShortingItems && check != Check::TracksCrossing && !HoleChecks::covers(check) && !EdgeChecks::covers(check) &&
                 !PhysicalChecks::covers(check) && !ItemChecks::covers(check) && !ConnectivityChecks::covers(check) && !CourtyardChecks::covers(check) &&
-                !SilkscreenChecks::covers(check) && !StandaloneChecks::covers(check) && !MaskChecks::covers(check)) {
-                report.skipped.insert({check, drc::Unavailability::NotImplemented});
+                !SilkscreenChecks::covers(check) && !StandaloneChecks::covers(check) && !MaskChecks::covers(check) && !LengthChecks::covers(check)) {
+                report.skipped.insert({check, LengthChecks::unavailability(check).value_or(drc::Unavailability::NotImplemented)});
             }
         }
         const auto tell = [&](std::size_t checked, std::size_t total) {
@@ -1058,8 +1059,9 @@ namespace kicad {
         const SilkscreenChecks silkscreen(inputs, stack);
         const StandaloneChecks standalone(inputs, stack);
         const MaskChecks mask(inputs, stack);
+        const LengthChecks lengths(inputs, stack);
         std::size_t total = holes.total() + edges.total() + physical.total() + single.total() + connectivity.total() + courtyards.total() + silkscreen.total() +
-                            standalone.total() + mask.total();
+                            standalone.total() + mask.total() + lengths.total();
         for (const auto& layer : layers) {
             total += layer.pairs.size();
         }
@@ -1075,7 +1077,7 @@ namespace kicad {
         for (std::size_t l = 0; l < layers.size(); ++l) {
             const auto& [layer, pairs] = layers[l];
             std::vector<std::size_t> items = holes.itemsOn(l);
-            for (const std::vector<std::size_t>& others : {edges.itemsOn(l), physical.itemsOn(l), single.itemsOn(l), connectivity.itemsOn(l)}) {
+            for (const std::vector<std::size_t>& others : {edges.itemsOn(l), physical.itemsOn(l), single.itemsOn(l), connectivity.itemsOn(l), lengths.itemsOn(l)}) {
                 items.insert(items.end(), others.begin(), others.end());
             }
             items.reserve(items.size() + pairs.size() * 2);
@@ -1096,13 +1098,13 @@ namespace kicad {
             const auto compare = [&](std::size_t k, std::vector<drc::Violation>& found) { check.compare(pairs[k], found); };
             if (!inBatches(inputs, report, pairs.size(), compare, advanced) || !holes.compareOn(l, copper, report, advanced) ||
                 !edges.compareOn(l, copper, report, advanced) || !physical.compareOn(l, copper, report, advanced) || !single.compareOn(l, copper, report, advanced) ||
-                !connectivity.compareOn(l, copper, report, advanced)) {
+                !connectivity.compareOn(l, copper, report, advanced) || !lengths.compareOn(l, copper, report, advanced)) {
                 return std::unexpected(stoppedError());
             }
         }
         if (!holes.checkRest(report, advanced) || !edges.checkRest(report, advanced) || !physical.checkRest(report, advanced) || !single.checkRest(report, advanced) ||
             !connectivity.checkRest(report, advanced) || !courtyards.checkRest(report, advanced) || !silkscreen.checkRest(report, advanced) ||
-            !standalone.checkRest(report, advanced) || !mask.checkRest(report, advanced)) {
+            !standalone.checkRest(report, advanced) || !mask.checkRest(report, advanced) || !lengths.checkRest(report, advanced)) {
             return std::unexpected(stoppedError());
         }
         return report;

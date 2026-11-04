@@ -2124,10 +2124,22 @@ tracks, vias, zones, and graphics use only a net code; older pads use code and
 name. Net codes need only be unique within the file; a writer may renumber
 them consistently.
 
-`net_chains` contains `net_chain` entries.  A chain has a string `name`, a
-`members` group containing net-name entries, and zero, one, or two
-`terminal_pad` UUID references.  It is relationship data, rather than copper
-geometry.  Resolve it after footprints and pads have been read.
+`net_chains` contains `net_chain` entries.  Its current layout is:
+
+    (net_chains
+      (net_chain
+        (name "CHAIN-NAME")
+        (members (net "NET-NAME") ...)
+        (terminal_pad "PAD-UUID")
+        (terminal_pad "PAD-UUID")))
+
+`name` is a string; `members` contains zero or more direct `net` children
+whose strings are exact board net names; and there may be zero, one, or two
+`terminal_pad` UUID references.  A reader also accepts legacy numeric net
+codes and the older `(member (net CODE))` wrapper.  A terminal UUID identifies
+the placed pad directly, not a footprint or a pad number.  The section is
+relationship data, rather than copper geometry, so resolve it after nets,
+footprints, and pads have been read.
 
 ## Common object members
 
@@ -2405,10 +2417,16 @@ its local placement, size, layer set, and, where applicable, drill geometry.
 
 Drill data is either one diameter or an oval drill with width and height.
 `net` associates a pad with a board net.  Other important pad members include
-`property`, `pinfunction`, `pintype`, `die_length`, `clearance`,
+`property`, `pinfunction`, `pintype`, `die_length`, `die_delay`, `clearance`,
 `solder_mask_margin`, `solder_paste_margin`, `solder_paste_margin_ratio`,
 `zone_connect`, `thermal_width`, `thermal_gap`, `remove_unused_layers`,
 `keep_end_layers`, and `locked`.
+
+`(die_length LENGTH)` is a board length for the pad's package-internal
+connection; `(die_delay TIME)` is its package-internal propagation delay.
+They are independent optional scalar members, not geometry inferred from the
+pad outline.  Native route-length DRC adds either one when that pad is
+selected for spatial or time-domain route measurement, respectively.
 
 Custom pads have an `options` group followed by a `primitives` group containing
 graphic primitives. Its portable layout is `(options (clearance

@@ -170,10 +170,16 @@ and `connection_width`), how copper connects (`unconnected_items`, `track_dangli
 `silk_mask_clearance` and `silk_edge_clearance`), footprints, text and layers an item at a
 time (`footprint`, `footprint_type_mismatch`, `footprint_scaled_with_pads`,
 `mirrored_text_on_front_layer`, `nonmirrored_text_on_back_layer` and
-`item_on_disabled_layer`), and the solder mask (`solder_mask_bridge`, which reports openings
+`item_on_disabled_layer`), the solder mask (`solder_mask_bridge`, which reports openings
 reaching copper of another net, apertures of the mask alone over copper of two nets, and copper's
-openings that meet or come nearer than the board's `solder_mask_min_width`). Every other check is listed in `Report::skipped`,
-so a report with no violations does not yet mean a board passes everything KiCad checks.
+openings that meet or come nearer than the board's `solder_mask_min_width`), and routes
+(`length_out_of_range`, `too_many_vias`, `skew_out_of_range`, `diff_pair_gap_out_of_range` and
+`diff_pair_uncoupled_length_too_long`, in space or in time by the project's tuning profiles,
+routed arcs measured along their curves), net chains (their trunks' and stubs' lengths, and
+`net_chain_return_path`) and `missing_tuning_profile`. Tuning profiles' geometry and creepage
+need generated data that no file holds. Every other
+check is listed in `Report::skipped`, so a report with no violations does not yet mean a board
+passes everything KiCad checks.
 
 ### Command-line tools
 

@@ -184,11 +184,12 @@ namespace kicad {
         }
 
         /// The functions a Subject here evaluates.
-        constexpr std::array<std::string_view, 16> supportedFunctions = {
+        constexpr std::array<std::string_view, 21> supportedFunctions = {
             "existsonlayer",     "isplated",      "ismicrovia",        "isblindvia",        "isburiedvia",
             "isblindburiedvia",  "memberofgroup", "memberoffootprint", "memberofsheet",     "memberofsheetorchildren",
             "getfield",          "hasnetclass",   "hasexactnetclass",  "hascomponentclass", "customproperty",
-            "hascustomproperty",
+            "hascustomproperty", "indiffpair",    "iscoupleddiffpair", "innetchain",        "hasnetchain",
+            "innetchainclass",
         };
 
         bool supported(std::string_view function) {
@@ -318,6 +319,14 @@ namespace kicad {
             /// An `assertion` constraint's expression, as given and compiled.
             std::string expression{};
             std::optional<customRules::Condition> assertion{};
+            /// A `skew` constraint's `(within_diff_pairs)`.
+            bool withinDifferentialPairs = false;
+            /// Whether a `length`, `skew`, `net_chain_length` or `stub_length` constraint's bounds are
+            /// times, in picoseconds.
+            bool time = false;
+            /// A `return_path` constraint's layer and net pattern.
+            std::string referenceLayer{};
+            std::optional<std::string> referenceNet{};
         };
 
         struct ClearanceData {
@@ -365,6 +374,8 @@ namespace kicad {
             std::optional<double> boardMinimum;
             /// Net codes by name (see CopperEntry::netCode).
             std::unordered_map<std::string, std::size_t> netCodes;
+            /// The net chain each net is a member of: the last record naming it.
+            std::unordered_map<std::string, std::string> chainOf;
             double largest = 0.0;
             geo::BoxTree<2, double> tree;
             std::vector<Error> warnings;
@@ -628,7 +639,7 @@ namespace kicad {
             return Value::undefined();
         }
 
-        Value CopperSubject::call(std::string_view name, std::span<const Value> arguments, std::string_view, const Subject*) const {
+        Value CopperSubject::call(std::string_view name, std::span<const Value> arguments, std::string_view layer, const Subject* other) const {
             const CopperEntry& e = _data->entries[_entry];
             const FootprintEntry* footprint = _data->footprintOf(_entry);
             if (auto out = _data->footprintCall(footprint, name, arguments)) {
@@ -643,6 +654,34 @@ namespace kicad {
             }
             if (name == "hasexactnetclass") {
                 return Value::of(argument && *argument == e.netClass);
+            }
+            if (name == "indiffpair" || name == "iscoupleddiffpair") {
+                const auto pair = detail::pairName(e.net);
+                if (!pair || !_data->netCodes.contains(pair->partner)) {
+                    return Value::of(false);
+                }
+                if (name == "indiffpair") {
+                    return Value::of(argument && wildcardMatch(*argument, pair->base));
+                }
+                // Of two items, whether they are on its two nets; of one alone, whether it is on either.
+                if (!other) {
+                    return Value::of(true);
+                }
+                const Value net = other->property("netname", layer);
+                return Value::of(net.kind == Value::Kind::String && net.text == pair->partner);
+            }
+            if (name == "innetchain" || name == "hasnetchain" || name == "innetchainclass") {
+                const auto chain = _data->chainOf.find(e.net);
+                if (chain == _data->chainOf.end()) {
+                    return Value::of(false);
+                }
+                if (name == "innetchainclass") {
+                    // Its class is the component class `net_chain_classes` maps it to.
+                    const auto& classes = _data->fallbacks.netSettings.netChainClasses;
+                    const auto mapped = classes.find(chain->second);
+                    return Value::of(argument && mapped != classes.end() && wildcardMatch(*argument, mapped->second));
+                }
+                return Value::of(name == "hasnetchain" || (argument && wildcardMatch(*argument, chain->second)));
             }
             if (name == "isplated") {
                 return Value::of(e.via != nullptr || (e.pad && e.pad->type == board::PadType::ThroughHole));
@@ -966,7 +1005,16 @@ namespace kicad {
                    type == ConstraintType::AnnularWidth || type == ConstraintType::ViaDiameter || type == ConstraintType::MicroviaStackDepth ||
                    type == ConstraintType::TrackWidth || type == ConstraintType::TrackSegmentLength || type == ConstraintType::TrackAngle ||
                    type == ConstraintType::TextHeight || type == ConstraintType::TextThickness || type == ConstraintType::ConnectionWidth ||
-                   type == ConstraintType::SolderMaskExpansion;
+                   type == ConstraintType::SolderMaskExpansion || type == ConstraintType::Length || type == ConstraintType::Skew ||
+                   type == ConstraintType::ViaCount || type == ConstraintType::DifferentialPairGap || type == ConstraintType::DifferentialPairUncoupled ||
+                   type == ConstraintType::NetChainLength || type == ConstraintType::StubLength;
+        }
+
+        /// Whether a constraint's values are plain numbers rather than lengths.
+        bool unitless(customRules::ConstraintType type) {
+            using customRules::ConstraintType;
+            return type == ConstraintType::HoleAspectRatio || type == ConstraintType::MicroviaStackDepth || type == ConstraintType::TrackAngle ||
+                   type == ConstraintType::ViaCount;
         }
 
         void addRules(ClearanceData& data, const CustomRules& rules) {
@@ -1027,6 +1075,13 @@ namespace kicad {
                         case ConstraintType::Assertion:
                             applied.push_back(&constraint);
                             break;
+                        case ConstraintType::ReturnPath:
+                            if (constraint.layer) {
+                                applied.push_back(&constraint);
+                            } else {
+                                data.warnings.push_back({ErrorCode::InvalidValue, "rule \"" + rule->name + "\": its return_path names no layer, so it is skipped"});
+                            }
+                            break;
                         default:
                             break;
                     }
@@ -1062,23 +1117,31 @@ namespace kicad {
                 for (const auto* constraint : applied) {
                     detail::ClearanceRule out{rule->name, *condition, layers, constraint->type, 0.0, constraint->zoneConnection, rule->severity, {}, {}, {}, false, {}, true};
                     out.restricted = rule->layer.has_value();
+                    out.withinDifferentialPairs = constraint->withinDifferentialPairs;
                     if (rule->layer && rule->layer->kind == customRules::LayerKind::Named) {
                         out.namedLayer = rule->layer->name;
                     }
                     if (rule->layer) {
                         out.selectsSomething = layers.any() || std::ranges::find(data.board->layers(), out.namedLayer, &board::LayerDefinition::name) != data.board->layers().end();
                     }
-                    // A value's meaning, if it is fixed.
+                    // A value's meaning, if it is fixed: for `length` and `skew` a time, in picoseconds,
+                    // or a length, but not both in one constraint.
+                    const bool timed = constraint->type == ConstraintType::Length || constraint->type == ConstraintType::Skew ||
+                                       constraint->type == ConstraintType::NetChainLength || constraint->type == ConstraintType::StubLength;
+                    std::optional<bool> inTime;
+                    bool mixed = false;
                     const auto fixed = [&](const std::string& text) -> std::optional<double> {
                         const auto value = customRules::checkValue(constraint->type, text);
-                        const bool plain = constraint->type == ConstraintType::HoleAspectRatio || constraint->type == ConstraintType::MicroviaStackDepth ||
-                                           constraint->type == ConstraintType::TrackAngle;
+                        const bool plain = unitless(constraint->type);
                         const auto dimension = plain ? customRules::Dimension::None : customRules::Dimension::Length;
-                        if (!value || !value->value || value->dimension != dimension) {
+                        const bool time = timed && value && value->value && value->dimension == customRules::Dimension::Time;
+                        if (!time && (!value || !value->value || value->dimension != dimension)) {
                             warn("its " + std::string(customRules::to_string(constraint->type)) + " is not a fixed " + (plain ? "number" : "length") +
                                  ", so it is skipped");
                             return std::nullopt;
                         }
+                        mixed = mixed || (inTime && *inTime != time);
+                        inTime = time;
                         return value->value;
                     };
                     if (constraint->type == ConstraintType::Disallow) {
@@ -1106,6 +1169,9 @@ namespace kicad {
                         out.assertion = std::move(*assertion);
                     } else if (constraint->type == ConstraintType::ViaDangling || constraint->type == ConstraintType::BridgedMask) {
                         // Found by the rule alone.
+                    } else if (constraint->type == ConstraintType::ReturnPath) {
+                        out.referenceLayer = *constraint->layer;
+                        out.referenceNet = constraint->net;
                     } else if (constraint->type == ConstraintType::MinResolvedSpokes) {
                         // A count, its only bound a minimum.
                         out.minimum = static_cast<double>(*constraint->resolvedSpokes);
@@ -1122,6 +1188,11 @@ namespace kicad {
                         if ((constraint->min && !out.minimum) || (constraint->opt && !out.optimum) || (constraint->max && !out.maximum)) {
                             continue;
                         }
+                        if (mixed) {
+                            warn("its " + std::string(customRules::to_string(constraint->type)) + " gives both lengths and times, which one test cannot mix, so it is skipped");
+                            continue;
+                        }
+                        out.time = inTime.value_or(false);
                     } else if (constraint->type != ConstraintType::ZoneConnection) {
                         const auto value = fixed(constraint->type == ConstraintType::ThermalSpokeWidth ? *constraint->opt : *constraint->min);
                         if (!value) {
@@ -1264,6 +1335,11 @@ namespace kicad {
         for (const auto& net : board.nets()) {
             if (!net.name.empty()) {
                 data.netCodes.emplace(net.name, data.netCodes.size() + 1);
+            }
+        }
+        for (const auto& chain : detail::netChainsOf(board)) {
+            for (const auto& member : chain.members) {
+                data.chainOf.insert_or_assign(member, chain.name);
             }
         }
         if (rules) {
@@ -1520,6 +1596,23 @@ namespace kicad {
         for (const auto& rule : data.rules | std::views::reverse) {
             if (rule.type == type && selectedOn(data, rule, *subject, layers)) {
                 return board::RuleMatch{rule.name, rule.severity};
+            }
+        }
+        return std::nullopt;
+    }
+
+    std::optional<board::SelectedRule> ClearanceResolver::selectedRule(customRules::ConstraintType type, const board::ItemReference& item, const std::string& layer) const {
+        const ClearanceData& data = *_data;
+        const customRules::Subject* subject = subjectOf(data, item);
+        if (!subject) {
+            return std::nullopt;
+        }
+        const std::vector<std::string> layers{layer};
+        for (std::size_t k = data.rules.size(); k-- > 0;) {
+            const auto& rule = data.rules[k];
+            if (rule.type == type && selectedOn(data, rule, *subject, layers)) {
+                return board::SelectedRule{k,         rule.name, rule.severity, rule.minimum, rule.optimum, rule.maximum, rule.time, rule.withinDifferentialPairs,
+                                           rule.referenceLayer, rule.referenceNet};
             }
         }
         return std::nullopt;

@@ -418,6 +418,76 @@ TEST_CASE("performance: the solder mask grows in step with the board") {
     CHECK(largest < smaller * 10.0 + 0.05 * slowdown);
 }
 
+TEST_CASE("performance: routes' lengths and differential pairs grow in step with the board") {
+    auto rules = kicad::CustomRules::parse(
+        "(version 1)\n"
+        "(rule length (condition \"A.inDiffPair('*')\") (constraint length (max 30mm)))\n"
+        "(rule skew (condition \"A.inDiffPair('*')\") (constraint skew (max 1mm) (within_diff_pairs)))\n"
+        "(rule gap (condition \"AB.isCoupledDiffPair()\") (constraint diff_pair_gap (min 0.15mm) (max 0.25mm)))\n"
+        "(rule apart (condition \"A.inDiffPair('*')\") (constraint diff_pair_uncoupled (max 1mm)))\n"
+        "(rule vias (condition \"!A.inDiffPair('*')\") (constraint via_count (max 3)))\n");
+    REQUIRE_OK(rules);
+    const kicad::Environment environment;
+    double smaller = 0;
+    double largest = 0;
+    for (const int count : {400, 1600}) {
+        // In each cell 10 mm square, a differential pair of its own, out and back round a half circle,
+        // its two nets 0.2 mm apart all the way, so that every piece of one faces every piece of the other
+        // of its kind, and where they are further apart the other net lies between; and a net of its own
+        // through two vias.  Nothing breaks a rule: what runs apart is the outer arc's extra 0.3 pi mm.
+        const int rows = (count + 99) / 100;
+        std::string nets = "(net 0 \"\")";
+        std::string body = rectangleAround(rows);
+        for (int i = 0; i < count; ++i) {
+            const std::string name = "/C" + std::to_string(i) + "/";
+            nets += " (net " + std::to_string(3 * i + 1) + " \"" + name + "D+\") (net " + std::to_string(3 * i + 2) + " \"" + name + "D-\") (net " +
+                    std::to_string(3 * i + 3) + " \"" + name + "S\")";
+            const double x = (i % 100) * 10.0;
+            const double y = (i / 100) * 10.0;
+            const auto at = [&](double dx, double dy) { return std::to_string(x + dx) + " " + std::to_string(y + dy); };
+            const auto route = [&](const std::string& net, double radius) {
+                const std::string tail = " (width 0.1) (layer \"F.Cu\") (net \"" + name + net + "\"))\n";
+                return "(segment (start " + at(1, 3.5 - radius) + ") (end " + at(8, 3.5 - radius) + ")" + tail + "(arc (start " + at(8, 3.5 - radius) + ") (mid " +
+                       at(8 + radius, 3.5) + ") (end " + at(8, 3.5 + radius) + ")" + tail + "(segment (start " + at(8, 3.5 + radius) + ") (end " +
+                       at(1, 3.5 + radius) + ")" + tail;
+            };
+            body += route("D+", 1.5) + route("D-", 1.2);
+            const std::string single = " (net \"" + name + "S\"))\n";
+            body += "(segment (start " + at(1, 8) + ") (end " + at(4, 8) + ") (width 0.2) (layer \"F.Cu\")" + single;
+            body += "(via (at " + at(4, 8) + ") (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\")" + single;
+            body += "(segment (start " + at(4, 8) + ") (end " + at(6, 8) + ") (width 0.2) (layer \"B.Cu\")" + single;
+            body += "(via (at " + at(6, 8) + ") (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\")" + single;
+            body += "(segment (start " + at(6, 8) + ") (end " + at(9, 8) + ") (width 0.2) (layer \"F.Cu\")" + single;
+        }
+        auto parsed = kicad::Board::parse("(kicad_pcb (version 20260206)\n"
+                                          "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))\n  " +
+                                          nets + "\n" + body + ")");
+        REQUIRE_OK(parsed);
+        const kicad::Board& board = *parsed;
+        kicad::drc::RuleSet set = board.designRules(environment, &*rules);
+        set.checks = {{kicad::drc::Check::LengthOutOfRange, kicad::Severity::Error},
+                      {kicad::drc::Check::SkewOutOfRange, kicad::Severity::Error},
+                      {kicad::drc::Check::TooManyVias, kicad::Severity::Error},
+                      {kicad::drc::Check::DifferentialPairGapOutOfRange, kicad::Severity::Error},
+                      {kicad::drc::Check::DifferentialPairUncoupledLengthTooLong, kicad::Severity::Error}};
+        std::size_t checked = 0;
+        const auto start = std::chrono::steady_clock::now();
+        auto report = board.checkDesignRulesAndWait(std::move(set), environment, [&](const kicad::drc::Progress& progress) { checked = progress.total; });
+        const double elapsed = secondsSince(start);
+        REQUIRE_OK(report);
+        CHECK(report->violations.empty());
+        // In each cell five routes, one pair, five places its two nets face each other (each straight with
+        // both of the other's, two having the other net's track between, and the arcs), and four ends of
+        // tracks in vias' lands.
+        CHECK(checked == static_cast<std::size_t>(count) * 15);
+        std::cout << "    " << std::setw(6) << count << " pairs, " << board.items().size() << " items: " << std::fixed << std::setprecision(3) << elapsed << " s\n";
+        smaller = largest;
+        largest = elapsed;
+    }
+    CHECK(largest < 20.0 * slowdown);
+    CHECK(largest < smaller * 10.0 + 0.05 * slowdown);
+}
+
 TEST_CASE("performance: shorts against a large stale fill") {
     const auto parsedProject = kicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}]}})");
     REQUIRE_OK(parsedProject);

@@ -316,9 +316,9 @@ namespace kicad {
                 case Check::DifferentialPairUncoupledLengthTooLong:
                     return "max uncoupled length";
                 case Check::SkewOutOfRange:
-                    return "max skew";
+                    return maximum ? "max skew" : "min skew";
                 case Check::TooManyVias:
-                    return "max via count";
+                    return maximum ? "max via count" : "min via count";
                 default:
                     return maximum ? "max" : "min";
             }
@@ -465,6 +465,8 @@ namespace kicad {
                         return "net tie " + drc::describe(detail);
                     } else if constexpr (std::is_same_v<T, drc::UnresolvedVariable>) {
                         return "${" + detail.name + "}";
+                    } else if constexpr (std::is_same_v<T, drc::MissingProfile>) {
+                        return "netclass '" + detail.netClass + "', tuning profile '" + detail.profile + "'";
                     } else if constexpr (std::is_same_v<T, drc::DisallowedKind>) {
                         if (auto keepout = keepoutOf(violation, board)) {
                             return keepout;

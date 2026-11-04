@@ -724,6 +724,9 @@ namespace kicad {
                 out["net_tie"] = Json{{"group", fault->group}, {"pad", fault->number}, {"repeated", fault->repeated}};
             } else if (const auto* outline = std::get_if<drc::OutlineProblem>(&violation.detail)) {
                 out["outline"] = std::string(drc::to_string(outline->condition));
+            } else if (const auto* missing = std::get_if<drc::MissingProfile>(&violation.detail)) {
+                out["net_class"] = missing->netClass;
+                out["tuning_profile"] = missing->profile;
             }
             return out;
         }
@@ -1043,7 +1046,15 @@ namespace kicad {
                 const auto* assertion = std::get_if<FailedAssertion>(&violation.detail);
                 return assertion ? std::optional<std::string_view>(assertion->expression) : std::nullopt;
             };
-            return expression(a) < expression(b);
+            if (const auto order = expression(a) <=> expression(b); order != 0) {
+                return order < 0;
+            }
+            // Each net class naming a missing tuning profile, which has no item or place to tell it.
+            const auto missing = [](const Violation& violation) -> std::optional<std::pair<std::string_view, std::string_view>> {
+                const auto* named = std::get_if<MissingProfile>(&violation.detail);
+                return named ? std::optional(std::pair<std::string_view, std::string_view>(named->netClass, named->profile)) : std::nullopt;
+            };
+            return missing(a) < missing(b);
         }
 
         std::vector<ViolationGroup> groupViolations(const Report& report) {
@@ -1395,6 +1406,9 @@ namespace kicad {
             if (const auto* disallowed = std::get_if<DisallowedKind>(&violation.detail)) {
                 out += ": " + std::string(customRules::to_string(disallowed->kind)) + " not allowed";
             }
+            if (const auto* missing = std::get_if<MissingProfile>(&violation.detail)) {
+                out += ": net class " + missing->netClass + " names tuning profile " + missing->profile + ", which the project has not got";
+            }
             return out;
         }
 
@@ -1457,6 +1471,7 @@ namespace kicad {
                     out.zoneClearance = settings.defaults->zones->minClearance;
                 }
             }
+            out.tuningProfiles = project->tuningProfiles();
             return out;
         }
 

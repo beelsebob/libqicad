@@ -79,7 +79,8 @@ namespace kicad {
         /// One bound the custom rules give a constraint.
         struct RuleBound {
             /// In the constraint's unit: millimetres, or a plain number for
-            /// `hole_aspect_ratio` and `microvia_stack_depth`.
+            /// `hole_aspect_ratio`, `microvia_stack_depth`, `track_angle` and `via_count`.
+            /// A length a rule gives as a time is not taken (see warnings()).
             double value = 0.0;
             std::string rule;  ///< The rule's name.
             std::optional<customRules::Severity> severity{};
@@ -99,6 +100,27 @@ namespace kicad {
             [[nodiscard]] bool selected() const noexcept { return min || opt || max; }
 
             friend bool operator==(const RuleBounds&, const RuleBounds&) = default;
+        };
+
+        /// The one rule giving a constraint that selects an item, with all it gives: what the
+        /// checks of routes group items by, as their "parent rule".
+        struct SelectedRule {
+            /// Its place among the rules applied, which tells apart two rules of one name.
+            std::size_t index = 0;
+            std::string rule;  ///< Its name.
+            std::optional<customRules::Severity> severity{};
+            std::optional<double> min;
+            std::optional<double> opt;
+            std::optional<double> max;
+            /// Whether its values are times, in picoseconds, rather than lengths in millimetres.
+            bool time = false;
+            /// `skew`'s `(within_diff_pairs)`.
+            bool withinDifferentialPairs = false;
+            /// `return_path`'s layer, and the pattern its zones' nets must match, if it gives one.
+            std::string referenceLayer{};
+            std::optional<std::string> referenceNet{};
+
+            friend bool operator==(const SelectedRule&, const SelectedRule&) = default;
         };
 
         /// A rule found by a constraint that gives no value.
@@ -153,10 +175,22 @@ namespace kicad {
     ///
     /// Items on the same net (other than the unconnected net "") need no
     /// clearance.  Conditions call functions this library cannot evaluate
-    /// (areas, courtyards, differential pairs, net chains, `fromTo`,
-    /// `isStackedVia`) as undefined, so false: warnings() lists the rules
-    /// that do, and rules left unexpanded or with a value that is not a
-    /// fixed length, which are skipped.
+    /// (areas, courtyards, `fromTo`, `isStackedVia`) as
+    /// undefined, so false: warnings() lists the rules that do, and rules
+    /// left unexpanded or with a value that is not a fixed length, which are
+    /// skipped.  `length` and `skew` may give times instead, in `ps` or `fs`,
+    /// but not both in one constraint.
+    ///
+    /// `inDiffPair(pattern)` holds of an item whose net is one of a
+    /// differential pair, as Board.hpp says the specification recognises one,
+    /// whose base name matches `pattern`.  `isCoupledDiffPair()`, of `AB` or
+    /// *of either item, holds of two items on the two nets of one pair; tested
+    /// of one item alone, as `length` and `skew` are, of an item on either net
+    /// of a pair.  `inNetChain(pattern)` holds of an item whose net is a member of
+    /// a net chain whose name matches `pattern`, the last record naming a net
+    /// deciding its chain; `hasNetChain()` of one in any; and
+    /// `inNetChainClass(pattern)` of one whose chain the project's
+    /// `net_chain_classes` maps to a class matching `pattern`.
     class ClearanceResolver {
     public:
         /// The clearances of `board` under `environment.project` (none: no
@@ -252,6 +286,10 @@ namespace kicad {
 
         /// The last rule giving the constraint `type` that selects `item`, if any.
         [[nodiscard]] std::optional<board::RuleMatch> ruleSelecting(customRules::ConstraintType type, const board::ItemReference& item) const;
+        /// The last rule giving the constraint `type` that selects `item`, tested once, on `layer`, and
+        /// what it gives, if there is one.  A rule whose value cannot be used is not among them (see
+        /// warnings()).
+        [[nodiscard]] std::optional<board::SelectedRule> selectedRule(customRules::ConstraintType type, const board::ItemReference& item, const std::string& layer) const;
         /// As ruleSelecting() for `item` tested on `layer` alone, whatever layers it is on.
         [[nodiscard]] std::optional<board::RuleMatch> ruleSelecting(customRules::ConstraintType type, const board::ItemReference& item, const std::string& layer) const;
 

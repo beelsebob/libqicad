@@ -20,7 +20,10 @@
 // `silk_mask_clearance` and `silk_edge_clearance`; footprints, text and layers an item at a
 // time, which are `footprint`, `footprint_type_mismatch`, `footprint_scaled_with_pads`,
 // `mirrored_text_on_front_layer`, `nonmirrored_text_on_back_layer` and `item_on_disabled_layer`;
-// and the solder mask, which is `solder_mask_bridge`.
+// the solder mask, which is `solder_mask_bridge`; and routes, net chains and tuning profiles, which are
+// `length_out_of_range`, `too_many_vias`, `skew_out_of_range`, `diff_pair_gap_out_of_range`,
+// `diff_pair_uncoupled_length_too_long`, `net_chain_stub_length`, `net_chain_return_path` and
+// `missing_tuning_profile`.
 // The others are listed in Report::skipped.
 #pragma once
 
@@ -46,6 +49,7 @@
 #include "KiCad/Json.hpp"
 #include "KiCad/Project/DesignSettings.hpp"
 #include "KiCad/Project/NetSettings.hpp"
+#include "KiCad/Project/TuningProfiles.hpp"
 
 namespace kicad {
 
@@ -312,6 +316,9 @@ namespace kicad {
             project::DesignRules projectLimits;
             /// `defaults.zones.min_clearance`.
             std::optional<double> zoneClearance;
+            /// `tuning_profiles`: the propagation delays a length in time is measured by, and a
+            /// layer's gap for a differential pair.
+            std::optional<project::TuningProfiles> tuningProfiles;
 
             friend bool operator==(const Fallbacks&, const Fallbacks&) = default;
         };
@@ -556,7 +563,15 @@ namespace kicad {
             friend bool operator==(const OutlineProblem&, const OutlineProblem&) = default;
         };
 
-        using Detail = std::variant<NoDetail, DisallowedKind, FailedAssertion, UnresolvedVariable, NetMismatch, PadProblem, NetTieFault, OutlineProblem>;
+        /// missing_tuning_profile: a net class naming a tuning profile the project has not got.
+        struct MissingProfile {
+            std::string netClass;
+            std::string profile;
+
+            friend bool operator==(const MissingProfile&, const MissingProfile&) = default;
+        };
+
+        using Detail = std::variant<NoDetail, DisallowedKind, FailedAssertion, UnresolvedVariable, NetMismatch, PadProblem, NetTieFault, OutlineProblem, MissingProfile>;
 
         struct Violation {
             Check check{};
@@ -567,7 +582,8 @@ namespace kicad {
             /// and differently ordered.  None for what is of the board as a whole, as
             /// `invalid_outline` is of a board with no outline to speak of.
             std::vector<ViolationItem> items;
-            /// At least one.
+            /// At least one, but for what is of the project and not the board, as missing_tuning_profile
+            /// is, which has none.
             std::vector<Location> locations;
             /// Its persisted identity; none for via_stitch_overlap, which cannot be
             /// excluded.
@@ -590,7 +606,8 @@ namespace kicad {
         [[nodiscard]] std::optional<Exclusion> exclusion(const Violation& violation, std::optional<std::string> comment = {});
 
         /// Orders violations by identity: check, marker, items, then locations' points and
-        /// layers, then for a pad's or a net tie's, what is wrong with it.  Regions and measurements do not
+        /// layers, then for a pad's or a net tie's, what is wrong with it, an assertion's expression, and a
+        /// missing tuning profile's net class and name.  Regions and measurements do not
         /// take part, so two reports of one root cause are one entry.
         struct ViolationOrder {
             [[nodiscard]] bool operator()(const Violation& a, const Violation& b) const noexcept;
@@ -760,7 +777,8 @@ namespace kicad {
         ///                      "marker": the marker of a `drc_exclusions` entry?,
         ///                      "exclusion": the `drc_exclusions` entry that excluded it?,
         ///                      "nets": [NET, NET]?, "disallowed": KIND?, "assertion": TEXT?, "variable": NAME?, "condition": CONDITION?,
-        ///                      "net_tie": {"group": N, "pad": NUMBER, "repeated": BOOL}?, "outline": CONDITION?}],
+        ///                      "net_tie": {"group": N, "pad": NUMBER, "repeated": BOOL}?, "outline": CONDITION?,
+        ///                      "net_class": NAME?, "tuning_profile": NAME?}],
         ///      "groups": [{"check": IDENTIFIER, "nets": [NET], "description": TEXT, "violations": [INDEX]}],
         ///      "skipped": [{"check": IDENTIFIER, "reason": REASON}],
         ///      "warnings": [TEXT]}

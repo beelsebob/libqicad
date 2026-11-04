@@ -1435,12 +1435,324 @@ outer or inner copper layers absent from the board's enabled-layer set.
 
 ## Length, pairs, chains, and unsupported context
 
-Route length includes tracks, routed arcs, and vias. With
-rules.use_height_for_length_calcs, a via contributes stack height. Pad-to-die
-data participates only where a selected profile explicitly models it. Pads and
-zone area otherwise add no route length. Differential pairs use recognized
-paired net names; coupled length is parallel same-layer route and uncoupled
-length is its remainder. Results are per net/pair, not per segment.
+### Native route measurement
+
+`length`, `skew`, and `via_count` are evaluated from a native *selected route
+set*, not from a pad-to-pad path chosen by the checker and not from every
+object carrying the same net.  The checker visits tracks, routed arcs, vias,
+and pads on enabled copper layers.  Normal rule resolution selects one
+effective constraint for an item: a later matching rule supersedes an earlier
+one.  The selected item enters the set owned by that effective rule, which is
+then partitioned by net.  Consequently a rule condition can select only part
+of a net.  A multi-layer item is visited once, not once per layer; its current
+representative layer is used for rule resolution.  A layer condition therefore
+selects whether the item enters the set; it does not ask for a per-layer
+partial measurement of an otherwise selected route.
+
+A via's representative layer for this rule-resolution pass is its declared
+drill start layer.  It is not the first enabled layer it spans, nor a separate
+evaluation on every land layer.
+
+For one selected net, native measurement accepts tracks, routed arcs, vias,
+and pads.  It first merges contiguous route pieces and removes the part of a
+track lying inside a selected pad or via land.  It then adds the remaining
+track and arc centre-line length, each selected pad's explicit pad-to-die
+length, and, when enabled, each selected via's vertical length.  It does not
+include zones, teardrops, graphic copper, or a generator as such; generator
+output counts only insofar as it is stored as ordinary tracks or routed arcs.
+Disconnected branches and duplicate or otherwise redundant selected route
+material are inputs to this calculation; this is not a shortest path between
+two pads.
+
+`rules.use_height_for_length_calcs` defaults to `yes`.  When it is `no`, a via
+adds neither vertical distance nor a via count.  When it is `yes`, the route
+calculation derives the via span from selected track/arc ends which lie in a
+via land, plus a coincident connected pad where present.  It does not use an
+arbitrary same-net route outside the selected set.  With no derived transition
+the via is a zero-height stub for this calculation.
+
+Its contribution is the stackup distance between those derived layers.  This
+uses the stored stackup when present and KiCad's effective default stackup
+otherwise; backdrill, tertiary drill, and post-machining do not shorten it.
+The distance includes full outer copper foils, half of either endpoint's
+internal foil, and every intervening dielectric and copper foil.  Thus it is
+the distance between outer faces for outer layers and between foil middles for
+internal layers, rather than dielectric thickness alone.
+
+Pad-to-die data is not profile-generated data.  A pad's optional `die_length`
+is added to spatial length, and its optional `die_delay` is added to delay,
+whenever that pad is among the selected items.  These are package-internal
+connection values, not a length from the board pad edge or centre to a die
+chosen by the checker.
+
+An old-format `die_delay` that was stored in a length field does not become a
+spatial pad-to-die length during DRC measurement.  Spatial measurement uses
+only `die_length`; when both members are present they contribute independently
+to their respective spatial and time-domain totals.
+
+The checker groups selected items by their parent rule and net.  Thus distinct
+rules can produce distinct measurements and results for the same net.  A net
+with selected pads but no route pieces is still measurable through its
+pad-to-die values; a completely empty selected set has no entry.  Pair-only
+condition syntax is rejected for these unary constraints, except that
+`isCoupledDiffPair()` may identify a pair from `A` alone for `length`,
+`net_chain_length`, and `skew`.  It does not turn `AB` into a second route
+item or permit arbitrary pair-member access.
+
+For `length` and `via_count`, native testing checks minimum first and maximum
+second; a contradictory range therefore reports the minimum failure.  Bounds
+are strict: equality passes.  `opt` is descriptive and is not a limit.  A
+minimum via-count failure and a maximum via-count failure both use the
+`too_many_vias` persisted result kind.
+
+### Time-domain route measurement
+
+A time unit in a selected `length`, `net_chain_length`, `stub_length`, or
+`skew` constraint selects time-domain measurement.  The effective net class
+names a tuning profile.  There is no second fallback from a named net class to
+the Default net class's profile.  For each routed piece, that profile's entry
+for the piece's signal layer supplies an integer propagation delay in
+picoseconds per millimetre; a missing profile or layer entry contributes zero
+rather than making the route unavailable.  Track delay does not require the profile's
+`enable_time_domain_tuning` flag.  That flag controls via delay: when enabled,
+an exact `via_overrides` match on signal-start, signal-end, via-start, and
+via-end layers wins; otherwise the profile's `via_prop_delay` is multiplied by
+the via's stackup distance.  These four lookup layers are normalized to
+KiCad's copper-stack ordering; they are not chosen from the source spelling's
+`from`/`to` order.  The override is the whole via delay, while
+`via_prop_delay` is picoseconds per millimetre.  When the flag is off, a via
+contributes zero delay.  The height setting also gates this via contribution.
+
+Pad `die_delay` contributes directly in the same time unit.  A bridge delay
+belongs only to net-chain calculation, not to an ordinary net `length` or
+`skew` result.  A constraint cannot mix distance and time bounds; the selected
+constraint's value domain governs the complete test.
+
+### Skew and recognized differential pairs
+
+For an ordinary `skew` rule, all matching nets under that parent rule form one
+comparison group.  The first maximum encountered in native net-name order is
+the reference when routes tie for longest.  Every other route is
+tested by its absolute difference from that longest route; the reference is
+not tested against a positive minimum.  A group containing fewer than two
+nets therefore produces no skew result.  With `within_diff_pairs`, only two
+members which are both present in the selected group and are recognized as a
+pair are compared; unmatched members are ignored.  A result names the shorter
+member's selected route items.  Its item order and representative position
+remain native traversal details.
+
+Native pair recognition is lexical and case-sensitive.  Scan backward past
+trailing digits and underscores, then recognize `+`/`-` or `P`/`N`; preserve
+the skipped trailing suffix when forming the complement.  For example,
+`DATA_P1` pairs with `DATA_N1`, and `USB+` pairs with `USB-`.  The base used by
+`inDiffPair(PATTERN)` is the prefix before that polarity character, including
+any separating underscore and hierarchy text.  Both exact stored net names
+must exist.  No net-class, schematic, or routing-presence test qualifies the
+pair.
+
+`inDiffPair()` identifies a net by that rule.  `isCoupledDiffPair()` is a
+pair predicate: for a genuine two-item rule evaluation it is true only when
+the items are on the two complementary nets; for the unary length-family
+exception it may identify the pair from `A`'s net.  It is therefore not a
+general assertion that arbitrary items on similarly named nets are presently
+running beside one another.
+
+### Differential-pair gap and uncoupled length
+
+The native coupling pass considers only tracks with tracks and routed arcs
+with routed arcs, on one common copper layer.  It does not couple a line to an
+arc and does not couple vias.  For straight tracks, candidates are noncrossing
+segments whose orthogonal projections overlap; native code applies no separate
+angle tolerance or maximum gap.  For arcs, it requires overlapping angular
+sweeps, centre separation no greater than half the larger radius, and radii
+which differ by no more than half the larger radius.  It applies an additional
+near-centre test before collecting an arc pair: the centres must be closer
+than the positive member's stroke width.  A candidate is rejected when
+other copper lies between the two projected members, except for directly
+connected route material and pads which either member exits.  There is no
+separate net-class "reach" distance: the candidate's edge-to-edge gap is
+measured after coupling geometry has been found.
+
+The coupling collector is native working-set geometry, not a disjoint
+partition of either route.  In particular, a piece that has more than one
+eligible opposite member can contribute more than one collected span.  A
+clean-room implementation must not silently replace it with a one-to-one
+nearest-neighbour pairing and claim marker-compatible uncoupled lengths.
+Generated tuning-pattern members are excluded from both this collector and
+the uncoupled-length totals.
+
+For a straight candidate, the negative segment is projected onto the positive
+segment's line and both members are clipped to the common projected interval.
+The coupled length is the clipped negative member's length, not an average or
+the positive member's length.  For arcs, the angular overlap is calculated in
+each arc's own centre frame.  The intervening-copper test is made with the
+zero-width segment joining the clipped members' nearest points.  Its detailed
+collision exclusions are native working-set behaviour: a clean-room checker
+must not substitute a broad "same net always passes" or "pad contains an end"
+rule and claim identical coupled spans.
+
+When two parallel straight spans have infinitely many equally nearest point
+pairs, native geometry supplies a single implementation-selected pair.  This
+tie is not a board-file ordering rule.  A clean-room implementation may use a
+deterministic endpoint choice, but must not claim its intervening-copper
+decision is marker-compatible solely from that choice.
+
+For an arc pair, the coupled length is the clipped negative arc's own radius
+multiplied by the common angular overlap.  Each clipped arc is constructed
+about its own centre, even when the two centres are merely near rather than
+identical.
+
+For each collected span, the gap is the nearest centre-line separation less
+half the sum of the two route widths.  A pair-gap constraint is first resolved
+for an individual member and then again for the actual positive/negative item
+pair at the span.  Its minimum is also raised to any applicable clearance.
+The implicit net-class value supplies a minimum equal to board minimum
+clearance and an optimum equal to the net-class differential-pair gap; a
+tuning-profile layer entry supplies that gap as minimum, optimum, and maximum
+(with its minimum no lower than board minimum clearance).  The native pass
+uses the board DRC epsilon when testing those limits.  It emits one
+`diff_pair_gap_out_of_range` result for each failing collected span, positive
+member followed by negative member, at the positive member's focus position.
+If one span is outside both a contradictory minimum and maximum, its diagnostic
+is the minimum failure.  Native scheduling also gives an uncoupled-length
+constraint precedence over per-span gap reporting: when that constraint is
+present and passes, this provider does not emit its otherwise collected
+pair-gap failures.
+
+The tuning-profile layer rule is an ordinary later implicit rule and therefore
+replaces the applicable net-class gap rule on that layer.  The net-class gap
+applies where no such layer rule selects the member.  The board minimum
+clearance used by the implicit rule is its effective design-setting value,
+including KiCad's built-in default when the project omits the member.
+
+The initial per-member resolution forms a working set; final pair resolution
+is then performed on the positive and negative members at the span's layer.
+The latter supplies the actual bounds, but native result attribution follows
+the original working-set rule.  A positive member's focus position is its
+centreline midpoint for a straight track and its stored midpoint for a routed
+arc.  These are diagnostic positions, not the location at which the gap is
+smallest or largest.
+
+For `diff_pair_uncoupled`, native total route length is the larger of the two
+members' collected track/arc totals.  Vias do not enter either this total or
+the coupled total.  Coupled spans that satisfy the pair-gap constraint are
+subtracted; the remainder is the uncoupled length.  Thus fan-out material
+before or after a coupled stretch is uncoupled.  Only a maximum is enforced.
+There is at most one result per native `(pair, resolved constraint)` working
+set, not one result per span.  It contains an implementation-selected positive
+item then negative item followed by additional items of each polarity; this
+order, its live layer, and its position are not board-file-defined.
+
+The uncoupled constraint is resolved for individual route items on their
+representative layers.  Stretches whose members resolve to different working
+sets are not coupled with one another.  A present uncoupled constraint without
+a maximum also passes and therefore suppresses gap output for its set.  These
+totals use whole stored track and arc centre lines; they do not apply the
+ordinary route-length clipping inside pad or via lands.
+
+### Net chains
+
+`net_chain_length` and `stub_length` are native board-topology checks, not
+schematic-only checks.  A named chain gathers its member nets' routed tracks,
+routed arcs, vias, and pads.  Its optional two `terminal_pad` references name
+the ends of the trunk.  Native topology builds layer-aware nodes from routed
+endpoints and pad centres, adds vertical via links and declared series-bridge
+links, and splits a straight route where a T-junction ends on it.  When both
+terminal pads are reachable through one acyclic topology, the terminal-to-
+terminal path is the trunk and every off-trunk branch is a stub.  The trunk
+uses the same spatial/time contributions as route measurement; a stub result
+is attached to its branch point and layer.
+
+The native topology joins a route end to a pad or via node only when their
+stored coordinates coincide on the relevant layer.  It does not use the
+extent of the land for that join.  A multi-layer pad is then stitched with
+zero-length links between all of its copper-layer centre nodes.  This makes a
+through-hole pad a layer transition in the topology without adding a vertical
+length.
+
+Rule selection determines which chain names are tested, but successful native
+topology is assembled from every track, arc, via, and pad on the board whose
+net belongs to that chain.  Terminal pads and series-bridge pads therefore do
+not need to have been selected by the rule.  A net has one current chain
+assignment: if multiple parsed records name it, the last record wins.  A
+`net_chain_length` marker still names the rule-selected route items associated
+with the aggregate, rather than reconstructing a portable ordered list of the
+topology's trunk edges.  A stub is one complete non-trunk connected component
+which touches exactly one trunk node.
+
+A topology-derived `net_chain_stub_length` result names the routed source
+items in that stub component: tracks, routed arcs, and vias.  It does not name
+pad anchor nodes or synthetic pad/bridge links.  This is deliberately broader
+than the selected items which caused the `stub_length` constraint to be
+considered.  By contrast, the legacy fallback reports the selected member
+net's items.  Its aggregate length is likewise the selected member-net route
+measurement, while bridge contributions always enumerate every qualifying
+pair of pads in the chain.
+
+No separate file member declares a series bridge.  Every footprint having two
+or more pads on different nets of the same chain supplies a bridge edge for
+each such pad pair.  Its spatial contribution is the centre-to-centre pad
+distance; its time contribution uses the chain bridge delay per millimetre
+from the first routed chain net whose effective net class names a profile.
+Via delay is first resolved for the complete via, including a matching
+`via_overrides` entry, and is then apportioned across its adjacent-layer graph
+edges by their stackup heights.
+When topology fallback is required, `net_chain_length` uses the aggregate of
+the participating member-net measurements plus those bridge contributions.
+The legacy `stub_length` fallback considers each nonterminal member net as a
+whole stub.  Endpoints which meet the interior of a straight track coalesce at
+one internal coordinate unit; arcs are not split at mid-segment junctions.
+
+If terminals are absent, disconnected, or the topology contains a cycle,
+native code falls back to aggregate legacy measurement rather than defining a
+portable tree traversal.  A clean-room reader may support the documented
+topology above, but must report a warning that this fallback's
+traversal-dependent result selection is non-native-compatible.  Native result
+objects carry no separate compatibility flag; the warning need not alter their
+persisted marker identity.  `net_chain_length` uses the ordinary
+`length_out_of_range` result kind; a `stub_length` failure uses
+`net_chain_stub_length`.
+
+A native `return_path` check takes the union of stored fills on the constraint's
+reference layer whose zone nets match its optional net pattern.  An unfilled
+zone contributes its outline as a fallback.  It subtracts that union from
+each selected chain track or routed arc and reports each connected uncovered
+region as `net_chain_return_path`.  The selected routes are the chain members
+which the `return_path` rule selected.  A result names their contributing
+tracks/arcs, is positioned at the uncovered region's bounding-box centre, and
+uses the first contributing route's live layer.  It is still context-required for a reader
+which does not implement filled-zone geometry.  Creepage and tuning-profile
+geometry validation require further analysis context and remain
+context-required for a file-only implementation.
+
+The return-path pass begins with each selected track or arc separately, using
+its full stroked copper outline.  It coalesces uncovered outlines which meet
+within the native geometric tolerance, so one final result can name routes
+from more than one original item.  Its reference union uses board-level zones;
+footprint zones are not added.  Normal resolved layer sets make wildcard zone
+layer spellings effective.  If the rule gives a net pattern, that pattern is
+also compared with a zone's empty net name.
+
+`missing_tuning_profile` is a project consistency result: it identifies a net
+class whose named tuning profile is absent.  Its normal severity key is
+`missing_tuning_profile` (default warning), but it is a DRC violation rather
+than a report warning.  It has no board-item marker identity and uses no board
+location.  Represent it as a project/settings diagnostic rather than
+fabricate a footprint, pad, or location; it has no durable item-based
+exclusion identity.
+
+`inNetChainClass(PATTERN)` is a normal board-data predicate.  It obtains the
+chain's class from `net_settings.net_chain_classes`, not
+`net_chain_netclasses`, and wildcard-matches that class name against `PATTERN`.
+It is false for an item with no connected net, a net outside a chain, or a
+chain with no class mapping.
+
+`isCoupledDiffPair()` obtains its result from the current rule-evaluation
+pair, not from whether the syntax named `A`, `B`, or `AB`.  In a normal
+two-item evaluation, all three spellings therefore mean that item `A` has a
+recognized complementary net and item `B` is on it.  In the documented unary
+length-family exception, it instead identifies the complementary net from
+`A` alone.
 
 Assertions are per-item expressions and can be evaluated from board data when
 the condition-expression vocabulary and every referenced function are
@@ -1458,11 +1770,11 @@ assertion context-required rather than false. A clean-room implementation must
 report the skipped assertion and function, not silently convert it to a passing
 or failing predicate.
 
-Creepage, return path, net-chain trunk/stub topology, tuning profiles,
-schematic parity, library parity, via stitching, and unresolved variables need
-generated objects, expansion, or external schematic/library context. A
-file-only implementation must expose these as unsupported/context-required; it
-must not substitute Euclidean clearance or inferred data. Post-machining geometry uses the explicit stackup or the
+Creepage, schematic parity, library parity, via stitching, and unresolved
+variables need generated objects, expansion, or external schematic/library
+context. A file-only implementation must expose these as
+unsupported/context-required; it must not substitute Euclidean clearance or
+inferred data. Post-machining geometry uses the explicit stackup or the
 documented effective default stackup; only a caller that has neither context
 should report the unknown inner-layer span as context-required.
 

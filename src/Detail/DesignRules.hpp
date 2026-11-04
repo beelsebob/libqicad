@@ -68,6 +68,11 @@ namespace kicad {
         /// A net's name with `{slash}` and the like as the characters they stand for.
         [[nodiscard]] std::string netNameDecoded(std::string_view name);
 
+        /// A pad's principal layer, which no file stores: the first of all its layers, wildcards those
+        /// of the board they match, by KiCad's canonical numeric layer IDs, which interleave copper and
+        /// technical layers; a name with none after all that have one.  None for a pad on no layer.
+        [[nodiscard]] std::optional<std::string> principalLayer(const board::PadItem& pad, const Board& board, const std::vector<std::string>& stack);
+
         /// The reference of the footprint that is `board`'s item `item`, as stored; "?" without one.
         [[nodiscard]] std::string footprintReference(const Board& board, std::size_t item);
 
@@ -95,6 +100,32 @@ namespace kicad {
 
         /// The net class `net` is in under `settings`: see Project::netclass().
         [[nodiscard]] NetClass netClassOf(const project::NetSettings& settings, const NetName& net);
+
+        /// What a net's name says of a differential pair, as the specification recognises one: past
+        /// any digits and underscores it ends with, a `+` or `P` makes it the positive net of the pair
+        /// whose other net's name has `-` or `N` there instead, the rest the same, and the other way
+        /// round.  It is a pair only if the board has both.
+        struct PairName {
+            std::string base;  ///< What comes before that character.
+            bool positive = false;
+            std::string partner;  ///< The other net's name.
+        };
+
+        /// None for a name that has none of those characters there, or nothing before it.
+        [[nodiscard]] std::optional<PairName> pairName(std::string_view net);
+
+        /// A `net_chain` of the board's `net_chains`, which this library keeps as it read it.
+        struct NetChain {
+            std::string name;
+            /// Its member nets' names, in order.
+            std::vector<std::string> members;
+            /// The UUIDs of its terminal pads, none, one or two.
+            std::vector<std::string> terminals;
+        };
+
+        /// The board's net chains, in order.  A member given by a legacy net code, which the board no
+        /// longer numbers, is left out, and `warnings`, if given, says so.
+        [[nodiscard]] std::vector<NetChain> netChainsOf(const Board& board, std::vector<Error>* warnings = nullptr);
 
         // --- what the families of checks share ----------------------------------------
 
@@ -259,6 +290,9 @@ namespace kicad {
         [[nodiscard]] inline Requirement requirementOf(const board::RuleBound& bound) {
             return {bound.value, {drc::RequirementSource::Kind::Rule, bound.rule}, bound.severity};
         }
+
+        /// What set a clearance, as a report says it.
+        [[nodiscard]] drc::RequirementSource sourceOf(const board::Clearance& clearance);
 
         /// A shape as measuring takes it: holes have few edges, so never a Measure.
         [[nodiscard]] LayerItem holeItem(geo::BRep2d shape);
@@ -613,6 +647,45 @@ namespace kicad {
 
             /// Finds what each opening exposes, which openings meet and which come too close; false on
             /// being told to stop.
+            [[nodiscard]] bool checkRest(drc::Report& report, const Advanced& advanced) const;
+
+        private:
+            struct Data;
+            std::unique_ptr<Data> _data;
+        };
+
+        /// The checks of how long nets' routes are, how many vias they have, and how differential
+        /// pairs keep together: see "checking design rules" in Board.hpp.
+        class LengthChecks {
+        public:
+            /// Whether `check` is one of these.
+            [[nodiscard]] static bool covers(drc::Check check) noexcept;
+
+            /// Why `check` cannot be run from a board's files, if it is one of the checks of routes
+            /// that need what no file holds: tuning profiles' geometry and creepage.
+            [[nodiscard]] static std::optional<drc::Unavailability> unavailability(drc::Check check) noexcept;
+
+            /// Finds the routes the rules select, and where differential pairs could run together, for
+            /// those of the checks `inputs.rules` lists, on the copper layers `stack`.  Both must
+            /// outlive this.
+            LengthChecks(const DrcInputs& inputs, const std::vector<std::string>& stack);
+            ~LengthChecks();
+
+            /// How many lands holding part of a track or a via, stretches of pairs, routes, chains and
+            /// pairs are to be looked at.
+            [[nodiscard]] std::size_t total() const noexcept;
+
+            /// The top-level items whose copper compareOn() needs on `layer`, a position in the stack.
+            [[nodiscard]] std::vector<std::size_t> itemsOn(std::size_t layer) const;
+
+            /// Finds how much of each track on `layer` lies in the lands of pads and vias, which pads
+            /// there hold a via, and which stretches of pairs there have other copper between them,
+            /// from `copper`, which holds those items' copper there; false on being told to stop.
+            [[nodiscard]] bool compareOn(std::size_t layer, const LayerCopper& copper, drc::Report& report, const Advanced& advanced) const;
+
+            /// Measures each route, chain and pair, finds where chains run off their return paths,
+            /// and which net classes name tuning profiles the project has not got; false on being
+            /// told to stop.
             [[nodiscard]] bool checkRest(drc::Report& report, const Advanced& advanced) const;
 
         private:

@@ -1,0 +1,16 @@
+(version 1)
+(rule "USB length"
+  (condition "A.inDiffPair('/USB/D')")
+  (constraint length (max 30.5mm)))
+(rule "USB skew"
+  (condition "A.inDiffPair('/USB/D')")
+  (constraint skew (max 0.5mm) (within_diff_pairs)))
+(rule "USB gap"
+  (condition "AB.isCoupledDiffPair()")
+  (constraint diff_pair_gap (min 0.15mm) (max 0.25mm)))
+(rule "USB apart"
+  (condition "A.inDiffPair('/USB/D')")
+  (constraint diff_pair_uncoupled (max 4mm)))
+(rule "CLK vias"
+  (condition "A.NetName == '/CLK'")
+  (constraint via_count (max 2)))
