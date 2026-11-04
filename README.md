@@ -167,10 +167,12 @@ and `connection_width`), how copper connects (`unconnected_items`, `track_dangli
 `isolated_copper` and `starved_thermal`), footprints' courtyards (`courtyards_overlap`,
 `malformed_courtyard`, `missing_courtyard`, `pth_inside_courtyard` and
 `npth_inside_courtyard`), the silkscreen (`silk_overlap`, `silk_over_copper`,
-`silk_mask_clearance` and `silk_edge_clearance`), and footprints, text and layers an item at a
+`silk_mask_clearance` and `silk_edge_clearance`), footprints, text and layers an item at a
 time (`footprint`, `footprint_type_mismatch`, `footprint_scaled_with_pads`,
 `mirrored_text_on_front_layer`, `nonmirrored_text_on_back_layer` and
-`item_on_disabled_layer`). Every other check is listed in `Report::skipped`,
+`item_on_disabled_layer`), and the solder mask (`solder_mask_bridge`, which reports openings
+reaching copper of another net, apertures of the mask alone over copper of two nets, and copper's
+openings that meet or come nearer than the board's `solder_mask_min_width`). Every other check is listed in `Report::skipped`,
 so a report with no violations does not yet mean a board passes everything KiCad checks.
 
 ### Command-line tools

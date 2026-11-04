@@ -112,8 +112,8 @@ namespace kicad {
              constraints<ConstraintType::SilkscreenClearance>},
             {Check::TextHeight, "text_height", Severity::Warning, MarkerType::TextHeight, stable, constraints<ConstraintType::TextHeight>},
             {Check::TextThickness, "text_thickness", Severity::Warning, MarkerType::TextThickness, stable, constraints<ConstraintType::TextThickness>},
-            {Check::SolderMaskBridge, "solder_mask_bridge", Severity::Error, MarkerType::SolderMaskBridge, stableItems,
-             constraints<ConstraintType::SolderMaskSliver, ConstraintType::BridgedMask>},
+            // The web's width is the board's setting: a solder_mask_sliver rule is not consulted.
+            {Check::SolderMaskBridge, "solder_mask_bridge", Severity::Error, MarkerType::SolderMaskBridge, stableItems, constraints<ConstraintType::BridgedMask>},
             {Check::LengthOutOfRange, "length_out_of_range", Severity::Error, MarkerType::LengthOutOfRange, unstable, constraints<ConstraintType::Length>},
             {Check::NetChainStubLength, "net_chain_stub_length", Severity::Error, MarkerType::NetChainStubTooLong, unstable,
              constraints<ConstraintType::StubLength>},
@@ -593,6 +593,8 @@ namespace kicad {
                     return "Text not mirrored on a back layer";
                 case Check::ItemOnDisabledLayer:
                     return one ? "Item on a disabled layer" : "Items on disabled layers";
+                case Check::SolderMaskBridge:
+                    return one ? "Solder mask bridge" : "Solder mask bridges";
                 default:
                     return std::nullopt;
             }

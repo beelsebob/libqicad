@@ -121,6 +121,18 @@ namespace kicad::detail::pcb {
                 optEffects(l, t.text, t.effectsExtra, /*schematic=*/false);
             }
 
+            /// `(layer NAME)`, or `(layers COPPER MASK)` for outer copper showing through its side's
+            /// mask, and its `(solder_mask_margin LENGTH)`.
+            template <class T>
+            void layerTail(List& l, const T& item) {
+                if (item.maskLayer) {
+                    l.add(stringsForm("layers", StringList{item.layer(), *item.maskLayer}));
+                } else {
+                    optString(l, "layer", item.layer());
+                }
+                optNumber(l, "solder_mask_margin", item.solderMaskMargin);
+            }
+
             /// `primitive`: a custom pad's primitive, whose line width is written as a
             /// direct `(width W)` when its stroke has nothing more.
             List graphic(const board::ShapeItem& g, std::string_view prefix, bool primitive = false) {
@@ -183,7 +195,7 @@ namespace kicad::detail::pcb {
                     l.add(lineEnding("end_shape", *g.endShape));
                 }
                 optBool(l, "locked", g.locked());
-                optString(l, "layer", g.layer());
+                layerTail(l, g);
                 if (g.net) {
                     l.add(net(*g.net));
                 }
@@ -552,7 +564,7 @@ namespace kicad::detail::pcb {
             void trackTail(List& l, const T& t) {
                 optNumber(l, "width", t.width);
                 optBool(l, "locked", t.locked());
-                optString(l, "layer", t.layer());
+                layerTail(l, t);
                 if (t.net) {
                     l.add(net(*t.net));
                 }
@@ -995,6 +1007,7 @@ namespace kicad::detail::pcb {
                 }
                 optNumber(l, "pad_to_mask_clearance", s.padToMaskClearance);
                 optNumber(l, "solder_mask_min_width", s.solderMaskMinWidth);
+                optNumber(l, "solder_mask_to_copper_clearance", s.solderMaskToCopperClearance);
                 optNumber(l, "pad_to_paste_clearance", s.padToPasteClearance);
                 optNumber(l, "pad_to_paste_clearance_ratio", s.padToPasteClearanceRatio);
                 optBool(l, "allow_soldermask_bridges_in_footprints", s.allowSoldermaskBridgesInFootprints);

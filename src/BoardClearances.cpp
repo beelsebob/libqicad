@@ -1023,6 +1023,7 @@ namespace kicad {
                             break;
                         case ConstraintType::Disallow:
                         case ConstraintType::ViaDangling:
+                        case ConstraintType::BridgedMask:
                         case ConstraintType::Assertion:
                             applied.push_back(&constraint);
                             break;
@@ -1103,7 +1104,7 @@ namespace kicad {
                             continue;
                         }
                         out.assertion = std::move(*assertion);
-                    } else if (constraint->type == ConstraintType::ViaDangling) {
+                    } else if (constraint->type == ConstraintType::ViaDangling || constraint->type == ConstraintType::BridgedMask) {
                         // Found by the rule alone.
                     } else if (constraint->type == ConstraintType::MinResolvedSpokes) {
                         // A count, its only bound a minimum.
@@ -1271,7 +1272,8 @@ namespace kicad {
                 data.physicalRules = data.physicalRules || (rule && std::ranges::any_of(rule->constraints, [](const customRules::Constraint& constraint) {
                                                                return constraint.type == customRules::ConstraintType::PhysicalHoleClearance ||
                                                                       constraint.type == customRules::ConstraintType::PhysicalClearance ||
-                                                                      constraint.type == customRules::ConstraintType::SilkscreenClearance;
+                                                                      constraint.type == customRules::ConstraintType::SilkscreenClearance ||
+                                                                      constraint.type == customRules::ConstraintType::BridgedMask;
                                                            }));
                 data.silkRules = data.silkRules || (rule && std::ranges::any_of(rule->constraints, [](const customRules::Constraint& constraint) {
                                                         return constraint.type == customRules::ConstraintType::SilkscreenClearance;
@@ -1515,6 +1517,21 @@ namespace kicad {
             return std::nullopt;
         }
         const std::vector<std::string> layers = layersTested(data, item);
+        for (const auto& rule : data.rules | std::views::reverse) {
+            if (rule.type == type && selectedOn(data, rule, *subject, layers)) {
+                return board::RuleMatch{rule.name, rule.severity};
+            }
+        }
+        return std::nullopt;
+    }
+
+    std::optional<board::RuleMatch> ClearanceResolver::ruleSelecting(customRules::ConstraintType type, const board::ItemReference& item, const std::string& layer) const {
+        const ClearanceData& data = *_data;
+        const customRules::Subject* subject = subjectOf(data, item);
+        if (!subject) {
+            return std::nullopt;
+        }
+        const std::vector<std::string> layers{layer};
         for (const auto& rule : data.rules | std::views::reverse) {
             if (rule.type == type && selectedOn(data, rule, *subject, layers)) {
                 return board::RuleMatch{rule.name, rule.severity};

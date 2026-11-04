@@ -102,6 +102,7 @@ namespace kicad::board {
         std::optional<Stackup> stackup;
         std::optional<double> padToMaskClearance;
         std::optional<double> solderMaskMinWidth;
+        std::optional<double> solderMaskToCopperClearance;
         std::optional<double> padToPasteClearance;
         std::optional<double> padToPasteClearanceRatio;
         std::optional<bool> allowSoldermaskBridgesInFootprints;

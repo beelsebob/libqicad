@@ -990,6 +990,7 @@ namespace {
         });
         p.field("pad to mask clearance", s.padToMaskClearance, "mm");
         p.field("solder mask min width", s.solderMaskMinWidth, "mm");
+        p.field("solder mask to copper clearance", s.solderMaskToCopperClearance, "mm");
         p.field("pad to paste clearance", s.padToPasteClearance, "mm");
         p.field("pad to paste clearance ratio", s.padToPasteClearanceRatio);
         p.field("allow soldermask bridges in footprints", s.allowSoldermaskBridgesInFootprints);
@@ -1119,6 +1120,10 @@ namespace {
                 },
                 g.shape);
             p.field("layer", g.layer());
+            if (g.maskLayer) {
+                p.field("mask layer", *g.maskLayer);
+            }
+            p.field("solder mask margin", g.solderMaskMargin, "mm");
             p.field("net", g.net);
             showStroke(p, g.stroke);
             if (g.fill) {
@@ -1590,6 +1595,10 @@ namespace {
     void showTrackTail(Printer& p, const Track& t) {
         p.field("width", t.width, "mm");
         p.field("layer", t.layer());
+        if (t.maskLayer) {
+            p.field("mask layer", *t.maskLayer);
+        }
+        p.field("solder mask margin", t.solderMaskMargin, "mm");
         p.field("net", t.net);
         p.field("locked", t.locked());
         p.field("uuid", t.uuid());

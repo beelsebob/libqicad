@@ -707,6 +707,12 @@ siblings are `net`, `pinfunction`, `pintype`, `property`, `roundrect_rratio`,
 padstack-layer override for the standard four-spoke thermal base angle; it
 first appears in version `20211227`.
 
+The standard serialized pad `(solder_mask_margin LENGTH)` is a local override
+for both outer mask sides. It initializes the front and back padstack
+solder-mask margins equally; it is not a separate front-only record. A reader
+that exposes richer per-side padstack state must preserve that distinction in
+memory, but a conventional pad writer has only this common member.
+
 There is no separately serialized pad “principal layer”. KiCad maintains one
 representative layer from the resolved `layers` set for operations that require
 a single layer. If the current representative is absent from that set, it is
@@ -728,6 +734,16 @@ separate field from the textual order of names in `(layers ...)`.
 ### Nets, tracks, and vias
 
 A board net definition has integer code then a quoted net name. In current objects, a net reference is a `net` list containing the quoted net name only. For legacy tracks, vias, zones, and graphics, the valid reference is code-only: `(net CODE)`. For legacy pads, the valid reference is code followed by name: `(net CODE NAME)`. A reader must resolve a code-only reference through the board net table; it must not interpret the digits as a name. Do not write either legacy object form in a current file.
+
+An outer-copper track, routed arc, or graphic can deliberately expose that
+copper through solder mask. Its `layers` list then contains its one copper
+layer and the matching side's mask layer, for example `(layers "F.Cu"
+"F.Mask")`; an inner-layer copper item cannot name a mask layer. The optional
+`(solder_mask_margin LENGTH)` is that item's local mask-expansion override.
+For a graphic, the same layer-list form sets its mask-exposure state. A writer
+must not invent this second layer merely because the item is on outer copper.
+The normal one-layer spelling remains `(layer "F.Cu")` (or the appropriate
+single layer) and does not open mask.
 
 A via has a bare `blind`, `buried`, or `micro` atom when that is its type. Through vias have no type atom; `free` is an independent flag, not a via type. Its required practical members are `at` (X Y), `size` (diameter), `drill` (diameter), and `layers` (exactly two layer names, start then end), with optional `net`, `uuid`, copper-padstack, and protection members. A tolerant reader defaults an omitted `layers` pair to `F.Cu`/`B.Cu`; current output must write the pair. A via uses the same secondary-drill syntax as a pad: `(backdrill (size DIAMETER) (layers START-LAYER END-LAYER))`; it is a direct via child, normally after `drill` and before its primary `layers` record. `tertiary_drill` has the same layout for the tertiary operation. A via may also carry `(front_post_machining counterbore|countersink (size DIAMETER) [(depth LENGTH)] [(angle TENTHS-DEGREES)])` and the analogous `back_post_machining` record. Quoted layer names are the portable writer form.
 
@@ -2002,11 +2018,17 @@ or mask layers respectively.
 ## Setup and stackup
 
 `setup` groups board fabrication preferences.  Important direct members are
-`pad_to_mask_clearance`, `allow_soldermask_bridges_in_footprints`, `tenting`,
-`covering`, `plugging`, `capping`, `filling`, `drill_symbol_profile`, and
-`pcbplotparams`.  `tenting`, `covering`, and `plugging` have `front` and `back`
-booleans.  The plot parameter group is output-dialog state; preserve it even if
-not implemented.
+`pad_to_mask_clearance`, `solder_mask_min_width`,
+`solder_mask_to_copper_clearance`, `allow_soldermask_bridges_in_footprints`,
+`tenting`, `covering`, `plugging`, `capping`, `filling`,
+`drill_symbol_profile`, and `pcbplotparams`. `pad_to_mask_clearance` is the
+default expansion of a generated mask opening. `solder_mask_min_width` is the
+minimum remaining web used by solder-mask DRC and by mask healing; when absent
+from a board it is zero, not the application default. `solder_mask_to_copper_clearance`
+is the aperture-to-outer-copper distance used by the solder-mask bridge check.
+`tenting`, `covering`, and `plugging` have `front` and `back` booleans. The
+plot parameter group is output-dialog state; preserve it even if not
+implemented.
 
 `setup` may also contain a board-wide per-copper-layer hatch phase map:
 

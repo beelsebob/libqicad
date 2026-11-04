@@ -255,6 +255,28 @@ namespace kicad::detail::pcb {
 
         /// `primitive`: a custom pad's primitive, whose line width is a direct
         /// `(width W)` (held as the stroke's width) unless it has a stroke.
+        /// `(layer NAME)`, or `(layers COPPER MASK)` for outer copper showing through the mask of its side,
+        /// and its `(solder_mask_margin LENGTH)`.  Any other `layers` is refused: inner copper names no
+        /// mask, and one side's copper shows through no other side's.
+        template <class T>
+        void layerMembers(Ctx& c, Members& m, T& item) {
+            m.string("layer", item.layer());
+            m.on("layers", [&c, &item](const List& v, const std::string& at) {
+                const auto names = stringList(c, v, at);
+                if (!names) {
+                    return false;
+                }
+                if (names->size() != 2 || ((*names)[0] != "F.Cu" && (*names)[0] != "B.Cu") || (*names)[1] != (*names)[0].substr(0, 2) + "Mask") {
+                    c.pc.report(ErrorCode::InvalidValue, where(at, v.position), "only outer copper and its own side's mask can be listed together, as (layers \"F.Cu\" \"F.Mask\")");
+                    return false;
+                }
+                item.layer() = (*names)[0];
+                item.maskLayer = (*names)[1];
+                return true;
+            });
+            m.number("solder_mask_margin", item.solderMaskMargin);
+        }
+
         std::optional<board::ShapeItem> graphic(Ctx& c, const List& l, const std::string& path, GraphicKind shape, bool primitive = false) {
             board::ShapeItem g;
             Members m(c, l, path);
@@ -290,7 +312,7 @@ namespace kicad::detail::pcb {
             m.angle("rotation_angle", rotationAngle);
             m.angle("start_angle", startAngle);
             m.angle("end_angle", endAngle);
-            m.string("layer", g.layer());
+            layerMembers(c, m, g);
             m.on("stroke", [&](const List& s, const std::string& at) {
                 g.stroke = stroke(c, s, at);
                 return g.stroke.has_value();
@@ -1350,7 +1372,7 @@ namespace kicad::detail::pcb {
             std::optional<Point2d> end;
             pointMember(c, m, "start", start);
             pointMember(c, m, "end", end);
-            m.string("layer", s.layer());
+            layerMembers(c, m, s);
             trackMembers(c, m, s);
             m.run(0, s.extra);
             m.require("start");
@@ -1374,7 +1396,7 @@ namespace kicad::detail::pcb {
             pointMember(c, m, "start", start);
             pointMember(c, m, "mid", mid);
             pointMember(c, m, "end", end);
-            m.string("layer", a.layer());
+            layerMembers(c, m, a);
             trackMembers(c, m, a);
             m.run(0, a.extra);
             m.require("start");
@@ -3021,6 +3043,7 @@ namespace kicad::detail::pcb {
             });
             m.number("pad_to_mask_clearance", s.padToMaskClearance);
             m.number("solder_mask_min_width", s.solderMaskMinWidth);
+            m.number("solder_mask_to_copper_clearance", s.solderMaskToCopperClearance);
             m.number("pad_to_paste_clearance", s.padToPasteClearance);
             m.number("pad_to_paste_clearance_ratio", s.padToPasteClearanceRatio);
             m.boolean("allow_soldermask_bridges_in_footprints", s.allowSoldermaskBridgesInFootprints, /*legacy=*/false);

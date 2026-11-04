@@ -1120,12 +1120,8 @@ namespace kicad {
         //    courtyard and fabrication layers and on Edge.Cuts and Margin: all of it, under the mask or not,
         //    a zone by its stored fill, a pad on paste or adhesive as its land there; under a rule, so that
         //    silk crossing the board's edge can be that and `silk_edge_clearance` both.
-        //  * `silk_mask_clearance` compares silk with the openings in its side's mask.  An opening is a
-        //    pad's land on the mask layer grown by its own `solder_mask_margin`, else its footprint's, else
-        //    a `solder_mask_expansion` rule's `opt`, else the board's `pad_to_mask_clearance`, else the
-        //    project's `rules.solder_mask_clearance`; a graphic or text placed there as it is; and a via
-        //    reaching that side whose `tenting` there, or else the board's, is not `yes`, its land grown by
-        //    the margin of a pad with none of its own.  Zones on the mask are no openings.
+        //  * `silk_mask_clearance` compares silk with the openings in its side's mask, as the solder
+        //    mask's check makes them (below).
         //  * `silk_edge_clearance`: silk against the board's Edge.Cuts shapes, by their centre lines or,
         //    filled and closed, what they fill.  Touching or crossing one reports even with nothing
         //    required.  One violation for a silk item, *of the shape it comes nearest: that shape, then the
@@ -1133,6 +1129,53 @@ namespace kicad {
         //  * A project's legacy `legacy_no_courtyard_defined` and `legacy_courtyards_overlap` Booleans
         //    become `missing_courtyard` and `courtyards_overlap` as it is read, `true` an error and `false`
         //    ignored, written over the check's own key if it has one too.
+        //
+        // The specification's "Solder-mask openings, webs, and bridges" says what the solder mask's
+        // check, `solder_mask_bridge`, does, of which `solder_mask_sliver` is another name.  These are
+        // the choices it leaves, marked *.
+        //
+        //  * Departing from the specification on purpose: it flattens the mask at `rules.max_error`,
+        //    but this library keeps curves exact, so openings are exact BReps, an item's copper offset by
+        //    its margin keeping its arcs, and what is measured between them is exact.
+        //  * The openings in a side's mask, which `silk_mask_clearance` compares with too: a pad's land
+        //    offset by its margin; a track, routed arc or graphic on outer copper whose `layers` name the
+        //    side's mask, its copper offset by its margin; a graphic, text or a zone's stored fill on the
+        //    mask as it is drawn there, an unfilled shape its stroke alone; and a via not tented, by its
+        //    own `tenting` or else the board's, its land grown by the board's `pad_to_mask_clearance`.  A
+        //    rule area or a drill opens nothing.  A pad's or outer copper's margin, where the
+        //    rules give `solder_mask_expansion` at all, is the `opt` of one selecting it, else 0, for every
+        //    such item; only with no such rule is it its own `solder_mask_margin`, for a pad else its
+        //    footprint's, else the board's, else 0.  A via's is the board's alone, and a pad on technical
+        //    layers alone is not grown.  *The margin is the same on both sides, as the
+        //    padstack's per-side records are undocumented.  A legacy project's `rules` were the board's to
+        //    take on import, so are no fallback here.
+        //  * Two openings of copper, a pad's, via's or outer copper's, are compared only where the
+        //    board's `solder_mask_min_width` is more than 0: meeting, or nearer than it, is a bridge of
+        //    their two items, exactly the width passing, unless both are on one net; an item with no net
+        //    shares none.  Other openings do not change what two are compared by.  A simple aperture is
+        //    not compared with other openings, but found through what it collects.
+        //  * A pad's, via's or outer copper's opening reaching another item's copper is a bridge of the
+        //    two, unless both are on one net, whatever the width: reaching is sharing area, or coming
+        //    nearer than the board's `solder_mask_to_copper_clearance` (that far is not).  Each two items
+        //    once, however found.
+        //  * A simple aperture, an opening of the mask alone (a graphic, text, a zone's fill, *or a pad with
+        //    no copper on the side's outer layer), collects the copper it reaches and the pads, *vias and
+        //    outer copper whose openings it meets, touching included, and joins each two of them on two
+        //    named nets, not exempt: it, then the two ascending.  Reporting all of a track's errors is not
+        //    offered, so it keeps no more than one track or routed arc, the first by UUID.
+        //  * Not reported: two pads of a net tie's group, or of one footprint and number; two items of one
+        //    footprint where the board has `allow_soldermask_bridges_in_footprints`; what is found through
+        //    an opening of a footprint's with `allow_soldermask_bridges`, *of two openings compared the
+        //    first by UUID, the other's footprint allowing nothing (KiCad's direction follows its own
+        //    traversal, which no file gives, so this may differ from it); and a simple aperture's candidates if a
+        //    `bridged_mask` rule of `(severity ignore)` selects it on the mask, or two items' if one selects
+        //    each, an opening's item tested on the mask and copper it reaches on the outer layer.
+        //    `bridged_mask` sets no severity otherwise.  A short is no waiver.
+        //  * Every bridge is marked at the middle of where its two items come nearest, by their copper on
+        //    the outer layer; shown on the mask, which the marker keeps no part of.  A bridge measures
+        //    nothing.  Bridges are grouped by their nets.  A run reports no more than 199, with nothing
+        //    said of the rest: the first by side, the back's before the front's, then by three of their
+        //    items' UUIDs sorted by their bytes, a pair's third nil, then by X and then Y.  What `bridged_mask` ignores takes no place; exclusions choose nothing.
         //
         // The specification's "Standalone footprint and text checks" says what the checks of footprints,
         // text and layers an item at a time do.  Each reports the item alone at its position, its

@@ -350,6 +350,74 @@ TEST_CASE("performance: courtyards and silkscreen grow in step with the board") 
     CHECK(largest < smaller * 10.0 + 0.05 * slowdown);
 }
 
+TEST_CASE("performance: the solder mask grows in step with the board") {
+    const auto parsedProject = kicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}]}})");
+    REQUIRE_OK(parsedProject);
+    kicad::Environment environment;
+    environment.project = &*parsedProject;
+    double smaller = 0;
+    double largest = 0;
+    for (const int count : {400, 1600}) {
+        // In each cell 10 mm square, a footprint of four pads of nets of their own, open in the mask with
+        // a web of 0.1 mm between them, exactly the board's minimum, so that each is measured; a via not
+        // tented; and two tracks, all on a plane whose fill keeps further off than the openings reach.
+        // Nothing is bridged.
+        const int rows = (count + 99) / 100;
+        std::string nets = "(net 0 \"\") (net 1 \"GND\")";
+        for (int n = 0; n < 50; ++n) {
+            nets += " (net " + std::to_string(n + 2) + " \"N" + std::to_string(n) + "\")";
+        }
+        std::string body = rectangleAround(rows);
+        body += "(zone (net \"GND\") (layer \"F.Cu\") (polygon (pts (xy -1 -1) (xy 1001 -1) (xy 1001 " + std::to_string(rows * 10 + 1) + ") (xy -1 " +
+                std::to_string(rows * 10 + 1) + "))))\n";
+        for (int i = 0; i < count; ++i) {
+            const int x = (i % 100) * 10;
+            const int y = (i / 100) * 10;
+            const auto at = [&](double dx, double dy) {
+                return std::to_string(x + dx) + " " + std::to_string(y + dy);
+            };
+            const auto net = [&](int k) {
+                return "(net \"N" + std::to_string((i * 7 + k) % 50) + "\")";
+            };
+            for (int k = 0; k < 2; ++k) {
+                body += "(segment (start " + at(1, 1.0 + k) + ") (end " + at(9, 1.0 + k) + ") (width 0.2) (layer \"F.Cu\") " + net(k) + ")\n";
+            }
+            body += "(via (at " + at(5, 5) + ") (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") " + net(2) + ")\n";
+            body += "(footprint \"L:F\" (layer \"F.Cu\") (at " + at(5, 8) + ")\n";
+            for (int p = 0; p < 4; ++p) {
+                body += "  (pad \"" + std::to_string(p + 1) + "\" smd rect (at " + std::to_string(-1.8 + 1.2 * p) + " 0) (size 1 1) (layers \"F.Cu\" \"F.Mask\") " + net(3 + p) + ")\n";
+            }
+            body += ")\n";
+        }
+        auto parsed = kicad::Board::parse("(kicad_pcb (version 20260206)\n"
+                                          "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (25 \"Edge.Cuts\" user))\n"
+                                          "  (setup (pad_to_mask_clearance 0.05) (solder_mask_min_width 0.1))\n  " +
+                                          nets + "\n" + body + ")");
+        REQUIRE_OK(parsed);
+        kicad::Board& board = *parsed;
+        board.setStandardInputs(environment);
+        board.ensureJob(kicad::board::JobKind::ZoneFill);
+        board.waitForJobs();
+        REQUIRE(!board.jobError(kicad::board::JobKind::ZoneFill));
+
+        kicad::drc::RuleSet set = board.designRules(environment);
+        set.checks = {{kicad::drc::Check::SolderMaskBridge, kicad::Severity::Error}};
+        std::size_t compared = 0;
+        const auto start = std::chrono::steady_clock::now();
+        auto report = board.checkDesignRulesAndWait(std::move(set), environment, [&](const kicad::drc::Progress& progress) { compared = progress.total; });
+        const double elapsed = secondsSince(start);
+        REQUIRE_OK(report);
+        CHECK(report->violations.empty());
+        // Each footprint's pads and its via on both sides, and its pads' neighbours, at least.
+        CHECK(compared >= static_cast<std::size_t>(count) * 9);
+        std::cout << "    " << std::setw(6) << count << " cells, " << compared << " to check: " << std::fixed << std::setprecision(3) << elapsed << " s\n";
+        smaller = largest;
+        largest = elapsed;
+    }
+    CHECK(largest < 20.0 * slowdown);
+    CHECK(largest < smaller * 10.0 + 0.05 * slowdown);
+}
+
 TEST_CASE("performance: shorts against a large stale fill") {
     const auto parsedProject = kicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}]}})");
     REQUIRE_OK(parsedProject);

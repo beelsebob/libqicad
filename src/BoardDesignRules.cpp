@@ -1029,7 +1029,7 @@ namespace kicad {
         for (const auto& [check, severity] : inputs.rules.checks) {
             if (check != Check::Clearance && check != Check::ShortingItems && check != Check::TracksCrossing && !HoleChecks::covers(check) && !EdgeChecks::covers(check) &&
                 !PhysicalChecks::covers(check) && !ItemChecks::covers(check) && !ConnectivityChecks::covers(check) && !CourtyardChecks::covers(check) &&
-                !SilkscreenChecks::covers(check) && !StandaloneChecks::covers(check)) {
+                !SilkscreenChecks::covers(check) && !StandaloneChecks::covers(check) && !MaskChecks::covers(check)) {
                 report.skipped.insert({check, drc::Unavailability::NotImplemented});
             }
         }
@@ -1057,8 +1057,9 @@ namespace kicad {
         const CourtyardChecks courtyards(inputs, stack);
         const SilkscreenChecks silkscreen(inputs, stack);
         const StandaloneChecks standalone(inputs, stack);
+        const MaskChecks mask(inputs, stack);
         std::size_t total = holes.total() + edges.total() + physical.total() + single.total() + connectivity.total() + courtyards.total() + silkscreen.total() +
-                            standalone.total();
+                            standalone.total() + mask.total();
         for (const auto& layer : layers) {
             total += layer.pairs.size();
         }
@@ -1101,7 +1102,7 @@ namespace kicad {
         }
         if (!holes.checkRest(report, advanced) || !edges.checkRest(report, advanced) || !physical.checkRest(report, advanced) || !single.checkRest(report, advanced) ||
             !connectivity.checkRest(report, advanced) || !courtyards.checkRest(report, advanced) || !silkscreen.checkRest(report, advanced) ||
-            !standalone.checkRest(report, advanced)) {
+            !standalone.checkRest(report, advanced) || !mask.checkRest(report, advanced)) {
             return std::unexpected(stoppedError());
         }
         return report;

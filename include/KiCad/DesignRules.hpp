@@ -17,9 +17,10 @@
 // `starved_thermal`; footprints' courtyards, which are `courtyards_overlap`,
 // `malformed_courtyard`, `missing_courtyard`, `pth_inside_courtyard` and
 // `npth_inside_courtyard`; the silkscreen, which is `silk_overlap`, `silk_over_copper`,
-// `silk_mask_clearance` and `silk_edge_clearance`; and footprints, text and layers an item at a
+// `silk_mask_clearance` and `silk_edge_clearance`; footprints, text and layers an item at a
 // time, which are `footprint`, `footprint_type_mismatch`, `footprint_scaled_with_pads`,
-// `mirrored_text_on_front_layer`, `nonmirrored_text_on_back_layer` and `item_on_disabled_layer`.
+// `mirrored_text_on_front_layer`, `nonmirrored_text_on_back_layer` and `item_on_disabled_layer`;
+// and the solder mask, which is `solder_mask_bridge`.
 // The others are listed in Report::skipped.
 #pragma once
 

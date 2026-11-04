@@ -27,6 +27,11 @@ namespace kicad::board {
         Vector2d end;
         std::optional<double> width;
         std::optional<NetName> net;
+        /// `(layers COPPER MASK)` in place of `(layer COPPER)`: the matching side's mask layer, which
+        /// this outer copper shows through.  None for the usual one layer.
+        std::optional<std::string> maskLayer;
+        /// `(solder_mask_margin LENGTH)`: how far its opening in the mask grows beyond its copper.
+        std::optional<double> solderMaskMargin;
 
         friend bool operator==(const SegmentItem&, const SegmentItem&) = default;
 
@@ -50,6 +55,11 @@ namespace kicad::board {
         geo::Arc2d arc;
         std::optional<double> width;
         std::optional<NetName> net;
+        /// `(layers COPPER MASK)` in place of `(layer COPPER)`: the matching side's mask layer, which
+        /// this outer copper shows through.  None for the usual one layer.
+        std::optional<std::string> maskLayer;
+        /// `(solder_mask_margin LENGTH)`: how far its opening in the mask grows beyond its copper.
+        std::optional<double> solderMaskMargin;
 
         friend bool operator==(const TrackArcItem&, const TrackArcItem&) = default;
 

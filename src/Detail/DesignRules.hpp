@@ -331,6 +331,48 @@ namespace kicad {
         [[nodiscard]] bool inBatches(const DrcInputs& inputs, drc::Report& report, std::size_t count,
                                      const std::function<void(std::size_t, std::vector<drc::Violation>&)>& visit, const Advanced& advanced);
 
+        // --- openings in the solder mask, which the mask's and the silkscreen's checks share ---
+
+        /// Whether `via` is tented on a side: by its own setting, else the board's, else not, as a
+        /// drill symbol's protection flags take it.
+        [[nodiscard]] bool tented(const board::ViaItem& via, const std::optional<board::Setup>& setup, bool front);
+
+        /// The mask's default expansion: the board's `pad_to_mask_clearance`, else 0.  A legacy project's
+        /// `rules.solder_mask_clearance` is migrated into it on import, and is no fallback here.
+        [[nodiscard]] double boardMaskMargin(const DrcInputs& inputs);
+
+        /// The mask layer the track, routed arc or graphic at `reference` names besides its outer copper,
+        /// which its copper shows through; none for anything else.
+        [[nodiscard]] std::optional<std::string> exposedMaskOf(const Board& board, const board::ItemReference& reference);
+
+        /// What the mask opens beyond the copper of the item at `reference`, on `mask`.  For a pad with a
+        /// copper layer, or outer copper naming the mask, a `solder_mask_expansion` rule selected, its
+        /// `opt` or else 0; else the item's own `solder_mask_margin`, for a pad else its footprint's, else
+        /// boardMaskMargin().  For a pad on technical layers alone, 0, as it is the mask shape it stores.
+        /// For a via, boardMaskMargin().
+        [[nodiscard]] double maskMargin(const DrcInputs& inputs, const board::ItemReference& reference, const std::string& mask);
+
+        /// The most any opening can reach beyond its copper, and at least 0.
+        [[nodiscard]] double widestMaskMargin(const DrcInputs& inputs);
+
+        /// Whether the item at `reference`, which the spatial index has on a mask layer, opens it: a
+        /// pad, a graphic or text-like item.  A zone's opening is its stored fill, which the index
+        /// does not place, so filledZonesOn() finds those; and outer copper naming the mask is in the
+        /// index on its copper layer alone, so exposedMaskOf() finds that.
+        [[nodiscard]] bool opensMask(const Board& board, const board::ItemReference& reference);
+
+        /// The openings vias make in the mask of a side, `copper` its outer copper layer: each via
+        /// reaching `copper` not tented there, its land there grown by boardMaskMargin().  None if
+        /// `copper` is not in `stack`.
+        [[nodiscard]] LayerCopper viaOpenings(const DrcInputs& inputs, const std::vector<std::string>& stack, const std::string& copper, bool front);
+
+        /// The openings in `mask` of the top-level `items`: pads' lands there grown by maskMargin(),
+        /// graphics, text and zones' stored fills as they are drawn there, and the copper on `copper`, the
+        /// side's outer copper layer (empty for none), of tracks, routed arcs and graphics naming the mask,
+        /// grown by maskMargin().
+        [[nodiscard]] LayerCopper maskOpenings(const DrcInputs& inputs, const std::string& mask, const std::string& copper, const std::vector<std::size_t>& items,
+                                               std::vector<Error>& warnings);
+
         /// How many footprints checkPadConstruction() has to look at.
         [[nodiscard]] std::size_t padConstructionWork(const DrcInputs& inputs);
 
@@ -540,6 +582,31 @@ namespace kicad {
 
             /// Compares the silkscreen with itself, the mask's openings and the board's edge;
             /// false on being told to stop.
+            [[nodiscard]] bool checkRest(drc::Report& report, const Advanced& advanced) const;
+
+        private:
+            struct Data;
+            std::unique_ptr<Data> _data;
+        };
+
+        /// The checks of the solder mask, `solder_mask_bridge`: see
+        /// "checking design rules" in Board.hpp.  They draw what they need themselves, so do all they
+        /// do in checkRest().
+        class MaskChecks {
+        public:
+            /// Whether `check` is one of these.
+            [[nodiscard]] static bool covers(drc::Check check) noexcept;
+
+            /// Finds what there is to compare, if `inputs.rules` lists the check, on the copper layers
+            /// `stack`.  Both must outlive this.
+            MaskChecks(const DrcInputs& inputs, const std::vector<std::string>& stack);
+            ~MaskChecks();
+
+            /// How many openings and pairs of them are to be looked at.
+            [[nodiscard]] std::size_t total() const noexcept;
+
+            /// Finds what each opening exposes, which openings meet and which come too close; false on
+            /// being told to stop.
             [[nodiscard]] bool checkRest(drc::Report& report, const Advanced& advanced) const;
 
         private:

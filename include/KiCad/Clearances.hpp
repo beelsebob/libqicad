@@ -215,10 +215,11 @@ namespace kicad {
         // `microvia_stack_depth`, `track_width`, `track_segment_length`, `track_angle`,
         // `text_height`, `text_thickness`, `connection_width`, `courtyard_clearance`,
         // `silk_clearance`, `solder_mask_expansion` (its `opt`) and `min_resolved_spokes` (a count,
-        // its `min`).  Besides the copper items, a drilled pad with no copper is known here, as
-        // are a table's cells, and if a rule gives `physical_clearance`,
-        // `physical_hole_clearance` or `silk_clearance`, whatever is on a non-copper
-        // physical layer (see detail::physicalLayer()); and if a rule gives `text_height`,
+        // its `min`).  Besides the copper items, a drilled pad with no copper is known here, as are a
+        // table's cells, and if a rule gives `physical_clearance`, `physical_hole_clearance`,
+        // `silk_clearance` or `bridged_mask`,
+        // whatever is on a non-copper physical layer (see detail::physicalLayer()); and if a rule
+        // gives `text_height`,
         // `text_thickness`, `disallow` or `assertion`, every item on any layer, rule areas and
         // hidden footprint text too.  A footprint may be either of a pair, by its courtyard, or an
         // item alone.
@@ -237,7 +238,8 @@ namespace kicad {
         /// Each positive `min` the rules give the constraint `type`, once, least first.
         [[nodiscard]] std::vector<double> ruleMinimums(customRules::ConstraintType type) const;
 
-        // What gives no bounds to measure by: `disallow`, `assertion` and `via_dangling`.  An
+        // What gives no bounds to measure by: `disallow`, `assertion`, `via_dangling` and
+        // `bridged_mask`.  An
         // item is tested on each layer it is on, and with none if it is on none the resolver
         // knows, as far as the first that the rule's layer selector and condition take.
 
@@ -250,6 +252,8 @@ namespace kicad {
 
         /// The last rule giving the constraint `type` that selects `item`, if any.
         [[nodiscard]] std::optional<board::RuleMatch> ruleSelecting(customRules::ConstraintType type, const board::ItemReference& item) const;
+        /// As ruleSelecting() for `item` tested on `layer` alone, whatever layers it is on.
+        [[nodiscard]] std::optional<board::RuleMatch> ruleSelecting(customRules::ConstraintType type, const board::ItemReference& item, const std::string& layer) const;
 
         /// The assertions of the rules selecting `item` that do not hold of it, in the rules'
         /// order, each once.  One that calls, or whose rule selects by, a function this library

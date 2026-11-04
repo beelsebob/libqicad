@@ -137,7 +137,9 @@ current report identifier.
 `DRCET_HOLE_CLEARANCE`. `silk_mask_clearance` is a real setting key and
 defaults to warning. `solder_mask_sliver` is accepted as a setting alias for
 the `solder_mask_bridge` report key and defaults to error. An explicit custom
-rule severity still overrides whichever board setting would otherwise apply.
+rule severity ordinarily overrides whichever board setting would otherwise
+apply; a check may instead define a constraint as a reporting suppression, as
+`bridged_mask` does for solder-mask bridge candidates.
 
 ### Persisted DRC error identifiers
 
@@ -274,7 +276,8 @@ so a negative custom clearance remains meaningful.
 | text_height, text_thickness | custom rule | `rules.min_text_height` / `rules.min_text_thickness` on F.SilkS and B.SilkS only |
 | courtyard_clearance | custom rule | 0 |
 | silk_clearance | custom rule | `rules.min_silk_clearance` only when the target is F.SilkS or B.SilkS; otherwise no positive requirement |
-| solder_mask_expansion, solder_mask_sliver, track_angle, track_segment_length, microvia_stack_depth | custom rule | no requirement when absent |
+| solder_mask_expansion, track_angle, track_segment_length, microvia_stack_depth | custom rule | no requirement when absent |
+| solder_mask_sliver / solder_mask_bridge | board resolved solder-mask minimum width | no web check when the width is zero |
 
 The net-class `track_width`, `via_diameter`, `via_drill`,
 `microvia_diameter`, and `microvia_drill` values are **preferred (`opt`) routing
@@ -1234,19 +1237,153 @@ a barcode does not count as a graphic for it and is compared normally. Pads on p
 land geometry on that layer; paste aperture expansion is not part of this silk
 provider's target geometry.
 
-A mask aperture is effective mask geometry after the resolved mask-expansion
-and local margin rules. `solder_mask_sliver` is remaining mask web;
-`solder_mask_bridge` is one aperture joining different nets. Same-net aperture
-merging is not that violation. For a pad, the selected margin is the first
-available value in this order: the pad's own margin, its footprint margin, a
-matching `solder_mask_expansion` rule, board `pad_to_mask_clearance`, project
-`rules.solder_mask_clearance`, then zero. These alternatives replace rather
-than add to one another. An outer-layer via has a mask opening unless its
-per-side tenting setting, or the board fallback, says it is tented; absence
-means open. Its opening is the outer-layer via land offset by the applicable
-fallback margin. Mask-layer zones do not create mask apertures.
-Mask-layer graphics and text contribute their drawn geometry without a
-`solder_mask_expansion` offset.
+### Solder-mask openings, webs, and bridges
+
+Mask checking uses polygonal mask geometry, flattened at the board's
+`rules.max_error`; it is not an exact-curve calculation. The effective
+minimum web is the board's resolved `solder_mask_min_width`. A legacy project
+`rules.solder_mask_min_width` is migrated into that setting while the legacy
+project is imported; it is not a live fallback for a board reader. The board
+setup value is the effective value thereafter. A missing board member is zero,
+deliberately disabling the minimum-web pass. A
+`solder_mask_sliver` custom constraint does not replace or refine this width.
+
+A mask aperture is the effective mask geometry after the item's resolved
+mask-expansion or local-margin rule. For a pad with any copper layer, an
+available `solder_mask_expansion` rule system is authoritative: its selected
+`opt` value supplies the margin and a rule selection with no `opt` supplies no
+margin. Otherwise the per-side padstack margin, then the footprint's local
+margin, then board `pad_to_mask_clearance`, then zero supplies it. These are
+alternatives, not additions. A pad defined only on technical layers uses its
+stored mask shape without an expansion. The generated opening is the item's
+effective shape offset by that margin, subject to normal polygon
+approximation; a negative margin cannot reduce a non-solid stroke below zero
+width. Padstack copper remains relevant even when connectivity-driven layer
+removal would omit that land.
+
+An open outer-layer via uses the board mask expansion around its outer-layer
+land. Tenting determines whether that opening exists; plugging or covering
+does not substitute for tenting in this check. Outer-copper tracks and graphic
+shapes that explicitly name the matching mask layer also contribute their
+drawn mask geometry, using a matching `solder_mask_expansion` rule where
+available, otherwise their local margin and then the board margin. Text,
+fields, text boxes, dimensions,
+tables, barcodes, and mask-layer graphics contribute their own drawn geometry;
+an unfilled outline opens only its stroke. A stored filled zone on a mask layer
+also contributes its stored fill to the aggregate mask geometry. Rule areas do
+not contribute. A drill by itself creates no mask opening.
+
+The native minimum-web pass does not construct and report independent mask
+remnants. It makes pairwise candidate tests instead. Two distinct effective
+openings are candidates when they intersect or their separation is strictly
+less than `solder_mask_min_width`; equality alone passes. Thus two openings
+that touch or overlap do not leave a web, but they can still form a bridge
+candidate when their associated copper has different positive nets. Pairs on
+the same positive net are skipped. The test does not separately enumerate
+concave remnants, mask islands, board-edge webs, or hole-to-opening webs, and
+does not clip candidates to the board outline. Because it works from the
+participating items, a clean-room implementation must not replace it with a
+nearest-point-only test after unioning all openings: intersecting or merging
+aperture geometry changes the candidate set.
+
+`solder_mask_bridge` (`DRCET_SOLDERMASK_BRIDGE`) is the sole report kind for
+these candidate failures and for a simple mask-only aperture that exposes
+copper on distinct positive nets. A simple aperture collects every outer-layer
+copper item or stored copper-zone fill that its effective geometry reaches;
+this includes a pad reached through its own expanded opening. It then reports
+each distinct unordered positive-net pair, subject to the ordinary report cap
+and track-error throttling. The ordinary cap is 199
+`DRCET_SOLDERMASK_BRIDGE` results for one DRC run, unless that report kind is
+disabled; it is a DRC-engine limit, not board or project-file data. Candidate
+bridges are retained in ascending fixed KiCad layer-ID order, so `B.Mask`
+precedes `F.Mask` regardless of the board's layer-list order. The next key is
+a fixed three-UUID array sorted lexicographically by UUID bytes (a two-item
+candidate has a nil third UUID), followed by board-coordinate X and then Y.
+Only the first 199 survive. A candidate
+suppressed by `bridged_mask ignore` is discarded before that cap; a persisted
+DRC exclusion is applied to the resulting report and does not alter candidate
+selection. The native checker emits no additional warning for candidates
+dropped by the cap. When full-track reporting is disabled, the
+simple-aperture pairing retains at most one track participant for a collision
+pass; entries are visited in ascending UUID order. A non-positive net does not establish a bridge
+through a simple aperture. Every collected physical copper item remains a
+participant: the native pass does not choose one nearest representative for a
+net pair. Two mask-only apertures, or a mask-only aperture and one pad opening,
+do not by themselves make a direct bridge result; the former has no exposed
+copper participant, and the latter has only one. They can, however, contribute
+to the simple aperture's collection when they meet the effective opening
+geometry. Contact is sufficient for that collection.
+
+Direct item-pair candidates are a separate path. They test an outer-copper
+item's generated mask opening against another item on the matching outer
+copper layer, using `solder_mask_to_copper_clearance`, independently of the
+minimum-web width. Thus a pad, via, or explicitly mask-exposing outer-copper
+track or graphic can report a bridge when its opening reaches another item's
+copper even when `solder_mask_min_width` is zero. Their filter skips only a
+pair with the same positive net; a direct otherwise-eligible pair that
+includes a non-positive net remains a candidate. A clean-room implementation
+must retain this distinction rather than treating every zero-net pair as one
+same-net pair.
+
+For pads, tracks, and graphics alike, the presence of **any**
+`solder_mask_expansion` rule anywhere in the board's active rule set is
+authoritative for every such item. A selected `opt` value is the margin; an
+item for which no rule yields `opt` has a zero margin and does not fall through
+to its local margin. Local margin lookup is used only when the board has no
+mask-expansion rules at all.
+
+The live marker layer is `F.Mask` or `B.Mask`. Its position is the midpoint of
+the nearest points of the two copper participants on the corresponding outer
+copper layer. The mask layer is a display location only: it is deliberately
+omitted from the persisted marker and from a legacy pipe exclusion. The
+synthetic violating rule is the effective board minimum-mask-width setting,
+not a custom sliver rule; a bridge has no separately persisted
+`solder_mask_sliver` form. An existing electrical short is not a waiver: a
+pair may produce both its electrical result and this solder-mask result. A
+reported bridge stores no `measured` or `required` value; the collision
+distance used to select a candidate is not marker payload. For a mask-only
+aperture, those two marker participants are the particular two collected
+items of the emitted pair; they are not reselected as the nearest items of
+their two nets.
+
+`bridged_mask` is a presence constraint used only to suppress bridge reporting.
+It is evaluated independently for the two candidate items on their tested
+layers: mask/mask for two opening forms, and outer-copper/mask for an
+opening-to-copper test. A severity of `ignore` on a simple mask aperture
+suppresses that aperture's bridge candidates; for a direct two-item candidate,
+both items must resolve to `ignore`. It does not provide a width, select a
+different report severity, or alter generated mask geometry. The same candidate-local
+exemptions apply whether the candidate arose from too-close openings or from
+an aperture exposing copper; there is no independent web result to exempt.
+
+Net-tie pads in the same declared tie group, and pads representing the same
+logical pad, may share an aperture without a bridge result. The board
+`allow_soldermask_bridges_in_footprints` option suppresses candidates whose
+two items have the same parent footprint. A footprint's
+`allow_soldermask_bridges` attribute also suppresses candidates evaluated
+through that footprint, including a simple aperture owned by it. These are
+reporting exemptions, not changes to mask geometry; a clean-room
+implementation must preserve this candidate-local behavior rather than treating
+the option as a symmetric two-footprint permission or as a general net or
+geometry permission. In a direct candidate, the footprint attribute is tested
+on the candidate item selected by the native pair traversal; an attribute on
+the other footprint is not an independent symmetric waiver. A candidate that
+is excluded before bridge collection has no item entry in that result. That
+candidate direction follows native board-item and spatial-query traversal,
+which is not defined by UUID order or by the board-file grammar; a clean-room
+implementation must either reproduce its own documented traversal order or
+report that the footprint-attribute outcome is non-native-order-compatible.
+The
+independent board
+`solder_mask_to_copper_clearance` is the distance used when testing an aperture
+against outer-layer copper and stored copper-zone fills; it makes nearby
+different-net copper a solder-mask-bridge candidate even without direct
+overlap. A copper item exactly at that distance does not collide; the native
+comparison is strict.
+
+No DRC result measures a generated solder-paste opening. Paste absolute and
+relative margins remain fabrication geometry and input to padstack validity
+checks, but are not an aperture-pair, web, or bridge check.
 
 ### Standalone footprint and text checks
 
@@ -1530,7 +1667,7 @@ The stable roles and the compatibility status of current check families are:
 | track_not_centered_on_via | Track or routed arc, then via. | Fixed roles. |
 | unconnected_items | Native connectivity-edge source parent, then target parent. | **Unstable:** graph construction does not define source, target, edge selection, or tie breaking in board-file terms. Its marker has no persisted layer. |
 | shorting_items | Native reports two connectivity participants. | **Unstable:** collision and graph traversal select and order them. |
-| solder_mask_bridge or solder_mask_sliver | If present, aperture first; then copper participants in ascending UUID order. Otherwise the two copper participants in ascending UUID order. | Fixed aperture role and stable copper order. |
+| solder_mask_bridge or solder_mask_sliver | A simple mask-only aperture first, then its two copper participants in ascending UUID order; otherwise the two item participants in ascending UUID order. | Fixed role/order. Its live mask layer is omitted from persisted marker identity. |
 | creepage | Start then end of the selected creepage path. | Path selection and its representative point are unstable. |
 | diff_pair_gap_out_of_range | Positive-net member, then negative-net member. | Fixed roles; nearest-point tie is unspecified. |
 | diff_pair_uncoupled_length_too_long | Native starts with one positive and one negative member, then further positive and negative members. | **Unstable:** member selection and within-polarity order are internal working-set order, not routed-connection order defined by the file. |

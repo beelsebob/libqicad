@@ -521,6 +521,48 @@ TEST_CASE("board: round trip is lossless") {
     CHECK(text->find("(version 20260206)") != std::string::npos);
 }
 
+TEST_CASE("board: outer copper showing through the mask keeps both its layers") {
+    const std::string header =
+        "(kicad_pcb (version 20260206) (generator \"test\")\n"
+        "  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user))\n"
+        "  (net 0 \"\") (net 1 \"GND\")\n";
+    const auto board = kicad::Board::parse(
+        header +
+        "  (segment (start 1 1) (end 5 1) (width 0.2) (layers \"F.Cu\" \"F.Mask\") (solder_mask_margin 0.05) (net \"GND\") (uuid \"00000000-0000-4000-8000-000000000001\"))\n"
+        "  (arc (start 1 2) (mid 3 3) (end 5 2) (width 0.2) (layers \"B.Cu\" \"B.Mask\") (net \"GND\") (uuid \"00000000-0000-4000-8000-000000000002\"))\n"
+        "  (gr_line (start 1 4) (end 5 4) (stroke (width 0.2) (type solid)) (layers \"F.Cu\" \"F.Mask\") (uuid \"00000000-0000-4000-8000-000000000003\"))\n"
+        "  (gr_line (start 1 5) (end 5 5) (stroke (width 0.2) (type solid)) (layer \"F.Cu\") (uuid \"00000000-0000-4000-8000-000000000004\")))");
+    REQUIRE_OK(board);
+    const auto segments = all_of<kicad::board::SegmentItem>(board->items());
+    REQUIRE(segments.size() == 1);
+    CHECK_EQ(segments[0].layer(), std::string("F.Cu"));
+    CHECK(segments[0].maskLayer == std::optional<std::string>("F.Mask"));
+    CHECK(segments[0].solderMaskMargin == std::optional<double>(0.05));
+    CHECK(segments[0].extra.empty());
+    const auto arcs = all_of<kicad::board::TrackArcItem>(board->items());
+    REQUIRE(arcs.size() == 1);
+    CHECK_EQ(arcs[0].layer(), std::string("B.Cu"));
+    CHECK(arcs[0].maskLayer == std::optional<std::string>("B.Mask"));
+    const auto graphics = all_of<kicad::board::ShapeItem>(board->items());
+    REQUIRE(graphics.size() == 2);
+    CHECK(graphics[0].maskLayer == std::optional<std::string>("F.Mask"));
+    // The usual one layer opens nothing.
+    CHECK(!graphics[1].maskLayer.has_value());
+    const auto text = board->serialize();
+    REQUIRE_OK(text);
+    CHECK(text->find("(layers \"F.Cu\" \"F.Mask\")\n    (solder_mask_margin 0.05)") != std::string::npos);
+    CHECK(text->find("(layers \"B.Cu\" \"B.Mask\")") != std::string::npos);
+    CHECK(text->find("(layer \"F.Cu\")") != std::string::npos);
+    const auto again = kicad::Board::parse(*text);
+    REQUIRE_OK(again);
+    CHECK(*again == *board);
+    // Inner copper names no mask, and one side's copper shows through no other side's.
+    for (const std::string layers : {"\"In1.Cu\" \"F.Mask\"", "\"F.Cu\" \"B.Mask\"", "\"F.Cu\" \"F.Mask\" \"F.Paste\""}) {
+        const auto refused = kicad::Board::parse(header + "  (segment (start 1 1) (end 5 1) (width 0.2) (layers " + layers + ") (net \"GND\")))");
+        CHECK(!refused.has_value());
+    }
+}
+
 TEST_CASE("board: a 2022 board is converted to the current format") {
     const auto parsed = kicad::Board::parse(fixture("legacy.kicad_pcb"));
     REQUIRE_OK(parsed);

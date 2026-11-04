@@ -260,6 +260,7 @@ namespace kicad {
                 },
                 g.shape);
             g.layer() = board.layer(g.layer());
+            board.layer(g.maskLayer);
         }
 
         void flipItem(board::TextItem& t, const Flip& flip) {
@@ -322,6 +323,7 @@ namespace kicad {
             s.end = flip.directionsInFrame(s.position()).point(s.end);
             s.setPosition(flip.moved(s.position()));
             s.layer() = flip.layer(s.layer());
+            flip.layer(s.maskLayer);
         }
 
         /// The mid point moves; the arc, relative to it, is reflected about it.
@@ -329,6 +331,7 @@ namespace kicad {
             a.arc = flipped(a.arc, flip.directionsInFrame(a.position()));
             a.setPosition(flip.moved(a.position()));
             a.layer() = flip.layer(a.layer());
+            flip.layer(a.maskLayer);
         }
 
         /// The outlines are reflected in the zone's own frame, which stays

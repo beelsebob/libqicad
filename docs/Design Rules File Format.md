@@ -141,7 +141,7 @@ Use the following constraint forms.
 | `physical_hole_clearance` | min | Physical separation from a drilled hole or slot, irrespective of net. |
 | `silk_clearance` | min | Clearance between silkscreen and other items. |
 | `solder_mask_expansion` | opt | Mask expansion for pads, shapes, and tracks. |
-| `solder_mask_sliver` | min | Minimum solder-mask web. |
+| `solder_mask_sliver` | min | Grammar for a minimum solder-mask web rule. Current native board DRC retains and displays this constraint but takes the effective web width from the board's `solder_mask_min_width` setting; it does not select this constraint during the mask-web pass. |
 | `solder_paste_abs_margin` | opt | Absolute paste-margin adjustment. |
 | `solder_paste_rel_margin` | opt | Relative paste-margin adjustment. |
 | `text_height` | min, max | Text and text-box height. |

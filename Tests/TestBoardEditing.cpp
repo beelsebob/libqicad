@@ -302,6 +302,7 @@ TEST_CASE("board editing: flipItems mirrors items to the other side and replaces
     kicad::board::SegmentItem track = kicad::get<kicad::board::SegmentItem>(segment(4));
     track.setPosition(kicad::geo::RigidTransform{{2, 1}});
     track.end = {4, 2};  // relative to the start
+    track.maskLayer = "F.Mask";
     kicad::board::ViaItem via(kicad::geo::RigidTransform{{2, 1}});
     via.size = 0.6;
     via.layers = kicad::board::ViaLayers{"F.Cu", "In1.Cu"};
@@ -324,6 +325,8 @@ TEST_CASE("board editing: flipItems mirrors items to the other side and replaces
     CHECK((flippedTrack.position().position == Point2d{18, 1}));
     CHECK((flippedTrack.position().position + flippedTrack.end == Point2d{14, 3}));
     CHECK(flippedTrack.layer() == "B.Cu");
+    // Its copper still shows through its own side's mask.
+    CHECK(flippedTrack.maskLayer == std::optional<std::string>("B.Mask"));
     const auto& flippedVia = kicad::get<kicad::board::ViaItem>(items[1]);
     CHECK((flippedVia.layers == kicad::board::ViaLayers{"In2.Cu", "B.Cu"}));
     CHECK(flippedVia.diameter("F.Cu") == 0.8);

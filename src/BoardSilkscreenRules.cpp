@@ -24,7 +24,6 @@
 #include "KiCad/DesignRules.hpp"
 #include "KiCad/Geometry/BRep.hpp"
 #include "KiCad/Geometry/BoxTree.hpp"
-#include "KiCad/Geometry/Circle.hpp"
 #include "KiCad/Indirect.hpp"
 
 namespace kicad::detail {
@@ -134,17 +133,6 @@ namespace kicad::detail {
             return out;
         }
 
-        const board::PadItem* padAt(const Board& board, const board::ItemReference& reference, const board::FootprintInstanceItem** holder = nullptr) {
-            if (!reference.child) {
-                return nullptr;
-            }
-            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&board.items()[reference.item]);
-            if (holder) {
-                *holder = footprint;
-            }
-            return footprint ? kicad::getIf<board::PadItem>(&footprint->footprint.items[*reference.child]) : nullptr;
-        }
-
         /// Whether the item at `reference` is a graphic shape, which a barcode is not.
         bool shapeAt(const Board& board, const board::ItemReference& reference) {
             const board::Item& item = board.items()[reference.item];
@@ -161,15 +149,6 @@ namespace kicad::detail {
         bool ofOneDrawing(const Board& board, const board::ItemReference& a, const board::ItemReference& b) {
             const bool oneParent = a.child.has_value() == b.child.has_value() && (!a.child || a.item == b.item);
             return oneParent && shapeAt(board, a) && shapeAt(board, b);
-        }
-
-        /// Whether `via` is tented on a side: by its own setting, else the board's, else not, as
-        /// a drill symbol's protection flags take it.
-        bool tented(const board::ViaItem& via, const std::optional<board::Setup>& setup, bool front) {
-            const auto side = [&](const std::optional<board::ViaProtection>& protection) {
-                return protection ? (front ? protection->front : protection->back) : std::optional<bool>{};
-            };
-            return side(via.tenting).value_or(setup ? side(setup->tenting).value_or(false) : false);
         }
 
     }  // namespace
@@ -208,48 +187,10 @@ namespace kicad::detail {
             return mask ? std::optional(Requirement{0.0, {SourceKind::BuiltIn, {}}}) : std::nullopt;
         }
 
-        /// What the mask opens beyond the land of the pad or via at `reference`, on `mask`, but
-        /// for a pad's own or its footprint's margin: a `solder_mask_expansion` rule, the board's
-        /// `pad_to_mask_clearance` or the project's `solder_mask_clearance`.
-        [[nodiscard]] double boardMargin(const board::ItemReference& reference, const std::string& mask) const {
-            if (const board::RuleBounds bounds = inputs.clearances.ruleBounds(ConstraintType::SolderMaskExpansion, reference, mask); bounds.opt) {
-                return bounds.opt->value;
-            }
-            if (const auto& setup = inputs.board.setup(); setup && setup->padToMaskClearance) {
-                return *setup->padToMaskClearance;
-            }
-            return inputs.rules.fallbacks.projectLimits.solderMaskClearance.value_or(0.0);
-        }
-
-        /// What the mask opens beyond the land of the pad at `reference`, on `mask`.
-        [[nodiscard]] double padMargin(const board::ItemReference& reference, const std::string& mask) const {
-            const board::FootprintInstanceItem* footprint = nullptr;
-            const board::PadItem* pad = padAt(inputs.board, reference, &footprint);
-            if (pad && pad->solderMaskMargin) {
-                return *pad->solderMaskMargin;
-            }
-            if (footprint && footprint->footprint.solderMaskMargin) {
-                return *footprint->footprint.solderMaskMargin;
-            }
-            return boardMargin(reference, mask);
-        }
-
-        /// The openings in the mask of `side`, by item: pads' lands there grown by their margins,
-        /// graphics and text placed there as they are, and the vias not tented.
+        /// The openings in the mask of `side`, by item, as maskOpenings() and viaOpenings() make them.
         [[nodiscard]] std::map<board::ItemReference, LayerItem> openingsOn(const Side& side, std::vector<Error>& found) const {
-            std::map<board::ItemReference, LayerItem> out;
-            LayerCopper drawn = copperOn(inputs, side.mask, side.maskItems, found);
-            for (auto& [reference, item] : drawn) {
-                if (item.kind == CopperKind::Graphic || item.kind == CopperKind::Text) {
-                    out.emplace(reference, std::move(item));
-                } else if (item.kind == CopperKind::Land) {
-                    const double margin = padMargin(reference, side.mask);
-                    BRep2d grown = margin == 0.0 ? std::move(item.shape) : item.shape.expanded(margin);
-                    if (!grown.loops.empty()) {
-                        out.emplace(reference, measured(std::move(grown)));
-                    }
-                }
-            }
+            const bool hasCopper = std::ranges::find(stack, side.copper) != stack.end();
+            LayerCopper out = maskOpenings(inputs, side.mask, hasCopper ? side.copper : std::string(), side.maskItems, found);
             for (const auto& [reference, via] : side.vias) {
                 out.emplace(reference, via);
             }
@@ -448,21 +389,7 @@ namespace kicad::detail {
         const auto hasLayer = [&](const std::string& name) { return std::ranges::find(board.layers(), name, &board::LayerDefinition::name) != board.layers().end(); };
 
         // The widest a pad's opening in the mask can reach beyond its land.
-        double widestMargin = std::max({inputs.clearances.largestRuleValue(ConstraintType::SolderMaskExpansion).value_or(0.0),
-                                        board.setup() ? board.setup()->padToMaskClearance.value_or(0.0) : 0.0,
-                                        inputs.rules.fallbacks.projectLimits.solderMaskClearance.value_or(0.0), 0.0});
-        if (openings) {
-            for (const auto& item : board.items()) {
-                if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item)) {
-                    widestMargin = std::max(widestMargin, footprint->footprint.solderMaskMargin.value_or(0.0));
-                    for (const auto& child : footprint->footprint.items) {
-                        if (const auto* pad = kicad::getIf<board::PadItem>(&child)) {
-                            widestMargin = std::max(widestMargin, pad->solderMaskMargin.value_or(0.0));
-                        }
-                    }
-                }
-            }
-        }
+        const double widestMargin = openings ? widestMaskMargin(inputs) : 0.0;
 
         // The edge's shapes, centre lines or what they fill.
         if (data.edge) {
@@ -532,51 +459,47 @@ namespace kicad::detail {
                 }
             }
 
-            // Silk against the openings in its side's mask: pads, graphics and text placed there,
-            // and the vias not tented on that side.
+            // Silk against the openings in its side's mask: pads, graphics, text and zones' stored
+            // fills placed there, and the vias not tented on that side.
             // With no mask on the side, nothing is open in it.
             if (openings && hasLayer(side.mask)) {
+                const bool hasCopper = std::ranges::find(stack, side.copper) != stack.end();
+                side.vias = viaOpenings(inputs, stack, side.copper, front);
+                const std::vector<FilledZone> maskZones = filledZonesOn(inputs, side.mask);
                 std::vector<geo::Box2d> viaBoxes;
                 std::vector<board::ItemReference> viaReferences;
-                if (std::ranges::find(stack, side.copper) != stack.end()) {
-                    const auto& items = board.items();
-                    for (std::size_t i = 0; i < items.size(); ++i) {
-                        const auto* via = kicad::getIf<board::ViaItem>(&items[i]);
-                        if (!via || tented(*via, board.setup(), front)) {
-                            continue;
-                        }
-                        const board::ViaLayers span = via->layers.value_or(board::ViaLayers{"F.Cu", "B.Cu"});
-                        const double diameter = via->diameter(side.copper).value_or(0.0);
-                        if ((span.start != side.copper && span.end != side.copper) || !(diameter > 0.0)) {
-                            continue;
-                        }
-                        const board::ItemReference reference{i, std::nullopt};
-                        const double grown = diameter / 2.0 + data.boardMargin(reference, side.mask);
-                        if (grown > 0.0) {
-                            LayerItem opening = measured(geo::Circle2d{via->position().position, grown}.brep());
-                            viaBoxes.push_back(opening.box);
-                            viaReferences.push_back(reference);
-                            side.vias.emplace(reference, std::move(opening));
-                        }
-                    }
+                for (const auto& [reference, opening] : side.vias) {
+                    viaBoxes.push_back(opening.box);
+                    viaReferences.push_back(reference);
                 }
                 const geo::BoxTree<2, double> viaTree(viaBoxes);
                 const Vector2d further{reach + widestMargin, reach + widestMargin};
-                const auto isOpening = [&](const board::SpatialIndex::Entry& entry) {
-                    const CopperKind kind = copperKind(board, entry.reference);
-                    return kind == CopperKind::Graphic || kind == CopperKind::Text || (kind == CopperKind::Land && entry.reference.child);
-                };
                 const auto openingsNear = [&](const board::ItemReference& reference, const geo::Box2d& box) {
                     for (const auto& entry : index.overlapping(side.mask, geo::Box2d{box.start - further, box.end + further})) {
-                        if (isOpening(entry) && !ofOneDrawing(board, reference, entry.reference)) {
+                        if (opensMask(board, entry.reference) && !ofOneDrawing(board, reference, entry.reference)) {
                             side.openingPairs.push_back({reference, entry.reference});
                             side.maskItems.push_back(entry.reference.item);
+                        }
+                    }
+                    // Outer copper naming the mask opens it where its copper is.
+                    if (hasCopper) {
+                        for (const auto& entry : index.overlapping(side.copper, geo::Box2d{box.start - further, box.end + further})) {
+                            if (exposedMaskOf(board, entry.reference) == side.mask && !ofOneDrawing(board, reference, entry.reference)) {
+                                side.openingPairs.push_back({reference, entry.reference});
+                                side.maskItems.push_back(entry.reference.item);
+                            }
                         }
                     }
                     (void)viaTree.anyOverlapping(geo::Box2d{box.start - margin, box.end + margin}, [&](std::size_t v) {
                         side.openingPairs.push_back({reference, viaReferences[v]});
                         return false;
                     });
+                    for (const FilledZone& zone : maskZones) {
+                        if (gapBetween(zone.box, box) <= reach) {
+                            side.openingPairs.push_back({reference, zone.reference});
+                            side.maskItems.push_back(zone.reference.item);
+                        }
+                    }
                 };
                 for (const auto& entry : silk) {
                     openingsNear(entry.reference, entry.box);

@@ -41,7 +41,7 @@ namespace {
 
     /// The checks that run: copper's three, the fourteen of holes, pads' two, the edge's four,
     /// physical clearance, the nine of one item at a time and connectivity's four.
-    constexpr std::size_t checksImplemented = 52;
+    constexpr std::size_t checksImplemented = 53;
 
     kicad::Board parsed(const std::string& body) {
         auto board = kicad::Board::parse(header + body + farOutline + ")");
@@ -1172,12 +1172,12 @@ TEST_CASE("design rules: what is not checked yet is said so") {
     const kicad::Environment environment;
     const drc::Report report = checked(board, board.designRules(environment), environment);
     CHECK(report.skipped.size() == drc::allChecks().size() - checksImplemented);
-    CHECK(std::ranges::find(report.skipped, drc::SkippedCheck{Check::SolderMaskBridge, drc::Unavailability::NotImplemented}) != report.skipped.end());
+    CHECK(std::ranges::find(report.skipped, drc::SkippedCheck{Check::LengthOutOfRange, drc::Unavailability::NotImplemented}) != report.skipped.end());
     CHECK(std::ranges::find_if(report.skipped, [](const drc::SkippedCheck& skipped) { return skipped.check == Check::Clearance; }) == report.skipped.end());
     CHECK(std::ranges::find_if(report.skipped, [](const drc::SkippedCheck& skipped) { return skipped.check == Check::HoleClearance; }) == report.skipped.end());
 
     // With only those asked for, the rest is not mentioned.
-    drc::RuleSet one = checking(board, environment, {Check::SolderMaskBridge});
+    drc::RuleSet one = checking(board, environment, {Check::LengthOutOfRange});
     const drc::Report only = checked(board, one, environment);
     CHECK(only.skipped.size() == 1);
     CHECK(only.violations.empty());

@@ -265,6 +265,13 @@ ratio is dimensionless. The recognized `min_` members are:
 These are implicit constraints, not unconditional floors. A selected explicit
 custom rule replaces the corresponding implicit rule. The net-class routing
 dimensions are router `opt` values, not substitutes for these project minima.
+`rules.solder_mask_min_width` is the legacy-project representation of the
+board's effective minimum solder-mask web; loading it supplies that board
+setting. `rules.solder_mask_to_copper_clearance` supplies the board's
+aperture-to-outer-copper bridge distance. They are fabrication/board settings,
+not custom-rule minima. `rules.solder_mask_clearance` similarly supplies the
+board's default mask expansion when no local or applicable custom expansion
+rule selects one.
 In particular, `rules.min_clearance` is the board minimum copper clearance,
 `rules.min_hole_clearance` is the fallback copper-to-hole clearance, and
 `rules.min_copper_edge_clearance` is the fallback copper-to-Edge.Cuts

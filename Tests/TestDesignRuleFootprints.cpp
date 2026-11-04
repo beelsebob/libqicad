@@ -491,10 +491,15 @@ TEST_CASE("silkscreen: a pad's opening grows by its margin") {
     CHECK(opening(footprint(10, 10, highestUuid, surfacePad("(solder_mask_margin 0.35)"))) == 0);
     // The footprint's, where the pad has none.
     CHECK(opening(footprint(10, 10, highestUuid, surfacePad(), "(solder_mask_margin 0.45)")) == 1);
-    // A rule's, where neither has one; the pad's own wins over it.
+    // A rule's, which wins over the pad's own.
     const std::string rule = "(rule \"open\" (constraint solder_mask_expansion (opt 0.45mm)))";
     CHECK(opening(footprint(10, 10, highestUuid, surfacePad()), rule) == 1);
-    CHECK(opening(footprint(10, 10, highestUuid, surfacePad("(solder_mask_margin 0)")), rule) == 0);
+    CHECK(opening(footprint(10, 10, highestUuid, surfacePad("(solder_mask_margin 0)")), rule) == 1);
+    CHECK(opening(footprint(10, 10, highestUuid, surfacePad("(solder_mask_margin 0.45)")), "(rule \"shut\" (constraint solder_mask_expansion (opt 0mm)))") == 0);
+    // A zone's stored fill on the mask opens it, reaching the line; with none stored, nothing.
+    const std::string zone = "(zone (layer \"F.Mask\") (polygon (pts (xy 9 9) (xy 11 9) (xy 11 10.95) (xy 9 10.95))) (fill yes) (filled_polygon (layer \"F.Mask\") (pts (xy 9 9) (xy 11 9) (xy 11 10.95) (xy 9 10.95))))\n";
+    CHECK(opening(zone) == 1);
+    CHECK(opening("(zone (layer \"F.Mask\") (polygon (pts (xy 9 9) (xy 11 9) (xy 11 10.95) (xy 9 10.95))))\n") == 0);
     // A pad on no mask layer opens nothing, though its copper is still there.
     const std::string covered = "(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (uuid \"" + fifthUuid + "\"))";
     const kicad::CustomRules touch = rulesOf(touchRule);

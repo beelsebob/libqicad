@@ -445,6 +445,48 @@ Mask openings from pads/shapes with `solder_mask_expansion` and project
 margins, `solder_mask_sliver`, `bridged_mask` (mask openings bridging
 different nets), paste margins.
 
+As it came out, in `src/BoardMaskRules.cpp`, its conventions listed under "checking design rules" in
+`Board.hpp`:
+
+- There is one check, `solder_mask_bridge`, as the specification has `solder_mask_sliver` only as another
+  name for it, and every finding is a bridge of two items: no web of mask is reported apart. Bridges are
+  grouped by their nets, and their markers keep no layer.
+- `drc-mask-request.md`, `drc-mask-followup-request.md` and `drc-mask-last-request.md` asked what the
+  specification's one paragraph left open, and `Design Rule Checking.md`, `PCB File Format.md` and
+  `Project File Format.md` now answer it. Those answers changed the first three versions throughout. A pad's,
+  via's or outer copper's opening reaching another item's copper is a bridge whatever the width. Two such
+  openings are compared only under the board's `solder_mask_min_width`: meeting, or nearer than it, unless both
+  are on one net, an item with no net sharing none; a `solder_mask_sliver` rule is not consulted, and a legacy
+  project's settings are no fallback. A simple aperture of the mask alone is compared with no other opening, but
+  joins each two items of two named nets it reaches, pads through their openings included. A bridge measures nothing. `bridged_mask` only suppresses. Any `solder_mask_expansion` rule decides every
+  pad's and exposed copper's margin, 0 where none selects it, a via takes the board's alone, and a zone's stored fill on the mask is an opening,
+  for `silk_mask_clearance` too. A short is no waiver. `bridged_mask` is tested on the mask for an opening and
+  on the outer copper for copper reached, a footprint's allowance counts only through one item of a pair, a
+  simple aperture keeps one track of what it collects and reports each two items of two nets it joins, and a
+  run reports at most 199 bridges, the back's first, then by UUIDs and position, saying nothing of the rest. `ClearanceResolver::ruleSelecting()` takes a layer for this.
+- Outer copper can show through the mask: a track, routed arc or graphic whose `layers` are its copper layer and
+  its side's mask, with an optional `solder_mask_margin`, as `PCB File Format.md` now documents. The reader kept
+  that form verbatim before, leaving the item on no layer at all, so on no copper either; `SegmentItem`,
+  `TrackArcItem` and `ShapeItem` now have `maskLayer` and `solderMaskMargin`, read, written and flipped with
+  their side, and an inner layer or the other side's mask is refused. Their openings are grown from their copper,
+  so the spatial index and the other checks of mask layers do not take them for material there.
+- The board's `setup` has `solder_mask_to_copper_clearance` now, which the format documents, read and written.
+- `MaskChecks` is the tenth family. It draws its own openings and outer copper in `checkRest()`, as the silkscreen
+  does, since it needs a mask layer and a copper layer together. What makes the openings moved from
+  `SilkscreenChecks` to `Detail/DesignRules.hpp` (`maskOpenings()`, `viaOpenings()`, `maskMargin()`,
+  `boardMaskMargin()`, `widestMaskMargin()`, `tented()`, `opensMask()`, `exposedMaskOf()`), as step 9 said it
+  should, and both families use it.
+- It departs from the specification on purpose, as `connection_width` and `physical_clearance` do: it says to
+  flatten the mask at `rules.max_error`, but this library keeps curves exact, so openings are copper offset by
+  margins as BReps, their arcs kept, and what is measured between them is exact. A test holds two round openings
+  on a 3-4-5 diagonal to 1e-9 mm of their true distance.
+- `ClearanceResolver` knows `bridged_mask` rules, and what is on the mask if a rule gives one.
+- Paste margins take part in no check, as the specification now says, so nothing here makes paste openings.
+- The new fixture is `drc_mask.kicad_pcb`: openings meeting, and openings nearer than the board's least web.
+  `TestDesignRulesPerformance.cpp` holds the check to about 0.4 s for 1,600 cells of four pads, a via not tented and
+  two tracks on a filled plane, every pair of neighbouring openings measured. `TestDesignRules.cpp`'s example of a
+  check not implemented is now `length_out_of_range`, where it was `solder_mask_bridge`.
+
 ## 11. Routing-length checks
 
 `length`, `skew` (incl. `within_diff_pairs`), `via_count`, `diff_pair_gap`,
