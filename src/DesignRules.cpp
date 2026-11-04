@@ -371,20 +371,6 @@ namespace kicad {
             return text;
         }
 
-        /// A footprint's reference as stored; "?" without one.
-        std::string referenceOf(const Board& board, std::size_t item) {
-            if (item < board.items().size()) {
-                if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&board.items()[item])) {
-                    for (const auto& child : footprint->footprint.items) {
-                        if (const auto* field = kicad::getIf<board::FootprintProperty>(&child); field && field->name == "Reference") {
-                            return field->attributes.text.text;
-                        }
-                    }
-                }
-            }
-            return "?";
-        }
-
         std::string netShown(const std::optional<NetName>& net) {
             return net && !net->name.empty() ? "net " + net->name : "no net";
         }
@@ -424,7 +410,7 @@ namespace kicad {
             if (reference.item >= board.items().size()) {
                 return {"an item", std::nullopt};
             }
-            const std::string in = reference.child ? " of " + referenceOf(board, reference.item) : std::string();
+            const std::string in = reference.child ? " of " + detail::footprintReference(board, reference.item) : std::string();
             const std::string shows = textQuoted(violating.text);
             const auto of = [&](const auto& value) -> Out {
                 using T = std::decay_t<decltype(value)>;
@@ -455,7 +441,7 @@ namespace kicad {
                 } else if constexpr (std::is_same_v<T, board::GeneratedItem>) {
                     return {value.type == "via_stack" ? "via stack" : "generated item", std::nullopt};
                 } else if constexpr (std::is_same_v<T, board::FootprintInstanceItem>) {
-                    return {"footprint " + referenceOf(board, reference.item), std::nullopt};
+                    return {"footprint " + detail::footprintReference(board, reference.item), std::nullopt};
                 } else {
                     return {"an item", std::nullopt};
                 }
@@ -639,6 +625,15 @@ namespace kicad {
             return "";
         }
 
+        Json encoded(const drc::RequirementSource& source) {
+            Json out = Json::object();
+            out["kind"] = std::string(sourceKindName(source.kind));
+            if (!source.name.empty()) {
+                out["name"] = source.name;
+            }
+            return out;
+        }
+
         Json encoded(const drc::Violation& violation, const Board& board) {
             Json out = Json::object();
             out["check"] = std::string(drc::to_string(violation.check));
@@ -699,17 +694,15 @@ namespace kicad {
             out["locations"] = std::move(locations);
             if (violation.measurement) {
                 const drc::Measurement& measurement = *violation.measurement;
-                Json source = Json::object();
-                source["kind"] = std::string(sourceKindName(measurement.source.kind));
-                if (!measurement.source.name.empty()) {
-                    source["name"] = measurement.source.name;
-                }
                 out["measurement"] = Json{
                     {"measured", measurement.measured},
                     {"required", measurement.required},
                     {"maximum", measurement.maximum},
                     {"unit", std::string(unitName(measurement.unit))},
-                    {"source", std::move(source)}};
+                    {"source", encoded(measurement.source)}};
+            }
+            if (violation.source) {
+                out["source"] = encoded(*violation.source);
             }
             if (violation.marker) {
                 out["marker"] = drc::encode(drc::Exclusion{*violation.marker, std::nullopt})["marker"];
@@ -729,30 +722,8 @@ namespace kicad {
                 out["condition"] = std::string(drc::to_string(problem->condition));
             } else if (const auto* fault = std::get_if<drc::NetTieFault>(&violation.detail)) {
                 out["net_tie"] = Json{{"group", fault->group}, {"pad", fault->number}, {"repeated", fault->repeated}};
-            }
-            return out;
-        }
-
-        /// A net's name with `{slash}` and the like as the characters they stand for.  *The
-        /// specification gives these spellings for symbol library files, and none for net
-        /// names, which KiCad writes them in too.  `{tab}` and `{return}` stay as they are,
-        /// as they would break a line.
-        std::string netNameDecoded(std::string_view name) {
-            static constexpr std::array<std::pair<std::string_view, char>, 7> spellings = {
-                {{"{slash}", '/'}, {"{backslash}", '\\'}, {"{dblquote}", '"'}, {"{lt}", '<'}, {"{gt}", '>'}, {"{bar}", '|'}, {"{colon}", ':'}}};
-            std::string out;
-            while (!name.empty()) {
-                char next = name.front();
-                std::size_t taken = 1;
-                for (const auto& [spelling, character] : spellings) {
-                    if (name.starts_with(spelling)) {
-                        next = character;
-                        taken = spelling.size();
-                        break;
-                    }
-                }
-                out += next;
-                name.remove_prefix(taken);
+            } else if (const auto* outline = std::get_if<drc::OutlineProblem>(&violation.detail)) {
+                out["outline"] = std::string(drc::to_string(outline->condition));
             }
             return out;
         }
@@ -1123,7 +1094,7 @@ namespace kicad {
             ShortenedNets out;
             out.names.reserve(nets.size());
             for (const auto& net : nets) {
-                out.names.push_back(netNameDecoded(net));
+                out.names.push_back(detail::netNameDecoded(net));
             }
             // What they share only makes sense of several nets, all with names.
             if (out.names.size() < 2 || std::ranges::any_of(out.names, [](const std::string& name) { return name.empty(); })) {
@@ -1179,7 +1150,7 @@ namespace kicad {
             std::vector<std::size_t> starts(nets.size(), 0);
             const auto startAfterLast = [&](std::size_t i) { starts[i] = slashes[i].empty() ? 0 : slashes[i].back() + 1; };
             for (std::size_t i = 0; i < nets.size(); ++i) {
-                const std::string& name = names.emplace_back(netNameDecoded(nets[i]));
+                const std::string& name = names.emplace_back(detail::netNameDecoded(nets[i]));
                 slashes.push_back(name.starts_with('/') ? pathSlashes(name) : std::vector<std::size_t>{});
                 // A name ending in a slash has no last component to show alone.
                 if (!slashes[i].empty() && slashes[i].back() + 1 == name.size()) {
@@ -1259,6 +1230,20 @@ namespace kicad {
                     return "connector pad with paste";
                 case PadCondition::PropertyDoesNotFit:
                     return "property does not fit its pad";
+            }
+            return "";
+        }
+
+        std::string_view to_string(OutlineCondition condition) noexcept {
+            switch (condition) {
+                case OutlineCondition::Missing:
+                    return "no outline";
+                case OutlineCondition::Open:
+                    return "not a closed shape";
+                case OutlineCondition::SelfCrossing:
+                    return "self-intersecting";
+                case OutlineCondition::Crossing:
+                    return "outlines intersect";
             }
             return "";
         }
@@ -1404,6 +1389,9 @@ namespace kicad {
             if (const auto* fault = std::get_if<NetTieFault>(&violation.detail)) {
                 out += ": net tie " + describe(*fault);
             }
+            if (const auto* outline = std::get_if<OutlineProblem>(&violation.detail)) {
+                out += ": " + std::string(to_string(outline->condition));
+            }
             if (const auto* disallowed = std::get_if<DisallowedKind>(&violation.detail)) {
                 out += ": " + std::string(customRules::to_string(disallowed->kind)) + " not allowed";
             }
@@ -1413,6 +1401,44 @@ namespace kicad {
     }  // namespace drc
 
     namespace detail {
+
+        /// A net's name with `{slash}` and the like as the characters they stand for.  *The
+        /// specification gives these spellings for symbol library files, and none for net
+        /// names, which KiCad writes them in too.  `{tab}` and `{return}` stay as they are,
+        /// as they would break a line.
+        std::string netNameDecoded(std::string_view name) {
+            static constexpr std::array<std::pair<std::string_view, char>, 7> spellings = {
+                {{"{slash}", '/'}, {"{backslash}", '\\'}, {"{dblquote}", '"'}, {"{lt}", '<'}, {"{gt}", '>'}, {"{bar}", '|'}, {"{colon}", ':'}}};
+            std::string out;
+            while (!name.empty()) {
+                char next = name.front();
+                std::size_t taken = 1;
+                for (const auto& [spelling, character] : spellings) {
+                    if (name.starts_with(spelling)) {
+                        next = character;
+                        taken = spelling.size();
+                        break;
+                    }
+                }
+                out += next;
+                name.remove_prefix(taken);
+            }
+            return out;
+        }
+
+        /// A footprint's reference as stored; "?" without one.
+        std::string footprintReference(const Board& board, std::size_t item) {
+            if (item < board.items().size()) {
+                if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&board.items()[item])) {
+                    for (const auto& child : footprint->footprint.items) {
+                        if (const auto* field = kicad::getIf<board::FootprintProperty>(&child); field && field->name == "Reference") {
+                            return field->attributes.text.text;
+                        }
+                    }
+                }
+            }
+            return "?";
+        }
 
         drc::Fallbacks fallbacksOf(const Project* project) {
             drc::Fallbacks out;

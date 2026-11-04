@@ -538,7 +538,25 @@ namespace kicad {
         /// footprint has none of`, or `group 1 names pad 2 twice`, the groups counted from 1.
         [[nodiscard]] std::string describe(const NetTieFault& fault);
 
-        using Detail = std::variant<NoDetail, DisallowedKind, FailedAssertion, UnresolvedVariable, NetMismatch, PadProblem, NetTieFault>;
+        /// What is wrong with an outline, the board's or a courtyard's.
+        enum class OutlineCondition {
+            Missing,       ///< Nothing to make one of.
+            Open,          ///< A run of shapes that does not close.
+            SelfCrossing,  ///< A loop that crosses or runs back over itself, enclosing no one region.
+            Crossing,      ///< Two loops that cross, or one twice over.
+        };
+
+        /// `not a closed shape`, and the like.
+        [[nodiscard]] std::string_view to_string(OutlineCondition condition) noexcept;
+
+        /// invalid_outline and malformed_courtyard
+        struct OutlineProblem {
+            OutlineCondition condition{};
+
+            friend bool operator==(const OutlineProblem&, const OutlineProblem&) = default;
+        };
+
+        using Detail = std::variant<NoDetail, DisallowedKind, FailedAssertion, UnresolvedVariable, NetMismatch, PadProblem, NetTieFault, OutlineProblem>;
 
         struct Violation {
             Check check{};
@@ -558,6 +576,11 @@ namespace kicad {
             /// custom rule of `(severity exclusion)` one with no comment.
             std::optional<Exclusion> exclusion;
             std::optional<Measurement> measurement;
+            /// What set the bound broken, for a violation with no measurement to say so: the
+            /// custom rule that disallows an item, the minimum thickness a face of outlines falls
+            /// short of, the clearance of nothing that silk or a courtyard reaches.  None with a
+            /// measurement, and where no rule or setting does: a short, a dangling track.
+            std::optional<RequirementSource> source;
             Detail detail;
 
             friend bool operator==(const Violation&, const Violation&) = default;
@@ -733,10 +756,11 @@ namespace kicad {
         ///                                     "region": {"area": MM2, "min": [X, Y], "max": [X, Y]}?}],
         ///                      "measurement": {"measured": V, "required": V, "maximum": BOOL, "unit": UNIT,
         ///                                      "source": {"kind": KIND, "name": NAME?}}?,
+        ///                      "source": {"kind": KIND, "name": NAME?}?,
         ///                      "marker": the marker of a `drc_exclusions` entry?,
         ///                      "exclusion": the `drc_exclusions` entry that excluded it?,
         ///                      "nets": [NET, NET]?, "disallowed": KIND?, "assertion": TEXT?, "variable": NAME?, "condition": CONDITION?,
-        ///                      "net_tie": {"group": N, "pad": NUMBER, "repeated": BOOL}?}],
+        ///                      "net_tie": {"group": N, "pad": NUMBER, "repeated": BOOL}?, "outline": CONDITION?}],
         ///      "groups": [{"check": IDENTIFIER, "nets": [NET], "description": TEXT, "violations": [INDEX]}],
         ///      "skipped": [{"check": IDENTIFIER, "reason": REASON}],
         ///      "warnings": [TEXT]}
@@ -747,6 +771,52 @@ namespace kicad {
         /// and its `nets` the names as the board holds them.  A location's `layer` is
         /// the canonical name, where a `description` has what layerName() gives.
         [[nodiscard]] Json encode(const Report& report, const Board& board);
+
+        /// What reportFile() needs besides a report and its board.
+        struct ReportFileOptions {
+            /// What the header calls the board: its file's name, `Keyboard Hub.kicad_pcb`.
+            std::string boardName;
+            /// When the report was made, as the header gives it: `2026-11-04T02:58:57`.
+            std::string created;
+            /// The rules' checks and their severities (RuleSet::checks), whose checks at
+            /// ignore severity it lists.
+            std::map<Check, Severity> checks;
+            /// Whether to list violations at ignore severity and excluded ones too.
+            bool all = false;
+        };
+
+        /// `report`, made from `board`, as a report file in the form KiCad writes one:
+        ///
+        ///     ** Drc report for BOARD **
+        ///     ** Created on CREATED **
+        ///     ** Report includes: Errors, Warnings **
+        ///
+        ///     ** Found 2 DRC violations **
+        ///     [clearance]: Clearance violation (netclass 'Default' clearance 0.2000 mm; actual 0.1000 mm)
+        ///         Rule: netclass 'Default'; error
+        ///         @(10.0000 mm, 20.0000 mm): Track [GND] on F.Cu, length 5.0000 mm
+        ///         @(10.0000 mm, 20.3000 mm): Pad 1 [VCC] of R1 on F.Cu
+        ///     [track_dangling]: Track has unconnected end
+        ///         Local override; warning
+        ///         @(40.0000 mm, 10.0000 mm): Track [GND] on F.Cu, length 5.0000 mm
+        ///
+        ///     ** Found 0 Footprint errors **
+        ///
+        ///     ** Ignored checks **
+        ///         - Footprint doesn't match symbol's footprint filters
+        ///
+        ///     ** End of Report **
+        ///
+        /// Each violation is its check's identifier, what violations of it are called and what
+        /// sets this one apart (its figures, the nets it shorts, why an outline is malformed); the
+        /// rule broken, or `Local override` where none is, and its severity; then each of its
+        /// items where the board has it and as the report describes it.  Errors come first, then
+        /// warnings, and with `all`, those at ignore severity and the excluded ones, `excluded`
+        /// and its comment in place of a severity; missing connections come after all those.
+        /// Footprints at odds with the schematic are listed apart, as footprint errors.  For
+        /// people and for programs that read KiCad's reports; the wording of what KiCad's own
+        /// reports show none of is this library's.
+        [[nodiscard]] std::string reportFile(const Report& report, const Board& board, const ReportFileOptions& options);
 
     }  // namespace drc
 

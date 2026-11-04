@@ -252,7 +252,37 @@ the default stylesheet draws them in, each as near as the terminal can show it.
 
 `--all` also lists ignored and excluded violations and the checks that did not run,
 and `--json` writes the whole report for programs, each violation with the marker to
-add to `drc_exclusions` to exclude it. `--refill-zones` fills every zone first, and
+add to `drc_exclusions` to exclude it. `--rpt` writes it as a report file in the form
+KiCad writes one (`drc::reportFile()`), for what reads those; `--all` adds the ignored
+and excluded violations there too:
+
+```bash
+./build/kicad_rw_tool drc --rpt path/to/board.kicad_pcb > board.rpt
+```
+
+```
+** Drc report for board.kicad_pcb **
+** Created on 2026-11-04T02:58:57 **
+** Report includes: Errors, Warnings **
+
+** Found 2 DRC violations **
+[clearance]: Clearance violation (netclass 'Default' clearance 0.2000 mm; actual 0.1000 mm)
+    Rule: netclass 'Default'; error
+    @(10.0000 mm, 20.0000 mm): Track [GND] on F.Cu, length 5.0000 mm
+    @(10.0000 mm, 20.3000 mm): Pad 1 [VCC] of R1 on F.Cu
+[track_dangling]: Track has unconnected end
+    Local override; warning
+    @(40.0000 mm, 10.0000 mm): Track [GND] on F.Cu, length 5.0000 mm
+
+** Found 0 Footprint errors **
+
+** Ignored checks **
+    - Footprint has no courtyard defined
+
+** End of Report **
+```
+
+`--refill-zones` fills every zone first, and
 says so: its results are not comparable with KiCad's own check, which measures the
 stored fills.
 

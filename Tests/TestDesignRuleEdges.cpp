@@ -213,6 +213,7 @@ TEST_CASE("board edge: no outline at all is invalid, and names the board") {
     const drc::Violation none = only(checked(parsed(track(5)), Check::InvalidOutline));
     CHECK(none.check == Check::InvalidOutline);
     CHECK(none.items.empty());
+    CHECK((none.detail == drc::Detail{drc::OutlineProblem{drc::OutlineCondition::Missing}}));
     REQUIRE(none.locations.size() == 1);
     CHECK(none.locations[0].layer == std::optional<std::string>("Edge.Cuts"));
     REQUIRE(none.marker.has_value());
@@ -254,6 +255,8 @@ TEST_CASE("board edge: a run that does not close names its ends") {
     CHECK(violation.marker->items[0].str() == lowUuid);
     CHECK(violation.marker->items[1].str() == highestUuid);
     CHECK(!violation.measurement.has_value());
+    CHECK((violation.detail == drc::Detail{drc::OutlineProblem{drc::OutlineCondition::Open}}));
+    CHECK(drc::describe(violation, parsed("")).ends_with(": not a closed shape"));
 
     // Those nearest points may be where they join, its loose ends being its locations.
     const drc::Violation corner = only(checked(parsed(edgeLine(0, 0, 10, 0, lowUuid) + edgeLine(10, 0, 10, 10, highUuid)), Check::InvalidOutline));
@@ -295,6 +298,7 @@ TEST_CASE("board edge: a loop crossing itself says where") {
     CHECK(near(drawn.locations[0].point.y(), 5.0));
     CHECK(drawn.marker->xNanometres == 5000000);
     CHECK(drawn.marker->yNanometres == 5000000);
+    CHECK((drawn.detail == drc::Detail{drc::OutlineProblem{drc::OutlineCondition::SelfCrossing}}));
 
     // Of lines, the two that cross, and no others of the loop.
     const drc::Violation lines = only(checked(parsed(edgeLine(0, 0, 10, 10, lowUuid) + edgeLine(10, 10, 10, 0, fourthUuid) + edgeLine(10, 0, 0, 10, highUuid) + edgeLine(0, 10, 0, 0, highestUuid)), Check::InvalidOutline));
@@ -306,6 +310,7 @@ TEST_CASE("board edge: a loop crossing itself says where") {
     // What encloses no area is no outline either.
     const drc::Violation flat = only(checked(parsed(edgeRect(0, 0, 10, 0, lowUuid)), Check::InvalidOutline));
     CHECK(flat.items.size() == 1);
+    CHECK((flat.detail == drc::Detail{drc::OutlineProblem{drc::OutlineCondition::SelfCrossing}}));
 }
 
 TEST_CASE("board edge: loops crossing, or one loop twice, are no outline") {
@@ -318,9 +323,11 @@ TEST_CASE("board edge: loops crossing, or one loop twice, are no outline") {
     // Its marker is at the middle of where their boxes overlap.
     CHECK(crossing.marker->xNanometres == 7500000);
     CHECK(crossing.marker->yNanometres == 7500000);
+    CHECK((crossing.detail == drc::Detail{drc::OutlineProblem{drc::OutlineCondition::Crossing}}));
 
     const drc::Violation twice = only(checked(parsed(edgeRect(0, 0, 10, 10, lowUuid) + edgeRect(0, 0, 10, 10, highUuid)), Check::InvalidOutline));
     CHECK(twice.items.size() == 2);
+    CHECK((twice.detail == drc::Detail{drc::OutlineProblem{drc::OutlineCondition::Crossing}}));
     CHECK(twice.marker->xNanometres == 5000000);
     CHECK(twice.marker->yNanometres == 5000000);
 

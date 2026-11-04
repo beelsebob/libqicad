@@ -238,6 +238,8 @@ namespace kicad::detail {
             }
             if (measuring) {
                 violation.measurement = drc::Measurement{apart.distance, requirement.value, false, drc::Unit::Millimetres, requirement.source};
+            } else {
+                violation.source = requirement.source;
             }
             finish(inputs, std::move(violation), reporting.excluded, found);
         }

@@ -3142,11 +3142,11 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
             }
             if (!least) {
                 const Point2d start = BRep2d::startPoint(edges.front());
-                return {{outline.from.front()}, {start}, start};
+                return {{outline.from.front()}, {start}, start, drc::OutlineCondition::SelfCrossing};
             }
             at = eachOnce(std::move(at));
             const Point2d marker = markedAt(cuts, at, *least);
-            return {std::move(at), {*least}, marker};
+            return {std::move(at), {*least}, marker, drc::OutlineCondition::SelfCrossing};
         }
 
         /// The shape of `outline` whose edge is nearest `point`.
@@ -3178,7 +3178,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
             const Point2d point = least ? *least : BRep2d::startPoint(a.loop.edges.front());
             std::vector<std::size_t> at = eachOnce({shapeAt(a, point), shapeAt(b, point)});
             const Point2d marker = markedAt(cuts, at, point);
-            return {std::move(at), {point}, marker};
+            return {std::move(at), {point}, marker, drc::OutlineCondition::Crossing};
         }
 
     }  // namespace
@@ -3251,7 +3251,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
                     const Point2d end = BRep2d::endPoint(edges.back());
                     std::vector<std::size_t> at = eachOnce({run.from.front(), run.from.back()});
                     const Point2d marker = markedAt(cuts, at, leastFirst(start, end) ? start : end);
-                    faults.push_back({std::move(at), {start, end}, marker});
+                    faults.push_back({std::move(at), {start, end}, marker, drc::OutlineCondition::Open});
                     continue;
                 }
                 if (!run.loop.closed(joinTolerance)) {
@@ -3276,7 +3276,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         BoardOutline out;
         std::vector<OutlineLoop> loops = outlineLoops(cuts, out.faults, joinGap);
         if (loops.empty() && out.faults.empty()) {
-            out.faults.push_back({{}, {}, Point2d{}});
+            out.faults.push_back({{}, {}, Point2d{}, drc::OutlineCondition::Missing});
             return out;
         }
         // Each loop must enclose one region without crossing itself...

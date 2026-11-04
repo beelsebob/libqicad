@@ -460,8 +460,9 @@ TEST_CASE("text thickness: a face of outlines is tested by thinning its glyphs")
     // A's box is 1 mm wide: well within it nothing changes much, and past it nothing is left.
     CHECK(checkedIn(inFace("A"), Check::TextThickness, rule("0.5mm"), testFaces).violations.empty());
     const auto tooThin = only(checkedIn(inFace("A"), Check::TextThickness, rule("1.2mm"), testFaces));
-    // There is no one width to say it is, so it says nothing it did not measure.
+    // There is no one width to say it is, so it says nothing it did not measure, only what required it.
     CHECK(!tooThin.measurement);
+    CHECK((tooThin.source == drc::RequirementSource{drc::RequirementSource::Kind::Rule, "t"}));
     CHECK(markerItems(tooThin) == (std::vector{lowUuid}));
     CHECK(tooThin.marker->xNanometres == 1'000'000);
     // O is a ring, whose stroke goes before its box would.
@@ -533,6 +534,7 @@ TEST_CASE("disallow: what a rule's result says") {
     CHECK(markerItems(violation) == (std::vector{lowUuid}));
     CHECK(violation.marker->xNanometres == 1'000'000);
     CHECK(!violation.measurement);
+    CHECK((violation.source == drc::RequirementSource{drc::RequirementSource::Kind::Rule, "d"}));
     REQUIRE(std::holds_alternative<drc::DisallowedKind>(violation.detail));
     CHECK(std::get<drc::DisallowedKind>(violation.detail).kind == ItemKind::Via);
     // Named by its hole, it is its hole that is at fault.

@@ -164,6 +164,8 @@ namespace kicad::detail {
             // Nothing required, there is nothing to measure by.
             if (required > 0.0) {
                 violation.measurement = drc::Measurement{apart->distance, requirement.value, false, drc::Unit::Millimetres, requirement.source};
+            } else {
+                violation.source = requirement.source;
             }
             finish(inputs, std::move(violation), reporting.excluded, found);
         }
@@ -226,6 +228,7 @@ namespace kicad::detail {
                 if (violation.locations.empty()) {
                     violation.locations.push_back({0, marker, layer, std::nullopt});
                 }
+                violation.detail = drc::OutlineProblem{one.fault.condition};
                 finish(inputs, std::move(violation), reporting.excluded, found);
             }
         }

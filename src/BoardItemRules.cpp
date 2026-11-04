@@ -736,7 +736,9 @@ namespace kicad::detail {
             }
             if (strokeTooThin(*glyphs, limits.min->value)) {
                 const Reporting reporting = reportingOf(inputs, Check::TextThickness, limits.min->severity);
-                finish(inputs, ofItem(Check::TextThickness, reporting.severity, reference), reporting.excluded, found);
+                drc::Violation violation = ofItem(Check::TextThickness, reporting.severity, reference);
+                violation.source = limits.min->source;
+                finish(inputs, std::move(violation), reporting.excluded, found);
             }
         }
 
@@ -749,6 +751,7 @@ namespace kicad::detail {
                     const Reporting reporting = reportingOf(inputs, Check::ItemsNotAllowed, match.severity);
                     drc::Violation violation = ofItem(Check::ItemsNotAllowed, reporting.severity, reference, part);
                     violation.detail = drc::DisallowedKind{kind};
+                    violation.source = drc::RequirementSource{drc::RequirementSource::Kind::Rule, match.rule};
                     finish(inputs, std::move(violation), reporting.excluded, found);
                 };
                 for (const ItemKind kind : kinds) {

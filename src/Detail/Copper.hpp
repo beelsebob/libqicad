@@ -11,6 +11,7 @@
 #include "KiCad/Board.hpp"
 #include "KiCad/Board/FootprintInstanceItem.hpp"
 #include "KiCad/Board/ZoneItem.hpp"
+#include "KiCad/DesignRules.hpp"
 #include "KiCad/Geometry/BRep.hpp"
 #include "KiCad/Geometry/Matrix.hpp"
 
@@ -176,6 +177,7 @@ namespace kicad::detail {
         /// that has any width and height, and else midway between their nearest points.  For
         /// one shape, the least of `points`.  For no shape, nothing: see OutlineFault::cuts.
         Point2d marker;
+        drc::OutlineCondition condition = drc::OutlineCondition::Open;
     };
 
     /// How far apart the ends of a board outline's shapes may be and be joined.

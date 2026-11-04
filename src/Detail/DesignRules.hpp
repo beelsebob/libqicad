@@ -65,6 +65,12 @@ namespace kicad {
         /// The limits `project` gives, its absence giving none.
         [[nodiscard]] drc::Fallbacks fallbacksOf(const Project* project);
 
+        /// A net's name with `{slash}` and the like as the characters they stand for.
+        [[nodiscard]] std::string netNameDecoded(std::string_view name);
+
+        /// The reference of the footprint that is `board`'s item `item`, as stored; "?" without one.
+        [[nodiscard]] std::string footprintReference(const Board& board, std::size_t item);
+
         /// Whether `layer` is a non-copper layer that is part of the made board, as a
         /// physical clearance is held on: silkscreen, mask, paste or adhesive.
         [[nodiscard]] inline bool physicalLayer(std::string_view layer) noexcept {

@@ -397,6 +397,7 @@ namespace kicad::detail {
                     violation.locations.push_back({std::nullopt, marker, edgeLayer, std::nullopt});
                 }
                 violation.marker = markerOf(Check::InvalidOutline, marker, uuids);
+                violation.detail = drc::OutlineProblem{fault.condition};
                 finish(inputs, std::move(violation), reporting.excluded, found);
             }
         }

@@ -17,7 +17,7 @@
 //   exportPng [--lenient] [--refill-zones] [--net-colours]
 //             [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N] [--dpi DPI]
 //             BOARD.kicad_pcb OUTPUT.png
-//   drc [--lenient] [--refill-zones] [--json] [--all] [--colour auto|always|never]
+//   drc [--lenient] [--refill-zones] [--json | --rpt] [--all] [--colour auto|always|never]
 //       [--project FILE.kicad_pro] [--rules FILE.kicad_dru] BOARD.kicad_pcb
 //
 // Progress, warnings and errors are logged on standard error, a line each
@@ -89,7 +89,9 @@
 // and says so, as those results do not.  Violations at ignore severity, excluded
 // ones and checks that did not run are only counted, unless `--all` lists them too.
 // `--json` writes the whole report instead (see drc::encode()), with the board's
-// path as `board`.
+// path as `board`.  `--rpt` writes it as a report file in the form KiCad writes one
+// (see drc::reportFile()), created at the local time, listing the checks the rules
+// ignore; with `--all`, ignored and excluded violations too.
 //
 // On a terminal, errors are labelled in red and warnings in yellow.  Net names are bold,
 // on their colour from the project if they have one, and layer names bold, on the colour
@@ -107,6 +109,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <format>
 #include <iostream>
@@ -226,7 +229,7 @@ namespace {
                      "  exportPng [--lenient] [--refill-zones] [--net-colours]\n"
                      "            [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N] [--dpi DPI]\n"
                      "            BOARD.kicad_pcb OUTPUT.png\n"
-                     "  drc [--lenient] [--refill-zones] [--json] [--all] [--colour auto|always|never]\n"
+                     "  drc [--lenient] [--refill-zones] [--json | --rpt] [--all] [--colour auto|always|never]\n"
                      "      [--project FILE.kicad_pro] [--rules FILE.kicad_dru] BOARD.kicad_pcb\n";
         return 2;
     }
@@ -739,6 +742,7 @@ namespace {
     struct CheckOptions {
         bool refill = false;
         bool json = false;
+        bool rpt = false;
         bool all = false;
         kicad::detail::logging::Colour colour = kicad::detail::logging::Colour::Automatic;
         std::optional<fs::path> project;  ///< Else the board's namesake.
@@ -749,6 +753,15 @@ namespace {
     constexpr int boardClean = 0;
     constexpr int boardHasErrors = 1;
     constexpr int couldNotCheck = 2;
+
+    /// The local time now, to the second, as `2026-11-04T02:58:57`.
+    std::string localTimeNow() {
+        const std::time_t now = std::time(nullptr);
+        std::tm local{};
+        localtime_r(&now, &local);
+        std::array<char, 32> text{};
+        return std::string(text.data(), std::strftime(text.data(), text.size(), "%Y-%m-%dT%H:%M:%S", &local));
+    }
 
     /// A position along one axis, to the 10 µm that matters to someone looking for it.
     std::string shownCoordinate(double value) {
@@ -1031,6 +1044,9 @@ namespace {
             if (const auto* fault = std::get_if<drc::NetTieFault>(&violation.detail)) {
                 std::cout << std::string(place.size(), ' ') << "(net tie " << drc::describe(*fault) << ")\n";
             }
+            if (const auto* outline = std::get_if<drc::OutlineProblem>(&violation.detail)) {
+                std::cout << std::string(place.size(), ' ') << '(' << drc::to_string(outline->condition) << ")\n";
+            }
             if (const auto* disallowed = std::get_if<drc::DisallowedKind>(&violation.detail)) {
                 std::cout << std::string(place.size(), ' ') << '(' << kicad::customRules::to_string(disallowed->kind) << " not allowed)\n";
             }
@@ -1141,6 +1157,13 @@ namespace {
             out["board"] = input.string();
             out.update(drc::encode(*report, board));
             std::cout << out.dump(2) << '\n';
+        } else if (asked.rpt) {
+            drc::ReportFileOptions about;
+            about.boardName = input.filename().string();
+            about.created = localTimeNow();
+            about.checks = board.designRules(environment, rules).checks;
+            about.all = asked.all;
+            std::cout << drc::reportFile(*report, board, about);
         } else {
             namespace logging = kicad::detail::logging;
             const bool coloured = asked.colour == logging::Colour::Always || (asked.colour == logging::Colour::Automatic && logging::wantsColour(stdout));
@@ -1240,6 +1263,8 @@ int main(int argc, char* argv[]) {
                 asked.refill = true;
             } else if (args[i] == "--json") {
                 asked.json = true;
+            } else if (args[i] == "--rpt") {
+                asked.rpt = true;
             } else if (args[i] == "--all") {
                 asked.all = true;
             } else if (args[i] == "--project" && i + 1 < args.size()) {
@@ -1257,7 +1282,7 @@ int main(int argc, char* argv[]) {
                 files.push_back(args[i]);
             }
         }
-        if (files.size() == 1 && !files.front().starts_with("--")) {
+        if (files.size() == 1 && !files.front().starts_with("--") && !(asked.json && asked.rpt)) {
             return checkBoard(fs::path(files.front()), options, asked);
         }
     }

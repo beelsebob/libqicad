@@ -212,6 +212,7 @@ TEST_CASE("courtyards: a run that does not close is malformed, and not missing a
     REQUIRE(malformed.marker.has_value());
     CHECK(malformed.marker->type == drc::MarkerType::MalformedCourtyard);
     CHECK(malformed.marker->items == std::vector<kicad::Uuid>{kicad::Uuid(lowUuid)});
+    CHECK((malformed.detail == drc::Detail{drc::OutlineProblem{drc::OutlineCondition::Open}}));
     // A loop crossing itself is one too.
     const std::string bow = footprintLine(-2, -1, 2, 1, "F.CrtYd") + footprintLine(2, 1, 2, -1, "F.CrtYd") + footprintLine(2, -1, -2, 1, "F.CrtYd") +
                             footprintLine(-2, 1, -2, -1, "F.CrtYd");
@@ -374,6 +375,8 @@ TEST_CASE("silkscreen: silkscreen over silkscreen overlaps, but for one parent's
     REQUIRE(over.marker.has_value());
     CHECK(over.marker->type == drc::MarkerType::SilkscreenClearance);
     CHECK(!over.measurement.has_value());
+    // Nothing required, it says what required nothing.
+    CHECK((over.source == drc::RequirementSource{drc::RequirementSource::Kind::BuiltIn, {}}));
     CHECK(drc::defaultSeverity(Check::SilkscreenOverlap) == kicad::Severity::Warning);
     // Lines crossing are one drawing, the board's or a footprint's; one of each are two.
     const std::string cross = "(gr_line (start 10 5) (end 10 15) (stroke (width 0.2) (type solid)) (layer \"F.SilkS\") (uuid \"" + highUuid + "\"))\n";
