@@ -627,9 +627,9 @@ TEST_CASE("hole rules: physical hole clearance against a footprint's enclosed co
     // Far outside it there is nothing to report.
     CHECK(checked(board(via(0, -5) + owning(rect(-5, 0.5, 5, 5))), Check::PhysicalHoleClearance, rule).violations.empty());
 
-    // Its own footprint's as much as another's.
+    // Never its own footprint's.
     const std::string ownPad = "(pad \"1\" thru_hole circle (at 0 2.5) (size 0.6 0.6) (drill 0.3) (layers \"F.Cu\") (net \"GND\"))";
-    CHECK(near(only(checked(board(owning(ownPad + rect(-5, 0.5, 5, 5))), Check::PhysicalHoleClearance, rule)).measurement->measured, 0.0));
+    CHECK(checked(board(owning(ownPad + rect(-5, 0.5, 5, 5))), Check::PhysicalHoleClearance, rule).violations.empty());
 
     // It is what the graphics enclose, not their strokes.
     CHECK(near(only(checked(board(via(0, 0) + owning(rect(-5, 0.5, 5, 5, "F.CrtYd", 0.4))), Check::PhysicalHoleClearance, rule)).measurement->measured, 0.35));
@@ -642,11 +642,13 @@ TEST_CASE("hole rules: physical hole clearance against a footprint's enclosed co
     // Those that do not close enclose nothing, and are no body, near or not.
     CHECK(checked(board(via(0, 0) + owning(threeSides)), Check::PhysicalHoleClearance, rule).violations.empty());
 
-    // Of several closed ones, only the first.
+    // Of several closed ones, all, whichever comes first.
     const std::string around = rect(-5, 0.5, 5, 5);
     const std::string elsewhere = rect(50, 50, 60, 60);
     CHECK(near(only(checked(board(via(0, 2.5) + owning(around + elsewhere)), Check::PhysicalHoleClearance, rule)).measurement->measured, 0.0));
-    CHECK(checked(board(via(0, 2.5) + owning(elsewhere + around)), Check::PhysicalHoleClearance, rule).violations.empty());
+    CHECK(near(only(checked(board(via(0, 2.5) + owning(elsewhere + around)), Check::PhysicalHoleClearance, rule)).measurement->measured, 0.0));
+    // One inside another is a hole in it, so a hole in that is measured to its edge.
+    CHECK(near(only(checked(board(via(0, 2.5) + owning(rect(-8, -2, 8, 8) + rect(-2, 2, 2, 4))), Check::PhysicalHoleClearance, rule)).measurement->measured, 0.35));
 
     // What is merely drawn on the layer, and no footprint's, is no courtyard.
     const std::string drawn = "(gr_rect (start -5 0.5) (end 5 5) (stroke (width 0.1) (type solid)) (fill no) (layer \"F.CrtYd\"))\n";

@@ -122,8 +122,13 @@ selection; it does not alter the custom-rule or board setting.
 | track_on_post_machined_layer, via_stitch_overlap | error | Manufacture/generator consistency |
 
 hole_near_hole is a deprecated severity alias for hole_to_hole. If both occur,
-hole_to_hole wins. Older courtyard booleans map to missing_courtyard and
-courtyards_overlap. zones_intersect is obsolete internal material, not a
+hole_to_hole wins. The legacy `rule_severities.legacy_no_courtyard_defined`
+Boolean migrates to `missing_courtyard`, and
+`rule_severities.legacy_courtyards_overlap` migrates to
+`courtyards_overlap`: `true` becomes `error`, while `false` becomes `ignore`.
+The legacy member is then removed. If both the legacy Boolean and destination
+severity are present, migration writes the Boolean's mapped severity over the
+destination value. `zones_intersect` is obsolete internal material, not a
 current report identifier.
 
 `rule_severities` names report identifiers, not constraint spellings. Thus
@@ -267,7 +272,9 @@ so a negative custom clearance remains meaningful.
 | thermal_relief_gap, thermal_spoke_width | pad/local override; custom rule; footprint inheritance; zone setting | no separate project floor |
 | connection_width | custom rule | `rules.min_connection`, then no positive floor |
 | text_height, text_thickness | custom rule | `rules.min_text_height` / `rules.min_text_thickness` on F.SilkS and B.SilkS only |
-| courtyard_clearance, silk_clearance, solder_mask_expansion, solder_mask_sliver, track_angle, track_segment_length, microvia_stack_depth | custom rule | no requirement when absent |
+| courtyard_clearance | custom rule | 0 |
+| silk_clearance | custom rule | `rules.min_silk_clearance` only when the target is F.SilkS or B.SilkS; otherwise no positive requirement |
+| solder_mask_expansion, solder_mask_sliver, track_angle, track_segment_length, microvia_stack_depth | custom rule | no requirement when absent |
 
 The net-class `track_width`, `via_diameter`, `via_drill`,
 `microvia_diameter`, and `microvia_drill` values are **preferred (`opt`) routing
@@ -553,11 +560,13 @@ cannot infer the affected inner layers.
 For physical-hole clearance, the physical board layers are all copper layers
 plus F/B.SilkS, F/B.Mask, F/B.Paste, and F/B.Adhes. A hole reaching F.Cu or
 B.Cu is also present on the corresponding side's technical layers and on that
-side's courtyard interaction. A hole is compared with the effective body of
-the footprint courtyard on that side, including the courtyard of the hole's
-own footprint; a broad positive rule can therefore report a pad against its
-own footprint courtyard. Edge.Cuts, drawing, fabrication, user, and margin
-layers are not physical board layers. The test compares the hole against the
+side's courtyard interaction. Courtyard-hole DRC compares a hole only with the
+effective courtyard body of another footprint on that side; it never compares a
+pad against its own footprint courtyard. For physical-hole clearance, that body
+is the complete generated courtyard region on the applicable side: all closed
+contours contribute, nested contours form holes, and it is not reduced to the
+first valid contour. Edge.Cuts, drawing, fabrication, user, and margin layers
+are not physical board layers. The test compares the hole against the
 other item's effective physical shape; it is not a separate hole-to-hole test.
 Mechanical hole-to-hole clearance remains the test for two drill shapes. On
 technical physical layers, the other shape is a graphic, barcode, text, text
@@ -1120,29 +1129,172 @@ to the nearest nanometre before comparison, and adds no separate `1e-7 mm`
 floating-point grace interval. Curve approximation follows the geometry
 operation's own tolerance, not a universal clearance tolerance.
 
-Courtyard overlap is positive-area overlap on the applicable front/back side;
-boundary touch passes. Missing, non-closed, or non-polygonizable courtyards
-report their respective identifiers. PTH/NPTH courtyard checks compare drill
-geometry to the applicable courtyard, including that of the drill's own
-footprint. For this purpose the courtyard body is the footprint's cached first
-closed courtyard polygon, as an enclosed area—not the separately stroked
-graphics that produced it. The physical-hole marker therefore names the
-footprint, rather than an individual courtyard graphic; a hole inside the
-enclosed courtyard has zero actual clearance to that body.
+Courtyard overlap uses each footprint's generated front and back courtyard
+regions independently. It compares distinct footprints only; a pad hole is
+never tested against the courtyard of its own footprint. Boundary touch passes
+at the zero default, while a positive `courtyard_clearance` requires that gap.
+A negative or ignored constraint suppresses the comparison. The selected rule
+is evaluated on the relevant front or back courtyard side with the two
+footprints as its operands.
 
-“First” means the first contour in KiCad's generated courtyard cache after it
-has chained and polygonized the footprint's courtyard graphics. It is not the
-loop containing the earliest graphic in file order, and the cache construction
-does not define a file-level tie-breaking order for multiple closed loops. A
-clean-room result involving that ambiguous case is therefore not guaranteed to
-match KiCad's marker selection.
+PTH/NPTH courtyard checks consider pads only, not vias. A `thru_hole` pad is
+PTH and an `np_thru_hole` pad is NPTH; the primary effective drill shape is
+compared with each courtyard side of every *other* footprint. Any collision,
+including a boundary contact, reports one result, preferring the front side
+when both sides collide. The result names pad then courtyard-owning footprint,
+is placed at the pad position, and has the selected `F.CrtYd` or `B.CrtYd`
+layer.
 
-Silk includes board and footprint graphics/text on the same side. It is checked
-against other silk, mask apertures, and the board edge. A mask aperture is
-effective copper/mask geometry expanded by resolved solder_mask_expansion and
-local margin. solder_mask_sliver is remaining mask web; solder_mask_bridge is
-one aperture joining different nets. Same-net aperture merging is not that
-violation.
+The primary effective drill is the pad's primary round or slot drill.
+Backdrills, tertiary operations, and post-machining enlargement do not replace
+it for this check. A selected `courtyard_clearance` rule with severity `ignore`
+suppresses that courtyard comparison altogether. This is a courtyard-specific
+short circuit, not a general rule-engine guarantee for every DRC provider.
+
+The region used by courtyard overlap is the complete generated courtyard cache
+on that side, including its valid closed contours and their holes. Board-level
+courtyard graphics are not any footprint's courtyard. Courtyard cache creation
+chains the footprint's courtyard graphics and reports malformed construction
+faults individually. A malformed-courtyard result names the footprint alone at
+the reported fault location and has no persisted layer. A footprint with no
+valid courtyard on either side instead produces `missing_courtyard`, unless
+its `allow_missing_courtyard` attribute is set; that result names the footprint
+at its position and has no persisted layer. A malformed cache is not used for
+footprint-overlap checks, while an available closed contour may still be used
+for the other-footprint pad-hole test. Malformed material takes precedence over
+missing material: a footprint with malformed courtyard graphics receives the
+malformed result, not an additional missing result, even if no closed contour
+can be formed. A closed contour plus unrelated malformed graphics is likewise
+malformed rather than missing.
+
+Only graphical-shape items on a footprint courtyard layer enter this cache;
+text is ignored. Chaining accepts endpoint gaps through 0.02 mm. An open run,
+self-crossing loop, crossing loops, or duplicate loop is malformed; loops that
+only touch are valid. These tests are applied independently to the front and
+back courtyard material.
+
+Silk is the effective drawn geometry of eligible board and footprint items on
+`F.SilkS` or `B.SilkS`; hidden text is omitted. The implicit board silk rule
+selects `F.SilkS` and `B.SilkS` as its *target* layers, so
+`rules.min_silk_clearance` applies without a custom rule only to silk-versus-
+silk comparisons. A matching custom `silk_clearance` rule replaces it. Other
+target layers, including copper, mask, and Edge.Cuts, have no positive fallback
+requirement and therefore need a matching custom rule to require a gap. Listing
+an item as a native target does not itself create a zero-clearance test: for a
+non-mask target with no matching rule, the comparison is skipped entirely. A
+zero-distance collision is tested only when a selected rule actually resolves a
+zero requirement. Mask targets are the exception: their aperture check has a
+zero floor.
+Compound graphics belonging to the same footprint are not compared against one
+another, avoiding reports at the joins of a footprint outline. Other silk/text
+pairs remain eligible. Tables are decomposed into their table body and atomic
+cells; a cell is not compared with its owning table, while separate cells and
+other eligible items remain comparable.
+
+Native silk checking compares that geometry on each side against same-side
+silk and against geometry on the corresponding mask, adhesive, paste,
+courtyard, fabrication, copper, Edge.Cuts, and Margin layers. A mask target
+uses `silk_mask_clearance`; every other target uses the shared
+`silk_overlap`/`silk_over_copper` identifier. Both use the resolved
+`silk_clearance` distance. Thus `silk_over_copper` is not a second contact-only
+test: it is the shared non-mask silk-clearance result for copper and the other
+eligible technical targets. Geometries are compared at the resolved distance;
+the marker contains the two participating items and the geometry operation's
+representative location. The rule layer is the target layer, so a copper-,
+mask-, or silk-layer selector matches the layer of the other geometry. No DRC
+epsilon is subtracted from a positive silk or courtyard requirement. At a zero
+requirement, native collision geometry treats an actual contact as a collision;
+an error detail with measured and required values is emitted only for a positive
+requirement.
+
+`silk_edge_clearance` is separate. It uses `silk_clearance` against the board
+outline's Edge.Cuts geometry. It reports silk that crosses the board edge; silk
+wholly outside the board is not by itself an error. Its marker names the
+selected edge graphic and silk item and is placed at the edge-contact location.
+Same-parent graphic suppression does not apply to this edge-specific pass: any
+silk item can be compared with any Edge.Cuts graphic, including two board-level
+items. A crossing may therefore produce `silk_edge_clearance` alone when the
+ordinary silk target pass suppresses the same-parent graphic pair.
+
+Consequently, a silk feature crossing Edge.Cuts can produce both the ordinary
+non-mask silk-clearance result for the Edge.Cuts graphic and the separate
+`silk_edge_clearance` result. In the ordinary target comparison, Edge.Cuts and
+Margin use their effective drawn shape; the edge-specific check uses the board
+outline. Outer-layer copper targets include pads, flashed via lands, tracks,
+routed arcs, copper graphics and text, and stored final zone fills. Copper
+under a mask is still a target. This is deliberate DRC geometry rather than a
+fabrication assertion that every silk-over-plane feature is exposed.
+
+The same-parent graphic suppression applies whenever both collision
+participants are graphics and their parent footprints are equal, including two
+board graphics (whose parent is absent) and graphics on different target
+layers. It does not suppress a graphic/text pair, two text-like items, or other
+mixed item kinds. This native suppression is limited to graphical-shape items;
+a barcode does not count as a graphic for it and is compared normally. Pads on paste or adhesive are represented by their effective
+land geometry on that layer; paste aperture expansion is not part of this silk
+provider's target geometry.
+
+A mask aperture is effective mask geometry after the resolved mask-expansion
+and local margin rules. `solder_mask_sliver` is remaining mask web;
+`solder_mask_bridge` is one aperture joining different nets. Same-net aperture
+merging is not that violation. For a pad, the selected margin is the first
+available value in this order: the pad's own margin, its footprint margin, a
+matching `solder_mask_expansion` rule, board `pad_to_mask_clearance`, project
+`rules.solder_mask_clearance`, then zero. These alternatives replace rather
+than add to one another. An outer-layer via has a mask opening unless its
+per-side tenting setting, or the board fallback, says it is tented; absence
+means open. Its opening is the outer-layer via land offset by the applicable
+fallback margin. Mask-layer zones do not create mask apertures.
+Mask-layer graphics and text contribute their drawn geometry without a
+`solder_mask_expansion` offset.
+
+### Standalone footprint and text checks
+
+`footprint_type_mismatch` examines a footprint's declared SMD or through-hole
+attribute against the type implied by its pads. It reports only when both are
+present and disagree. A plated through-hole pad takes precedence; otherwise an
+SMD pad on copper implies SMD. Connector pads, NPTH pads, and ignored mechanical,
+fiducial, heatsink, or castellated pads do not determine the type. BGA,
+test-point, and press-fit pad properties remain ordinary pads for this
+inference. A footprint declaring both SMD and through-hole has no single
+declared type for this check. `footprint_scaled_with_pads` reports a footprint with one
+or more pads whose placement transform has a non-unit scale. Each result names
+the footprint alone, at its position on its placement layer.
+
+`footprint` reports malformed net-tie declarations: an unknown pad number or a
+duplicate pad number within a declared net-tie group. It names the footprint
+alone at its position and placement layer. Each unknown or duplicate number
+produces its own result; an empty group does not. It is unrelated to schematic
+or library parity checks.
+
+`mirrored_text_on_front_layer` reports visible mirrored fields, ordinary text,
+text boxes, table cells, and dimensions on F.Cu, F.SilkS, F.Mask, or F.Fab.
+`nonmirrored_text_on_back_layer` reports the same visible item kinds when they
+are not mirrored on B.Cu, B.SilkS, B.Mask, or B.Fab. Disabled or hidden layers
+and invisible text are skipped. Visibility is runtime board state; a
+board-file-only reader must treat every existing enabled layer as visible except
+where the board layer-table record carries its legacy `hide` suffix, which is
+persisted hidden state. Each result names the text-owning item alone at its
+position and layer.
+
+`item_on_disabled_layer` checks copper layers only. It reports a graphical or
+routed item placed on a disabled copper layer; an SMD or connector pad whose
+principal layer is disabled; and a via whose top or bottom layer is disabled.
+Through-hole pads and footprint zones are not reported by this check. It names
+the item alone at its position; the disabled-layer name is diagnostic detail,
+not a persisted marker layer. Text, text boxes, dimensions, tables, table
+cells, and barcodes are graphical items for this purpose; board zones are also
+not reported. A pad has no independently serialized principal-layer member.
+Its representative principal layer is maintained from its resolved pad layer
+set: when its current representative is absent, it becomes the first layer in
+KiCad's canonical numeric layer-ID sequence, considering all resolved layers
+including technical layers. The sequence is defined in [PCB File Format —
+Footprints and pads](PCB%20File%20Format.md#footprints-and-pads); it begins
+`F.Cu`, `F.Mask`, `B.Cu`, `B.Mask`, `In1.Cu`, and is not physical copper-stack
+order. SMD and connector pads use that representative; another pad uses the
+first enabled copper layer in its resolved layer set.
+Disabled copper means one of the named
+outer or inner copper layers absent from the board's enabled-layer set.
 
 ## Length, pairs, chains, and unsupported context
 
@@ -1368,6 +1520,8 @@ The stable roles and the compatibility status of current check families are:
 | hole_clearance, physical_hole_clearance, hole_to_hole, holes_co_located | The two physical participants in ascending UUID order. | Stable item order; geometric point may still be implementation-dependent. |
 | courtyards_overlap | The two footprints in ascending footprint UUID order. | Stable item order; overlap point is not specified. |
 | pth_inside_courtyard, npth_inside_courtyard | Pad, then footprint owning the courtyard. | Fixed roles. |
+| silk_overlap, silk_over_copper, silk_mask_clearance | Native collision participants. | Same-silk pairs are UUID-ordered; cross-layer target order and geometric marker point are unstable. |
+| silk_edge_clearance | Selected Edge.Cuts graphic, then silk item. | Edge selection and contact point are unstable. |
 | starved_thermal | Zone, then pad. | Fixed roles. |
 | isolated_copper | Zone alone. | Live marker is the first point of the isolated filled outline; fill-outline ordering is unstable. It has no persisted layer. |
 | track_dangling | Track or routed arc alone. | The native endpoint-test order selects one free end; its live marker is on the item's layer, but that layer is not persisted. |

@@ -136,6 +136,13 @@ namespace kicad {
 
         [[nodiscard]] CopperKind copperKind(const Board& board, const board::ItemReference& reference);
 
+        /// The text of the item at `reference` of `shown`, the top-level item as it is drawn;
+        /// null if it holds none: a text, a text box, a field, a table's cell or a dimension's.
+        [[nodiscard]] const kicad::Text* textOf(const board::Item& shown, const board::ItemReference& reference);
+
+        /// The one layer the item at `reference` of `board` is placed on, if it has one.
+        [[nodiscard]] std::optional<std::string> soleLayerOf(const Board& board, const board::ItemReference& reference);
+
         /// The UUID of an item, empty if it has none.
         [[nodiscard]] Uuid uuidOf(const Board& board, const board::ItemReference& reference);
 
@@ -485,6 +492,77 @@ namespace kicad {
 
             /// Reports what the layers found of track ends, and the items of each net left
             /// apart from the rest of it; false on being told to stop.
+            [[nodiscard]] bool checkRest(drc::Report& report, const Advanced& advanced) const;
+
+        private:
+            struct Data;
+            std::unique_ptr<Data> _data;
+        };
+
+        /// The checks of footprints' courtyards: see "checking design rules" in Board.hpp.
+        /// They need no copper, so do all they do in checkRest().
+        class CourtyardChecks {
+        public:
+            /// Whether `check` is one of these.
+            [[nodiscard]] static bool covers(drc::Check check) noexcept;
+
+            /// Finds what there is to do for those of the checks `inputs.rules` lists, on
+            /// the copper layers `stack`.  Both must outlive this.
+            CourtyardChecks(const DrcInputs& inputs, const std::vector<std::string>& stack);
+            ~CourtyardChecks();
+
+            /// How many footprints, pairs of courtyards and holes in courtyards are to be
+            /// checked.
+            [[nodiscard]] std::size_t total() const noexcept;
+
+            /// Checks the courtyards; false on being told to stop.
+            [[nodiscard]] bool checkRest(drc::Report& report, const Advanced& advanced) const;
+
+        private:
+            struct Data;
+            std::unique_ptr<Data> _data;
+        };
+
+        /// The checks of the silkscreen: see "checking design rules" in Board.hpp.  They
+        /// need no copper, so do all they do in checkRest().
+        class SilkscreenChecks {
+        public:
+            /// Whether `check` is one of these.
+            [[nodiscard]] static bool covers(drc::Check check) noexcept;
+
+            /// Finds what there is to compare for those of the checks `inputs.rules` lists,
+            /// on the copper layers `stack`.  Both must outlive this.
+            SilkscreenChecks(const DrcInputs& inputs, const std::vector<std::string>& stack);
+            ~SilkscreenChecks();
+
+            /// How many pairs and items are to be compared.
+            [[nodiscard]] std::size_t total() const noexcept;
+
+            /// Compares the silkscreen with itself, the mask's openings and the board's edge;
+            /// false on being told to stop.
+            [[nodiscard]] bool checkRest(drc::Report& report, const Advanced& advanced) const;
+
+        private:
+            struct Data;
+            std::unique_ptr<Data> _data;
+        };
+
+        /// The checks of footprints, text and layers that look at one item at a time and need no
+        /// geometry: see "checking design rules" in Board.hpp.  They do all they do in checkRest().
+        class StandaloneChecks {
+        public:
+            /// Whether `check` is one of these.
+            [[nodiscard]] static bool covers(drc::Check check) noexcept;
+
+            /// For those of the checks `inputs.rules` lists, on the copper layers `stack`.  Both
+            /// must outlive this.
+            StandaloneChecks(const DrcInputs& inputs, const std::vector<std::string>& stack);
+            ~StandaloneChecks();
+
+            /// How many top-level items are to be looked at.
+            [[nodiscard]] std::size_t total() const noexcept;
+
+            /// Looks at each item; false on being told to stop.
             [[nodiscard]] bool checkRest(drc::Report& report, const Advanced& advanced) const;
 
         private:

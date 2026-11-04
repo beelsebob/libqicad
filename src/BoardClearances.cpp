@@ -345,9 +345,12 @@ namespace kicad {
             double largestRule = 0.0;
             /// The largest bound a rule gives each constraint with bounds.
             std::map<customRules::ConstraintType, double> largestBounds;
-            /// A rule gives `physical_clearance` or `physical_hole_clearance`, which hold on
-            /// non-copper layers, so what is on those has to be known too.
+            /// A rule gives `physical_clearance`, `physical_hole_clearance` or `silk_clearance`,
+            /// which hold on non-copper layers, so what is on those has to be known too.
             bool physicalRules = false;
+            /// A rule gives `silk_clearance`, which also holds against what is on the courtyard and
+            /// fabrication layers.
+            bool silkRules = false;
             /// A rule asks of any item whatever: `text_height`, `text_thickness`, `disallow` or
             /// `assertion`.  So every item has to be known, on any layer.
             bool everyItem = false;
@@ -741,7 +744,8 @@ namespace kicad {
 
         /// Whether `entry`, on no copper layer, is one that a rule needs known.
         bool knownOffCopper(const ClearanceData& data, const CopperEntry& entry) {
-            return data.everyItem || (data.physicalRules && entry.layer && detail::physicalLayer(*entry.layer));
+            return data.everyItem || (data.physicalRules && entry.layer && detail::physicalLayer(*entry.layer)) ||
+                   (data.silkRules && entry.layer && (entry.layer->ends_with(".CrtYd") || entry.layer->ends_with(".Fab")));
         }
 
         void addEntry(ClearanceData& data, CopperEntry entry) {
@@ -961,7 +965,8 @@ namespace kicad {
             return type == ConstraintType::HoleToHole || type == ConstraintType::HoleSize || type == ConstraintType::HoleAspectRatio ||
                    type == ConstraintType::AnnularWidth || type == ConstraintType::ViaDiameter || type == ConstraintType::MicroviaStackDepth ||
                    type == ConstraintType::TrackWidth || type == ConstraintType::TrackSegmentLength || type == ConstraintType::TrackAngle ||
-                   type == ConstraintType::TextHeight || type == ConstraintType::TextThickness || type == ConstraintType::ConnectionWidth;
+                   type == ConstraintType::TextHeight || type == ConstraintType::TextThickness || type == ConstraintType::ConnectionWidth ||
+                   type == ConstraintType::SolderMaskExpansion;
         }
 
         void addRules(ClearanceData& data, const CustomRules& rules) {
@@ -994,6 +999,8 @@ namespace kicad {
                         case ConstraintType::HoleClearance:
                         case ConstraintType::PhysicalHoleClearance:
                         case ConstraintType::EdgeClearance:
+                        case ConstraintType::CourtyardClearance:
+                        case ConstraintType::SilkscreenClearance:
                         case ConstraintType::ThermalReliefGap:
                             if (constraint.min) {
                                 applied.push_back(&constraint);
@@ -1125,13 +1132,16 @@ namespace kicad {
                             data.largest = std::max(data.largest, out.value);
                         }
                         if (constraint->type == ConstraintType::HoleClearance || constraint->type == ConstraintType::PhysicalHoleClearance ||
-                            constraint->type == ConstraintType::EdgeClearance || constraint->type == ConstraintType::PhysicalClearance) {
+                            constraint->type == ConstraintType::EdgeClearance || constraint->type == ConstraintType::PhysicalClearance ||
+                            constraint->type == ConstraintType::CourtyardClearance || constraint->type == ConstraintType::SilkscreenClearance) {
                             out.minimum = out.value;
                         }
                     }
                     if (out.minimum || out.optimum || out.maximum) {
                         double& largest = data.largestBounds.try_emplace(constraint->type, -std::numeric_limits<double>::infinity()).first->second;
-                        largest = std::max({largest, out.minimum.value_or(largest), out.maximum.value_or(largest)});
+                        // A margin's one bound is its `opt`.
+                        const double optimum = constraint->type == ConstraintType::SolderMaskExpansion ? out.optimum.value_or(largest) : largest;
+                        largest = std::max({largest, out.minimum.value_or(largest), out.maximum.value_or(largest), optimum});
                     }
                     data.ruled.insert(out.type);
                     data.rules.push_back(std::move(out));
@@ -1260,8 +1270,12 @@ namespace kicad {
                 const auto* rule = kicad::getIf<customRules::RuleItem>(&item);
                 data.physicalRules = data.physicalRules || (rule && std::ranges::any_of(rule->constraints, [](const customRules::Constraint& constraint) {
                                                                return constraint.type == customRules::ConstraintType::PhysicalHoleClearance ||
-                                                                      constraint.type == customRules::ConstraintType::PhysicalClearance;
+                                                                      constraint.type == customRules::ConstraintType::PhysicalClearance ||
+                                                                      constraint.type == customRules::ConstraintType::SilkscreenClearance;
                                                            }));
+                data.silkRules = data.silkRules || (rule && std::ranges::any_of(rule->constraints, [](const customRules::Constraint& constraint) {
+                                                        return constraint.type == customRules::ConstraintType::SilkscreenClearance;
+                                                    }));
                 data.everyItem = data.everyItem || (rule && std::ranges::any_of(rule->constraints, [](const customRules::Constraint& constraint) {
                                                         return constraint.type == customRules::ConstraintType::TextHeight || constraint.type == customRules::ConstraintType::TextThickness ||
                                                                constraint.type == customRules::ConstraintType::Disallow || constraint.type == customRules::ConstraintType::Assertion;

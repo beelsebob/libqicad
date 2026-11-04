@@ -943,12 +943,12 @@ namespace kicad::detail {
                 }
                 const bool back = layer.name.starts_with("B.");
                 OtherLayer other{layer.name, back ? stack.size() - 1 : 0, {}, courtyard ? LayerCopper{} : tableBodiesOn(inputs, layer.name, data.warnings)};
-                // A courtyard is a footprint's, its own or another's, and all it encloses.
+                // A courtyard is all its footprint's encloses.
                 if (courtyard) {
                     const auto& items = inputs.board.items();
                     for (std::size_t i = 0; i < items.size(); ++i) {
                         if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&items[i])) {
-                            if (BRep2d area = footprintCourtyard(*footprint, layer.name); !area.loops.empty()) {
+                            if (BRep2d area = courtyardRegion(*footprint, layer.name); !area.loops.empty()) {
                                 LayerItem& body = other.bodies[board::ItemReference{i, std::nullopt}];
                                 body = holeItem(std::move(area));
                                 if (body.edges >= manyEdges) {
@@ -973,7 +973,8 @@ namespace kicad::detail {
                         }
                     }
                     for (const auto& [reference, body] : other.bodies) {
-                        if (gapBetween(opening.box, body.box) <= reach) {
+                        // A pad is never compared with its own footprint's courtyard.
+                        if (gapBetween(opening.box, body.box) <= reach && !(courtyard && reference.item == hole.reference.item)) {
                             other.pairs.push_back({i, reference});
                         }
                     }

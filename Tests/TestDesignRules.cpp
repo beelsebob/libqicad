@@ -41,7 +41,7 @@ namespace {
 
     /// The checks that run: copper's three, the fourteen of holes, pads' two, the edge's four,
     /// physical clearance, the nine of one item at a time and connectivity's four.
-    constexpr std::size_t checksImplemented = 37;
+    constexpr std::size_t checksImplemented = 52;
 
     kicad::Board parsed(const std::string& body) {
         auto board = kicad::Board::parse(header + body + farOutline + ")");
@@ -117,19 +117,24 @@ namespace {
         return out;
     }
 
-    /// Whether `violation` is of how copper connects, which every lone track of these boards
-    /// breaks: what tests of other things leave out.
-    bool ofConnections(const drc::Violation& violation) {
-        return violation.check == Check::UnconnectedItems || violation.check == Check::TrackDangling || violation.check == Check::IsolatedCopper ||
-               violation.check == Check::StarvedThermal;
+    /// Whether `violation` is of how these boards' footprints are drawn: none has a courtyard.
+    bool ofFootprintDrawing(const drc::Violation& violation) {
+        return violation.check == Check::MissingCourtyard;
     }
 
-    /// `report` but for what is of how copper connects.
-    drc::Report connectionsAside(const drc::Report& report) {
+    /// Whether `violation` is of how copper connects, which every lone track of these boards
+    /// breaks, or of how their footprints are drawn: what tests of other things leave out.
+    bool incidental(const drc::Violation& violation) {
+        return violation.check == Check::UnconnectedItems || violation.check == Check::TrackDangling || violation.check == Check::IsolatedCopper ||
+               violation.check == Check::StarvedThermal || ofFootprintDrawing(violation);
+    }
+
+    /// `report` but for what is incidental to these boards.
+    drc::Report incidentalAside(const drc::Report& report) {
         drc::Report out = report;
         out.violations.clear();
         for (const auto& violation : report.violations) {
-            if (!ofConnections(violation)) {
+            if (!incidental(violation)) {
                 out.violations.insert(violation);
             }
         }
@@ -406,7 +411,7 @@ TEST_CASE("design rules: what a fill is compared with") {
         filled.waitForJobs();
         REQUIRE(filled.designRuleReport() != nullptr);
         // Nothing of the plane's net reaches it, which isolated copper says.
-        return connectionsAside(*filled.designRuleReport()).violations.size();
+        return incidentalAside(*filled.designRuleReport()).violations.size();
     };
     CHECK(freshly(line + text + footprintText, nullptr) == 4);
     CHECK(freshly(line + text + footprintText, &wide) == 0);
@@ -572,14 +577,14 @@ TEST_CASE("design rules: severities") {
     environment.project = &p;
 
     // The project's severity.
-    const auto warned = connectionsAside(checked(board, board.designRules(environment), environment));
+    const auto warned = incidentalAside(checked(board, board.designRules(environment), environment));
     REQUIRE(warned.violations.size() == 1);
     CHECK(warned.violations.begin()->severity == kicad::Severity::Warning);
 
     // A rule's own wins over it; a rule without one takes the check's.
     const auto ruled = [&](const std::string& text) {
         const kicad::CustomRules rules = rulesOf(text);
-        return connectionsAside(checked(board, board.designRules(environment, &rules), environment));
+        return incidentalAside(checked(board, board.designRules(environment, &rules), environment));
     };
     const auto erred = ruled("(rule \"r\" (severity error) (constraint clearance (min 0.25mm)))");
     CHECK(erred.violations.begin()->severity == kicad::Severity::Error);
@@ -592,7 +597,7 @@ TEST_CASE("design rules: severities") {
     CHECK(ignored.violations.begin()->severity == kicad::Severity::Ignore);
     drc::RuleSet quiet = board.designRules(environment);
     quiet.checks[Check::Clearance] = kicad::Severity::Ignore;
-    const auto quietly = connectionsAside(checked(board, quiet, environment));
+    const auto quietly = incidentalAside(checked(board, quiet, environment));
     REQUIRE(quietly.violations.size() == 1);
     CHECK(quietly.violations.begin()->severity == kicad::Severity::Ignore);
 
@@ -606,7 +611,7 @@ TEST_CASE("design rules: severities") {
     // A check left out is not run.
     drc::RuleSet without = board.designRules(environment);
     without.checks.erase(Check::Clearance);
-    CHECK(connectionsAside(checked(board, without, environment)).violations.empty());
+    CHECK(incidentalAside(checked(board, without, environment)).violations.empty());
 }
 
 TEST_CASE("design rules: overlapping copper is a short") {
@@ -897,10 +902,13 @@ TEST_CASE("design rules: fills this library makes pass") {
     // These vias, the track and the pad of SIG connect to nothing, which is true whatever is
     // filled round them; and the fills, each reaching a pad of its net, leave no island, and
     // give the pads their spokes.
-    CHECK(std::ranges::all_of(report->violations, [](const drc::Violation& violation) {
+    // How the footprints are drawn is no matter here.
+    std::vector<drc::Violation> reported;
+    std::ranges::copy_if(report->violations, std::back_inserter(reported), [](const drc::Violation& violation) { return !ofFootprintDrawing(violation); });
+    CHECK(std::ranges::all_of(reported, [](const drc::Violation& violation) {
         return violation.check == Check::ViaDangling || violation.check == Check::TrackDangling || violation.check == Check::UnconnectedItems;
     }));
-    CHECK(std::ranges::all_of(report->violations, [](const drc::Violation& violation) { return violation.items.front().net == "SIG"; }));
+    CHECK(std::ranges::all_of(reported, [](const drc::Violation& violation) { return violation.items.front().net == "SIG"; }));
     CHECK(board.isCurrent(*report));
     for (const auto& zone : board.zones()) {
         CHECK(!board.filledPolygons(zone).empty());
@@ -981,7 +989,7 @@ TEST_CASE("design rules: exclusions") {
                                        "]}}, \"net_settings\": {\"classes\": [{\"name\": \"Default\", \"clearance\": 0.2}]}}";
     const kicad::Project saved = project(withExclusions);
     environment.project = &saved;
-    const drc::Report third = connectionsAside(checked(board, board.designRules(environment), environment));
+    const drc::Report third = incidentalAside(checked(board, board.designRules(environment), environment));
     REQUIRE(third.violations.size() == 1);
     CHECK(third.violations.begin()->exclusion.has_value());
 }
@@ -1164,12 +1172,12 @@ TEST_CASE("design rules: what is not checked yet is said so") {
     const kicad::Environment environment;
     const drc::Report report = checked(board, board.designRules(environment), environment);
     CHECK(report.skipped.size() == drc::allChecks().size() - checksImplemented);
-    CHECK(std::ranges::find(report.skipped, drc::SkippedCheck{Check::CourtyardsOverlap, drc::Unavailability::NotImplemented}) != report.skipped.end());
+    CHECK(std::ranges::find(report.skipped, drc::SkippedCheck{Check::SolderMaskBridge, drc::Unavailability::NotImplemented}) != report.skipped.end());
     CHECK(std::ranges::find_if(report.skipped, [](const drc::SkippedCheck& skipped) { return skipped.check == Check::Clearance; }) == report.skipped.end());
     CHECK(std::ranges::find_if(report.skipped, [](const drc::SkippedCheck& skipped) { return skipped.check == Check::HoleClearance; }) == report.skipped.end());
 
     // With only those asked for, the rest is not mentioned.
-    drc::RuleSet one = checking(board, environment, {Check::CourtyardsOverlap});
+    drc::RuleSet one = checking(board, environment, {Check::SolderMaskBridge});
     const drc::Report only = checked(board, one, environment);
     CHECK(only.skipped.size() == 1);
     CHECK(only.violations.empty());
@@ -1216,7 +1224,7 @@ TEST_CASE("design rules: progress") {
     CHECK(seen.back().first == total);
     CHECK(grew);
     CHECK(lastViolations == report->violations.size());
-    CHECK(connectionsAside(*report).violations.size() == 99);
+    CHECK(incidentalAside(*report).violations.size() == 99);
 }
 
 TEST_CASE("design rules: a report knows if it still describes the board") {
@@ -1251,7 +1259,7 @@ TEST_CASE("design rules: the job's report stands until the board changes") {
     board.waitForJobs();
     const auto report = board.designRuleReport();
     REQUIRE(report != nullptr);
-    CHECK(connectionsAside(*report).violations.size() == 1);
+    CHECK(incidentalAside(*report).violations.size() == 1);
     CHECK(report->measured == drc::MeasuredFills::Authoritative);
 
     REQUIRE_OK(board.transaction("Move", [&](kicad::Mutable<kicad::Board>& change) {
@@ -1266,7 +1274,7 @@ TEST_CASE("design rules: the job's report stands until the board changes") {
     board.ensureJob(kicad::board::JobKind::DesignRules);
     board.waitForJobs();
     REQUIRE(board.designRuleReport() != nullptr);
-    CHECK(connectionsAside(*board.designRuleReport()).violations.empty());
+    CHECK(incidentalAside(*board.designRuleReport()).violations.empty());
 
     // What it is made under changes it too.
     const kicad::CustomRules rules = rulesOf("(rule \"wide\" (constraint clearance (min 2mm)))");
@@ -1275,7 +1283,7 @@ TEST_CASE("design rules: the job's report stands until the board changes") {
     board.ensureJob(kicad::board::JobKind::DesignRules);
     board.waitForJobs();
     REQUIRE(board.designRuleReport() != nullptr);
-    CHECK(connectionsAside(*board.designRuleReport()).violations.size() == 1);
+    CHECK(incidentalAside(*board.designRuleReport()).violations.size() == 1);
 }
 
 TEST_CASE("design rules: a request outlives its board") {
@@ -1290,7 +1298,7 @@ TEST_CASE("design rules: a request outlives its board") {
     }
     auto report = arrived.get();
     REQUIRE_OK(report);
-    CHECK(connectionsAside(*report).violations.size() == 1);
+    CHECK(incidentalAside(*report).violations.size() == 1);
 }
 
 TEST_CASE("design rules: the full fixture can be checked") {
@@ -1372,7 +1380,8 @@ TEST_CASE("design rules: grouping violations") {
     CHECK(shown(Check::Clearance, {}) == "Clearance violations");
     CHECK(shown(Check::HoleClearance, {"A", "B"}) == "Hole clearance violations in A and B");
     CHECK(shown(Check::TrackWidth, {"A", "B"}) == "Track widths out of range in A and B");
-    CHECK(shown(Check::CourtyardsOverlap, {"A", "B"}) == "courtyards overlap in A and B");
+    CHECK(shown(Check::CourtyardsOverlap, {}) == "Overlapping courtyards");
+    CHECK(shown(Check::LengthOutOfRange, {"A", "B"}) == "length out of range in A and B");
     CHECK(drc::groupTitle(drc::ViolationGroup{Check::Clearance, {}, std::vector<drc::Violation>(1)}) == "Clearance violation");
     CHECK(drc::groupTitle(drc::ViolationGroup{Check::ShortingItems, {}, std::vector<drc::Violation>(1)}) == "Short");
     CHECK(drc::groupTitle(drc::ViolationGroup{Check::ShortingItems, {}, std::vector<drc::Violation>(2)}) == "Short");
@@ -1647,7 +1656,7 @@ TEST_CASE("design rules: asking and waiting") {
     // It works from its own copy, so what it made outlasts an edit, and knows it.
     REQUIRE_OK(board.transaction("Remove", [&](kicad::Mutable<kicad::Board>& change) { REQUIRE_OK(change.removeItem(board.itemIds()[1])); }));
     CHECK(!board.isCurrent(*waited));
-    CHECK(connectionsAside(*waited).violations.size() == 1);
+    CHECK(incidentalAside(*waited).violations.size() == 1);
 }
 
 TEST_CASE("design rules: a report's totals and JSON") {
@@ -1671,7 +1680,7 @@ TEST_CASE("design rules: a report's totals and JSON") {
         "&& B.NetName == 'SIG'\"))\n");
     auto all = board.checkDesignRulesAndWait(environment, &rules);
     REQUIRE_OK(all);
-    const drc::Report report = connectionsAside(*all);
+    const drc::Report report = incidentalAside(*all);
     CHECK((drc::totals(report) == drc::Totals{2, 1, 1, 1}));
 
     const kicad::Json json = drc::encode(report, board);
@@ -1753,7 +1762,7 @@ TEST_CASE("design rules: a report's totals and JSON") {
     const kicad::Board filled = parsed(filledZone("GND") + upright(20.25, 0, 5, "VCC"));
     auto withFill = filled.checkDesignRulesAndWait(environment, &unusable);
     REQUIRE_OK(withFill);
-    const kicad::Json fillJson = drc::encode(connectionsAside(*withFill), filled);
+    const kicad::Json fillJson = drc::encode(incidentalAside(*withFill), filled);
     REQUIRE(fillJson["violations"].size() == 1);
     const kicad::Json& fillItems = fillJson["violations"][0]["items"];
     CHECK((fillItems[0].contains("fill_part") ? fillItems[0] : fillItems[1])["fill_part"] == 0);

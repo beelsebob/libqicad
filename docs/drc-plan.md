@@ -378,6 +378,67 @@ in `Board.hpp`:
 `silk_clearance` (silk to silk, silk to mask openings/pads), silk over board
 edge, footprint vs. library mismatches if the spec asks for it.
 
+As it came out, in `src/BoardCourtyardRules.cpp` and `src/BoardSilkscreenRules.cpp`, its conventions
+listed under "checking design rules" in `Board.hpp`:
+
+- Courtyards are `courtyards_overlap`, `malformed_courtyard`, `missing_courtyard`, `pth_inside_courtyard`
+  and `npth_inside_courtyard`; the silkscreen `silk_overlap`, `silk_over_copper`, `silk_mask_clearance` and
+  `silk_edge_clearance`; and footprints, text and layers an item at a time `footprint`, `footprint_type_mismatch`,
+  `footprint_scaled_with_pads`, `mirrored_text_on_front_layer`, `nonmirrored_text_on_back_layer` and
+  `item_on_disabled_layer`, which the specification came to define as this step went. Library mismatches need
+  libraries, so they are not here.
+- The specification gave the silkscreen four sentences and courtyards not many more, so `drc-courtyards-request.md`
+  asked about almost all of it, and `Design Rule Checking.md` now answers. Those answers changed much of the first
+  versions: a hole is never compared with its own footprint's courtyard, for `physical_hole_clearance` either, and
+  touching one is enough, marked at the pad; a malformed courtyard is that and never missing as well; a courtyard
+  rule of `(severity ignore)` compares nothing; only two graphic shapes of one parent, a footprint or the board, are
+  excused from the silkscreen's comparisons, on one layer or two, but not from `silk_edge_clearance`, and a barcode
+  never is; silk is compared with everything on its side's
+  copper, adhesive, paste, courtyard and fabrication layers and on Edge.Cuts and Margin (`silk_over_copper`), a
+  copper pour and tracks under the mask included, which `drc-courtyards-followup-request.md` made sure of, though
+  only under a rule (see the last point), and with its mask's openings (`silk_mask_clearance`), each at
+  `silk_clearance`; the edge's marker is the edge then the
+  silk; and the legacy courtyard Booleans in a project's `rule_severities` migrate to their checks as it is read,
+  over the checks' own keys, as the reader refused them before. `drc-courtyards-followup-request.md` and
+  `drc-courtyards-last-request.md` asked what the first answers left. Later answers made a `silk_clearance` rule
+  tested on the layer of what silk is compared with, `rules.min_silk_clearance` holding of silk against silk alone,
+  any contact a violation where nothing is required but silk against what is not silk or mask compared only under
+  a rule, and a courtyard's graphics joined within 0.02 mm, where an
+  outline's join within 0.01 mm: `boardOutline()` takes the gap. `drc-footprints-request.md` asked the last of it,
+  and nothing is open now.
+- `StandaloneChecks`, in `src/BoardStandaloneRules.cpp`, is the ninth family: the footprint, text and layer checks,
+  which look at each item alone and need no geometry. `detail::textOf()` and `detail::soleLayerOf()`, which the
+  text-size checks had, are shared for them. `footprint` reports each pad number a net tie is wrong to name, so
+  `drc::NetTieFault` keeps them apart in `ViolationOrder`, as `drc::PadProblem` does a pad's conditions, and the JSON
+  and the tool say what it is. A pad's principal layer, which no file stores, is the first of all its layers, wildcards resolved,
+  by KiCad's canonical numeric layer IDs, which interleave copper and technical layers and which
+  `drc-principal-layer-request.md` had `PCB File Format.md` list. The mirroring checks skip a layer the
+  board's layer table marks `hide`, the one hidden state a file keeps.
+- `CourtyardChecks` and `SilkscreenChecks` are the seventh and eighth families. Neither needs copper from the
+  layer loop, so each has only `total()` and `checkRest()`: the silkscreen draws what it compares with on each
+  layer it needs, and a via's opening in the mask is a circle.
+- A courtyard is made as the board's outline is: `detail::courtyardCuts()` gives `boardOutline()` a footprint's
+  graphics on the layer, so what makes an outline invalid makes a courtyard malformed, at the same places.
+  `BoardOutline::closed` keeps what the sound loops enclose whatever is wrong with the rest, which the hole checks
+  compare with (`detail::courtyardRegion()`). `footprintCourtyard()`, the first closed loop, is now only a keepout's.
+- Mask openings are made here for now, from pads' lands grown by the first margin that applies, graphics and text
+  on the mask, and vias not tented, an unstated tenting being open, as the specification now says; zones on the mask
+  make none. Step 10 should take them over.
+- `ClearanceResolver::ruleBounds()` now answers for `courtyard_clearance`, `silk_clearance` and
+  `solder_mask_expansion` (an `opt`), and knows what is on the silkscreen and mask if a rule gives
+  `silk_clearance`.
+- What courtyards and the silkscreen find is nothing to do with nets, so `drc::groupViolations()` groups it by
+  none, as it does text; the tool, which named an item's net by its place among its group's, now names it alone
+  when the group has none, as a pad's under silkscreen.
+- `missing_courtyard` defaults to ignore, but is counted, so the tool's fixtures each gain an ignored result or
+  two, and the plumbing tests set it aside with connectivity's findings, as their footprints have no courtyards.
+  The new fixture is `drc_footprints.kicad_pcb`. `TestDesignRulesPerformance.cpp` holds these checks to about
+  0.1 s for 1,600 footprints, each compared with its neighbour, its outline and its pads.
+- Silk is compared with copper and the other layers that are not silkscreen or mask only under a `silk_clearance`
+  rule matching that layer: with none, they are not compared, not held to touching, so silk crossing a track or a
+  pour reports nothing by default. The first reading of the answers compared them at 0, which flagged every such
+  crossing on real boards. A board with no such rule does not even look for them.
+
 ## 10. Solder mask and paste
 
 Mask openings from pads/shapes with `solder_mask_expansion` and project

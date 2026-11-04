@@ -184,56 +184,6 @@ namespace kicad::detail {
             return !font.face || font.face->empty() || *font.face == "KiCad Font" || *font.face == "Default Font";
         }
 
-        /// The text of the item at `reference` of `shown`, the top-level item as it is drawn;
-        /// null if it holds none to measure.
-        const kicad::Text* textOf(const board::Item& shown, const board::ItemReference& reference) {
-            const auto of = [&](const auto& value) -> const kicad::Text* {
-                using T = std::decay_t<decltype(value)>;
-                if constexpr (std::is_same_v<T, board::TextItem> || std::is_same_v<T, board::TextBoxItem>) {
-                    return &value.text;
-                } else if constexpr (std::is_same_v<T, board::FootprintText> || std::is_same_v<T, board::FootprintProperty>) {
-                    return &value.attributes.text;
-                } else if constexpr (std::is_same_v<T, board::TableItem>) {
-                    return reference.cell ? &value.cells[*reference.cell].text : nullptr;
-                } else if constexpr (std::is_same_v<T, board::DimensionItem>) {
-                    return value.text ? &value.text->text : nullptr;
-                } else {
-                    return nullptr;
-                }
-            };
-            if (!reference.child) {
-                return kicad::visit(of, shown);
-            }
-            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&shown);
-            return footprint ? kicad::visit(of, footprint->footprint.items[*reference.child]) : nullptr;
-        }
-
-        /// The one layer the item at `reference` of `board` is placed on, if it has one.
-        std::optional<std::string> soleLayerOf(const Board& board, const board::ItemReference& reference) {
-            const board::Item& top = board.items()[reference.item];
-            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&top);
-            const auto of = [&](const auto& value) -> std::optional<std::string> {
-                using T = std::decay_t<decltype(value)>;
-                if constexpr (std::is_same_v<T, board::FootprintInstanceItem>) {
-                    return value.layer();
-                } else if constexpr (std::is_same_v<T, board::FootprintText> || std::is_same_v<T, board::FootprintProperty>) {
-                    return value.attributes.layer ? value.attributes.layer : footprint ? std::optional(footprint->layer()) : std::nullopt;
-                } else if constexpr (std::is_same_v<T, board::DimensionItem> || std::is_same_v<T, board::TableItem>) {
-                    return value.layer;
-                } else if constexpr (std::is_same_v<T, board::ViaItem> || std::is_same_v<T, board::PadItem> || std::is_same_v<T, board::ZoneItem>) {
-                    return std::nullopt;
-                } else if constexpr (requires { value.layer(); }) {
-                    return value.layer();
-                } else {
-                    return std::nullopt;
-                }
-            };
-            if (!reference.child) {
-                return kicad::visit(of, top);
-            }
-            return footprint ? kicad::visit(of, footprint->footprint.items[*reference.child]) : std::nullopt;
-        }
-
         /// The kinds a rule's `disallow` may name the item at `reference` by, other than `hole`,
         /// in the order they are looked at: first what it is most narrowly.
         std::vector<ItemKind> kindsOf(const Board& board, const board::ItemReference& reference) {
@@ -570,6 +520,53 @@ namespace kicad::detail {
         };
 
     }  // namespace
+
+    const kicad::Text* textOf(const board::Item& shown, const board::ItemReference& reference) {
+        const auto of = [&](const auto& value) -> const kicad::Text* {
+            using T = std::decay_t<decltype(value)>;
+            if constexpr (std::is_same_v<T, board::TextItem> || std::is_same_v<T, board::TextBoxItem>) {
+                return &value.text;
+            } else if constexpr (std::is_same_v<T, board::FootprintText> || std::is_same_v<T, board::FootprintProperty>) {
+                return &value.attributes.text;
+            } else if constexpr (std::is_same_v<T, board::TableItem>) {
+                return reference.cell ? &value.cells[*reference.cell].text : nullptr;
+            } else if constexpr (std::is_same_v<T, board::DimensionItem>) {
+                return value.text ? &value.text->text : nullptr;
+            } else {
+                return nullptr;
+            }
+        };
+        if (!reference.child) {
+            return kicad::visit(of, shown);
+        }
+        const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&shown);
+        return footprint ? kicad::visit(of, footprint->footprint.items[*reference.child]) : nullptr;
+    }
+
+    std::optional<std::string> soleLayerOf(const Board& board, const board::ItemReference& reference) {
+        const board::Item& top = board.items()[reference.item];
+        const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&top);
+        const auto of = [&](const auto& value) -> std::optional<std::string> {
+            using T = std::decay_t<decltype(value)>;
+            if constexpr (std::is_same_v<T, board::FootprintInstanceItem>) {
+                return value.layer();
+            } else if constexpr (std::is_same_v<T, board::FootprintText> || std::is_same_v<T, board::FootprintProperty>) {
+                return value.attributes.layer ? value.attributes.layer : footprint ? std::optional(footprint->layer()) : std::nullopt;
+            } else if constexpr (std::is_same_v<T, board::DimensionItem> || std::is_same_v<T, board::TableItem>) {
+                return value.layer;
+            } else if constexpr (std::is_same_v<T, board::ViaItem> || std::is_same_v<T, board::PadItem> || std::is_same_v<T, board::ZoneItem>) {
+                return std::nullopt;
+            } else if constexpr (requires { value.layer(); }) {
+                return value.layer();
+            } else {
+                return std::nullopt;
+            }
+        };
+        if (!reference.child) {
+            return kicad::visit(of, top);
+        }
+        return footprint ? kicad::visit(of, footprint->footprint.items[*reference.child]) : std::nullopt;
+    }
 
     struct ItemChecks::Data {
         const DrcInputs& inputs;

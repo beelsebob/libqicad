@@ -707,6 +707,24 @@ siblings are `net`, `pinfunction`, `pintype`, `property`, `roundrect_rratio`,
 padstack-layer override for the standard four-spoke thermal base angle; it
 first appears in version `20211227`.
 
+There is no separately serialized pad “principal layer”. KiCad maintains one
+representative layer from the resolved `layers` set for operations that require
+a single layer. If the current representative is absent from that set, it is
+replaced by the first layer in KiCad's canonical numeric layer-ID sequence.
+The choice considers the complete resolved set, including technical layers; it
+is not filtered to copper first. These IDs, unlike the numeric values in a
+board file's `layers` table, are the canonical ordering:
+
+| Canonical ID | Layer |
+| ---: | --- |
+| 0–15 | `F.Cu`, `F.Mask`, `B.Cu`, `B.Mask`, `In1.Cu`, `F.SilkS`, `In2.Cu`, `B.SilkS`, `In3.Cu`, `F.Adhes`, `In4.Cu`, `B.Adhes`, `In5.Cu`, `F.Paste`, `In6.Cu`, `B.Paste` |
+| 16–37 | Alternating `In7.Cu` through `In17.Cu` at the even IDs, with `Dwgs.User`, `Cmts.User`, `Eco1.User`, `Eco2.User`, `Edge.Cuts`, `Margin`, `B.CrtYd`, `F.CrtYd`, `B.Fab`, `F.Fab`, and `Rescue` at the odd IDs in that order |
+| 38 onward | `In18.Cu` through `In30.Cu` remain at their even IDs; `User.1` through `User.45` occupy the odd IDs 39 through 127 in numeric order. |
+
+Thus `F.Mask` precedes `B.Cu`, and a pad naming `F.Mask` and a disabled
+`In1.Cu` has `F.Mask` as its representative layer. Readers must not infer a
+separate field from the textual order of names in `(layers ...)`.
+
 ### Nets, tracks, and vias
 
 A board net definition has integer code then a quoted net name. In current objects, a net reference is a `net` list containing the quoted net name only. For legacy tracks, vias, zones, and graphics, the valid reference is code-only: `(net CODE)`. For legacy pads, the valid reference is code followed by name: `(net CODE NAME)`. A reader must resolve a code-only reference through the board net table; it must not interpret the digits as a name. Do not write either legacy object form in a current file.

@@ -1077,6 +1077,86 @@ namespace kicad {
         //    project's `rules.min_resolved_spokes`, else 2; a rule selected gives the severity.  Fewer
         //    is a violation of the zone and the pad, at the pad (ours, never at an ignored spoke, which
         //    the specification allows), on the layer.
+        //
+        // The specification's "Outline, edge, courtyard, silk, and mask" says what the checks of
+        // courtyards and the silkscreen do.  These are the choices it leaves, marked *.
+        //
+        //  * A footprint's courtyard on `F.CrtYd` or `B.CrtYd` is its graphics there, whatever their
+        //    stroke or fill, joined as the board's outline is but with ends within 0.02 mm, its loops nested
+        //    alike, holes and all; what is drawn there outside any footprint is no one's.  What would
+        //    make an outline invalid makes it `malformed_courtyard`, one violation for each fault, of the
+        //    footprint alone, at the fault as `invalid_outline` places one, on the courtyard layer.
+        //  * `missing_courtyard`: a footprint whose courtyard graphics close nothing on either side,
+        //    unless it has `allow_missing_courtyard`, of the footprint alone at its position.  What is
+        //    malformed is reported as that alone, closing anything or not.
+        //  * `courtyards_overlap` compares two footprints' courtyards on a side, each the region all its
+        //    loops enclose, a malformed one taking no part.  With nothing required, they must share area,
+        //    a touch passing; a `courtyard_clearance` rule, with the footprints as `A` and `B` on the
+        //    courtyard layer, reports a gap less than its `min`, exactly on the nanometre grid, touching
+        //    included.  A negative one, or one of `(severity ignore)`, compares nothing.  The footprints
+        //    ascending, *at the least grid point of the overlap or the nearest point on the first;
+        //    measured only where more than nothing is required.
+        //  * `pth_inside_courtyard` and `npth_inside_courtyard`: a `thru_hole` or `np_thru_hole` pad's
+        //    primary drill touching or overlapping another footprint's courtyard, what its closed loops
+        //    enclose even if the rest is malformed; never its own footprint's, nor vias.  Once for a pad
+        //    and footprint, the front's if both: the pad, then the footprint, at the pad, on the courtyard
+        //    layer.  `physical_hole_clearance` takes the same courtyard, and never the hole's own
+        //    footprint's either.
+        //  * Silkscreen is the graphics, barcodes and text-like items on `F.SilkS` or `B.SilkS`, a table
+        //    and each cell apart, hidden fields skipped, as `physical_clearance` draws them; not pads or
+        //    zones.  Its requirement is a `silk_clearance` rule's `min`, with the two items as `A` and `B`
+        //    on the layer of what silk is compared with (the silkscreen, the mask, Edge.Cuts or another).
+        //    With no rule, against other silk the project's `rules.min_silk_clearance`, else 0; against the
+        //    mask 0, which is the least a rule asks there too; and against anything else, no comparison at
+        //    all, so silk over copper, under the mask or not, reports only by a rule.  It is compared
+        //    exactly on the nanometre grid: more than nothing reports anything nearer, touching included,
+        //    and is measured; nothing, any contact, a touch too; less, nothing.  *The two items ascending,
+        //    at the least grid point of their overlap or the nearest point on the first, on the silk
+        //    layer.  Two graphic shapes of
+        //    one parent, one footprint or both the board's, are never compared, on one layer or two, but
+        //    for `silk_edge_clearance`; a barcode is compared with anything.
+        //  * `silk_overlap` compares silk with silk, but not a cell with its own table.
+        //  * `silk_over_copper` compares silk with what is drawn on its side's copper, adhesive, paste,
+        //    courtyard and fabrication layers and on Edge.Cuts and Margin: all of it, under the mask or not,
+        //    a zone by its stored fill, a pad on paste or adhesive as its land there; under a rule, so that
+        //    silk crossing the board's edge can be that and `silk_edge_clearance` both.
+        //  * `silk_mask_clearance` compares silk with the openings in its side's mask.  An opening is a
+        //    pad's land on the mask layer grown by its own `solder_mask_margin`, else its footprint's, else
+        //    a `solder_mask_expansion` rule's `opt`, else the board's `pad_to_mask_clearance`, else the
+        //    project's `rules.solder_mask_clearance`; a graphic or text placed there as it is; and a via
+        //    reaching that side whose `tenting` there, or else the board's, is not `yes`, its land grown by
+        //    the margin of a pad with none of its own.  Zones on the mask are no openings.
+        //  * `silk_edge_clearance`: silk against the board's Edge.Cuts shapes, by their centre lines or,
+        //    filled and closed, what they fill.  Touching or crossing one reports even with nothing
+        //    required.  One violation for a silk item, *of the shape it comes nearest: that shape, then the
+        //    silk, at the edge.  Silk wholly outside the board, touching nothing, is not reported.
+        //  * A project's legacy `legacy_no_courtyard_defined` and `legacy_courtyards_overlap` Booleans
+        //    become `missing_courtyard` and `courtyards_overlap` as it is read, `true` an error and `false`
+        //    ignored, written over the check's own key if it has one too.
+        //
+        // The specification's "Standalone footprint and text checks" says what the checks of footprints,
+        // text and layers an item at a time do.  Each reports the item alone at its position, its
+        // location on the item's layer, but for `item_on_disabled_layer`'s, which is on the layer it lacks.
+        // These are the choices it leaves, marked *.
+        //
+        //  * `footprint`: a net-tie group naming a pad number the footprint has no pad of, or one number
+        //    again, each such number of each group a violation of its own (drc::NetTieFault).
+        //  * `footprint_type_mismatch`: a footprint with `smd` or `through_hole`, but not both, whose pads
+        //    say otherwise: through-hole if any is plated through-hole, else surface-mount if any is a
+        //    surface pad on copper, else nothing to disagree with.  Connector pads, holes with no plating,
+        //    and fiducial, heatsink, castellated and mechanical pads say nothing.
+        //  * `footprint_scaled_with_pads`: a footprint with a pad, its scale other than 1 either way.
+        //  * `mirrored_text_on_front_layer` and `nonmirrored_text_on_back_layer`: text, text boxes, fields,
+        //    table cells and dimensions that show, on F.Cu, F.SilkS, F.Mask or F.Fab mirrored, or on their
+        //    back counterparts not, by their justification's `mirror`; not on a layer the board has not
+        //    got, nor on one its layer table marks `hide`.
+        //  * `item_on_disabled_layer`: what is on a copper layer the board has not got: a track, routed
+        //    arc, graphic, barcode, text, text box, dimension, table or table cell, a cell on its own layer
+        //    or its table's; a surface or connector pad by its principal layer; a via by its top or bottom.
+        //    Never a through-hole pad or a zone.  A pad's principal layer is the first of all it resolves
+        //    to, a wildcard to the board's layers it matches, by KiCad's canonical numeric layer IDs, copper
+        //    and technical layers interleaved (`F.Cu`, `F.Mask`, `B.Cu`, `B.Mask`, `In1.Cu`, `F.SilkS`...);
+        //    *a name with no canonical ID comes after all that have one.
 
         /// The rule set the files specify: every check at its `rule_severities`
         /// severity (else its default), `rules` as given, the fallbacks and exclusions

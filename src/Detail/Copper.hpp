@@ -178,24 +178,43 @@ namespace kicad::detail {
         Point2d marker;
     };
 
+    /// How far apart the ends of a board outline's shapes may be and be joined.
+    inline constexpr double outlineJoinGap = 0.01;
+    /// How far apart the ends of a courtyard's shapes may be and be joined.
+    inline constexpr double courtyardJoinGap = 0.02;
+
     /// A board's outline.
     struct BoardOutline {
         /// The region it encloses: see boardRegion().  Empty if there is any fault.
         geo::BRep2d region;
+        /// The region its closed loops with nothing wrong enclose, nested alike, whatever is
+        /// wrong with the rest: what a malformed courtyard still has of one.
+        geo::BRep2d closed;
         std::vector<OutlineFault> faults;
     };
 
-    /// The outline that the shapes `cuts`, as edgeCuts() gives them, make.  A fault for
+    /// The outline that the shapes `cuts`, as edgeCuts() gives them, make, ends within
+    /// `joinGap` joined.  A fault for
     /// each run of edges that does not close, each loop that crosses itself or encloses
     /// no area, and each two loops that cross or are the same loop, and one if there is
     /// nothing to make an outline of.  Loops that only touch are no fault.
-    [[nodiscard]] BoardOutline boardOutline(const std::vector<EdgeCut>& cuts);
+    [[nodiscard]] BoardOutline boardOutline(const std::vector<EdgeCut>& cuts, double joinGap = outlineJoinGap);
 
-    /// The area `footprint`'s courtyard on `layer` encloses, in board coordinates: the first
-    /// closed loop its graphics there make, joined as an outline's are, that encloses one
-    /// region.  Empty if there is none.  With several, first by the earliest graphic in each,
-    /// as KiCad's own order among them cannot be told from a file.
+    /// The first valid outline of `footprint`'s courtyard on `layer`, as a keepout takes it, in
+    /// board coordinates: the first closed loop its graphics there make, joined as an outline's
+    /// are, that encloses one region.  Empty if there is none.  With several, first by the
+    /// earliest graphic in each, as KiCad's own order among them cannot be told from a file.
     [[nodiscard]] geo::BRep2d footprintCourtyard(const board::FootprintInstanceItem& footprint, const std::string& layer);
+
+    /// The region `footprint`'s courtyard on `layer` encloses, in board coordinates: all the
+    /// closed loops of its graphics there with nothing wrong, joined and nested as an outline's
+    /// are (BoardOutline::closed), holes and all.  Empty if there are none.
+    [[nodiscard]] geo::BRep2d courtyardRegion(const board::FootprintInstanceItem& footprint, const std::string& layer);
+
+    /// `footprint`'s graphics on the courtyard layer `layer`, as boardOutline() takes an
+    /// outline's: their centre lines or outlines, whatever their stroke or fill, each naming
+    /// the footprint as the top-level item `item` and itself as its child.
+    [[nodiscard]] std::vector<EdgeCut> courtyardCuts(const board::FootprintInstanceItem& footprint, std::size_t item, const std::string& layer);
 
     /// The region the board's outline encloses, in board coordinates: its
     /// Edge.Cuts shapes (see edgeCuts()), closed shapes as they are and the

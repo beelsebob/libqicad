@@ -213,10 +213,11 @@ namespace kicad {
         // `physical_hole_clearance`, `physical_clearance`, `edge_clearance`, `hole_to_hole`,
         // `hole_size`, `hole_aspect_ratio`, `annular_width`, `via_diameter`,
         // `microvia_stack_depth`, `track_width`, `track_segment_length`, `track_angle`,
-        // `text_height`, `text_thickness`, `connection_width` and `min_resolved_spokes` (a count,
+        // `text_height`, `text_thickness`, `connection_width`, `courtyard_clearance`,
+        // `silk_clearance`, `solder_mask_expansion` (its `opt`) and `min_resolved_spokes` (a count,
         // its `min`).  Besides the copper items, a drilled pad with no copper is known here, as
-        // are a table's cells, and if a rule gives
-        // `physical_clearance` or `physical_hole_clearance`, whatever is on a non-copper
+        // are a table's cells, and if a rule gives `physical_clearance`,
+        // `physical_hole_clearance` or `silk_clearance`, whatever is on a non-copper
         // physical layer (see detail::physicalLayer()); and if a rule gives `text_height`,
         // `text_thickness`, `disallow` or `assertion`, every item on any layer, rule areas and
         // hidden footprint text too.  A footprint may be either of a pair, by its courtyard, or an

@@ -54,6 +54,7 @@ add_executable(kicad_rw_tests
     TestClearances.cpp
     TestDesignRuleConnectivity.cpp
     TestDesignRuleEdges.cpp
+    TestDesignRuleFootprints.cpp
     TestDesignRuleHoles.cpp
     TestDesignRuleItems.cpp
     TestDesignRules.cpp

@@ -12,9 +12,15 @@
 // `copper_edge_clearance`, `copper_outside_board`, `invalid_outline`, `text_on_edge_cuts`
 // and `physical_clearance`; and items one at a time, which are `track_width`,
 // `track_segment_length`, `track_angle`, `text_height`, `text_thickness`,
-// `items_not_allowed`, `assertion_failure`, `via_dangling` and `connection_width`; and how
+// `items_not_allowed`, `assertion_failure`, `via_dangling` and `connection_width`; how
 // copper connects, which are `unconnected_items`, `track_dangling`, `isolated_copper` and
-// `starved_thermal`.  The others are listed in Report::skipped.
+// `starved_thermal`; footprints' courtyards, which are `courtyards_overlap`,
+// `malformed_courtyard`, `missing_courtyard`, `pth_inside_courtyard` and
+// `npth_inside_courtyard`; the silkscreen, which is `silk_overlap`, `silk_over_copper`,
+// `silk_mask_clearance` and `silk_edge_clearance`; and footprints, text and layers an item at a
+// time, which are `footprint`, `footprint_type_mismatch`, `footprint_scaled_with_pads`,
+// `mirrored_text_on_front_layer`, `nonmirrored_text_on_back_layer` and `item_on_disabled_layer`.
+// The others are listed in Report::skipped.
 #pragma once
 
 #include <compare>
@@ -517,7 +523,21 @@ namespace kicad {
             friend bool operator==(const PadProblem&, const PadProblem&) = default;
         };
 
-        using Detail = std::variant<NoDetail, DisallowedKind, FailedAssertion, UnresolvedVariable, NetMismatch, PadProblem>;
+        /// footprint: a pad number one of a footprint's net-tie groups names, of no pad it has, or
+        /// for the second time.
+        struct NetTieFault {
+            std::size_t group = 0;  ///< Its position among `net_tie_pad_groups`.
+            std::string number;
+            bool repeated = false;  ///< Named again, rather than of no pad.
+
+            friend auto operator<=>(const NetTieFault&, const NetTieFault&) = default;
+        };
+
+        /// What is wrong with a net tie, as a person reads it: `group 1 names pad 3, which the
+        /// footprint has none of`, or `group 1 names pad 2 twice`, the groups counted from 1.
+        [[nodiscard]] std::string describe(const NetTieFault& fault);
+
+        using Detail = std::variant<NoDetail, DisallowedKind, FailedAssertion, UnresolvedVariable, NetMismatch, PadProblem, NetTieFault>;
 
         struct Violation {
             Check check{};
@@ -546,7 +566,7 @@ namespace kicad {
         [[nodiscard]] std::optional<Exclusion> exclusion(const Violation& violation, std::optional<std::string> comment = {});
 
         /// Orders violations by identity: check, marker, items, then locations' points and
-        /// layers, then for a pad's, what is wrong with it.  Regions and measurements do not
+        /// layers, then for a pad's or a net tie's, what is wrong with it.  Regions and measurements do not
         /// take part, so two reports of one root cause are one entry.
         struct ViolationOrder {
             [[nodiscard]] bool operator()(const Violation& a, const Violation& b) const noexcept;
@@ -594,7 +614,8 @@ namespace kicad {
             Check check{};
             /// The nets of the violations' items, by name as the board holds them, each
             /// once, in order; "" among them for an item with none, other than the board's
-            /// edge beside an item with one.  None for what is wrong with the edge itself.
+            /// edge beside an item with one.  None for what is wrong with the edge itself,
+            /// text, footprints, courtyards, the silkscreen or layers.
             std::vector<std::string> nets;
             /// In the report's order.
             std::vector<Violation> violations;
@@ -713,7 +734,8 @@ namespace kicad {
         ///                                      "source": {"kind": KIND, "name": NAME?}}?,
         ///                      "marker": the marker of a `drc_exclusions` entry?,
         ///                      "exclusion": the `drc_exclusions` entry that excluded it?,
-        ///                      "nets": [NET, NET]?, "disallowed": KIND?, "assertion": TEXT?, "variable": NAME?, "condition": CONDITION?}],
+        ///                      "nets": [NET, NET]?, "disallowed": KIND?, "assertion": TEXT?, "variable": NAME?, "condition": CONDITION?,
+        ///                      "net_tie": {"group": N, "pad": NUMBER, "repeated": BOOL}?}],
         ///      "groups": [{"check": IDENTIFIER, "nets": [NET], "description": TEXT, "violations": [INDEX]}],
         ///      "skipped": [{"check": IDENTIFIER, "reason": REASON}],
         ///      "warnings": [TEXT]}

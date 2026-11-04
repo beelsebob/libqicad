@@ -90,12 +90,13 @@ namespace {
     }
 
     /// Whether `report` says only what is true of any grid board: that its vias, tracks and pads
-    /// connect to nothing, nor do its planes reach anything of their net.
+    /// connect to nothing, nor do its planes reach anything of their net, and its footprints have
+    /// no courtyards.
     bool onlyUnconnected(const kicad::drc::Report& report) {
         return std::ranges::all_of(report.violations, [](const kicad::drc::Violation& violation) {
             using kicad::drc::Check;
             return violation.check == Check::ViaDangling || violation.check == Check::TrackDangling || violation.check == Check::UnconnectedItems ||
-                   (violation.check == Check::IsolatedCopper && violation.items[0].net == "GND");
+                   (violation.check == Check::IsolatedCopper && violation.items[0].net == "GND") || violation.check == Check::MissingCourtyard;
         });
     }
 
@@ -278,10 +279,70 @@ TEST_CASE("performance: single items under every rule grow in step with the boar
         CHECK(counted(kicad::drc::Check::IsolatedCopper) == 0);
         CHECK(std::ranges::all_of(report->violations, [](const kicad::drc::Violation& violation) {
             using kicad::drc::Check;
-            return violation.check == Check::ItemsNotAllowed || violation.check == Check::ViaDangling ||
+            return violation.check == Check::ItemsNotAllowed || violation.check == Check::ViaDangling || violation.check == Check::MissingCourtyard ||
                    ((violation.check == Check::TrackDangling || violation.check == Check::UnconnectedItems) && violation.items[0].net.starts_with('N'));
         }));
         std::cout << "    " << std::setw(6) << count << " cells, " << board.items().size() << " items: " << std::fixed << std::setprecision(3) << elapsed << " s\n";
+        smaller = largest;
+        largest = elapsed;
+    }
+    CHECK(largest < 20.0 * slowdown);
+    CHECK(largest < smaller * 10.0 + 0.05 * slowdown);
+}
+
+TEST_CASE("performance: courtyards and silkscreen grow in step with the board") {
+    const auto parsedProject = kicad::Project::parse(R"({"board": {"design_settings": {"rules": {"min_silk_clearance": 0.15}}}})");
+    REQUIRE_OK(parsedProject);
+    const auto rules = kicad::CustomRules::parse("(version 1)\n(rule \"apart\" (constraint courtyard_clearance (min 2mm)))\n");
+    REQUIRE_OK(rules);
+    kicad::Environment environment;
+    environment.project = &*parsedProject;
+    double smaller = 0;
+    double largest = 0;
+    for (const int count : {400, 1600}) {
+        // A footprint in each cell 10 mm square: a courtyard 2 mm from its neighbours either side,
+        // which the rule asks for exactly, and on the silkscreen an outline round its reference and
+        // its two pads, open in the mask.  All are near enough to compare, and none breaks a rule.
+        const int rows = (count + 99) / 100;
+        std::string body = rectangleAround(rows);
+        for (int i = 0; i < count; ++i) {
+            const int x = (i % 100) * 10 + 5;
+            const int y = (i / 100) * 10 + 5;
+            body += "(footprint \"L:F\" (layer \"F.Cu\") (at " + std::to_string(x) + " " + std::to_string(y) + ")\n"
+                    "  (property \"Reference\" \"U" + std::to_string(i) + "\" (at 0 -0.8) (layer \"F.SilkS\") (effects (font (size 1 1) (thickness 0.15))))\n"
+                    "  (fp_rect (start -3 -2) (end 3 2) (stroke (width 0.12) (type solid)) (fill no) (layer \"F.SilkS\"))\n"
+                    "  (fp_rect (start -4 -2.5) (end 4 2.5) (stroke (width 0.05) (type solid)) (fill no) (layer \"F.CrtYd\"))\n"
+                    "  (pad \"1\" smd rect (at -2 0.9) (size 0.8 0.8) (layers \"F.Cu\" \"F.Mask\"))\n"
+                    "  (pad \"2\" smd rect (at 2 0.9) (size 0.8 0.8) (layers \"F.Cu\" \"F.Mask\")))\n";
+        }
+        auto parsed = kicad::Board::parse("(kicad_pcb (version 20260206)\n"
+                                          "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (5 \"F.SilkS\" user) (25 \"Edge.Cuts\" user) (31 \"F.CrtYd\" user))\n"
+                                          "  (net 0 \"\")\n" + body + ")");
+        REQUIRE_OK(parsed);
+        const kicad::Board& board = *parsed;
+        kicad::drc::RuleSet set = board.designRules(environment, &*rules);
+        set.checks.clear();
+        for (const auto check : kicad::drc::allChecks()) {
+            if (kicad::drc::constraintTypes(check).size() == 1 && kicad::drc::constraintTypes(check)[0] == kicad::customRules::ConstraintType::SilkscreenClearance) {
+                set.checks.emplace(check, kicad::Severity::Error);
+            }
+        }
+        for (const auto check : {kicad::drc::Check::CourtyardsOverlap, kicad::drc::Check::MalformedCourtyard, kicad::drc::Check::MissingCourtyard,
+                                 kicad::drc::Check::PthInsideCourtyard, kicad::drc::Check::NpthInsideCourtyard}) {
+            set.checks.emplace(check, kicad::Severity::Error);
+        }
+        REQUIRE(set.checks.size() == 9);
+
+        std::size_t compared = 0;
+        const auto start = std::chrono::steady_clock::now();
+        auto report = board.checkDesignRulesAndWait(std::move(set), environment, [&](const kicad::drc::Progress& progress) { compared = progress.total; });
+        const double elapsed = secondsSince(start);
+        REQUIRE_OK(report);
+        CHECK(report->violations.empty());
+        // Each footprint, its outline against its reference and pads, and its courtyard against
+        // its neighbour's along the row, at least, so that it is not timing finding nothing.
+        CHECK(compared >= static_cast<std::size_t>(count) * 4);
+        std::cout << "    " << std::setw(6) << count << " footprints, " << compared << " to check: " << std::fixed << std::setprecision(3) << elapsed << " s\n";
         smaller = largest;
         largest = elapsed;
     }

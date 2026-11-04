@@ -989,8 +989,11 @@ namespace {
             for (std::size_t i = 0; i < items.size(); ++i) {
                 out += i == 0 ? "" : i + 1 == items.size() ? " and " : ", ";
                 if (!items[i]->net.empty()) {
+                    // A group of what is nothing to do with nets names none, so its items' own.
                     const auto net = std::ranges::find(group.nets, items[i]->net);
-                    out += paint.net(items[i]->net, leaves[static_cast<std::size_t>(net - group.nets.begin())]) + " ";
+                    const std::string leaf = net != group.nets.end() ? leaves[static_cast<std::size_t>(net - group.nets.begin())]
+                                                                     : drc::netLeaves(std::span<const std::string>(&items[i]->net, 1)).front();
+                    out += paint.net(items[i]->net, leaf) + " ";
                 }
                 out += drc::itemName(*items[i], board);
             }
@@ -1024,6 +1027,9 @@ namespace {
             }
             if (const auto* assertion = std::get_if<drc::FailedAssertion>(&violation.detail)) {
                 std::cout << std::string(place.size(), ' ') << '(' << assertion->expression << ")\n";
+            }
+            if (const auto* fault = std::get_if<drc::NetTieFault>(&violation.detail)) {
+                std::cout << std::string(place.size(), ' ') << "(net tie " << drc::describe(*fault) << ")\n";
             }
             if (const auto* disallowed = std::get_if<drc::DisallowedKind>(&violation.detail)) {
                 std::cout << std::string(place.size(), ' ') << '(' << kicad::customRules::to_string(disallowed->kind) << " not allowed)\n";

@@ -102,13 +102,13 @@ namespace kicad {
             {Check::MissingCourtyard, "missing_courtyard", Severity::Ignore, MarkerType::MissingCourtyard, stable, {}},
             {Check::ItemOnDisabledLayer, "item_on_disabled_layer", Severity::Error, MarkerType::DisabledLayerItem, stable, {}},
             {Check::InvalidOutline, "invalid_outline", Severity::Error, MarkerType::InvalidOutline, unstable, {}},
-            {Check::SilkscreenOverlap, "silk_overlap", Severity::Warning, MarkerType::SilkscreenClearance, stable,
+            {Check::SilkscreenOverlap, "silk_overlap", Severity::Warning, MarkerType::SilkscreenClearance, stableItems,
              constraints<ConstraintType::SilkscreenClearance>},
-            {Check::SilkscreenOverCopper, "silk_over_copper", Severity::Warning, MarkerType::SilkscreenClearance, stable,
+            {Check::SilkscreenOverCopper, "silk_over_copper", Severity::Warning, MarkerType::SilkscreenClearance, unstable,
              constraints<ConstraintType::SilkscreenClearance>},
-            {Check::SilkscreenMaskClearance, "silk_mask_clearance", Severity::Warning, MarkerType::SilkscreenMaskClearance, stable,
+            {Check::SilkscreenMaskClearance, "silk_mask_clearance", Severity::Warning, MarkerType::SilkscreenMaskClearance, unstable,
              constraints<ConstraintType::SilkscreenClearance>},
-            {Check::SilkscreenEdgeClearance, "silk_edge_clearance", Severity::Warning, MarkerType::SilkscreenEdgeClearance, stable,
+            {Check::SilkscreenEdgeClearance, "silk_edge_clearance", Severity::Warning, MarkerType::SilkscreenEdgeClearance, unstable,
              constraints<ConstraintType::SilkscreenClearance>},
             {Check::TextHeight, "text_height", Severity::Warning, MarkerType::TextHeight, stable, constraints<ConstraintType::TextHeight>},
             {Check::TextThickness, "text_thickness", Severity::Warning, MarkerType::TextThickness, stable, constraints<ConstraintType::TextThickness>},
@@ -563,6 +563,36 @@ namespace kicad {
                     return "Isolated copper";
                 case Check::StarvedThermal:
                     return one ? "Starved thermal relief" : "Starved thermal reliefs";
+                case Check::CourtyardsOverlap:
+                    return "Overlapping courtyards";
+                case Check::MalformedCourtyard:
+                    return one ? "Malformed courtyard" : "Malformed courtyards";
+                case Check::MissingCourtyard:
+                    return one ? "Missing courtyard" : "Missing courtyards";
+                case Check::PthInsideCourtyard:
+                    return one ? "Plated hole in a courtyard" : "Plated holes in courtyards";
+                case Check::NpthInsideCourtyard:
+                    return one ? "Non-plated hole in a courtyard" : "Non-plated holes in courtyards";
+                case Check::SilkscreenOverlap:
+                    return one ? "Silkscreen overlap" : "Silkscreen overlaps";
+                case Check::SilkscreenOverCopper:
+                    return one ? "Silkscreen clearance violation" : "Silkscreen clearance violations";
+                case Check::SilkscreenMaskClearance:
+                    return one ? "Silkscreen too near a mask opening" : "Silkscreen too near mask openings";
+                case Check::SilkscreenEdgeClearance:
+                    return "Silkscreen too near the board edge";
+                case Check::Footprint:
+                    return one ? "Malformed net tie" : "Malformed net ties";
+                case Check::FootprintTypeMismatch:
+                    return one ? "Footprint type not as its pads" : "Footprint types not as their pads";
+                case Check::FootprintScaledWithPads:
+                    return one ? "Scaled footprint with pads" : "Scaled footprints with pads";
+                case Check::MirroredTextOnFrontLayer:
+                    return "Mirrored text on a front layer";
+                case Check::NonmirroredTextOnBackLayer:
+                    return "Text not mirrored on a back layer";
+                case Check::ItemOnDisabledLayer:
+                    return one ? "Item on a disabled layer" : "Items on disabled layers";
                 default:
                     return std::nullopt;
             }
@@ -695,6 +725,8 @@ namespace kicad {
                 out["variable"] = variable->name;
             } else if (const auto* problem = std::get_if<drc::PadProblem>(&violation.detail)) {
                 out["condition"] = std::string(drc::to_string(problem->condition));
+            } else if (const auto* fault = std::get_if<drc::NetTieFault>(&violation.detail)) {
+                out["net_tie"] = Json{{"group", fault->group}, {"pad", fault->number}, {"repeated", fault->repeated}};
             }
             return out;
         }
@@ -755,14 +787,43 @@ namespace kicad {
 
         /// The positions in `report`'s violations of those of each check and nets, by
         /// check and then nets, in the report's order.
+        /// Whether what `check` finds is nothing to do with any net, whatever the nets of its items:
+        /// the outline, text, footprints, courtyards, the silkscreen and layers.
+        bool netless(Check check) {
+            switch (check) {
+                case Check::InvalidOutline:
+                case Check::TextOnEdgeCuts:
+                case Check::TextHeight:
+                case Check::TextThickness:
+                case Check::CourtyardsOverlap:
+                case Check::MalformedCourtyard:
+                case Check::MissingCourtyard:
+                case Check::PthInsideCourtyard:
+                case Check::NpthInsideCourtyard:
+                case Check::SilkscreenOverlap:
+                case Check::SilkscreenOverCopper:
+                case Check::SilkscreenMaskClearance:
+                case Check::SilkscreenEdgeClearance:
+                case Check::Footprint:
+                case Check::FootprintTypeMismatch:
+                case Check::FootprintScaledWithPads:
+                case Check::MirroredTextOnFrontLayer:
+                case Check::NonmirroredTextOnBackLayer:
+                case Check::ItemOnDisabledLayer:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         std::map<std::pair<Check, std::vector<std::string>>, std::vector<std::size_t>> groupsByPosition(const drc::Report& report) {
             std::map<std::pair<Check, std::vector<std::string>>, std::vector<std::size_t>> out;
             std::size_t position = 0;
             for (const drc::Violation& violation : report.violations) {
                 std::vector<std::string> nets;
-                // What is wrong with the edge itself, or text, is nothing to do with any net.
-                if (violation.check != Check::InvalidOutline && violation.check != Check::TextOnEdgeCuts && violation.check != Check::TextHeight &&
-                    violation.check != Check::TextThickness) {
+                // What is wrong with the edge itself, text, footprints, courtyards, the silkscreen or
+                // layers is nothing to do with any net.
+                if (!netless(violation.check)) {
                     nets.reserve(violation.items.size());
                     for (const auto& item : violation.items) {
                         nets.push_back(item.net);
@@ -996,6 +1057,14 @@ namespace kicad {
             if (const auto order = condition(a) <=> condition(b); order != 0) {
                 return order < 0;
             }
+            // Each pad number a net tie is wrong to name is wrong of its own.
+            const auto fault = [](const Violation& violation) -> std::optional<NetTieFault> {
+                const auto* named = std::get_if<NetTieFault>(&violation.detail);
+                return named ? std::optional(*named) : std::nullopt;
+            };
+            if (const auto order = fault(a) <=> fault(b); order != 0) {
+                return order < 0;
+            }
             // Two assertions an item fails are each a failure of their own.
             const auto expression = [](const Violation& violation) -> std::optional<std::string_view> {
                 const auto* assertion = std::get_if<FailedAssertion>(&violation.detail);
@@ -1037,6 +1106,11 @@ namespace kicad {
             std::string out(to_string(group.check));
             std::ranges::replace(out, '_', ' ');
             return out;
+        }
+
+        std::string describe(const NetTieFault& fault) {
+            const std::string named = "group " + std::to_string(fault.group + 1) + " names pad " + fault.number;
+            return fault.repeated ? named + " twice" : named + ", which the footprint has none of";
         }
 
         std::string describe(const ViolationGroup& group) {
@@ -1324,6 +1398,9 @@ namespace kicad {
             }
             if (const auto* assertion = std::get_if<FailedAssertion>(&violation.detail)) {
                 out += ": " + assertion->expression;
+            }
+            if (const auto* fault = std::get_if<NetTieFault>(&violation.detail)) {
+                out += ": net tie " + describe(*fault);
             }
             if (const auto* disallowed = std::get_if<DisallowedKind>(&violation.detail)) {
                 out += ": " + std::string(customRules::to_string(disallowed->kind)) + " not allowed";

@@ -46,6 +46,36 @@ namespace kicad {
         const auto stringList = arrayOf(StringParser{});
         const auto severityMap = mapOf(SeverityParser{});
 
+        /// A board's `rule_severities`: as an ERC's, but for the legacy Booleans that migrate to the
+        /// courtyard checks, `true` to error and `false` to ignore, and are then gone, written over
+        /// the check's own key if it has one too.
+        struct BoardSeverityParser {
+            std::optional<std::map<std::string, Severity>> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
+                static const std::map<std::string, std::string> legacy{{"legacy_no_courtyard_defined", "missing_courtyard"},
+                                                                       {"legacy_courtyards_overlap", "courtyards_overlap"}};
+                if (!value.is_object()) {
+                    return severityMap(ctx, value, path);
+                }
+                Json current = Json::object();
+                std::map<std::string, Severity> migrated;
+                for (const auto& [key, item] : value.items()) {
+                    const auto into = legacy.find(key);
+                    if (into != legacy.end() && item.is_boolean()) {
+                        migrated.emplace(into->second, item.get<bool>() ? Severity::Error : Severity::Ignore);
+                    } else {
+                        current[key] = item;
+                    }
+                }
+                auto out = severityMap(ctx, current, path);
+                if (out) {
+                    for (const auto& [key, severity] : migrated) {
+                        out->insert_or_assign(key, severity);
+                    }
+                }
+                return out;
+            }
+        };
+
         // --- root helpers ------------------------------------------------------------
 
         struct LegacyEntryParser {
@@ -608,7 +638,7 @@ namespace kicad {
                     }
                 }
             }
-            r.optional("rule_severities", v.ruleSeverities, severityMap);
+            r.optional("rule_severities", v.ruleSeverities, BoardSeverityParser{});
             r.optional("rules", v.rules, designRules);
             r.optional("defaults", v.defaults, boardDefaults);
             r.optional("teardrop_options", v.teardropOptions, arrayOf(teardropOptions));

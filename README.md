@@ -163,8 +163,14 @@ So far copper clearance and shorts are checked (`clearance`, `shorting_items` an
 `copper_outside_board`, `invalid_outline` and `text_on_edge_cuts`), `physical_clearance`,
 items one at a time (`track_width`, `track_segment_length`, `track_angle`,
 `text_height`, `text_thickness`, `items_not_allowed`, `assertion_failure`, `via_dangling`
-and `connection_width`), and how copper connects (`unconnected_items`, `track_dangling`,
-`isolated_copper` and `starved_thermal`). Every other check is listed in `Report::skipped`,
+and `connection_width`), how copper connects (`unconnected_items`, `track_dangling`,
+`isolated_copper` and `starved_thermal`), footprints' courtyards (`courtyards_overlap`,
+`malformed_courtyard`, `missing_courtyard`, `pth_inside_courtyard` and
+`npth_inside_courtyard`), the silkscreen (`silk_overlap`, `silk_over_copper`,
+`silk_mask_clearance` and `silk_edge_clearance`), and footprints, text and layers an item at a
+time (`footprint`, `footprint_type_mismatch`, `footprint_scaled_with_pads`,
+`mirrored_text_on_front_layer`, `nonmirrored_text_on_back_layer` and
+`item_on_disabled_layer`). Every other check is listed in `Report::skipped`,
 so a report with no violations does not yet mean a board passes everything KiCad checks.
 
 ### Command-line tools
