@@ -234,6 +234,17 @@ The exact canonical values of the common type properties are:
 | `Pad_Shape` | `Circle`, `Rectangle`, `Oval`, `Trapezoid`, `Rounded rectangle`, `Chamfered rectangle`, `Custom` |
 | `Via_Type` | `Through`, `Blind`, `Buried`, `Micro` |
 
+`Type` is the effective type in the particular rule evaluation, rather than
+always the item's stored record kind.  In every DRC custom-rule condition, a
+zone carrying `(attr (teardrop ...))` has effective `Type` `Track`, for both
+`padvia` and `track_end` teardrops.  It therefore matches `A.Type == 'Track'`
+and does not match `A.Type == 'Zone'`.  This override is limited to choosing
+and evaluating rules: the object remains a zone in the board model and retains
+the zone file layout.  In particular, it does not make the area a routed track
+for checks whose traversal is specifically over tracks.  See [Design Rule
+Checking](Design%20Rule%20Checking.md#constraint-resolution) for the resulting
+clearance, filling, and `disallow` behaviour.
+
 String equality is exact under KiCad's case-insensitive string comparison.
 Only arguments to a documented pattern-taking function use wildcard matching;
 `*` and `?` are not special in an ordinary string comparison.  Missing,

@@ -578,7 +578,10 @@ namespace kicad {
         Value CopperSubject::property(std::string_view name, std::string_view layer) const {
             const CopperEntry& e = _data->entries[_entry];
             if (name == "type") {
-                return Value::of(std::string(typeName(e.kind)));
+                // A teardrop area, of either kind, is a track to every condition, filling and
+                // checking alike; for all else it stays a zone.
+                const bool teardrop = e.zone && e.zone->attributes && e.zone->attributes->teardrop;
+                return Value::of(std::string(teardrop ? "Track" : typeName(e.kind)));
             }
             if (name == "layer") {
                 return Value::of(e.layer ? *e.layer : std::string(layer));

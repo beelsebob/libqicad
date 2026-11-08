@@ -349,6 +349,28 @@ An explicit selected custom constraint replaces the relevant net-class or
 project default unless explicitly stated otherwise. A project minimum is not
 an additional floor under an explicit custom rule.
 
+### Teardrop type in rule conditions
+
+For every custom-rule condition evaluated by DRC, either operand which is a
+teardrop area has effective `Type` **`Track`**.  This applies equally to
+`padvia` and `track_end` teardrops, and applies when the matcher tries either
+operand ordering.  Thus a condition testing `A.Type == 'Track'` selects a
+teardrop and one testing `A.Type == 'Zone'` does not.  It is not limited to a
+`disallow` rule.
+
+The override is local to condition evaluation.  The stored object is still a
+zone: it is not fed to the `track_width`, track-segment, differential-pair, or
+route-length traversals merely because a rule condition sees it as a track.
+Conversely, the copper-clearance provider has a dedicated teardrop path, so
+two different-net teardrop areas are compared as copper even though that path
+is zone-based rather than a track traversal.
+
+Zone filling asks the same rule matcher for its physical and electrical
+clearance constraints.  Consequently a clearance condition sees a teardrop as
+`Track` both when DRC checks its final fill and when the filler chooses the
+clearance used to cut its fill back.  A condition written for `Zone` does not
+select that teardrop in either place.
+
 Clearance has a special legacy resolution path, which takes precedence over
 the abbreviated table below. First, a declared net tie within one footprint
 requires zero clearance. Next, a tested pad's own legacy `clearance`, or the
@@ -2149,7 +2171,9 @@ An explicit `disallow` rule is evaluated once for an item's ordinary kind and,
 for a drilled pad or via, once again as `hole`. Its kinds map to tracks/routed
 arcs, the four via kinds, pads, holes, graphic shapes and barcodes, text-like
 items, non-rule-area zones, and footprints. A teardrop area is treated as a
-track. For any one applicable kind, the last matching constraint decides; a
+track for this dispatch as well. This repeats the condition-time `Type`
+mapping above; it does not turn the stored zone into a routed-track item. For
+any one applicable kind, the last matching constraint decides; a
 later constraint that names a different kind does not lift an earlier
 prohibition. The resulting marker names the item alone at its stored position.
 

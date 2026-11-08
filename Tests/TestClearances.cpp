@@ -1,4 +1,5 @@
 // Evaluating rule conditions, and the clearances between copper items.
+#include <algorithm>
 #include <map>
 #include <optional>
 #include <span>
@@ -257,6 +258,42 @@ TEST_CASE("clearances: custom rules") {
     // The rule calling a function that cannot be evaluated is reported.
     REQUIRE(resolver.warnings().size() == 1);
     CHECK(resolver.warnings()[0].message.find("\"area\"") != std::string::npos);
+}
+
+TEST_CASE("clearances: a teardrop is a track to conditions, of either kind, and a zone for all else") {
+    const kicad::Project p = project();
+    kicad::Environment environment;
+    environment.project = &p;
+    const kicad::CustomRules r = rules(
+        "(rule \"tracks\" (constraint clearance (min 1mm)) (condition \"A.Type == 'Track' && B.NetClass == 'Power'\"))\n"
+        "(rule \"zones\" (constraint clearance (min 2mm)) (condition \"A.Type == 'Zone' && B.NetClass == 'Power'\"))\n");
+    using kicad::board::ClearanceSource;
+    using kicad::board::ItemReference;
+    for (const std::string kind : {"padvia", "track_end"}) {
+        const std::string teardrop = "(zone (net \"GND\") (layers \"F.Cu\" \"In1.Cu\") (uuid \"00000000-0000-0000-0000-000000000001\") (connect_pads (clearance 0.25))"
+                                     " (attr (teardrop (type " +
+                                     kind + "))) (polygon (pts (xy 0 0) (xy 20 0) (xy 20 20) (xy 0 20))))\n";
+        const kicad::Board b = board(teardrop + items);
+        // Against the VCC track, of class Power: the rule for tracks, though the one for zones
+        // comes later.
+        const kicad::ClearanceResolver resolver(b, environment, &r);
+        const auto against = resolver.clearance({0, std::nullopt}, {1, std::nullopt}, "F.Cu");
+        REQUIRE(against);
+        CHECK(against->value == 1.0);
+        CHECK(against->rule == "tracks");
+        // Filling asks the same of the rules.
+        const auto knockouts = resolver.zoneClearances({0, std::nullopt});
+        const auto aroundTrack = std::ranges::find_if(knockouts, [](const kicad::board::ZoneClearance& c) { return c.item == ItemReference{1, std::nullopt}; });
+        REQUIRE(aroundTrack != knockouts.end());
+        CHECK(aroundTrack->clearance.rule == "tracks");
+        // Without rules it is a zone still: its own clearance raises its net class's.
+        const kicad::ClearanceResolver plain(b, environment);
+        CHECK(plain.clearance({0, std::nullopt}, {2, std::nullopt}, "F.Cu")->value == 0.25);
+        CHECK(plain.clearance({0, std::nullopt}, {2, std::nullopt}, "F.Cu")->source == ClearanceSource::Zone);
+    }
+    // Any other zone is a zone to conditions.
+    const kicad::ClearanceResolver ordinary(board(zone + items), environment, &r);
+    CHECK(ordinary.clearance({0, std::nullopt}, {1, std::nullopt}, "F.Cu")->rule == "zones");
 }
 
 TEST_CASE("clearances: groups, sheets and component classes in conditions") {

@@ -1213,6 +1213,15 @@ minimum-width filter. It differs from an ordinary pour in these respects:
 - A rule-area copper-pour keepout does not carve it. Other applicable
   different-net copper clearances still do.
 
+For a custom design-rule condition used to select one of those clearances,
+KiCad presents either kind of teardrop as `Type == 'Track'`, not `Zone`.
+This is a rule-matching override only: the serialized object remains a zone,
+and its generated copper is still handled by the zone and teardrop fill paths.
+The same rule-condition interpretation is used while filling and while DRC
+checks the finished copper. See [Design Rules File
+Format](Design%20Rules%20File%20Format.md#item-properties) and [Design Rule
+Checking](Design%20Rule%20Checking.md#teardrop-type-in-rule-conditions).
+
 It affects no pad outside the area it overlaps; those pads follow their
 ordinary zone-connection rules. A clean-room implementation must therefore
 run the shared fill stages after generation, with these teardrop-specific
