@@ -370,12 +370,15 @@ namespace kicad::detail {
 
         /// Reports each thing wrong with the outline.  Its marker's items are ascending, as
         /// the specification's fallback says for a check whose native order is not to be had.
+        /// A run that does not close names the shapes at its two loose ends, one shape twice
+        /// where it is at both.
         void reportFaults(std::vector<drc::Violation>& found) const {
             const Reporting reporting = reportingOf(inputs, Check::InvalidOutline, std::nullopt);
             for (const OutlineFault& fault : faults) {
+                const std::vector<std::size_t>& named = fault.ends.empty() ? fault.cuts : fault.ends;
                 std::vector<const Obstacle*> shapes;
-                shapes.reserve(fault.cuts.size());
-                for (const std::size_t cut : fault.cuts) {
+                shapes.reserve(named.size());
+                for (const std::size_t cut : named) {
                     shapes.push_back(&obstacles[cut]);
                 }
                 std::ranges::sort(shapes, {}, [](const Obstacle* shape) { return std::tie(shape->uuid, shape->reference); });

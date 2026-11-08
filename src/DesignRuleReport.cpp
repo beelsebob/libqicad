@@ -782,14 +782,21 @@ namespace kicad {
     }  // namespace
 
     std::string drc::reportFile(const Report& report, const Board& board, const ReportFileOptions& options) {
+        // The specification's blocks: DRC violations, then unconnected pads (missing
+        // connections), then footprint errors.
         std::vector<const Violation*> listed;
+        std::vector<const Violation*> unconnected;
         std::vector<const Violation*> footprints;
         for (const Violation& violation : report.violations) {
             if (options.all || listingOf(violation) <= Listing::Warning) {
-                (footprintError(violation.check) ? footprints : listed).push_back(&violation);
+                (footprintError(violation.check)                 ? footprints
+                 : violation.check == Check::UnconnectedItems ? unconnected
+                                                              : listed)
+                    .push_back(&violation);
             }
         }
         std::ranges::stable_sort(listed, listedBefore);
+        std::ranges::stable_sort(unconnected, listedBefore);
         std::ranges::stable_sort(footprints, listedBefore);
 
         std::string out = "** Drc report for " + options.boardName + " **\n";
@@ -798,6 +805,10 @@ namespace kicad {
         out += options.all ? "** Report includes: Errors, Warnings, Ignored, Exclusions **\n" : "** Report includes: Errors, Warnings **\n";
         out += "\n** Found " + std::to_string(listed.size()) + " DRC violations **\n";
         for (const Violation* violation : listed) {
+            write(out, *violation, board);
+        }
+        out += "\n** Found " + std::to_string(unconnected.size()) + " unconnected pads **\n";
+        for (const Violation* violation : unconnected) {
             write(out, *violation, board);
         }
         out += "\n** Found " + std::to_string(footprints.size()) + " Footprint errors **\n";

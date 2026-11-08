@@ -186,6 +186,9 @@ namespace kicad::detail {
         /// one shape, the least of `points`.  For no shape, nothing: see OutlineFault::cuts.
         Point2d marker;
         drc::OutlineCondition condition = drc::OutlineCondition::Open;
+        /// For a run that does not close, the shapes at its two loose ends, start then end, one
+        /// shape twice where it is at both, as the specification's diagnostic names them.
+        std::vector<std::size_t> ends{};
     };
 
     /// How far apart the ends of a board outline's shapes may be and be joined.

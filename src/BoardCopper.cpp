@@ -3245,7 +3245,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
                     const Point2d end = BRep2d::endPoint(edges.back());
                     std::vector<std::size_t> at = eachOnce({run.from.front(), run.from.back()});
                     const Point2d marker = markedAt(cuts, at, leastFirst(start, end) ? start : end);
-                    faults.push_back({std::move(at), {start, end}, marker, drc::OutlineCondition::Open});
+                    faults.push_back({std::move(at), {start, end}, marker, drc::OutlineCondition::Open, {run.from.front(), run.from.back()}});
                     continue;
                 }
                 if (!run.loop.closed(joinTolerance)) {

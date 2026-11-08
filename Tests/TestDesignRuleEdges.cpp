@@ -273,17 +273,21 @@ TEST_CASE("board edge: a run that does not close names its ends") {
     const std::string square = edgeLine(0, 0, 20, 0, lowUuid) + edgeLine(20, 0, 20, 20, highUuid) + edgeLine(20, 20, 0, 20, highestUuid);
     CHECK(checked(parsed(square + edgeLine(0, 20, 0.02, 0.02, fourthUuid)), Check::InvalidOutline).violations.size() == 1);
 
-    // A line alone has one shape, at the lesser of its ends.
+    // A line alone is the shape at both its loose ends, so is named twice, as KiCad names it;
+    // its marker is a single shape's, at the lesser of its ends.
     const drc::Violation lone = only(checked(parsed(edgeLine(0, 3, 20, 3, lowUuid)), Check::InvalidOutline));
-    CHECK(lone.items.size() == 1);
+    REQUIRE(lone.items.size() == 2);
+    CHECK(lone.items[0].uuid.str() == lowUuid);
+    CHECK(lone.items[1].uuid.str() == lowUuid);
     CHECK(lone.locations.size() == 2);
     CHECK(lone.marker->xNanometres == 0);
     CHECK(lone.marker->yNanometres == 3000000);
 
     // A stray line off a good outline is what is reported, and not the outline.
     const drc::Violation stray = only(checked(parsed(edgeRect() + edgeLine(20, 10, 30, 10, lowUuid)), Check::InvalidOutline));
-    REQUIRE(stray.items.size() == 1);
+    REQUIRE(stray.items.size() == 2);
     CHECK(stray.items[0].uuid.str() == lowUuid);
+    CHECK(stray.items[1].uuid.str() == lowUuid);
 
     // Each fault is its own.
     CHECK(checked(parsed(edgeLine(0, 0, 10, 0, lowUuid) + edgeLine(0, 5, 10, 5, highUuid)), Check::InvalidOutline).violations.size() == 2);

@@ -128,7 +128,7 @@ namespace {
 
 }  // namespace
 
-TEST_CASE("report file: errors, warnings, missing connections, footprint errors and ignored checks") {
+TEST_CASE("report file: errors, warnings, missing connections apart, footprint errors and ignored checks") {
     const kicad::Board board = parsed();
     drc::Report report;
     report.violations.insert(violation(Check::UnconnectedItems, Severity::Error, {item(track, "GND"), item(everyLayer, "GND")}));
@@ -148,7 +148,7 @@ TEST_CASE("report file: errors, warnings, missing connections, footprint errors 
          "** Created on 2026-11-04T02:58:57 **\n"
          "** Report includes: Errors, Warnings **\n"
          "\n"
-         "** Found 3 DRC violations **\n"
+         "** Found 2 DRC violations **\n"
          "[clearance]: Clearance violation (rule 'Clearance' clearance 0.1500 mm; actual 0.1495 mm)\n"
          "    Rule: Clearance; error\n"
          "    @(10.0000 mm, 20.0000 mm): Track [GND] on F.Cu, length 5.0000 mm\n"
@@ -156,6 +156,8 @@ TEST_CASE("report file: errors, warnings, missing connections, footprint errors 
          "[track_dangling]: Track has unconnected end\n"
          "    Local override; warning\n"
          "    @(10.0000 mm, 20.0000 mm): Track [GND] on F.Cu, length 5.0000 mm\n"
+         "\n"
+         "** Found 1 unconnected pads **\n"
          "[unconnected_items]: Missing connection between items\n"
          "    Local override; error\n"
          "    @(10.0000 mm, 20.0000 mm): Track [GND] on F.Cu, length 5.0000 mm\n"
@@ -174,13 +176,13 @@ TEST_CASE("report file: errors, warnings, missing connections, footprint errors 
          __LINE__);
 
     // All of them: those at ignore severity and the excluded after the warnings, and missing
-    // connections still last.
+    // connections still apart.
     same(drc::reportFile(report, board, options(true)),
          "** Drc report for Keyboard Hub.kicad_pcb **\n"
          "** Created on 2026-11-04T02:58:57 **\n"
          "** Report includes: Errors, Warnings, Ignored, Exclusions **\n"
          "\n"
-         "** Found 5 DRC violations **\n"
+         "** Found 4 DRC violations **\n"
          "[clearance]: Clearance violation (rule 'Clearance' clearance 0.1500 mm; actual 0.1495 mm)\n"
          "    Rule: Clearance; error\n"
          "    @(10.0000 mm, 20.0000 mm): Track [GND] on F.Cu, length 5.0000 mm\n"
@@ -195,6 +197,8 @@ TEST_CASE("report file: errors, warnings, missing connections, footprint errors 
          "    Rule: netclass 'Default'; excluded (reviewed)\n"
          "    @(10.0000 mm, 20.0000 mm): Track [GND] on F.Cu, length 5.0000 mm\n"
          "    @(30.0000 mm, 40.0000 mm): Via [/USB/Hub/D-] on F.Cu - B.Cu\n"
+         "\n"
+         "** Found 1 unconnected pads **\n"
          "[unconnected_items]: Missing connection between items\n"
          "    Local override; error\n"
          "    @(10.0000 mm, 20.0000 mm): Track [GND] on F.Cu, length 5.0000 mm\n"
@@ -221,6 +225,8 @@ TEST_CASE("report file: errors, warnings, missing connections, footprint errors 
          "** Report includes: Errors, Warnings **\n"
          "\n"
          "** Found 0 DRC violations **\n"
+         "\n"
+         "** Found 0 unconnected pads **\n"
          "\n"
          "** Found 0 Footprint errors **\n"
          "\n"

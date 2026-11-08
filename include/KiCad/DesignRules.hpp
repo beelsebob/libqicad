@@ -903,6 +903,12 @@ namespace kicad {
         ///         Local override; warning
         ///         @(40.0000 mm, 10.0000 mm): Track [GND] on F.Cu, length 5.0000 mm
         ///
+        ///     ** Found 1 unconnected pads **
+        ///     [unconnected_items]: Missing connection between items
+        ///         Local override; error
+        ///         @(60.0000 mm, 10.0000 mm): Pad 1 [GND] of R2 on F.Cu
+        ///         @(70.0000 mm, 10.0000 mm): Pad 2 [GND] of R3 on F.Cu
+        ///
         ///     ** Found 0 Footprint errors **
         ///
         ///     ** Ignored checks **
@@ -915,8 +921,8 @@ namespace kicad {
         /// rule broken, or `Local override` where none is, and its severity; then each of its
         /// items where the board has it and as the report describes it.  Errors come first, then
         /// warnings, and with `all`, those at ignore severity and the excluded ones, `excluded`
-        /// and its comment in place of a severity; missing connections come after all those, in
-        /// the same order.  Footprints at odds with the schematic are listed apart, as footprint
+        /// and its comment in place of a severity.  Missing connections are listed apart, as
+        /// unconnected pads, in the same order, and are not among the DRC violations counted.  Footprints at odds with the schematic are listed apart, as footprint
         /// errors, in that order too.  Violations of one severity go by check, in the order
         /// one of KiCad's reports showed and then by identifier, dangling tracks and vias together, then by where their items are in the file, as near as new
         /// results come to the order KiCad's checks find them in, which its reports keep.  For
