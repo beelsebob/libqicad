@@ -12,11 +12,13 @@
 #include <variant>
 #include <vector>
 
+#include "Detail/DesignRules.hpp"
 #include "KiCad/Board.hpp"
 #include "KiCad/Board/Items.hpp"
 #include "KiCad/CustomRules.hpp"
 #include "KiCad/DesignRules.hpp"
 #include "KiCad/Environment.hpp"
+#include "KiCad/Geometry/BRep.hpp"
 #include "KiCad/Project.hpp"
 #include "TestFramework.hpp"
 
@@ -458,37 +460,59 @@ TEST_CASE("text thickness: a face of outlines is tested by thinning its glyphs")
     };
     const auto rule = [](const std::string& minimum) { return "(rule t (constraint text_thickness (min " + minimum + ")))"; };
     // An outline face's em is 1.4 times the size, here 2.8 mm, so A's box is 1.4 by 1.96 mm: well within that
-    // nothing changes much, and at 1.2 mm its corners, rounded, lose more than a tenth of it.
+    // nothing changes much.  Thinned and thickened again with square corners, it loses a triangle of
+    // (sqrt(2) - 1)^2 r^2 at each corner, r half the minimum: 9.0% of it at 1.2 mm, and at 1.3 mm 10.6%, too much.
     CHECK(checkedIn(inFace("A"), Check::TextThickness, rule("0.5mm"), testFaces).violations.empty());
-    const auto tooThin = only(checkedIn(inFace("A"), Check::TextThickness, rule("1.2mm"), testFaces));
+    CHECK(checkedIn(inFace("A"), Check::TextThickness, rule("1.2mm"), testFaces).violations.empty());
+    const auto tooThin = only(checkedIn(inFace("A"), Check::TextThickness, rule("1.3mm"), testFaces));
     // There is no one width to say it is, so it says nothing it did not measure, only what required it.
     CHECK(!tooThin.measurement);
     CHECK((tooThin.source == drc::RequirementSource{drc::RequirementSource::Kind::Rule, "t"}));
     CHECK(markerItems(tooThin) == (std::vector{lowUuid}));
     CHECK(tooThin.marker->xNanometres == 1'000'000);
     // Each glyph is tested alone.  At an em of 1 mm, A's box (0.5 by 0.7) and B's (0.6 by 0.7) lose only
-    // their rounded corners, (4 - pi) r^2 apiece: at 0.4138 mm, 10.5% of A, though 9.5% of the two.
+    // their corners, 4 (sqrt(2) - 1)^2 r^2 apiece: at 0.46 mm, 10.4% of A, though 8.6% of B and 9.4% of the two.
     const auto small = parsed("(gr_text \"AB\" (at 1 2) (layer \"F.Cu\") (uuid \"" + lowUuid + "\") (effects (font (face \"KiCad RW Test\") (size 0.714286 0.714286))))\n");
-    CHECK(checkedIn(small, Check::TextThickness, rule("0.4138mm"), testFaces).violations.size() == 1);
+    CHECK(checkedIn(small, Check::TextThickness, rule("0.46mm"), testFaces).violations.size() == 1);
     const auto onlyB = parsed("(gr_text \"B\" (at 1 2) (layer \"F.Cu\") (uuid \"" + lowUuid + "\") (effects (font (face \"KiCad RW Test\") (size 0.714286 0.714286))))\n");
-    CHECK(checkedIn(onlyB, Check::TextThickness, rule("0.4138mm"), testFaces).violations.empty());
+    CHECK(checkedIn(onlyB, Check::TextThickness, rule("0.46mm"), testFaces).violations.empty());
     // O is a ring, whose stroke goes before its box would.
     CHECK(checkedIn(inFace("O"), Check::TextThickness, rule("0.01mm"), testFaces).violations.empty());
     CHECK(checkedIn(inFace("O"), Check::TextThickness, rule("1mm"), testFaces).violations.size() == 1);
     // Only a minimum: no pen to be too wide, and nothing to thin with a text of no glyphs.
     CHECK(checkedIn(inFace("A"), Check::TextThickness, "(rule t (constraint text_thickness (max 0.001mm)))", testFaces).violations.empty());
-    CHECK(checkedIn(inFace(""), Check::TextThickness, rule("1.2mm"), testFaces).violations.empty());
+    CHECK(checkedIn(inFace(""), Check::TextThickness, rule("1.3mm"), testFaces).violations.empty());
     // Its height is measured as any other's.
     CHECK(near(only(checkedIn(inFace("A"), Check::TextHeight, "(rule t (constraint text_height (min 3mm)))", testFaces)).measurement->measured, 2.0));
     // The project's limit too, on silkscreen.
     kicad::Environment limitedFaces = testFaces;
-    const kicad::Project p = limited("min_text_thickness", 1.2);
+    const kicad::Project p = limited("min_text_thickness", 1.3);
     limitedFaces.project = &p;
     drc::RuleSet set = inFace("A", "F.SilkS").designRules(limitedFaces);
     set.checks = {{Check::TextThickness, kicad::Severity::Error}};
     auto report = inFace("A", "F.SilkS").checkDesignRulesAndWait(std::move(set), limitedFaces);
     REQUIRE_OK(report);
     CHECK(report->violations.size() == 1);
+}
+
+TEST_CASE("text thickness: a glyph fails as soon as thinning splits it, though thickening would join it again") {
+    // Two 1 mm squares overlapping by 0.08 mm at a corner: a neck 0.113 mm across, between two notches
+    // facing each other.
+    using kicad::geo::BRep2d;
+    BRep2d glyph;
+    auto& loop = glyph.loops.emplace_back();
+    const std::vector<kicad::Point2d> corners{{0, 0}, {1, 0}, {1, 0.92}, {1.92, 0.92}, {1.92, 1.92}, {0.92, 1.92}, {0.92, 1}, {0, 1}};
+    for (std::size_t i = 0; i < corners.size(); ++i) {
+        loop.edges.emplace_back(kicad::geo::Line2d{corners[i], corners[(i + 1) % corners.size()]});
+    }
+    CHECK(!kicad::detail::glyphTooThin(glyph, 0.1));
+    // Thinned by 0.06 mm it is in two, and that fails it, though thickened again as far, square or
+    // round, the two are one.
+    CHECK(kicad::detail::glyphTooThin(glyph, 0.12));
+    const BRep2d thinned = glyph.expanded(-0.06, BRep2d::Join::square);
+    CHECK(thinned.loops.size() == 2);
+    CHECK(thinned.expanded(0.06, BRep2d::Join::square).loops.size() == 1);
+    CHECK(glyph.expanded(-0.06).expanded(0.06).loops.size() == 1);
 }
 
 TEST_CASE("text thickness: a face that cannot be drawn is said so") {

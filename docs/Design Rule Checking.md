@@ -461,23 +461,48 @@ engine's effective pen width, including its defaulting and clamping behavior;
 it is not merely the literal `thickness` member. Outline-font text has no
 single pen width: a positive minimum is checked by whether offsetting the
 rendered glyph outlines by half that minimum collapses a stroke, changes a
-hole, or changes glyph area materially. The outline is first deflated and then
-re-inflated by half the required minimum. A changed outer/hole count fails;
-otherwise an area loss greater than ten percent is material. This test is made
-separately for every outline glyph; it does not use an average or aggregate
-area for the string. Therefore a changed outer or hole count in one glyph
-fails even when the sum of all glyph-area losses is small. The glyphs are those
-returned by the item's render cache. For a usable persisted board
-`render_cache`, they are the stored polygons, including their stored bold-face
-appearance; the check does not select a separate set of bold glyphs or derive
-a test pen from the `thickness` member. There is no single
-measured-thickness value for this result, and a maximum thickness does not test
-outline-font glyphs. An unavailable requested outline face leaves the text
-untested and is a contextual font-resolution warning. The tests use stored text
-dimensions, not a further footprint-scale adjustment at check time. The item
-alone is the marker, at its stored position and layer. The project silk
-minima are implicit rules on F.SilkS and B.SilkS; an explicit matching rule
-replaces them.
+hole, or changes glyph area materially. The distance is exactly half the
+required minimum for both the deflation and reinflation; KiCad adds neither a
+DRC epsilon nor `rules.max_error`.
+
+This is a polygon operation, not a true round offset. For both passes KiCad
+uses its `CHAMFER_ALL_CORNERS` strategy (the geometry engine's square/chamfer
+join), followed by its ordinary polygon Boolean processing. The offset's fixed
+arc-approximation tolerance is 0.02 mm (`ARC_LOW_DEF`), independent of the
+board's `max_error`, text size, font weight, and requested minimum. This is
+especially significant at concave joins in a glyph: a geometrically round
+offset is not equivalent to the native test.
+
+For each outline glyph, KiCad records the original polygon's outline count,
+hole count, and area *before* it changes the polygon. It clones the rendered
+glyph while dropping only its cached triangulation; it does not first replace
+the glyph by a separately winding-resolved form. After the deflation it calls
+the polygon simplifier and compares that simplified result's outline and hole
+counts with the original stored counts. A difference fails immediately. It
+then reinflates the simplified result, this time asking the offset operation to
+simplify its result, and compares its area with the original glyph area. A
+relative difference strictly greater than ten percent fails. There is no
+additional count, topology, or area criterion.
+
+This test is made separately for every outline glyph; it does not use an
+average or aggregate area for the string. Therefore a changed outer or hole
+count in one glyph fails even when the sum of all glyph-area losses is small.
+The glyphs are those returned by the item's render cache for its shown canvas
+text. For a usable persisted board `render_cache`, they are the stored
+polygons, including their stored bold-face appearance. Non-outline render-cache
+glyphs, such as an outline-font overbar represented as a stroke glyph, are not
+tested by this outline pass. The check does not derive a test pen from the
+`thickness` member. Font size, face, bold choice, markup layout, and other
+text settings nevertheless affect the rendered glyph geometry that is tested;
+they are not separately folded into the required minimum.
+
+There is no single measured-thickness value for this result, and a maximum
+thickness does not test outline-font glyphs. An unavailable requested outline
+face leaves the text untested and is a contextual font-resolution warning. The
+tests use stored text dimensions, not a further footprint-scale adjustment at
+check time. The item alone is the marker, at its stored position and layer. The
+project silk minima are implicit rules on F.SilkS and B.SilkS; an explicit
+matching rule replaces them.
 
 `connection_width` is a per-net, per-copper-layer **copper neck** check. It
 unions the final cached fills of every non-rule-area zone with flashed pads,

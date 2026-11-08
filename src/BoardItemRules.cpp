@@ -58,9 +58,9 @@ namespace kicad::detail {
         /// What arithmetic alone makes of an angle between directions on the board's grid, in
         /// degrees: far less than a nanometre turns a metre by.
         constexpr double angleNoise = 1e-9;
-        /// Glyphs losing more than this part of their area to being thinned by half a minimum
-        /// and thickened again have strokes narrower than it, beyond what rounding corners costs.
-        constexpr double materialGlyphLoss = 0.1;
+        /// A glyph whose area, thinned by half a minimum and thickened again, is more than this
+        /// part of it more or less than before has strokes narrower than the minimum.
+        constexpr double materialGlyphChange = 0.1;
         /// How far two edges of a boundary must turn from each other, as the sine of the angle, to
         /// be a corner: far less than a nanometre in a millimetre, and far more than rounding makes
         /// of where a shape's edges were split or joined.
@@ -332,22 +332,6 @@ namespace kicad::detail {
             return out;
         }
 
-        /// Whether a glyph, as a face outlines it, has a stroke narrower than `minimum`: thinned on
-        /// every side by half of it and thickened again, it has other than as many outer loops and
-        /// holes as before, or has lost a material part of its area.
-        bool strokeTooThin(const BRep2d& glyphs, double minimum) {
-            if (glyphs.loops.empty()) {
-                return false;
-            }
-            const BRep2d thinned = glyphs.expanded(-minimum / 2.0);
-            const BRep2d restored = thinned.loops.empty() ? thinned : thinned.expanded(minimum / 2.0);
-            if (loopsOf(restored) != loopsOf(glyphs)) {
-                return true;
-            }
-            const double whole = std::abs(glyphs.signedArea());
-            return whole - std::abs(restored.signedArea()) > materialGlyphLoss * whole;
-        }
-
         double crossOf(const Vector2d& a, const Vector2d& b) {
             return a.x() * b.y() - a.y() * b.x();
         }
@@ -522,6 +506,22 @@ namespace kicad::detail {
         };
 
     }  // namespace
+
+    bool glyphTooThin(const BRep2d& glyph, double minimum) {
+        if (glyph.loops.empty()) {
+            return false;
+        }
+        // Each pass offsets with square corners, as KiCad's does, and leaves a resolved shape, as
+        // KiCad's simplifying does.  KiCad's offset approximates arcs to 0.02 mm; this one is
+        // exact, curves and all.
+        const BRep2d thinned = glyph.expanded(-minimum / 2.0, BRep2d::Join::square);
+        if (loopsOf(thinned) != loopsOf(glyph)) {
+            return true;
+        }
+        const BRep2d restored = thinned.expanded(minimum / 2.0, BRep2d::Join::square);
+        const double whole = std::abs(glyph.signedArea());
+        return std::abs(std::abs(restored.signedArea()) - whole) > materialGlyphChange * whole;
+    }
 
     const kicad::Text* textOf(const board::Item& shown, const board::ItemReference& reference) {
         const auto of = [&](const auto& value) -> const kicad::Text* {
@@ -738,14 +738,16 @@ namespace kicad::detail {
             if (!limits.min || limits.min->value <= 0.0) {
                 return;
             }
-            // Glyph by glyph, each simplified alone: one that loses an outline or a hole fails, whatever
-            // the rest lose.  *Drawn exactly from the face, where KiCad tests its stored render cache.
+            // Glyph by glyph (see glyphTooThin()), each simplified alone: one that thinning splits or
+            // opens fails, whatever the rest do.  *Drawn exactly from the face, where KiCad tests its
+            // stored render cache; on a real board the two agree on every text.  Overbars are strokes,
+            // which this does not test.
             const auto glyphs = detail::textGlyphs(*text, inputs.environment.fontPaths, inputs.environment.useSystemFonts);
             if (!glyphs) {
                 noteProblem({glyphs.error().code, "text in the face \"" + *text->font.face + "\" could not be drawn, so its thickness was not tested: " + glyphs.error().message});
                 return;
             }
-            if (std::ranges::any_of(*glyphs, [&](const BRep2d& glyph) { return strokeTooThin(glyph.simplified(), limits.min->value); })) {
+            if (std::ranges::any_of(*glyphs, [&](const BRep2d& glyph) { return glyphTooThin(glyph.simplified(), limits.min->value); })) {
                 const Reporting reporting = reportingOf(inputs, Check::TextThickness, limits.min->severity);
                 drc::Violation violation = ofItem(Check::TextThickness, reporting.severity, reference);
                 violation.source = limits.min->source;

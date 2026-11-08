@@ -192,6 +192,12 @@ namespace kicad {
 
         [[nodiscard]] CopperKind copperKind(const Board& board, const board::ItemReference& reference);
 
+        /// Whether `glyph`, a glyph of an outline face as a resolved shape, has a stroke narrower
+        /// than `minimum`, as `text_thickness` tests one.  Thinned on every side by half of it, with
+        /// square corners, it has other than as many outer loops and holes as before, or, thickened
+        /// again as far, its area is more than a tenth more or less than before.
+        [[nodiscard]] bool glyphTooThin(const geo::BRep2d& glyph, double minimum);
+
         /// The text of the item at `reference` of `shown`, the top-level item as it is drawn;
         /// null if it holds none: a text, a text box, a field, a table's cell or a dimension's.
         [[nodiscard]] const kicad::Text* textOf(const board::Item& shown, const board::ItemReference& reference);
