@@ -599,6 +599,26 @@ TEST_CASE("isolated copper: a netless zone's parts all are, but a thieving zone 
     CHECK(checked(parsed(thieving, "20260513"), Check::IsolatedCopper).violations.empty());
 }
 
+TEST_CASE("isolated copper: a stored part with no copper as it is drawn is no island, and needs no connection") {
+    // Spikes a nanometre or less wide among a zone's stored parts, as a fill can leave where it
+    // meets another zone: one folding back on itself along the edge of the zone's other part,
+    // one a wedge narrower than the fill's tolerance, and one off on its own.  Drawn, none is
+    // copper.
+    const std::string spikes = "(zone (net \"GND\") (layer \"F.Cu\") (uuid \"" + highestUuid + "\") (polygon " + corners(0, 0, 20, 10) +
+                               ") (fill yes) (filled_polygon (layer \"F.Cu\") " + corners(0, 0, 10, 10) +
+                               ") (filled_polygon (layer \"F.Cu\") (pts (xy 2 -0.0000003) (xy 4 -0.0000003) (xy 2 -0.0000013)))"
+                               " (filled_polygon (layer \"F.Cu\") (pts (xy 6 -0.0000001) (xy 8 -0.000001) (xy 6.0001 -0.0000001)))"
+                               " (filled_polygon (layer \"F.Cu\") (pts (xy 14 5) (xy 16 5) (xy 14.0001 5.000001))))\n";
+    const kicad::Board board = parsed(padAt(5, 5, "GND", lowUuid) + spikes);
+    CHECK(checked(board, Check::IsolatedCopper).violations.empty());
+    CHECK(checked(board, Check::UnconnectedItems).violations.empty());
+    // A part with copper as narrow is still an island.
+    const std::string sliver = "(zone (net \"GND\") (layer \"F.Cu\") (uuid \"" + highestUuid + "\") (polygon " + corners(0, 0, 20, 10) +
+                               ") (fill yes) (filled_polygon (layer \"F.Cu\") " + corners(0, 0, 10, 10) +
+                               ") (filled_polygon (layer \"F.Cu\") (pts (xy 14 5) (xy 16 5) (xy 16 5.001) (xy 14 5.001))))\n";
+    CHECK(checked(parsed(padAt(5, 5, "GND", lowUuid) + sliver), Check::IsolatedCopper).violations.size() == 1);
+}
+
 TEST_CASE("isolated copper: a graphic of its net connects a part for filling as it does here") {
     // A GND pour cut in two by a VCC track, removing its islands; a GND graphic in the side without
     // the pad keeps that side.

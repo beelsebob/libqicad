@@ -91,6 +91,10 @@ namespace kicad::detail {
             geo::Box2d box{};
             /// Whether it is its zone's only part on its layer, and so all of the zone's copper there.
             bool alone = false;
+            /// Whether it is a part of a fill with no copper as it is drawn: a spike of the stored
+            /// fill too narrow to be any.  It is no island, and connects and needs nothing.  Known
+            /// once its layer is compared, as only a part that reaches nothing can be one.
+            bool copperless = false;
             /// Whether it is a copper graphic, which joins what it touches as tracks do.
             bool graphic = false;
         };
@@ -586,12 +590,13 @@ namespace kicad::detail {
         /// The anchors of `node` on the board, in the specification's order: a track's or routed
         /// arc's start and end, a via's position, a pad's distinct land centres on the nanometre
         /// grid by x and then y (none for a pad with no land), a graphic's (see graphicAnchors()),
-        /// and the first vertex of a part of a fill, its holes adding none.
+        /// and the first vertex of a part of a fill, its holes adding none (none for a part with no
+        /// copper).
         [[nodiscard]] std::vector<Point2d> anchorsOf(std::size_t node) const {
             const Board& board = inputs.board;
             const Node& at = nodes[node];
             if (at.polygon) {
-                return {firstVertex(node)};
+                return at.copperless ? std::vector<Point2d>{} : std::vector{firstVertex(node)};
             }
             if (at.graphic) {
                 return graphicAnchorsOn(board, at.reference, *shapeAt(board, at.reference));
@@ -1129,11 +1134,21 @@ namespace kicad::detail {
             }
         }
         // Each part that reaches nothing is an island, a pour none of whose parts reach anything
-        // included; but a teardrop is part of what it joins, and has none.
+        // included; but a teardrop is part of what it joins, and has none.  Nor is a part with no
+        // copper as it is drawn, which touches nothing, so is among these.
         std::vector<std::size_t> islands;
         for (std::size_t k = 0; k < work.parts.size(); ++k) {
-            const board::ZoneItem& zone = *zoneAt(inputs.board, data.nodes[work.parts[k]].reference);
-            if (!groupReaches[met.root(k)] && !(zone.attributes && zone.attributes->teardrop)) {
+            if (groupReaches[met.root(k)]) {
+                continue;
+            }
+            Node& part = data.nodes[work.parts[k]];
+            const LayerItem* body = data.bodyOf(work.parts[k], copper, made);
+            if (body ? body->shape.loops.empty() : data.partShape(part).loops.empty()) {
+                part.copperless = true;
+                continue;
+            }
+            const board::ZoneItem& zone = *zoneAt(inputs.board, part.reference);
+            if (!(zone.attributes && zone.attributes->teardrop)) {
                 islands.push_back(work.parts[k]);
             }
         }
