@@ -2,8 +2,6 @@
 // shape whatever its nets.
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
-#include <cstdlib>
 #include <cstddef>
 #include <iterator>
 #include <memory>
@@ -35,10 +33,6 @@ namespace kicad::detail {
         constexpr double angleTolerance = 20.0;
         constexpr double shortestPiece = 0.0008;
 
-        /// *How far along the outline either side of a point its arms reach: the shortest arms
-        /// of a wedge angleTolerance wide whose mouth is widthTolerance across.
-        const double reach = widthTolerance / (2.0 * std::sin(angleTolerance / 2.0 * std::numbers::pi / 180.0));
-
         /// How long `edge` is.  A line's and an arc's exactly; a curve's of another kind by the
         /// chords of it in 64 pieces.
         double lengthOf(const BRep2d::Edge& edge) {
@@ -58,6 +52,40 @@ namespace kicad::detail {
             return out;
         }
 
+        double cross(const Vector2d& a, const Vector2d& b) noexcept { return a.x() * b.y() - a.y() * b.x(); }
+
+        /// The way `edge` runs at `s`, of unit length; nothing where it does not run there.
+        std::optional<Vector2d> headingAt(const BRep2d::Edge& edge, double s) {
+            const Vector2d running = BRep2d::runningAt(edge, s);
+            const double length = running.magnitude();
+            if (!(length > 0.0)) {
+                return std::nullopt;
+            }
+            return running * (1.0 / length);
+        }
+
+        /// How `edge` bends at `s`: its curvature, towards the centre of its turning, which does
+        /// not depend on the way it runs.  Exact for lines and circular arcs; otherwise the change
+        /// in its heading over a millionth of it, by the distance between.
+        Vector2d bendAt(const BRep2d::Edge& edge, double s) {
+            if (std::holds_alternative<geo::Line2d>(edge)) {
+                return Vector2d{0.0, 0.0};
+            }
+            if (const auto* arc = std::get_if<geo::Arc2d>(&edge)) {
+                return (arc->center - BRep2d::pointAlong(edge, s)) * (1.0 / (arc->radius * arc->radius));
+            }
+            const double h = 1e-6;
+            const double s0 = std::max(0.0, s - h);
+            const double s1 = std::min(1.0, s0 + 2.0 * h);
+            const auto first = headingAt(edge, s0);
+            const auto second = headingAt(edge, s1);
+            const double between = (BRep2d::pointAlong(edge, s1) - BRep2d::pointAlong(edge, s0)).magnitude();
+            if (!first || !second || !(between > 0.0)) {
+                return Vector2d{0.0, 0.0};
+            }
+            return (*second - *first) * (1.0 / between);
+        }
+
     }  // namespace
 
     struct SliverChecks::Data {
@@ -68,64 +96,60 @@ namespace kicad::detail {
         std::vector<bool> hasCopper;
 
         /// The sharp points of `loop`, an outline of copper turning as `turning` does (the sign
-        /// of an outline's area).  *This library keeps curves, so a point is a sliver as the copper
-        /// there is, not as flattening it would leave it: where two of the outline's pieces meet,
-        /// passing over any shorter than shortestPiece, its arms are the outline either side out to
-        /// `reach` along it, and it is a sliver if both sides run so far, the copper lies between
-        /// them, and the straight lines from the point to their ends are under angleTolerance
-        /// apart.  So it is a spike at least `reach` long still narrower than widthTolerance there,
-        /// as a straight-sided one is for the native test at its least.  Of points that close
-        /// together on one outline, the first is the sliver.
+        /// of an outline's area).  *This library keeps curves, so the native test of a polygon's
+        /// vertex is made of the exact outline at the point where two of its pieces meet, passing
+        /// over any shorter than shortestPiece: it is a sliver if the copper lies between the two
+        /// pieces, the tangents along them away from the point are under angleTolerance apart, and
+        /// their far ends are more than widthTolerance apart, as the native test asks of a
+        /// vertex's arms and the chord opposite it.  So a curve meeting a line or another curve
+        /// with their tangents nearly one is a sliver however the copper widens beyond, as the
+        /// copper there is narrower than any angle.  Where the tangents are one, the copper is
+        /// between the pieces if they bend apart away from the point, so that two rounds just
+        /// touching make no sliver where they meet.
         [[nodiscard]] static std::vector<Point2d> sharpPoints(const BRep2d::Loop& loop, double turning) {
             std::vector<Point2d> out;
             const std::size_t count = loop.edges.size();
             std::vector<double> lengths(count);
-            double around = 0.0;
+            std::size_t usable = 0;
             for (std::size_t i = 0; i < count; ++i) {
                 lengths[i] = lengthOf(loop.edges[i]);
-                around += lengths[i];
+                usable += lengths[i] >= shortestPiece ? 1 : 0;
             }
-            if (around <= 2.0 * reach) {
+            if (usable < 2) {
                 return out;
             }
-            // The point `reach` along the outline from the start of edge `i`, onward or back.
-            const auto reached = [&](std::size_t i, bool onward) {
-                double gone = 0.0;
-                for (std::size_t k = 0; k < count; ++k) {
-                    const std::size_t j = onward ? (i + k) % count : (i + count - 1 - k) % count;
-                    if (gone + lengths[j] >= reach) {
-                        const double s = (reach - gone) / lengths[j];
-                        return BRep2d::pointAlong(loop.edges[j], onward ? s : 1.0 - s);
-                    }
-                    gone += lengths[j];
-                }
-                return BRep2d::startPoint(loop.edges[i]);
-            };
             const double cosine = std::cos(angleTolerance * std::numbers::pi / 180.0);
             for (std::size_t i = 0; i < count; ++i) {
-                if (lengths[(i + count - 1) % count] < shortestPiece) {
+                // A point between two pieces long enough, those short between them passed over.
+                if (lengths[i] < shortestPiece) {
                     continue;
                 }
-                const Point2d point = BRep2d::startPoint(loop.edges[i]);
-                if (std::ranges::any_of(out, [&](const Point2d& found) { return (found - point).magnitude() < reach; })) {
+                std::size_t arriving = (i + count - 1) % count;
+                while (lengths[arriving] < shortestPiece) {
+                    arriving = (arriving + count - 1) % count;
+                }
+                const BRep2d::Edge& in = loop.edges[arriving];
+                const BRep2d::Edge& on = loop.edges[i];
+                const auto inHeading = headingAt(in, 1.0);
+                const auto onHeading = headingAt(on, 0.0);
+                if (!inHeading || !onHeading) {
                     continue;
                 }
-                const Point2d back = reached(i, false);
-                const Point2d on = reached(i, true);
-                const Vector2d first = back - point;
-                const Vector2d second = on - point;
-                const double a = first.magnitude();
-                const double b = second.magnitude();
-                if (a < shortestPiece || b < shortestPiece) {
+                // The arms, away from the point: back along the piece arriving, on along the other.
+                const Vector2d back = *inHeading * -1.0;
+                if (back.x() * onHeading->x() + back.y() * onHeading->y() <= cosine) {
                     continue;
                 }
-                // The copper between the arms: the outline turns its own way from one to the other.
-                const Vector2d arriving = point - back;
-                const double cross = arriving.x() * second.y() - arriving.y() * second.x();
-                if (cross * turning <= 0.0) {
+                const Point2d point = BRep2d::startPoint(on);
+                if ((BRep2d::startPoint(in) - BRep2d::endPoint(on)).magnitude() <= widthTolerance) {
                     continue;
                 }
-                if ((first.x() * second.x() + first.y() * second.y()) / (a * b) > cosine) {
+                // The copper between the arms: the outline turns its own way from one to the
+                // other, by how far apart the arms are shortestPiece from the point, to the second
+                // order, so that where they leave as one, or as near as rounding leaves them, how
+                // they bend decides.
+                const double side = cross(*inHeading, *onHeading) + shortestPiece / 2.0 * (cross(*onHeading, bendAt(in, 1.0)) - cross(*onHeading, bendAt(on, 0.0)));
+                if (side * turning > 0.0) {
                     out.push_back(point);
                 }
             }
@@ -181,29 +205,6 @@ namespace kicad::detail {
                 shapes.push_back(solidLand(item.shape));
             } else if (item.kind != CopperKind::None) {
                 shapes.push_back(item.shape);
-            }
-        }
-        if (const char* dump = std::getenv("SLIVER_DUMP")) {
-            char layerName[32]; double dx = 0, dy = 0, dr = 0; char path[512];
-            if (std::sscanf(dump, "%31s %lf %lf %lf %511s", layerName, &dx, &dy, &dr, path) == 5 && data.stack[layer] == layerName) {
-                std::FILE* f = std::fopen(path, "w");
-                std::fprintf(f, "R 1 0 %.17g\n", fillTolerance);
-                std::fprintf(f, "S\n");
-                for (const BRep2d& shape : shapes) {
-                    const auto box = shape.boundingBox();
-                    if (box.min().x() > dx + dr || box.max().x() < dx - dr || box.min().y() > dy + dr || box.max().y() < dy - dr) continue;
-                    const bool backward = shape.signedArea() < 0;
-                    for (const auto& loop0 : shape.loops) {
-                        const auto loop = backward ? loop0.reversed() : loop0;
-                        std::fprintf(f, "O\n");
-                        for (const auto& edge : loop.edges) {
-                            if (const auto* ln = std::get_if<geo::Line2d>(&edge)) std::fprintf(f, "L %.17g %.17g %.17g %.17g\n", ln->start.x(), ln->start.y(), ln->end.x(), ln->end.y());
-                            else if (const auto* ar = std::get_if<geo::Arc2d>(&edge)) std::fprintf(f, "A %.17g %.17g %.17g %.17g %.17g\n", ar->center.x(), ar->center.y(), ar->radius, ar->start.radians(), ar->sweep.radians());
-                            else std::fprintf(f, "X\n");
-                        }
-                    }
-                }
-                std::fclose(f);
             }
         }
         // Joined as fills are, at a few times the file's grid, so that copper drawn against

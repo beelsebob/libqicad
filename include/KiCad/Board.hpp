@@ -1098,14 +1098,18 @@ namespace kicad {
         //    closed outline of copper scanned for sharp points, with the application's tolerances of
         //    0.08 mm, 20 degrees and pieces under 0.0008 mm passed over.  Departing from the
         //    specification on purpose, which tests the vertices of polygons flattened to 0.02 mm, as
-        //    curves are kept exact throughout this library: where two pieces of an outline meet, its
-        //    arms are the outline either side out to 0.08 / (2 sin 10 degrees), about 0.23 mm, along
-        //    it, and it is a sliver (ours) if both sides run so far, the copper lies between them, and
-        //    the lines from the point to their ends are under 20 degrees apart: a spike at least that
-        //    long still narrower than 0.08 mm there, as a straight-sided one is for the specification
-        //    at its least.  So a curve meeting a line at a cusp is no sliver unless the copper between
-        //    them stays that narrow that far.  Of points nearer each other than that on one outline,
-        //    the first is the sliver.  A violation names no item and is at the point, its marker
+        //    curves are kept exact throughout this library: the specification's test of a vertex is
+        //    made where two pieces of an outline meet, of the exact outline (ours).  It is a sliver if
+        //    the copper lies between the two pieces, their tangents leaving the point are under 20
+        //    degrees apart, and their far ends are more than 0.08 mm apart, as the specification
+        //    asks of a vertex's arms and the chord opposite it.  So a curve meeting a line or another
+        //    curve with their tangents nearly one is a sliver however the copper widens beyond it.
+        //    Which side the copper is on is decided by how far apart the two pieces are 0.0008 mm
+        //    from the point, to the second order, so that where the tangents are one, as near as
+        //    rounding leaves them, how the pieces bend decides it: two rounds just touching are no
+        //    sliver where they meet.  The specification's skipping of outlines of five or fewer
+        //    vertices is not followed, as an exact outline's pieces are not a polygon's.  Every such
+        //    point is a sliver.  A violation names no item and is at the point, its marker
         //    carrying the layer.
         //
         // The specification's "Outline, edge, courtyard, silk, and mask" says what the checks of

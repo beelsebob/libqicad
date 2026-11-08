@@ -848,8 +848,18 @@ TEST_CASE("copper sliver: a long, sharp point of copper, whatever its net") {
     CHECK(found.marker->layer == std::optional<std::string>(*drc::markerLayer("F.Cu")));
     // Wider than the tolerance's 20 degrees, no sliver.
     CHECK(checked(parsed(copperPolygon("(xy 0 0) (xy 2 0.6) (xy 0 1.2)", "GND", lowUuid)), Check::CopperSliver).violations.empty());
-    // Too short to reach out its arms, though as sharp: no sliver.
+    // As sharp, but its sides' far ends no further apart than the width's 0.08 mm: no sliver.
     CHECK(checked(parsed(copperPolygon("(xy 0 0) (xy 0.1 0.006) (xy 0 0.012)", "GND", lowUuid)), Check::CopperSliver).violations.empty());
+    // An arc of 0.3 mm meeting a line along its tangent: a sliver at the point, though 0.23 mm
+    // along them the two are already more than 20 degrees apart.
+    const auto horn = only(checked(parsed(copperPolygon("(xy 0 0) (xy 1 0) (xy 1 0.3) (xy 0.3 0.3) (arc (start 0.3 0.3) (mid 0.212132 0.087868) (end 0 0))", "GND", lowUuid)),
+                                   Check::CopperSliver));
+    CHECK(near(horn.locations[0].point.x(), 0.0));
+    CHECK(near(horn.locations[0].point.y(), 0.0));
+    // Two rounds just touching meet along one tangent, but with nothing between them there.
+    const std::string touching = "(gr_circle (center 0 0) (end 0.5 0) (stroke (width 0) (type solid)) (fill yes) (layer \"F.Cu\") (net \"GND\") (uuid \"" + lowUuid + "\"))\n"
+                                 "(gr_circle (center 1 0) (end 1.5 0) (stroke (width 0) (type solid)) (fill yes) (layer \"F.Cu\") (net \"GND\") (uuid \"" + highUuid + "\"))\n";
+    CHECK(checked(parsed(touching), Check::CopperSliver).violations.empty());
     // A sharp notch between copper is no point of copper.
     CHECK(checked(parsed(copperPolygon("(xy 0 0) (xy 10 0) (xy 10 2) (xy 5 0.3) (xy 0 2)", "GND", lowUuid)), Check::CopperSliver).violations.empty());
     // Copper of two nets is one shape: a point made of both is a sliver.
